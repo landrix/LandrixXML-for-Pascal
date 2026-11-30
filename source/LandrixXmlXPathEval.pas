@@ -3705,6 +3705,24 @@ begin
         else
           CutAfterFailure(Current, FailAt, False, Final);
       end;
+      { [k] and [last()] outside a pattern: the item at that position,
+        without evaluating the predicate for every item (a filter on a
+        long sequence, such as $codes[last()]); not through treat as,
+        which may raise XPDY0050 }
+      if not Pattern and (FNodes[Predicates[P]].Kind <> xakTreat) then
+      begin
+        K := LiteralPosition(FNodes, Predicates[P]);
+        if (K = 0) and IsPositionCall(FNodes, Predicates[P], xfnLast) then
+          K := Current.Count;
+        if K > 0 then
+        begin
+          Next := LandrixXmlXPathEmpty;
+          if K <= Current.Count then
+            LandrixXmlXPathAppend(Next, Current.Items[Integer(K - 1)]);
+          Current := Next;
+          Continue;
+        end;
+      end;
       Next := LandrixXmlXPathEmpty;
       Size := Current.Count;
       for I := 0 to Size - 1 do

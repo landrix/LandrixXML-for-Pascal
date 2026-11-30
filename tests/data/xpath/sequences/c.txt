@@ -57,3 +57,20 @@ expr error((), ())
 expr error(QName('urn:x', 'my:E'), 'm', 1 div 0)
 expr error((), 'm', error(QName('urn:x', 'my:F')))
 expr error() or true()
+expr (1 to 5)[last()]
+expr (1 to 5)[1]
+expr (1 to 5)[7]
+expr (1 to 5)[0]
+expr ()[last()]
+expr ()[1]
+expr (1 to 5)[2][1]
+expr (1 to 5)[last()][last()]
+expr let $s := (4, 5, 6) return ($s[1], $s[last()], $s[3], $s[4])
+expr let $s := string-to-codepoints('abc') return $s[last()] - $s[1]
+expr (1 to 5)[xs:integer(2)]
+expr (1 to 5)[2.0]
+expr (1 to 5)[last() - 1]
+expr (//*)[last()]/name()
+expr (1 to 5)[1 treat as xs:string]
+expr (1 to 5)[2 treat as xs:integer]
+expr ()[1 treat as xs:string]

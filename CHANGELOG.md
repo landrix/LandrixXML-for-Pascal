@@ -71,6 +71,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- XPath: a filter with a literal position or `last()` as its predicate
+  (`$seq[1]`, `$seq[last()]`) takes that item directly instead of
+  evaluating the predicate for every item; on a sequence of a million
+  items this took seconds (a test of the W3C XSLT suite went from 9 to
+  2 seconds).
 - `tools/x86-suites.ps1` runs the test suites (QT3 in both profiles, the
   W3C XSLT suite, XSTS, KoSIT, the W3C XML conformance suite) on the x86
   machine, all at once, and brings their per-case results (per set too

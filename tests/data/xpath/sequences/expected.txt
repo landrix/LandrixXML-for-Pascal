@@ -156,3 +156,34 @@ error FOAR0001
 error F
 # error() or true()
 xs:boolean true
+# (1 to 5)[last()]
+xs:integer 5
+# (1 to 5)[1]
+xs:integer 1
+# (1 to 5)[7]
+# (1 to 5)[0]
+# ()[last()]
+# ()[1]
+# (1 to 5)[2][1]
+xs:integer 2
+# (1 to 5)[last()][last()]
+xs:integer 5
+# let $s := (4, 5, 6) return ($s[1], $s[last()], $s[3], $s[4])
+xs:integer 4
+xs:integer 6
+xs:integer 6
+# let $s := string-to-codepoints('abc') return $s[last()] - $s[1]
+xs:integer 2
+# (1 to 5)[xs:integer(2)]
+xs:integer 2
+# (1 to 5)[2.0]
+xs:integer 2
+# (1 to 5)[last() - 1]
+xs:integer 4
+# (//*)[last()]/name()
+xs:string a
+# (1 to 5)[1 treat as xs:string]
+error XPDY0050
+# (1 to 5)[2 treat as xs:integer]
+xs:integer 2
+# ()[1 treat as xs:string]
