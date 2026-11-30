@@ -1,0 +1,60 @@
+<r xmlns:q="urn:q" xmlns:unused="urn:unused">
+  <data><q:a x="1" q:y="&quot;2&quot;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>&#xE9;&#x20AC;&#x1D11E;</d></data>
+  <html><body><p>x</p><br/></body></html>
+  <o xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">
+    <p n="empty"><output:serialization-parameters/></p>
+    <p n="decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>
+    <p n="indent"><output:serialization-parameters><output:indent value="yes"/></output:serialization-parameters></p>
+    <p n="indent-ws"><output:serialization-parameters> <!-- c --> <output:indent value=" true "/> text </output:serialization-parameters></p>
+    <p n="text"><output:serialization-parameters><output:method value="text"/></output:serialization-parameters></p>
+    <p n="html"><output:serialization-parameters><output:method value="html"/></output:serialization-parameters></p>
+    <p n="xhtml"><output:serialization-parameters><output:method value="xhtml"/></output:serialization-parameters></p>
+    <p n="ascii"><output:serialization-parameters><output:encoding value="US-ASCII"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>
+    <p n="latin1"><output:serialization-parameters><output:encoding value="iso-8859-1"/></output:serialization-parameters></p>
+    <p n="sep"><output:serialization-parameters><output:item-separator value="|"/></output:serialization-parameters></p>
+    <p n="sep-empty"><output:serialization-parameters><output:item-separator value=""/></output:serialization-parameters></p>
+    <p n="cdata"><output:serialization-parameters xmlns:p="urn:q"><output:cdata-section-elements value="p:a c Q{}d"/></output:serialization-parameters></p>
+    <p n="cdata-default"><output:serialization-parameters xmlns="urn:q"><output:cdata-section-elements value="a"/></output:serialization-parameters></p>
+    <p n="cdata-bad"><output:serialization-parameters><output:cdata-section-elements value="z:a"/></output:serialization-parameters></p>
+    <p n="charmap"><output:serialization-parameters><output:use-character-maps><output:character-map character="&amp;" map-string="AND"/><output:character-map character="t" map-string="[T]"/></output:use-character-maps></output:serialization-parameters></p>
+    <p n="standalone"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:standalone value="yes"/></output:serialization-parameters></p>
+    <p n="standalone-omit"><output:serialization-parameters><output:standalone value="yes"/></output:serialization-parameters></p>
+    <p n="doctype"><output:serialization-parameters><output:doctype-system value="a.dtd"/><output:doctype-public value="-//A//B"/></output:serialization-parameters></p>
+    <p n="doctype-decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:doctype-system value="a.dtd"/></output:serialization-parameters></p>
+    <p n="nfd"><output:serialization-parameters><output:normalization-form value="NFD"/></output:serialization-parameters></p>
+    <p n="bom"><output:serialization-parameters><output:byte-order-mark value="yes"/></output:serialization-parameters></p>
+    <p n="html-version"><output:serialization-parameters><output:method value="html"/><output:html-version value="5.0"/></output:serialization-parameters></p>
+    <p n="media"><output:serialization-parameters><output:media-type value="text/plain"/><output:method value="html"/></output:serialization-parameters></p>
+    <p n="no-content-type"><output:serialization-parameters><output:method value="html"/><output:include-content-type value="no"/><output:indent value="no"/></output:serialization-parameters></p>
+    <p n="vendor"><output:serialization-parameters><v:indent xmlns:v="urn:v" value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>
+    <p n="other-attr"><output:serialization-parameters xmlns:v="urn:v" v:x="1" xml:lang="en"><output:indent value="yes" v:y="2"/></output:serialization-parameters></p>
+    <p n="content"><output:serialization-parameters><output:indent value="yes"><x/>t</output:indent></output:serialization-parameters></p>
+    <p n="unknown"><output:serialization-parameters><output:outdent value="yes"/></output:serialization-parameters></p>
+    <p n="nons"><output:serialization-parameters><indent value="yes"/></output:serialization-parameters></p>
+    <p n="badvalue"><output:serialization-parameters><output:indent value="maybe"/></output:serialization-parameters></p>
+    <p n="extra-attr"><output:serialization-parameters><output:indent value="yes" value2="no"/></output:serialization-parameters></p>
+    <p n="root-attr"><output:serialization-parameters value2="no"><output:indent value="yes"/></output:serialization-parameters></p>
+    <p n="dup"><output:serialization-parameters><output:indent value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>
+    <p n="dup-vendor"><output:serialization-parameters><v:x xmlns:v="urn:v" value="1"/><v:x xmlns:v="urn:v" value="2"/></output:serialization-parameters></p>
+    <p n="wrong-ns"><output:serialization-parameters xmlns:output="urn:wrong"><output:indent value="yes"/></output:serialization-parameters></p>
+    <p n="wrong-name"><output:serialization-parameters-wrong><output:indent value="yes"/></output:serialization-parameters-wrong></p>
+    <p n="cm-value"><output:serialization-parameters><output:use-character-maps value="yes"/></output:serialization-parameters></p>
+    <p n="cm-extra"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x" rate="1"/></output:use-character-maps></output:serialization-parameters></p>
+    <p n="cm-other"><output:serialization-parameters><output:use-character-maps><output:character-mapping character="$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>
+    <p n="cm-two"><output:serialization-parameters><output:use-character-maps><output:character-map character="$$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>
+    <p n="cm-dup"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x"/><output:character-map character="$" map-string="y"/></output:use-character-maps></output:serialization-parameters></p>
+    <p n="cm-missing"><output:serialization-parameters><output:use-character-maps><output:character-map character="$"/></output:use-character-maps></output:serialization-parameters></p>
+    <p n="method-foo"><output:serialization-parameters><output:method value="foo"/></output:serialization-parameters></p>
+    <p n="method-ws"><output:serialization-parameters><output:method value=" text "/></output:serialization-parameters></p>
+    <p n="standalone-bad"><output:serialization-parameters><output:standalone value="maybe"/></output:serialization-parameters></p>
+    <p n="nf-bad"><output:serialization-parameters><output:normalization-form value="NFX"/></output:serialization-parameters></p>
+    <p n="name"><output:serialization-parameters><output:name value="x"/></output:serialization-parameters></p>
+    <p n="escape-uri"><output:serialization-parameters><output:method value="html"/><output:escape-uri-attributes value="no"/></output:serialization-parameters></p>
+    <p n="undeclare"><output:serialization-parameters><output:undeclare-prefixes value="yes"/></output:serialization-parameters></p>
+    <p n="version10"><output:serialization-parameters><output:version value="1.0"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>
+    <p n="decl-text"><output:serialization-parameters><output:method value="text"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>
+    <p n="sep-text"><output:serialization-parameters><output:method value="text"/><output:item-separator value=", "/></output:serialization-parameters></p>
+    <p n="sep-dup"><output:serialization-parameters><output:item-separator value="a"/><output:item-separator value="a"/></output:serialization-parameters></p>
+    <p n="mixed"><output:serialization-parameters><output:indent value="yes"/><output:method value="xml"/><output:omit-xml-declaration value="no"/><output:encoding value="UTF-8"/></output:serialization-parameters></p>
+  </o>
+</r>

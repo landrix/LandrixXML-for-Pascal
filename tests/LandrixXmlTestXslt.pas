@@ -26,7 +26,7 @@ uses
   LandrixXmlXPath,
   LandrixXmlXPathEval,
   LandrixXmlXslt,
-  LandrixXmlXsltOutput,
+  LandrixXmlXPathSerialize,
   LandrixXmlTestFramework;
 
 function U(const S: string): TLandrixXmlUtf8;
@@ -897,17 +897,17 @@ var
 
   function Serialize(const Method: string): string;
   var
-    Props: TXsltOutputProperties;
+    Props: TXPathOutputProperties;
     M: TMemoryStream;
   begin
-    Props := TXsltOutputProperties.Create;
+    Props := TXPathOutputProperties.Create;
     M := TMemoryStream.Create;
     try
       Props.SetValue('method', U(Method));
       { no indentation: its spaces grow with the square of the depth }
       Props.SetValue('indent', 'no');
       try
-        XsltSerialize(Source, Props, M, False);
+        XPathSerialize(Source, Props, M, False);
         Result := 'ok';
       except
         on E: ELandrixXmlError do

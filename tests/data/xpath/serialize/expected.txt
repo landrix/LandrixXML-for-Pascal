@@ -1,0 +1,327 @@
+# serialize(/)
+xs:string <r xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A  <data><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>\x0A  <html><body><p>x</p><br/></body></html>\x0A  <o xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">\x0A    <p n="empty"><output:serialization-parameters/></p>\x0A    <p n="decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="indent"><output:serialization-parameters><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="indent-ws"><output:serialization-parameters> <!-- c --> <output:indent value=" true "/> text </output:serialization-parameters></p>\x0A    <p n="text"><output:serialization-parameters><output:method value="text"/></output:serialization-parameters></p>\x0A    <p n="html"><output:serialization-parameters><output:method value="html"/></output:serialization-parameters></p>\x0A    <p n="xhtml"><output:serialization-parameters><output:method value="xhtml"/></output:serialization-parameters></p>\x0A    <p n="ascii"><output:serialization-parameters><output:encoding value="US-ASCII"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="latin1"><output:serialization-parameters><output:encoding value="iso-8859-1"/></output:serialization-parameters></p>\x0A    <p n="sep"><output:serialization-parameters><output:item-separator value="|"/></output:serialization-parameters></p>\x0A    <p n="sep-empty"><output:serialization-parameters><output:item-separator value=""/></output:serialization-parameters></p>\x0A    <p n="cdata"><output:serialization-parameters xmlns:p="urn:q"><output:cdata-section-elements value="p:a c Q{}d"/></output:serialization-parameters></p>\x0A    <p n="cdata-default"><output:serialization-parameters xmlns="urn:q"><output:cdata-section-elements value="a"/></output:serialization-parameters></p>\x0A    <p n="cdata-bad"><output:serialization-parameters><output:cdata-section-elements value="z:a"/></output:serialization-parameters></p>\x0A    <p n="charmap"><output:serialization-parameters><output:use-character-maps><output:character-map character="&amp;" map-string="AND"/><output:character-map character="t" map-string="[T]"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="standalone"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:standalone value="yes"/></output:serialization-parameters></p>\x0A    <p n="standalone-omit"><output:serialization-parameters><output:standalone value="yes"/></output:serialization-parameters></p>\x0A    <p n="doctype"><output:serialization-parameters><output:doctype-system value="a.dtd"/><output:doctype-public value="-//A//B"/></output:serialization-parameters></p>\x0A    <p n="doctype-decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:doctype-system value="a.dtd"/></output:serialization-parameters></p>\x0A    <p n="nfd"><output:serialization-parameters><output:normalization-form value="NFD"/></output:serialization-parameters></p>\x0A    <p n="bom"><output:serialization-parameters><output:byte-order-mark value="yes"/></output:serialization-parameters></p>\x0A    <p n="html-version"><output:serialization-parameters><output:method value="html"/><output:html-version value="5.0"/></output:serialization-parameters></p>\x0A    <p n="media"><output:serialization-parameters><output:media-type value="text/plain"/><output:method value="html"/></output:serialization-parameters></p>\x0A    <p n="no-content-type"><output:serialization-parameters><output:method value="html"/><output:include-content-type value="no"/><output:indent value="no"/></output:serialization-parameters></p>\x0A    <p n="vendor"><output:serialization-parameters><v:indent xmlns:v="urn:v" value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="other-attr"><output:serialization-parameters xmlns:v="urn:v" v:x="1" xml:lang="en"><output:indent value="yes" v:y="2"/></output:serialization-parameters></p>\x0A    <p n="content"><output:serialization-parameters><output:indent value="yes"><x/>t</output:indent></output:serialization-parameters></p>\x0A    <p n="unknown"><output:serialization-parameters><output:outdent value="yes"/></output:serialization-parameters></p>\x0A    <p n="nons"><output:serialization-parameters><indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="badvalue"><output:serialization-parameters><output:indent value="maybe"/></output:serialization-parameters></p>\x0A    <p n="extra-attr"><output:serialization-parameters><output:indent value="yes" value2="no"/></output:serialization-parameters></p>\x0A    <p n="root-attr"><output:serialization-parameters value2="no"><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="dup"><output:serialization-parameters><output:indent value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="dup-vendor"><output:serialization-parameters><v:x xmlns:v="urn:v" value="1"/><v:x xmlns:v="urn:v" value="2"/></output:serialization-parameters></p>\x0A    <p n="wrong-ns"><output:serialization-parameters xmlns:output="urn:wrong"><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="wrong-name"><output:serialization-parameters-wrong><output:indent value="yes"/></output:serialization-parameters-wrong></p>\x0A    <p n="cm-value"><output:serialization-parameters><output:use-character-maps value="yes"/></output:serialization-parameters></p>\x0A    <p n="cm-extra"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x" rate="1"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-other"><output:serialization-parameters><output:use-character-maps><output:character-mapping character="$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-two"><output:serialization-parameters><output:use-character-maps><output:character-map character="$$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-dup"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x"/><output:character-map character="$" map-string="y"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-missing"><output:serialization-parameters><output:use-character-maps><output:character-map character="$"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="method-foo"><output:serialization-parameters><output:method value="foo"/></output:serialization-parameters></p>\x0A    <p n="method-ws"><output:serialization-parameters><output:method value=" text "/></output:serialization-parameters></p>\x0A    <p n="standalone-bad"><output:serialization-parameters><output:standalone value="maybe"/></output:serialization-parameters></p>\x0A    <p n="nf-bad"><output:serialization-parameters><output:normalization-form value="NFX"/></output:serialization-parameters></p>\x0A    <p n="name"><output:serialization-parameters><output:name value="x"/></output:serialization-parameters></p>\x0A    <p n="escape-uri"><output:serialization-parameters><output:method value="html"/><output:escape-uri-attributes value="no"/></output:serialization-parameters></p>\x0A    <p n="undeclare"><output:serialization-parameters><output:undeclare-prefixes value="yes"/></output:serialization-parameters></p>\x0A    <p n="version10"><output:serialization-parameters><output:version value="1.0"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="decl-text"><output:serialization-parameters><output:method value="text"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="sep-text"><output:serialization-parameters><output:method value="text"/><output:item-separator value=", "/></output:serialization-parameters></p>\x0A    <p n="sep-dup"><output:serialization-parameters><output:item-separator value="a"/><output:item-separator value="a"/></output:serialization-parameters></p>\x0A    <p n="mixed"><output:serialization-parameters><output:indent value="yes"/><output:method value="xml"/><output:omit-xml-declaration value="no"/><output:encoding value="UTF-8"/></output:serialization-parameters></p>\x0A  </o>\x0A</r>
+# serialize(/r/data)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data/*:a)
+xs:string <q:a xmlns:q="urn:q" xmlns:unused="urn:unused" x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a>
+# serialize(/r/data/*:a/b)
+xs:string <b xmlns:q="urn:q" xmlns:unused="urn:unused"/>
+# serialize(/r/data/*:a/text())
+xs:string t &amp; &lt;u&gt;
+# serialize(/r/data/*:a/comment())
+xs:string <!--c-->
+# serialize(/r/data/*:a/processing-instruction())
+xs:string <?pi d?>
+# serialize(/r/data/*:a/@x)
+error SENR0001
+# serialize(/r/data/*:a/@*:y)
+error SENR0001
+# serialize(())
+xs:string 
+# serialize(1)
+xs:string 1
+# serialize((1, 2.5, 'a', xs:double('1e20'), true()))
+xs:string 1 2.5 a 1.0E20 true
+# serialize(('a', '', 'b'))
+xs:string a  b
+# serialize((/r/data/c, 'x', 'y', /r/data/c, 3))
+xs:string <c xmlns:q="urn:q" xmlns:unused="urn:unused">]]&gt;</c>x y<c xmlns:q="urn:q" xmlns:unused="urn:unused">]]&gt;</c>3
+# serialize((/r/data/c/text(), /r/data/c/text()))
+xs:string ]]&gt;]]&gt;
+# serialize((/r/data/c/text(), 'a', /r/data/c/text()))
+xs:string ]]&gt;a]]&gt;
+# serialize(xs:untypedAtomic('<&>'))
+xs:string &lt;&amp;&gt;
+# serialize('<a>&amp;</a>')
+xs:string &lt;a&gt;&amp;amp;&lt;/a&gt;
+# serialize(xs:QName('q:a'))
+error FONS0004
+# serialize(QName('urn:q', 'q:a'))
+xs:string q:a
+# serialize(xs:date('2020-01-02'))
+xs:string 2020-01-02
+# serialize(/r/html)
+xs:string <html xmlns:q="urn:q" xmlns:unused="urn:unused"><body><p>x</p><br/></body></html>
+# serialize(/r/data/d)
+xs:string <d xmlns:q="urn:q" xmlns:unused="urn:unused">é€𝄞</d>
+# serialize((/, /))
+xs:string <r xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A  <data><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>\x0A  <html><body><p>x</p><br/></body></html>\x0A  <o xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">\x0A    <p n="empty"><output:serialization-parameters/></p>\x0A    <p n="decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="indent"><output:serialization-parameters><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="indent-ws"><output:serialization-parameters> <!-- c --> <output:indent value=" true "/> text </output:serialization-parameters></p>\x0A    <p n="text"><output:serialization-parameters><output:method value="text"/></output:serialization-parameters></p>\x0A    <p n="html"><output:serialization-parameters><output:method value="html"/></output:serialization-parameters></p>\x0A    <p n="xhtml"><output:serialization-parameters><output:method value="xhtml"/></output:serialization-parameters></p>\x0A    <p n="ascii"><output:serialization-parameters><output:encoding value="US-ASCII"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="latin1"><output:serialization-parameters><output:encoding value="iso-8859-1"/></output:serialization-parameters></p>\x0A    <p n="sep"><output:serialization-parameters><output:item-separator value="|"/></output:serialization-parameters></p>\x0A    <p n="sep-empty"><output:serialization-parameters><output:item-separator value=""/></output:serialization-parameters></p>\x0A    <p n="cdata"><output:serialization-parameters xmlns:p="urn:q"><output:cdata-section-elements value="p:a c Q{}d"/></output:serialization-parameters></p>\x0A    <p n="cdata-default"><output:serialization-parameters xmlns="urn:q"><output:cdata-section-elements value="a"/></output:serialization-parameters></p>\x0A    <p n="cdata-bad"><output:serialization-parameters><output:cdata-section-elements value="z:a"/></output:serialization-parameters></p>\x0A    <p n="charmap"><output:serialization-parameters><output:use-character-maps><output:character-map character="&amp;" map-string="AND"/><output:character-map character="t" map-string="[T]"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="standalone"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:standalone value="yes"/></output:serialization-parameters></p>\x0A    <p n="standalone-omit"><output:serialization-parameters><output:standalone value="yes"/></output:serialization-parameters></p>\x0A    <p n="doctype"><output:serialization-parameters><output:doctype-system value="a.dtd"/><output:doctype-public value="-//A//B"/></output:serialization-parameters></p>\x0A    <p n="doctype-decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:doctype-system value="a.dtd"/></output:serialization-parameters></p>\x0A    <p n="nfd"><output:serialization-parameters><output:normalization-form value="NFD"/></output:serialization-parameters></p>\x0A    <p n="bom"><output:serialization-parameters><output:byte-order-mark value="yes"/></output:serialization-parameters></p>\x0A    <p n="html-version"><output:serialization-parameters><output:method value="html"/><output:html-version value="5.0"/></output:serialization-parameters></p>\x0A    <p n="media"><output:serialization-parameters><output:media-type value="text/plain"/><output:method value="html"/></output:serialization-parameters></p>\x0A    <p n="no-content-type"><output:serialization-parameters><output:method value="html"/><output:include-content-type value="no"/><output:indent value="no"/></output:serialization-parameters></p>\x0A    <p n="vendor"><output:serialization-parameters><v:indent xmlns:v="urn:v" value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="other-attr"><output:serialization-parameters xmlns:v="urn:v" v:x="1" xml:lang="en"><output:indent value="yes" v:y="2"/></output:serialization-parameters></p>\x0A    <p n="content"><output:serialization-parameters><output:indent value="yes"><x/>t</output:indent></output:serialization-parameters></p>\x0A    <p n="unknown"><output:serialization-parameters><output:outdent value="yes"/></output:serialization-parameters></p>\x0A    <p n="nons"><output:serialization-parameters><indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="badvalue"><output:serialization-parameters><output:indent value="maybe"/></output:serialization-parameters></p>\x0A    <p n="extra-attr"><output:serialization-parameters><output:indent value="yes" value2="no"/></output:serialization-parameters></p>\x0A    <p n="root-attr"><output:serialization-parameters value2="no"><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="dup"><output:serialization-parameters><output:indent value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="dup-vendor"><output:serialization-parameters><v:x xmlns:v="urn:v" value="1"/><v:x xmlns:v="urn:v" value="2"/></output:serialization-parameters></p>\x0A    <p n="wrong-ns"><output:serialization-parameters xmlns:output="urn:wrong"><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="wrong-name"><output:serialization-parameters-wrong><output:indent value="yes"/></output:serialization-parameters-wrong></p>\x0A    <p n="cm-value"><output:serialization-parameters><output:use-character-maps value="yes"/></output:serialization-parameters></p>\x0A    <p n="cm-extra"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x" rate="1"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-other"><output:serialization-parameters><output:use-character-maps><output:character-mapping character="$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-two"><output:serialization-parameters><output:use-character-maps><output:character-map character="$$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-dup"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x"/><output:character-map character="$" map-string="y"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-missing"><output:serialization-parameters><output:use-character-maps><output:character-map character="$"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="method-foo"><output:serialization-parameters><output:method value="foo"/></output:serialization-parameters></p>\x0A    <p n="method-ws"><output:serialization-parameters><output:method value=" text "/></output:serialization-parameters></p>\x0A    <p n="standalone-bad"><output:serialization-parameters><output:standalone value="maybe"/></output:serialization-parameters></p>\x0A    <p n="nf-bad"><output:serialization-parameters><output:normalization-form value="NFX"/></output:serialization-parameters></p>\x0A    <p n="name"><output:serialization-parameters><output:name value="x"/></output:serialization-parameters></p>\x0A    <p n="escape-uri"><output:serialization-parameters><output:method value="html"/><output:escape-uri-attributes value="no"/></output:serialization-parameters></p>\x0A    <p n="undeclare"><output:serialization-parameters><output:undeclare-prefixes value="yes"/></output:serialization-parameters></p>\x0A    <p n="version10"><output:serialization-parameters><output:version value="1.0"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="decl-text"><output:serialization-parameters><output:method value="text"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="sep-text"><output:serialization-parameters><output:method value="text"/><output:item-separator value=", "/></output:serialization-parameters></p>\x0A    <p n="sep-dup"><output:serialization-parameters><output:item-separator value="a"/><output:item-separator value="a"/></output:serialization-parameters></p>\x0A    <p n="mixed"><output:serialization-parameters><output:indent value="yes"/><output:method value="xml"/><output:omit-xml-declaration value="no"/><output:encoding value="UTF-8"/></output:serialization-parameters></p>\x0A  </o>\x0A</r><r xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A  <data><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>\x0A  <html><body><p>x</p><br/></body></html>\x0A  <o xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">\x0A    <p n="empty"><output:serialization-parameters/></p>\x0A    <p n="decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="indent"><output:serialization-parameters><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="indent-ws"><output:serialization-parameters> <!-- c --> <output:indent value=" true "/> text </output:serialization-parameters></p>\x0A    <p n="text"><output:serialization-parameters><output:method value="text"/></output:serialization-parameters></p>\x0A    <p n="html"><output:serialization-parameters><output:method value="html"/></output:serialization-parameters></p>\x0A    <p n="xhtml"><output:serialization-parameters><output:method value="xhtml"/></output:serialization-parameters></p>\x0A    <p n="ascii"><output:serialization-parameters><output:encoding value="US-ASCII"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="latin1"><output:serialization-parameters><output:encoding value="iso-8859-1"/></output:serialization-parameters></p>\x0A    <p n="sep"><output:serialization-parameters><output:item-separator value="|"/></output:serialization-parameters></p>\x0A    <p n="sep-empty"><output:serialization-parameters><output:item-separator value=""/></output:serialization-parameters></p>\x0A    <p n="cdata"><output:serialization-parameters xmlns:p="urn:q"><output:cdata-section-elements value="p:a c Q{}d"/></output:serialization-parameters></p>\x0A    <p n="cdata-default"><output:serialization-parameters xmlns="urn:q"><output:cdata-section-elements value="a"/></output:serialization-parameters></p>\x0A    <p n="cdata-bad"><output:serialization-parameters><output:cdata-section-elements value="z:a"/></output:serialization-parameters></p>\x0A    <p n="charmap"><output:serialization-parameters><output:use-character-maps><output:character-map character="&amp;" map-string="AND"/><output:character-map character="t" map-string="[T]"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="standalone"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:standalone value="yes"/></output:serialization-parameters></p>\x0A    <p n="standalone-omit"><output:serialization-parameters><output:standalone value="yes"/></output:serialization-parameters></p>\x0A    <p n="doctype"><output:serialization-parameters><output:doctype-system value="a.dtd"/><output:doctype-public value="-//A//B"/></output:serialization-parameters></p>\x0A    <p n="doctype-decl"><output:serialization-parameters><output:omit-xml-declaration value="no"/><output:doctype-system value="a.dtd"/></output:serialization-parameters></p>\x0A    <p n="nfd"><output:serialization-parameters><output:normalization-form value="NFD"/></output:serialization-parameters></p>\x0A    <p n="bom"><output:serialization-parameters><output:byte-order-mark value="yes"/></output:serialization-parameters></p>\x0A    <p n="html-version"><output:serialization-parameters><output:method value="html"/><output:html-version value="5.0"/></output:serialization-parameters></p>\x0A    <p n="media"><output:serialization-parameters><output:media-type value="text/plain"/><output:method value="html"/></output:serialization-parameters></p>\x0A    <p n="no-content-type"><output:serialization-parameters><output:method value="html"/><output:include-content-type value="no"/><output:indent value="no"/></output:serialization-parameters></p>\x0A    <p n="vendor"><output:serialization-parameters><v:indent xmlns:v="urn:v" value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="other-attr"><output:serialization-parameters xmlns:v="urn:v" v:x="1" xml:lang="en"><output:indent value="yes" v:y="2"/></output:serialization-parameters></p>\x0A    <p n="content"><output:serialization-parameters><output:indent value="yes"><x/>t</output:indent></output:serialization-parameters></p>\x0A    <p n="unknown"><output:serialization-parameters><output:outdent value="yes"/></output:serialization-parameters></p>\x0A    <p n="nons"><output:serialization-parameters><indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="badvalue"><output:serialization-parameters><output:indent value="maybe"/></output:serialization-parameters></p>\x0A    <p n="extra-attr"><output:serialization-parameters><output:indent value="yes" value2="no"/></output:serialization-parameters></p>\x0A    <p n="root-attr"><output:serialization-parameters value2="no"><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="dup"><output:serialization-parameters><output:indent value="yes"/><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="dup-vendor"><output:serialization-parameters><v:x xmlns:v="urn:v" value="1"/><v:x xmlns:v="urn:v" value="2"/></output:serialization-parameters></p>\x0A    <p n="wrong-ns"><output:serialization-parameters xmlns:output="urn:wrong"><output:indent value="yes"/></output:serialization-parameters></p>\x0A    <p n="wrong-name"><output:serialization-parameters-wrong><output:indent value="yes"/></output:serialization-parameters-wrong></p>\x0A    <p n="cm-value"><output:serialization-parameters><output:use-character-maps value="yes"/></output:serialization-parameters></p>\x0A    <p n="cm-extra"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x" rate="1"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-other"><output:serialization-parameters><output:use-character-maps><output:character-mapping character="$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-two"><output:serialization-parameters><output:use-character-maps><output:character-map character="$$" map-string="x"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-dup"><output:serialization-parameters><output:use-character-maps><output:character-map character="$" map-string="x"/><output:character-map character="$" map-string="y"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="cm-missing"><output:serialization-parameters><output:use-character-maps><output:character-map character="$"/></output:use-character-maps></output:serialization-parameters></p>\x0A    <p n="method-foo"><output:serialization-parameters><output:method value="foo"/></output:serialization-parameters></p>\x0A    <p n="method-ws"><output:serialization-parameters><output:method value=" text "/></output:serialization-parameters></p>\x0A    <p n="standalone-bad"><output:serialization-parameters><output:standalone value="maybe"/></output:serialization-parameters></p>\x0A    <p n="nf-bad"><output:serialization-parameters><output:normalization-form value="NFX"/></output:serialization-parameters></p>\x0A    <p n="name"><output:serialization-parameters><output:name value="x"/></output:serialization-parameters></p>\x0A    <p n="escape-uri"><output:serialization-parameters><output:method value="html"/><output:escape-uri-attributes value="no"/></output:serialization-parameters></p>\x0A    <p n="undeclare"><output:serialization-parameters><output:undeclare-prefixes value="yes"/></output:serialization-parameters></p>\x0A    <p n="version10"><output:serialization-parameters><output:version value="1.0"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="decl-text"><output:serialization-parameters><output:method value="text"/><output:omit-xml-declaration value="no"/></output:serialization-parameters></p>\x0A    <p n="sep-text"><output:serialization-parameters><output:method value="text"/><output:item-separator value=", "/></output:serialization-parameters></p>\x0A    <p n="sep-dup"><output:serialization-parameters><output:item-separator value="a"/><output:item-separator value="a"/></output:serialization-parameters></p>\x0A    <p n="mixed"><output:serialization-parameters><output:indent value="yes"/><output:method value="xml"/><output:omit-xml-declaration value="no"/><output:encoding value="UTF-8"/></output:serialization-parameters></p>\x0A  </o>\x0A</r>
+# serialize(/r/data, ())
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, 1)
+error XPTY0004
+# serialize(/r/data, 'x')
+error XPTY0004
+# serialize(/r/data, /r/o/p[1])
+error XPTY0004
+# serialize(/r/data, /r/o/p/*)
+error XPTY0004
+# serialize(/r/data, /r/o/p[@n='empty']/*/@*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# string-length(serialize(/))
+xs:integer 8341
+# serialize(/r/data/c, ())
+xs:string <c xmlns:q="urn:q" xmlns:unused="urn:unused">]]&gt;</c>
+# serialize(parse-xml('<a/>'), ())
+xs:string <a/>
+# serialize(parse-xml('<!--c--><?pi d?><a/>'))
+xs:string <!--c--><?pi d?><a/>
+# serialize(parse-xml-fragment('a<b/>c'))
+xs:string a<b/>c
+# serialize(analyze-string('ab', 'a'))
+xs:string <analyze-string-result xmlns="http://www.w3.org/2005/xpath-functions"><match>a</match><non-match>b</non-match></analyze-string-result>
+# serialize(1 to 5, /r/o/p[@n='sep']/*)
+xs:string 1|2|3|4|5
+# serialize(/r/data/*, /r/o/p[@n='sep']/*)
+xs:string <q:a xmlns:q="urn:q" xmlns:unused="urn:unused" x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a>|<c xmlns:q="urn:q" xmlns:unused="urn:unused">]]&gt;</c>|<d xmlns:q="urn:q" xmlns:unused="urn:unused">é€𝄞</d>
+# serialize((/r/data/c, 1, 2), /r/o/p[@n='sep-empty']/*)
+xs:string <c xmlns:q="urn:q" xmlns:unused="urn:unused">]]&gt;</c>12
+# serialize((1, 2), /r/o/p[@n='sep-text']/*)
+xs:string 1, 2
+# serialize((/r/data/c, 1, 2), /r/o/p[@n='sep-text']/*)
+xs:string ]]>, 1, 2
+# serialize(/r/data/c, /r/o/p[@n='sep']/*)
+xs:string <c xmlns:q="urn:q" xmlns:unused="urn:unused">]]&gt;</c>
+# serialize((), /r/o/p[@n='sep']/*)
+xs:string 
+# serialize(/r/html, /r/o/p[@n='html']/*)
+xs:string <!DOCTYPE HTML>\x0A<html xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <body>\x0A      <p>x</p><br></body>\x0A</html>
+# serialize(/r/html, /r/o/p[@n='indent']/*)
+xs:string <html xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <body>\x0A      <p>x</p>\x0A      <br/>\x0A   </body>\x0A</html>\x0A
+# serialize(/r/html, /r/o/p[@n='xhtml']/*)
+xs:string <html xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <body>\x0A      <p>x</p><br></br></body>\x0A</html>
+# serialize(/r/html/body/p, /r/o/p[@n='html']/*)
+xs:string <p xmlns:q="urn:q" xmlns:unused="urn:unused">x</p>
+# serialize(/r/html, /r/o/p[@n='media']/*)
+xs:string <!DOCTYPE HTML>\x0A<html xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <body>\x0A      <p>x</p><br></body>\x0A</html>
+# serialize(/r/html, /r/o/p[@n='no-content-type']/*)
+xs:string <!DOCTYPE HTML><html xmlns:q="urn:q" xmlns:unused="urn:unused"><body><p>x</p><br></body></html>
+# serialize(/r/html, /r/o/p[@n='html-version']/*)
+xs:string <!DOCTYPE HTML>\x0A<html xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <body>\x0A      <p>x</p><br></body>\x0A</html>
+# serialize(/r/data, /r/o/p[@n='html']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d></q:a><c>]]&gt;</c>\x0A   <d>é€𝄞</d></data>
+# serialize(/r/data/d, /r/o/p[@n='ascii']/*)
+xs:string <?xml version="1.0" encoding="US-ASCII"?><d xmlns:q="urn:q" xmlns:unused="urn:unused">&#xe9;&#x20ac;&#x1d11e;</d>
+# serialize(/r/data/d, /r/o/p[@n='latin1']/*)
+xs:string <d xmlns:q="urn:q" xmlns:unused="urn:unused">é&#x20ac;&#x1d11e;</d>
+# serialize(/r/data/d/text(), /r/o/p[@n='latin1']/*)
+xs:string é&#x20ac;&#x1d11e;
+# serialize(/r/data/d, /r/o/p[@n='text']/*)
+xs:string é€𝄞
+# serialize('a&lt;', /r/o/p[@n='text']/*)
+xs:string a&lt;
+# serialize(parse-xml('<a>&#xE9;</a>'), /r/o/p[@n='nfd']/*)
+xs:string <a>é</a>
+# string-to-codepoints(serialize(parse-xml('<a>&#xE9;</a>'), /r/o/p[@n='nfd']/*))
+xs:integer 60
+xs:integer 97
+xs:integer 62
+xs:integer 101
+xs:integer 769
+xs:integer 60
+xs:integer 47
+xs:integer 97
+xs:integer 62
+# string-to-codepoints(serialize(/r/data/c, /r/o/p[@n='bom']/*))
+xs:integer 65279
+xs:integer 60
+xs:integer 99
+xs:integer 32
+xs:integer 120
+xs:integer 109
+xs:integer 108
+xs:integer 110
+xs:integer 115
+xs:integer 58
+xs:integer 113
+xs:integer 61
+xs:integer 34
+xs:integer 117
+xs:integer 114
+xs:integer 110
+xs:integer 58
+xs:integer 113
+xs:integer 34
+xs:integer 32
+xs:integer 120
+xs:integer 109
+xs:integer 108
+xs:integer 110
+xs:integer 115
+xs:integer 58
+xs:integer 117
+xs:integer 110
+xs:integer 117
+xs:integer 115
+xs:integer 101
+xs:integer 100
+xs:integer 61
+xs:integer 34
+xs:integer 117
+xs:integer 114
+xs:integer 110
+xs:integer 58
+xs:integer 117
+xs:integer 110
+xs:integer 117
+xs:integer 115
+xs:integer 101
+xs:integer 100
+xs:integer 34
+xs:integer 62
+xs:integer 93
+xs:integer 93
+xs:integer 38
+xs:integer 103
+xs:integer 116
+xs:integer 59
+xs:integer 60
+xs:integer 47
+xs:integer 99
+xs:integer 62
+# serialize(/r/data, /r/o/p[@n='empty']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='decl']/*)
+xs:string <?xml version="1.0" encoding="UTF-8"?><data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='indent']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/>\x0A      <!--c-->\x0A      <?pi d?>\x0A   </q:a>\x0A   <c>]]&gt;</c>\x0A   <d>é€𝄞</d>\x0A</data>\x0A
+# serialize(/r/data, /r/o/p[@n='indent-ws']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/>\x0A      <!--c-->\x0A      <?pi d?>\x0A   </q:a>\x0A   <c>]]&gt;</c>\x0A   <d>é€𝄞</d>\x0A</data>\x0A
+# serialize(/r/data, /r/o/p[@n='text']/*)
+xs:string t & <u>]]>é€𝄞
+# serialize(/r/data, /r/o/p[@n='html']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d></q:a><c>]]&gt;</c>\x0A   <d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='xhtml']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d?></q:a><c>]]&gt;</c>\x0A   <d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='ascii']/*)
+xs:string <?xml version="1.0" encoding="US-ASCII"?><data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>&#xe9;&#x20ac;&#x1d11e;</d></data>
+# serialize(/r/data, /r/o/p[@n='latin1']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é&#x20ac;&#x1d11e;</d></data>
+# serialize(/r/data, /r/o/p[@n='sep']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='sep-empty']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='cdata']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;"><![CDATA[t & <u>]]><b/><!--c--><?pi d?></q:a><c><![CDATA[]]]]><![CDATA[>]]></c><d><![CDATA[é€𝄞]]></d></data>
+# serialize(/r/data, /r/o/p[@n='cdata-default']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;"><![CDATA[t & <u>]]><b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='cdata-bad']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='charmap']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y='&#34;2&#34;'>[T] AND &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='standalone']/*)
+xs:string <?xml version="1.0" encoding="UTF-8" standalone="yes"?><data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='standalone-omit']/*)
+error SEPM0009
+# serialize(/r/data, /r/o/p[@n='doctype']/*)
+xs:string \x0A<!DOCTYPE data\x0A  PUBLIC "-//A//B" "a.dtd">\x0A<data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='doctype-decl']/*)
+xs:string <?xml version="1.0" encoding="UTF-8"?>\x0A<!DOCTYPE data\x0A  SYSTEM "a.dtd">\x0A<data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='nfd']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='bom']/*)
+xs:string ﻿<data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='html-version']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d></q:a><c>]]&gt;</c>\x0A   <d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='media']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d></q:a><c>]]&gt;</c>\x0A   <d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='no-content-type']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='vendor']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/>\x0A      <!--c-->\x0A      <?pi d?>\x0A   </q:a>\x0A   <c>]]&gt;</c>\x0A   <d>é€𝄞</d>\x0A</data>\x0A
+# serialize(/r/data, /r/o/p[@n='other-attr']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/>\x0A      <!--c-->\x0A      <?pi d?>\x0A   </q:a>\x0A   <c>]]&gt;</c>\x0A   <d>é€𝄞</d>\x0A</data>\x0A
+# serialize(/r/data, /r/o/p[@n='content']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/>\x0A      <!--c-->\x0A      <?pi d?>\x0A   </q:a>\x0A   <c>]]&gt;</c>\x0A   <d>é€𝄞</d>\x0A</data>\x0A
+# serialize(/r/data, /r/o/p[@n='unknown']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='nons']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='badvalue']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='extra-attr']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='root-attr']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='dup']/*)
+error SEPM0019
+# serialize(/r/data, /r/o/p[@n='dup-vendor']/*)
+error SEPM0019
+# serialize(/r/data, /r/o/p[@n='wrong-ns']/*)
+error XPTY0004
+# serialize(/r/data, /r/o/p[@n='wrong-name']/*)
+error XPTY0004
+# serialize(/r/data, /r/o/p[@n='cm-value']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='cm-extra']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='cm-other']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='cm-two']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='cm-dup']/*)
+error SEPM0018
+# serialize(/r/data, /r/o/p[@n='method-foo']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='method-ws']/*)
+xs:string t & <u>]]>é€𝄞
+# serialize(/r/data, /r/o/p[@n='standalone-bad']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='nf-bad']/*)
+error SESU0011
+# serialize(/r/data, /r/o/p[@n='name']/*)
+error SEPM0017
+# serialize(/r/data, /r/o/p[@n='escape-uri']/*)
+xs:string <data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b></b><!--c--><?pi d></q:a><c>]]&gt;</c>\x0A   <d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='undeclare']/*)
+error SEPM0010
+# serialize(/r/data, /r/o/p[@n='version10']/*)
+xs:string <?xml version="1.0" encoding="UTF-8"?><data xmlns:q="urn:q" xmlns:unused="urn:unused"><q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/><!--c--><?pi d?></q:a><c>]]&gt;</c><d>é€𝄞</d></data>
+# serialize(/r/data, /r/o/p[@n='decl-text']/*)
+xs:string t & <u>]]>é€𝄞
+# serialize(/r/data, /r/o/p[@n='sep-text']/*)
+xs:string t & <u>]]>é€𝄞
+# serialize(/r/data, /r/o/p[@n='sep-dup']/*)
+error SEPM0019
+# serialize(/r/data, /r/o/p[@n='mixed']/*)
+xs:string <?xml version="1.0" encoding="UTF-8"?>\x0A<data xmlns:q="urn:q" xmlns:unused="urn:unused">\x0A   <q:a x="1" q:y="&#34;2&#34;">t &amp; &lt;u&gt;<b/>\x0A      <!--c-->\x0A      <?pi d?>\x0A   </q:a>\x0A   <c>]]&gt;</c>\x0A   <d>é€𝄞</d>\x0A</data>\x0A
+# serialize((1,2,3), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:item-separator value="#absent"/></output:serialization-parameters>')/*)
+xs:string 1 2 3
+# serialize((1,2,3), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:item-separator value=" #absent "/></output:serialization-parameters>')/*)
+xs:string 1 #absent 2 #absent 3
+# serialize(parse-xml('<r xmlns:p="urn:p"><a xmlns:p="urn:p"/><b xmlns:p="urn:q"><c xmlns:p="urn:p"/></b><d xmlns="u"><e xmlns="u"/><f xmlns=""><g xmlns=""/></f></d></r>'))
+xs:string <r xmlns:p="urn:p"><a/><b xmlns:p="urn:q"><c xmlns:p="urn:p"/></b><d xmlns="u"><e/><f xmlns=""><g/></f></d></r>
+# serialize(parse-xml('<r xmlns:p="urn:p"><a xmlns:p="urn:p"/></r>')/r/a)
+xs:string <a xmlns:p="urn:p"/>
+# serialize(parse-xml-fragment('<a xmlns="u"><b xmlns="u"/></a><c/>'))
+xs:string <a xmlns="u"><b/></a><c/>
+# serialize(parse-xml('<r>one</r>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="Q{}text"/></output:serialization-parameters>')/*)
+xs:string one
+# serialize(parse-xml('<r>one</r>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="v:text"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<r>one</r>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="Q{}1x"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<html/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="html"/><output:html-version value="5.00"/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML>\x0A<html></html>
+# serialize(parse-xml('<html/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="html"/><output:html-version value="+5."/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML>\x0A<html></html>
+# serialize(parse-xml('<html/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="html"/><output:html-version value="abc"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<html/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:method value="html"/><output:html-version value="."/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<html/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:html-version value=" 5 "/></output:serialization-parameters>')/*)
+xs:string <html/>
+# serialize(parse-xml('<r/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:normalization-form value="bad form"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<r/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:normalization-form value=""/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<r/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:u="urn:u"><output:normalization-form value="a-b"/></output:serialization-parameters>')/*)
+error SESU0011
+# serialize(parse-xml('<r/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:normalization-form value="a/b"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<r xmlns=""><s xmlns=""/></r>'))
+xs:string <r><s/></r>
+# serialize(parse-xml-fragment('<r xmlns=""/>'))
+xs:string <r/>
+# serialize(parse-xml('<html><br/></html>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="html"/><output:version value="4.0"/><output:html-version value="5.0"/><output:indent value="no"/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML><html><br></html>

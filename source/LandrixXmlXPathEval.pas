@@ -445,6 +445,7 @@ type
     function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
     function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
     function KeepTree(Tree: TLandrixXmlXPathTree): Integer;
+    function SerializeItems(const Items: TLandrixXmlXPathSequence; Params: Integer): TLandrixXmlUtf8;
     function StringOf(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }
@@ -661,7 +662,8 @@ implementation
 
 uses
   LandrixXmlReader,
-  LandrixXmlXPathFormat;
+  LandrixXmlXPathFormat,
+  LandrixXmlXPathSerialize;
 
 {$I LandrixXmlCaseData.inc}
 
@@ -1438,7 +1440,7 @@ const
   NotNumeric = [xfnNot, xfnTrue, xfnFalse, xfnBoolean, xfnExists, xfnEmpty, xfnContains, xfnStartsWith,
     xfnEndsWith, xfnMatches, xfnString, xfnNormalizeSpace, xfnConcat, xfnUpperCase, xfnLowerCase, xfnName,
     xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost, xfnAnalyzeString,
-    xfnParseXml, xfnParseXmlFragment];
+    xfnParseXml, xfnParseXmlFragment, xfnSerialize];
 
   function UsesPosition(I: Integer): Boolean;
   var

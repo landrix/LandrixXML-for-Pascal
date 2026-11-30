@@ -269,7 +269,7 @@ uses
   LandrixXmlReader,
   LandrixXmlXsltCompiler,
   LandrixXmlXsltRuntime,
-  LandrixXmlXsltOutput;
+  LandrixXmlXPathSerialize;
 
 { the byte index of Sub in S (0 if none), without a conversion to string }
 function Pos8(const Sub, S: TLandrixXmlUtf8): Integer;
@@ -585,12 +585,12 @@ end;
 
 function TLandrixXmlXsltResultDocument.OutputProperty(const Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin
-  Result := TXsltOutputProperties(FProperties).Value(Name, '');
+  Result := TXPathOutputProperties(FProperties).Value(Name, '');
 end;
 
 procedure TLandrixXmlXsltResultDocument.Serialize(Output: TStream);
 begin
-  XsltSerialize(FTree, TXsltOutputProperties(FProperties), Output, False);
+  XPathSerialize(FTree, TXPathOutputProperties(FProperties), Output, False);
 end;
 
 function TLandrixXmlXsltResultDocument.SerializeToUtf8: TLandrixXmlUtf8;
@@ -600,7 +600,7 @@ begin
   Result := '';
   M := TMemoryStream.Create;
   try
-    XsltSerialize(FTree, TXsltOutputProperties(FProperties), M, True);
+    XPathSerialize(FTree, TXPathOutputProperties(FProperties), M, True);
     SetLength(Result, Integer(M.Size));
     M.Position := 0;
     if M.Size > 0 then
@@ -734,7 +734,7 @@ var
   I: Integer;
 begin
   { the checks of xsl:output }
-  case XsltOutputPropertyStatus(Name, Value) of
+  case XPathOutputPropertyStatus(Name, Value) of
     xosUnsupported:
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property ' +
         LandrixXmlUtf8ToString(Name) + '="' + LandrixXmlUtf8ToString(Value) + '" is not supported', '', 0, 0);
@@ -812,12 +812,12 @@ begin
 end;
 
 { One run into Target; Output: the output properties in effect (a
-  TXsltOutputProperties the caller frees). }
+  TXPathOutputProperties the caller frees). }
 procedure TLandrixXmlXsltTransformer.Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject);
 var
   Settings: TXsltRunSettings;
   I: Integer;
-  Props: TXsltOutputProperties;
+  Props: TXPathOutputProperties;
 begin
   Output := nil;
   FMessages.Clear;
@@ -838,19 +838,19 @@ begin
     Settings.Messages := FMessages;
     Settings.BaseOutputUri := FBaseOutputUri;
     Settings.ResultDocuments := FResultDocuments;
-    Settings.PrincipalRaw := TXsltOutputProperties.Create;
+    Settings.PrincipalRaw := TXPathOutputProperties.Create;
     RunAsXslt(FStylesheet.Compiled, Settings, Source, Target);
     { the properties of an xsl:result-document that made the principal
       result (with its raw parts), else those of xsl:output }
-    Props := TXsltOutputProperties(Settings.PrincipalProperties);
+    Props := TXPathOutputProperties(Settings.PrincipalProperties);
     Settings.PrincipalProperties := nil;
     if Props = nil then
     begin
       Props := XsltOutputProperties(FStylesheet.Compiled);
-      Props.TakeRaw(TXsltOutputProperties(Settings.PrincipalRaw));
+      Props.TakeRaw(TXPathOutputProperties(Settings.PrincipalRaw));
     end;
   finally
-    TXsltOutputProperties(Settings.PrincipalProperties).Free;
+    TXPathOutputProperties(Settings.PrincipalProperties).Free;
     Settings.PrincipalRaw.Free;
     Settings.Free;
   end;
@@ -879,7 +879,7 @@ begin
   try
     Run(Source, Target, Props);
     try
-      XsltSerialize(Target, TXsltOutputProperties(Props), Output, False);
+      XPathSerialize(Target, TXPathOutputProperties(Props), Output, False);
     except
       { no results after an error }
       FResultDocuments.Clear;
@@ -904,7 +904,7 @@ begin
   try
     Run(Source, Target, Props);
     try
-      XsltSerialize(Target, TXsltOutputProperties(Props), M, True);
+      XPathSerialize(Target, TXPathOutputProperties(Props), M, True);
     except
       { no results after an error }
       FResultDocuments.Clear;

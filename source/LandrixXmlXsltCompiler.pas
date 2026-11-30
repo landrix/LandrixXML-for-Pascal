@@ -42,7 +42,7 @@ uses
   LandrixXmlXPath,
   LandrixXmlXPathEval,
   LandrixXmlXslt,
-  LandrixXmlXsltOutput,
+  LandrixXmlXPathSerialize,
   LandrixXmlXPathFormat;
 
 const
@@ -311,7 +311,7 @@ type
     SetNames: TLandrixXmlUtf8Array;
     Sets: TList;
     { xsl:result-document: the character map of its use-character-maps
-      (a TXsltOutputProperties with the mappings only, owned; nil if
+      (a TXPathOutputProperties with the mappings only, owned; nil if
       none), added to that of the output definition }
     MapProps: TObject;
     { xsl:iterate: its xsl:on-completion (an xskSequence with Select or
@@ -444,9 +444,9 @@ type
       import precedence, then declaration order; the list is owned }
     AttributeSets: TStringList;
     Expressions: TObjectList;
-    Output: TXsltOutputProperties;
+    Output: TXPathOutputProperties;
     { the named output definitions (xsl:output with name): Clark name ->
-      TXsltOutputProperties, owned }
+      TXPathOutputProperties, owned }
     NamedOutputs: TStringList;
     { the functions of every static context (see the unit comment) }
     FunctionUris: TLandrixXmlUtf8Array;
@@ -527,7 +527,7 @@ function XsltParameterCount(Compiled: TObject): Integer;
 function XsltParameterName(Compiled: TObject; Index: Integer): TLandrixXmlUtf8;
 function XsltParameterRequired(Compiled: TObject; Index: Integer): Boolean;
 { a copy of the stylesheet's output properties; the caller frees it }
-function XsltOutputProperties(Compiled: TObject): TXsltOutputProperties;
+function XsltOutputProperties(Compiled: TObject): TXPathOutputProperties;
 { the Clark name of an expanded name }
 function XsltClarkOf(const NamespaceUri, LocalName: TLandrixXmlUtf8): TLandrixXmlUtf8;
 
@@ -781,7 +781,7 @@ begin
   AttributeSets.CaseSensitive := True;
   AttributeSets.Sorted := True;
   Expressions := TObjectList.Create;
-  Output := TXsltOutputProperties.Create;
+  Output := TXPathOutputProperties.Create;
   NamedOutputs := TXsltStringList.Create;
   NamedOutputs.CaseSensitive := True;
   NamedOutputs.Sorted := True;
@@ -885,7 +885,7 @@ begin
   Result := ParameterAt(Compiled, Index).Required;
 end;
 
-function XsltOutputProperties(Compiled: TObject): TXsltOutputProperties;
+function XsltOutputProperties(Compiled: TObject): TXPathOutputProperties;
 begin
   Result := TXsltCompiled(Compiled).Output.Clone;
 end;
@@ -951,7 +951,7 @@ type
       higher precedence replaces both) }
     Duplicate: Boolean;
     UseNames: TLandrixXmlUtf8Array;
-    Chars: TXsltCardinalArray;
+    Chars: TXPathCardinalArray;
     Strings: TLandrixXmlUtf8Array;
   end;
 
@@ -974,7 +974,7 @@ type
     names of a replaced xsl:character-map, only checked) }
   TMapRef = class
   public
-    Props: TXsltOutputProperties;
+    Props: TXPathOutputProperties;
     Module: TModule;
     Element: Integer;
     Names: TLandrixXmlUtf8Array;
@@ -1132,10 +1132,10 @@ type
     function UseAttributeSets(M: TModule; E: Integer; const Names: TLandrixXmlUtf8): TXsltInstr;
     procedure CompileAttributeSet(D: TDecl);
     function MapNames(M: TModule; E: Integer; const Names: TLandrixXmlUtf8): TLandrixXmlUtf8Array;
-    procedure AddMapRef(Props: TXsltOutputProperties; M: TModule; E: Integer; const Names: TLandrixXmlUtf8);
+    procedure AddMapRef(Props: TXPathOutputProperties; M: TModule; E: Integer; const Names: TLandrixXmlUtf8);
     procedure CompileCharacterMap(D: TDecl);
     procedure KeepMapNames(Map: TCharMap);
-    procedure ComposeMap(Map: TCharMap; Props: TXsltOutputProperties);
+    procedure ComposeMap(Map: TCharMap; Props: TXPathOutputProperties);
     procedure FinishCharacterMaps;
     procedure CompileNamespaceAlias(D: TDecl);
     procedure ApplyAlias(Instr: TXsltInstr);
@@ -3522,8 +3522,8 @@ begin
       if L = 'use-character-maps' then
       begin
         if Result.MapProps = nil then
-          Result.MapProps := TXsltOutputProperties.Create;
-        AddMapRef(TXsltOutputProperties(Result.MapProps), M, E, V);
+          Result.MapProps := TXPathOutputProperties.Create;
+        AddMapRef(TXPathOutputProperties(Result.MapProps), M, E, V);
         Continue;
       end;
       if L = 'cdata-section-elements' then
@@ -3540,7 +3540,7 @@ begin
       else
         Name := L;
       if (L = 'name') or (L = 'version') or
-        (XsltOutputPropertyStatus(Name, 'yes') = xosUnknown) then
+        (XPathOutputPropertyStatus(Name, 'yes') = xosUnknown) then
       begin
         { forwards compatible: an unknown attribute is ignored }
         if not Forwards(M, E) then
@@ -3550,7 +3550,7 @@ begin
       A := CompileAvt(M, E, V, Scope);
       V := LiteralOf(A);
       if A.IsLiteral then
-        case XsltOutputPropertyStatus(Name, Trim8(V)) of
+        case XPathOutputPropertyStatus(Name, Trim8(V)) of
           xosUnsupported:
             Unsupported(M, E, 'xsl:result-document ' + LandrixXmlUtf8ToString(L) + '="' +
               LandrixXmlUtf8ToString(Trim8(V)) + '"');
@@ -6282,7 +6282,7 @@ begin
   end;
 end;
 
-procedure TCompiler.AddMapRef(Props: TXsltOutputProperties; M: TModule; E: Integer; const Names: TLandrixXmlUtf8);
+procedure TCompiler.AddMapRef(Props: TXPathOutputProperties; M: TModule; E: Integer; const Names: TLandrixXmlUtf8);
 var
   R: TMapRef;
   N: TLandrixXmlUtf8Array;
@@ -6418,7 +6418,7 @@ begin
 end;
 
 { the mappings of Map into Props: those of its maps first, then its own }
-procedure TCompiler.ComposeMap(Map: TCharMap; Props: TXsltOutputProperties);
+procedure TCompiler.ComposeMap(Map: TCharMap; Props: TXPathOutputProperties);
 var
   I, P: Integer;
 begin
@@ -6744,7 +6744,7 @@ var
   I, P, K: Integer;
   M: TModule;
   L, V, Name, Bad: TLandrixXmlUtf8;
-  Target: TXsltOutputProperties;
+  Target: TXPathOutputProperties;
   Prefixes, Uris: TLandrixXmlUtf8Array;
 begin
   M := D.Module;
@@ -6766,10 +6766,10 @@ begin
     else
       Name := DeclName(M, D.Element, Trim8(Name));
     if FC.NamedOutputs.Find(LandrixXmlUtf8ToKey(Name), P) then
-      Target := TXsltOutputProperties(FC.NamedOutputs.Objects[P])
+      Target := TXPathOutputProperties(FC.NamedOutputs.Objects[P])
     else
     begin
-      Target := TXsltOutputProperties.Create;
+      Target := TXPathOutputProperties.Create;
       FC.NamedOutputs.AddObject(LandrixXmlUtf8ToKey(Name), Target);
     end;
   end;
@@ -6805,7 +6805,7 @@ begin
       Continue;
     end;
     V := Trim8(M.Tree.ValueUtf8(I));
-    case XsltOutputPropertyStatus(L, V) of
+    case XPathOutputPropertyStatus(L, V) of
       xosUnsupported:
         Unsupported(M, D.Element, 'xsl:output ' + LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '"');
       xosUnknown:

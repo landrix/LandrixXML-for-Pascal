@@ -239,7 +239,7 @@ type
     { XPath 3.0: not in profile xppXPath20 }
     xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime,
     xfnHead, xfnTail, xfnContainsToken, xfnHasChildren, xfnInnermost, xfnOutermost, xfnPath,
-    xfnFormatInteger, xfnAnalyzeString, xfnParseXml, xfnParseXmlFragment,
+    xfnFormatInteger, xfnAnalyzeString, xfnParseXml, xfnParseXmlFragment, xfnSerialize,
     { the math namespace }
     xfnMathPi, xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathPow, xfnMathSqrt,
     xfnMathSin, xfnMathCos, xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathAtan2
@@ -588,6 +588,7 @@ const
     (Name: 'analyze-string'; MinArgs: 2; MaxArgs: 3; Xs: False),
     (Name: 'parse-xml'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'parse-xml-fragment'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'serialize'; MinArgs: 1; MaxArgs: 2; Xs: False),
     (Name: 'pi'; MinArgs: 0; MaxArgs: 0; Xs: False),
     (Name: 'exp'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'exp10'; MinArgs: 1; MaxArgs: 1; Xs: False),

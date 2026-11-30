@@ -55,7 +55,7 @@ uses
   LandrixXmlXPath,
   LandrixXmlXPathEval,
   LandrixXmlXslt,
-  LandrixXmlXsltOutput;
+  LandrixXmlXPathSerialize;
 
 const
   ResultName = 'result';
@@ -195,17 +195,17 @@ var
 procedure WritePlainXml(Tree: TLandrixXmlXPathTree; const FileName: string; const Done, ErrorPrefix: TLandrixXmlUtf8);
 var
   Stream: TFileStream;
-  Props: TXsltOutputProperties;
+  Props: TXPathOutputProperties;
 begin
   Stream := nil;
-  Props := TXsltOutputProperties.Create;
+  Props := TXPathOutputProperties.Create;
   try
     try
       Props.SetValue('method', 'xml');
       Props.SetValue('indent', 'no');
       Props.SetValue('omit-xml-declaration', 'yes');
       Stream := TFileStream.Create(FileName, fmCreate);
-      XsltSerialize(Tree, Props, Stream, True);
+      XPathSerialize(Tree, Props, Stream, True);
       Put(Done);
     finally
       Stream.Free;

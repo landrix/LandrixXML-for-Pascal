@@ -17,7 +17,7 @@
   with "as", template results with "as"): nodes it constructs become
   trees without document node, added to the evaluator with AddTree.
 
-  The principal result is built as a tree; LandrixXmlXsltOutput
+  The principal result is built as a tree; LandrixXmlXPathSerialize
   serializes it. Templates and stylesheet functions run in frames of
   their own (PushFrame). XPath errors escaping an instruction get its
   module and line. }
@@ -63,12 +63,12 @@ type
       results (TLandrixXmlXsltResultDocument) go to after a successful
       run (owned by the transformer), and the output properties of an
       xsl:result-document that made the principal result
-      (TXsltOutputProperties for the caller to free; nil if none) }
+      (TXPathOutputProperties for the caller to free; nil if none) }
     BaseOutputUri: TLandrixXmlUtf8;
     ResultDocuments: TObjectList;
     PrincipalProperties: TObject;
     { disable-output-escaping: the raw parts of the principal result are
-      added to this TXsltOutputProperties (owned by the caller; nil: they
+      added to this TXPathOutputProperties (owned by the caller; nil: they
       are ignored) }
     PrincipalRaw: TObject;
     procedure AddParameter(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
@@ -88,7 +88,7 @@ uses
   LandrixXmlReader,
   LandrixXmlUnicode,
   LandrixXmlRegex,
-  LandrixXmlXsltOutput;
+  LandrixXmlXPathSerialize;
 
 type
   TRun = class;
@@ -152,7 +152,7 @@ type
     FAttributesAsText: Boolean;
     { a final result tree: where its raw text parts go (nil for a
       temporary tree: disable-output-escaping is ignored) }
-    FRawProps: TXsltOutputProperties;
+    FRawProps: TXPathOutputProperties;
     { xsl:document: raw text is not supported (Saxon keeps it raw);
       xsl:message: a raw text item is plain text (only the string counts) }
     FRawFails: Boolean;
@@ -336,7 +336,7 @@ type
     FResults: TObjectList;
     FResultUris: TStringList;
     FPrincipal: TLandrixXmlXPathTree;
-    FPrincipalProps: TXsltOutputProperties;
+    FPrincipalProps: TXPathOutputProperties;
     FImplicit: TLandrixXmlXPathTree;
     FImplicitReceiver: TTreeReceiver;
     { per module: static-base-uri() and resolve-uri(.) with its URI }
@@ -3702,7 +3702,7 @@ end;
 procedure TRun.DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
   Href, Uri, Name, V, Names, Bad: TLandrixXmlUtf8;
-  Props: TXsltOutputProperties;
+  Props: TXPathOutputProperties;
   T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
   I, P, Index: Integer;
@@ -3726,13 +3726,13 @@ begin
       if not FC.NamedOutputs.Find(LandrixXmlUtf8ToKey(XsltFormatClark(Name, Instr.ScopePrefixes,
         Instr.ScopeUris)), P) then
         Fail(Instr, 'XTDE1460', 'no xsl:output named ' + LandrixXmlUtf8ToString(Name));
-      Props := TXsltOutputProperties(FC.NamedOutputs.Objects[P]).Clone;
+      Props := TXPathOutputProperties(FC.NamedOutputs.Objects[P]).Clone;
     end
     else
       Props := FC.Output.Clone;
     { use-character-maps: added to the maps of the output definition }
     if Instr.MapProps <> nil then
-      Props.AddMappings(TXsltOutputProperties(Instr.MapProps));
+      Props.AddMappings(TXPathOutputProperties(Instr.MapProps));
     { cdata-section-elements: added to the output definition's }
     if Instr.CDataAvt <> nil then
     begin
@@ -3749,7 +3749,7 @@ begin
     for I := 0 to Integer(Length(Instr.OutputNames)) - 1 do
     begin
       V := Trim8(EvalAvt(Instr, Instr.OutputAvts[I], Focus));
-      case XsltOutputPropertyStatus(Instr.OutputNames[I], V) of
+      case XPathOutputPropertyStatus(Instr.OutputNames[I], V) of
         xosUnsupported:
           raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
             LandrixXmlUtf8ToString(Instr.OutputNames[I]) + '="' + LandrixXmlUtf8ToString(V) + '" is not supported',
@@ -6167,7 +6167,7 @@ begin
   Params := nil;
   Target.BeginBuild(True);
   R := TTreeReceiver.Create(Self, Target, True);
-  R.FRawProps := TXsltOutputProperties(FSettings.PrincipalRaw);
+  R.FRawProps := TXPathOutputProperties(FSettings.PrincipalRaw);
   FImplicit := Target;
   FImplicitReceiver := R;
   try

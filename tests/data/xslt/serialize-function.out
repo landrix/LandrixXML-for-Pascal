@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?><out xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:p="urn:p"><source>&lt;order xmlns:unused="urn:u" id="o-1"&gt;&lt;line qty="2"&gt;Pen&lt;/line&gt;&lt;line qty="1"&gt;Ink &amp;amp; paper&lt;/line&gt;&lt;/order&gt;</source><tree>&lt;p:list xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:p="urn:p" xmlns:x="urn:x"&gt;&lt;item n="1"&gt;a &amp;amp; b&lt;/item&gt;&lt;item n="2"/&gt;&lt;x:note&gt;&amp;lt;t&amp;gt;&lt;/x:note&gt;&lt;/p:list&gt;</tree><item>&lt;item xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:p="urn:p" xmlns:x="urn:x" n="1"&gt;a &amp;amp; b&lt;/item&gt;</item><indented>&lt;p:list xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"
+        xmlns:p="urn:p"
+        xmlns:x="urn:x"&gt;
+   &lt;item n="1"&gt;a &amp;amp; b&lt;/item&gt;
+   &lt;item n="2"/&gt;
+   &lt;x:note&gt;&amp;lt;t&amp;gt;&lt;/x:note&gt;
+&lt;/p:list&gt;
+</indented><atomic>1 two 3.5 o-1</atomic><separated>&lt;item xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:p="urn:p" xmlns:x="urn:x" n="1"&gt;a &amp;amp; b&lt;/item&gt;; &lt;item xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:p="urn:p" xmlns:x="urn:x" n="2"/&gt;; 7</separated><mapped>&lt;?xml version="1.0" encoding="UTF-8"?&gt;&lt;p:list xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:p="urn:p" xmlns:x="urn:x"&gt;&lt;item n="1"&gt;a + b&lt;/item&gt;&lt;item n="2"/&gt;&lt;x:note&gt;&lt;![CDATA[&lt;t&gt;]]&gt;&lt;/x:note&gt;&lt;/p:list&gt;</mapped><round-trip><order xmlns:unused="urn:u" id="o-1"><line qty="2">Pen</line><line qty="1">Ink &amp; paper</line></order></round-trip></out>

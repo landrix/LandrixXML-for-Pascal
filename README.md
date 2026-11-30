@@ -59,7 +59,8 @@ DOM and locale-independent conversion helpers for XML Schema values.
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
 | `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules |
 | `LandrixXmlXslt` | XSLT 2.0 transformations (a subset, see below): `TLandrixXmlXsltStylesheet`, `TLandrixXmlXsltTransformer`, optional unit |
-| `LandrixXmlXsltCompiler`, `LandrixXmlXsltRuntime`, `LandrixXmlXsltOutput` | internals of `LandrixXmlXslt` |
+| `LandrixXmlXsltCompiler`, `LandrixXmlXsltRuntime` | internals of `LandrixXmlXslt` |
+| `LandrixXmlXPathSerialize` | the serializer (output methods xml, html, xhtml and text), internal, shared by `LandrixXmlXslt` and the XPath evaluator (`fn:serialize`) |
 | `LandrixXmlXPathFormat` | picture formatting (`format-number`, `format-date` and the like, number words), internal, shared by `LandrixXmlXslt` and the XPath evaluator |
 
 Add the `source` folder to the search path (Delphi: unit and include path;
@@ -971,7 +972,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 19,090
-  applicable cases 17,604 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 17,633 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1017,7 +1018,19 @@ Differences from Xerces, also on purpose:
   not expand them), an external DTD is not read (Saxon reads it), the
   nesting limit of the reader holds (FOER0000), the result has no base URI (Saxon: the static base URI); a
   processing instruction `xml-stylesheet` at the start of a fragment is
-  kept (Saxon drops it).
+  kept (Saxon drops it). `serialize` writes its argument as the XSLT
+  output does (the same serializer, byte for byte as Saxon): the items
+  normalized into a document (atomic values as text, adjacent ones
+  separated by a space; a document node by its children; an attribute
+  SENR0001), method `xml` without XML declaration unless the parameters
+  say otherwise. The parameters are an `output:serialization-parameters`
+  element (checked as Saxon checks it: SEPM0017, SEPM0018, SEPM0019,
+  XPTY0004), with the output properties the XSLT output supports plus
+  `item-separator` and `html-version` 5 (not with `xhtml`, which Saxon
+  then writes as XHTML5); the methods `json` and
+  `adaptive`, `suppress-indentation`, XML 1.1 and the other properties
+  of XSLT 3.0 raise an unsupported error, and so does a map as the
+  parameters (maps come later).
   The static context's
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on

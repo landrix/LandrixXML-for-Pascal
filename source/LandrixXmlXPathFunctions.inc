@@ -1457,60 +1457,98 @@ begin
   end;
 end;
 
-{ A new tree with a document node holding the content of the document
-  element of Parsed (the wrapper of a fragment), copied in document
-  order; Ends holds the last node of each open element. }
-function FragmentTree(Parsed: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
+{ Copies the nodes First to Last of Source into Target (being built):
+  siblings in document order, each with its whole subtree (an element's
+  attributes are copied with it). InScope: an element at the top gets
+  every namespace in scope (but xml), not only its own declarations; a
+  declaration below the top that its parent has in scope already is left
+  out (as Saxon writes a copy). Iterative; Ends holds the last node of
+  each open element. }
+procedure CopyNodes(Source: TLandrixXmlXPathTree; First, Last: Integer; Target: TLandrixXmlXPathTree;
+  InScope: Boolean);
 var
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Ends: array of Integer;
-  Wrapper, I, K, Last, Depth: Integer;
+  I, K, Depth: Integer;
+
+  { whether element Parent has Prefix bound to Uri already (for Uri '':
+    no default namespace) }
+  function Redundant(Parent: Integer; const Prefix, Uri: TLandrixXmlUtf8): Boolean;
+  var
+    U: TLandrixXmlUtf8;
+  begin
+    if Source.LookupNamespace(Parent, Prefix, U) then
+      Result := U = Uri
+    else
+      Result := Uri = '';
+  end;
+
+begin
+  Ends := nil;
+  Depth := 0;
+  I := First;
+  while I <= Last do
+  begin
+    while (Depth > 0) and (I > Ends[Depth - 1]) do
+    begin
+      Target.BuildEndElement;
+      Dec(Depth);
+    end;
+    case Source.Kind[I] of
+      xnkElement:
+        begin
+          Target.BuildStartElement(Source.NamespaceUriUtf8(I), Source.PrefixUtf8(I), Source.LocalNameUtf8(I));
+          if InScope and (Depth = 0) then
+          begin
+            Source.InScopeNamespacesUtf8(I, Prefixes, Uris);
+            for K := 0 to Integer(Length(Prefixes)) - 1 do
+              if (Prefixes[K] <> 'xml') and (Uris[K] <> '') then
+                Target.BuildNamespace(Prefixes[K], Uris[K]);
+          end
+          else
+          begin
+            Source.GetDeclarations(I, Prefixes, Uris);
+            for K := 0 to Integer(Length(Prefixes)) - 1 do
+              if (Depth = 0) and ((Prefixes[K] <> '') or (Uris[K] <> '')) or
+                (Depth > 0) and not Redundant(Source.Parent[I], Prefixes[K], Uris[K]) then
+                Target.BuildNamespace(Prefixes[K], Uris[K]);
+          end;
+          for K := I + 1 to I + Source.AttributeCount[I] do
+            Target.BuildAttribute(Source.NamespaceUriUtf8(K), Source.PrefixUtf8(K), Source.LocalNameUtf8(K),
+              Source.ValueUtf8(K));
+          if Depth = Length(Ends) then
+            SetLength(Ends, 2 * Depth + 8);
+          Ends[Depth] := Source.SubtreeEnd[I];
+          Inc(Depth);
+          Inc(I, Source.AttributeCount[I]);
+        end;
+      xnkText:
+        Target.BuildText(Source.ValueUtf8(I));
+      xnkComment:
+        Target.BuildComment(Source.ValueUtf8(I));
+      xnkProcessingInstruction:
+        Target.BuildProcessingInstruction(Source.LocalNameUtf8(I), Source.ValueUtf8(I));
+    end;
+    Inc(I);
+  end;
+  while Depth > 0 do
+  begin
+    Target.BuildEndElement;
+    Dec(Depth);
+  end;
+end;
+
+{ A new tree with a document node holding the content of the document
+  element of Parsed (the wrapper of a fragment) }
+function FragmentTree(Parsed: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
+var
+  Wrapper: Integer;
 begin
   Result := TLandrixXmlXPathTree.Create;
   try
     Result.BeginBuild(True);
     Wrapper := Parsed.DocumentElement;
-    Last := Parsed.SubtreeEnd[Wrapper];
-    I := Wrapper + 1 + Parsed.AttributeCount[Wrapper];
-    Ends := nil;
-    Depth := 0;
-    while I <= Last do
-    begin
-      while (Depth > 0) and (I > Ends[Depth - 1]) do
-      begin
-        Result.BuildEndElement;
-        Dec(Depth);
-      end;
-      case Parsed.Kind[I] of
-        xnkElement:
-          begin
-            Result.BuildStartElement(Parsed.NamespaceUriUtf8(I), Parsed.PrefixUtf8(I), Parsed.LocalNameUtf8(I));
-            Parsed.GetDeclarations(I, Prefixes, Uris);
-            for K := 0 to Integer(Length(Prefixes)) - 1 do
-              Result.BuildNamespace(Prefixes[K], Uris[K]);
-            for K := I + 1 to I + Parsed.AttributeCount[I] do
-              Result.BuildAttribute(Parsed.NamespaceUriUtf8(K), Parsed.PrefixUtf8(K), Parsed.LocalNameUtf8(K),
-                Parsed.ValueUtf8(K));
-            if Depth = Length(Ends) then
-              SetLength(Ends, 2 * Depth + 8);
-            Ends[Depth] := Parsed.SubtreeEnd[I];
-            Inc(Depth);
-            Inc(I, Parsed.AttributeCount[I]);
-          end;
-        xnkText:
-          Result.BuildText(Parsed.ValueUtf8(I));
-        xnkComment:
-          Result.BuildComment(Parsed.ValueUtf8(I));
-        xnkProcessingInstruction:
-          Result.BuildProcessingInstruction(Parsed.LocalNameUtf8(I), Parsed.ValueUtf8(I));
-      end;
-      Inc(I);
-    end;
-    while Depth > 0 do
-    begin
-      Result.BuildEndElement;
-      Dec(Depth);
-    end;
+    CopyNodes(Parsed, Wrapper + 1 + Parsed.AttributeCount[Wrapper], Parsed.SubtreeEnd[Wrapper], Result, False);
     Result.EndBuild;
   except
     Result.Free;
@@ -1538,6 +1576,413 @@ begin
     Parsed.Free;
   end;
   Result := KeepTree(Tree);
+end;
+
+const
+  SerializationNamespace = 'http://www.w3.org/2010/xslt-xquery-serialization';
+
+procedure FailParams(const Code, Msg: string);
+begin
+  raise ELandrixXmlXPathError.CreateXPath(Code, 'serialize(): ' + Msg);
+end;
+
+{ The value attribute of the serialization parameter P (an element of
+  Source): no other attribute without a namespace (SEPM0017) }
+function ParamValue(Source: TLandrixXmlXPathTree; P: Integer): TLandrixXmlUtf8;
+var
+  K: Integer;
+  Found: Boolean;
+begin
+  Result := '';
+  Found := False;
+  for K := P + 1 to P + Source.AttributeCount[P] do
+    if Source.NamespaceUriUtf8(K) = '' then
+    begin
+      if Source.LocalNameUtf8(K) <> 'value' then
+        FailParams('SEPM0017', 'the parameter ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(P)) +
+          ' has an attribute ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(K)));
+      Result := Source.ValueUtf8(K);
+      Found := True;
+    end;
+  if not Found then
+    FailParams('SEPM0017', 'the parameter ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(P)) +
+      ' has no value attribute');
+end;
+
+{ output:use-character-maps: output:character-map children with one
+  character and its map-string each (SEPM0017; a character mapped twice
+  SEPM0018) }
+procedure ReadCharacterMaps(Source: TLandrixXmlXPathTree; P: Integer; Props: TXPathOutputProperties);
+var
+  C, K, J: Integer;
+  Ch, Str: TLandrixXmlUtf8;
+  HasCh, HasStr: Boolean;
+  CPs: TLandrixXmlCodePoints;
+begin
+  CPs := nil;
+  for K := P + 1 to P + Source.AttributeCount[P] do
+    if Source.NamespaceUriUtf8(K) = '' then
+      FailParams('SEPM0017', 'use-character-maps has an attribute ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(K)));
+  C := Source.FirstChild(P);
+  while C >= 0 do
+  begin
+    if Source.Kind[C] = xnkElement then
+    begin
+      if (Source.NamespaceUriUtf8(C) <> SerializationNamespace) or (Source.LocalNameUtf8(C) <> 'character-map') then
+        FailParams('SEPM0017', 'use-character-maps holds an element ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(C)));
+      HasCh := False;
+      HasStr := False;
+      for K := C + 1 to C + Source.AttributeCount[C] do
+        if Source.NamespaceUriUtf8(K) = '' then
+        begin
+          if Source.LocalNameUtf8(K) = 'character' then
+          begin
+            Ch := Source.ValueUtf8(K);
+            HasCh := True;
+          end
+          else if Source.LocalNameUtf8(K) = 'map-string' then
+          begin
+            Str := Source.ValueUtf8(K);
+            HasStr := True;
+          end
+          else
+            FailParams('SEPM0017', 'character-map has an attribute ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(K)));
+        end;
+      if not HasCh or not HasStr then
+        FailParams('SEPM0017', 'character-map needs character and map-string');
+      CPs := LandrixXmlUtf8ToCodePoints(Ch);
+      if Length(CPs) <> 1 then
+        FailParams('SEPM0017', 'the character of a character-map is not one character');
+      for J := 0 to Integer(Length(Props.MapChars)) - 1 do
+        if Props.MapChars[J] = Cardinal(CPs[0]) then
+          FailParams('SEPM0018', 'a character is mapped twice');
+      Props.AddMapping(Cardinal(CPs[0]), Str);
+    end;
+    C := Source.NextSibling[C];
+  end;
+end;
+
+{ The Clark names of a cdata-section-elements value (QNames resolved with
+  the namespaces in scope of P, an unprefixed one in the default
+  namespace, or EQNames); SEPM0017 for one that is neither or whose
+  prefix is not declared }
+function CDataNames(Source: TLandrixXmlXPathTree; P: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I, Start, B: Integer;
+  T, Prefix, Local, Uri: TLandrixXmlUtf8;
+begin
+  Result := '';
+  I := 1;
+  while I <= Length(Value) do
+  begin
+    while (I <= Length(Value)) and (Value[I] in [#9, #10, #13, ' ']) do
+      Inc(I);
+    Start := I;
+    while (I <= Length(Value)) and not (Value[I] in [#9, #10, #13, ' ']) do
+      Inc(I);
+    if I = Start then
+      Continue;
+    T := Copy(Value, Start, I - Start);
+    if Copy(T, 1, 2) = 'Q{' then
+    begin
+      B := 3;
+      while (B <= Length(T)) and (T[B] <> '}') do
+        Inc(B);
+      Uri := Copy(T, 3, B - 3);
+      if (B > Length(T)) or not SplitQName(Copy(T, B + 1, MaxInt), Prefix, Local) or (Prefix <> '') then
+        FailParams('SEPM0017', 'cdata-section-elements: "' + LandrixXmlUtf8ToString(T) + '" is no EQName');
+    end
+    else
+    begin
+      if not SplitQName(T, Prefix, Local) then
+        FailParams('SEPM0017', 'cdata-section-elements: "' + LandrixXmlUtf8ToString(T) + '" is no QName');
+      if not Source.LookupNamespace(P, Prefix, Uri) then
+      begin
+        if Prefix <> '' then
+          FailParams('SEPM0017', 'cdata-section-elements: the prefix "' + LandrixXmlUtf8ToString(Prefix) +
+            '" is not declared');
+        Uri := '';
+      end;
+    end;
+    if Result <> '' then
+      Result := Result + ' ';
+    if Uri = '' then
+      Result := Result + Local
+    else
+      Result := Result + '{' + Uri + '}' + Local;
+  end;
+end;
+
+{ whether S is an NMTOKEN (name characters only, at least one) }
+function IsNmToken(const S: TLandrixXmlUtf8): Boolean;
+var
+  CPs: TLandrixXmlCodePoints;
+  I: Integer;
+begin
+  CPs := LandrixXmlUtf8ToCodePoints(S);
+  Result := Length(CPs) > 0;
+  for I := 0 to Integer(Length(CPs)) - 1 do
+    if not LandrixXmlIsNameChar(Cardinal(CPs[I])) then
+      Result := False;
+end;
+
+{ whether S is a lexical xs:decimal (an optional sign, digits with an
+  optional fraction, at least one digit) }
+function IsDecimalLexical(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Digits: Integer;
+  Dot: Boolean;
+begin
+  Result := False;
+  I := 1;
+  if (I <= Length(S)) and (S[I] in ['+', '-']) then
+    Inc(I);
+  Digits := 0;
+  Dot := False;
+  while I <= Length(S) do
+  begin
+    if S[I] in ['0' .. '9'] then
+      Inc(Digits)
+    else if (S[I] = '.') and not Dot then
+      Dot := True
+    else
+      Exit;
+    Inc(I);
+  end;
+  Result := Digits > 0;
+end;
+
+{ The method of the parameter P (V trimmed): a QName resolved with the
+  namespaces in scope of P (an unbound prefix SEPM0017) or an EQName; a
+  name in no namespace as its local name, a namespaced one as an EQName
+  (a vendor method: not supported) }
+function MethodName(Source: TLandrixXmlXPathTree; P: Integer; const V: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  B: Integer;
+  Prefix, Local, Uri: TLandrixXmlUtf8;
+begin
+  Result := V;
+  if Copy(V, 1, 2) = 'Q{' then
+  begin
+    B := 3;
+    while (B <= Length(V)) and (V[B] <> '}') do
+      Inc(B);
+    if (B > Length(V)) or not SplitQName(Copy(V, B + 1, MaxInt), Prefix, Local) or (Prefix <> '') then
+      FailParams('SEPM0017', 'method="' + LandrixXmlUtf8ToString(V) + '" is not a valid value');
+    if B = 3 then
+      Result := Local;
+    Exit;
+  end;
+  if not SplitQName(V, Prefix, Local) or (Prefix = '') then
+    Exit;
+  if not Source.LookupNamespace(P, Prefix, Uri) then
+    FailParams('SEPM0017', 'method="' + LandrixXmlUtf8ToString(V) + '": the prefix is not declared');
+  Result := 'Q{' + Uri + '}' + Local;
+end;
+
+{ One serialization parameter P (an element in the serialization
+  namespace, local name L) into Props }
+procedure ReadParam(Source: TLandrixXmlXPathTree; P: Integer; const L: TLandrixXmlUtf8;
+  Props: TXPathOutputProperties; var HasSeparator: Boolean; var Separator: TLandrixXmlUtf8);
+var
+  V: TLandrixXmlUtf8;
+begin
+  if L = 'use-character-maps' then
+  begin
+    ReadCharacterMaps(Source, P, Props);
+    Exit;
+  end;
+  V := ParamValue(Source, P);
+  if L = 'item-separator' then
+  begin
+    { "#absent" (exactly) is no separator, as in Saxon }
+    HasSeparator := V <> '#absent';
+    Separator := V;
+    Exit;
+  end;
+  if L = 'cdata-section-elements' then
+  begin
+    Props.AddCDataElements(CDataNames(Source, P, V));
+    Exit;
+  end;
+  V := Trimmed(V);
+  if L = 'html-version' then
+  begin
+    { an xs:decimal (SEPM0017 otherwise); HTML5 is what the html method
+      writes, kept for the check of the xhtml method }
+    if not IsDecimalLexical(V) then
+      FailParams('SEPM0017', 'html-version="' + LandrixXmlUtf8ToString(V) + '" is not a valid value');
+    if LandrixXmlDecimalCompare(LandrixXmlParseDecimal(V), LandrixXmlDecimalFromInt64(5)) <> 0 then
+      raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): html-version "' +
+        LandrixXmlUtf8ToString(V) + '" is not supported (5 only)', 0, 0);
+    Props.SetValue(L, '5');
+    Exit;
+  end;
+  if L = 'name' then
+    FailParams('SEPM0017', 'unknown serialization parameter name');
+  if L = 'method' then
+    V := MethodName(Source, P, V);
+  { normalization-form is an NMTOKEN (SEPM0017; an unknown form is
+    SESU0011 when serializing) }
+  if (L = 'normalization-form') and not IsNmToken(V) then
+    FailParams('SEPM0017', 'normalization-form="' + LandrixXmlUtf8ToString(V) + '" is not a valid value');
+  case XPathOutputPropertyStatus(L, V) of
+    xosUnknown:
+      FailParams('SEPM0017', 'unknown serialization parameter ' + LandrixXmlUtf8ToString(L));
+    xosInvalid:
+      FailParams('SEPM0017', LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '" is not a valid value');
+    xosUnsupported:
+      begin
+        { an unprefixed method other than these is an error (a
+          namespaced one names a vendor method, json and adaptive are
+          those of XPath 3.1: not supported) }
+        if (L = 'method') and (V <> 'json') and (V <> 'adaptive') and (Copy(V, 1, 2) <> 'Q{') then
+          FailParams('SEPM0017', 'method="' + LandrixXmlUtf8ToString(V) + '" is not a valid value');
+        raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): ' +
+          LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '" is not supported', 0, 0);
+      end;
+  else
+    { supported }
+  end;
+  Props.SetValue(L, V);
+end;
+
+{ The serialization parameters of fn:serialize: an
+  output:serialization-parameters element (XPTY0004 for another item);
+  its children in the serialization namespace are the parameters (an
+  unknown one or one without a namespace SEPM0017, any element twice
+  SEPM0019), those in other namespaces are ignored }
+procedure ReadSerializationParams(Source: TLandrixXmlXPathTree; E: Integer; Props: TXPathOutputProperties;
+  var HasSeparator: Boolean; var Separator: TLandrixXmlUtf8);
+var
+  C, K: Integer;
+  Seen: TLandrixXmlUtf8Array;
+  Key: TLandrixXmlUtf8;
+begin
+  if (Source.Kind[E] <> xnkElement) or (Source.NamespaceUriUtf8(E) <> SerializationNamespace) or
+    (Source.LocalNameUtf8(E) <> 'serialization-parameters') then
+    FailParams('XPTY0004', 'argument 2 is no output:serialization-parameters element');
+  for K := E + 1 to E + Source.AttributeCount[E] do
+    if Source.NamespaceUriUtf8(K) = '' then
+      FailParams('SEPM0017', 'serialization-parameters has an attribute ' +
+        LandrixXmlUtf8ToString(Source.LocalNameUtf8(K)));
+  Seen := nil;
+  C := Source.FirstChild(E);
+  while C >= 0 do
+  begin
+    if Source.Kind[C] = xnkElement then
+    begin
+      if Source.NamespaceUriUtf8(C) = '' then
+        FailParams('SEPM0017', 'the parameter ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(C)) +
+          ' has no namespace');
+      Key := '{' + Source.NamespaceUriUtf8(C) + '}' + Source.LocalNameUtf8(C);
+      for K := 0 to Integer(Length(Seen)) - 1 do
+        if Seen[K] = Key then
+          FailParams('SEPM0019', 'the parameter ' + LandrixXmlUtf8ToString(Source.LocalNameUtf8(C)) +
+            ' is given twice');
+      K := Integer(Length(Seen));
+      SetLength(Seen, K + 1);
+      Seen[K] := Key;
+      if Source.NamespaceUriUtf8(C) = SerializationNamespace then
+        ReadParam(Source, C, Source.LocalNameUtf8(C), Props, HasSeparator, Separator);
+    end;
+    C := Source.NextSibling[C];
+  end;
+  { Saxon writes XHTML5 (a doctype, no XHTML 1 rules) for html-version 5 }
+  if Props.Has('html-version') and (Props.Value('method', '') = 'xhtml') then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
+      'serialize(): the xhtml method with html-version is not supported', 0, 0);
+end;
+
+{ fn:serialize: the items normalized into a document (Serialization 3.1
+  section 2: atomic values as text, adjacent ones separated by a space,
+  or every two items by item-separator; a document node by its children;
+  an attribute or namespace node SENR0001), serialized with the
+  parameters (Params: an element, or -1) over the defaults method xml
+  and omit-xml-declaration yes }
+function TLandrixXmlXPathEvaluator.SerializeItems(const Items: TLandrixXmlXPathSequence;
+  Params: Integer): TLandrixXmlUtf8;
+var
+  Props: TXPathOutputProperties;
+  Tree, Source: TLandrixXmlXPathTree;
+  Separator: TLandrixXmlUtf8;
+  HasSeparator, PrevAtomic: Boolean;
+  I, Base, Node, Budget, Used: Integer;
+begin
+  Tree := nil;
+  Props := TXPathOutputProperties.Create;
+  try
+    Props.SetValue('method', 'xml');
+    Props.SetValue('omit-xml-declaration', 'yes');
+    HasSeparator := False;
+    Separator := '';
+    if Params >= 0 then
+    begin
+      Source := TreeOf(Params, Base);
+      ReadSerializationParams(Source, Params - Base, Props, HasSeparator, Separator);
+    end;
+    try
+      Tree := TLandrixXmlXPathTree.Create;
+      Tree.BeginBuild(True);
+      PrevAtomic := False;
+      for I := 0 to Items.Count - 1 do
+      begin
+        if HasSeparator and (I > 0) then
+          Tree.BuildText(Separator);
+        if Items.Items[I].Kind = xikNode then
+        begin
+          Source := TreeOf(Items.Items[I].Node, Base);
+          Node := Items.Items[I].Node - Base;
+          case Source.Kind[Node] of
+            xnkDocument:
+              CopyNodes(Source, Node + 1, Source.SubtreeEnd[Node], Tree, False);
+            xnkElement:
+              CopyNodes(Source, Node, Source.SubtreeEnd[Node], Tree, True);
+            xnkText, xnkComment, xnkProcessingInstruction:
+              CopyNodes(Source, Node, Node, Tree, False);
+          else
+            FailParams('SENR0001', 'an attribute or namespace node cannot be serialized');
+          end;
+          PrevAtomic := False;
+        end
+        else
+        begin
+          if PrevAtomic and not HasSeparator then
+            Tree.BuildText(' ');
+          Tree.BuildText(ItemString(Items.Items[I]));
+          PrevAtomic := True;
+        end;
+      end;
+      Tree.EndBuild;
+      { the stack the evaluation has left (0: the serializer's default) }
+      Budget := 0;
+      if FMaxStackBytes > 0 then
+      begin
+        Budget := FMaxStackBytes;
+        if FEvalStackBase <> nil then
+        begin
+          Used := LandrixXmlStackUsed(FEvalStackBase, @Budget);
+          if Used >= 0 then
+            Budget := FMaxStackBytes - Used;
+        end;
+        if Budget < 1 then
+          Budget := 1;
+      end;
+      Result := XPathSerializeToString(Tree, Props, Budget);
+    except
+      on E: ELandrixXmlError do
+      begin
+        { a limit (of the tree or the serializer) or an unsupported
+          setting stays one }
+        if (E is ELandrixXmlXPathError) or ((E.Code <> xecUnsupported) and (E.Code <> xecLimit)) then
+          raise;
+        raise ELandrixXmlXPathError.CreateXPathAt(E.Code, 'FOER0000', 'serialize(): ' + E.Message, 0, 0);
+      end;
+    end;
+  finally
+    Tree.Free;
+    Props.Free;
+  end;
 end;
 
 function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Position, Size: Integer;
@@ -2351,6 +2796,25 @@ begin
         if not IsStringLike(Item.Kind) then
           Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
         Result := LandrixXmlXPathNodeItem(ParseXml(Item.Text, Id = xfnParseXmlFragment));
+      end;
+    xfnSerialize:
+      begin
+        A := Arg(0);
+        I := -1;
+        if ArgCount > 1 then
+        begin
+          B := Arg(1);
+          if B.Count > 1 then
+            Fail('XPTY0004', Name + ': argument 2 has more than one item');
+          if B.Count = 1 then
+          begin
+            if B.Items[0].Kind <> xikNode then
+              Fail('XPTY0004', Name + ': argument 2 is ' + KindName(B.Items[0].Kind) +
+                ', not an output:serialization-parameters element');
+            I := B.Items[0].Node;
+          end;
+        end;
+        Result := LandrixXmlXPathStringItem(SerializeItems(A, I));
       end;
     xfnAnalyzeString:
       begin

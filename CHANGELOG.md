@@ -49,6 +49,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   well-formed; a fragment may start with a text declaration). The new
   document belongs to the evaluator, like the trees of
   `fn:analyze-string`.
+- XPath profile `xppSaxon` and XSLT: `fn:serialize` of XPath 3.0, with
+  the serializer of the XSLT output, so the result is what Saxon writes.
+  The parameters come as an `output:serialization-parameters` element,
+  checked as Saxon checks it (SEPM0017, SEPM0018, SEPM0019); besides
+  the output properties of the XSLT output it knows `item-separator` and
+  `html-version` 5. A map as the parameters, the methods `json` and
+  `adaptive` and `suppress-indentation` are not supported yet.
 - `TLandrixXmlXPathTree.PathUtf8`: the location of a node as `fn:path`
   writes it.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It
@@ -95,6 +102,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The internal unit `LandrixXmlXsltOutput` is now
+  `LandrixXmlXPathSerialize` (its types and routines named `TXPath...`
+  and `XPath...`): the XPath evaluator serializes with it, and the XPath
+  units must not use an XSLT unit. A project that names the unit in a
+  uses clause or a project file needs the new name.
 - XPath: a filter with a literal position or `last()` as its predicate
   (`$seq[1]`, `$seq[last()]`) takes that item directly instead of
   evaluating the predicate for every item; on a sequence of a million
@@ -139,6 +151,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Output with a character map: Saxon writes an attribute value in
+  apostrophes when it has a quotation mark (and no apostrophe) and a
+  character from the lowest to the highest mapped character, mapped or
+  not; only a value with a mapped character was written so, so such a
+  value differed from Saxon.
 - XSLT: a pattern with an element named `current-group` or
   `current-grouping-key` followed by an XPath comment (`current-group (: c :)`)
   was taken as a call of that function and refused with XTSE1060 or

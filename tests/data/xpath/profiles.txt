@@ -91,3 +91,4 @@ format-integer(12, '001')	error XPST0017	xs:string 012	format-integer is XPath 3
 Q{http://www.w3.org/2005/xpath-functions/math}sqrt(4)	error XPST0003	xs:double 2	the math functions are XPath 3.0 (with an EQName: XPath 2.0 has no prefix for them)
 count(analyze-string('ab', 'a')/*)	error XPST0017	xs:integer 2	analyze-string is XPath 3.0
 parse-xml('<a/>')/a/name()	error XPST0017	xs:string a	parse-xml is XPath 3.0
+serialize(1)	error XPST0017	xs:string 1	serialize is XPath 3.0
