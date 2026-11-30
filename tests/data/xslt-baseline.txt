@@ -5336,6 +5336,7 @@ xpath-default-namespace/xpath-default-namespace-0103 pass
 xpath-default-namespace/xpath-default-namespace-0104 pass
 xpath-default-namespace/xpath-default-namespace-0105 pass
 xpath-default-namespace/xpath-default-namespace-0106 pass
+xpath-default-namespace/xpath-default-namespace-0107 pass
 xpath-default-namespace/xpath-default-namespace-0108 pass
 xpath-default-namespace/xpath-default-namespace-0201 pass
 xpath-default-namespace/xpath-default-namespace-0202 pass

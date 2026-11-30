@@ -971,9 +971,14 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 19,090
-  applicable cases 17,169 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 17,184 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
+  EQNames (`Q{uri}local`: a name with its namespace URI written out,
+  white space in the URI collapsed, `Q{}local` in no namespace) for
+  elements and attributes in steps and patterns, also `Q{uri}*`, for
+  variables, functions and type names, as Saxon (the namespace of xmlns
+  attributes gives XQST0070);
   `let` (a binding is evaluated when its variable is first read, as in
   Saxon: one the result does not use raises no dynamic error; static
   errors such as an unknown variable are reported as always); the
@@ -1047,7 +1052,7 @@ Differences from Xerces, also on purpose:
   runs, as Saxon takes the last matching rule), without a feature the catalog names that this
   library leaves out (schema awareness, streaming, the namespace axis,
   DTDs and the like);
-  5,343 of them pass and 39 more raise an error where one is expected,
+  5,344 of them pass and 39 more raise an error where one is expected,
   but with another code. 109 use an instruction or option that is not
   supported yet and are rejected as such. The test set
   `unicode-90` is left out: its cases never pass the parameter the

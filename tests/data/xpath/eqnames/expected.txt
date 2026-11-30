@@ -1,0 +1,86 @@
+# count(//Q{urn:p}a)
+xs:integer 2
+# count(//Q{  urn:p  }a)
+xs:integer 2
+# count(//Q{}a)
+xs:integer 1
+# string(//Q{}a)
+xs:string two
+# count(//Q{urn:q x}a)
+xs:integer 1
+# count(//Q{  urn:q   x }a)
+xs:integer 1
+# count(//Q{urn:p}*)
+xs:integer 3
+# count(//Q{}*)
+xs:integer 2
+# count(//@Q{urn:p}k)
+xs:integer 1
+# count(//@Q{}k)
+xs:integer 2
+# count(//Q{urn:p}a/@*)
+xs:integer 3
+# //Q{urn:p}a[@Q{}k = '1']/string()
+xs:string one
+# count(//p:a) = count(//Q{urn:p}a)
+xs:boolean true
+# for $Q{urn:v}x in 1 to 3 return $Q{urn:v}x * 2
+xs:integer 2
+xs:integer 4
+xs:integer 6
+# let $Q{}a := 5 return $a + $Q{}a
+xs:integer 10
+# let $Q{urn:p}a := 7 return $p:a
+xs:integer 7
+# let $Q{ urn:v  w }a := 1 return $Q{urn:v w}a
+xs:integer 1
+# let $Q{foo%20bar}a := 12, $Q{foo bar}a := 13 return $Q{foo%20bar}a + $Q{  foo   bar  }a
+xs:integer 25
+# let $Q{$Q}a := 12, $Q{//}a := 13, $Q{*}a := 14 return $Q{$Q}a + $Q{//}a + $Q{*}a
+xs:integer 39
+# Q{http://www.w3.org/2005/xpath-functions}concat('a', 'b')
+xs:string ab
+# Q{http://www.w3.org/2005/xpath-functions}count((1, 2))
+xs:integer 2
+# Q{http://www.w3.org/2001/XMLSchema}integer('5') + 1
+xs:integer 6
+# '5' cast as Q{http://www.w3.org/2001/XMLSchema}integer
+xs:integer 5
+# '5' castable as Q{http://www.w3.org/2001/XMLSchema}integer?
+xs:boolean true
+# 3 instance of Q{http://www.w3.org/2001/XMLSchema}integer
+xs:boolean true
+# (3, 4) instance of Q{http://www.w3.org/2001/XMLSchema}integer+
+xs:boolean true
+# count(//element(Q{urn:p}a))
+xs:integer 2
+# count(//attribute(Q{urn:p}k))
+xs:integer 1
+# //Q{urn:p}b instance of element(Q{urn:p}b)
+xs:boolean true
+# Q{}nofunction()
+error XPST0017
+# Q{urn:p}nofunction()
+error XPST0017
+# $Q{urn:p}undeclared
+error XPST0008
+# /Q{http://www.w3.org/2000/xmlns/}r
+error XQST0070
+# let $Q{http://www.w3.org/2000/xmlns/}a := 1 return 2
+error XQST0070
+# count(//Q{http://www.w3.org/2000/xmlns/}*)
+xs:integer 0
+# Q{a{b}c
+error XPST0003
+# Q {}a
+error XPST0003
+# Q{urn:p
+error XPST0003
+# Q{urn:p}
+error XPST0003
+# //Q{urn:p}*:a
+error XPST0003
+# processing-instruction(Q{}a)
+error XPST0003
+# Q{urn:p}a:b
+error XPST0003

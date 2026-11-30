@@ -331,6 +331,22 @@ begin
         Inc(I);
       end;
     end
+    else if (S[I] = 'Q') and (I < Count) and (S[I + 1] = '{') then
+    begin
+      { the URI of an EQName, up to the closing brace, as it is: a quote
+        in it starts no literal }
+      J := I + 2;
+      while (J <= Count) and (S[J] <> '}') do
+        Inc(J);
+      if J > Count then
+        J := Count;
+      while I <= J do
+      begin
+        Inc(N);
+        Result[N] := S[I];
+        Inc(I);
+      end;
+    end
     else if (S[I] = '''') or (S[I] = '"') then
     begin
       { a literal up to its closing quote; a doubled quote stays inside }
@@ -732,7 +748,7 @@ end;
   literal as argument. ResolveDocumentCalls decides which are fn:document. }
 procedure TLandrixXmlSchematronCompiler.ScanDocumentCalls(Node: TLandrixXmlNode; const Expr: TLandrixXmlUtf8);
 var
-  I, J, Count: Integer;
+  I, J, K, Count: Integer;
   Quote: AnsiChar;
   Name, Prefix, Literal: TLandrixXmlUtf8;
   Variable, IsLiteral: Boolean;
@@ -811,6 +827,28 @@ begin
       I := LiteralEnd(I)
     else if (Expr[I] = '(') and (I < Count) and (Expr[I + 1] = ':') then
       I := CommentEnd(I)
+    else if (Expr[I] = 'Q') and (I < Count) and (Expr[I + 1] = '{') then
+    begin
+      { an EQName: its URI is any text; in the function namespace its
+        local name is read as an unprefixed name next (document() is the
+        built-in one), in another one it is skipped }
+      J := I + 2;
+      Inc(I, 2);
+      while (I <= Count) and (Expr[I] <> '}') do
+        Inc(I);
+      { the URI without the white space at its ends (the namespace
+        has none inside) }
+      while (J < I) and (AnsiChar(Expr[J]) in [' ', #9, #10, #13]) do
+        Inc(J);
+      K := I;
+      while (K > J) and (AnsiChar(Expr[K - 1]) in [' ', #9, #10, #13]) do
+        Dec(K);
+      Name := Copy(Expr, J, K - J);
+      Inc(I);
+      if Name <> 'http://www.w3.org/2005/xpath-functions' then
+        while (I <= Count) and NameChar(AnsiChar(Expr[I])) do
+          Inc(I);
+    end
     else if NameChar(AnsiChar(Expr[I])) and not (AnsiChar(Expr[I]) in ['0'..'9', '-', '.', ':']) then
     begin
       Variable := (I > 1) and (Expr[I - 1] = '$');
@@ -819,6 +857,12 @@ begin
         Inc(J);
       Name := Copy(Expr, I, J - I);
       I := J;
+      if (I <= Count) and (Expr[I] = '{') and (Name[Length(Name)] = 'Q') then
+      begin
+        { an EQName after an axis (child::Q, the URI in braces): from the Q on }
+        Dec(I);
+        Continue;
+      end;
       Prefix := '';
       if (Length(Name) > 9) and (Copy(Name, Length(Name) - 8, 9) = ':document') then
       begin

@@ -472,6 +472,11 @@ begin
     else
       case S[I] of
         '''', '"': Quote := AnsiChar(S[I]);
+        { the URI of an EQName is any text up to the closing brace }
+        'Q':
+          if (I < Length(S)) and (S[I + 1] = '{') then
+            while (I < Length(S)) and (S[I] <> '}') do
+              Inc(I);
         '(':
           begin
             if (I < Length(S)) and (S[I + 1] = ':') then

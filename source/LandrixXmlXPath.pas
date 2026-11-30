@@ -279,8 +279,9 @@ type
     procedure AddNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
     function LookupNamespace(const Prefix: TLandrixXmlUtf8; out NamespaceUri: TLandrixXmlUtf8): Boolean;
     { A variable by its name as written after "$" (a prefix is resolved
-      when the expression refers to it); returns its slot. Declaring a
-      name again gives the existing slot. }
+      when the expression refers to it; also an EQName: Q, the namespace
+      URI in braces, the local name); returns its slot. Declaring a name
+      again gives the existing slot. }
     function DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
     function FindVariable(const NamespaceUri, LocalName: TLandrixXmlUtf8): Integer;
     { returns the function's index }
@@ -711,19 +712,70 @@ begin
   Result := False;
 end;
 
-function TLandrixXmlXPathStaticContext.DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
+{ An EQName of XPath 3.0 (Q, the URI in braces, the local name; the
+  lexer keeps the URI with its white space collapsed): True and its
+  parts, also for the wildcard form with "*" as the local name. }
+function SplitEQName(const Name: TLandrixXmlUtf8; out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
 var
   I: Integer;
 begin
+  Result := False;
+  NamespaceUri := '';
+  LocalName := Name;
+  if (Length(Name) < 3) or (Name[1] <> 'Q') or (Name[2] <> '{') then
+    Exit;
+  for I := 3 to Length(Name) do
+    if Name[I] = '}' then
+    begin
+      NamespaceUri := Copy(Name, 3, I - 3);
+      LocalName := Copy(Name, I + 1, MaxInt);
+      Result := True;
+      Exit;
+    end;
+end;
+
+{ S with leading and trailing white space removed and inner runs of it
+  replaced by one space (the URI of a braced URI literal) }
+function CollapseSpace(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I, Start: Integer;
+begin
+  Result := '';
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if S[I] in [#9, #10, #13, ' '] then
+    begin
+      Inc(I);
+      Continue;
+    end;
+    Start := I;
+    while (I <= Length(S)) and not (S[I] in [#9, #10, #13, ' ']) do
+      Inc(I);
+    if Result <> '' then
+      Result := Result + TLandrixXmlUtf8(' ');
+    Result := Result + Copy(S, Start, I - Start);
+  end;
+end;
+
+function TLandrixXmlXPathStaticContext.DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
+var
+  I: Integer;
+  Key, Uri, Local: TLandrixXmlUtf8;
+begin
+  { an EQName as the lexer reads it: the URI's white space collapsed }
+  Key := Name;
+  if SplitEQName(Name, Uri, Local) then
+    Key := TLandrixXmlUtf8('Q{') + CollapseSpace(Uri) + TLandrixXmlUtf8('}') + Local;
   for I := 0 to Integer(Length(FVariables)) - 1 do
-    if FVariables[I] = Name then
+    if FVariables[I] = Key then
     begin
       Result := I;
       Exit;
     end;
   SetLength(FVariables, Length(FVariables) + 1);
   Result := Integer(High(FVariables));
-  FVariables[Result] := Name;
+  FVariables[Result] := Key;
 end;
 
 function SplitQName(const Name: TLandrixXmlUtf8; out Prefix, LocalName: TLandrixXmlUtf8): Boolean;
@@ -749,11 +801,18 @@ var
 begin
   for I := 0 to Integer(Length(FVariables)) - 1 do
   begin
-    SplitQName(FVariables[I], Prefix, Local);
     Uri := '';
-    { a prefix that is not bound names no variable here }
-    if (Prefix <> '') and not LookupNamespace(Prefix, Uri) then
-      Continue;
+    { an EQName names its namespace itself; a prefix that is not bound
+      names no variable here }
+    if SplitEQName(FVariables[I], Uri, Local) then
+      { as the lexer reads the URI of an EQName }
+      Uri := CollapseSpace(Uri)
+    else
+    begin
+      SplitQName(FVariables[I], Prefix, Local);
+      if (Prefix <> '') and not LookupNamespace(Prefix, Uri) then
+        Continue;
+    end;
     if (Local = LocalName) and (Uri = NamespaceUri) then
     begin
       Result := I;
@@ -971,6 +1030,18 @@ begin
   inherited Destroy;
 end;
 
+{ True if the name (a QName or an EQName) has a wildcard part; the URI of
+  an EQName may contain "*" }
+function NameHasWildcard(const Name: TLandrixXmlUtf8): Boolean;
+var
+  Uri, Local: TLandrixXmlUtf8;
+begin
+  if SplitEQName(Name, Uri, Local) then
+    Result := Local = '*'
+  else
+    Result := ContainsByte(Name, '*');
+end;
+
 procedure TParser.ErrorCode(const Code, Msg: string; Position: Integer);
 begin
   raise ELandrixXmlXPathError.CreateXPath(Code, Msg + ' at offset ' + IntToStr(Position - 1) + ' in "' +
@@ -1112,6 +1183,44 @@ var
     Inc(FPos, Len);
   end;
 
+  { an EQName at FPos (Q and an opening brace, Saxon profile): the URI in braces with its
+    white space collapsed, then a local name or (Wildcard) "*" }
+  function IsBraced: Boolean;
+  begin
+    Result := (FContext.Profile <> xppXPath20) and (FPos < Length(FSource)) and (FSource[FPos] = 'Q') and
+      (FSource[FPos + 1] = '{');
+  end;
+
+  procedure ReadEQName(Wildcard: Boolean);
+  var
+    UriStart, LocalStart: Integer;
+    Uri: TLandrixXmlUtf8;
+  begin
+    Inc(FPos, 2);
+    UriStart := FPos;
+    while (FPos <= Length(FSource)) and (FSource[FPos] <> '}') do
+    begin
+      if FSource[FPos] = '{' then
+        Error('"{" in a braced URI literal', FPos);
+      Inc(FPos);
+    end;
+    if FPos > Length(FSource) then
+      Error('unterminated braced URI literal', Start);
+    Uri := CollapseSpace(Copy(FSource, UriStart, FPos - UriStart));
+    Inc(FPos);
+    LocalStart := FPos;
+    if Wildcard and (FPos <= Length(FSource)) and (FSource[FPos] = '*') then
+      Inc(FPos)
+    else if (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
+    begin
+      ReadName;
+      CheckName(Copy(FSource, LocalStart, FPos - LocalStart), LocalStart);
+    end
+    else
+      Error('a local name was expected after the braced URI literal', FPos);
+    FToken.Text := 'Q{' + Uri + '}' + Copy(FSource, LocalStart, FPos - LocalStart);
+  end;
+
 begin
   SkipSpace;
   FToken.Position := FPos;
@@ -1213,14 +1322,19 @@ begin
         if (FPos > Length(FSource)) or not IsNameStart(AnsiChar(FSource[FPos])) then
           Error('a variable name was expected', Start);
         Start := FPos;
-        ReadName;
-        if (FPos < Length(FSource)) and (FSource[FPos] = ':') and IsNameStart(PeekChar(1)) then
-        begin
-          Inc(FPos);
-          ReadName;
-        end;
         FToken.Kind := tkVariable;
-        FToken.Text := Copy(FSource, Start, FPos - Start);
+        if IsBraced then
+          ReadEQName(False)
+        else
+        begin
+          ReadName;
+          if (FPos < Length(FSource)) and (FSource[FPos] = ':') and IsNameStart(PeekChar(1)) then
+          begin
+            Inc(FPos);
+            ReadName;
+          end;
+          FToken.Text := Copy(FSource, Start, FPos - Start);
+        end;
       end;
     '*':
       if (PeekChar(1) = ':') and IsNameStart(PeekChar(2)) then
@@ -1265,7 +1379,12 @@ begin
     '(', ')', '[', ']', ',', '@', '=', '+', '-', '?':
       Symbol(1);
   else
-    if IsNameStart(AnsiChar(FSource[FPos])) then
+    if IsBraced then
+    begin
+      FToken.Kind := tkName;
+      ReadEQName(True);
+    end
+    else if IsNameStart(AnsiChar(FSource[FPos])) then
     begin
       ReadName;
       if (FPos < Length(FSource)) and (FSource[FPos] = ':') then
@@ -1294,7 +1413,7 @@ end;
   wildcard. }
 procedure TParser.CheckName(const Name: TLandrixXmlUtf8; Position: Integer);
 var
-  I, First: Integer;
+  I, First, Start: Integer;
   Ascii: Boolean;
 
   procedure Part(Last: Integer);
@@ -1309,8 +1428,13 @@ var
   end;
 
 begin
+  { an EQName: its local part is checked by the lexer (the URI is any
+    text, and its white space is collapsed here) }
+  if (Length(Name) > 2) and (Name[1] = 'Q') and (Name[2] = '{') then
+    Exit;
+  Start := 1;
   Ascii := True;
-  for I := 1 to Length(Name) do
+  for I := Start to Length(Name) do
     if Ord(Name[I]) >= $80 then
     begin
       Ascii := False;
@@ -1318,8 +1442,8 @@ begin
     end;
   if Ascii then
     Exit;
-  First := 1;
-  for I := 1 to Length(Name) do
+  First := Start;
+  for I := Start to Length(Name) do
     if Name[I] = ':' then
     begin
       Part(I - 1);
@@ -1401,6 +1525,14 @@ procedure TParser.ResolveName(const QName: TLandrixXmlUtf8; Position: Integer; M
 var
   Prefix: TLandrixXmlUtf8;
 begin
+  { an EQName names its namespace itself (an empty URI: none); the
+    namespace of xmlns attributes is no name's (as Saxon: XQST0070) }
+  if SplitEQName(QName, NamespaceUri, LocalName) then
+  begin
+    if NamespaceUri = 'http://www.w3.org/2000/xmlns/' then
+      ErrorCode('XQST0070', 'the namespace of xmlns attributes cannot be used in a name', Position);
+    Exit;
+  end;
   if SplitQName(QName, Prefix, LocalName) then
   begin
     if not FContext.LookupNamespace(Prefix, NamespaceUri) then
@@ -1857,7 +1989,7 @@ procedure TParser.ParseSingleType(Node: Integer);
 var
   Uri, Local: TLandrixXmlUtf8;
 begin
-  if (FToken.Kind <> tkName) or ContainsByte(FToken.Text, '*') then
+  if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
     Error('an atomic type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
   if Uri <> LandrixXmlXPathSchemaNamespace then
@@ -1953,7 +2085,7 @@ begin
   end
   else
   begin
-    if ContainsByte(Name, '*') then
+    if NameHasWildcard(Name) then
       Error('an atomic type name was expected', Position);
     ResolveName(Name, Position, ndElement, Uri, Local);
     if Uri <> LandrixXmlXPathSchemaNamespace then
@@ -2007,7 +2139,8 @@ begin
     xktProcessingInstruction:
       if (FToken.Kind = tkName) or (FToken.Kind = tkString) then
       begin
-        if (FToken.Kind = tkName) and ((ContainsByte(FToken.Text, ':')) or (FToken.Text = '*')) then
+        if (FToken.Kind = tkName) and (ContainsByte(FToken.Text, ':') or ContainsByte(FToken.Text, '{') or
+          (FToken.Text = '*')) then
           Error('the target of processing-instruction() must be a name without prefix', FToken.Position);
         if (FToken.Kind = tkString) and not IsNCName(Trimmed(FToken.Text)) then
           ErrorCode('XPTY0004', 'the target of processing-instruction() is not a name', FToken.Position);
@@ -2047,7 +2180,7 @@ begin
   Position := FToken.Position;
   Next;
   Expect('(');
-  if (FToken.Kind <> tkName) or ContainsByte(FToken.Text, '*') then
+  if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
     Error('a name was expected', FToken.Position);
   if Name = 'schema-element' then
     ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local)
@@ -2070,7 +2203,7 @@ begin
     Error('a name or "*" was expected', FToken.Position);
   if FToken.Text <> '*' then
   begin
-    if ContainsByte(FToken.Text, '*') then
+    if NameHasWildcard(FToken.Text) then
       Error('a name or "*" was expected', FToken.Position);
     if Element then
       ResolveName(FToken.Text, FToken.Position, ndElement, T.NamespaceUri, T.LocalName)
@@ -2081,7 +2214,7 @@ begin
   if not IsSymbol(',') then
     Exit;
   Next;
-  if (FToken.Kind <> tkName) or (ContainsByte(FToken.Text, '*')) then
+  if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
     Error('a type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
   if (Uri <> LandrixXmlXPathSchemaNamespace) or not KnownTypeName(Local) then
@@ -2323,7 +2456,7 @@ begin
   Name := FToken.Text;
   Position := FToken.Position;
   { a wildcard is no function name }
-  if ContainsByte(Name, '*') and NextIsSymbol('(') then
+  if NameHasWildcard(Name) and NextIsSymbol('(') then
     Error('a wildcard cannot be followed by "("', Position);
   if NextIsSymbol('(') then
   begin
@@ -2365,7 +2498,8 @@ begin
     begin
       if (FToken.Kind = tkName) or (FToken.Kind = tkString) then
       begin
-        if (FToken.Kind = tkName) and ((ContainsByte(FToken.Text, ':')) or (FToken.Text = '*')) then
+        if (FToken.Kind = tkName) and (ContainsByte(FToken.Text, ':') or ContainsByte(FToken.Text, '{') or
+          (FToken.Text = '*')) then
           Error('the target of processing-instruction() must be a name without prefix', FToken.Position);
         if (FToken.Kind = tkString) and not IsNCName(Trimmed(FToken.Text)) then
           ErrorCode('XPTY0004', 'the target of processing-instruction() is not a name', FToken.Position);
@@ -2377,7 +2511,20 @@ begin
     Result := True;
     Exit;
   end;
-  if Name = '*' then
+  if SplitEQName(Name, Uri, Local) then
+  begin
+    { an EQName, also with "*": no default namespace }
+    if Local = '*' then
+      FNodes[Step].NodeTest := xntNamespaceWildcard
+    else
+    begin
+      ResolveName(Name, Position, ndNone, Uri, Local);
+      FNodes[Step].NodeTest := xntName;
+      FNodes[Step].LocalName := Local;
+    end;
+    FNodes[Step].NamespaceUri := Uri;
+  end
+  else if Name = '*' then
     FNodes[Step].NodeTest := xntAnyName
   else if Copy(Name, 1, 2) = '*:' then
   begin

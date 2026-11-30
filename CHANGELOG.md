@@ -9,6 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- XPath profile `xppSaxon`: EQNames of XPath 3.0 (`Q{uri}local`, the
+  namespace URI written out, its white space collapsed; `Q{}local` for no
+  namespace) in name tests and patterns (also `Q{uri}*`), for variables,
+  function calls and type names in `cast`, `castable`, `instance of`,
+  `treat` and kind tests. The namespace of xmlns attributes is refused
+  with XQST0070, as Saxon does; `xppXPath20` keeps them a syntax error.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It
   generates random valid expressions from the constructs of the Saxon
   profile, evaluates them on a small document with the QT3 helper and

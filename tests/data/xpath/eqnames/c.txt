@@ -1,0 +1,43 @@
+ns p urn:p
+expr count(//Q{urn:p}a)
+expr count(//Q{  urn:p  }a)
+expr count(//Q{}a)
+expr string(//Q{}a)
+expr count(//Q{urn:q x}a)
+expr count(//Q{  urn:q   x }a)
+expr count(//Q{urn:p}*)
+expr count(//Q{}*)
+expr count(//@Q{urn:p}k)
+expr count(//@Q{}k)
+expr count(//Q{urn:p}a/@*)
+expr //Q{urn:p}a[@Q{}k = '1']/string()
+expr count(//p:a) = count(//Q{urn:p}a)
+expr for $Q{urn:v}x in 1 to 3 return $Q{urn:v}x * 2
+expr let $Q{}a := 5 return $a + $Q{}a
+expr let $Q{urn:p}a := 7 return $p:a
+expr let $Q{ urn:v  w }a := 1 return $Q{urn:v w}a
+expr let $Q{foo%20bar}a := 12, $Q{foo bar}a := 13 return $Q{foo%20bar}a + $Q{  foo   bar  }a
+expr let $Q{$Q}a := 12, $Q{//}a := 13, $Q{*}a := 14 return $Q{$Q}a + $Q{//}a + $Q{*}a
+expr Q{http://www.w3.org/2005/xpath-functions}concat('a', 'b')
+expr Q{http://www.w3.org/2005/xpath-functions}count((1, 2))
+expr Q{http://www.w3.org/2001/XMLSchema}integer('5') + 1
+expr '5' cast as Q{http://www.w3.org/2001/XMLSchema}integer
+expr '5' castable as Q{http://www.w3.org/2001/XMLSchema}integer?
+expr 3 instance of Q{http://www.w3.org/2001/XMLSchema}integer
+expr (3, 4) instance of Q{http://www.w3.org/2001/XMLSchema}integer+
+expr count(//element(Q{urn:p}a))
+expr count(//attribute(Q{urn:p}k))
+expr //Q{urn:p}b instance of element(Q{urn:p}b)
+expr Q{}nofunction()
+expr Q{urn:p}nofunction()
+expr $Q{urn:p}undeclared
+expr /Q{http://www.w3.org/2000/xmlns/}r
+expr let $Q{http://www.w3.org/2000/xmlns/}a := 1 return 2
+expr count(//Q{http://www.w3.org/2000/xmlns/}*)
+expr Q{a{b}c
+expr Q {}a
+expr Q{urn:p
+expr Q{urn:p}
+expr //Q{urn:p}*:a
+expr processing-instruction(Q{}a)
+expr Q{urn:p}a:b

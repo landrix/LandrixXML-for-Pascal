@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<r xmlns:p="urn:p" xmlns:q="urn:q x"><p:a k="1" p:k="2">one</p:a><a>two</a><q:a>three</q:a><p:b><p:a k="3"/></p:b></r>

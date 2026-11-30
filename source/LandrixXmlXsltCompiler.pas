@@ -3022,6 +3022,13 @@ begin
         end
         else if Text[I] in ['''', '"'] then
           Quote := Text[I]
+        else if (Text[I] = 'Q') and (I < Length(Text)) and (Text[I + 1] = '{') then
+        begin
+          { the URI of an EQName: any text up to the closing brace, quotes too }
+          Inc(I, 2);
+          while (I <= Length(Text)) and (Text[I] <> '}') do
+            Inc(I);
+        end
         else if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = ':') then
         begin
           { an XPath comment (nested ones too): its braces do not count }
@@ -4585,6 +4592,66 @@ begin
   end;
 end;
 
+{ S with every EQName (Q, a URI in braces, a local name) as "Q:" and its
+  local name, so that the URI (any text: "/", "[", ":", "*", white space)
+  does not count as pattern syntax; outside string literals }
+function MaskEQNames(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I, J, Depth: Integer;
+  Quote: AnsiChar;
+begin
+  Result := '';
+  Quote := #0;
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if Quote <> #0 then
+    begin
+      if S[I] = Quote then
+        Quote := #0;
+    end
+    else if (S[I] = '''') or (S[I] = '"') then
+      Quote := S[I]
+    else if (S[I] = '(') and (I < Length(S)) and (S[I + 1] = ':') then
+    begin
+      { an XPath comment (nested ones too), copied as it is }
+      J := I;
+      Depth := 0;
+      repeat
+        if (S[J] = '(') and (J < Length(S)) and (S[J + 1] = ':') then
+        begin
+          Inc(Depth);
+          Inc(J);
+        end
+        else if (S[J] = ':') and (J < Length(S)) and (S[J + 1] = ')') then
+        begin
+          Dec(Depth);
+          Inc(J);
+        end;
+        Inc(J);
+      until (Depth = 0) or (J > Length(S));
+      Result := Result + Copy(S, I, J - I);
+      I := J;
+      Continue;
+    end
+    else if (S[I] = 'Q') and (I < Length(S)) and (S[I + 1] = '{') and
+      ((I = 1) or not (S[I - 1] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', #$80..#$FF])) then
+    begin
+      J := I + 2;
+      while (J <= Length(S)) and (S[J] <> '}') do
+        Inc(J);
+      if J <= Length(S) then
+      begin
+        Result := Result + TLandrixXmlUtf8('Q:');
+        I := J + 1;
+        Continue;
+      end;
+    end;
+    Result := Result + Copy(S, I, 1);
+    Inc(I);
+  end;
+end;
+
 { the default priority of a pattern branch (XSLT 2.0, 6.4; XSLT 3.0, 6.6) }
 function DefaultPriority(const Branch: TLandrixXmlUtf8): Double;
 var
@@ -4609,7 +4676,7 @@ var
 
 begin
   Result := 0.5;
-  S := StripSpace(Branch);
+  S := StripSpace(MaskEQNames(Branch));
   if (S = '/') then
   begin
     Result := -0.5;
@@ -4679,7 +4746,7 @@ end;
 { The branches of a union pattern (top-level "|"). }
 function SplitPattern(const S: TLandrixXmlUtf8): TLandrixXmlUtf8Array;
 var
-  I, Start, Depth, Comment: Integer;
+  I, Start, Depth, Comment, Skip: Integer;
   Quote: AnsiChar;
 begin
   Result := nil;
@@ -4687,8 +4754,19 @@ begin
   Comment := 0;
   Quote := #0;
   Start := 1;
+  Skip := 0;
   for I := 1 to Length(S) do
   begin
+    { the URI of an EQName is any text up to the closing brace }
+    if I <= Skip then
+      Continue;
+    if (Quote = #0) and (Comment = 0) and (S[I] = 'Q') and (I < Length(S)) and (S[I + 1] = '{') then
+    begin
+      Skip := I + 2;
+      while (Skip <= Length(S)) and (S[Skip] <> '}') do
+        Inc(Skip);
+      Continue;
+    end;
     if Quote <> #0 then
     begin
       if S[I] = Quote then
@@ -4813,6 +4891,19 @@ begin
       { inside a comment }
     else if (Text[I] = '''') or (Text[I] = '"') then
       Quote := Text[I]
+    else if (Text[I] = 'Q') and (I < Length(Text)) and (Text[I + 1] = '{') then
+    begin
+      { an EQName: its URI is any text; in the function namespace its
+        local name is read as an unprefixed name (the next character
+        after the closing brace), in another one it is skipped }
+      J := I + 2;
+      Inc(I, 2);
+      while (I <= Length(Text)) and (Text[I] <> '}') do
+        Inc(I);
+      if Trim8(Copy(Text, J, I - J)) <> 'http://www.w3.org/2005/xpath-functions' then
+        while (I < Length(Text)) and (Text[I + 1] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', #128..#255]) do
+          Inc(I);
+    end
     else if I + Length(Name) - 1 <= Length(Text) then
     begin
       Same := True;

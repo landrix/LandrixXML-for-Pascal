@@ -255,6 +255,56 @@ begin
   RunCases(Folder, 'dates (Saxon)', 'expected-saxon.txt', 'oracle', xppSaxon);
 end;
 
+{ variables declared on the static context as EQNames (Q, the namespace
+  URI in braces, the local name), found by an EQName or a prefixed name
+  in the Saxon profile }
+procedure TestEQNameVariables;
+var
+  Context: TLandrixXmlXPathStaticContext;
+  X, Y, Z: Integer;
+
+  function Compiles(const Text: string): Boolean;
+  var
+    Expr: TLandrixXmlXPathExpression;
+  begin
+    Result := True;
+    Expr := nil;
+    try
+      try
+        Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
+      except
+        on ELandrixXmlXPathError do
+          Result := False;
+      end;
+    finally
+      Expr.Free;
+    end;
+  end;
+
+begin
+  Context := TLandrixXmlXPathStaticContext.Create;
+  try
+    Context.Profile := xppSaxon;
+    Context.AddNamespace(U('v'), U('urn:v'));
+    X := Context.DeclareVariable(U('Q{urn:v}x'));
+    Y := Context.DeclareVariable(U('Q{}y'));
+    Z := Context.DeclareVariable(U('v:z'));
+    CheckEquals(X, Context.FindVariable(U('urn:v'), U('x')), 'an EQName in a namespace');
+    CheckEquals(Y, Context.FindVariable(U(''), U('y')), 'an EQName in no namespace');
+    CheckEquals(Z, Context.FindVariable(U('urn:v'), U('z')), 'a prefixed name');
+    Check(Compiles('$Q{urn:v}x + $v:x + $y + $Q{}y + $Q{urn:v}z'), 'the variables by EQName and prefix');
+    Check(not Compiles('$Q{urn:w}x'), 'another namespace: XPST0008');
+    { the URI of a declared EQName is read as the lexer reads it: white space
+      collapsed }
+    Context.DeclareVariable(U('Q{  urn:w  }s'));
+    Check(Compiles('$Q{urn:w}s + $Q{ urn:w }s'), 'a declared URI with white space');
+    CheckEquals(Context.DeclareVariable(U('Q{urn:w}s')), Context.DeclareVariable(U('Q{ urn:w }s')),
+      'the same EQName with other white space: one slot');
+  finally
+    Context.Free;
+  end;
+end;
+
 { Variables bound by value and lazily, globals and frames, user functions
   with typed parameters. }
 procedure TestVariables;
@@ -3283,6 +3333,7 @@ begin
   RegisterTest('XPathEval.FunctionReviewEdges', TestFunctionReviewEdges);
   RegisterTest('XPathEval.UserFunction10', TestUserFunction10);
   RegisterTest('XPathEval.Variables', TestVariables);
+  RegisterTest('XPathEval.EQNameVariables', TestEQNameVariables);
   RegisterTest('XPathEval.SequenceTypeMatching', TestSequenceTypeMatching);
   RegisterTest('XPathEval.NoAliasing', TestNoAliasing);
   RegisterTest('XPathEval.KeptValues', TestKeptValues);
