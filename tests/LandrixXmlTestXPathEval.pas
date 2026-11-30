@@ -113,7 +113,7 @@ var
   Expr: TLandrixXmlXPathExpression;
   R: TLandrixXmlXPathResult;
   Got, Want: TLandrixXmlUtf8;
-  I, K, E, Count, Mismatches: Integer;
+  I, K, E, Count, Mismatches, Base: Integer;
   Head, Rest, Prefix: TLandrixXmlUtf8;
   Report: string;
 begin
@@ -148,7 +148,9 @@ begin
             try
               for K := 0 to R.Count - 1 do
                 if R.Kind[K] = xikNode then
-                  Got := Got + 'node ' + Esc(Tree.LocationPathUtf8(R.Node[K])) + #10
+                  { also the trees the evaluator made (parse-xml) }
+                  Got := Got + 'node ' + Esc(Evaluator.TreeOfNode(R.Node[K], Base).LocationPathUtf8(R.Node[K] - Base)) +
+                    #10
                 else
                   Got := Got + U(R.TypeName(K)) + ' ' + Esc(R.StringValueUtf8(K)) + #10;
             finally

@@ -1,0 +1,1 @@
+<doc><escaped>&lt;order xmlns:p="urn:p"&gt;&lt;item id="1" qty="2"&gt;Äpfel&lt;/item&gt;&lt;!-- c --&gt;&lt;item id="2" qty="5" p:x="y"&gt;B&amp;amp;C&lt;/item&gt;&lt;/order&gt;</escaped><fragment>&lt;?xml encoding="UTF-8"?&gt;Text &lt;b&gt;bold&lt;/b&gt; and &lt;i/&gt;&lt;?pi data?&gt;</fragment></doc>

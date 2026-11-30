@@ -44,6 +44,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   A call builds a new tree (`fn:analyze-string-result` with `match`,
   `non-match` and nested `group` elements, as Saxon writes it), which
   the evaluator owns until it is freed.
+- XPath profile `xppSaxon` and XSLT: `fn:parse-xml` and
+  `fn:parse-xml-fragment` of XPath 3.0 (FODC0006 for text that is not
+  well-formed; a fragment may start with a text declaration). The new
+  document belongs to the evaluator, like the trees of
+  `fn:analyze-string`.
 - `TLandrixXmlXPathTree.PathUtf8`: the location of a node as `fn:path`
   writes it.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It

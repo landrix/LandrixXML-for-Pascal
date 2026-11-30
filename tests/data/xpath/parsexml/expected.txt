@@ -1,0 +1,164 @@
+# parse-xml('<a x="1">t<b/></a>')/a/@x/string()
+xs:string 1
+# parse-xml(())
+# parse-xml('<a/>') instance of document-node()
+xs:boolean true
+# parse-xml('<a>') 
+error FODC0006
+# parse-xml('')
+error FODC0006
+# parse-xml('text')
+error FODC0006
+# parse-xml('<a/><b/>')
+error FODC0006
+# parse-xml('  <a/>  ')/node() ! name()
+xs:string a
+# parse-xml('<?xml version="1.0" encoding="ISO-8859-1"?><a>ä</a>')/a/string()
+xs:string ä
+# parse-xml('<a xmlns="urn:a"><b/></a>')/*/*/namespace-uri()
+xs:anyURI urn:a
+# parse-xml('<a/>') is parse-xml('<a/>')
+xs:boolean false
+# document-uri(parse-xml('<a/>'))
+# parse-xml('<a/>')/a/root() instance of document-node()
+xs:boolean true
+# parse-xml('<a><!--c--><?p d?></a>')/a/node() ! string()
+xs:string c
+xs:string d
+# parse-xml('<a xml:space="preserve"> </a>')/a/string-length()
+xs:integer 1
+# parse-xml(1)
+error XPTY0004
+# parse-xml-fragment('<a/>text<b/>')/node() ! (name(), string())
+xs:string a
+xs:string 
+xs:string 
+xs:string text
+xs:string b
+xs:string 
+# parse-xml-fragment('')
+node /
+# count(parse-xml-fragment('')/node())
+xs:integer 0
+# parse-xml-fragment(())
+# parse-xml-fragment('<a>')
+error FODC0006
+# parse-xml-fragment('<?xml version="1.0" encoding="UTF-8"?><a/>')/a/name()
+xs:string a
+# parse-xml-fragment('<?xml encoding="UTF-8"?><a/>x')/node() ! name()
+xs:string a
+xs:string 
+# parse-xml-fragment('<?xml version="1.0"?><a/>')
+error FODC0006
+# parse-xml-fragment(' <?xml version="1.0" encoding="UTF-8"?><a/>')
+error FODC0006
+# parse-xml-fragment('<!DOCTYPE a><a/>')
+error FODC0006
+# parse-xml-fragment('a &amp; b &#x41;')/string()
+xs:string a & b A
+# parse-xml-fragment('&e;')
+error FODC0006
+# parse-xml-fragment('<p:a/>')
+error FODC0006
+# parse-xml('<p:a/>')
+error FODC0006
+# parse-xml-fragment('<a/>') instance of document-node()
+xs:boolean true
+# parse-xml-fragment('x]]>y')
+error FODC0006
+# parse-xml-fragment('<a xmlns:p="urn:p"><p:b/></a><c/>')//*/name()
+xs:string a
+xs:string p:b
+xs:string c
+# parse-xml('<a>&#0;</a>')
+error FODC0006
+# parse-xml('&lt;a/>')
+error FODC0006
+# parse-xml(/r/s)/x/@a/string()
+xs:string 1
+# parse-xml-fragment(/r/s)/x/string()
+xs:string t
+# parse-xml(xs:untypedAtomic('<a/>'))/a/name()
+xs:string a
+# parse-xml('<a/>', 1)
+error XPST0017
+# parse-xml-fragment('<?xml version="1.0" encoding="UTF-8" ?><a/>')/a/name()
+xs:string a
+# parse-xml-fragment('<?xml version = "1.0"  encoding = ''latin-1''?>t')/string()
+xs:string t
+# parse-xml-fragment('<?xml encoding="UTF-8"version="1.0"?>t')
+error FODC0006
+# parse-xml-fragment('<?xml version="1.0"encoding="UTF-8"?>t')
+error FODC0006
+# parse-xml-fragment('<?xml version="2.0" encoding="UTF-8"?>t')
+error FODC0006
+# parse-xml-fragment('<?xml version="1." encoding="UTF-8"?>t')
+error FODC0006
+# parse-xml-fragment('<?xml encoding="8bit"?>t')
+node /
+# parse-xml-fragment('<?xml encoding=""?>t')
+node /
+# parse-xml-fragment('<?xml encoding="UTF-8" standalone="yes"?>t')
+error FODC0006
+# parse-xml-fragment('<?xml?>t')
+error FODC0006
+# parse-xml-fragment('</w><w>')
+error FODC0006
+# parse-xml-fragment('a</w>')
+error FODC0006
+# parse-xml-fragment('<w/>x<w>y</w>')/w ! string()
+xs:string 
+xs:string y
+# parse-xml-fragment('<a xml:lang="de"/>')/a/@xml:lang/string()
+xs:string de
+# parse-xml-fragment('<!--c--><?p?>')/node() ! string()
+xs:string c
+xs:string 
+# count(parse-xml-fragment('<a><b><c/></b></a><d/>')//*)
+xs:integer 4
+# parse-xml-fragment('<a><b/>t</a>u<c/>')/node()/path()
+xs:string /Q{}a[1]
+xs:string /text()[1]
+xs:string /Q{}c[1]
+# parse-xml('<a><b/></a>')//b/path()
+xs:string /Q{}a[1]/Q{}b[1]
+# parse-xml('<a/>')/a is parse-xml('<a/>')/a
+xs:boolean false
+# parse-xml('<a/>') << parse-xml('<a/>')
+xs:boolean true
+# parse-xml('<a b="1" b="2"/>')
+error FODC0006
+# parse-xml('<a>&#x10FFFF;</a>')/a/string-length()
+xs:integer 1
+# parse-xml('<a>&#xD800;</a>')
+error FODC0006
+# string-length(parse-xml(concat('<a>', string-join(for $i in 1 to 1000 return 'x', ''), '</a>')))
+xs:integer 1000
+# parse-xml('<a xmlns:p="urn:p" p:x="1"/>')/a/@*/namespace-uri()
+xs:anyURI urn:p
+# parse-xml-fragment(concat(codepoints-to-string(65279), '<?xml encoding="UTF-8"?><a/>'))/a/name()
+xs:string a
+# parse-xml-fragment(concat(codepoints-to-string(65279), 'x'))/string-length()
+xs:integer 1
+# parse-xml(concat(codepoints-to-string(65279), '<a/>'))/a/name()
+xs:string a
+# parse-xml-fragment('<?xml encoding="a?>b"?>OK')/string()
+xs:string OK
+# parse-xml-fragment('<?xml encoding="UTF-8"?')
+error FODC0006
+# parse-xml-fragment('<?xml encoding="UTF-8"')
+error FODC0006
+# parse-xml-fragment('<?xml ')
+error FODC0006
+# parse-xml-fragment('<?xml encoding="UTF-8" ?>')/string()
+xs:string 
+# count(parse-xml-fragment(concat(string-join(for $i in 1 to 256 return '<a>', ''), string-join(for $i in 1 to 256 return '</a>', '')))//a)
+xs:integer 256
+# count(parse-xml(concat(string-join(for $i in 1 to 256 return '<a>', ''), string-join(for $i in 1 to 256 return '</a>', '')))//a)
+xs:integer 256
+# parse-xml-fragment('<?xml version="1.1" encoding="UTF-8"?><a/>')
+error FODC0006
+# parse-xml-fragment('<?xml version="1.5" encoding="UTF-8"?><a/>')
+error FODC0006
+# parse-xml-fragment('<?xml version="1.00" encoding="UTF-8"?><a/>')
+error FODC0006

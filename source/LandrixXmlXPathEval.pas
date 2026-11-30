@@ -68,7 +68,8 @@
   are computed again. AddTree adds a tree without a URI (the temporary
   trees of XSLT): it only gets node numbers after those already given,
   nothing kept is forgotten, so it is cheap enough for every constructed
-  value. fn:analyze-string makes such a tree itself for each call; the
+  value. fn:analyze-string, fn:parse-xml and fn:parse-xml-fragment make
+  such a tree themselves for each call; the
   evaluator keeps it until it is freed (TreeOfNode finds the tree of a
   result node), so a result holding such a node must not outlive the
   evaluator, and the memory of an evaluator calling it again and again
@@ -442,6 +443,8 @@ type
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
     function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
+    function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
+    function KeepTree(Tree: TLandrixXmlXPathTree): Integer;
     function StringOf(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }
@@ -657,6 +660,7 @@ function LandrixXmlDefaultMaxStackBytes: Integer;
 implementation
 
 uses
+  LandrixXmlReader,
   LandrixXmlXPathFormat;
 
 {$I LandrixXmlCaseData.inc}
@@ -1433,7 +1437,8 @@ function MayBePositional(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer):
 const
   NotNumeric = [xfnNot, xfnTrue, xfnFalse, xfnBoolean, xfnExists, xfnEmpty, xfnContains, xfnStartsWith,
     xfnEndsWith, xfnMatches, xfnString, xfnNormalizeSpace, xfnConcat, xfnUpperCase, xfnLowerCase, xfnName,
-    xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost, xfnAnalyzeString];
+    xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost, xfnAnalyzeString,
+    xfnParseXml, xfnParseXmlFragment];
 
   function UsesPosition(I: Integer): Boolean;
   var

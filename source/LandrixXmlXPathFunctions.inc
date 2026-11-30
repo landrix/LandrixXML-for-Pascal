@@ -1306,21 +1306,238 @@ begin
     end;
     Tree.BuildEndElement;
     Tree.EndBuild;
-    if FOwnTrees = nil then
-      FOwnTrees := TObjectList.Create(True);
-    FOwnTrees.Add(Tree);
-    try
-      Result := AddTree(Tree);
-    except
-      { not numbered (too many nodes): not kept either (freed here) }
-      FOwnTrees.Delete(FOwnTrees.Count - 1);
-      Tree := nil;
-      raise;
-    end;
   except
     Tree.Free;
     raise;
   end;
+  Result := KeepTree(Tree);
+end;
+
+{ Numbers a tree the evaluator made and keeps it until the evaluator is
+  freed; returns the number of its node 0. Takes Tree over in any case
+  (freed if it cannot be numbered). }
+function TLandrixXmlXPathEvaluator.KeepTree(Tree: TLandrixXmlXPathTree): Integer;
+begin
+  try
+    if FOwnTrees = nil then
+      FOwnTrees := TObjectList.Create(True);
+    FOwnTrees.Add(Tree);
+  except
+    Tree.Free;
+    raise;
+  end;
+  try
+    Result := AddTree(Tree);
+  except
+    { not numbered (too many nodes): not kept either (freed here) }
+    FOwnTrees.Delete(FOwnTrees.Count - 1);
+    raise;
+  end;
+end;
+
+{ The text of fn:parse-xml-fragment without a byte order mark and its
+  text declaration (XML 1.0 4.3.1: '<?xml', an optional version, the
+  encoding, '?>', at the very start; the encoding is not used: the string
+  is characters, and its value is not checked, as Saxon). An invalid
+  text declaration gives False. }
+function FragmentBody(const S: TLandrixXmlUtf8; out Body: TLandrixXmlUtf8): Boolean;
+var
+  P, N, From: Integer;
+
+  procedure Spaces;
+  begin
+    while (P <= N) and (S[P] in [' ', #9, #13, #10]) do
+      Inc(P);
+  end;
+
+  { Name = "value" (or 'value'); a version must be 1.0 (as Saxon: 1.1
+    and other 1.x are refused) }
+  function Pseudo(const Name: TLandrixXmlUtf8; Version: Boolean): Boolean;
+  var
+    Quote: AnsiChar;
+    Start: Integer;
+  begin
+    Result := False;
+    if Copy(S, P, Length(Name)) <> Name then
+      Exit;
+    Inc(P, Length(Name));
+    Spaces;
+    if (P > N) or (S[P] <> '=') then
+      Exit;
+    Inc(P);
+    Spaces;
+    if (P > N) or not (S[P] in ['"', '''']) then
+      Exit;
+    Quote := S[P];
+    Inc(P);
+    Start := P;
+    while (P <= N) and (S[P] <> Quote) do
+    begin
+      if Version and (((P = Start) and (S[P] <> '1')) or ((P = Start + 1) and (S[P] <> '.')) or
+        ((P = Start + 2) and (S[P] <> '0')) or (P > Start + 2)) then
+        Exit;
+      Inc(P);
+    end;
+    if (P > N) or (Version and (P - Start <> 3)) then
+      Exit;
+    Inc(P);
+    Result := True;
+  end;
+
+begin
+  Result := True;
+  N := Length(S);
+  { a byte order mark (U+FEFF as UTF-8) }
+  From := 1;
+  if (N >= 3) and (S[1] = AnsiChar(#$EF)) and (S[2] = AnsiChar(#$BB)) and (S[3] = AnsiChar(#$BF)) then
+    From := 4;
+  Body := Copy(S, From, MaxInt);
+  if (N < From + 5) or (Copy(S, From, 5) <> '<?xml') or not (S[From + 5] in [' ', #9, #13, #10]) then
+    Exit;
+  Result := False;
+  P := From + 5;
+  Spaces;
+  if Copy(S, P, 7) = 'version' then
+  begin
+    if not Pseudo('version', True) then
+      Exit;
+    if (P > N) or not (S[P] in [' ', #9, #13, #10]) then
+      Exit;
+    Spaces;
+  end;
+  if not Pseudo('encoding', False) then
+    Exit;
+  Spaces;
+  if (P >= N) or (S[P] <> '?') or (S[P + 1] <> '>') then
+    Exit;
+  Body := Copy(S, P + 2, MaxInt);
+  Result := True;
+end;
+
+{ Loads Parsed for fn:parse-xml (Fragment False) and
+  fn:parse-xml-fragment. A fragment is parsed inside an element of its
+  own (a fragment that closes it leaves the closing tag added after it
+  unmatched, so it is rejected); the wrapper does not count towards the
+  nesting limit. Text that is not well-formed gives FODC0006, a limit of
+  the reader FOER0000 with xecLimit (as the evaluator's other run-time
+  limits). }
+procedure LoadParsed(Parsed: TLandrixXmlXPathTree; const S: TLandrixXmlUtf8; Fragment: Boolean);
+var
+  Reader: TLandrixXmlReader;
+  Body: TLandrixXmlUtf8;
+begin
+  if Fragment and not FragmentBody(S, Body) then
+    raise ELandrixXmlXPathError.CreateXPath('FODC0006', 'parse-xml-fragment(): invalid text declaration');
+  try
+    if Fragment then
+    begin
+      Reader := TLandrixXmlReader.Create;
+      try
+        Reader.MaxDepth := LandrixXmlDefaultMaxDepth + 1;
+        Reader.LoadFromUtf8('<w>' + Body + '</w>');
+        Parsed.LoadFromReader(Reader);
+      finally
+        Reader.Free;
+      end;
+    end
+    else
+      Parsed.LoadFromUtf8(S);
+  except
+    on E: ELandrixXmlError do
+    begin
+      if E is ELandrixXmlXPathError then
+        raise;
+      if E.Code = xecLimit then
+        raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', E.Message, 0, 0);
+      if Fragment then
+        raise ELandrixXmlXPathError.CreateXPath('FODC0006', 'parse-xml-fragment(): ' + E.Message)
+      else
+        raise ELandrixXmlXPathError.CreateXPath('FODC0006', 'parse-xml(): ' + E.Message);
+    end;
+  end;
+end;
+
+{ A new tree with a document node holding the content of the document
+  element of Parsed (the wrapper of a fragment), copied in document
+  order; Ends holds the last node of each open element. }
+function FragmentTree(Parsed: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
+var
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+  Ends: array of Integer;
+  Wrapper, I, K, Last, Depth: Integer;
+begin
+  Result := TLandrixXmlXPathTree.Create;
+  try
+    Result.BeginBuild(True);
+    Wrapper := Parsed.DocumentElement;
+    Last := Parsed.SubtreeEnd[Wrapper];
+    I := Wrapper + 1 + Parsed.AttributeCount[Wrapper];
+    Ends := nil;
+    Depth := 0;
+    while I <= Last do
+    begin
+      while (Depth > 0) and (I > Ends[Depth - 1]) do
+      begin
+        Result.BuildEndElement;
+        Dec(Depth);
+      end;
+      case Parsed.Kind[I] of
+        xnkElement:
+          begin
+            Result.BuildStartElement(Parsed.NamespaceUriUtf8(I), Parsed.PrefixUtf8(I), Parsed.LocalNameUtf8(I));
+            Parsed.GetDeclarations(I, Prefixes, Uris);
+            for K := 0 to Integer(Length(Prefixes)) - 1 do
+              Result.BuildNamespace(Prefixes[K], Uris[K]);
+            for K := I + 1 to I + Parsed.AttributeCount[I] do
+              Result.BuildAttribute(Parsed.NamespaceUriUtf8(K), Parsed.PrefixUtf8(K), Parsed.LocalNameUtf8(K),
+                Parsed.ValueUtf8(K));
+            if Depth = Length(Ends) then
+              SetLength(Ends, 2 * Depth + 8);
+            Ends[Depth] := Parsed.SubtreeEnd[I];
+            Inc(Depth);
+            Inc(I, Parsed.AttributeCount[I]);
+          end;
+        xnkText:
+          Result.BuildText(Parsed.ValueUtf8(I));
+        xnkComment:
+          Result.BuildComment(Parsed.ValueUtf8(I));
+        xnkProcessingInstruction:
+          Result.BuildProcessingInstruction(Parsed.LocalNameUtf8(I), Parsed.ValueUtf8(I));
+      end;
+      Inc(I);
+    end;
+    while Depth > 0 do
+    begin
+      Result.BuildEndElement;
+      Dec(Depth);
+    end;
+    Result.EndBuild;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ fn:parse-xml (Fragment False) and fn:parse-xml-fragment: a new
+  document, owned by the evaluator; returns its document node }
+function TLandrixXmlXPathEvaluator.ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
+var
+  Parsed, Tree: TLandrixXmlXPathTree;
+begin
+  Parsed := TLandrixXmlXPathTree.Create;
+  try
+    LoadParsed(Parsed, S, Fragment);
+    if Fragment then
+      Tree := FragmentTree(Parsed)
+    else
+    begin
+      Tree := Parsed;
+      Parsed := nil;
+    end;
+  finally
+    Parsed.Free;
+  end;
+  Result := KeepTree(Tree);
 end;
 
 function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Position, Size: Integer;
@@ -2127,6 +2344,13 @@ begin
             Fail('FORX0004', Name + ': ' + E.Message);
           end;
         end;
+      end;
+    xfnParseXml, xfnParseXmlFragment:
+      if OptStr(0, Item) then
+      begin
+        if not IsStringLike(Item.Kind) then
+          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+        Result := LandrixXmlXPathNodeItem(ParseXml(Item.Text, Id = xfnParseXmlFragment));
       end;
     xfnAnalyzeString:
       begin
