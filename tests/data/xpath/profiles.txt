@@ -84,3 +84,6 @@ count((/r, /r) ! .)	error XPST0003	xs:integer 2	the same; unlike "/", duplicates
 count(/Q{}r)	error XPST0003	xs:integer 1	EQNames (Q, a namespace URI in braces, a local name) are XPath 3.0
 for $Q{urn:v}x in 1 return $Q{urn:v}x	error XPST0003	xs:integer 1	the same for a variable
 Q{http://www.w3.org/2005/xpath-functions}true()	error XPST0003	xs:boolean true	the same for a function name
+head((1, 2))	error XPST0017	xs:integer 1	head, tail, has-children, innermost, outermost and path are XPath 3.0
+contains-token('a b', 'b')	error XPST0017	xs:boolean true	contains-token is XPath 3.1
+path(/r)	error XPST0017	xs:string /Q{}r[1]	the same for path

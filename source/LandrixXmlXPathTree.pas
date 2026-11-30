@@ -8,8 +8,9 @@
   model in flat arrays, numbered in document order. It is built once,
   from the pull reader or from a loaded DOM, and does not change; a DOM
   changed afterwards needs a new tree. Every accessor but LocationPathUtf8
-  only reads, so threads may share a tree they do not ask for location
-  paths (LocationPathUtf8 computes sibling positions when first needed).
+  and PathUtf8 only reads, so threads may share a tree they do not ask for
+  location paths (both compute sibling positions when first needed; so
+  does fn:path in an evaluator).
 
   Node 0 is the document node, except in a tree built with BeginBuild
   without one: there node 0 is the only node without a parent (an
@@ -157,6 +158,8 @@ type
     function GetColumn(Index: Integer): Integer;
     function GetDomNode(Index: Integer): TLandrixXmlNode;
     function GetDomAttributeIndex(Index: Integer): Integer;
+    { LocationPathUtf8, or with FnPath PathUtf8 }
+    function BuildPath(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
   public
     constructor Create;
     { Reads the document (positions: start of each node; an attribute has
@@ -219,6 +222,10 @@ type
       processing-instruction("name")[n]; n counts the preceding siblings
       of the same kind (and name), starting at 1. }
     function LocationPathUtf8(Index: Integer): TLandrixXmlUtf8;
+    { fn:path of XPath 3.0: as LocationPathUtf8, but an attribute in no
+      namespace is @ and its local name, and a processing instruction
+      processing-instruction(name)[n] without quotes. }
+    function PathUtf8(Index: Integer): TLandrixXmlUtf8;
     property Line[Index: Integer]: Integer read GetLine;
     property Column[Index: Integer]: Integer read GetColumn;
     { nil when the tree was read from a reader }
@@ -1511,6 +1518,16 @@ begin
 end;
 
 function TLandrixXmlXPathTree.LocationPathUtf8(Index: Integer): TLandrixXmlUtf8;
+begin
+  Result := BuildPath(Index, False);
+end;
+
+function TLandrixXmlXPathTree.PathUtf8(Index: Integer): TLandrixXmlUtf8;
+begin
+  Result := BuildPath(Index, True);
+end;
+
+function TLandrixXmlXPathTree.BuildPath(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
 var
   I: Integer;
   Segment: TLandrixXmlUtf8;
@@ -1526,7 +1543,9 @@ begin
       Exit;
     end;
     Segment := '';
-    if FKinds[I] = xnkAttribute then
+    if (FKinds[I] = xnkAttribute) and FnPath and (NamespaceUriUtf8(I) = '') then
+      Segment := '@' + LocalNameUtf8(I)
+    else if FKinds[I] = xnkAttribute then
       Segment := '@Q{' + NamespaceUriUtf8(I) + '}' + LocalNameUtf8(I)
     else
     begin
@@ -1542,7 +1561,10 @@ begin
         xnkComment:
           Segment := 'comment()';
       else
-        Segment := 'processing-instruction("' + LocalNameUtf8(I) + '")';
+        if FnPath then
+          Segment := 'processing-instruction(' + LocalNameUtf8(I) + ')'
+        else
+          Segment := 'processing-instruction("' + LocalNameUtf8(I) + '")';
       end;
       Segment := Segment + '[' + LandrixXmlStringToUtf8(IntToStr(FPositions[I])) + ']';
     end;

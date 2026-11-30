@@ -237,7 +237,8 @@ type
     xfnLang, xfnTrace, xfnDoc, xfnDocAvailable, xfnDocumentUri,
     xfnNormalizeUnicode, xfnNilled, xfnStaticBaseUri, xfnBaseUri, xfnCollection, xfnId, xfnIdref,
     { XPath 3.0: not in profile xppXPath20 }
-    xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime
+    xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime,
+    xfnHead, xfnTail, xfnContainsToken, xfnHasChildren, xfnInnermost, xfnOutermost, xfnPath
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -568,7 +569,14 @@ const
     (Name: 'format-number'; MinArgs: 2; MaxArgs: 3; Xs: False),
     (Name: 'format-dateTime'; MinArgs: 2; MaxArgs: 5; Xs: False),
     (Name: 'format-date'; MinArgs: 2; MaxArgs: 5; Xs: False),
-    (Name: 'format-time'; MinArgs: 2; MaxArgs: 5; Xs: False)
+    (Name: 'format-time'; MinArgs: 2; MaxArgs: 5; Xs: False),
+    (Name: 'head'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'tail'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'contains-token'; MinArgs: 2; MaxArgs: 3; Xs: False),
+    (Name: 'has-children'; MinArgs: 0; MaxArgs: 1; Xs: False),
+    (Name: 'innermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'outermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'path'; MinArgs: 0; MaxArgs: 1; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }

@@ -1,0 +1,150 @@
+# head((1, 2, 3))
+xs:integer 1
+# head(())
+# head(//y)
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]
+# tail((1, 2, 3))
+xs:integer 2
+xs:integer 3
+# tail(1)
+# tail(())
+# tail(//node())
+node /Q{}r[1]
+node /Q{}r[1]/Q{urn:p}x[1]
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[1]
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/comment()[1]
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/processing-instruction("pi")[1]
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[2]
+node /Q{}r[1]/Q{urn:p}x[1]/Q{}y[2]
+node /Q{}r[1]/Q{urn:d}z[1]
+node /Q{}r[1]/Q{urn:d}z[1]/Q{urn:d}w[1]
+# count(tail(1 to 100))
+xs:integer 99
+# contains-token('a b  c', 'b')
+xs:boolean true
+# contains-token(('a b', ' c d '), ' c ')
+xs:boolean true
+# contains-token('a b', '')
+xs:boolean false
+# contains-token('a b', ' ')
+xs:boolean false
+# contains-token('a b', codepoints-to-string((9, 98, 10)))
+xs:boolean true
+# contains-token(codepoints-to-string((97, 9, 98, 13, 10, 99)), 'c')
+xs:boolean true
+# contains-token((), 'a')
+xs:boolean false
+# contains-token('a', ())
+error XPTY0004
+# contains-token('a', 'a b')
+xs:boolean false
+# contains-token('ab', 'a')
+xs:boolean false
+# contains-token('A', 'a')
+xs:boolean false
+# contains-token(/r/@class, 'y')
+xs:boolean true
+# contains-token(/r/@class, 'w')
+xs:boolean false
+# contains-token(xs:anyURI('u v'), 'v')
+xs:boolean true
+# contains-token(1, '1')
+error XPTY0004
+# contains-token('a', 1)
+error XPTY0004
+# contains-token('a', 'a', 'http://www.w3.org/2005/xpath-functions/collation/codepoint')
+xs:boolean true
+# //*[contains-token(@class, 'z')]/name()
+xs:string r
+# has-children(/)
+xs:boolean true
+# has-children(/r)
+xs:boolean true
+# has-children(//y[2])
+xs:boolean false
+# has-children(//y[1])
+xs:boolean true
+# has-children(//@a)
+xs:boolean false
+# has-children(//text()[1])
+xs:boolean false
+# has-children(())
+xs:boolean false
+# /r/has-children()
+xs:boolean true
+# //y/has-children()
+xs:boolean true
+xs:boolean false
+# has-children(1)
+error XPTY0004
+# has-children(//y)
+error XPTY0004
+# path(/)
+xs:string /
+# path(/r)
+xs:string /Q{}r[1]
+# path(//@a)
+xs:string /Q{}r[1]/@a
+# path(//@p:b)
+xs:string /Q{}r[1]/@Q{urn:p}b
+# path(//d:z/@k)
+xs:string /Q{}r[1]/Q{urn:d}z[1]/@k
+# path(//y[1]/text()[2])
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[2]
+# path(//comment())
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/comment()[1]
+# path(/processing-instruction())
+xs:string /processing-instruction(xml-stylesheet)[1]
+# path(//processing-instruction('pi'))
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/processing-instruction(pi)[1]
+# path(//d:w)
+xs:string /Q{}r[1]/Q{urn:d}z[1]/Q{urn:d}w[1]
+# path(())
+# /r/path()
+xs:string /Q{}r[1]
+# //y/path()
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[2]
+# path(1)
+error XPTY0004
+# path((//y, //y))
+error XPTY0004
+# outermost(//node())/path()
+xs:string /processing-instruction(xml-stylesheet)[1]
+xs:string /Q{}r[1]
+# innermost(//node())/path()
+xs:string /processing-instruction(xml-stylesheet)[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/comment()[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/processing-instruction(pi)[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[2]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[2]
+xs:string /Q{}r[1]/Q{urn:d}z[1]/Q{urn:d}w[1]
+# outermost((//y, //@a, /r))/path()
+xs:string /Q{}r[1]
+# innermost((//y, //@a, /r))/path()
+xs:string /Q{}r[1]/@a
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[2]
+# innermost((/r, /r/@a))/path()
+xs:string /Q{}r[1]/@a
+# outermost((/r/@a, /r))/path()
+xs:string /Q{}r[1]
+# innermost((//y[1], //y[1]/text(), //y[1]))/path()
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[1]
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]/text()[2]
+# outermost((//y[1]/text(), //y[1], //y[1]))/path()
+xs:string /Q{}r[1]/Q{urn:p}x[1]/Q{}y[1]
+# innermost(/)/path()
+xs:string /
+# count(outermost(//*))
+xs:integer 1
+# count(innermost(//*))
+xs:integer 3
+# outermost(1)
+error XPTY0004
+# innermost((/r, 1))
+error XPTY0004
+# outermost(())
+# innermost(())

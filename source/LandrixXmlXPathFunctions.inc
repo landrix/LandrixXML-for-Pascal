@@ -1564,6 +1564,8 @@ begin
       CheckCollation(2);
     xfnDistinctValues, xfnMin, xfnMax:
       CheckCollation(1);
+    xfnContainsToken:
+      CheckCollation(2);
   else
     { no collation argument }
   end;
@@ -2530,6 +2532,115 @@ begin
         A := Arg(0);
         for I := A.Count - 1 downto 0 do
           LandrixXmlXPathAppend(Result, A.Items[I]);
+      end;
+    xfnHead:
+      begin
+        A := Arg(0);
+        if A.Count > 0 then
+          Result := SingleSeq(A.Items[0]);
+      end;
+    xfnTail:
+      begin
+        A := Arg(0);
+        for I := 1 to A.Count - 1 do
+          LandrixXmlXPathAppend(Result, A.Items[I]);
+      end;
+    xfnContainsToken:
+      begin
+        A := Atomize(Arg(0));
+        for I := 0 to A.Count - 1 do
+          if not IsStringLike(A.Items[I].Kind) then
+            Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not an xs:string');
+        { the token without white space at its ends; an empty one is in no
+          string }
+        T := ReqStrArg(1);
+        J := 1;
+        Len := Length(T);
+        while (J <= Len) and (AnsiChar(T[J]) in [' ', #9, #10, #13]) do
+          Inc(J);
+        while (Len >= J) and (AnsiChar(T[Len]) in [' ', #9, #10, #13]) do
+          Dec(Len);
+        T := Copy(T, J, Len - J + 1);
+        Found := False;
+        if T <> '' then
+          for I := 0 to A.Count - 1 do
+          begin
+            S := A.Items[I].Text;
+            { each token of S: from J up to the white space at K }
+            J := 1;
+            while not Found and (J <= Length(S)) do
+            begin
+              while (J <= Length(S)) and (AnsiChar(S[J]) in [' ', #9, #10, #13]) do
+                Inc(J);
+              K := J;
+              while (K <= Length(S)) and not (AnsiChar(S[K]) in [' ', #9, #10, #13]) do
+                Inc(K);
+              if (K > J) and (K - J = Length(T)) and (Copy(S, J, K - J) = T) then
+                Found := True;
+              J := K;
+            end;
+            if Found then
+              Break;
+          end;
+        Result := BooleanSeq(Found);
+      end;
+    xfnHasChildren:
+      begin
+        I := NodeArg;
+        Found := False;
+        if I >= 0 then
+        begin
+          OwnTree := TreeOf(I, K);
+          Found := OwnTree.FirstChild(I - K) >= 0;
+        end;
+        Result := BooleanSeq(Found);
+      end;
+    xfnPath:
+      begin
+        I := NodeArg;
+        if I >= 0 then
+        begin
+          OwnTree := TreeOf(I, K);
+          Result := LandrixXmlXPathStringItem(OwnTree.PathUtf8(I - K));
+        end;
+      end;
+    xfnInnermost, xfnOutermost:
+      begin
+        { a copy in document order (the argument may be a variable's
+          storage) }
+        A := Arg(0);
+        B := LandrixXmlXPathEmpty;
+        for I := 0 to A.Count - 1 do
+        begin
+          if A.Items[I].Kind <> xikNode then
+            Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not a node');
+          LandrixXmlXPathAppend(B, A.Items[I]);
+        end;
+        SortNodes(B);
+        { an ancestor comes before its descendants and its attributes,
+          which follow it up to the end of its subtree: outermost keeps a
+          node unless it is in the subtree of the last node kept (an
+          ancestor of it in B is, or is in the subtree of, the last node
+          kept); innermost keeps a node unless the next one is in its
+          subtree }
+        J := -1;
+        for I := 0 to B.Count - 1 do
+        begin
+          if Id = xfnOutermost then
+          begin
+            if (J >= 0) and (B.Items[I].Node <= J) then
+              Continue;
+            OwnTree := TreeOf(B.Items[I].Node, K);
+            J := OwnTree.SubtreeEnd[B.Items[I].Node - K] + K;
+          end
+          else if I + 1 < B.Count then
+          begin
+            OwnTree := TreeOf(B.Items[I].Node, K);
+            if B.Items[I + 1].Node <= OwnTree.SubtreeEnd[B.Items[I].Node - K] + K then
+              Continue;
+          end;
+          LandrixXmlXPathAppend(Result, B.Items[I]);
+        end;
       end;
     xfnDistinctValues:
       Result := DistinctValues(Atomize(Arg(0)));

@@ -1,0 +1,2 @@
+<?xml-stylesheet href="x"?>
+<r xmlns:p="urn:p" a="1" p:b="2" class=" x  y z "><p:x><y>t<!--c--><?pi d?>u</y><y/></p:x><z xmlns="urn:d" k="v"><w/></z></r>

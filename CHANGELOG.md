@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function calls and type names in `cast`, `castable`, `instance of`,
   `treat` and kind tests. The namespace of xmlns attributes is refused
   with XQST0070, as Saxon does; `xppXPath20` keeps them a syntax error.
+- XPath profile `xppSaxon`: the XPath 3.0 functions `head`, `tail`,
+  `has-children`, `innermost`, `outermost` and `path`, and
+  `contains-token` of XPath 3.1 (code point collation).
+- `TLandrixXmlXPathTree.PathUtf8`: the location of a node as `fn:path`
+  writes it.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It
   generates random valid expressions from the constructs of the Saxon
   profile, evaluates them on a small document with the QT3 helper and

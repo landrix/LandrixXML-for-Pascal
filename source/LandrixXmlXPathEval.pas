@@ -1326,7 +1326,7 @@ const
 
 const
   ContextFunctions = [xfnString, xfnStringLength, xfnNormalizeSpace, xfnNumber, xfnName, xfnLocalName,
-    xfnNamespaceUri, xfnRoot, xfnNodeName, xfnBaseUri];
+    xfnNamespaceUri, xfnRoot, xfnNodeName, xfnBaseUri, xfnHasChildren, xfnPath];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
@@ -1422,7 +1422,7 @@ function MayBePositional(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer):
 const
   NotNumeric = [xfnNot, xfnTrue, xfnFalse, xfnBoolean, xfnExists, xfnEmpty, xfnContains, xfnStartsWith,
     xfnEndsWith, xfnMatches, xfnString, xfnNormalizeSpace, xfnConcat, xfnUpperCase, xfnLowerCase, xfnName,
-    xfnLocalName];
+    xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost];
 
   function UsesPosition(I: Integer): Boolean;
   var
@@ -3370,7 +3370,7 @@ function MayReturnContext(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer)
 const
   { the items of the first argument }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,
-    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace];
+    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace, xfnHead, xfnTail];
 var
   J, R: Integer;
 begin
@@ -3457,7 +3457,7 @@ const
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers) }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,
-    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace];
+    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace, xfnHead, xfnTail];
 var
   J, R: Integer;
 begin

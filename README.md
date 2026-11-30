@@ -971,7 +971,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 19,090
-  applicable cases 17,184 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 17,345 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -986,7 +986,10 @@ Differences from Xerces, also on purpose:
   `format-dateTime`, `format-date` and `format-time`, formatted as Saxon
   HE formats them (in English; the place argument is ignored, so a time
   zone name such as `America/New_York` does not adjust the value, which
-  Saxon does). The static context's
+  Saxon does); `head`, `tail`, `has-children`, `innermost`,
+  `outermost` and `path`; of XPath 3.1 `contains-token` (the code point
+  collation only).
+  The static context's
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on
   the attribute axis), `element()` and atomic type names are in it (a
