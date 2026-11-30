@@ -33,6 +33,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   FODF1310). Format tokens Saxon has special sequences for (Greek,
   Cyrillic and other letters below U+1100, kana, kanji, circled numbers)
   are not supported.
+- XPath profile `xppSaxon` and XSLT: the functions of the math namespace
+  of XPath 3.0 (`math:pi`, `exp`, `exp10`, `log`, `log10`, `pow`,
+  `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`). They
+  compute with 60 decimal digits on the exact value of the argument and
+  round once, so every toolchain (x87 or not) gives the same, correctly
+  rounded result; Saxon (Java's `Math`) may be one unit in the last
+  place off. `function-available()` knows them.
 - `TLandrixXmlXPathTree.PathUtf8`: the location of a node as `fn:path`
   writes it.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It

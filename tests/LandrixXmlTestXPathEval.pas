@@ -1688,6 +1688,51 @@ begin
   end;
 end;
 
+{ The math functions round correctly (checked with 120 digits); Saxon
+  (Java's Math) is one unit in the last place off for these, so the Saxon
+  cases in tests/data/xpath/math leave them out; also results exactly
+  halfway between two doubles, which round to even (Saxon agrees for
+  pow(2, -1075), not for 43291044225^1.5 = 208065^3 and
+  (7^16 * 2^-800)^(19/16) = 7^19 * 2^-950) }
+procedure TestMathCorrectlyRounded;
+const
+  Exprs: array[0..8] of string = ('math:sin(2.5)', 'math:tan(700)', 'math:atan2(3, -2)',
+    'math:atan2(1e300, -1)', 'math:atan(19 div 7)', 'math:atan2(-7.5, 2)', 'math:pow(2, -1075)',
+    'math:pow(43291044225, 1.5)', 'math:pow(4.9839320091645336e-228, 1.1875)');
+  Values: array[0..8] of string = ('0.5984721441039565', '-0.6482751984294827', '2.158798930342464',
+    '1.5707963267948966', '1.217805938967986', '-1.3101939350475555', '0', '9.007351116674624E15',
+    '1.1977519304321778E-270');
+var
+  Tree: TLandrixXmlXPathTree;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Context: TLandrixXmlXPathStaticContext;
+  Expr: TLandrixXmlXPathExpression;
+  I: Integer;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Evaluator := nil;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  try
+    Tree.LoadFromUtf8('<r/>');
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Context.Profile := xppSaxon;
+    Context.AddNamespace('math', 'http://www.w3.org/2005/xpath-functions/math');
+    for I := 0 to High(Exprs) do
+    begin
+      Expr := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Exprs[I]), Context);
+      try
+        CheckEqualsUtf8(LandrixXmlStringToUtf8(Values[I]), Evaluator.EvaluateString(Expr, 0), Exprs[I]);
+      finally
+        Expr.Free;
+      end;
+    end;
+  finally
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { format-integer(): the format tokens Saxon has sequences of its own for
   (letters below U+1100, the first kana, kanji, circled numbers) are not
   supported; another character gives digits; z and Z beyond 9999 too }
@@ -3420,6 +3465,7 @@ begin
   RegisterTest('XPathEval.StackBudget', TestStackBudget);
   RegisterTest('XPathEval.NestingLimits', TestNestingLimits);
   RegisterTest('XPathEval.FormatIntegerUnsupported', TestFormatIntegerUnsupported);
+  RegisterTest('XPathEval.MathCorrectlyRounded', TestMathCorrectlyRounded);
   RegisterTest('XPathEval.DefaultElementNamespace', TestDefaultElementNamespace);
 end;
 

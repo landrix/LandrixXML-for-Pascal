@@ -1481,6 +1481,29 @@ var
     Result := NumericOperand(V, Xp20);
   end;
 
+  { an xs:double? argument (untypedAtomic and other numbers converted);
+    in XPath 1.0 compatibility mode fn:number of the argument }
+  function OptDouble(K: Integer; out D: TLandrixXmlDouble): Boolean;
+  var
+    V: TLandrixXmlXPathItem;
+  begin
+    if Xp10 and not LiteralEmpty(K) then
+    begin
+      D := ToDouble(Number10(Arg(K)));
+      Result := True;
+      Exit;
+    end;
+    Result := OptAtom(K, V);
+    if Result then
+      D := ToDouble(NumericKind(V));
+  end;
+
+  function ReqDouble(K: Integer): TLandrixXmlDouble;
+  begin
+    if not OptDouble(K, Result) then
+      Fail('XPTY0004', Name + ': argument ' + IntToStr(K + 1) + ' must not be empty');
+  end;
+
   { equality as fn:distinct-values and fn:index-of see it }
   function SameValue(const X, Y: TLandrixXmlXPathItem; NaNEqual: Boolean): Boolean;
   var
@@ -2819,6 +2842,40 @@ begin
       Result := SingleSeq(ClockItem(xikTime));
     xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime, xfnFormatInteger:
       Result := CallFormat(Index, Context, Position, Size, ContextItem);
+    xfnMathPi:
+      Result := SingleSeq(DoubleItem(MathPiDouble(4)));
+    xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathSqrt, xfnMathSin, xfnMathCos, xfnMathTan,
+    xfnMathAsin, xfnMathAcos, xfnMathAtan:
+      if OptDouble(0, Start) then
+      begin
+        case Id of
+          xfnMathExp: Start := MathExp(Start);
+          xfnMathExp10: Start := MathExp10(Start);
+          xfnMathLog: Start := MathLog(Start, False);
+          xfnMathLog10: Start := MathLog(Start, True);
+          xfnMathSqrt: Start := MathSqrtDouble(Start);
+          xfnMathSin: Start := MathTrig(Start, 0);
+          xfnMathCos: Start := MathTrig(Start, 1);
+          xfnMathTan: Start := MathTrig(Start, 2);
+          xfnMathAsin: Start := MathArcSinCos(Start, False);
+          xfnMathAcos: Start := MathArcSinCos(Start, True);
+        else
+          Start := MathAtan(Start);
+        end;
+        Result := SingleSeq(DoubleItem(Start));
+      end;
+    xfnMathPow:
+      begin
+        { the exponent is checked also for an empty base (as Saxon) }
+        Stop := ReqDouble(1);
+        if OptDouble(0, Start) then
+          Result := SingleSeq(DoubleItem(MathPow(Start, Stop)));
+      end;
+    xfnMathAtan2:
+      begin
+        Start := ReqDouble(0);
+        Result := SingleSeq(DoubleItem(MathAtan2(Start, ReqDouble(1))));
+      end;
     xfnImplicitTimezone:
       Result := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
         LandrixXmlDecimalFromInt64(Int64(FImplicitTimeZone) * 60)));

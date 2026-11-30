@@ -1212,6 +1212,8 @@ end;
 
 {$I LandrixXmlXPathCast.inc}
 
+{$I LandrixXmlXPathMath.inc}
+
 { The tree of Node in the numbering of TLandrixXmlXPathEvaluator.AddDocument
   and the number its nodes start from (the bases of the first Count trees
   ascend). }
@@ -3453,7 +3455,7 @@ const
     xfnCompare, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
     { the components of dates, times and durations (not the time zones) }
     xfnYearsFromDuration .. xfnSecondsFromDuration, xfnYearFromDateTime .. xfnSecondsFromDateTime,
-    xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime];
+    xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2];
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers) }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,

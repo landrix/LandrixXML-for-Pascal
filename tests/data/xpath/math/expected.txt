@@ -1,0 +1,2245 @@
+# math:exp(0.1)
+xs:double 1.1051709180756477
+# math:exp(0.3)
+xs:double 1.3498588075760032
+# math:exp(0.7)
+xs:double 2.0137527074704766
+# math:exp(1.3)
+xs:double 3.6692966676192444
+# math:exp(2.5)
+xs:double 12.182493960703473
+# math:exp(3)
+xs:double 20.085536923187668
+# math:exp(10)
+xs:double 22026.465794806718
+# math:exp(123.456)
+xs:double 4.132944352778106E53
+# math:exp(-0.9)
+xs:double 0.4065696597405991
+# math:exp(1e-5)
+xs:double 1.00001000005
+# math:exp(1e10)
+xs:double INF
+# math:exp(-7.25)
+xs:double 0.000710174388842549
+# math:exp(0.999)
+xs:double 2.715564905318567
+# math:exp(1e-300)
+xs:double 1
+# math:exp(5e-324)
+xs:double 1
+# math:exp(1.7976931348623157e308)
+xs:double INF
+# math:exp(1e22)
+xs:double INF
+# math:exp(1e15)
+xs:double INF
+# math:exp(3.14159)
+xs:double 23.14063122695496
+# math:exp(-2.0e0)
+xs:double 0.1353352832366127
+# math:exp(0.5e0)
+xs:double 1.6487212707001282
+# math:exp(4.9e-1)
+xs:double 1.632316219955379
+# math:exp(700)
+xs:double 1.0142320547350045E304
+# math:exp(-700)
+xs:double 9.85967654375977E-305
+# math:exp(1e-8)
+xs:double 1.00000001
+# math:exp(2e-16)
+xs:double 1.0000000000000002
+# math:exp(xs:double('NaN'))
+xs:double NaN
+# math:exp(xs:double('INF'))
+xs:double INF
+# math:exp(xs:double('-INF'))
+xs:double 0
+# math:exp(0)
+xs:double 1
+# math:exp(-0.0e0)
+xs:double 1
+# math:exp(())
+# math:exp(xs:float('1.5'))
+xs:double 4.4816890703380645
+# math:exp(xs:untypedAtomic('0.25'))
+xs:double 1.2840254166877414
+# math:exp('1')
+error XPTY0004
+# math:exp((1, 2))
+error XPTY0004
+# math:exp(/r/v[1])
+xs:double 1.6487212707001282
+# math:exp(/r/s)
+error FORG0001
+# math:exp(/r/none)
+# math:exp10(0.1)
+xs:double 1.2589254117941673
+# math:exp10(0.3)
+xs:double 1.9952623149688795
+# math:exp10(0.7)
+xs:double 5.011872336272722
+# math:exp10(1.3)
+xs:double 19.952623149688797
+# math:exp10(2.5)
+xs:double 316.22776601683796
+# math:exp10(3)
+xs:double 1000
+# math:exp10(10)
+xs:double 1.0E10
+# math:exp10(123.456)
+xs:double 2.857590543374967E123
+# math:exp10(-0.9)
+xs:double 0.12589254117941673
+# math:exp10(1e-5)
+xs:double 1.0000230261160268
+# math:exp10(1e10)
+xs:double INF
+# math:exp10(-7.25)
+xs:double 5.6234132519034905E-8
+# math:exp10(0.999)
+xs:double 9.977000638225533
+# math:exp10(1e-300)
+xs:double 1
+# math:exp10(5e-324)
+xs:double 1
+# math:exp10(1.7976931348623157e308)
+xs:double INF
+# math:exp10(1e22)
+xs:double INF
+# math:exp10(1e15)
+xs:double INF
+# math:exp10(3.14159)
+xs:double 1385.4472660972244
+# math:exp10(-2.0e0)
+xs:double 0.01
+# math:exp10(0.5e0)
+xs:double 3.1622776601683795
+# math:exp10(4.9e-1)
+xs:double 3.0902954325135905
+# math:exp10(700)
+xs:double INF
+# math:exp10(-700)
+xs:double 0
+# math:exp10(1e-8)
+xs:double 1.0000000230258512
+# math:exp10(2e-16)
+xs:double 1.0000000000000004
+# math:exp10(xs:double('NaN'))
+xs:double NaN
+# math:exp10(xs:double('INF'))
+xs:double INF
+# math:exp10(xs:double('-INF'))
+xs:double 0
+# math:exp10(0)
+xs:double 1
+# math:exp10(-0.0e0)
+xs:double 1
+# math:exp10(())
+# math:exp10(xs:float('1.5'))
+xs:double 31.622776601683793
+# math:exp10(xs:untypedAtomic('0.25'))
+xs:double 1.7782794100389228
+# math:exp10('1')
+error XPTY0004
+# math:exp10((1, 2))
+error XPTY0004
+# math:exp10(/r/v[1])
+xs:double 3.1622776601683795
+# math:exp10(/r/s)
+error FORG0001
+# math:exp10(/r/none)
+# math:log(0.1)
+xs:double -2.3025850929940455
+# math:log(0.3)
+xs:double -1.2039728043259361
+# math:log(0.7)
+xs:double -0.35667494393873245
+# math:log(1.3)
+xs:double 0.26236426446749106
+# math:log(2.5)
+xs:double 0.9162907318741551
+# math:log(3)
+xs:double 1.0986122886681098
+# math:log(10)
+xs:double 2.302585092994046
+# math:log(123.456)
+xs:double 4.815884817283264
+# math:log(-0.9)
+xs:double NaN
+# math:log(1e-5)
+xs:double -11.512925464970229
+# math:log(1e10)
+xs:double 23.025850929940457
+# math:log(-7.25)
+xs:double NaN
+# math:log(0.999)
+xs:double -0.0010005003335835344
+# math:log(1e-300)
+xs:double -690.7755278982137
+# math:log(5e-324)
+xs:double -744.4400719213812
+# math:log(1.7976931348623157e308)
+xs:double 709.782712893384
+# math:log(1e22)
+xs:double 50.65687204586901
+# math:log(1e15)
+xs:double 34.538776394910684
+# math:log(3.14159)
+xs:double 1.1447290411851783
+# math:log(-2.0e0)
+xs:double NaN
+# math:log(0.5e0)
+xs:double -0.6931471805599453
+# math:log(4.9e-1)
+xs:double -0.7133498878774648
+# math:log(700)
+xs:double 6.551080335043404
+# math:log(-700)
+xs:double NaN
+# math:log(1e-8)
+xs:double -18.420680743952367
+# math:log(2e-16)
+xs:double -36.14821430734479
+# math:log(xs:double('NaN'))
+xs:double NaN
+# math:log(xs:double('INF'))
+xs:double INF
+# math:log(xs:double('-INF'))
+xs:double NaN
+# math:log(0)
+xs:double -INF
+# math:log(-0.0e0)
+xs:double -INF
+# math:log(())
+# math:log(xs:float('1.5'))
+xs:double 0.4054651081081644
+# math:log(xs:untypedAtomic('0.25'))
+xs:double -1.3862943611198906
+# math:log('1')
+error XPTY0004
+# math:log((1, 2))
+error XPTY0004
+# math:log(/r/v[1])
+xs:double -0.6931471805599453
+# math:log(/r/s)
+error FORG0001
+# math:log(/r/none)
+# math:log10(0.1)
+xs:double -1
+# math:log10(0.3)
+xs:double -0.5228787452803376
+# math:log10(0.7)
+xs:double -0.1549019599857432
+# math:log10(1.3)
+xs:double 0.11394335230683679
+# math:log10(2.5)
+xs:double 0.3979400086720376
+# math:log10(3)
+xs:double 0.47712125471966244
+# math:log10(10)
+xs:double 1
+# math:log10(123.456)
+xs:double 2.0915122016277716
+# math:log10(-0.9)
+xs:double NaN
+# math:log10(1e-5)
+xs:double -5
+# math:log10(1e10)
+xs:double 10
+# math:log10(-7.25)
+xs:double NaN
+# math:log10(0.999)
+xs:double -0.0004345117740176917
+# math:log10(1e-300)
+xs:double -300
+# math:log10(5e-324)
+xs:double -323.3062153431158
+# math:log10(1.7976931348623157e308)
+xs:double 308.25471555991675
+# math:log10(1e22)
+xs:double 22
+# math:log10(1e15)
+xs:double 15
+# math:log10(3.14159)
+xs:double 0.4971495058611233
+# math:log10(-2.0e0)
+xs:double NaN
+# math:log10(0.5e0)
+xs:double -0.3010299956639812
+# math:log10(4.9e-1)
+xs:double -0.3098039199714863
+# math:log10(700)
+xs:double 2.845098040014257
+# math:log10(-700)
+xs:double NaN
+# math:log10(1e-8)
+xs:double -8
+# math:log10(2e-16)
+xs:double -15.698970004336019
+# math:log10(xs:double('NaN'))
+xs:double NaN
+# math:log10(xs:double('INF'))
+xs:double INF
+# math:log10(xs:double('-INF'))
+xs:double NaN
+# math:log10(0)
+xs:double -INF
+# math:log10(-0.0e0)
+xs:double -INF
+# math:log10(())
+# math:log10(xs:float('1.5'))
+xs:double 0.17609125905568124
+# math:log10(xs:untypedAtomic('0.25'))
+xs:double -0.6020599913279624
+# math:log10('1')
+error XPTY0004
+# math:log10((1, 2))
+error XPTY0004
+# math:log10(/r/v[1])
+xs:double -0.3010299956639812
+# math:log10(/r/s)
+error FORG0001
+# math:log10(/r/none)
+# math:sqrt(0.1)
+xs:double 0.31622776601683794
+# math:sqrt(0.3)
+xs:double 0.5477225575051661
+# math:sqrt(0.7)
+xs:double 0.8366600265340756
+# math:sqrt(1.3)
+xs:double 1.140175425099138
+# math:sqrt(2.5)
+xs:double 1.5811388300841898
+# math:sqrt(3)
+xs:double 1.7320508075688772
+# math:sqrt(10)
+xs:double 3.1622776601683795
+# math:sqrt(123.456)
+xs:double 11.111075555498667
+# math:sqrt(-0.9)
+xs:double NaN
+# math:sqrt(1e-5)
+xs:double 0.0031622776601683794
+# math:sqrt(1e10)
+xs:double 100000
+# math:sqrt(-7.25)
+xs:double NaN
+# math:sqrt(0.999)
+xs:double 0.999499874937461
+# math:sqrt(1e-300)
+xs:double 1.0E-150
+# math:sqrt(5e-324)
+xs:double 2.2227587494850775E-162
+# math:sqrt(1.7976931348623157e308)
+xs:double 1.3407807929942596E154
+# math:sqrt(1e22)
+xs:double 1.0E11
+# math:sqrt(1e15)
+xs:double 3.162277660168379E7
+# math:sqrt(3.14159)
+xs:double 1.7724531023414978
+# math:sqrt(-2.0e0)
+xs:double NaN
+# math:sqrt(0.5e0)
+xs:double 0.7071067811865476
+# math:sqrt(4.9e-1)
+xs:double 0.7
+# math:sqrt(700)
+xs:double 26.457513110645905
+# math:sqrt(-700)
+xs:double NaN
+# math:sqrt(1e-8)
+xs:double 0.0001
+# math:sqrt(2e-16)
+xs:double 1.414213562373095E-8
+# math:sqrt(xs:double('NaN'))
+xs:double NaN
+# math:sqrt(xs:double('INF'))
+xs:double INF
+# math:sqrt(xs:double('-INF'))
+xs:double NaN
+# math:sqrt(0)
+xs:double 0
+# math:sqrt(-0.0e0)
+xs:double -0
+# math:sqrt(())
+# math:sqrt(xs:float('1.5'))
+xs:double 1.224744871391589
+# math:sqrt(xs:untypedAtomic('0.25'))
+xs:double 0.5
+# math:sqrt('1')
+error XPTY0004
+# math:sqrt((1, 2))
+error XPTY0004
+# math:sqrt(/r/v[1])
+xs:double 0.7071067811865476
+# math:sqrt(/r/s)
+error FORG0001
+# math:sqrt(/r/none)
+# math:sin(0.1)
+xs:double 0.09983341664682815
+# math:sin(0.3)
+xs:double 0.29552020666133955
+# math:sin(0.7)
+xs:double 0.644217687237691
+# math:sin(1.3)
+xs:double 0.963558185417193
+# math:sin(3)
+xs:double 0.1411200080598672
+# math:sin(10)
+xs:double -0.5440211108893698
+# math:sin(123.456)
+xs:double -0.8039373685728239
+# math:sin(-0.9)
+xs:double -0.7833269096274834
+# math:sin(1e-5)
+xs:double 0.000009999999999833334
+# math:sin(1e10)
+xs:double -0.4875060250875107
+# math:sin(-7.25)
+xs:double -0.8230808790115055
+# math:sin(0.999)
+xs:double 0.8409302618566215
+# math:sin(1e-300)
+xs:double 1.0E-300
+# math:sin(5e-324)
+xs:double 4.9E-324
+# math:sin(1.7976931348623157e308)
+xs:double 0.004961954789184062
+# math:sin(1e22)
+xs:double -0.8522008497671888
+# math:sin(1e15)
+xs:double 0.8582727931702359
+# math:sin(3.14159)
+xs:double 0.00000265358979335273
+# math:sin(-2.0e0)
+xs:double -0.9092974268256817
+# math:sin(0.5e0)
+xs:double 0.479425538604203
+# math:sin(4.9e-1)
+xs:double 0.470625888171158
+# math:sin(700)
+xs:double 0.5439705233633756
+# math:sin(-700)
+xs:double -0.5439705233633756
+# math:sin(1e-8)
+xs:double 1.0E-8
+# math:sin(2e-16)
+xs:double 2.0E-16
+# math:sin(xs:double('NaN'))
+xs:double NaN
+# math:sin(xs:double('INF'))
+xs:double NaN
+# math:sin(xs:double('-INF'))
+xs:double NaN
+# math:sin(0)
+xs:double 0
+# math:sin(-0.0e0)
+xs:double -0
+# math:sin(())
+# math:sin(xs:float('1.5'))
+xs:double 0.9974949866040544
+# math:sin(xs:untypedAtomic('0.25'))
+xs:double 0.24740395925452294
+# math:sin('1')
+error XPTY0004
+# math:sin((1, 2))
+error XPTY0004
+# math:sin(/r/v[1])
+xs:double 0.479425538604203
+# math:sin(/r/s)
+error FORG0001
+# math:sin(/r/none)
+# math:cos(0.1)
+xs:double 0.9950041652780258
+# math:cos(0.3)
+xs:double 0.955336489125606
+# math:cos(0.7)
+xs:double 0.7648421872844885
+# math:cos(1.3)
+xs:double 0.26749882862458735
+# math:cos(2.5)
+xs:double -0.8011436155469337
+# math:cos(3)
+xs:double -0.9899924966004454
+# math:cos(10)
+xs:double -0.8390715290764524
+# math:cos(123.456)
+xs:double -0.5947139710921574
+# math:cos(-0.9)
+xs:double 0.6216099682706644
+# math:cos(1e-5)
+xs:double 0.99999999995
+# math:cos(1e10)
+xs:double 0.873119622676856
+# math:cos(-7.25)
+xs:double 0.5679241732886948
+# math:cos(0.999)
+xs:double 0.5411435065615721
+# math:cos(1e-300)
+xs:double 1
+# math:cos(5e-324)
+xs:double 1
+# math:cos(1.7976931348623157e308)
+xs:double -0.9999876894265599
+# math:cos(1e22)
+xs:double 0.523214785395139
+# math:cos(1e15)
+xs:double -0.5131937377869703
+# math:cos(3.14159)
+xs:double -0.9999999999964793
+# math:cos(-2.0e0)
+xs:double -0.4161468365471424
+# math:cos(0.5e0)
+xs:double 0.8775825618903728
+# math:cos(4.9e-1)
+xs:double 0.8823328586101215
+# math:cos(700)
+xs:double -0.8391043258807425
+# math:cos(-700)
+xs:double -0.8391043258807425
+# math:cos(1e-8)
+xs:double 1
+# math:cos(2e-16)
+xs:double 1
+# math:cos(xs:double('NaN'))
+xs:double NaN
+# math:cos(xs:double('INF'))
+xs:double NaN
+# math:cos(xs:double('-INF'))
+xs:double NaN
+# math:cos(0)
+xs:double 1
+# math:cos(-0.0e0)
+xs:double 1
+# math:cos(())
+# math:cos(xs:float('1.5'))
+xs:double 0.0707372016677029
+# math:cos(xs:untypedAtomic('0.25'))
+xs:double 0.9689124217106447
+# math:cos('1')
+error XPTY0004
+# math:cos((1, 2))
+error XPTY0004
+# math:cos(/r/v[1])
+xs:double 0.8775825618903728
+# math:cos(/r/s)
+error FORG0001
+# math:cos(/r/none)
+# math:tan(0.1)
+xs:double 0.10033467208545055
+# math:tan(0.3)
+xs:double 0.30933624960962325
+# math:tan(0.7)
+xs:double 0.8422883804630794
+# math:tan(1.3)
+xs:double 3.6021024479679786
+# math:tan(2.5)
+xs:double -0.7470222972386603
+# math:tan(3)
+xs:double -0.1425465430742778
+# math:tan(10)
+xs:double 0.6483608274590866
+# math:tan(123.456)
+xs:double 1.3518050821917635
+# math:tan(-0.9)
+xs:double -1.2601582175503392
+# math:tan(1e-5)
+xs:double 0.000010000000000333334
+# math:tan(1e10)
+xs:double -0.5583496378112418
+# math:tan(-7.25)
+xs:double -1.4492795301268253
+# math:tan(0.999)
+xs:double 1.5539875313295277
+# math:tan(1e-300)
+xs:double 1.0E-300
+# math:tan(5e-324)
+xs:double 4.9E-324
+# math:tan(1.7976931348623157e308)
+xs:double -0.004962015874444895
+# math:tan(1e22)
+xs:double -1.6287782256068988
+# math:tan(1e15)
+xs:double -1.672414782127583
+# math:tan(3.14159)
+xs:double -0.0000026535897933620727
+# math:tan(-2.0e0)
+xs:double 2.185039863261519
+# math:tan(0.5e0)
+xs:double 0.5463024898437905
+# math:tan(4.9e-1)
+xs:double 0.533388146637203
+# math:tan(1e-8)
+xs:double 1.0E-8
+# math:tan(2e-16)
+xs:double 2.0E-16
+# math:tan(xs:double('NaN'))
+xs:double NaN
+# math:tan(xs:double('INF'))
+xs:double NaN
+# math:tan(xs:double('-INF'))
+xs:double NaN
+# math:tan(0)
+xs:double 0
+# math:tan(-0.0e0)
+xs:double -0
+# math:tan(())
+# math:tan(xs:float('1.5'))
+xs:double 14.101419947171719
+# math:tan(xs:untypedAtomic('0.25'))
+xs:double 0.25534192122103627
+# math:tan('1')
+error XPTY0004
+# math:tan((1, 2))
+error XPTY0004
+# math:tan(/r/v[1])
+xs:double 0.5463024898437905
+# math:tan(/r/s)
+error FORG0001
+# math:tan(/r/none)
+# math:asin(0.1)
+xs:double 0.1001674211615598
+# math:asin(0.3)
+xs:double 0.3046926540153975
+# math:asin(0.7)
+xs:double 0.775397496610753
+# math:asin(1.3)
+xs:double NaN
+# math:asin(2.5)
+xs:double NaN
+# math:asin(3)
+xs:double NaN
+# math:asin(10)
+xs:double NaN
+# math:asin(123.456)
+xs:double NaN
+# math:asin(-0.9)
+xs:double -1.1197695149986342
+# math:asin(1e-5)
+xs:double 0.000010000000000166668
+# math:asin(1e10)
+xs:double NaN
+# math:asin(-7.25)
+xs:double NaN
+# math:asin(0.999)
+xs:double 1.526071239626163
+# math:asin(1e-300)
+xs:double 1.0E-300
+# math:asin(5e-324)
+xs:double 4.9E-324
+# math:asin(1.7976931348623157e308)
+xs:double NaN
+# math:asin(1e22)
+xs:double NaN
+# math:asin(1e15)
+xs:double NaN
+# math:asin(3.14159)
+xs:double NaN
+# math:asin(-2.0e0)
+xs:double NaN
+# math:asin(0.5e0)
+xs:double 0.5235987755982989
+# math:asin(4.9e-1)
+xs:double 0.5120897529341477
+# math:asin(700)
+xs:double NaN
+# math:asin(-700)
+xs:double NaN
+# math:asin(1e-8)
+xs:double 1.0E-8
+# math:asin(2e-16)
+xs:double 2.0E-16
+# math:asin(xs:double('NaN'))
+xs:double NaN
+# math:asin(xs:double('INF'))
+xs:double NaN
+# math:asin(xs:double('-INF'))
+xs:double NaN
+# math:asin(0)
+xs:double 0
+# math:asin(-0.0e0)
+xs:double -0
+# math:asin(())
+# math:asin(xs:float('1.5'))
+xs:double NaN
+# math:asin(xs:untypedAtomic('0.25'))
+xs:double 0.25268025514207865
+# math:asin('1')
+error XPTY0004
+# math:asin((1, 2))
+error XPTY0004
+# math:asin(/r/v[1])
+xs:double 0.5235987755982989
+# math:asin(/r/s)
+error FORG0001
+# math:asin(/r/none)
+# math:acos(0.1)
+xs:double 1.4706289056333368
+# math:acos(0.3)
+xs:double 1.2661036727794992
+# math:acos(0.7)
+xs:double 0.7953988301841436
+# math:acos(1.3)
+xs:double NaN
+# math:acos(2.5)
+xs:double NaN
+# math:acos(3)
+xs:double NaN
+# math:acos(10)
+xs:double NaN
+# math:acos(123.456)
+xs:double NaN
+# math:acos(-0.9)
+xs:double 2.6905658417935308
+# math:acos(1e-5)
+xs:double 1.5707863267948965
+# math:acos(1e10)
+xs:double NaN
+# math:acos(-7.25)
+xs:double NaN
+# math:acos(0.999)
+xs:double 0.044725087168733454
+# math:acos(1e-300)
+xs:double 1.5707963267948966
+# math:acos(5e-324)
+xs:double 1.5707963267948966
+# math:acos(1.7976931348623157e308)
+xs:double NaN
+# math:acos(1e22)
+xs:double NaN
+# math:acos(1e15)
+xs:double NaN
+# math:acos(3.14159)
+xs:double NaN
+# math:acos(-2.0e0)
+xs:double NaN
+# math:acos(0.5e0)
+xs:double 1.0471975511965979
+# math:acos(4.9e-1)
+xs:double 1.0587065738607488
+# math:acos(700)
+xs:double NaN
+# math:acos(-700)
+xs:double NaN
+# math:acos(1e-8)
+xs:double 1.5707963167948966
+# math:acos(2e-16)
+xs:double 1.5707963267948963
+# math:acos(xs:double('NaN'))
+xs:double NaN
+# math:acos(xs:double('INF'))
+xs:double NaN
+# math:acos(xs:double('-INF'))
+xs:double NaN
+# math:acos(0)
+xs:double 1.5707963267948966
+# math:acos(-0.0e0)
+xs:double 1.5707963267948966
+# math:acos(())
+# math:acos(xs:float('1.5'))
+xs:double NaN
+# math:acos(xs:untypedAtomic('0.25'))
+xs:double 1.318116071652818
+# math:acos('1')
+error XPTY0004
+# math:acos((1, 2))
+error XPTY0004
+# math:acos(/r/v[1])
+xs:double 1.0471975511965979
+# math:acos(/r/s)
+error FORG0001
+# math:acos(/r/none)
+# math:atan(0.1)
+xs:double 0.09966865249116204
+# math:atan(0.3)
+xs:double 0.2914567944778671
+# math:atan(0.7)
+xs:double 0.6107259643892086
+# math:atan(1.3)
+xs:double 0.9151007005533605
+# math:atan(2.5)
+xs:double 1.1902899496825317
+# math:atan(3)
+xs:double 1.2490457723982544
+# math:atan(10)
+xs:double 1.4711276743037347
+# math:atan(123.456)
+xs:double 1.5626964520979927
+# math:atan(-0.9)
+xs:double -0.7328151017865066
+# math:atan(1e-5)
+xs:double 0.000009999999999666668
+# math:atan(1e10)
+xs:double 1.5707963266948965
+# math:atan(-7.25)
+xs:double -1.433730152484709
+# math:atan(0.999)
+xs:double 0.784897913314115
+# math:atan(1e-300)
+xs:double 1.0E-300
+# math:atan(5e-324)
+xs:double 4.9E-324
+# math:atan(1.7976931348623157e308)
+xs:double 1.5707963267948966
+# math:atan(1e22)
+xs:double 1.5707963267948966
+# math:atan(1e15)
+xs:double 1.5707963267948957
+# math:atan(3.14159)
+xs:double 1.2626270115493434
+# math:atan(-2.0e0)
+xs:double -1.1071487177940904
+# math:atan(0.5e0)
+xs:double 0.4636476090008061
+# math:atan(4.9e-1)
+xs:double 0.4556156532112245
+# math:atan(700)
+xs:double 1.5693677563381414
+# math:atan(-700)
+xs:double -1.5693677563381414
+# math:atan(1e-8)
+xs:double 1.0E-8
+# math:atan(2e-16)
+xs:double 2.0E-16
+# math:atan(xs:double('NaN'))
+xs:double NaN
+# math:atan(xs:double('INF'))
+xs:double 1.5707963267948966
+# math:atan(xs:double('-INF'))
+xs:double -1.5707963267948966
+# math:atan(0)
+xs:double 0
+# math:atan(-0.0e0)
+xs:double -0
+# math:atan(())
+# math:atan(xs:float('1.5'))
+xs:double 0.982793723247329
+# math:atan(xs:untypedAtomic('0.25'))
+xs:double 0.24497866312686414
+# math:atan('1')
+error XPTY0004
+# math:atan((1, 2))
+error XPTY0004
+# math:atan(/r/v[1])
+xs:double 0.4636476090008061
+# math:atan(/r/s)
+error FORG0001
+# math:atan(/r/none)
+# math:pow(2, 2)
+xs:double 4
+# math:pow(2, 3)
+xs:double 8
+# math:pow(2, -3)
+xs:double 0.125
+# math:pow(2, 0.5)
+xs:double 1.4142135623730951
+# math:pow(2, -0.5)
+xs:double 0.7071067811865476
+# math:pow(2, 10)
+xs:double 1024
+# math:pow(2, 100)
+xs:double 1.2676506002282294E30
+# math:pow(2, -100)
+xs:double 7.888609052210118E-31
+# math:pow(2, 0.1)
+xs:double 1.0717734625362931
+# math:pow(2, 1e10)
+xs:double INF
+# math:pow(2, -1e10)
+xs:double 0
+# math:pow(2, 1075)
+xs:double INF
+# math:pow(2, -1075)
+xs:double 0
+# math:pow(2, 2.5)
+xs:double 5.656854249492381
+# math:pow(2, 0)
+xs:double 1
+# math:pow(2, xs:double('INF'))
+xs:double INF
+# math:pow(2, xs:double('-INF'))
+xs:double 0
+# math:pow(2, xs:double('NaN'))
+xs:double NaN
+# math:pow(2, 64)
+xs:double 1.844674407370955E19
+# math:pow(2, 65)
+xs:double 3.68934881474191E19
+# math:pow(2, -64)
+xs:double 5.421010862427522E-20
+# math:pow(-2, 2)
+xs:double 4
+# math:pow(-2, 3)
+xs:double -8
+# math:pow(-2, -3)
+xs:double -0.125
+# math:pow(-2, 0.5)
+xs:double NaN
+# math:pow(-2, -0.5)
+xs:double NaN
+# math:pow(-2, 10)
+xs:double 1024
+# math:pow(-2, 100)
+xs:double 1.2676506002282294E30
+# math:pow(-2, -100)
+xs:double 7.888609052210118E-31
+# math:pow(-2, 0.1)
+xs:double NaN
+# math:pow(-2, 1e10)
+xs:double INF
+# math:pow(-2, -1e10)
+xs:double 0
+# math:pow(-2, 1075)
+xs:double -INF
+# math:pow(-2, -1075)
+xs:double -0
+# math:pow(-2, 2.5)
+xs:double NaN
+# math:pow(-2, 0)
+xs:double 1
+# math:pow(-2, xs:double('INF'))
+xs:double INF
+# math:pow(-2, xs:double('-INF'))
+xs:double 0
+# math:pow(-2, xs:double('NaN'))
+xs:double NaN
+# math:pow(-2, 64)
+xs:double 1.844674407370955E19
+# math:pow(-2, 65)
+xs:double -3.68934881474191E19
+# math:pow(-2, -64)
+xs:double 5.421010862427522E-20
+# math:pow(0.5, 2)
+xs:double 0.25
+# math:pow(0.5, 3)
+xs:double 0.125
+# math:pow(0.5, -3)
+xs:double 8
+# math:pow(0.5, 0.5)
+xs:double 0.7071067811865476
+# math:pow(0.5, -0.5)
+xs:double 1.4142135623730951
+# math:pow(0.5, 10)
+xs:double 0.0009765625
+# math:pow(0.5, 100)
+xs:double 7.888609052210118E-31
+# math:pow(0.5, -100)
+xs:double 1.2676506002282294E30
+# math:pow(0.5, 0.1)
+xs:double 0.9330329915368074
+# math:pow(0.5, 1e10)
+xs:double 0
+# math:pow(0.5, -1e10)
+xs:double INF
+# math:pow(0.5, 1075)
+xs:double 0
+# math:pow(0.5, -1075)
+xs:double INF
+# math:pow(0.5, 2.5)
+xs:double 0.1767766952966369
+# math:pow(0.5, 0)
+xs:double 1
+# math:pow(0.5, xs:double('INF'))
+xs:double 0
+# math:pow(0.5, xs:double('-INF'))
+xs:double INF
+# math:pow(0.5, xs:double('NaN'))
+xs:double NaN
+# math:pow(0.5, 64)
+xs:double 5.421010862427522E-20
+# math:pow(0.5, 65)
+xs:double 2.710505431213761E-20
+# math:pow(0.5, -64)
+xs:double 1.844674407370955E19
+# math:pow(10, 2)
+xs:double 100
+# math:pow(10, 3)
+xs:double 1000
+# math:pow(10, -3)
+xs:double 0.001
+# math:pow(10, 0.5)
+xs:double 3.1622776601683795
+# math:pow(10, -0.5)
+xs:double 0.31622776601683794
+# math:pow(10, 10)
+xs:double 1.0E10
+# math:pow(10, 100)
+xs:double 1.0E100
+# math:pow(10, -100)
+xs:double 1.0E-100
+# math:pow(10, 0.1)
+xs:double 1.2589254117941673
+# math:pow(10, 1e10)
+xs:double INF
+# math:pow(10, -1e10)
+xs:double 0
+# math:pow(10, 1075)
+xs:double INF
+# math:pow(10, -1075)
+xs:double 0
+# math:pow(10, 2.5)
+xs:double 316.22776601683796
+# math:pow(10, 0)
+xs:double 1
+# math:pow(10, xs:double('INF'))
+xs:double INF
+# math:pow(10, xs:double('-INF'))
+xs:double 0
+# math:pow(10, xs:double('NaN'))
+xs:double NaN
+# math:pow(10, 64)
+xs:double 1.0E64
+# math:pow(10, 65)
+xs:double 1.0E65
+# math:pow(10, -64)
+xs:double 1.0E-64
+# math:pow(1.1, 2)
+xs:double 1.2100000000000002
+# math:pow(1.1, 3)
+xs:double 1.3310000000000004
+# math:pow(1.1, -3)
+xs:double 0.7513148009015775
+# math:pow(1.1, 0.5)
+xs:double 1.0488088481701516
+# math:pow(1.1, -0.5)
+xs:double 0.9534625892455922
+# math:pow(1.1, 10)
+xs:double 2.5937424601000023
+# math:pow(1.1, 100)
+xs:double 13780.61233982238
+# math:pow(1.1, -100)
+xs:double 0.00007256571590148141
+# math:pow(1.1, 0.1)
+xs:double 1.009576582776887
+# math:pow(1.1, 1e10)
+xs:double INF
+# math:pow(1.1, -1e10)
+xs:double 0
+# math:pow(1.1, 1075)
+xs:double 3.1414962460681896E44
+# math:pow(1.1, -1075)
+xs:double 3.183196546077598E-45
+# math:pow(1.1, 2.5)
+xs:double 1.2690587062858836
+# math:pow(1.1, 0)
+xs:double 1
+# math:pow(1.1, xs:double('INF'))
+xs:double INF
+# math:pow(1.1, xs:double('-INF'))
+xs:double 0
+# math:pow(1.1, xs:double('NaN'))
+xs:double NaN
+# math:pow(1.1, 64)
+xs:double 445.79156845259257
+# math:pow(1.1, 65)
+xs:double 490.37072529785183
+# math:pow(1.1, -64)
+xs:double 0.002243200793301555
+# math:pow(3, 2)
+xs:double 9
+# math:pow(3, 3)
+xs:double 27
+# math:pow(3, -3)
+xs:double 0.037037037037037035
+# math:pow(3, 0.5)
+xs:double 1.7320508075688772
+# math:pow(3, -0.5)
+xs:double 0.5773502691896257
+# math:pow(3, 10)
+xs:double 59049
+# math:pow(3, 100)
+xs:double 5.153775207320113E47
+# math:pow(3, -100)
+xs:double 1.9403252174826328E-48
+# math:pow(3, 0.1)
+xs:double 1.1161231740339044
+# math:pow(3, 1e10)
+xs:double INF
+# math:pow(3, -1e10)
+xs:double 0
+# math:pow(3, 1075)
+xs:double INF
+# math:pow(3, -1075)
+xs:double 0
+# math:pow(3, 2.5)
+xs:double 15.588457268119896
+# math:pow(3, 0)
+xs:double 1
+# math:pow(3, xs:double('INF'))
+xs:double INF
+# math:pow(3, xs:double('-INF'))
+xs:double 0
+# math:pow(3, xs:double('NaN'))
+xs:double NaN
+# math:pow(3, 64)
+xs:double 3.4336838202925124E30
+# math:pow(3, 65)
+xs:double 1.0301051460877538E31
+# math:pow(3, -64)
+xs:double 2.912324058756263E-31
+# math:pow(-1, 2)
+xs:double 1
+# math:pow(-1, 3)
+xs:double -1
+# math:pow(-1, -3)
+xs:double -1
+# math:pow(-1, 0.5)
+xs:double NaN
+# math:pow(-1, -0.5)
+xs:double NaN
+# math:pow(-1, 10)
+xs:double 1
+# math:pow(-1, 100)
+xs:double 1
+# math:pow(-1, -100)
+xs:double 1
+# math:pow(-1, 0.1)
+xs:double NaN
+# math:pow(-1, 1e10)
+xs:double 1
+# math:pow(-1, -1e10)
+xs:double 1
+# math:pow(-1, 1075)
+xs:double -1
+# math:pow(-1, -1075)
+xs:double -1
+# math:pow(-1, 2.5)
+xs:double NaN
+# math:pow(-1, 0)
+xs:double 1
+# math:pow(-1, xs:double('INF'))
+xs:double 1
+# math:pow(-1, xs:double('-INF'))
+xs:double 1
+# math:pow(-1, xs:double('NaN'))
+xs:double NaN
+# math:pow(-1, 64)
+xs:double 1
+# math:pow(-1, 65)
+xs:double -1
+# math:pow(-1, -64)
+xs:double 1
+# math:pow(1, 2)
+xs:double 1
+# math:pow(1, 3)
+xs:double 1
+# math:pow(1, -3)
+xs:double 1
+# math:pow(1, 0.5)
+xs:double 1
+# math:pow(1, -0.5)
+xs:double 1
+# math:pow(1, 10)
+xs:double 1
+# math:pow(1, 100)
+xs:double 1
+# math:pow(1, -100)
+xs:double 1
+# math:pow(1, 0.1)
+xs:double 1
+# math:pow(1, 1e10)
+xs:double 1
+# math:pow(1, -1e10)
+xs:double 1
+# math:pow(1, 1075)
+xs:double 1
+# math:pow(1, -1075)
+xs:double 1
+# math:pow(1, 2.5)
+xs:double 1
+# math:pow(1, 0)
+xs:double 1
+# math:pow(1, xs:double('INF'))
+xs:double 1
+# math:pow(1, xs:double('-INF'))
+xs:double 1
+# math:pow(1, xs:double('NaN'))
+xs:double 1
+# math:pow(1, 64)
+xs:double 1
+# math:pow(1, 65)
+xs:double 1
+# math:pow(1, -64)
+xs:double 1
+# math:pow(0, 2)
+xs:double 0
+# math:pow(0, 3)
+xs:double 0
+# math:pow(0, -3)
+xs:double INF
+# math:pow(0, 0.5)
+xs:double 0
+# math:pow(0, -0.5)
+xs:double INF
+# math:pow(0, 10)
+xs:double 0
+# math:pow(0, 100)
+xs:double 0
+# math:pow(0, -100)
+xs:double INF
+# math:pow(0, 0.1)
+xs:double 0
+# math:pow(0, 1e10)
+xs:double 0
+# math:pow(0, -1e10)
+xs:double INF
+# math:pow(0, 1075)
+xs:double 0
+# math:pow(0, -1075)
+xs:double INF
+# math:pow(0, 2.5)
+xs:double 0
+# math:pow(0, 0)
+xs:double 1
+# math:pow(0, xs:double('INF'))
+xs:double 0
+# math:pow(0, xs:double('-INF'))
+xs:double INF
+# math:pow(0, xs:double('NaN'))
+xs:double NaN
+# math:pow(0, 64)
+xs:double 0
+# math:pow(0, 65)
+xs:double 0
+# math:pow(0, -64)
+xs:double INF
+# math:pow(-0e0, 2)
+xs:double 0
+# math:pow(-0e0, 3)
+xs:double -0
+# math:pow(-0e0, -3)
+xs:double -INF
+# math:pow(-0e0, 0.5)
+xs:double 0
+# math:pow(-0e0, -0.5)
+xs:double INF
+# math:pow(-0e0, 10)
+xs:double 0
+# math:pow(-0e0, 100)
+xs:double 0
+# math:pow(-0e0, -100)
+xs:double INF
+# math:pow(-0e0, 0.1)
+xs:double 0
+# math:pow(-0e0, 1e10)
+xs:double 0
+# math:pow(-0e0, -1e10)
+xs:double INF
+# math:pow(-0e0, 1075)
+xs:double -0
+# math:pow(-0e0, -1075)
+xs:double -INF
+# math:pow(-0e0, 2.5)
+xs:double 0
+# math:pow(-0e0, 0)
+xs:double 1
+# math:pow(-0e0, xs:double('INF'))
+xs:double 0
+# math:pow(-0e0, xs:double('-INF'))
+xs:double INF
+# math:pow(-0e0, xs:double('NaN'))
+xs:double NaN
+# math:pow(-0e0, 64)
+xs:double 0
+# math:pow(-0e0, 65)
+xs:double -0
+# math:pow(-0e0, -64)
+xs:double INF
+# math:pow(xs:double('INF'), 2)
+xs:double INF
+# math:pow(xs:double('INF'), 3)
+xs:double INF
+# math:pow(xs:double('INF'), -3)
+xs:double 0
+# math:pow(xs:double('INF'), 0.5)
+xs:double INF
+# math:pow(xs:double('INF'), -0.5)
+xs:double 0
+# math:pow(xs:double('INF'), 10)
+xs:double INF
+# math:pow(xs:double('INF'), 100)
+xs:double INF
+# math:pow(xs:double('INF'), -100)
+xs:double 0
+# math:pow(xs:double('INF'), 0.1)
+xs:double INF
+# math:pow(xs:double('INF'), 1e10)
+xs:double INF
+# math:pow(xs:double('INF'), -1e10)
+xs:double 0
+# math:pow(xs:double('INF'), 1075)
+xs:double INF
+# math:pow(xs:double('INF'), -1075)
+xs:double 0
+# math:pow(xs:double('INF'), 2.5)
+xs:double INF
+# math:pow(xs:double('INF'), 0)
+xs:double 1
+# math:pow(xs:double('INF'), xs:double('INF'))
+xs:double INF
+# math:pow(xs:double('INF'), xs:double('-INF'))
+xs:double 0
+# math:pow(xs:double('INF'), xs:double('NaN'))
+xs:double NaN
+# math:pow(xs:double('INF'), 64)
+xs:double INF
+# math:pow(xs:double('INF'), 65)
+xs:double INF
+# math:pow(xs:double('INF'), -64)
+xs:double 0
+# math:pow(xs:double('-INF'), 2)
+xs:double INF
+# math:pow(xs:double('-INF'), 3)
+xs:double -INF
+# math:pow(xs:double('-INF'), -3)
+xs:double -0
+# math:pow(xs:double('-INF'), 0.5)
+xs:double INF
+# math:pow(xs:double('-INF'), -0.5)
+xs:double 0
+# math:pow(xs:double('-INF'), 10)
+xs:double INF
+# math:pow(xs:double('-INF'), 100)
+xs:double INF
+# math:pow(xs:double('-INF'), -100)
+xs:double 0
+# math:pow(xs:double('-INF'), 0.1)
+xs:double INF
+# math:pow(xs:double('-INF'), 1e10)
+xs:double INF
+# math:pow(xs:double('-INF'), -1e10)
+xs:double 0
+# math:pow(xs:double('-INF'), 1075)
+xs:double -INF
+# math:pow(xs:double('-INF'), -1075)
+xs:double -0
+# math:pow(xs:double('-INF'), 2.5)
+xs:double INF
+# math:pow(xs:double('-INF'), 0)
+xs:double 1
+# math:pow(xs:double('-INF'), xs:double('INF'))
+xs:double INF
+# math:pow(xs:double('-INF'), xs:double('-INF'))
+xs:double 0
+# math:pow(xs:double('-INF'), xs:double('NaN'))
+xs:double NaN
+# math:pow(xs:double('-INF'), 64)
+xs:double INF
+# math:pow(xs:double('-INF'), 65)
+xs:double -INF
+# math:pow(xs:double('-INF'), -64)
+xs:double 0
+# math:pow(xs:double('NaN'), 2)
+xs:double NaN
+# math:pow(xs:double('NaN'), 3)
+xs:double NaN
+# math:pow(xs:double('NaN'), -3)
+xs:double NaN
+# math:pow(xs:double('NaN'), 0.5)
+xs:double NaN
+# math:pow(xs:double('NaN'), -0.5)
+xs:double NaN
+# math:pow(xs:double('NaN'), 10)
+xs:double NaN
+# math:pow(xs:double('NaN'), 100)
+xs:double NaN
+# math:pow(xs:double('NaN'), -100)
+xs:double NaN
+# math:pow(xs:double('NaN'), 0.1)
+xs:double NaN
+# math:pow(xs:double('NaN'), 1e10)
+xs:double NaN
+# math:pow(xs:double('NaN'), -1e10)
+xs:double NaN
+# math:pow(xs:double('NaN'), 1075)
+xs:double NaN
+# math:pow(xs:double('NaN'), -1075)
+xs:double NaN
+# math:pow(xs:double('NaN'), 2.5)
+xs:double NaN
+# math:pow(xs:double('NaN'), 0)
+xs:double 1
+# math:pow(xs:double('NaN'), xs:double('INF'))
+xs:double NaN
+# math:pow(xs:double('NaN'), xs:double('-INF'))
+xs:double NaN
+# math:pow(xs:double('NaN'), xs:double('NaN'))
+xs:double NaN
+# math:pow(xs:double('NaN'), 64)
+xs:double NaN
+# math:pow(xs:double('NaN'), 65)
+xs:double NaN
+# math:pow(xs:double('NaN'), -64)
+xs:double NaN
+# math:pow(1e-300, 2)
+xs:double 0
+# math:pow(1e-300, 3)
+xs:double 0
+# math:pow(1e-300, -3)
+xs:double INF
+# math:pow(1e-300, 0.5)
+xs:double 1.0E-150
+# math:pow(1e-300, -0.5)
+xs:double 1.0E150
+# math:pow(1e-300, 10)
+xs:double 0
+# math:pow(1e-300, 100)
+xs:double 0
+# math:pow(1e-300, -100)
+xs:double INF
+# math:pow(1e-300, 0.1)
+xs:double 9.999999999999962E-31
+# math:pow(1e-300, 1e10)
+xs:double 0
+# math:pow(1e-300, -1e10)
+xs:double INF
+# math:pow(1e-300, 1075)
+xs:double 0
+# math:pow(1e-300, -1075)
+xs:double INF
+# math:pow(1e-300, 2.5)
+xs:double 0
+# math:pow(1e-300, 0)
+xs:double 1
+# math:pow(1e-300, xs:double('INF'))
+xs:double 0
+# math:pow(1e-300, xs:double('-INF'))
+xs:double INF
+# math:pow(1e-300, xs:double('NaN'))
+xs:double NaN
+# math:pow(1e-300, 64)
+xs:double 0
+# math:pow(1e-300, 65)
+xs:double 0
+# math:pow(1e-300, -64)
+xs:double INF
+# math:pow(1e300, 2)
+xs:double INF
+# math:pow(1e300, 3)
+xs:double INF
+# math:pow(1e300, -3)
+xs:double 0
+# math:pow(1e300, 0.5)
+xs:double 1.0E150
+# math:pow(1e300, -0.5)
+xs:double 1.0E-150
+# math:pow(1e300, 10)
+xs:double INF
+# math:pow(1e300, 100)
+xs:double INF
+# math:pow(1e300, -100)
+xs:double 0
+# math:pow(1e300, 0.1)
+xs:double 1.0000000000000038E30
+# math:pow(1e300, 1e10)
+xs:double INF
+# math:pow(1e300, -1e10)
+xs:double 0
+# math:pow(1e300, 1075)
+xs:double INF
+# math:pow(1e300, -1075)
+xs:double 0
+# math:pow(1e300, 2.5)
+xs:double INF
+# math:pow(1e300, 0)
+xs:double 1
+# math:pow(1e300, xs:double('INF'))
+xs:double INF
+# math:pow(1e300, xs:double('-INF'))
+xs:double 0
+# math:pow(1e300, xs:double('NaN'))
+xs:double NaN
+# math:pow(1e300, 64)
+xs:double INF
+# math:pow(1e300, 65)
+xs:double INF
+# math:pow(1e300, -64)
+xs:double 0
+# math:pow(7.5, 2)
+xs:double 56.25
+# math:pow(7.5, 3)
+xs:double 421.875
+# math:pow(7.5, -3)
+xs:double 0.0023703703703703703
+# math:pow(7.5, 0.5)
+xs:double 2.7386127875258306
+# math:pow(7.5, -0.5)
+xs:double 0.3651483716701107
+# math:pow(7.5, 10)
+xs:double 5.631351470947266E8
+# math:pow(7.5, 100)
+xs:double 3.207202185381504E87
+# math:pow(7.5, -100)
+xs:double 3.117982410207942E-88
+# math:pow(7.5, 0.1)
+xs:double 1.223224374241637
+# math:pow(7.5, 1e10)
+xs:double INF
+# math:pow(7.5, -1e10)
+xs:double 0
+# math:pow(7.5, 1075)
+xs:double INF
+# math:pow(7.5, -1075)
+xs:double 0
+# math:pow(7.5, 2.5)
+xs:double 154.04696929832798
+# math:pow(7.5, 0)
+xs:double 1
+# math:pow(7.5, xs:double('INF'))
+xs:double INF
+# math:pow(7.5, xs:double('-INF'))
+xs:double 0
+# math:pow(7.5, xs:double('NaN'))
+xs:double NaN
+# math:pow(7.5, 64)
+xs:double 1.0090689833159347E56
+# math:pow(7.5, 65)
+xs:double 7.568017374869511E56
+# math:pow(7.5, -64)
+xs:double 9.910125239543754E-57
+# math:atan2(0, 0)
+xs:double 0
+# math:atan2(0, -0.0e0)
+xs:double 3.141592653589793
+# math:atan2(0, 1)
+xs:double 0
+# math:atan2(0, -1)
+xs:double 3.141592653589793
+# math:atan2(0, 2)
+xs:double 0
+# math:atan2(0, -2)
+xs:double 3.141592653589793
+# math:atan2(0, 1e-300)
+xs:double 0
+# math:atan2(0, xs:double('INF'))
+xs:double 0
+# math:atan2(0, xs:double('-INF'))
+xs:double 3.141592653589793
+# math:atan2(0, xs:double('NaN'))
+xs:double NaN
+# math:atan2(0, -7.5)
+xs:double 3.141592653589793
+# math:atan2(-0.0e0, 0)
+xs:double -0
+# math:atan2(-0.0e0, -0.0e0)
+xs:double -3.141592653589793
+# math:atan2(-0.0e0, 1)
+xs:double -0
+# math:atan2(-0.0e0, -1)
+xs:double -3.141592653589793
+# math:atan2(-0.0e0, 2)
+xs:double -0
+# math:atan2(-0.0e0, -2)
+xs:double -3.141592653589793
+# math:atan2(-0.0e0, 1e-300)
+xs:double -0
+# math:atan2(-0.0e0, xs:double('INF'))
+xs:double -0
+# math:atan2(-0.0e0, xs:double('-INF'))
+xs:double -3.141592653589793
+# math:atan2(-0.0e0, xs:double('NaN'))
+xs:double NaN
+# math:atan2(-0.0e0, -7.5)
+xs:double -3.141592653589793
+# math:atan2(1, 0)
+xs:double 1.5707963267948966
+# math:atan2(1, -0.0e0)
+xs:double 1.5707963267948966
+# math:atan2(1, 1)
+xs:double 0.7853981633974483
+# math:atan2(1, -1)
+xs:double 2.356194490192345
+# math:atan2(1, 2)
+xs:double 0.4636476090008061
+# math:atan2(1, -2)
+xs:double 2.677945044588987
+# math:atan2(1, 1e-300)
+xs:double 1.5707963267948966
+# math:atan2(1, xs:double('INF'))
+xs:double 0
+# math:atan2(1, xs:double('-INF'))
+xs:double 3.141592653589793
+# math:atan2(1, xs:double('NaN'))
+xs:double NaN
+# math:atan2(1, -7.5)
+xs:double 3.0090411212931194
+# math:atan2(-1, 0)
+xs:double -1.5707963267948966
+# math:atan2(-1, -0.0e0)
+xs:double -1.5707963267948966
+# math:atan2(-1, 1)
+xs:double -0.7853981633974483
+# math:atan2(-1, -1)
+xs:double -2.356194490192345
+# math:atan2(-1, 2)
+xs:double -0.4636476090008061
+# math:atan2(-1, -2)
+xs:double -2.677945044588987
+# math:atan2(-1, 1e-300)
+xs:double -1.5707963267948966
+# math:atan2(-1, xs:double('INF'))
+xs:double -0
+# math:atan2(-1, xs:double('-INF'))
+xs:double -3.141592653589793
+# math:atan2(-1, xs:double('NaN'))
+xs:double NaN
+# math:atan2(-1, -7.5)
+xs:double -3.0090411212931194
+# math:atan2(0.5, 0)
+xs:double 1.5707963267948966
+# math:atan2(0.5, -0.0e0)
+xs:double 1.5707963267948966
+# math:atan2(0.5, 1)
+xs:double 0.4636476090008061
+# math:atan2(0.5, -1)
+xs:double 2.677945044588987
+# math:atan2(0.5, 2)
+xs:double 0.24497866312686414
+# math:atan2(0.5, -2)
+xs:double 2.896613990462929
+# math:atan2(0.5, 1e-300)
+xs:double 1.5707963267948966
+# math:atan2(0.5, xs:double('INF'))
+xs:double 0
+# math:atan2(0.5, xs:double('-INF'))
+xs:double 3.141592653589793
+# math:atan2(0.5, xs:double('NaN'))
+xs:double NaN
+# math:atan2(0.5, -7.5)
+xs:double 3.0750244898139694
+# math:atan2(-0.5, 0)
+xs:double -1.5707963267948966
+# math:atan2(-0.5, -0.0e0)
+xs:double -1.5707963267948966
+# math:atan2(-0.5, 1)
+xs:double -0.4636476090008061
+# math:atan2(-0.5, -1)
+xs:double -2.677945044588987
+# math:atan2(-0.5, 2)
+xs:double -0.24497866312686414
+# math:atan2(-0.5, -2)
+xs:double -2.896613990462929
+# math:atan2(-0.5, 1e-300)
+xs:double -1.5707963267948966
+# math:atan2(-0.5, xs:double('INF'))
+xs:double -0
+# math:atan2(-0.5, xs:double('-INF'))
+xs:double -3.141592653589793
+# math:atan2(-0.5, xs:double('NaN'))
+xs:double NaN
+# math:atan2(-0.5, -7.5)
+xs:double -3.0750244898139694
+# math:atan2(1e300, 0)
+xs:double 1.5707963267948966
+# math:atan2(1e300, -0.0e0)
+xs:double 1.5707963267948966
+# math:atan2(1e300, 1)
+xs:double 1.5707963267948966
+# math:atan2(1e300, 2)
+xs:double 1.5707963267948966
+# math:atan2(1e300, 1e-300)
+xs:double 1.5707963267948966
+# math:atan2(1e300, xs:double('INF'))
+xs:double 0
+# math:atan2(1e300, xs:double('-INF'))
+xs:double 3.141592653589793
+# math:atan2(1e300, xs:double('NaN'))
+xs:double NaN
+# math:atan2(-1e-300, 0)
+xs:double -1.5707963267948966
+# math:atan2(-1e-300, -0.0e0)
+xs:double -1.5707963267948966
+# math:atan2(-1e-300, 1)
+xs:double -1.0E-300
+# math:atan2(-1e-300, -1)
+xs:double -3.141592653589793
+# math:atan2(-1e-300, 2)
+xs:double -5.0E-301
+# math:atan2(-1e-300, -2)
+xs:double -3.141592653589793
+# math:atan2(-1e-300, 1e-300)
+xs:double -0.7853981633974483
+# math:atan2(-1e-300, xs:double('INF'))
+xs:double -0
+# math:atan2(-1e-300, xs:double('-INF'))
+xs:double -3.141592653589793
+# math:atan2(-1e-300, xs:double('NaN'))
+xs:double NaN
+# math:atan2(-1e-300, -7.5)
+xs:double -3.141592653589793
+# math:atan2(xs:double('INF'), 0)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), -0.0e0)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), 1)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), -1)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), 2)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), -2)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), 1e-300)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('INF'), xs:double('INF'))
+xs:double 0.7853981633974483
+# math:atan2(xs:double('INF'), xs:double('-INF'))
+xs:double 2.356194490192345
+# math:atan2(xs:double('INF'), xs:double('NaN'))
+xs:double NaN
+# math:atan2(xs:double('INF'), -7.5)
+xs:double 1.5707963267948966
+# math:atan2(xs:double('-INF'), 0)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), -0.0e0)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), 1)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), -1)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), 2)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), -2)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), 1e-300)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('-INF'), xs:double('INF'))
+xs:double -0.7853981633974483
+# math:atan2(xs:double('-INF'), xs:double('-INF'))
+xs:double -2.356194490192345
+# math:atan2(xs:double('-INF'), xs:double('NaN'))
+xs:double NaN
+# math:atan2(xs:double('-INF'), -7.5)
+xs:double -1.5707963267948966
+# math:atan2(xs:double('NaN'), 0)
+xs:double NaN
+# math:atan2(xs:double('NaN'), -0.0e0)
+xs:double NaN
+# math:atan2(xs:double('NaN'), 1)
+xs:double NaN
+# math:atan2(xs:double('NaN'), -1)
+xs:double NaN
+# math:atan2(xs:double('NaN'), 2)
+xs:double NaN
+# math:atan2(xs:double('NaN'), -2)
+xs:double NaN
+# math:atan2(xs:double('NaN'), 1e-300)
+xs:double NaN
+# math:atan2(xs:double('NaN'), xs:double('INF'))
+xs:double NaN
+# math:atan2(xs:double('NaN'), xs:double('-INF'))
+xs:double NaN
+# math:atan2(xs:double('NaN'), xs:double('NaN'))
+xs:double NaN
+# math:atan2(xs:double('NaN'), -7.5)
+xs:double NaN
+# math:atan2(3, 0)
+xs:double 1.5707963267948966
+# math:atan2(3, -0.0e0)
+xs:double 1.5707963267948966
+# math:atan2(3, 1)
+xs:double 1.2490457723982544
+# math:atan2(3, -1)
+xs:double 1.892546881191539
+# math:atan2(3, 2)
+xs:double 0.982793723247329
+# math:atan2(3, 1e-300)
+xs:double 1.5707963267948966
+# math:atan2(3, xs:double('INF'))
+xs:double 0
+# math:atan2(3, xs:double('-INF'))
+xs:double 3.141592653589793
+# math:atan2(3, xs:double('NaN'))
+xs:double NaN
+# math:atan2(3, -7.5)
+xs:double 2.761086276477428
+# math:atan2(-7.5, 0)
+xs:double -1.5707963267948966
+# math:atan2(-7.5, -0.0e0)
+xs:double -1.5707963267948966
+# math:atan2(-7.5, 1)
+xs:double -1.4382447944982226
+# math:atan2(-7.5, -1)
+xs:double -1.7033478590915707
+# math:atan2(-7.5, -2)
+xs:double -1.8313987185422376
+# math:atan2(-7.5, 1e-300)
+xs:double -1.5707963267948966
+# math:atan2(-7.5, xs:double('INF'))
+xs:double -0
+# math:atan2(-7.5, xs:double('-INF'))
+xs:double -3.141592653589793
+# math:atan2(-7.5, xs:double('NaN'))
+xs:double NaN
+# math:atan2(-7.5, -7.5)
+xs:double -2.356194490192345
+# math:pi()
+xs:double 3.141592653589793
+# math:pi() * 2
+xs:double 6.283185307179586
+# math:pi(1)
+error XPST0017
+# math:pow(2)
+error XPST0017
+# math:atan2(1)
+error XPST0017
+# math:pow((), ())
+error XPTY0004
+# math:pow((), 2)
+# math:pow(2, ())
+error XPTY0004
+# math:pow((), 'a')
+error XPTY0004
+# math:pow(2, xs:untypedAtomic('3'))
+xs:double 8
+# math:pow(2, '3')
+error XPTY0004
+# math:atan2((), 1)
+error XPTY0004
+# math:atan2(1, ())
+error XPTY0004
+# math:sin(math:pi())
+xs:double 1.2246467991473532E-16
+# math:cos(math:pi() div 2)
+xs:double 6.123233995736766E-17
+# math:tan(math:pi() div 2)
+xs:double 1.633123935319537E16
+# math:tan(math:pi() div 4)
+xs:double 0.9999999999999999
+# math:sin(math:pi() div 6)
+xs:double 0.49999999999999994
+# math:cos(math:pi() div 3)
+xs:double 0.5000000000000001
+# math:log(math:exp(1))
+xs:double 1
+# math:exp(709.78)
+xs:double 1.7928227943945155E308
+# math:exp(709.8)
+xs:double INF
+# math:exp(-745.1)
+xs:double 4.9E-324
+# math:exp(-745.2)
+xs:double 0
+# math:exp(-740)
+xs:double 4.2E-322
+# math:exp10(308)
+xs:double 1.0E308
+# math:exp10(309)
+xs:double INF
+# math:exp10(-324)
+xs:double 0
+# math:exp10(22.5)
+xs:double 3.1622776601683792E22
+# math:exp10(-0.5)
+xs:double 0.31622776601683794
+# math:sqrt(2) * math:sqrt(2)
+xs:double 2.0000000000000004
+# for $i in 1 to 20 return math:sqrt($i)
+xs:double 1
+xs:double 1.4142135623730951
+xs:double 1.7320508075688772
+xs:double 2
+xs:double 2.23606797749979
+xs:double 2.449489742783178
+xs:double 2.6457513110645907
+xs:double 2.8284271247461903
+xs:double 3
+xs:double 3.1622776601683795
+xs:double 3.3166247903554
+xs:double 3.4641016151377544
+xs:double 3.605551275463989
+xs:double 3.7416573867739413
+xs:double 3.872983346207417
+xs:double 4
+xs:double 4.123105625617661
+xs:double 4.242640687119285
+xs:double 4.358898943540674
+xs:double 4.47213595499958
+# for $i in 1 to 20 return math:log($i)
+xs:double 0
+xs:double 0.6931471805599453
+xs:double 1.0986122886681098
+xs:double 1.3862943611198906
+xs:double 1.6094379124341003
+xs:double 1.791759469228055
+xs:double 1.9459101490553132
+xs:double 2.0794415416798357
+xs:double 2.1972245773362196
+xs:double 2.302585092994046
+xs:double 2.3978952727983707
+xs:double 2.4849066497880004
+xs:double 2.5649493574615367
+xs:double 2.6390573296152584
+xs:double 2.70805020110221
+xs:double 2.772588722239781
+xs:double 2.833213344056216
+xs:double 2.8903717578961645
+xs:double 2.9444389791664403
+xs:double 2.995732273553991
+# for $i in 1 to 20 return math:sin($i)
+xs:double 0.8414709848078965
+xs:double 0.9092974268256817
+xs:double 0.1411200080598672
+xs:double -0.7568024953079282
+xs:double -0.9589242746631385
+xs:double -0.27941549819892586
+xs:double 0.6569865987187891
+xs:double 0.9893582466233818
+xs:double 0.4121184852417566
+xs:double -0.5440211108893698
+xs:double -0.9999902065507035
+xs:double -0.5365729180004349
+xs:double 0.4201670368266409
+xs:double 0.9906073556948704
+xs:double 0.6502878401571168
+xs:double -0.2879033166650653
+xs:double -0.9613974918795568
+xs:double -0.750987246771676
+xs:double 0.14987720966295234
+xs:double 0.9129452507276277
+# for $i in -10 to 10 return math:exp($i div 3)
+xs:double 0.035673993347252395
+xs:double 0.049787068367863944
+xs:double 0.06948345122280154
+xs:double 0.09697196786440505
+xs:double 0.1353352832366127
+xs:double 0.18887560283756183
+xs:double 0.26359713811572677
+xs:double 0.36787944117144233
+xs:double 0.513417119032592
+xs:double 0.7165313105737893
+xs:double 1
+xs:double 1.3956124250860895
+xs:double 1.9477340410546757
+xs:double 2.718281828459045
+xs:double 3.7936678946831774
+xs:double 5.29449005047003
+xs:double 7.38905609893065
+xs:double 10.312258501325767
+xs:double 14.391916095149892
+xs:double 20.085536923187668
+xs:double 28.03162489452614
+# for $i in 1 to 30 return math:pow(1.5, $i)
+xs:double 1.5
+xs:double 2.25
+xs:double 3.375
+xs:double 5.0625
+xs:double 7.59375
+xs:double 11.390625
+xs:double 17.0859375
+xs:double 25.62890625
+xs:double 38.443359375
+xs:double 57.6650390625
+xs:double 86.49755859375
+xs:double 129.746337890625
+xs:double 194.6195068359375
+xs:double 291.92926025390625
+xs:double 437.8938903808594
+xs:double 656.8408355712891
+xs:double 985.2612533569336
+xs:double 1477.8918800354004
+xs:double 2216.8378200531006
+xs:double 3325.256730079651
+xs:double 4987.885095119476
+xs:double 7481.8276426792145
+xs:double 11222.741464018822
+xs:double 16834.112196028233
+xs:double 25251.16829404235
+xs:double 37876.75244106352
+xs:double 56815.128661595285
+xs:double 85222.69299239293
+xs:double 127834.03948858939
+xs:double 191751.0592328841
+# for $i in 1 to 30 return math:pow(10, -$i)
+xs:double 0.1
+xs:double 0.01
+xs:double 0.001
+xs:double 0.0001
+xs:double 0.00001
+xs:double 0.000001
+xs:double 1.0E-7
+xs:double 1.0E-8
+xs:double 1.0E-9
+xs:double 1.0E-10
+xs:double 1.0E-11
+xs:double 1.0E-12
+xs:double 1.0E-13
+xs:double 1.0E-14
+xs:double 1.0E-15
+xs:double 1.0E-16
+xs:double 1.0E-17
+xs:double 1.0E-18
+xs:double 1.0E-19
+xs:double 1.0E-20
+xs:double 1.0E-21
+xs:double 1.0E-22
+xs:double 1.0E-23
+xs:double 1.0E-24
+xs:double 1.0E-25
+xs:double 1.0E-26
+xs:double 1.0E-27
+xs:double 1.0E-28
+xs:double 1.0E-29
+xs:double 1.0E-30
+# for $i in (0 to 14, 16 to 18, 20) return math:atan($i div 7)
+xs:double 0
+xs:double 0.1418970546041639
+xs:double 0.27829965900511133
+xs:double 0.4048917862850834
+xs:double 0.5191461142465229
+xs:double 0.6202494859828215
+xs:double 0.7086262721276703
+xs:double 0.7853981633974483
+xs:double 0.851966327173272
+xs:double 0.9097531579442097
+xs:double 0.960070362405688
+xs:double 1.0040671092713902
+xs:double 1.042721878368537
+xs:double 1.0768549578753155
+xs:double 1.1071487177940904
+xs:double 1.1583858851975093
+xs:double 1.1801892830972098
+xs:double 1.1999050379822342
+xs:double 1.2341215074081695
+# for $i in -10 to 10 return math:asin($i div 10)
+xs:double -1.5707963267948966
+xs:double -1.1197695149986342
+xs:double -0.9272952180016123
+xs:double -0.775397496610753
+xs:double -0.6435011087932844
+xs:double -0.5235987755982989
+xs:double -0.41151684606748806
+xs:double -0.3046926540153975
+xs:double -0.2013579207903308
+xs:double -0.1001674211615598
+xs:double 0
+xs:double 0.1001674211615598
+xs:double 0.2013579207903308
+xs:double 0.3046926540153975
+xs:double 0.41151684606748806
+xs:double 0.5235987755982989
+xs:double 0.6435011087932844
+xs:double 0.775397496610753
+xs:double 0.9272952180016123
+xs:double 1.1197695149986342
+xs:double 1.5707963267948966
+# for $i in (-10 to -8, -6 to 10) return math:acos($i div 10)
+xs:double 3.141592653589793
+xs:double 2.6905658417935308
+xs:double 2.498091544796509
+xs:double 2.214297435588181
+xs:double 2.0943951023931957
+xs:double 1.9823131728623846
+xs:double 1.8754889808102941
+xs:double 1.7721542475852274
+xs:double 1.6709637479564565
+xs:double 1.5707963267948966
+xs:double 1.4706289056333368
+xs:double 1.369438406004566
+xs:double 1.2661036727794992
+xs:double 1.1592794807274085
+xs:double 1.0471975511965979
+xs:double 0.9272952180016123
+xs:double 0.7953988301841436
+xs:double 0.6435011087932843
+xs:double 0.45102681179626236
+xs:double 0
+# for $i in 1 to 25 return math:tan($i * 0.13)
+xs:double 0.13073731800446006
+xs:double 0.2660215417262654
+xs:double 0.4110549151522136
+xs:double 0.5725618302516684
+xs:double 0.7602043991336763
+xs:double 0.989261536876605
+xs:double 1.2863693807208076
+xs:double 1.7036146122591334
+xs:double 2.3599810913765475
+xs:double 3.6021024479679786
+xs:double 7.055463766434208
+xs:double 92.62049631670456
+xs:double -8.349230984478808
+xs:double -3.9293680905106023
+xs:double -2.509475468010723
+xs:double -1.791107766472712
+xs:double -1.3453395227558882
+xs:double -1.032925063376592
+xs:double -0.7948497611753944
+xs:double -0.6015966130897586
+xs:double -0.4365260305084539
+xs:double -0.2892794633875112
+xs:double -0.1527646443995571
+xs:double -0.021596010021383664
+xs:double 0.10883402551332971
+# for $i in 1 to 25 return math:cos($i * 1.7)
+xs:double -0.12884449429552464
+xs:double -0.9667981925794611
+xs:double 0.37797774271298024
+xs:double 0.8693974903498253
+xs:double -0.6020119026848236
+xs:double -0.7142656520272003
+xs:double 0.7860702961410393
+xs:double 0.511703992453149
+xs:double -0.9179307804142932
+xs:double -0.27516333805159693
+xs:double 0.9888373426941459
+xs:double 0.02035084333168298
+xs:double -0.9940815309292618
+xs:double 0.2358130209505226
+xs:double 0.933315112063922
+xs:double -0.4763180482150152
+xs:double -0.8105731959717327
+xs:double 0.6851938352639869
+xs:double 0.6340062895737354
+xs:double -0.8485702747846052
+xs:double -0.4153390737160569
+xs:double 0.9555985806128394
+xs:double 0.16909184197889304
+xs:double -0.9991716863513785
+xs:double 0.08838369930580554
+# for $i in 1 to 20 return math:log10($i * 3.3)
+xs:double 0.5185139398778874
+xs:double 0.8195439355418687
+xs:double 0.9956351945975499
+xs:double 1.1205739312058498
+xs:double 1.2174839442139063
+xs:double 1.2966651902615312
+xs:double 1.3636119798921444
+xs:double 1.421603926869831
+xs:double 1.4727564493172123
+xs:double 1.5185139398778875
+xs:double 1.5599066250361124
+xs:double 1.5976951859255124
+xs:double 1.6324572921847242
+xs:double 1.6646419755561255
+xs:double 1.6946051989335686
+xs:double 1.7226339225338123
+xs:double 1.7489628612561614
+xs:double 1.7737864449811935
+xs:double 1.7972675408307164
+xs:double 1.8195439355418688
+# for $i in 1 to 20 return math:exp10($i div 7)
+xs:double 1.3894954943731377
+xs:double 1.93069772888325
+xs:double 2.6826957952797255
+xs:double 3.72759372031494
+xs:double 5.179474679231212
+xs:double 7.196856730011519
+xs:double 10
+xs:double 13.894954943731374
+xs:double 19.306977288832506
+xs:double 26.826957952797258
+xs:double 37.2759372031494
+xs:double 51.7947467923121
+xs:double 71.96856730011521
+xs:double 100
+xs:double 138.94954943731375
+xs:double 193.06977288832496
+xs:double 268.26957952797244
+xs:double 372.7593720314942
+xs:double 517.9474679231213
+xs:double 719.6856730011522
+# math:sin(1e300)
+xs:double -0.8178819121159085
+# math:cos(1e300)
+xs:double -0.5753861119575491
+# math:tan(1e300)
+xs:double 1.4214488238747245
+# math:sin(-1e22)
+xs:double 0.8522008497671888
+# math:cos(1e22)
+xs:double 0.523214785395139
+# math:sin(1.7976931348623157e308)
+xs:double 0.004961954789184062
+# math:sqrt(4.9e-324)
+xs:double 2.2227587494850775E-162
+# math:sqrt(1e-320)
+xs:double 9.99994433575849E-161
+# math:log(4.9e-324)
+xs:double -744.4400719213812
+# math:log10(4.9e-324)
+xs:double -323.3062153431158
+# math:log(1.7976931348623157e308)
+xs:double 709.782712893384
+# math:sqrt(2) instance of xs:double
+xs:boolean true
+# math:pi() instance of xs:double
+xs:boolean true
+# math:sin(xs:float(1)) instance of xs:double
+xs:boolean true
+# math:exp(1)
+xs:double 2.718281828459045
+# math:exp(-1)
+xs:double 0.36787944117144233
+# math:log(2)
+xs:double 0.6931471805599453
+# math:atan(1) * 4
+xs:double 3.141592653589793
+# (1, 2, 3)[math:sqrt(4)]
+xs:integer 2
+# (1, 2, 3)[math:pi() idiv 1]
+xs:integer 3
+# math:pow(-8, 1 div 3)
+xs:double NaN
+# math:pow(1.0000001, 1e7)
+xs:double 2.7182816941320818
+# math:pow(2, 0.5)
+xs:double 1.4142135623730951
+# math:pow(0.1, 3)
+xs:double 0.0010000000000000002
+# math:pow(1e-160, 2)
+xs:double 1.0E-320
+# math:pow(1e-160, -2)
+xs:double INF
+# math:pow(-1e-300, 3)
+xs:double -0
+# math:pow(2, -1074)
+xs:double 4.9E-324
+# math:pow(2, -1075)
+xs:double 0
+# math:pow(2, 1023)
+xs:double 8.98846567431158E307
+# math:pow(2, 1024)
+xs:double INF
+# math:pow(-2, 1023)
+xs:double -8.98846567431158E307
+# math:pow(-2, 1025)
+xs:double -INF
+# math:pow(-0.5, 1075)
+xs:double -0
+# math:atan2(1, 1)
+xs:double 0.7853981633974483
+# math:atan2(-1, -1)
+xs:double -2.356194490192345
+# math:atan2(1e300, 1e-300)
+xs:double 1.5707963267948966
+# math:atan2(-1e-300, -1e300)
+xs:double -3.141592653589793
+# math:pow(4, -537.5)
+xs:double 0
+# math:pow(-4, -537.5)
+xs:double NaN
+# math:pow(0.25, 537.5)
+xs:double 0
+# math:atan2(5e-324, 2)
+xs:double 0
+# math:atan2(-5e-324, 2)
+xs:double -0
+# math:atan2(5e-324, 3)
+xs:double 0
+# math:atan2(1e-310, 7)
+xs:double 1.4285714285714E-311
+# math:pow(-1, 9007199254740993)
+xs:double 1
+# math:pow(-2, 9007199254740993)
+xs:double INF
+# math:pow(2, 0.5) * math:pow(2, 0.5)
+xs:double 2.0000000000000004
+# math:pow(9, 1.5)
+xs:double 27
+# math:pow(16, -0.75)
+xs:double 0.125
+# math:pow(2, 1023.5)
+xs:double 1.2711610061536464E308

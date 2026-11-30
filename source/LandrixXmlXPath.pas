@@ -239,7 +239,10 @@ type
     { XPath 3.0: not in profile xppXPath20 }
     xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime,
     xfnHead, xfnTail, xfnContainsToken, xfnHasChildren, xfnInnermost, xfnOutermost, xfnPath,
-    xfnFormatInteger
+    xfnFormatInteger,
+    { the math namespace }
+    xfnMathPi, xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathPow, xfnMathSqrt,
+    xfnMathSin, xfnMathCos, xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathAtan2
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -376,8 +379,8 @@ function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
 { The atomic type with this local name in the xs namespace; xikNone if it
   is not supported. }
 function LandrixXmlXPathAtomicTypeByName(const LocalName: TLandrixXmlUtf8): TLandrixXmlXPathItemKind;
-{ Whether a built-in function (in the fn namespace, or a constructor in
-  the xs namespace) has this name and takes Arity arguments (a negative
+{ Whether a built-in function (in the fn or the math namespace, or a
+  constructor in the xs namespace) has this name and takes Arity arguments (a negative
   Arity: any number) in Profile; for function-available() of the XSLT
   units. }
 function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer;
@@ -400,6 +403,9 @@ implementation
 var
   ExpressionCounter: Int64 = 0;
   CounterLock: TMultiReadExclusiveWriteSynchronizer;
+
+const
+  MathNamespace = 'http://www.w3.org/2005/xpath-functions/math';
 
 type
   TFunctionInfo = record
@@ -578,7 +584,21 @@ const
     (Name: 'innermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'outermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'path'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'format-integer'; MinArgs: 2; MaxArgs: 3; Xs: False)
+    (Name: 'format-integer'; MinArgs: 2; MaxArgs: 3; Xs: False),
+    (Name: 'pi'; MinArgs: 0; MaxArgs: 0; Xs: False),
+    (Name: 'exp'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'exp10'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'log'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'log10'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'pow'; MinArgs: 2; MaxArgs: 2; Xs: False),
+    (Name: 'sqrt'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'sin'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'cos'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'tan'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'asin'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'acos'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'atan'; MinArgs: 1; MaxArgs: 1; Xs: False),
+    (Name: 'atan2'; MinArgs: 2; MaxArgs: 2; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -594,8 +614,22 @@ function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 begin
   if Functions[Id].Xs then
     Result := 'xs:' + Functions[Id].Name
+  else if Id >= xfnMathPi then
+    Result := 'math:' + Functions[Id].Name
   else
     Result := Functions[Id].Name;
+end;
+
+{ the namespace of a built-in function: xs for the constructors, the
+  math namespace or fn }
+function FunctionUri(Id: TLandrixXmlXPathFunctionId): TLandrixXmlUtf8;
+begin
+  if Functions[Id].Xs then
+    Result := LandrixXmlXPathSchemaNamespace
+  else if Id >= xfnMathPi then
+    Result := MathNamespace
+  else
+    Result := LandrixXmlXPathFunctionNamespace;
 end;
 
 function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
@@ -637,8 +671,7 @@ begin
   Result := True;
   for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = LocalName) and InProfile(Id, Profile) and
-      ((Functions[Id].Xs and (NamespaceUri = LandrixXmlXPathSchemaNamespace)) or
-      (not Functions[Id].Xs and (NamespaceUri = LandrixXmlXPathFunctionNamespace))) then
+      (NamespaceUri = FunctionUri(Id)) then
     begin
       if Arity < 0 then
         Exit;
@@ -2709,8 +2742,7 @@ begin
   Found := False;
   for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, FContext.Profile) and
-      ((Functions[Id].Xs and (Uri = LandrixXmlXPathSchemaNamespace)) or
-      (not Functions[Id].Xs and (Uri = LandrixXmlXPathFunctionNamespace))) then
+      (Uri = FunctionUri(Id)) then
     begin
       Found := True;
       if (Args < Functions[Id].MinArgs) or ((Functions[Id].MaxArgs >= 0) and (Args > Functions[Id].MaxArgs)) or
