@@ -37,6 +37,11 @@ uses
   LandrixXmlXPath,
   LandrixXmlXslt;
 
+{ The transformation; False after an error (printed). A function of its
+  own: its string temporaries are freed when it returns, also after an
+  error (Halt would skip those of the main block, and Delphi 6 and 7 never
+  free them there). }
+function Run: Boolean;
 var
   Sheet: TLandrixXmlXsltStylesheet;
   Transformer: TLandrixXmlXsltTransformer;
@@ -46,13 +51,7 @@ var
   I, K: Integer;
   Option, Name, Value: string;
   Failed: Boolean;
-
 begin
-  if ParamCount < 3 then
-  begin
-    WriteLn('usage: LandrixXmlXsltRun <stylesheet> <source|-> <output> [-it NAME] [-p NAME=VALUE] [-d NAME=FILE] [-x NAME=XPATH]');
-    Halt(2);
-  end;
   Failed := False;
   Sheet := TLandrixXmlXsltStylesheet.Create;
   Source := nil;
@@ -121,9 +120,15 @@ begin
     Trees.Free;
     Sheet.Free;
   end;
-  { Delphi 6 and 7 do not finalize the variables of the program: cleared
-    for the leak check (LandrixXmlLeakCheck) }
-  Option := ''; Name := ''; Value := '';
-  if Failed then
+  Result := not Failed;
+end;
+
+begin
+  if ParamCount < 3 then
+  begin
+    WriteLn('usage: LandrixXmlXsltRun <stylesheet> <source|-> <output> [-it NAME] [-p NAME=VALUE] [-d NAME=FILE] [-x NAME=XPATH]');
+    Halt(2);
+  end;
+  if not Run then
     Halt(1);
 end.
