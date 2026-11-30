@@ -68,10 +68,27 @@ function XPathFormatNumber(const Value: TLandrixXmlUtf8; const Picture: TLandrix
   formatted (Scaled), as Saxon does. Checks the picture (FODF1310). }
 function XPathPictureScale(const Picture: TLandrixXmlUtf8; DF: TXPathDecimalFormat; Negative: Boolean): Integer;
 
+{ format-integer() of XPath 3.0 as Saxon HE formats, in English whatever
+  the language: Value is the lexical form of an xs:integer (any size).
+  Picture errors are FODF1310. A decimal digit pattern takes the digits
+  of any decimal digit family of the Unicode tables (Unicode 6.2; the
+  ordinal suffix only when the first digit is an ASCII 0 or 1, as Saxon);
+  the other format tokens are a and A (letters), i and I (roman
+  numerals up to 9999), w, W and Ww (words), any other ASCII letter (the
+  letters from it to z or Z; also i and I with the modifier a; zero in
+  digits), and any other character (digits, at least as many as the
+  token has characters). Words, letters and roman numerals beyond the
+  Int64 range are written as digits. The other letters below U+1100
+  (Greek, Cyrillic, Hebrew, ...), kana and kanji numerals and circled
+  and parenthesized numbers, for which Saxon has sequences of its own,
+  are not supported. }
+function XPathFormatInteger(const Value, Picture: TLandrixXmlUtf8): TLandrixXmlUtf8;
+
 { N (0 or more) in English words as Saxon writes them: title case with
   "and" in lower case ("One Hundred and Twenty One"); Ordinal: the
-  ordinal ("One Hundred and Twenty-First"). }
-function XPathNumberWords(N: Integer; Ordinal: Boolean): TLandrixXmlUtf8;
+  ordinal ("One Hundred and Twenty-First"). Thousands of billions are
+  written as such ("One Thousand Billion"). }
+function XPathNumberWords(N: Int64; Ordinal: Boolean): TLandrixXmlUtf8;
 { Words of XPathNumberWords in the case of the format token W (upper
   case), w (lower case) or Ww (as they are) }
 function XPathWordsCase(const Words, Token: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -79,8 +96,8 @@ function XPathWordsCase(const Words, Token: TLandrixXmlUtf8): TLandrixXmlUtf8;
 function XPathOrdinalSuffix(N: Integer): TLandrixXmlUtf8;
 { N (1 or more) in the letters from First to z (Z when First is upper
   case) as a bijective numeral: a, b, ..., z, aa, ab, ...; 0 or less as
-  digits }
-function XPathLetters(N: Integer; First: AnsiChar): TLandrixXmlUtf8;
+  digits, and for z and Z (N times the letter) also beyond 9999 }
+function XPathLetters(N: Int64; First: AnsiChar): TLandrixXmlUtf8;
 { S is an xs:language: 1 to 8 ASCII letters, then any number of
   subtags of "-" and 1 to 8 ASCII letters or digits }
 function XPathIsLanguage(const S: TLandrixXmlUtf8): Boolean;
@@ -88,7 +105,7 @@ function XPathIsLanguage(const S: TLandrixXmlUtf8): Boolean;
 implementation
 
 uses
-  LandrixXmlXPath;
+  LandrixXmlUnicode, LandrixXmlXPath;
 
 const
   MonthNames: array[1..12] of string = ('January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -340,9 +357,9 @@ const
 
 { the words of N below a thousand, a million or a billion (Scale) and
   the rest: "and" before a rest below 100 (as Saxon) }
-function ScaleWords(N, Scale: Integer; const Name: string; Ordinal: Boolean): TLandrixXmlUtf8; forward;
+function ScaleWords(N, Scale: Int64; const Name: string; Ordinal: Boolean): TLandrixXmlUtf8; forward;
 
-function XPathNumberWords(N: Integer; Ordinal: Boolean): TLandrixXmlUtf8;
+function XPathNumberWords(N: Int64; Ordinal: Boolean): TLandrixXmlUtf8;
 begin
   if N >= 1000000000 then
     Result := ScaleWords(N, 1000000000, 'Billion', Ordinal)
@@ -366,26 +383,26 @@ begin
     if N < 0 then
       N := 0;
     if Ordinal then
-      Result := LandrixXmlStringToUtf8(OrdinalUnitWords[N])
+      Result := LandrixXmlStringToUtf8(OrdinalUnitWords[Integer(N)])
     else
-      Result := LandrixXmlStringToUtf8(UnitWords[N]);
+      Result := LandrixXmlStringToUtf8(UnitWords[Integer(N)]);
   end
   else if N mod 10 = 0 then
   begin
     if Ordinal then
-      Result := LandrixXmlStringToUtf8(OrdinalTenWords[N div 10])
+      Result := LandrixXmlStringToUtf8(OrdinalTenWords[Integer(N div 10)])
     else
-      Result := LandrixXmlStringToUtf8(TenWords[N div 10]);
+      Result := LandrixXmlStringToUtf8(TenWords[Integer(N div 10)]);
   end
   else if Ordinal then
-    Result := LandrixXmlStringToUtf8(TenWords[N div 10] + '-' + OrdinalUnitWords[N mod 10])
+    Result := LandrixXmlStringToUtf8(TenWords[Integer(N div 10)] + '-' + OrdinalUnitWords[Integer(N mod 10)])
   else
-    Result := LandrixXmlStringToUtf8(TenWords[N div 10] + ' ' + UnitWords[N mod 10]);
+    Result := LandrixXmlStringToUtf8(TenWords[Integer(N div 10)] + ' ' + UnitWords[Integer(N mod 10)]);
 end;
 
-function ScaleWords(N, Scale: Integer; const Name: string; Ordinal: Boolean): TLandrixXmlUtf8;
+function ScaleWords(N, Scale: Int64; const Name: string; Ordinal: Boolean): TLandrixXmlUtf8;
 var
-  Rest: Integer;
+  Rest: Int64;
 begin
   Result := XPathNumberWords(N div Scale, False) + ' ' + LandrixXmlStringToUtf8(Name);
   Rest := N mod Scale;
@@ -425,7 +442,7 @@ begin
     end;
 end;
 
-function XPathLetters(N: Integer; First: AnsiChar): TLandrixXmlUtf8;
+function XPathLetters(N: Int64; First: AnsiChar): TLandrixXmlUtf8;
 var
   Base: Integer;
   Last: AnsiChar;
@@ -442,11 +459,18 @@ begin
   else
     Last := 'z';
   Base := Ord(Last) - Ord(First) + 1;
+  { a single letter (z, Z) repeats N times: digits beyond 9999, as roman
+    numerals }
+  if (Base = 1) and (N > 9999) then
+  begin
+    Result := LandrixXmlStringToUtf8(IntToStr(N));
+    Exit;
+  end;
   while N > 0 do
   begin
     Dec(N);
     Digit := 'a';
-    Digit[1] := AnsiChar(Ord(First) + N mod Base);
+    Digit[1] := AnsiChar(Ord(First) + Integer(N mod Base));
     Result := Digit + Result;
     N := N div Base;
   end;
@@ -495,6 +519,308 @@ begin
     Result := Fill + Result
   else
     Result := Result + Fill;
+end;
+
+{ --- format-integer ----------------------------------------------------- }
+
+{ the integer of the digits D (no sign, no leading zero); False beyond
+  the Int64 range }
+function DigitsToInt64(const D: TLandrixXmlUtf8; out V: Int64): Boolean;
+var
+  I: Integer;
+  Digit: Int64;
+begin
+  V := 0;
+  Result := (Length(D) < 19) or ((Length(D) = 19) and (D <= TLandrixXmlUtf8('9223372036854775807')));
+  if not Result then
+    Exit;
+  for I := 1 to Length(D) do
+  begin
+    Digit := Ord(D[I]);
+    Dec(Digit, Ord('0'));
+    V := V * 10 + Digit;
+  end;
+end;
+
+{ the zero of the decimal digit C: digit families come in runs of ten
+  code points, so the offset from the start of the run of Nd characters
+  (several families may follow each other) gives the digit value }
+function DigitZero(C: Integer): Integer;
+var
+  Start: Integer;
+begin
+  Start := C;
+  while (Start > 0) and (C - Start < 1000) and (LandrixXmlUnicodeCategory(Start - 1) = xucNd) do
+    Dec(Start);
+  Result := C - (C - Start) mod 10;
+end;
+
+{ the English ordinal suffix of the digits D }
+function DigitsSuffix(const D: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  N: Integer;
+begin
+  N := Ord(D[Length(D)]) - Ord('0');
+  if Length(D) > 1 then
+    Inc(N, 10 * (Ord(D[Length(D) - 1]) - Ord('0')));
+  Result := XPathOrdinalSuffix(N);
+end;
+
+function XPathFormatInteger(const Value, Picture: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  P, Output: TLandrixXmlCodePoints;
+  SepBefore, SepChar: array of Integer;
+  Len, TokenEnd, Semi, I, J, C, Zero, Mandatory, Signs, SepCount, Interval, Count, FirstDigit: Integer;
+  Cat: TLandrixXmlUnicodeCategory;
+  Ordinal, Alphabetic, Negative, Fits, HasDigit, PrevSep, Regular: Boolean;
+  D, S, Style: TLandrixXmlUtf8;
+  N: Int64;
+
+  procedure Bad(const Msg: string);
+  begin
+    Fail('FODF1310', 'format-integer(): ' + Msg + ' in the picture "' + LandrixXmlUtf8ToString(Picture) + '"');
+  end;
+
+  { the format modifier from P[First] on: ([co](\(.*\))?)?[at]?, as
+    Saxon checks it (the parentheses may be empty, no CR or LF inside) }
+  procedure CheckModifier(First: Integer);
+  var
+    K, Close, Q: Integer;
+  begin
+    K := First;
+    if (K < Len) and ((P[K] = Ord('c')) or (P[K] = Ord('o'))) then
+    begin
+      Ordinal := P[K] = Ord('o');
+      Inc(K);
+      if (K < Len) and (P[K] = Ord('(')) then
+      begin
+        { the closing parenthesis ends the modifier or comes before a or t }
+        Close := -1;
+        if P[Len - 1] = Ord(')') then
+          Close := Len - 1
+        else if (Len - 2 > K) and ((P[Len - 1] = Ord('a')) or (P[Len - 1] = Ord('t'))) and
+          (P[Len - 2] = Ord(')')) then
+          Close := Len - 2;
+        if Close < K + 1 then
+          Bad('a format modifier with an unclosed parenthesis');
+        for Q := K + 1 to Close - 1 do
+          if (P[Q] = 10) or (P[Q] = 13) then
+            Bad('a line break in the format modifier');
+        K := Close + 1;
+      end;
+    end;
+    if (K < Len) and ((P[K] = Ord('a')) or (P[K] = Ord('t'))) then
+    begin
+      Alphabetic := P[K] = Ord('a');
+      Inc(K);
+    end;
+    if K < Len then
+      Bad('an invalid format modifier');
+  end;
+
+  { a token without a sequence of its own: the value in ASCII digits, at
+    least as many as the token has characters, with the ordinal suffix
+    (as Saxon) }
+  function Plain: TLandrixXmlUtf8;
+  begin
+    Result := Pad(D, TokenEnd, '0', True);
+    if Ordinal then
+      Result := Result + DigitsSuffix(D);
+  end;
+
+begin
+  P := LandrixXmlUtf8ToCodePoints(Picture);
+  Output := nil;
+  SepBefore := nil;
+  SepChar := nil;
+  Len := Integer(Length(P));
+  Ordinal := False;
+  Alphabetic := False;
+  Semi := -1;
+  for I := Len - 1 downto 0 do
+    if P[I] = Ord(';') then
+    begin
+      Semi := I;
+      Break;
+    end;
+  TokenEnd := Len;
+  if Semi >= 0 then
+  begin
+    TokenEnd := Semi;
+    CheckModifier(Semi + 1);
+  end;
+  if TokenEnd = 0 then
+    Bad('an empty format token');
+  Negative := (Value <> '') and (Value[1] = '-');
+  if Negative then
+    D := Copy(Value, 2, MaxInt)
+  else
+    D := Value;
+  Fits := DigitsToInt64(D, N);
+  HasDigit := False;
+  for I := 0 to TokenEnd - 1 do
+    if LandrixXmlUnicodeCategory(P[I]) = xucNd then
+      HasDigit := True;
+  if HasDigit then
+  begin
+    { a decimal digit pattern: digits of one family, # before them,
+      grouping separators (no letter or number) between signs }
+    Zero := -1;
+    FirstDigit := 0;
+    Mandatory := 0;
+    Signs := 0;
+    SepCount := 0;
+    PrevSep := False;
+    for I := 0 to TokenEnd - 1 do
+    begin
+      C := P[I];
+      Cat := LandrixXmlUnicodeCategory(C);
+      if Cat = xucNd then
+      begin
+        if Zero < 0 then
+        begin
+          Zero := DigitZero(C);
+          FirstDigit := C;
+        end
+        else if DigitZero(C) <> Zero then
+          Bad('digits of different families');
+        Inc(Mandatory);
+        Inc(Signs);
+        PrevSep := False;
+      end
+      else if C = Ord('#') then
+      begin
+        if Mandatory > 0 then
+          Bad('# after a digit');
+        Inc(Signs);
+        PrevSep := False;
+      end
+      else if Cat in LandrixXmlCategoriesL + LandrixXmlCategoriesN then
+        Bad('a letter or a number other than a digit in a decimal digit pattern')
+      else
+      begin
+        if (I = 0) or (I = TokenEnd - 1) or PrevSep then
+          Bad('a grouping separator at the start, at the end or after another');
+        SetLength(SepBefore, SepCount + 1);
+        SetLength(SepChar, SepCount + 1);
+        SepBefore[SepCount] := Signs;
+        SepChar[SepCount] := C;
+        Inc(SepCount);
+        PrevSep := True;
+      end;
+    end;
+    { regular grouping: one separator at N, 2N, 3N ... signs from the
+      right and no more than N signs before the first; then repeated to
+      the left }
+    Interval := 0;
+    Regular := SepCount > 0;
+    if Regular then
+    begin
+      Interval := Signs - SepBefore[SepCount - 1];
+      for I := 0 to SepCount - 1 do
+        if SepChar[I] <> SepChar[0] then
+          Regular := False;
+      for I := 0 to SepCount - 2 do
+        if SepBefore[I + 1] - SepBefore[I] <> Interval then
+          Regular := False;
+      if SepBefore[0] > Interval then
+        Regular := False;
+    end;
+    S := Pad(D, Mandatory, '0', True);
+    SetLength(Output, 2 * Length(S));
+    Count := 0;
+    J := 0;
+    { irregular: the separators from the right, SepCount - 1 down to 0 }
+    C := SepCount - 1;
+    for I := Length(S) downto 1 do
+    begin
+      { the separator after this digit (J digits are to its right) }
+      if J > 0 then
+      begin
+        if Regular then
+        begin
+          if J mod Interval = 0 then
+          begin
+            Output[Count] := SepChar[0];
+            Inc(Count);
+          end;
+        end
+        else if (C >= 0) and (Signs - SepBefore[C] = J) then
+        begin
+          Output[Count] := SepChar[C];
+          Inc(Count);
+          Dec(C);
+        end;
+      end;
+      Output[Count] := Zero + Ord(S[I]) - Ord('0');
+      Inc(Count);
+      Inc(J);
+    end;
+    { the code points were written from the right }
+    for I := 0 to Count div 2 - 1 do
+    begin
+      C := Output[I];
+      Output[I] := Output[Count - 1 - I];
+      Output[Count - 1 - I] := C;
+    end;
+    Result := LandrixXmlCodePointsToUtf8(Output, 0, Count);
+    { Saxon adds the suffix only when the first digit is an ASCII 0 or 1 }
+    if Ordinal and ((FirstDigit = Ord('0')) or (FirstDigit = Ord('1'))) then
+      Result := Result + DigitsSuffix(D);
+  end
+  else
+  begin
+    C := P[0];
+    if (C = Ord('w')) or (C = Ord('W')) then
+    begin
+      if Fits then
+      begin
+        { w and W alone; any longer token is Ww (as Saxon) }
+        Style := 'Ww';
+        if (TokenEnd = 1) and (C = Ord('W')) then
+          Style := 'W'
+        else if TokenEnd = 1 then
+          Style := 'w';
+        Result := XPathWordsCase(XPathNumberWords(N, Ordinal), Style);
+      end
+      else
+        Result := Plain;
+    end
+    else if ((C = Ord('i')) or (C = Ord('I'))) and not Alphabetic then
+    begin
+      if Fits and (N <= 9999) then
+      begin
+        Result := Roman(Integer(N));
+        if C = Ord('i') then
+          Result := Lower8(Result);
+      end
+      else
+        Result := D;
+    end
+    else if (C = Ord('x')) or (C = Ord('X')) then
+      { Saxon writes digits }
+      Result := Plain
+    else if (C < 128) and (AnsiChar(C) in ['A'..'Z', 'a'..'z']) then
+    begin
+      if not Fits then
+        Result := D
+      else if (N = 0) and (C <> Ord('a')) and (C <> Ord('A')) and (C <> Ord('i')) and (C <> Ord('I')) then
+        { zero: digits, except for a, A, i and I (as Saxon) }
+        Result := Plain
+      else
+        Result := XPathLetters(N, AnsiChar(C));
+    end
+    else if ((C < $1100) and (LandrixXmlUnicodeCategory(C) in LandrixXmlCategoriesL)) or
+      (C = $2460) or (C = $2474) or (C = $2488) or (C = $24F5) or (C = $2776) or (C = $2780) or
+      (C = $278A) or (C = $3220) or (C = $3280) or (C = $3042) or (C = $3044) or (C = $30A2) or
+      (C = $30A4) or (C = $4E00) then
+      Unsupported('format-integer(): the format token "' +
+        LandrixXmlUtf8ToString(LandrixXmlCodePointsToUtf8(P, 0, TokenEnd)) + '"')
+    else
+      Result := Plain;
+  end;
+  if Negative then
+    Result := '-' + Result;
 end;
 
 { the presentation of a name: N upper case, n lower case, Nn title case;

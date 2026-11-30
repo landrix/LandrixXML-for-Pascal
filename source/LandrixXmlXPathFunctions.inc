@@ -1033,6 +1033,44 @@ begin
   Name := LandrixXmlXPathFunctionName(Id) + '()';
   Result := LandrixXmlXPathEmpty;
   HasValue := OptAtom(0, Item);
+  if Id = xfnFormatInteger then
+  begin
+    { the value as xs:integer? (an untyped value cast), the picture, the
+      language as xs:string? (Saxon HE formats in English whatever it
+      says) }
+    if HasValue then
+    begin
+      if Item.Kind = xikUntypedAtomic then
+        Item := CastTo(Item, xikInteger, False)
+      else if BasicKind(Item.Kind) <> xikInteger then
+        Fail('XPTY0004', Name + ': the value is ' + KindName(Item.Kind) + ', not xs:integer');
+      Value := ItemString(Item);
+    end
+    else
+      Value := '0';
+    Picture := Str(1, True, Present);
+    if Length(FNodes[Index].Children) > 2 then
+      Str(2, False, Present);
+    { an empty value: '', the picture checked only when it is a literal
+      (Saxon checks that when compiling) }
+    if HasValue then
+      Value := XPathFormatInteger(Value, Picture)
+    else
+    begin
+      if FNodes[FNodes[Index].Children[1]].Kind = xakString then
+        try
+          XPathFormatInteger(Value, Picture);
+        except
+          { an unsupported format token is no error of the picture }
+          on E: ELandrixXmlError do
+            if E.Code <> xecUnsupported then
+              raise;
+        end;
+      Value := '';
+    end;
+    Result := LandrixXmlXPathStringItem(Value);
+    Exit;
+  end;
   if Id = xfnFormatNumber then
   begin
     { the value as xs:numeric?: an untyped value as xs:double, a float
@@ -2779,7 +2817,7 @@ begin
       Result := SingleSeq(ClockItem(xikDate));
     xfnCurrentTime:
       Result := SingleSeq(ClockItem(xikTime));
-    xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime:
+    xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime, xfnFormatInteger:
       Result := CallFormat(Index, Context, Position, Size, ContextItem);
     xfnImplicitTimezone:
       Result := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,

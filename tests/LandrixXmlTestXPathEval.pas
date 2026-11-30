@@ -1688,6 +1688,70 @@ begin
   end;
 end;
 
+{ format-integer(): the format tokens Saxon has sequences of its own for
+  (letters below U+1100, the first kana, kanji, circled numbers) are not
+  supported; another character gives digits; z and Z beyond 9999 too }
+procedure TestFormatIntegerUnsupported;
+const
+  Unsupported: array[0..15] of Integer = (945, 913, 1072, 1488, 228, 9312, 9332, 9352, 9461, 10102, 10112,
+    10122, 12832, 12928, 12354, 19968);
+var
+  Tree: TLandrixXmlXPathTree;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Context: TLandrixXmlXPathStaticContext;
+  Expr: TLandrixXmlXPathExpression;
+  I: Integer;
+  Outcome: string;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Evaluator := nil;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  try
+    Tree.LoadFromUtf8('<r/>');
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Context.Profile := xppSaxon;
+    for I := 0 to High(Unsupported) do
+    begin
+      Expr := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8('format-integer(5, codepoints-to-string(' +
+        IntToStr(Unsupported[I]) + '))'), Context);
+      try
+        try
+          Evaluator.EvaluateString(Expr, 0);
+          Outcome := 'ok';
+        except
+          on X: ELandrixXmlXPathError do
+            if X.Code = xecUnsupported then
+              Outcome := 'unsupported'
+            else
+              Outcome := X.XPathCode;
+        end;
+      finally
+        Expr.Free;
+      end;
+      CheckEqualsStr('unsupported', Outcome, 'format token ' + IntToStr(Unsupported[I]));
+    end;
+    Expr := TLandrixXmlXPathExpression.Create(U('format-integer(1234, codepoints-to-string(64500))'), Context);
+    try
+      CheckEqualsUtf8(U('1234'), Evaluator.EvaluateString(Expr, 0), 'a letter above U+1100');
+    finally
+      Expr.Free;
+    end;
+    { z repeats itself: digits beyond 9999 (Saxon would write the letter
+      that many times) }
+    Expr := TLandrixXmlXPathExpression.Create(U('format-integer(9223372036854775807, ''z'') || ' +
+      'format-integer(-10000, ''Z'') || format-integer(4, ''z'')'), Context);
+    try
+      CheckEqualsUtf8(U('9223372036854775807-10000zzzz'), Evaluator.EvaluateString(Expr, 0), 'z beyond 9999');
+    finally
+      Expr.Free;
+    end;
+  finally
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { nesting limits instead of a stack overflow: parentheses and unary signs
   (parser), a long chain (depth of the expression tree), a chain of lazily
   evaluated variables (evaluator) }
@@ -3355,6 +3419,7 @@ begin
   RegisterTest('XPathEval.Frames', TestFrames);
   RegisterTest('XPathEval.StackBudget', TestStackBudget);
   RegisterTest('XPathEval.NestingLimits', TestNestingLimits);
+  RegisterTest('XPathEval.FormatIntegerUnsupported', TestFormatIntegerUnsupported);
   RegisterTest('XPathEval.DefaultElementNamespace', TestDefaultElementNamespace);
 end;
 

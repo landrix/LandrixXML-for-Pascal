@@ -87,3 +87,4 @@ Q{http://www.w3.org/2005/xpath-functions}true()	error XPST0003	xs:boolean true	t
 head((1, 2))	error XPST0017	xs:integer 1	head, tail, has-children, innermost, outermost and path are XPath 3.0
 contains-token('a b', 'b')	error XPST0017	xs:boolean true	contains-token is XPath 3.1
 path(/r)	error XPST0017	xs:string /Q{}r[1]	the same for path
+format-integer(12, '001')	error XPST0017	xs:string 012	format-integer is XPath 3.0

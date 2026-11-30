@@ -1,0 +1,450 @@
+# format-integer(123, '1')
+xs:string 123
+# format-integer(123, '001')
+xs:string 123
+# format-integer(123, '00001')
+xs:string 00123
+# format-integer(-123, '9')
+xs:string -123
+# format-integer(-123, '99999')
+xs:string -00123
+# format-integer(0, '0')
+xs:string 0
+# format-integer(0, '000')
+xs:string 000
+# format-integer((), 'Ww')
+xs:string 
+# format-integer((), '1')
+xs:string 
+# format-integer(/r/@v, '0000')
+xs:string 0042
+# format-integer(xs:untypedAtomic('3'), '1')
+xs:string 3
+# format-integer(xs:byte(-7), '00')
+xs:string -07
+# format-integer(1.5, '1')
+error XPTY0004
+# format-integer('1', '1')
+error XPTY0004
+# format-integer(3, ())
+error XPTY0004
+# format-integer((1, 2), '1')
+error XPTY0004
+# format-integer(1, '')
+error FODF1310
+# format-integer(1, ';')
+error FODF1310
+# format-integer((), '')
+error FODF1310
+# format-integer(1500000, '0,000')
+xs:string 1,500,000
+# format-integer(1500000, '#,###,000')
+xs:string 1,500,000
+# format-integer(1500000, '0,000,')
+error FODF1310
+# format-integer(1500000, '11#0,000')
+error FODF1310
+# format-integer(1500000, '#')
+xs:string 1500000
+# format-integer(1500000, '#a')
+xs:string 1500000
+# format-integer(1500000, ',123')
+error FODF1310
+# format-integer(1500000, '0,00,,000')
+error FODF1310
+# format-integer(1500000, '###' || codepoints-to-string(65792) || '0,00')
+xs:string 1500𐄀0,00
+# format-integer(602347826, '#(000)000-000')
+xs:string 602)347-826
+# format-integer(123456789, '0,0,00,0')
+xs:string 12345,6,78,9
+# format-integer(123456789, '00,00,00')
+xs:string 1,23,45,67,89
+# format-integer(123456789, '000,00,00')
+xs:string 12345,67,89
+# format-integer(1500000, '###,000')
+xs:string 1,500,000
+# format-integer(1500000, '####,000')
+xs:string 1500,000
+# format-integer(1500000, '0000,000')
+xs:string 1500,000
+# format-integer(1234567, '0,0')
+xs:string 1,2,3,4,5,6,7
+# format-integer(1234567, '#,#0')
+xs:string 1,23,45,67
+# format-integer(1234567, '#,0,00')
+xs:string 1234,5,67
+# format-integer(1234567, '0,00,000')
+xs:string 12,34,567
+# format-integer(1234567, '0.000,000')
+xs:string 1.234,567
+# format-integer(1234567, '#,###.##0')
+xs:string 1,234.567
+# format-integer(-1234567, '0,000')
+xs:string -1,234,567
+# format-integer(12, '#,##,#0')
+xs:string 12
+# format-integer(1, '0,0')
+xs:string 0,1
+# format-integer(1234, '0-0')
+xs:string 1-2-3-4
+# format-integer(1234, '9,999')
+xs:string 1,234
+# format-integer(1234, '0' || codepoints-to-string(160) || '000')
+xs:string 1 234
+# format-integer(12345678901, '# 000')
+xs:string 12 345 678 901
+# format-integer(9223372036854775807, '#,##0')
+xs:string 9,223,372,036,854,775,807
+# format-integer(-9223372036854775807, '0')
+xs:string -9223372036854775807
+# format-integer(150000, '##' || codepoints-to-string(1418) || '000')
+xs:string 150֊000
+# format-integer(123, '#0')
+xs:string 123
+# format-integer(123, '0#')
+error FODF1310
+# format-integer(1234, '#1#')
+error FODF1310
+# format-integer(1234, '#  ##1')
+error FODF1310
+# format-integer(1234, ' #1')
+error FODF1310
+# format-integer(1234, '1 ')
+error FODF1310
+# format-integer(5, '-1')
+error FODF1310
+# format-integer(5, '_1')
+error FODF1310
+# format-integer(5, '1a')
+error FODF1310
+# format-integer(-1, '1o')
+error FODF1310
+# format-integer(5, '1' || codepoints-to-string(768))
+error FODF1310
+# format-integer(5, '1' || codepoints-to-string(178))
+error FODF1310
+# format-integer(15, codepoints-to-string(1633))
+xs:string ١٥
+# format-integer(15, codepoints-to-string((1633, 1632)))
+xs:string ١٥
+# format-integer(5, '#' || codepoints-to-string((1633, 1632)))
+xs:string ٠٥
+# format-integer(15, codepoints-to-string((49, 1632)))
+error FODF1310
+# format-integer(1234, '123' || codepoints-to-string(1633))
+error FODF1310
+# format-integer(1234, '#,' || codepoints-to-string((66720, 66720, 66720)))
+xs:string 𐒡,𐒢𐒣𐒤
+# format-integer(1234, '#' || codepoints-to-string(65296) || ',' || codepoints-to-string((65296, 65296, 65296)))
+xs:string １,２３４
+# format-integer(1234, codepoints-to-string(65296) || ',000')
+error FODF1310
+# format-integer(1, '001;')
+xs:string 001
+# format-integer(1234, '#;##1;')
+xs:string 1;234
+# format-integer(1234, '#;##1')
+error FODF1310
+# string-join(for $i in 1 to 30 return format-integer($i, 'a'), ' ')
+xs:string a b c d e f g h i j k l m n o p q r s t u v w x y z aa ab ac ad
+# string-join(for $i in (26, 27, 52, 53, 702, 703, 18278, 18279) return format-integer($i, 'A'), ' ')
+xs:string Z AA AZ BA ZZ AAA ZZZ AAAA
+# format-integer(0, 'a')
+xs:string 0
+# format-integer(-5, 'a')
+xs:string -e
+# format-integer(5, 'a;o')
+xs:string e
+# string-join(for $i in 1 to 20 return format-integer($i, 'i'), '|')
+xs:string i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx
+# string-join(for $i in (1, 4, 9, 14, 40, 90, 400, 900, 1999, 2024, 3999, 4999, 5000, 9999, 10000) return format-integer($i, 'I'), ' ')
+xs:string I IV IX XIV XL XC CD CM MCMXCIX MMXXIV MMMCMXCIX MMMMCMXCIX MMMMM MMMMMMMMMCMXCIX 10000
+# format-integer(0, 'i')
+xs:string 0
+# format-integer(-3, 'i')
+xs:string -iii
+# format-integer(5, 'i;o')
+xs:string v
+# format-integer(5, 'ii')
+xs:string v
+# format-integer(1, 'iI')
+xs:string i
+# format-integer(5, 'Ii')
+xs:string V
+# string-join(for $c in string-to-codepoints('bcdehjkmnopqrstuvxyzBCDEHJKXYZ') return concat(codepoints-to-string($c), '=', format-integer(3, codepoints-to-string($c))), ' ')
+xs:string b=d c=e d=f e=g h=j j=l k=m m=o n=p o=q p=r q=s r=t s=u t=v u=w v=x x=3 y=yy z=zzz B=D C=E D=F E=G H=J J=L K=M X=3 Y=YY Z=ZZZ
+# string-join(for $i in 1 to 30 return format-integer($i, 'b'), ' ')
+xs:string b c d e f g h i j k l m n o p q r s t u v w x y z bb bc bd be bf
+# string-join(for $i in 1 to 8 return format-integer($i, 'y'), ' ')
+xs:string y z yy yz zy zz yyy yyz
+# format-integer(255, 'x')
+xs:string 255
+# format-integer(3, 'x;o')
+xs:string 3rd
+# format-integer(1, 'bb')
+xs:string b
+# format-integer(1, 'b;o')
+xs:string b
+# format-integer(1, 'o;o')
+xs:string o
+# format-integer(1, 'bo;o')
+xs:string b
+# format-integer(-3, 'b')
+xs:string -d
+# format-integer(0, 'b')
+xs:string 0
+# format-integer(5, 'aA')
+xs:string e
+# format-integer(5, 'Aa')
+xs:string E
+# string-join(for $i in 1 to 10 return format-integer($i, 'Ww'), '|')
+xs:string One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten
+# string-join(for $i in 1 to 10 return format-integer($i, 'W'), '|')
+xs:string ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN
+# string-join(for $i in 1 to 10 return format-integer($i, 'w'), '|')
+xs:string one|two|three|four|five|six|seven|eight|nine|ten
+# format-integer(5, 'wW')
+xs:string Five
+# format-integer(5, 'WW')
+xs:string Five
+# format-integer(5, 'Www')
+xs:string Five
+# format-integer(11, 'Ww', 'en')
+xs:string Eleven
+# format-integer(11, 'Ww', '@*!+%')
+xs:string Eleven
+# format-integer(2, 'Ww', 'de')
+xs:string Two
+# format-integer(0, 'Ww')
+xs:string Zero
+# format-integer(0, 'w;o')
+xs:string zeroth
+# format-integer(100, 'w;o')
+xs:string one hundredth
+# format-integer(123, 'w;o')
+xs:string one hundred and twenty-third
+# format-integer(1000001, 'Ww')
+xs:string One Million and One
+# format-integer(1000001, 'w;o')
+xs:string one million and first
+# format-integer(101, 'W')
+xs:string ONE HUNDRED AND ONE
+# format-integer(2000000000, 'Ww')
+xs:string Two Billion
+# format-integer(1000000000000, 'w')
+xs:string one thousand billion
+# format-integer(1000000000000, 'w;o')
+xs:string one thousand billionth
+# format-integer(1000000000000000000, 'w')
+xs:string one billion billion
+# format-integer(-12345678901234, 'w')
+xs:string -twelve thousand three hundred and forty five billion six hundred and seventy eight million nine hundred and one thousand two hundred and thirty four
+# format-integer(9223372036854775807, 'Ww')
+xs:string Nine Billion Two Hundred and Twenty Three Million Three Hundred and Seventy Two Thousand and Thirty Six Billion Eight Hundred and Fifty Four Million Seven Hundred and Seventy Five Thousand Eight Hundred and Seven
+# format-integer(2, 'W;o')
+xs:string SECOND
+# format-integer(-5, 'Ww;o')
+xs:string -Fifth
+# format-integer(1, 'Ww;o(-er)', 'de')
+xs:string First
+# format-integer(1, 'W;o(-e)')
+xs:string FIRST
+# format-integer(1, 'w;o(-th)')
+xs:string first
+# format-integer(1, 'Ww;t')
+xs:string One
+# format-integer(12, 'Ww;c')
+xs:string Twelve
+# format-integer(12, 'Ww;o')
+xs:string Twelfth
+# format-integer(20, 'Ww;o')
+xs:string Twentieth
+# format-integer(90, 'w;o')
+xs:string ninetieth
+# format-integer(1, '1;o(-en)')
+xs:string 1st
+# format-integer(1, '1;o(-er)z')
+error FODF1310
+# format-integer(1234, 'Ww;o()(')
+error FODF1310
+# format-integer(1234, 'Ww;o(')
+error FODF1310
+# format-integer(1234, '()Ww;o')
+xs:string 1234th
+# format-integer(1234, ' ')
+xs:string 1234
+# format-integer(1234, codepoints-to-string(10))
+xs:string 1234
+# format-integer(1234, codepoints-to-string(64500))
+xs:string 1234
+# format-integer(5, '!')
+xs:string 5
+# format-integer(15, codepoints-to-string(8544))
+xs:string 15
+# string-join(for $i in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112, 1234) return format-integer($i, '1;o'), ' ')
+xs:string 1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 101st 111th 112th 1234th
+# format-integer(-85, '1;o')
+xs:string -85th
+# format-integer(-8500, '#,##1;o')
+xs:string -8,500th
+# format-integer(1234, '#,##0;o')
+xs:string 1,234th
+# format-integer(85, 'A;o')
+xs:string CG
+# format-integer(5, 'I;c')
+xs:string V
+# format-integer(5, 'W;c(x)')
+xs:string FIVE
+# format-integer(1, '1;c(x)t')
+xs:string 1
+# format-integer(5, '1;ot')
+xs:string 5th
+# format-integer(5, '1;o(-e)a')
+xs:string 5th
+# format-integer(5, '1;co')
+error FODF1310
+# format-integer(5, '1;at')
+error FODF1310
+# format-integer(5, '1;x')
+error FODF1310
+# format-integer(5, '1;O')
+error FODF1310
+# format-integer(5, '1;o)')
+error FODF1310
+# format-integer(5, '1;(x)')
+error FODF1310
+# format-integer(15, '1;t')
+xs:string 15
+# format-integer(15, '1;a')
+xs:string 15
+# format-integer(15, 'i;a')
+xs:string w
+# format-integer(5, 'a;')
+xs:string e
+# format-integer(5, 'w;')
+xs:string five
+# format-integer(15, '1;o(xyz)')
+xs:string 15th
+# format-integer(15, 'I;a')
+xs:string W
+# format-integer(15, 'I;t')
+xs:string XV
+# format-integer(5, codepoints-to-string(12354 + 100))
+xs:string 5
+# string-to-codepoints(format-integer(3, '1' || codepoints-to-string(768) || '0'))
+xs:integer 48
+xs:integer 768
+xs:integer 51
+# format-integer(1234567, '#' || codepoints-to-string(769) || '##0')
+xs:string 1́234́567
+# format-integer(5, '1' || codepoints-to-string(768))
+error FODF1310
+# format-integer(5, '1;o(' || codepoints-to-string(10) || ')')
+error FODF1310
+# format-integer(5, '1;o(' || codepoints-to-string(13) || ')')
+error FODF1310
+# format-integer(5, '1;o(' || codepoints-to-string(9) || ')')
+xs:string 5th
+# format-integer(5, '1;o(' || codepoints-to-string(8232) || ')')
+xs:string 5th
+# format-integer(5, '1;o()')
+xs:string 5th
+# format-integer(5, '1;o()a')
+xs:string 5th
+# format-integer(5, codepoints-to-string(9313))
+xs:string 5
+# format-integer(5, codepoints-to-string(9450))
+xs:string 5
+# format-integer(5, codepoints-to-string(9398))
+xs:string 5
+# format-integer(5, codepoints-to-string(10103))
+xs:string 5
+# format-integer(5, codepoints-to-string(12353))
+xs:string 5
+# format-integer(5, codepoints-to-string(20108))
+xs:string 5
+# format-integer(5, codepoints-to-string(4352))
+xs:string 5
+# format-integer(5, codepoints-to-string(65296))
+xs:string ５
+# format-integer(3, '9;o')
+xs:string 3
+# format-integer(3, '2;o')
+xs:string 3
+# format-integer(3, '0;o')
+xs:string 3rd
+# format-integer(3, '00;o')
+xs:string 03rd
+# format-integer(3, '01;o')
+xs:string 03rd
+# format-integer(3, '#9;o')
+xs:string 3
+# format-integer(3, '#,##1;o')
+xs:string 3rd
+# format-integer(3, codepoints-to-string(1633) || ';o')
+xs:string ٣
+# format-integer(3, codepoints-to-string(1632) || ';o')
+xs:string ٣
+# format-integer(5, 'xxx')
+xs:string 005
+# format-integer(5, 'xx')
+xs:string 05
+# format-integer(5, '!!!')
+xs:string 005
+# format-integer(5, '##')
+xs:string 05
+# format-integer(5, '# #')
+xs:string 005
+# format-integer(3, '()Ww;o')
+xs:string 0003rd
+# format-integer(-3, '!!!')
+xs:string -003
+# format-integer(3, 'xx;o')
+xs:string 03rd
+# format-integer(0, '!!;o')
+xs:string 00th
+# format-integer(0, 'b;o')
+xs:string 0th
+# format-integer(0, 'bb;o')
+xs:string 00th
+# format-integer(0, 'bb')
+xs:string 00
+# format-integer(0, 'zz')
+xs:string 00
+# format-integer(0, 'a;o')
+xs:string 0
+# format-integer(0, 'aa')
+xs:string 0
+# format-integer(0, 'i;o')
+xs:string 0
+# format-integer(0, 'ii')
+xs:string 0
+# format-integer(-3, 'bb')
+xs:string -d
+# format-integer(3, 'bb')
+xs:string d
+# format-integer(10000, 'ii')
+xs:string 10000
+# format-integer(10000, 'ii;o')
+xs:string 10000
+# format-integer(25, 'zz')
+xs:string zzzzzzzzzzzzzzzzzzzzzzzzz
+# format-integer((), string(/r/@missing))
+xs:string 
+# format-integer((), '1;q')
+error FODF1310
+# format-integer(3, '91;o')
+xs:string 03
+# format-integer(3, '02;o')
+xs:string 03rd
+# format-integer(3, '10;o')
+xs:string 03rd
+# format-integer(3, '#1,000;o')
+xs:string 0,003rd
+# format-integer(0, 'ii;oa')
+xs:string 0
+# format-integer(0, 'i;a')
+xs:string 0
+# format-integer((), codepoints-to-string(9312))
+xs:string 

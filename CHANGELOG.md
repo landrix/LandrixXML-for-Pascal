@@ -18,6 +18,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XPath profile `xppSaxon`: the XPath 3.0 functions `head`, `tail`,
   `has-children`, `innermost`, `outermost` and `path`, and
   `contains-token` of XPath 3.1 (code point collation).
+- XPath profile `xppSaxon`: `format-integer` of XPath 3.0, formatted as
+  Saxon HE formats (English words and ordinals whatever the language,
+  decimal digit patterns of any decimal digit family (Unicode 6.2) with regular and
+  irregular grouping, letters, roman numerals; picture errors are
+  FODF1310). Format tokens Saxon has special sequences for (Greek,
+  Cyrillic and other letters below U+1100, kana, kanji, circled numbers)
+  are not supported.
 - `TLandrixXmlXPathTree.PathUtf8`: the location of a node as `fn:path`
   writes it.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It

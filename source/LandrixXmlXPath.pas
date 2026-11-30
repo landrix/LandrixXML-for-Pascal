@@ -238,7 +238,8 @@ type
     xfnNormalizeUnicode, xfnNilled, xfnStaticBaseUri, xfnBaseUri, xfnCollection, xfnId, xfnIdref,
     { XPath 3.0: not in profile xppXPath20 }
     xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime,
-    xfnHead, xfnTail, xfnContainsToken, xfnHasChildren, xfnInnermost, xfnOutermost, xfnPath
+    xfnHead, xfnTail, xfnContainsToken, xfnHasChildren, xfnInnermost, xfnOutermost, xfnPath,
+    xfnFormatInteger
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -576,7 +577,8 @@ const
     (Name: 'has-children'; MinArgs: 0; MaxArgs: 1; Xs: False),
     (Name: 'innermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'outermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'path'; MinArgs: 0; MaxArgs: 1; Xs: False)
+    (Name: 'path'; MinArgs: 0; MaxArgs: 1; Xs: False),
+    (Name: 'format-integer'; MinArgs: 2; MaxArgs: 3; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
