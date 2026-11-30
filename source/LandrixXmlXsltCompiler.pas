@@ -498,8 +498,9 @@ type
 function XsltStripsSpace(C: TXsltCompiled; const NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
 
 { The functions system-property(), function-available() and
-  element-available() share (at run time and in use-when): the lexical
-  QName in Arg (one string, white space around it allowed) as a URI and a
+  element-available() share (at run time and in use-when), also key(): the
+  lexical QName or EQName in Arg (one string, white space around it
+  allowed) as a URI and a
   local name, the prefix by the stylesheet's namespaces at the calling
   expression ('#ns:' keys of the static context), no prefix: DefaultUri,
   or the default namespace if DefaultUri is '#'; Code for a name that is
@@ -1434,6 +1435,19 @@ var
   Prefix, Local, Uri, Q: TLandrixXmlUtf8;
 begin
   Q := Trim8(QName);
+  { an EQName of XSLT 3.0 (Q, the namespace URI in braces, the local
+    name), which Saxon takes in every name attribute; the URI's white
+    space collapsed as XPath does }
+  if (Length(Q) > 2) and (Q[1] = 'Q') and (Q[2] = '{') then
+  begin
+    I := Pos8('}', Q);
+    Local := Copy(Q, I + 1, Length(Q) - I);
+    Uri := Copy(Q, 3, I - 3);
+    if (I = 0) or (Pos8('{', Uri) > 0) or not IsNCName8(Local) then
+      Fail(M, E, 'XTSE0020', 'not an EQName: "' + LandrixXmlUtf8ToString(QName) + '"');
+    Result := XsltClarkOf(Collapse8(Uri), Local);
+    Exit;
+  end;
   I := Pos8(':', Q);
   { the lexical form first: a malformed name is XTSE0020 before its prefix
     is looked up (XTSE0280), as with Saxon }
@@ -5261,9 +5275,10 @@ begin
   Result := '';
   if Copy(Name, 1, 2) = 'Q{' then
   begin
+    { the URI's white space collapsed, as QNameToClark }
     P := Pos8('}', Name);
-    if (P > 0) and IsNCName8(Copy(Name, P + 1, MaxInt)) then
-      Result := XsltClarkOf(Copy(Name, 3, P - 3), Copy(Name, P + 1, MaxInt));
+    if (P > 0) and IsNCName8(Copy(Name, P + 1, MaxInt)) and (Pos8('{', Copy(Name, 3, P - 3)) = 0) then
+      Result := XsltClarkOf(Collapse8(Copy(Name, 3, P - 3)), Copy(Name, P + 1, MaxInt));
     Exit;
   end;
   P := Pos8(':', Name);
@@ -5341,6 +5356,18 @@ begin
   while (B >= A) and (S[B] in [#9, #10, #13, ' ']) do
     Dec(B);
   S := Copy(S, A, B - A + 1);
+  { an EQName (Q, the namespace URI in braces, the local name), as Saxon
+    takes it }
+  if (Length(S) > 2) and (S[1] = 'Q') and (S[2] = '{') then
+  begin
+    I := Pos8('}', S);
+    Uri := Collapse8(Copy(S, 3, I - 3));
+    Local := Copy(S, I + 1, Length(S) - I);
+    if (I = 0) or (Pos8('{', Uri) > 0) or not IsNCName8(Local) then
+      raise ELandrixXmlXPathError.CreateXPath(Code, FunctionName + ': ' + LandrixXmlUtf8ToString(S) +
+        ' is no EQName');
+    Exit;
+  end;
   I := Pos8(':', S);
   Uri := DefaultUri;
   Local := S;
@@ -5559,7 +5586,7 @@ begin
   E := D.Element;
   Branches := nil;
   V := Trim8(ReqAttr(M, E, 'name'));
-  if not IsQName8(V) then
+  if not IsQName8(V) and (Copy(V, 1, 2) <> 'Q{') then
     Fail(M, E, 'XTSE0020', 'the name of xsl:key is not a QName: "' + LandrixXmlUtf8ToString(V) + '"');
   Name := DeclName(M, E, V);
   if Attr(M, E, 'collation', V) then
@@ -5645,6 +5672,13 @@ begin
   if Attr(M, E, 'name', V) then
   begin
     V := Trim8(V);
+    { an EQName in no namespace is the local name (as Saxon) }
+    if Copy(V, 1, 2) = 'Q{' then
+    begin
+      V := QNameToClark(M, E, V, False);
+      if Copy(V, 1, 1) = '{' then
+        Unsupported(M, E, 'a decimal format name in a namespace');
+    end;
     if Pos8(':', V) > 0 then
       Unsupported(M, E, 'a decimal format name with a prefix');
     if not IsNCName8(V) then
@@ -6070,6 +6104,16 @@ begin
 end;
 
 { whether S is a QName (prefix:local or local) }
+{ S is an EQName: Q, a URI in braces without a brace in it, an NCName }
+function IsEQName8(const S: TLandrixXmlUtf8): Boolean;
+var
+  K: Integer;
+begin
+  K := Pos8('}', S);
+  Result := (Copy(S, 1, 2) = 'Q{') and (K > 0) and (Pos8('{', Copy(S, 3, K - 3)) = 0) and
+    IsNCName8(Copy(S, K + 1, MaxInt));
+end;
+
 function IsQName8(const S: TLandrixXmlUtf8): Boolean;
 var
   K: Integer;
@@ -6106,7 +6150,7 @@ begin
       Result := NewInstr(xskUseAttributeSets, M, E);
     SetLength(Result.SetNames, N + 1);
     try
-      if not IsQName8(Copy(S, I, J - I)) then
+      if not IsQName8(Copy(S, I, J - I)) and not IsEQName8(Copy(S, I, J - I)) then
         Fail(M, E, 'XTSE0710', 'not a QName in use-attribute-sets: "' + LandrixXmlUtf8ToString(Copy(S, I, J - I)) + '"');
       Result.SetNames[N] := QNameToClark(M, E, Copy(S, I, J - I), False);
     except
@@ -6147,7 +6191,7 @@ begin
       Fail(M, E, 'XTSE0090', 'xsl:attribute-set has no attribute ' + LandrixXmlUtf8ToString(A));
   end;
   V := Trim8(ReqAttr(M, E, 'name'));
-  if not IsQName8(V) then
+  if not IsQName8(V) and (Copy(V, 1, 2) <> 'Q{') then
     Fail(M, E, 'XTSE0020', 'the name of xsl:attribute-set is not a QName: "' + LandrixXmlUtf8ToString(V) + '"');
   T := TXsltTemplate.Create;
   FC.Templates.Add(T);
@@ -6212,7 +6256,7 @@ begin
     J := I;
     while (J <= Length(Names)) and not (Names[J] in [' ', #9, #10, #13]) do
       Inc(J);
-    if not IsQName8(Copy(Names, I, J - I)) then
+    if not IsQName8(Copy(Names, I, J - I)) and (Copy(Names, I, 2) <> 'Q{') then
       Fail(M, E, 'XTSE0020', 'not a QName in use-character-maps: "' +
         LandrixXmlUtf8ToString(Copy(Names, I, J - I)) + '"');
     SetLength(Result, N + 1);
@@ -6263,7 +6307,7 @@ begin
       Fail(M, E, 'XTSE0090', 'xsl:character-map has no attribute ' + LandrixXmlUtf8ToString(A));
   end;
   V := Trim8(ReqAttr(M, E, 'name'));
-  if not IsQName8(V) then
+  if not IsQName8(V) and (Copy(V, 1, 2) <> 'Q{') then
     Fail(M, E, 'XTSE0020', 'the name of xsl:character-map is not a QName: "' + LandrixXmlUtf8ToString(V) + '"');
   Name := DeclName(M, E, V);
   Map := TCharMap.Create;

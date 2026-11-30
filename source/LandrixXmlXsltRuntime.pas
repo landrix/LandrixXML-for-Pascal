@@ -5344,6 +5344,15 @@ begin
   if High(Args) >= 2 then
     Name := Trim8(FEvaluator.ItemString(FEvaluator.ConvertSequence(Args[2], FStringType,
       'format-number()').Items[0]));
+  { an EQName in no namespace (Q, empty braces, the local name) }
+  K := Pos8('}', Name);
+  if (Copy(Name, 1, 2) = 'Q{') and (K > 0) and (Trim8(Copy(Name, 3, K - 3)) = '') then
+  begin
+    Name := Copy(Name, K + 1, MaxInt);
+    { Q and empty braces alone are no name, not the default format }
+    if Name = '' then
+      raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): Q{} is no decimal format name');
+  end;
   K := FC.DecimalFormats.IndexOf(LandrixXmlUtf8ToKey(Name));
   if K < 0 then
     raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): there is no decimal format ' +

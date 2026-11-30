@@ -15,6 +15,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function calls and type names in `cast`, `castable`, `instance of`,
   `treat` and kind tests. The namespace of xmlns attributes is refused
   with XQST0070, as Saxon does; `xppXPath20` keeps them a syntax error.
+- XSLT: EQNames (`Q{uri}local`) in the name attributes of declarations
+  and calls (templates, modes, variables, parameters, keys, attribute
+  sets, character maps, output definitions, decimal formats in no
+  namespace as `Q{}name`; `xsl:call-template`, `xsl:with-param`, `mode`,
+  `use-attribute-sets`, `use-character-maps`)
+  and in the name arguments of `key()`, `function-available()`,
+  `element-available()` and `system-property()`, as Saxon accepts them;
+  they gave XTSE0020.
 - XPath profile `xppSaxon`: the XPath 3.0 functions `head`, `tail`,
   `has-children`, `innermost`, `outermost` and `path`, and
   `contains-token` of XPath 3.1 (code point collation).
