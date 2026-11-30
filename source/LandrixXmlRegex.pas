@@ -143,6 +143,10 @@ type
     FLiteral: Boolean;
     FCaseless: Boolean;
     FGroupClosed: array of Boolean;
+    { the capturing group each group is written in (0: none) and the one
+      being parsed }
+    FGroupParent: array of Integer;
+    FOpenGroup: Integer;
     FHasBackRef: Boolean;
     FLoopHead: array of Boolean;
     { the number of loop bodies around each PC (for a loop head the depth
@@ -195,6 +199,9 @@ type
       matches the empty string. }
     function Analyze(const S: TLandrixXmlUtf8; out Text: TLandrixXmlCodePoints): TLandrixXmlCodePoints;
     property GroupCount: Integer read FGroupCount;
+    { the capturing group that Group (1 .. GroupCount) is written in, 0
+      if none (fn:analyze-string nests the groups by it) }
+    function GroupParent(Group: Integer): Integer;
     { True if the pattern matches the empty string (fn:replace and
       fn:tokenize then raise FORX0003). }
     property MatchesEmptyString: Boolean read FMatchesEmpty;
@@ -1581,8 +1588,12 @@ begin
           Group := FGroupCount;
           SetLength(FGroupClosed, Group + 1);
           FGroupClosed[Group] := False;
+          SetLength(FGroupParent, Group + 1);
+          FGroupParent[Group] := FOpenGroup;
+          FOpenGroup := Group;
           AppendInstr(Result, Count, xroSave, 2 * Group, 0);
           AppendCode(Result, Count, ParseRegExp);
+          FOpenGroup := FGroupParent[Group];
           AppendInstr(Result, Count, xroSave, 2 * Group + 1, 0);
           SetLength(Result, Count);
         end;
@@ -2119,6 +2130,14 @@ begin
     Position := Captures[1];
   end;
   SetLength(Result, N);
+end;
+
+function TLandrixXmlRegex.GroupParent(Group: Integer): Integer;
+begin
+  if (Group >= 1) and (Group < Length(FGroupParent)) then
+    Result := FGroupParent[Group]
+  else
+    Result := 0;
 end;
 
 function TLandrixXmlRegex.Tokenize(const S: TLandrixXmlUtf8): TLandrixXmlUtf8Array;

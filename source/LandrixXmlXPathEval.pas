@@ -68,7 +68,11 @@
   are computed again. AddTree adds a tree without a URI (the temporary
   trees of XSLT): it only gets node numbers after those already given,
   nothing kept is forgotten, so it is cheap enough for every constructed
-  value.
+  value. fn:analyze-string makes such a tree itself for each call; the
+  evaluator keeps it until it is freed (TreeOfNode finds the tree of a
+  result node), so a result holding such a node must not outlive the
+  evaluator, and the memory of an evaluator calling it again and again
+  grows with every call.
 
   EvaluatePattern evaluates a path as the nodes an XSLT match pattern
   matches: a dynamic error in a predicate of one of its steps means that
@@ -288,6 +292,9 @@ type
     { compiled patterns: the dialect ("2" or "3"), flags, #0, the pattern (UTF-8) and the regex }
     FRegexKeys: TLandrixXmlUtf8Array;
     FRegexes: TObjectList;
+    { the trees the evaluator made itself (fn:analyze-string), freed with
+      it; nil until the first }
+    FOwnTrees: TObjectList;
     { the compiled regular expressions by key hash (open addressing, -1 =
       free); at RegexCacheSize entries the cache starts over, as patterns
       can come from a document }
@@ -434,6 +441,7 @@ type
     function EvaluateFocusShared(Expr: TLandrixXmlXPathExpression; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
+    function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
     function StringOf(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }
@@ -1317,6 +1325,7 @@ begin
   FKeyIndexes.Free;
   FCaches.Free;
   FRegexes.Free;
+  FOwnTrees.Free;
   inherited Destroy;
 end;
 
@@ -1424,7 +1433,7 @@ function MayBePositional(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer):
 const
   NotNumeric = [xfnNot, xfnTrue, xfnFalse, xfnBoolean, xfnExists, xfnEmpty, xfnContains, xfnStartsWith,
     xfnEndsWith, xfnMatches, xfnString, xfnNormalizeSpace, xfnConcat, xfnUpperCase, xfnLowerCase, xfnName,
-    xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost];
+    xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost, xfnAnalyzeString];
 
   function UsesPosition(I: Integer): Boolean;
   var

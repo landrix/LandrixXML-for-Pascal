@@ -239,7 +239,7 @@ type
     { XPath 3.0: not in profile xppXPath20 }
     xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime,
     xfnHead, xfnTail, xfnContainsToken, xfnHasChildren, xfnInnermost, xfnOutermost, xfnPath,
-    xfnFormatInteger,
+    xfnFormatInteger, xfnAnalyzeString,
     { the math namespace }
     xfnMathPi, xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathPow, xfnMathSqrt,
     xfnMathSin, xfnMathCos, xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathAtan2
@@ -585,6 +585,7 @@ const
     (Name: 'outermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'path'; MinArgs: 0; MaxArgs: 1; Xs: False),
     (Name: 'format-integer'; MinArgs: 2; MaxArgs: 3; Xs: False),
+    (Name: 'analyze-string'; MinArgs: 2; MaxArgs: 3; Xs: False),
     (Name: 'pi'; MinArgs: 0; MaxArgs: 0; Xs: False),
     (Name: 'exp'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'exp10'; MinArgs: 1; MaxArgs: 1; Xs: False),
@@ -614,7 +615,7 @@ function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 begin
   if Functions[Id].Xs then
     Result := 'xs:' + Functions[Id].Name
-  else if Id >= xfnMathPi then
+  else if Id in [xfnMathPi .. xfnMathAtan2] then
     Result := 'math:' + Functions[Id].Name
   else
     Result := Functions[Id].Name;
@@ -626,7 +627,7 @@ function FunctionUri(Id: TLandrixXmlXPathFunctionId): TLandrixXmlUtf8;
 begin
   if Functions[Id].Xs then
     Result := LandrixXmlXPathSchemaNamespace
-  else if Id >= xfnMathPi then
+  else if Id in [xfnMathPi .. xfnMathAtan2] then
     Result := MathNamespace
   else
     Result := LandrixXmlXPathFunctionNamespace;

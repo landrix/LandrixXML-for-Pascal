@@ -1141,6 +1141,188 @@ begin
       Language, Calendar, HasLanguage, HasCalendar)));
 end;
 
+{ fn:analyze-string: a new tree, owned by the evaluator, with the element
+  fn:analyze-string-result; returns the element's node number. The groups
+  of a match are nested by their positions, as Saxon does: at one
+  position the groups start in the order of their numbers (an enclosing
+  group before the groups written in it); a group that ends there is
+  closed before a group starts that is not written in it, and a group
+  that would reach beyond the open one is left out (a capture of an
+  earlier repetition). }
+function TLandrixXmlXPathEvaluator.AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
+var
+  Tree: TLandrixXmlXPathTree;
+  Text, Found: TLandrixXmlCodePoints;
+  Stack: array of Integer;
+  Done: array of Boolean;
+  Depth, Slots, M, P, G, Last, Run, Next, Best, BestLevel, Level: Integer;
+
+  procedure Flush(Upto: Integer);
+  begin
+    if Upto > Run then
+      Tree.BuildText(LandrixXmlCodePointsToUtf8(Text, Run, Upto));
+    Run := Upto;
+  end;
+
+  procedure Element(const Name: TLandrixXmlUtf8);
+  begin
+    Tree.BuildStartElement(LandrixXmlXPathFunctionNamespace, '', Name);
+  end;
+
+  { the end of group G of the current match }
+  function GroupEnd(G: Integer): Integer;
+  begin
+    Result := Found[M + 2 * G + 1];
+  end;
+
+  { G is written inside group T }
+  function Inside(G, T: Integer): Boolean;
+  begin
+    G := Re.GroupParent(G);
+    while (G > 0) and (G <> T) do
+      G := Re.GroupParent(G);
+    Result := G = T;
+  end;
+
+  { G is written in an open group that ends at At }
+  { the deepest level of the open groups that end at At and have G
+  written in them; -1 if none }
+  function EndingLevel(G, At: Integer): Integer;
+  var
+    K: Integer;
+  begin
+    Result := -1;
+    for K := 0 to Depth - 1 do
+      if (GroupEnd(Stack[K]) = At) and Inside(G, Stack[K]) then
+        Result := K;
+  end;
+
+  procedure CloseEnded(At: Integer; Before: Integer);
+  begin
+    while (Depth > 0) and (GroupEnd(Stack[Depth - 1]) = At) and
+      ((Before = 0) or not Inside(Before, Stack[Depth - 1])) do
+    begin
+      Flush(At);
+      Tree.BuildEndElement;
+      Dec(Depth);
+    end;
+  end;
+
+  procedure OpenGroup(G: Integer);
+  begin
+    Done[G] := True;
+    CloseEnded(P, G);
+    if (Depth > 0) and (GroupEnd(G) > GroupEnd(Stack[Depth - 1])) then
+      Exit;
+    Flush(P);
+    Element('group');
+    Tree.BuildAttribute('', '', 'nr', LandrixXmlStringToUtf8(IntToStr(G)));
+    Stack[Depth] := G;
+    Inc(Depth);
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.BeginBuild(False);
+    Element('analyze-string-result');
+    Tree.BuildNamespace('', LandrixXmlXPathFunctionNamespace);
+    Text := nil;
+    Found := nil;
+    if S <> '' then
+      Found := Re.Analyze(S, Text);
+    Slots := 2 * (Re.GroupCount + 1);
+    Stack := nil;
+    Done := nil;
+    SetLength(Done, Re.GroupCount + 1);
+    SetLength(Stack, Re.GroupCount + 1);
+    Last := 0;
+    M := 0;
+    while M < Length(Found) do
+    begin
+      if Found[M] > Last then
+      begin
+        Element('non-match');
+        Run := Last;
+        Flush(Found[M]);
+        Tree.BuildEndElement;
+      end;
+      Element('match');
+      Run := Found[M];
+      Depth := 0;
+      for G := 1 to Re.GroupCount do
+        Done[G] := False;
+      { only the positions where a group starts or ends }
+      P := Found[M];
+      while True do
+      begin
+        { first the empty groups written in a group that ends here (an
+          earlier repetition's, before a later one starts), those in the
+          innermost such group first; then the rest in their order }
+        repeat
+          Best := 0;
+          BestLevel := -1;
+          for G := 1 to Re.GroupCount do
+            if not Done[G] and (Found[M + 2 * G] = P) and (GroupEnd(G) = P) then
+            begin
+              Level := EndingLevel(G, P);
+              if Level > BestLevel then
+              begin
+                Best := G;
+                BestLevel := Level;
+              end;
+            end;
+          if Best > 0 then
+            OpenGroup(Best);
+        until Best = 0;
+        for G := 1 to Re.GroupCount do
+          if not Done[G] and (Found[M + 2 * G] = P) and (GroupEnd(G) >= P) then
+            OpenGroup(G);
+        CloseEnded(P, 0);
+        if P >= Found[M + 1] then
+          Break;
+        Next := Found[M + 1];
+        for G := 1 to Re.GroupCount do
+          if Found[M + 2 * G] >= 0 then
+          begin
+            if (Found[M + 2 * G] > P) and (Found[M + 2 * G] < Next) then
+              Next := Found[M + 2 * G];
+            if (GroupEnd(G) > P) and (GroupEnd(G) < Next) then
+              Next := GroupEnd(G);
+          end;
+        P := Next;
+      end;
+      Flush(Found[M + 1]);
+      Tree.BuildEndElement;
+      Last := Found[M + 1];
+      Inc(M, Slots);
+    end;
+    if Last < Length(Text) then
+    begin
+      Element('non-match');
+      Run := Last;
+      Flush(Integer(Length(Text)));
+      Tree.BuildEndElement;
+    end;
+    Tree.BuildEndElement;
+    Tree.EndBuild;
+    if FOwnTrees = nil then
+      FOwnTrees := TObjectList.Create(True);
+    FOwnTrees.Add(Tree);
+    try
+      Result := AddTree(Tree);
+    except
+      { not numbered (too many nodes): not kept either (freed here) }
+      FOwnTrees.Delete(FOwnTrees.Count - 1);
+      Tree := nil;
+      raise;
+    end;
+  except
+    Tree.Free;
+    raise;
+  end;
+end;
+
 function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
@@ -1945,6 +2127,14 @@ begin
             Fail('FORX0004', Name + ': ' + E.Message);
           end;
         end;
+      end;
+    xfnAnalyzeString:
+      begin
+        S := StrArg(0);
+        Re := Compile(1, 2);
+        if Re.MatchesEmptyString then
+          Fail('FORX0003', Name + ': the pattern matches the empty string');
+        Result := LandrixXmlXPathNodeItem(AnalyzeString(S, Re));
       end;
     xfnTokenize:
       begin

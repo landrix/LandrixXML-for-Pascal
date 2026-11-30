@@ -1,0 +1,161 @@
+# string-join(for $n in analyze-string('ab', 'a')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"a" 1non-match 2"b"
+# string-join(for $n in analyze-string('abab', '((a)|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"ab" 2group2 3"a" 2group1 3"b"
+# string-join(for $n in analyze-string('a', '(a())')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 3group2
+# string-join(for $n in analyze-string('a', '(()a)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3group2 3"a"
+# string-join(for $n in analyze-string('a', '(a)()')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 2group2
+# string-join(for $n in analyze-string('a', '()(a)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 2group2 3"a"
+# string-join(for $n in analyze-string('ab', '(a)(()b)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 2group2 3group3 3"b"
+# string-join(for $n in analyze-string('aab', '(a|(a)b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"a" 2group1 3"a" 1non-match 2"b"
+# string-join(for $n in analyze-string('abc', '(?:(a)|(b)|(c))+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 2group2 3"b" 2group3 3"c"
+# string-join(for $n in analyze-string('xaby', '((a)(b))')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"x" 1match 2group1 3group2 4"a" 3group3 4"b" 1non-match 2"y"
+# string-join(for $n in analyze-string('', 'a')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result
+# string-join(for $n in analyze-string((), 'a')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result
+# string-join(for $n in analyze-string('ab', 'b')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"a" 1match 2"b"
+# string-join(for $n in analyze-string('a1b22c333', '\d+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"a" 1match 2"1" 1non-match 2"b" 1match 2"22" 1non-match 2"c" 1match 2"333"
+# string-join(for $n in analyze-string('abcd', '(a(b)?)(x)?c')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 3group2 4"b" 2"c" 1non-match 2"d"
+# string-join(for $n in analyze-string('2026-11-30', '(\d+)-(\d+)-(\d+)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"2026" 2"-" 2group2 3"11" 2"-" 2group3 3"30"
+# string-join(for $n in analyze-string('aXbXc', 'x', 'i')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"a" 1match 2"X" 1non-match 2"b" 1match 2"X" 1non-match 2"c"
+# string-join(for $n in analyze-string('a.b', '.', 'q')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"a" 1match 2"." 1non-match 2"b"
+# string-join(for $n in analyze-string(/r/s[1], '\w+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"Hello" 1non-match 2", " 1match 2"World" 1non-match 2" " 1match 2"42"
+# string-join(for $n in analyze-string(/r/s[2], 'x')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result
+# string-join(for $n in analyze-string('Straße', 'ß')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"Stra" 1match 2"ß" 1non-match 2"e"
+# string-join(for $n in analyze-string('a😀b', '😀')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"a" 1match 2"😀" 1non-match 2"b"
+# string-join(for $n in analyze-string('one two', '(\w)(\w*)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"o" 2group2 3"ne" 1non-match 2" " 1match 2group1 3"t" 2group2 3"wo"
+# string-join(for $n in analyze-string('aaa', 'a')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"a" 1match 2"a" 1match 2"a"
+# string-join(for $n in analyze-string('abcabc', '(a)(b)?(c)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 2group2 3"b" 2group3 3"c" 1match 2group1 3"a" 2group2 3"b" 2group3 3"c"
+# string-join(for $n in analyze-string('abc', '((((a))))')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3group2 4group3 5group4 6"a" 1non-match 2"bc"
+# string-join(for $n in analyze-string('x  y', '\s+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1non-match 2"x" 1match 2"  " 1non-match 2"y"
+# string-join(for $n in analyze-string('ab', '(a)|(b)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 1match 2group2 3"b"
+# string-join(for $n in analyze-string('aa', '(a)\1?')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 2"a"
+# string-join(for $n in analyze-string('aa', '(a)\1')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 2"a"
+# string-join(for $n in analyze-string(concat('line1', codepoints-to-string(10), 'line2'), '^line', 'm')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"line" 1non-match 2"1\x0A" 1match 2"line" 1non-match 2"2"
+# string-join(for $n in analyze-string('ab', 'a b', 'x')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"ab"
+# name(analyze-string('ab', 'a'))
+xs:string analyze-string-result
+# namespace-uri(analyze-string('ab', 'a'))
+xs:anyURI http://www.w3.org/2005/xpath-functions
+# in-scope-prefixes(analyze-string('ab', 'a'))
+xs:string 
+xs:string xml
+# count(analyze-string('ab', 'a')/..)
+xs:integer 0
+# analyze-string('ab', 'a') is analyze-string('ab', 'a')
+xs:boolean false
+# root(analyze-string('ab', 'a')) instance of element()
+xs:boolean true
+# analyze-string('ab', 'a') instance of element(Q{http://www.w3.org/2005/xpath-functions}analyze-string-result)
+xs:boolean true
+# string(analyze-string('a1b22', '\d+'))
+xs:string a1b22
+# analyze-string('ab', 'a')/*/name()
+xs:string match
+xs:string non-match
+# analyze-string('a1b2', '\d')/*:match/string()
+xs:string 1
+xs:string 2
+# analyze-string('xay', 'a|')
+error FORX0003
+# analyze-string('xay', 'a', 'z')
+error FORX0001
+# analyze-string('xay', '(')
+error FORX0002
+# analyze-string(1, 'a')
+error XPTY0004
+# analyze-string('a', ())
+error XPTY0004
+# analyze-string('a', 'a', ())
+error XPTY0004
+# analyze-string(('a', 'b'), 'a')
+error XPTY0004
+# analyze-string('a')
+error XPST0017
+# count(analyze-string('aaaa', 'a')/*)
+xs:integer 4
+# analyze-string('ab', 'a')/*[1]/@*
+# for $g in analyze-string('k=v', '(\w)=(\w)')//*:group return $g/@nr/string()
+xs:string 1
+xs:string 2
+# analyze-string('ab', 'a')//text() ! string()
+xs:string a
+xs:string b
+# analyze-string('ab', 'b')/*[1]/following-sibling::*/name()
+xs:string match
+# data(analyze-string('ab', '(a)')//*:group/@nr) instance of xs:untypedAtomic
+xs:boolean true
+# path(analyze-string('ab', '(a)')//*:group)
+xs:string Q{http://www.w3.org/2005/xpath-functions}root()/Q{http://www.w3.org/2005/xpath-functions}match[1]/Q{http://www.w3.org/2005/xpath-functions}group[1]
+# (analyze-string('ab', 'a'), analyze-string('cd', 'c'))/*:match/string()
+xs:string a
+xs:string c
+# analyze-string('ab', 'a') << analyze-string('ab', 'a')
+xs:boolean true
+# count(analyze-string(string-join(for $i in 1 to 2000 return 'ab', ''), 'b')/*)
+xs:integer 4000
+# sum(for $s in /r/s return count(analyze-string($s, 'o')/*:match))
+xs:integer 2
+# string-join(for $n in analyze-string('ab', '((a())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 3group3 2group1 3"b"
+# string-join(for $n in analyze-string('abab', '((a())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"ab" 2group2 3"a" 3group3 2group1 3"b"
+# string-join(for $n in analyze-string('abc', '((a())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 3group3 2group1 3"b" 1non-match 2"c"
+# string-join(for $n in analyze-string('ab', '((a()())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 3group3 3group4 2group1 3"b"
+# string-join(for $n in analyze-string('abab', '((a()())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"ab" 2group2 3"a" 3group3 3group4 2group1 3"b"
+# string-join(for $n in analyze-string('abc', '((a()())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 3group3 3group4 2group1 3"b" 1non-match 2"c"
+# string-join(for $n in analyze-string('ab', '(a(()))(b)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 3group2 4group3 2group4 3"b"
+# string-join(for $n in analyze-string('abab', '(a(()))(b)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 3group2 4group3 2group4 3"b" 1match 2group1 3"a" 3group2 4group3 2group4 3"b"
+# string-join(for $n in analyze-string('abc', '(a(()))(b)')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group1 3"a" 3group2 4group3 2group4 3"b" 1non-match 2"c"
+# string-join(for $n in analyze-string('ab', '((a)|b()|c)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 2group1 3"b" 3group3
+# string-join(for $n in analyze-string('abab', '((a)|b()|c)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"ab" 2group2 3"a" 2group1 3"b" 3group3
+# string-join(for $n in analyze-string('abc', '((a)|b()|c)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 2"b" 2group1 3group3 3"c"
+# string-join(for $n in analyze-string('xa', 'x((?:($)|(a())){2})')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"x" 2group1 3group3 4"a" 4group4 3group2
+# string-join(for $n in analyze-string('xaa', 'x((?:($)|(a(()))){2,3})')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"x" 2group1 3"a" 3group3 4"a" 4group4 5group5 3group2
+# string-join(for $n in analyze-string('ab', '((a(()))|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2group2 3"a" 3group3 4group4 2group1 3"b"
+# string-join(for $n in analyze-string('aab', '(((a)())|b)+')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"a" 2group2 3group3 4"a" 3group4 2group1 3"b"
+# string-join(for $n in analyze-string('xa', 'x((a())(()))')/descendant-or-self::node() return concat(count($n/ancestor::*), if ($n instance of element()) then concat(local-name($n), $n/@nr) else concat('"', $n, '"')), ' ')
+xs:string 0analyze-string-result 1match 2"x" 2group1 3group2 4"a" 4group3 3group4 4group5

@@ -40,6 +40,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   round once, so every toolchain (x87 or not) gives the same, correctly
   rounded result; Saxon (Java's `Math`) may be one unit in the last
   place off. `function-available()` knows them.
+- XPath profile `xppSaxon` and XSLT: `fn:analyze-string` of XPath 3.0.
+  A call builds a new tree (`fn:analyze-string-result` with `match`,
+  `non-match` and nested `group` elements, as Saxon writes it), which
+  the evaluator owns until it is freed.
 - `TLandrixXmlXPathTree.PathUtf8`: the location of a node as `fn:path`
   writes it.
 - `tools/fuzz-xpath.py`: a differential fuzzer for the XPath evaluator. It

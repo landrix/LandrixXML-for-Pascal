@@ -971,7 +971,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 19,090
-  applicable cases 17,543 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 17,569 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1003,7 +1003,14 @@ Differences from Xerces, also on purpose:
   which may be one unit in the last place off (`math:sin(2.5)` gives
   0.5984721441039565, Saxon 0.5984721441039564), and they are slower
   than native floating point; of XPath 3.1
-  `contains-token` (the code point collation only).
+  `contains-token` (the code point collation only). Of XPath 3.0 also
+  `analyze-string`, its groups nested as Saxon nests them (a group
+  captured by an earlier repetition stands next to the later one); a
+  call makes a new tree (a call that does not depend on the focus may be
+  evaluated once per expression) that the evaluator keeps until it is freed
+  (`TreeOfNode` gives the tree of a result node): a result must not
+  outlive the evaluator, and an evaluator that calls it for every row of
+  a long run keeps all those trees.
   The static context's
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on

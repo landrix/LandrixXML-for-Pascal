@@ -89,3 +89,4 @@ contains-token('a b', 'b')	error XPST0017	xs:boolean true	contains-token is XPat
 path(/r)	error XPST0017	xs:string /Q{}r[1]	the same for path
 format-integer(12, '001')	error XPST0017	xs:string 012	format-integer is XPath 3.0
 Q{http://www.w3.org/2005/xpath-functions/math}sqrt(4)	error XPST0003	xs:double 2	the math functions are XPath 3.0 (with an EQName: XPath 2.0 has no prefix for them)
+count(analyze-string('ab', 'a')/*)	error XPST0017	xs:integer 2	analyze-string is XPath 3.0

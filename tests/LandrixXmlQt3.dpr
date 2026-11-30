@@ -211,7 +211,6 @@ type
     Trees: TList;
     { the URI document() finds each tree by }
     TreeUris: TLandrixXmlUtf8Array;
-    Bases: TLandrixXmlXPathIntArray;
     Context: TLandrixXmlXPathStaticContext;
     Evaluator: TLandrixXmlXPathEvaluator;
     Expressions: TList;
@@ -276,8 +275,6 @@ begin
   Result := Main.Count;
   for I := 0 to Integer(Trees.Count) - 2 do
     Inc(Result, TLandrixXmlXPathTree(Trees[I]).Count);
-  SetLength(Bases, Integer(Trees.Count));
-  Bases[Integer(Trees.Count) - 1] := Result;
 end;
 
 function TRun.Compile(const Text: TLandrixXmlUtf8): TLandrixXmlXPathExpression;
@@ -344,15 +341,9 @@ begin
     for I := 0 to Value.Count - 1 do
       if Value.Items[I].Kind = xikNode then
       begin
-        Node := Value.Items[I].Node;
-        T := Main;
-        for K := Integer(Trees.Count) - 1 downto 0 do
-          if Node >= Bases[K] then
-          begin
-            T := TLandrixXmlXPathTree(Trees[K]);
-            Dec(Node, Bases[K]);
-            Break;
-          end;
+        { also the trees the evaluator made (fn:analyze-string) }
+        T := Evaluator.TreeOfNode(Value.Items[I].Node, K);
+        Node := Value.Items[I].Node - K;
         if T.Kind[Node] in [xnkElement, xnkAttribute, xnkProcessingInstruction] then
           Name := U('Q{') + T.NamespaceUriUtf8(Node) + U('}') + T.LocalNameUtf8(Node)
         else
