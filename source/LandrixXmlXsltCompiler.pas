@@ -4936,10 +4936,26 @@ begin
         Same := False;
       if Same then
       begin
+        { white space and comments (nested) up to the parenthesis of a call }
         J := I + Length(Name);
-        while (J <= Length(Text)) and (Text[J] in [#9, #10, #13, ' ']) do
+        K := 0;
+        while J <= Length(Text) do
+        begin
+          if (Text[J] = '(') and (J < Length(Text)) and (Text[J + 1] = ':') then
+          begin
+            Inc(K);
+            Inc(J);
+          end
+          else if (K > 0) and (Text[J] = ':') and (J < Length(Text)) and (Text[J + 1] = ')') then
+          begin
+            Dec(K);
+            Inc(J);
+          end
+          else if (K = 0) and not (Text[J] in [#9, #10, #13, ' ']) then
+            Break;
           Inc(J);
-        if (J <= Length(Text)) and (Text[J] = '(') then
+        end;
+        if (K = 0) and (J <= Length(Text)) and (Text[J] = '(') then
         begin
           Result := True;
           Exit;

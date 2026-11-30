@@ -123,6 +123,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT: a pattern with an element named `current-group` or
+  `current-grouping-key` followed by an XPath comment (`current-group (: c :)`)
+  was taken as a call of that function and refused with XTSE1060 or
+  XTSE1070.
 - A regular expression with hundreds of nested groups, compiled at run
   time deep in a recursion (`matches`, `replace`, `tokenize`,
   `xsl:analyze-string`), could overflow the stack with Delphi Win64: the
