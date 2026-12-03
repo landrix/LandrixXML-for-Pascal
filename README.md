@@ -1035,7 +1035,11 @@ Differences from Xerces, also on purpose:
   types, `cast as`, `castable as` and its constructor function: a
   number keeps its type, anything else is cast to xs:double (FORG0001
   if it cannot be); in a declared type an untyped value becomes an
-  xs:double.
+  xs:double. Sequence types of XPath 3.1: `function(*)`,
+  `function(T, ...) as R`, `map(*)`, `map(K, V)`, `array(*)`,
+  `array(T)` and parenthesized item types; there are no function, map
+  or array values yet, so nothing is an instance of them (the parts of a
+  parsed type: `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`).
   The static context's
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on

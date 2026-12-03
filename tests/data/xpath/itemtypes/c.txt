@@ -1,0 +1,49 @@
+expr 1 instance of function(*)
+expr /r instance of function(*)
+expr () instance of function(*)?
+expr () instance of function(*)
+expr (1, 2) instance of function(*)*
+expr 1 instance of map(*)
+expr () instance of map(*)*
+expr 1 instance of array(*)
+expr () instance of array(*)?
+expr 1 instance of function() as xs:integer
+expr 1 instance of function(xs:string) as item()*
+expr 1 instance of function(xs:string, node()*) as item()?
+expr 1 instance of map(xs:string, item())
+expr 1 instance of map(xs:integer, element()*)
+expr 1 instance of array(xs:integer)
+expr 1 instance of array(array(node()))
+expr 1 instance of function(map(*)) as array(function(*))?
+expr 1 instance of function(function(xs:int) as xs:int) as map(xs:date, array(*)+)
+expr 1 instance of (xs:integer)
+expr (1, 2) instance of (xs:integer)+
+expr 'a' instance of (xs:integer)
+expr /r instance of (element())?
+expr 1 instance of (function(*))
+expr 1 instance of ((xs:integer))
+expr 1 treat as function(*)
+expr () treat as map(*)?
+expr 1 instance of item()
+expr 1 instance of map(element(), item())
+expr 1 instance of map(xs:string)
+expr 1 instance of map(*, item())
+expr 1 instance of array(*, xs:int)
+expr 1 instance of array()
+expr 1 instance of function(xs:string)
+expr 1 instance of function(*) as item()
+expr 1 instance of map(xs:string?, item())
+expr 1 instance of map(xs:numeric, item())
+expr 1 instance of map(xs:anyAtomicType, item())
+expr 1 instance of map(xs:NOTATION, item())
+expr 1 instance of map(xs:foo, item())
+expr 1 instance of map(Q{http://www.w3.org/2001/XMLSchema}string, item())
+expr 1 instance of function(empty-sequence()) as empty-sequence()
+expr 1 instance of function( * )
+expr 1 instance of map ( * )
+expr 1 instance of array (: c :) (xs:int)
+expr 1 instance of Q{http://www.w3.org/2005/xpath-functions}map(*)
+expr 1 instance of function(xs:integer) as xs:integer+
+expr 1 instance of function(xs:integer) as (xs:integer)
+expr (1 instance of function(xs:integer) as xs:integer) + 0
+expr 1 instance of function(xs:integer) as xs:integer?, 2

@@ -1,0 +1,98 @@
+# 1 instance of function(*)
+xs:boolean false
+# /r instance of function(*)
+xs:boolean false
+# () instance of function(*)?
+xs:boolean true
+# () instance of function(*)
+xs:boolean false
+# (1, 2) instance of function(*)*
+xs:boolean false
+# 1 instance of map(*)
+xs:boolean false
+# () instance of map(*)*
+xs:boolean true
+# 1 instance of array(*)
+xs:boolean false
+# () instance of array(*)?
+xs:boolean true
+# 1 instance of function() as xs:integer
+xs:boolean false
+# 1 instance of function(xs:string) as item()*
+xs:boolean false
+# 1 instance of function(xs:string, node()*) as item()?
+xs:boolean false
+# 1 instance of map(xs:string, item())
+xs:boolean false
+# 1 instance of map(xs:integer, element()*)
+xs:boolean false
+# 1 instance of array(xs:integer)
+xs:boolean false
+# 1 instance of array(array(node()))
+xs:boolean false
+# 1 instance of function(map(*)) as array(function(*))?
+xs:boolean false
+# 1 instance of function(function(xs:int) as xs:int) as map(xs:date, array(*)+)
+xs:boolean false
+# 1 instance of (xs:integer)
+xs:boolean true
+# (1, 2) instance of (xs:integer)+
+xs:boolean true
+# 'a' instance of (xs:integer)
+xs:boolean false
+# /r instance of (element())?
+xs:boolean true
+# 1 instance of (function(*))
+xs:boolean false
+# 1 instance of ((xs:integer))
+xs:boolean true
+# 1 treat as function(*)
+error XPDY0050
+# () treat as map(*)?
+# 1 instance of item()
+xs:boolean true
+# 1 instance of map(element(), item())
+error XPST0003
+# 1 instance of map(xs:string)
+error XPST0003
+# 1 instance of map(*, item())
+error XPST0003
+# 1 instance of array(*, xs:int)
+error XPST0003
+# 1 instance of array()
+error XPST0003
+# 1 instance of function(xs:string)
+error XPST0003
+# 1 instance of function(*) as item()
+error XPST0003
+# 1 instance of map(xs:string?, item())
+error XPST0003
+# 1 instance of map(xs:numeric, item())
+xs:boolean false
+# 1 instance of map(xs:anyAtomicType, item())
+xs:boolean false
+# 1 instance of map(xs:NOTATION, item())
+xs:boolean false
+# 1 instance of map(xs:foo, item())
+error XPST0051
+# 1 instance of map(Q{http://www.w3.org/2001/XMLSchema}string, item())
+xs:boolean false
+# 1 instance of function(empty-sequence()) as empty-sequence()
+xs:boolean false
+# 1 instance of function( * )
+xs:boolean false
+# 1 instance of map ( * )
+xs:boolean false
+# 1 instance of array (: c :) (xs:int)
+xs:boolean false
+# 1 instance of Q{http://www.w3.org/2005/xpath-functions}map(*)
+error XPST0003
+# 1 instance of function(xs:integer) as xs:integer+
+xs:boolean false
+# 1 instance of function(xs:integer) as (xs:integer)
+xs:boolean false
+# (1 instance of function(xs:integer) as xs:integer) + 0
+error XPTY0004
+# 1 instance of function(xs:integer) as xs:integer?, 2
+xs:boolean false
+xs:integer 2

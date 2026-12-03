@@ -41,6 +41,14 @@ begin
         Fail('XPTY0004', FunctionName + ': the node does not match ' + LandrixXmlXPathSequenceTypeName(T));
     Result := S;
   end
+  else if T.Kind in [xtkFunction, xtkMap, xtkArray] then
+  begin
+    { there are no function, map or array items yet }
+    if S.Count > 0 then
+      Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[0].Kind) + ' does not match ' +
+        LandrixXmlXPathSequenceTypeName(T));
+    Result := S;
+  end
   else
   begin
     A := Atomize(S);

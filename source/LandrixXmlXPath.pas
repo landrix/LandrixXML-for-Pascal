@@ -136,8 +136,19 @@ type
   { Sequence types: the declared type of a variable, parameter or function
     result. Occurrence: exactly one, ?, * and +. }
   TLandrixXmlXPathOccurrence = (xocOne, xocOptional, xocMany, xocOneOrMore);
-  { item(), a kind test, an atomic type, empty-sequence() }
-  TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty);
+  { item(), a kind test, an atomic type, empty-sequence(); of XPath 3.1
+    function(...), map(...) and array(...) }
+  TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty, xtkFunction, xtkMap, xtkArray);
+
+  { The parts of a function, map or array type: of a function the
+    parameter types and the result type last, of a map the key and the
+    value type, of an array the member type. Immutable once built and
+    shared by the copies of a sequence type; read them with
+    LandrixXmlXPathTypePartCount and LandrixXmlXPathTypePart. }
+  ILandrixXmlXPathTypeParts = interface
+    function Count: Integer;
+    function GetObject: TObject;
+  end;
   { the kind tests: node(), document-node(), element(), attribute(),
     text(), comment(), processing-instruction() }
   TLandrixXmlXPathKindTest = (xktAnyNode, xktDocument, xktElement, xktAttribute, xktText, xktComment,
@@ -164,6 +175,9 @@ type
     Occurrence: TLandrixXmlXPathOccurrence;
     { False: no "as", anything goes }
     Declared: Boolean;
+    { xtkFunction, xtkMap, xtkArray: the parts, nil for function(*),
+      map(*) and array(*) }
+    Parts: ILandrixXmlXPathTypeParts;
   end;
 
   { How the value of a user function depends on the dynamic context
@@ -401,6 +415,12 @@ function LandrixXmlXPathParseSequenceType(const Text: TLandrixXmlUtf8;
 { A sequence type as XPath writes it, for messages (a name in a
   namespace as Q, the URI in curly brackets, and the local name). }
 function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType): string;
+
+{ The number of parts of a function, map or array type (0 for the
+  wildcards function(*), map(*), array(*) and for the other kinds) and
+  part I (0-based; see ILandrixXmlXPathTypeParts). }
+function LandrixXmlXPathTypePartCount(const T: TLandrixXmlXPathSequenceType): Integer;
+function LandrixXmlXPathTypePart(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
 
 implementation
 
@@ -1001,6 +1021,9 @@ type
     procedure ParsePredicates(Node: Integer);
     procedure ParseSingleType(Node: Integer);
     function ParseSequenceType: TLandrixXmlXPathSequenceType;
+    procedure ParseItemType(var T: TLandrixXmlXPathSequenceType);
+    procedure ParseItemTypeCore(var T: TLandrixXmlXPathSequenceType);
+    procedure ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseKindTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseSchemaTest;
     procedure ParseNameAndType(var T: TLandrixXmlXPathSequenceType; Element: Boolean);
@@ -2075,6 +2098,48 @@ begin
   T.ElementTest := False;
   T.Occurrence := xocOne;
   T.Declared := True;
+  T.Parts := nil;
+end;
+
+type
+  { the parts of a compound type, filled while it is parsed }
+  TTypeParts = class(TInterfacedObject, ILandrixXmlXPathTypeParts)
+  public
+    Types: array of TLandrixXmlXPathSequenceType;
+    function Count: Integer;
+    function GetObject: TObject;
+    procedure Add(const T: TLandrixXmlXPathSequenceType);
+  end;
+
+function TTypeParts.Count: Integer;
+begin
+  Result := Integer(Length(Types));
+end;
+
+function TTypeParts.GetObject: TObject;
+begin
+  Result := Self;
+end;
+
+procedure TTypeParts.Add(const T: TLandrixXmlXPathSequenceType);
+begin
+  SetLength(Types, Length(Types) + 1);
+  Types[High(Types)] := T;
+end;
+
+function LandrixXmlXPathTypePartCount(const T: TLandrixXmlXPathSequenceType): Integer;
+begin
+  if T.Parts = nil then
+    Result := 0
+  else
+    Result := T.Parts.Count;
+end;
+
+function LandrixXmlXPathTypePart(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
+begin
+  if (I < 0) or (I >= LandrixXmlXPathTypePartCount(T)) or not (T.Parts.GetObject is TTypeParts) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'type part ' + IntToStr(I) + ' does not exist');
+  Result := TTypeParts(T.Parts.GetObject).Types[I];
 end;
 
 const
@@ -2105,54 +2170,19 @@ end;
 { SequenceType: empty-sequence(), or an item type with an optional
   occurrence indicator. }
 function TParser.ParseSequenceType: TLandrixXmlXPathSequenceType;
-var
-  Name, Uri, Local: TLandrixXmlUtf8;
-  Position: Integer;
 begin
   InitSequenceType(Result);
-  if FToken.Kind <> tkName then
-    Error('a sequence type was expected', FToken.Position);
-  Name := FToken.Text;
-  Position := FToken.Position;
-  if NextIsSymbol('(') then
+  if (FToken.Kind = tkName) and (FToken.Text = 'empty-sequence') and NextIsSymbol('(') then
   begin
-    if Name = 'empty-sequence' then
-    begin
-      Next;
-      Expect('(');
-      Expect(')');
-      { no occurrence indicator: matches the empty sequence only }
-      Result.Kind := xtkEmpty;
-      Result.Occurrence := xocOptional;
-      Exit;
-    end;
-    if Name = 'item' then
-    begin
-      Next;
-      Expect('(');
-      Expect(')');
-    end
-    else
-    begin
-      Result.Kind := xtkNode;
-      ParseKindTest(Result);
-    end;
-  end
-  else
-  begin
-    if NameHasWildcard(Name) then
-      Error('an atomic type name was expected', Position);
-    ResolveName(Name, Position, ndElement, Uri, Local);
-    if Uri <> LandrixXmlXPathSchemaNamespace then
-      ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '"', Position);
-    Result.Kind := xtkAtomic;
-    Result.AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
-    if (Result.AtomicType = xikNumeric) and (FContext.Profile = xppXPath20) then
-      ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '" (XPath 3.1)', Position);
-    if (Result.AtomicType = xikNone) and (Local <> 'NOTATION') then
-      ErrorCode('XPST0051', 'the type "' + LandrixXmlUtf8ToString(Name) + '" is not supported here', Position);
     Next;
+    Expect('(');
+    Expect(')');
+    { no occurrence indicator: matches the empty sequence only }
+    Result.Kind := xtkEmpty;
+    Result.Occurrence := xocOptional;
+    Exit;
   end;
+  ParseItemType(Result);
   if IsSymbol('?') then
     Result.Occurrence := xocOptional
   else if IsName('*') then
@@ -2162,6 +2192,125 @@ begin
   else
     Exit;
   Next;
+end;
+
+{ An item type: item(), a kind test, an atomic type; in XPath 3.1 also a
+  function, map or array test and a parenthesized item type (nested
+  types count towards the nesting limit). }
+procedure TParser.ParseItemType(var T: TLandrixXmlXPathSequenceType);
+begin
+  EnterNesting(FToken.Position);
+  ParseItemTypeCore(T);
+  Dec(FNesting);
+end;
+
+procedure TParser.ParseItemTypeCore(var T: TLandrixXmlXPathSequenceType);
+var
+  Name, Uri, Local: TLandrixXmlUtf8;
+  Position: Integer;
+begin
+  if IsSymbol('(') and (FContext.Profile <> xppXPath20) then
+  begin
+    Next;
+    ParseItemType(T);
+    Expect(')');
+    Exit;
+  end;
+  if FToken.Kind <> tkName then
+    Error('a sequence type was expected', FToken.Position);
+  Name := FToken.Text;
+  Position := FToken.Position;
+  if NextIsSymbol('(') then
+  begin
+    if Name = 'item' then
+    begin
+      Next;
+      Expect('(');
+      Expect(')');
+    end
+    else if ((Name = 'function') or (Name = 'map') or (Name = 'array')) and (FContext.Profile <> xppXPath20) then
+      ParseCompoundTest(T)
+    else
+    begin
+      T.Kind := xtkNode;
+      ParseKindTest(T);
+    end;
+  end
+  else
+  begin
+    if NameHasWildcard(Name) then
+      Error('an atomic type name was expected', Position);
+    ResolveName(Name, Position, ndElement, Uri, Local);
+    if Uri <> LandrixXmlXPathSchemaNamespace then
+      ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '"', Position);
+    T.Kind := xtkAtomic;
+    T.AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
+    if (T.AtomicType = xikNumeric) and (FContext.Profile = xppXPath20) then
+      ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '" (XPath 3.1)', Position);
+    if (T.AtomicType = xikNone) and (Local <> 'NOTATION') then
+      ErrorCode('XPST0051', 'the type "' + LandrixXmlUtf8ToString(Name) + '" is not supported here', Position);
+    Next;
+  end;
+end;
+
+{ function(*), function(T, ...) as R, map(*), map(K, V), array(*),
+  array(T) at the current token (its name; "(" follows). }
+procedure TParser.ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
+var
+  Parts: TTypeParts;
+  Key: TLandrixXmlXPathSequenceType;
+begin
+  if FToken.Text = 'function' then
+    T.Kind := xtkFunction
+  else if FToken.Text = 'map' then
+    T.Kind := xtkMap
+  else
+    T.Kind := xtkArray;
+  Next;
+  Expect('(');
+  if IsName('*') then
+  begin
+    Next;
+    Expect(')');
+    Exit;
+  end;
+  Parts := TTypeParts.Create;
+  { from here the record owns it }
+  T.Parts := Parts;
+  case T.Kind of
+    xtkFunction:
+      begin
+        if not IsSymbol(')') then
+          repeat
+            Parts.Add(ParseSequenceType);
+            if not IsSymbol(',') then
+              Break;
+            Next;
+          until False;
+        Expect(')');
+        if not IsName('as') then
+          Error('"as" and the result type were expected', FToken.Position);
+        Next;
+        Parts.Add(ParseSequenceType);
+      end;
+    xtkMap:
+      begin
+        { the key: an atomic type, no occurrence indicator }
+        if (FToken.Kind <> tkName) or NextIsSymbol('(') then
+          Error('an atomic type name was expected', FToken.Position);
+        InitSequenceType(Key);
+        ParseItemType(Key);
+        Parts.Add(Key);
+        Expect(',');
+        Parts.Add(ParseSequenceType);
+        Expect(')');
+      end;
+  else
+    begin
+      Parts.Add(ParseSequenceType);
+      Expect(')');
+    end;
+  end;
 end;
 
 { A kind test at the current token (its name; "(" follows). }
@@ -2778,9 +2927,12 @@ function LandrixXmlXPathParseSequenceType(const Text: TLandrixXmlUtf8;
   Context: TLandrixXmlXPathStaticContext): TLandrixXmlXPathSequenceType;
 var
   P: TParser;
+  Base: Integer;
 begin
+  Base := 0;
   P := TParser.Create(Text, Context);
   try
+    P.FStackBase := PAnsiChar(@Base);
     P.Next;
     Result := P.ParseSequenceType;
     if P.FToken.Kind <> tkEnd then
@@ -2791,6 +2943,8 @@ begin
 end;
 
 function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType): string;
+var
+  I, N: Integer;
 
   function NameText: string;
   begin
@@ -2842,6 +2996,41 @@ begin
           Result := 'processing-instruction(' + LandrixXmlUtf8ToString(T.LocalName) + ')';
       else
         Result := 'node()';
+      end;
+    xtkFunction, xtkMap, xtkArray:
+      begin
+        case T.Kind of
+          xtkFunction: Result := 'function(';
+          xtkMap: Result := 'map(';
+        else
+          Result := 'array(';
+        end;
+        N := LandrixXmlXPathTypePartCount(T);
+        if T.Parts = nil then
+          Result := Result + '*)'
+        else if T.Kind = xtkFunction then
+        begin
+          for I := 0 to N - 2 do
+          begin
+            if I > 0 then
+              Result := Result + ', ';
+            Result := Result + LandrixXmlXPathSequenceTypeName(LandrixXmlXPathTypePart(T, I));
+          end;
+          Result := Result + ') as ' + LandrixXmlXPathSequenceTypeName(LandrixXmlXPathTypePart(T, N - 1));
+          { an occurrence indicator would belong to the result type }
+          if T.Occurrence <> xocOne then
+            Result := '(' + Result + ')';
+        end
+        else
+        begin
+          for I := 0 to N - 1 do
+          begin
+            if I > 0 then
+              Result := Result + ', ';
+            Result := Result + LandrixXmlXPathSequenceTypeName(LandrixXmlXPathTypePart(T, I));
+          end;
+          Result := Result + ')';
+        end;
       end;
   else
     Result := 'item()';

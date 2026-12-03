@@ -483,6 +483,71 @@ begin
   CheckTypeError('*:string', 'XPST0003');
 end;
 
+{ XPath 3.1 function, map and array types (profile xppSaxon): the parts
+  and the name written back }
+procedure TestCompoundSequenceTypes;
+var
+  T, P: TLandrixXmlXPathSequenceType;
+  S: string;
+  I: Integer;
+begin
+  SetUpContext;
+  Context.Profile := xppSaxon;
+  CheckType('function(*)', 'function(*)');
+  CheckType('function(*)?', 'function(*)?');
+  CheckType('map(*)*', 'map(*)*');
+  CheckType('array(*)+', 'array(*)+');
+  CheckType('function() as xs:integer', 'function() as xs:integer');
+  CheckType('function(xs:string, node()*) as item()?', 'function(xs:string, node()*) as item()?');
+  CheckType('(function(xs:int) as xs:int)?', '(function(xs:int) as xs:int)?');
+  CheckType('map(xs:string, element(cbc:ID)+)', 'map(xs:string, element(Q{urn:cbc}ID)+)');
+  CheckType('array(array(node()))', 'array(array(node()))');
+  CheckType('function(map(*)) as array(function(*))?', 'function(map(*)) as array(function(*))?');
+  CheckType('(xs:integer)+', 'xs:integer+');
+  CheckType('((element()))', 'element()');
+  T := LandrixXmlXPathParseSequenceType(U('function(xs:string, map(xs:int, item())) as array(xs:date)*'), Context);
+  Check((T.Kind = xtkFunction) and (T.Occurrence = xocOne), 'the kind of the function type');
+  CheckEquals(3, LandrixXmlXPathTypePartCount(T), 'two parameters and the result');
+  P := LandrixXmlXPathTypePart(T, 1);
+  Check((P.Kind = xtkMap) and (LandrixXmlXPathTypePartCount(P) = 2), 'the map parameter');
+  Check((LandrixXmlXPathTypePart(P, 0).Kind = xtkAtomic) and (LandrixXmlXPathTypePart(P, 0).AtomicType = xikInt),
+    'the key type');
+  P := LandrixXmlXPathTypePart(T, 2);
+  Check((P.Kind = xtkArray) and (P.Occurrence = xocMany), 'the result type');
+  { a copy shares the parts }
+  P := T;
+  T := LandrixXmlXPathParseSequenceType(U('xs:string'), Context);
+  CheckEquals(3, LandrixXmlXPathTypePartCount(P), 'the copy keeps its parts');
+  CheckEquals(0, LandrixXmlXPathTypePartCount(T), 'an atomic type has no parts');
+  CheckEquals(0, LandrixXmlXPathTypePartCount(LandrixXmlXPathParseSequenceType(U('map(*)'), Context)),
+    'a wildcard has no parts');
+  try
+    LandrixXmlXPathTypePart(T, 0);
+    FailNotRaised('a part of an atomic type');
+  except
+    on X: ELandrixXmlError do
+      Check(X.Code = xecInvalidArgument, 'xecInvalidArgument: ' + X.Message);
+  end;
+  CheckTypeError('function(xs:string)', 'XPST0003');
+  CheckTypeError('function(*) as item()', 'XPST0003');
+  CheckTypeError('map(xs:string)', 'XPST0003');
+  CheckTypeError('map(xs:string?, item())', 'XPST0003');
+  CheckTypeError('map(element(), item())', 'XPST0003');
+  CheckTypeError('map(xs:foo, item())', 'XPST0051');
+  CheckTypeError('array()', 'XPST0003');
+  CheckTypeError('array(*, xs:int)', 'XPST0003');
+  CheckTypeError('(xs:integer', 'XPST0003');
+  { nested types count towards the nesting limit (FOER0000, no stack overflow) }
+  CheckTypeError(StringOfChar('(', 5000) + 'xs:int' + StringOfChar(')', 5000), 'FOER0000');
+  S := '';
+  for I := 1 to 5000 do
+    S := S + 'array(';
+  CheckTypeError(S + 'xs:int' + StringOfChar(')', 5000), 'FOER0000');
+  Context.Profile := xppXPath20;
+  CheckTypeError('function(*)', 'XPST0003');
+  CheckTypeError('(xs:integer)', 'XPST0003');
+end;
+
 procedure TestSlots;
 var
   E: TLandrixXmlXPathExpression;
@@ -583,6 +648,7 @@ begin
     TestExpressions;
     TestErrors;
     TestSequenceTypes;
+    TestCompoundSequenceTypes;
     TestSlots;
     TestExpressionNamespaces;
     TestVariableNames;

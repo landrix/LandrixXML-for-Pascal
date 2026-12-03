@@ -1971,6 +1971,8 @@ begin
     case T.Kind of
       xtkNode: Result := (S.Items[I].Kind = xikNode) and NodeMatches(S.Items[I].Node, T);
       xtkAtomic: Result := (S.Items[I].Kind <> xikNode) and AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
+      { there are no function, map or array items yet }
+      xtkFunction, xtkMap, xtkArray: Result := False;
     else
       { item() }
     end;

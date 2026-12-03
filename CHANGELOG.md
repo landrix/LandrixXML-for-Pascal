@@ -107,6 +107,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   parameter of that type takes `number()` of its first item, as
   xs:double does). The type label `xikNumeric` is appended to
   `TLandrixXmlXPathItemKind` (it labels types only, no item has it).
+- XPath profile `xppSaxon` and XSLT: the sequence types of XPath 3.1 for
+  functions, maps and arrays (`function(*)`, `function(T, ...) as R`,
+  `map(*)`, `map(K, V)`, `array(*)`, `array(T)`) and parenthesized item
+  types. No value has these types yet. `TLandrixXmlXPathTypeKind` has
+  the new values `xtkFunction`, `xtkMap` and `xtkArray`, and
+  `TLandrixXmlXPathSequenceType` the field `Parts` (an interface, the
+  parameter and result types, key and value type, member type), read
+  with `LandrixXmlXPathTypePartCount` and `LandrixXmlXPathTypePart`; a
+  `case` over the kinds needs the new values.
 
 ### Changed
 
