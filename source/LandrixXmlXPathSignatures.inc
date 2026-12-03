@@ -19,7 +19,7 @@
   and the overlay tools/xpath-signatures-overlay.txt. }
 
 const
-  SignatureCount = 245;
+  SignatureCount = 247;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -510,10 +510,14 @@ const
     (Id: xfnMathAtan2; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 317;
       ResultType: 'xs:double'; Properties: []),
     (Id: xfnXsNumeric; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 319;
-      ResultType: 'xs:numeric?'; Properties: [])
+      ResultType: 'xs:numeric?'; Properties: []),
+    (Id: xfnFunctionName; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 320;
+      ResultType: 'xs:QName?'; Properties: [xfpHigherOrder]),
+    (Id: xfnFunctionArity; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 321;
+      ResultType: 'xs:integer'; Properties: [xfpHigherOrder])
   );
 
-  SignatureParamCount = 320;
+  SignatureParamCount = 322;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -834,7 +838,9 @@ const
     (Name: 'arg'; SequenceType: 'xs:double?'; ContextDefault: False),
     (Name: 'y'; SequenceType: 'xs:double'; ContextDefault: False),
     (Name: 'x'; SequenceType: 'xs:double'; ContextDefault: False),
-    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False)
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'func'; SequenceType: 'function(*)'; ContextDefault: False),
+    (Name: 'func'; SequenceType: 'function(*)'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -846,5 +852,6 @@ const
     141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 161,
     162, 163, 164, 166, 168, 169, 170, 171, 172, 173, 178, 179, 180, 181, 183, 185, 187, 188, 189,
     190, 192, 193, 194, 196, 200, 202, 204, 206, 208, 210, 212, 213, 214, 216, 218, 219, 220, 222,
-    224, 226, 227, 228, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244
+    224, 226, 227, 228, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244,
+    245, 246
   );

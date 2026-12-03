@@ -151,6 +151,9 @@ begin
                   { also the trees the evaluator made (parse-xml) }
                   Got := Got + 'node ' + Esc(Evaluator.TreeOfNode(R.Node[K], Base).LocationPathUtf8(R.Node[K] - Base)) +
                     #10
+                else if R.Kind[K] = xikFunction then
+                  { the oracle writes no name for a function item }
+                  Got := Got + 'function' + #10
                 else
                   Got := Got + U(R.TypeName(K)) + ' ' + Esc(R.StringValueUtf8(K)) + #10;
             finally
@@ -397,6 +400,8 @@ var
   Def: TLandrixXmlXPathFunctionDef;
   Functions: TList;
   P, G, H: Integer;
+  Down: TLandrixXmlXPathSequence;
+  RefExpr: TLandrixXmlXPathExpression;
 
   function Run(const Text: string): string;
   var
@@ -497,6 +502,46 @@ begin
     CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('$h'), 'or: the limit of the left operand');
     Evaluator.MaxDepth := 100;
     CheckEqualsStr('true', Run('string($h)'), 'or: evaluated again after the limit');
+    { a dynamic call of the user function counts as a static one }
+    Context.Profile := xppSaxon;
+    CheckEqualsStr('20', Run('f:down#1(20)'), 'a dynamic call within MaxDepth');
+    Evaluator.MaxDepth := 10;
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('f:down#1(20)'), 'a dynamic call beyond MaxDepth');
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('let $f := f:down#1 return $f(9) + $f(20)'),
+      'the second dynamic call beyond MaxDepth');
+    Evaluator.MaxDepth := 100000;
+    Evaluator.MaxStackBytes := 16384;
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('f:down#1(100000)'),
+      'a dynamic call beyond 16 KB of stack');
+    Evaluator.MaxStackBytes := 0;
+    Evaluator.MaxDepth := 100;
+    CheckEqualsStr('3', Run('f:down#1(3)'), 'a dynamic call after the limits');
+    { an item of a definition that was freed and replaced (perhaps at the
+      same address, with no parameter): FOER0000, never the new one }
+    { in the global $g (a new global would take the slot of $n) }
+    RefExpr := TLandrixXmlXPathExpression.Create(U('f:down#1'), Context);
+    try
+      Down := Evaluator.EvaluateSequence(RefExpr, 0);
+    finally
+      RefExpr.Free;
+    end;
+    Evaluator.BindValue(G, Down);
+    CheckEqualsStr('4', Run('$g(4)'), 'the item of the definition');
+    { the same definition with its parameters taken away: no access past
+      them }
+    SetLength(Def.ParamSlots, 0);
+    SetLength(Def.ParamTypes, 0);
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('$g(4)'), 'a definition without the parameter');
+    { the only definition }
+    Functions.Delete(0);
+    Def.Free;
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Def.Body := Body;
+    Def.FrameSize := FnContext.VariableCount;
+    Def.Name := 'f:other';
+    Functions.Add(Def);
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('$g(4)'), 'a freed and replaced definition');
+    Evaluator.BindValue(G, LandrixXmlXPathEmpty);
   finally
     LazyOr.Free;
     Lazy.Free;
@@ -3116,6 +3161,291 @@ begin
   end;
 end;
 
+{ Function items (profile xppSaxon): what TLandrixXmlXPathResult does
+  with them; a reference to a built-in outlives its expression and its
+  evaluator and works in another evaluator; one that took the focus or
+  the dynamic context or refers to a user function belongs to the
+  evaluator that made it (FOER0000 elsewhere). }
+procedure TestFunctionItems;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  First, Second: TLandrixXmlXPathEvaluator;
+  Host: THostFunctions;
+  Functions: TList;
+  Def: TLandrixXmlXPathFunctionDef;
+  Expr, Call: TLandrixXmlXPathExpression;
+  R: TLandrixXmlXPathResult;
+  Pure, Focused, User, Clock, Absent, QName, Contains, Current: TLandrixXmlXPathSequence;
+  F, K: Integer;
+  Raised: Boolean;
+  Other: TLandrixXmlXPathFunctionDef;
+  Focus: TLandrixXmlXPathFocus;
+
+  { the error code of ConvertSequence of Value to the type Text, '' if
+    it passes, 'unsupported' for xecUnsupported }
+  function Convert(const Value: TLandrixXmlXPathSequence; const Text: string): string;
+  begin
+    Result := '';
+    try
+      First.ConvertSequence(Value, LandrixXmlXPathParseSequenceType(U(Text), Context), 'test');
+    except
+      on E: ELandrixXmlXPathError do
+        if E.Code = xecUnsupported then
+          Result := 'unsupported'
+        else
+          Result := E.XPathCode;
+    end;
+  end;
+
+  function ErrorIn(const Text: string): string;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    Result := '';
+    E := TLandrixXmlXPathExpression.Create(U(Text), Context);
+    try
+      try
+        First.EvaluateSequence(E, 0);
+      except
+        on X: ELandrixXmlXPathError do
+          if X.Code = xecUnsupported then
+            Result := 'unsupported'
+          else
+            Result := X.XPathCode;
+      end;
+    finally
+      E.Free;
+    end;
+  end;
+
+  function Item(const S: string; Node: Integer): TLandrixXmlXPathSequence;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(U(S), Context);
+    try
+      Result := First.EvaluateSequence(E, Node);
+    finally
+      E.Free;
+    end;
+  end;
+
+  function CallIn(Evaluator: TLandrixXmlXPathEvaluator; const Value: TLandrixXmlXPathSequence): string;
+  begin
+    Evaluator.BindValue(F, Value);
+    try
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Host := THostFunctions.Create;
+  Functions := TList.Create;
+  First := nil;
+  Second := nil;
+  Expr := nil;
+  Call := nil;
+  R := nil;
+  try
+    Tree.LoadFromUtf8(U('<r><a/><b/></r>'));
+    Context.Profile := xppSaxon;
+    Context.AddNamespace(U('h'), U('urn:h'));
+    K := Context.DeclareFunction(U('urn:h'), U('name'), 0);
+    Context.SetFunctionFlags(K, [xffFocus]);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Def.Name := 'h:name';
+    Def.Host := Host.Call;
+    Def.Tag := 3;
+    Functions.Add(Def);
+    F := Context.DeclareVariable(U('f'));
+    First := TLandrixXmlXPathEvaluator.Create(Tree);
+    First.Functions := Functions;
+    First.SetGlobalCount(Context.VariableCount);
+    { the result }
+    Expr := TLandrixXmlXPathExpression.Create(U('abs#1'), Context);
+    R := First.Evaluate(Expr, 0);
+    CheckEquals(1, R.Count, 'one function item');
+    Check(R.Kind[0] = xikFunction, 'the kind of a function item');
+    Check(xikFunction in LandrixXmlXPathFunctionItemKinds, 'a function item is no atomic value');
+    CheckEqualsStr('function(*)', R.TypeName(0), 'the type name of a function item');
+    CheckEquals(-1, R.Node[0], 'a function item is no node');
+    Raised := False;
+    try
+      R.StringValueUtf8(0);
+    except
+      on E: ELandrixXmlXPathError do
+        Raised := E.XPathCode = 'FOTY0014';
+    end;
+    Check(Raised, 'a function item has no string value');
+    Raised := False;
+    try
+      R.AsBoolean;
+    except
+      on E: ELandrixXmlXPathError do
+        Raised := E.XPathCode = 'FORG0006';
+    end;
+    Check(Raised, 'a function item has no effective boolean value');
+    { simple content atomizes (as xsl:value-of) }
+    Raised := False;
+    try
+      First.EvaluateString(Expr, 0);
+    except
+      on E: ELandrixXmlXPathError do
+        Raised := E.XPathCode = 'FOTY0013';
+    end;
+    Check(Raised, 'EvaluateString of a function item');
+    R.Free;
+    R := nil;
+    Expr.Free;
+    Expr := nil;
+    { the items, their expressions freed }
+    Pure := Item('abs#1', 0);
+    Focused := Item('/r/b ! local-name#0', 0);
+    User := Item('/r/a ! h:name#0', 0);
+    Call := TLandrixXmlXPathExpression.Create(U('$f(-3)'), Context);
+    CheckEqualsStr('3', CallIn(First, Pure), 'a reference after its expression is freed');
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f()'), Context);
+    CheckEqualsStr('b', CallIn(First, Focused), 'the focus taken by the reference');
+    CheckEqualsStr('a', CallIn(First, User), 'a reference to a host function, its focus taken');
+    { another evaluator }
+    Second := TLandrixXmlXPathEvaluator.Create(Tree);
+    Second.Functions := Functions;
+    Second.SetGlobalCount(Context.VariableCount);
+    CheckEqualsStr('error FOER0000', CallIn(Second, Focused), 'captured nodes belong to the first evaluator');
+    CheckEqualsStr('error FOER0000', CallIn(Second, User), 'a user function belongs to the first evaluator');
+    { function items as values of a declared type: function(*) takes any,
+      another arity fails, a typed test of the same arity is not
+      supported yet; maps and arrays are no function items here }
+    CheckEqualsStr('', Convert(Pure, 'function(*)'), 'function(*) takes a function item');
+    CheckEqualsStr('', Convert(Pure, 'item()+'), 'item()+ takes a function item');
+    CheckEqualsStr('XPTY0004', Convert(Pure, 'function() as item()*'), 'another arity');
+    CheckEqualsStr('unsupported', Convert(Pure, 'function(xs:numeric?) as xs:numeric?'),
+      'a typed function test of the same arity');
+    CheckEqualsStr('XPTY0004', Convert(Pure, 'map(*)'), 'a function item is no map');
+    CheckEqualsStr('XPTY0004', Convert(Pure, 'array(*)'), 'a function item is no array');
+    CheckEqualsStr('FOTY0013', Convert(Pure, 'xs:string'), 'an atomic type atomizes (as in Saxon)');
+    CheckEqualsStr('unsupported', ErrorIn('abs#1 instance of function(xs:numeric?) as xs:numeric?'),
+      'instance of a typed function test of the same arity');
+    CheckEqualsStr('', ErrorIn('abs#1 instance of function() as item()'), 'instance of another arity');
+    { an error inside a dynamic call leaves no state behind: more failing
+      calls than MaxDepth, then a call that works }
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f(''x'')'), Context);
+    First.MaxDepth := 20;
+    for K := 1 to 50 do
+      CheckEqualsStr('error XPTY0004', CallIn(First, Pure), 'a failing dynamic call');
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f(-3) + (let $a := 2 return $a)'), Context);
+    CheckEqualsStr('5', CallIn(First, Pure), 'after the failing calls');
+    First.MaxDepth := 500;
+    { a context-dependent built-in, an absent focus }
+    Clock := Item('current-dateTime#0', 0);
+    QName := Item('xs:QName#1', 0);
+    Contains := Item('contains#2', 0);
+    { current#0 can be referred to, but has no current item when called
+      (as current#0 of XSLT) }
+    CheckEqualsStr('', ErrorIn('count(current#0)'), 'a reference to current#0');
+    CheckEqualsStr('XTDE1360', ErrorIn('current#0()'), 'current#0 called');
+    Current := Item('current#0', 0);
+    Focus.Node := -1;
+    Focus.Item := LandrixXmlXPathEmpty;
+    Focus.Position := 0;
+    Focus.Size := 0;
+    Expr := TLandrixXmlXPathExpression.Create(U('position#0'), Context);
+    Absent := First.EvaluateInFocus(Expr, Focus);
+    Expr.Free;
+    Expr := nil;
+    CheckEquals(1, Absent.Count, 'a focus-dependent reference without a focus');
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f()'), Context);
+    CheckEqualsStr('error XPDY0002', CallIn(First, Absent), 'the absent focus fails when the item is called');
+    Check(Copy(CallIn(First, Clock), 1, 6) <> 'error ', 'current-dateTime#0 in its evaluator');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Clock), 'current-dateTime#0 in another evaluator');
+    { the dynamic context changes: the items that took it fail }
+    First.ImplicitTimeZone := 60;
+    CheckEqualsStr('error FOER0000', CallIn(First, Clock), 'current-dateTime#0 after a new time zone');
+    CheckEqualsStr('error FOER0000', CallIn(First, Focused), 'a captured focus after a new time zone');
+    { the static context only: not bound to the evaluator }
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f(''fn:abs'')'), Context);
+    CheckEqualsStr('fn:abs', CallIn(First, QName), 'xs:QName#1 after a new time zone');
+    CheckEqualsStr('fn:abs', CallIn(Second, QName), 'xs:QName#1 in another evaluator');
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f(''abc'', ''b'')'), Context);
+    CheckEqualsStr('true', CallIn(First, Contains), 'contains#2 after a new time zone');
+    CheckEqualsStr('true', CallIn(Second, Contains), 'contains#2 in another evaluator');
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f()'), Context);
+    User := Item('/r/a ! h:name#0', 0);
+    CheckEqualsStr('a', CallIn(First, User), 'a host function item made again');
+    First.ClearCache;
+    CheckEqualsStr('error FOER0000', CallIn(First, User), 'a captured focus after ClearCache');
+    CheckEqualsStr('error XTDE1360', CallIn(First, Current), 'current#0 after ClearCache');
+    CheckEqualsStr('error XTDE1360', CallIn(Second, Current), 'current#0 in another evaluator');
+    { the user function list changes: an item of a definition that is no
+      longer there fails }
+    User := Item('/r/a ! h:name#0', 0);
+    Other := TLandrixXmlXPathFunctionDef.Create;
+    try
+      Other.Name := 'h:other';
+      Other.Host := Host.Call;
+      Other.Tag := 5;
+      Functions[0] := Other;
+      CheckEqualsStr('error FOER0000', CallIn(First, User), 'the definition was replaced');
+      Functions[0] := Def;
+      CheckEqualsStr('a', CallIn(First, User), 'the definition is back');
+      First.Functions := nil;
+      CheckEqualsStr('error FOER0000', CallIn(First, User), 'no user functions');
+      First.Functions := Functions;
+      { an entry cleared to keep the other indexes: as a missing one }
+      Functions[0] := nil;
+      CheckEqualsStr('error FOER0000', CallIn(First, User), 'a cleared entry');
+      CheckEqualsStr('XPST0017', ErrorIn('h:name#0'), 'a reference to a cleared entry');
+      CheckEqualsStr('XPST0017', ErrorIn('h:name()'), 'a call of a cleared entry');
+    finally
+      Functions[0] := Def;
+      Other.Free;
+    end;
+    First.Free;
+    First := nil;
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('$f(-4)'), Context);
+    CheckEqualsStr('4', CallIn(Second, Pure), 'a built-in reference outlives its evaluator');
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U('function-name($f)'), Context);
+    CheckEqualsStr('fn:local-name', CallIn(Second, Focused), 'its name, without a call, in the second evaluator');
+    Second.BindValue(F, LandrixXmlXPathEmpty);
+  finally
+    R.Free;
+    Expr.Free;
+    Call.Free;
+    First.Free;
+    Second.Free;
+    for K := 0 to Integer(Functions.Count) - 1 do
+      TObject(Functions[K]).Free;
+    Functions.Free;
+    Host.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { The stack budget in MatchesPattern (one level per step) and StackBase
   (the budget counted from a frame further out). }
 procedure TestPatternStackBudget;
@@ -3459,6 +3789,7 @@ begin
   RegisterTest('XPathEval.TreeWithoutDocument', TestTreeWithoutDocument);
   RegisterTest('XPathEval.TemporaryTrees', TestTemporaryTrees);
   RegisterTest('XPathEval.HostFunctions', TestHostFunctions);
+  RegisterTest('XPathEval.FunctionItems', TestFunctionItems);
   RegisterTest('XPathEval.MatchesPattern', TestMatchesPattern);
   RegisterTest('XPathEval.PatternNumericComponents', TestPatternNumericComponents);
   RegisterTest('XPathEval.AxisShortCuts', TestAxisShortCuts);

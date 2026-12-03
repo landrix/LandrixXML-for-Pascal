@@ -41,9 +41,19 @@ begin
         Fail('XPTY0004', FunctionName + ': the node does not match ' + LandrixXmlXPathSequenceTypeName(T));
     Result := S;
   end
-  else if T.Kind in [xtkFunction, xtkMap, xtkArray] then
+  else if T.Kind = xtkFunction then
   begin
-    { there are no function, map or array items yet }
+    { a function item as it is (no coercion of typed function tests yet:
+      FunctionItemMatches raises an unsupported error for them) }
+    for I := 0 to S.Count - 1 do
+      if not FunctionItemMatches(S.Items[I], T) then
+        Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
+          LandrixXmlXPathSequenceTypeName(T));
+    Result := S;
+  end
+  else if T.Kind in [xtkMap, xtkArray] then
+  begin
+    { there are no map or array items yet }
     if S.Count > 0 then
       Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[0].Kind) + ' does not match ' +
         LandrixXmlXPathSequenceTypeName(T));
@@ -1958,6 +1968,8 @@ begin
           end;
           PrevAtomic := False;
         end
+        else if Items.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+          FailParams('SENR0001', 'a function item cannot be serialized')
         else
         begin
           if PrevAtomic and not HasSeparator then
@@ -3008,7 +3020,15 @@ begin
         I := 0;
         while Found and (I < A.Count) do
         begin
-          if (A.Items[I].Kind = xikNode) and (B.Items[I].Kind = xikNode) then
+          { two function items cannot be compared (FOTY0015); a function
+            item and another item differ }
+          if (A.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) and
+            (B.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+            Fail('FOTY0015', Name + ': two function items cannot be compared')
+          else if (A.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) or
+            (B.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+            Found := False
+          else if (A.Items[I].Kind = xikNode) and (B.Items[I].Kind = xikNode) then
             Found := NodesDeepEqual(A.Items[I].Node, B.Items[I].Node)
           else if (A.Items[I].Kind = xikNode) or (B.Items[I].Kind = xikNode) then
             Found := False
@@ -3441,6 +3461,21 @@ begin
         else
           Result := SingleSeq(StringItem(xikAnyUri, ItemQName(Item).NamespaceUri));
         end;
+      end;
+    xfnFunctionName, xfnFunctionArity:
+      begin
+        { XPath 1.0 compatibility mode: the first item (a static call) }
+        if Xp10 then
+          A := FirstOnly(Arg(0))
+        else
+          A := Arg(0);
+        if (A.Count <> 1) or not (A.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+          Fail('XPTY0004', Name + ': the argument is not one function item');
+        if Id = xfnFunctionArity then
+          Result := SingleSeq(IntegerItemOf(ItemFunction(A.Items[0]).Arity))
+        else if ItemFunction(A.Items[0]).LocalName <> '' then
+          Result := SingleSeq(QNameItem(ItemFunction(A.Items[0]).NamespaceUri, ItemFunction(A.Items[0]).Prefix,
+            ItemFunction(A.Items[0]).LocalName));
       end;
     xfnXsQName:
       if CastArg(0, Item) then

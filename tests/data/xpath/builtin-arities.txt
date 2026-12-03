@@ -375,3 +375,7 @@ math:atan2	xpath20	-
 math:atan2	saxon	2
 xs:numeric	xpath20	-
 xs:numeric	saxon	1
+function-name	xpath20	-
+function-name	saxon	1
+function-arity	xpath20	-
+function-arity	saxon	1

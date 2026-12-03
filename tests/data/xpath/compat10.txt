@@ -142,3 +142,8 @@ format-date(xs:date('2026-11-17'), 0)	error XPTY0004	xs:string 0
 format-date(xs:date('2026-11-17'), '[Y]', /d/e/f, (), ())	xs:string 2026	xs:string [Language: en]2026
 format-date(xs:date('2026-11-17'), ('[Y]', '[M]'))	error XPTY0004	xs:string 2026
 format-time(xs:time('10:00:00'), '[H]', 'de', (), //x)	error XPTY0004	xs:string [Language: en]10
+function-arity((abs#1, concat#2))	error XPTY0004	xs:integer 1
+function-name((abs#1, concat#2))	error XPTY0004	xs:QName fn:abs
+function-arity#1((abs#1, concat#2))	error XPTY0004	error XPTY0004
+string-length#1(('a', 'bc'))	error XPTY0004	error XPTY0004
+let $f := function-name#1 return $f((abs#1, concat#2))	error XPTY0004	error XPTY0004

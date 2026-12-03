@@ -1,0 +1,1 @@
+<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><out><xsl:variable name="g" select="regex-group#1"/><xsl:value-of select="$g('abc')"/></out></xsl:template></xsl:stylesheet>

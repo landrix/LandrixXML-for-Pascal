@@ -1,0 +1,1 @@
+<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><out><xsl:for-each-group select="1, 2" group-by="."><xsl:value-of select="function-arity(current-grouping-key#0)"/></xsl:for-each-group></out></xsl:template></xsl:stylesheet>

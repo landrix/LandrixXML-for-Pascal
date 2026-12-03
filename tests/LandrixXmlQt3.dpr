@@ -179,7 +179,7 @@ const
     'xs:normalizedString', 'xs:token', 'xs:language', 'xs:NMTOKEN', 'xs:Name', 'xs:NCName', 'xs:ID',
     'xs:IDREF', 'xs:ENTITY', 'xs:duration', 'xs:yearMonthDuration', 'xs:dayTimeDuration',
     'xs:gYearMonth', 'xs:gYear', 'xs:gMonthDay', 'xs:gDay', 'xs:gMonth', 'xs:hexBinary', 'xs:base64Binary',
-    'xs:QName', 'xs:numeric');
+    'xs:QName', 'xs:numeric', 'function(*)');
   NodeKindNames: array[TLandrixXmlXPathNodeKind] of string = ('document-node', 'element', 'attribute', 'text',
     'comment', 'processing-instruction');
 
@@ -217,6 +217,9 @@ type
     ItemsSlot: Integer;
     ItemStrings: TLandrixXmlXPathExpression;
     ItemNames: TLandrixXmlXPathExpression;
+    { the expanded name (- for none) and the arity of function items
+      (compiled at the first one: only the Saxon profile has them) }
+    ItemFunctions: TLandrixXmlXPathExpression;
     Serialize: Boolean;
     constructor Create;
     destructor Destroy; override;
@@ -330,26 +333,49 @@ end;
 
 procedure TRun.PutValue(const Tag: TLandrixXmlUtf8; const Value: TLandrixXmlXPathSequence);
 var
-  Strings, Names: TLandrixXmlXPathResult;
-  QItems: TLandrixXmlXPathSequence;
-  I, K, Node, QNames: Integer;
+  Strings, Names, Functions: TLandrixXmlXPathResult;
+  QItems, FItems, Plain: TLandrixXmlXPathSequence;
+  I, K, Node, QNames, FNames: Integer;
   T: TLandrixXmlXPathTree;
   Name: TLandrixXmlUtf8;
 begin
   QItems := LandrixXmlXPathEmpty;
+  FItems := LandrixXmlXPathEmpty;
+  { function items have no string value: an empty string in their place }
+  Plain := LandrixXmlXPathEmpty;
   for I := 0 to Value.Count - 1 do
+  begin
     if Value.Items[I].Kind = xikQName then
       LandrixXmlXPathAppend(QItems, Value.Items[I]);
-  Names := nil;
-  if QItems.Count > 0 then
-  begin
-    Evaluator.BindValue(ItemsSlot, QItems);
-    Names := Evaluator.Evaluate(ItemNames, -1);
+    if Value.Items[I].Kind = xikFunction then
+    begin
+      LandrixXmlXPathAppend(FItems, Value.Items[I]);
+      LandrixXmlXPathAppend(Plain, LandrixXmlXPathStringItem('').Items[0]);
+    end
+    else
+      LandrixXmlXPathAppend(Plain, Value.Items[I]);
   end;
-  QNames := 0;
+  Names := nil;
+  Functions := nil;
   Strings := nil;
+  QNames := 0;
+  FNames := 0;
   try
-    Evaluator.BindValue(ItemsSlot, Value);
+    if QItems.Count > 0 then
+    begin
+      Evaluator.BindValue(ItemsSlot, QItems);
+      Names := Evaluator.Evaluate(ItemNames, -1);
+    end;
+    if FItems.Count > 0 then
+    begin
+      if ItemFunctions = nil then
+        ItemFunctions := Compile(U('for $i in $' + ItemsName + ' return (if (empty(function-name($i))) then ' +
+          '''-'' else concat(''Q{'', namespace-uri-from-QName(function-name($i)), ''}'', ' +
+          'local-name-from-QName(function-name($i))), string(function-arity($i)))'));
+      Evaluator.BindValue(ItemsSlot, FItems);
+      Functions := Evaluator.Evaluate(ItemFunctions, -1);
+    end;
+    Evaluator.BindValue(ItemsSlot, Plain);
     Strings := Evaluator.Evaluate(ItemStrings, -1);
     Put(Tag + U(' count ' + IntToStr(Value.Count)));
     for I := 0 to Value.Count - 1 do
@@ -373,11 +399,18 @@ begin
           Esc(Strings.StringValueUtf8(I), False));
         Inc(QNames);
       end
+      else if Value.Items[I].Kind = xikFunction then
+      begin
+        Put(Tag + U(' ' + KindNames[xikFunction] + ' ') + Esc(Functions.StringValueUtf8(2 * FNames), True) + ' ' +
+          Functions.StringValueUtf8(2 * FNames + 1));
+        Inc(FNames);
+      end
       else
         Put(Tag + U(' ' + KindNames[Value.Items[I].Kind] + ' ') + Esc(Strings.StringValueUtf8(I), False));
   finally
     Strings.Free;
     Names.Free;
+    Functions.Free;
   end;
 end;
 

@@ -130,7 +130,7 @@ type
     Bits: Int64;
     { strings, untypedAtomic, anyURI, and the lexical form of dates }
     Text: TLandrixXmlUtf8;
-    { xs:decimal, a large xs:integer, dates }
+    { xs:decimal, a large xs:integer, dates, a function item }
     Payload: ILandrixXmlXPathValue;
   end;
   TLandrixXmlXPathItems = array of TLandrixXmlXPathItem;
@@ -198,6 +198,8 @@ type
     GlobalCount variables are the globals); locals are evaluated lazily,
     the body gives the result. Owned by the caller. }
   TLandrixXmlXPathFunctionDef = class
+  private
+    FSerial: Int64;
   public
     ParamSlots: array of Integer;
     ParamTypes: array of TLandrixXmlXPathSequenceType;
@@ -213,6 +215,13 @@ type
       (see TLandrixXmlXPathHostFunction); Tag is the caller's }
     Host: TLandrixXmlXPathHostFunction;
     Tag: Integer;
+    { a host function as a named function reference (name#N): the error
+      code raised when the reference is evaluated ('' for none) }
+    ReferenceError: string;
+    constructor Create;
+    { a number no other definition of the process has (a function item
+      tells its definition from a later one at the same address) }
+    property Serial: Int64 read FSerial;
   end;
 
   TLandrixXmlXPathTreeArray = array of TLandrixXmlXPathTree;
@@ -234,13 +243,17 @@ type
     property Count: Integer read GetCount;
     property Kind[Index: Integer]: TLandrixXmlXPathItemKind read GetKind;
     { the node of a node item (an index into the tree; from Tree.Count on a
-      node of a document added with AddDocument), -1 for atomic values }
+      node of a document added with AddDocument), -1 for atomic values and
+      function items }
     property Node[Index: Integer]: Integer read GetNode;
-    { the string value of the item (fn:string) }
+    { the string value of the item (fn:string); a function item (Kind
+      xikFunction, profile xppSaxon) has none: FOTY0014 }
     function StringValueUtf8(Index: Integer): TLandrixXmlUtf8;
-    { the XPath type name: xs:string, xs:decimal, ...; node() for nodes }
+    { the XPath type name: xs:string, xs:decimal, ...; node() for nodes,
+      function(*) for function items }
     function TypeName(Index: Integer): string;
-    { the effective boolean value of the whole result }
+    { the effective boolean value of the whole result (FORG0006 for a
+      function item, unless a node comes first) }
     function AsBoolean: Boolean;
   end;
 
@@ -352,6 +365,20 @@ type
     { the first node from which a pattern's positions are still unknown
       after the predicates evaluated so far (MaxInt if none) }
     FMinFailed: Integer;
+    { the identity of the evaluator in the function items that depend on
+      it (an object of no other use) }
+    FIdentity: IInterface;
+    { the identity of the dynamic context (time, time zone, documents) and
+      of the node numbers: renewed when they change, so a function item
+      that took them (a context- or focus-dependent built-in, a host
+      function) cannot be called afterwards }
+    FContextIdentity: IInterface;
+    { the host function is called through a function item (CallHost) }
+    FDynamicHostCall: Boolean;
+    { the trampolines of built-in function items by Ord(Id) *
+      MaxCachedArity + arity: the reference and the object }
+    FCallRefs: array of IInterface;
+    FCallCodes: array of TLandrixXmlXPathCode;
     procedure SetImplicitTimeZone(Value: Integer);
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     function GetCurrentDateTime: TLandrixXmlXsdDateTime;
@@ -466,9 +493,22 @@ type
     function MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     function CallDefined(Index: Integer; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    function CallUser(Def: TLandrixXmlXPathFunctionDef; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { Compatible: the arguments are converted as in XPath 1.0
+      compatibility mode first (a static call in that mode) }
+    function CallUser(Def: TLandrixXmlXPathFunctionDef; const Args: array of TLandrixXmlXPathSequence;
+      Compatible: Boolean): TLandrixXmlXPathSequence;
+    { function items: a named function reference, a dynamic call, the
+      trampoline of a built-in, a call of a function item }
+    procedure EvalFunctionRef(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    function CallCode(Id: TLandrixXmlXPathFunctionId; Arity: Integer; out Ref: IInterface): TLandrixXmlXPathCode;
+    function CallFunctionItem(const Item: TLandrixXmlXPathItem;
+      const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function CallHost(Def: TLandrixXmlXPathFunctionDef; const Args: array of TLandrixXmlXPathSequence;
-      Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+      Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence;
+      Dynamic: Boolean): TLandrixXmlXPathSequence;
     function EvaluateFocusShared(Expr: TLandrixXmlXPathExpression; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
@@ -516,7 +556,8 @@ type
       size 1). The caller frees the result. }
     function Evaluate(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathResult;
     function EvaluateBoolean(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): Boolean;
-    { the string values of the items joined with spaces (xsl:value-of) }
+    { the string values of the items joined with spaces (xsl:value-of;
+      a function item cannot be atomized: FOTY0013) }
     function EvaluateString(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlUtf8;
     function EvaluateSequence(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathSequence;
     { EvaluateSequence with any focus (see TLandrixXmlXPathFocus; for the
@@ -543,11 +584,14 @@ type
       as the caller sets it. }
     function MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     { Helpers for the XSLT units (not part of the documented API yet): the
-      string value of an item (fn:string), the effective boolean value of
+      string value of an item (as simple content: a function item cannot
+      be atomized, FOTY0013), the effective boolean value of
       a sequence (FORG0006), the function conversion rules to a declared
       type (as in the Saxon profile; Name for messages), the tree of a
       node and the number its nodes start from. }
     function ItemString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    { fn:string of an item (FOTY0014 for a function item) }
+    function ItemStringValue(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function EffectiveBoolean(const S: TLandrixXmlXPathSequence): Boolean;
     { Helpers of xsl:sort (for the XSLT units, not part of the documented
       API yet): the atomized sequence (fn:data); fn:number of an item;
@@ -630,6 +674,10 @@ type
       function the caller's (its LookupNamespace resolves a name given as
       a string) }
     property CallerExpression: TLandrixXmlXPathCode read FExpr;
+    { in a host function: it is called through a function item (a
+      dynamic call: no XPath 1.0 conversion of the arguments, no
+      caller's focus beyond the one the item took) }
+    property DynamicHostCall: Boolean read FDynamicHostCall;
     property Tree: TLandrixXmlXPathTree read FTree;
     { the maximum nesting of user function calls (default 500) }
     property MaxDepth: Integer read FMaxDepth write FMaxDepth;
@@ -792,9 +840,67 @@ type
     function Instance: TObject;
   end;
 
+  { The kinds of function items: a named reference to a built-in function
+    (run through a trampoline, the code of the call name($1, ..., $N)) or
+    to a user function of the static context (one with a body or one the
+    host implements). Inline functions, partial applications and coerced
+    functions will be further kinds; only the call looks at the kind. }
+  TFunctionKind = (fkBuiltin, fkUser);
+
+  { The payload of a function item (never changed after construction).
+    Function items have no identity: the payload's address means nothing. }
+  TFunctionValue = class(TInterfacedObject, ILandrixXmlXPathValue)
+  public
+    Kind: TFunctionKind;
+    Arity: Integer;
+    { the name (namespace URI and local name, both empty for an anonymous
+      function) and the prefix function-name gives it }
+    NamespaceUri: TLandrixXmlUtf8;
+    Prefix: TLandrixXmlUtf8;
+    LocalName: TLandrixXmlUtf8;
+    { fkBuiltin: the trampoline; fkUser: the expression the reference was
+      in (a host function sees it as the caller's); CodeRef keeps it }
+    Code: TLandrixXmlXPathCode;
+    CodeRef: IInterface;
+    { fkBuiltin: the function and the profile of the reference (Code is
+      nil for a trampoline made at each call: a large arity) }
+    Id: TLandrixXmlXPathFunctionId;
+    Profile: TLandrixXmlXPathProfile;
+    { fkUser: the index of the definition in Functions and its Serial
+      (the definition is the caller's and may be gone: the call looks it
+      up again and checks the serial) }
+    DefIndex: Integer;
+    DefSerial: Int64;
+    { the identity of the evaluator the item depends on (a user function,
+      a context- or focus-dependent built-in); nil if it is valid in
+      every evaluator }
+    Owner: IInterface;
+    { the identity of the evaluator's dynamic context the item took (see
+      FContextIdentity); nil if it took none }
+    ContextOwner: IInterface;
+    { the focus taken when the reference was evaluated (a focus-dependent
+      built-in, a host function) }
+    HasFocus: Boolean;
+    FocusNode: Integer;
+    FocusPosition: Integer;
+    FocusSize: Integer;
+    FocusItem: TLandrixXmlXPathSequence;
+    function Instance: TObject;
+  end;
+
+const
+  { the trampolines of arities below this are kept per evaluator }
+  MaxCachedArity = 8;
+
 procedure Fail(const Code, Msg: string);
 begin
   raise ELandrixXmlXPathError.CreateXPath(Code, Msg);
+end;
+
+constructor TLandrixXmlXPathFunctionDef.Create;
+begin
+  inherited Create;
+  FSerial := LandrixXmlXPathNextSerial;
 end;
 
 type
@@ -877,6 +983,31 @@ end;
 function TQNameValue.Instance: TObject;
 begin
   Result := Self;
+end;
+
+function TFunctionValue.Instance: TObject;
+begin
+  Result := Self;
+end;
+
+{ the payload of a function item }
+function ItemFunction(const Item: TLandrixXmlXPathItem): TFunctionValue;
+begin
+  Result := TFunctionValue(Item.Payload.Instance);
+end;
+
+{ the name of a function item for messages: name#arity, or
+  function#arity for an anonymous one }
+function FunctionItemName(F: TFunctionValue): string;
+begin
+  if F.LocalName = '' then
+    Result := 'function#' + IntToStr(F.Arity)
+  else if F.Prefix <> '' then
+    Result := LandrixXmlUtf8ToString(F.Prefix + ':' + F.LocalName) + '#' + IntToStr(F.Arity)
+  else if F.NamespaceUri <> '' then
+    Result := LandrixXmlUtf8ToString('Q{' + F.NamespaceUri + '}' + F.LocalName) + '#' + IntToStr(F.Arity)
+  else
+    Result := LandrixXmlUtf8ToString(F.LocalName) + '#' + IntToStr(F.Arity);
 end;
 
 procedure InitItem(out Item: TLandrixXmlXPathItem; Kind: TLandrixXmlXPathItemKind);
@@ -1364,6 +1495,8 @@ begin
   FCaches := TObjectList.Create(True);
   FKeyIndexes := TObjectList.Create(True);
   FBypass := -1;
+  FIdentity := TInterfacedObject.Create;
+  FContextIdentity := TInterfacedObject.Create;
 end;
 
 destructor TLandrixXmlXPathEvaluator.Destroy;
@@ -1478,6 +1611,18 @@ begin
       else if Id = xfnCurrent then
         Include(Deps, xdOther);
     end;
+    { a function item: a reference takes the focus if the function
+      depends on it; one of a user function depends on the evaluator and
+      is never kept; what a dynamic call does is not known }
+    if Nodes[Index].Kind = xakFunctionRef then
+    begin
+      if xffFocus in Nodes[Index].FunctionFlags then
+        Include(Deps, xdFocus);
+      if Nodes[Index].Op < 0 then
+        Include(Deps, xdOther);
+    end;
+    if Nodes[Index].Kind = xakDynamicCall then
+      Include(Deps, xdOther);
   end;
   Free[Index] := Deps - [xdRoot] = [];
   Rooted[Index] := xdRoot in Deps;
@@ -1497,7 +1642,8 @@ const
   var
     J: Integer;
   begin
-    Result := (Nodes[I].Kind = xakFunction) and ((Nodes[I].Op >= 0) and
+    { a call, or a reference (position#0 takes the position) }
+    Result := (Nodes[I].Kind in [xakFunction, xakFunctionRef]) and ((Nodes[I].Op >= 0) and
       (TLandrixXmlXPathFunctionId(Nodes[I].Op) in [xfnPosition, xfnLast]) or
       (Nodes[I].Op < 0) and (xffFocus in Nodes[I].FunctionFlags));
     J := 0;
@@ -1539,21 +1685,21 @@ var
   I: Integer;
 begin
   Flags[Index] := Free[Index] and not ParentFree and not (Nodes[Index].Kind in [xakEmpty, xakString, xakInteger,
-    xakDecimal, xakDouble, xakVariable]);
+    xakDecimal, xakDouble, xakVariable, xakFunctionRef]);
   for I := 0 to Integer(High(Nodes[Index].Children)) do
     MarkOutermost(Nodes, Nodes[Index].Children[I], Free[Index], Free, Flags);
   for I := 0 to Integer(High(Nodes[Index].Predicates)) do
     MarkOutermost(Nodes, Nodes[Index].Predicates[I], Free[Index], Free, Flags);
 end;
 
-{ True if Index calls a user function flagged xffVolatile (anywhere below
-  it). }
+{ True if Index calls a user function flagged xffVolatile or makes a
+  dynamic call (anywhere below it). }
 function CallsVolatile(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
 var
   J: Integer;
 begin
-  Result := (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op < 0) and
-    (xffVolatile in Nodes[Index].FunctionFlags);
+  Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and (Nodes[Index].Op < 0) and
+    (xffVolatile in Nodes[Index].FunctionFlags) or (Nodes[Index].Kind = xakDynamicCall);
   J := 0;
   while not Result and (J < Length(Nodes[Index].Children)) do
   begin
@@ -1613,7 +1759,10 @@ begin
   Free := nil;
   KeyFree := nil;
   KeyRooted := nil;
-  if (Expr = nil) or (Expr.NodeCount = 0) then
+  { the call of a function item (a trampoline, made anew for a large
+    arity) has nothing worth keeping: no entry that could crowd out
+    those of the expressions }
+  if (Expr = nil) or (Expr.NodeCount = 0) or Expr.IsCall then
     Exit;
   if Length(FCacheTable) = 0 then
     SetLength(FCacheTable, 64);
@@ -1720,6 +1869,7 @@ begin
   DropCachedValues;
   { the evaluator's tree may have another size now }
   ComputeBases;
+  FContextIdentity := TInterfacedObject.Create;
 end;
 
 { The kept values and the evaluated variables depend on the dynamic
@@ -1729,6 +1879,7 @@ var
   I, J: Integer;
 begin
   DropCachedValues;
+  FContextIdentity := TInterfacedObject.Create;
   for I := 0 to Integer(Length(FGlobals)) - 1 do
     if (FGlobals[I].Expression <> nil) and (FGlobals[I].State in [xssValue, xssError]) then
     begin
@@ -1998,6 +2149,22 @@ begin
   Result := T = xikAnyAtomic;
 end;
 
+{ True if Item is an instance of the function type T: every function
+  item of function(*), none with another number of parameters. Whether
+  a function of the same arity matches a typed test needs the subtype
+  test of the signatures, which is not there yet: FOER0000
+  (unsupported) rather than a guess. }
+function FunctionItemMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := Item.Kind = xikFunction;
+  if not Result or (T.Parts = nil) then
+    Exit;
+  Result := ItemFunction(Item).Arity = T.Parts.Count - 1;
+  if Result then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a test against the function type ' +
+      LandrixXmlXPathSequenceTypeName(T) + ' is not supported yet', 0, 0);
+end;
+
 { SequenceType matching: instance of, treat as. }
 function TLandrixXmlXPathEvaluator.SequenceMatches(const S: TLandrixXmlXPathSequence;
   const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -2021,9 +2188,11 @@ begin
   begin
     case T.Kind of
       xtkNode: Result := (S.Items[I].Kind = xikNode) and NodeMatches(S.Items[I].Node, T);
-      xtkAtomic: Result := (S.Items[I].Kind <> xikNode) and AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
-      { there are no function, map or array items yet }
-      xtkFunction, xtkMap, xtkArray: Result := False;
+      xtkAtomic: Result := not (S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds) and
+        AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
+      xtkFunction: Result := FunctionItemMatches(S.Items[I], T);
+      { there are no map or array items yet }
+      xtkMap, xtkArray: Result := False;
     else
       { item() }
     end;
@@ -2641,7 +2810,7 @@ var
 begin
   HasNode := False;
   for I := 0 to S.Count - 1 do
-    if S.Items[I].Kind = xikNode then
+    if S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds then
     begin
       HasNode := True;
       Break;
@@ -2654,7 +2823,9 @@ begin
   Result := LandrixXmlXPathEmpty;
   SetLength(Result.Items, S.Count);
   for I := 0 to S.Count - 1 do
-    if S.Items[I].Kind = xikNode then
+    if S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+      Fail('FOTY0013', 'a function item cannot be atomized')
+    else if S.Items[I].Kind = xikNode then
     begin
       T := TreeOf(S.Items[I].Node, Base);
       if T.Kind[S.Items[I].Node - Base] in [xnkComment, xnkProcessingInstruction] then
@@ -2789,6 +2960,13 @@ begin
 end;
 
 function TLandrixXmlXPathEvaluator.ItemString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+begin
+  if Item.Kind in LandrixXmlXPathFunctionItemKinds then
+    Fail('FOTY0013', 'a function item cannot be atomized');
+  Result := StringOf(Item);
+end;
+
+function TLandrixXmlXPathEvaluator.ItemStringValue(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
 begin
   Result := StringOf(Item);
 end;
@@ -3315,7 +3493,7 @@ begin
   begin
     if I > 0 then
       Result := Result + ' ';
-    Result := Result + StringOf(S.Items[I]);
+    Result := Result + ItemString(S.Items[I]);
   end;
 end;
 
@@ -3500,8 +3678,12 @@ begin
     xakVariable:
       { a let binding of "." }
       Result := True;
+    { a function item may have taken the focus }
+    xakDynamicCall:
+      Result := True;
   else
-    { comparisons, arithmetic, literals, steps, paths, casts: no }
+    { comparisons, arithmetic, literals, steps, paths, casts, function
+      references: no }
   end;
 end;
 
@@ -3530,7 +3712,7 @@ const
     { the components of dates, times and durations (not the time zones) }
     xfnYearsFromDuration .. xfnSecondsFromDuration, xfnYearFromDateTime .. xfnSecondsFromDateTime,
     xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2,
-    xfnXsNumeric];
+    xfnXsNumeric, xfnFunctionArity];
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers) }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,
@@ -3541,7 +3723,8 @@ begin
   case Nodes[Index].Kind of
     { "." too: a pattern's predicates are evaluated on nodes }
     xakGeneralCompare, xakValueCompare, xakAnd, xakOr, xakString, xakCastable, xakUnion, xakSome, xakEvery,
-    xakStep, xakEmpty, xakRoot, xakContextItem, xakIntersectExcept, xakNodeCompare, xakInstanceOf:
+    xakStep, xakEmpty, xakRoot, xakContextItem, xakIntersectExcept, xakNodeCompare, xakInstanceOf,
+    xakFunctionRef:
       Result := False;
     xakTreat:
       Result := MayBeNumeric(Nodes, Nodes[Index].Children[0]);
@@ -3604,7 +3787,8 @@ function UsesOwnPosition(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer):
 var
   J: Integer;
 begin
-  Result := (Nodes[Index].Kind = xakFunction) and ((Nodes[Index].Op >= 0) and
+  { a call, or a reference (position#0 takes the position) }
+  Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and ((Nodes[Index].Op >= 0) and
     (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnPosition, xfnLast]) or
     (Nodes[Index].Op < 0) and (xffFocus in Nodes[Index].FunctionFlags));
   if Result then
@@ -4824,6 +5008,10 @@ begin
       EvalCast(Index, Context, Position, Size, ContextItem, Output);
     xakFunction:
       CallFunctionInto(Index, Context, Position, Size, ContextItem, Output);
+    xakFunctionRef:
+      EvalFunctionRef(Index, Context, Position, Size, ContextItem, Output);
+    xakDynamicCall:
+      EvalDynamicCall(Index, Context, Position, Size, ContextItem, Output);
   end;
 end;
 
@@ -4968,14 +5156,16 @@ begin
   if (FFunctions = nil) or (-1 - N^.Op >= FFunctions.Count) then
     Fail('XPST0017', 'user function ' + IntToStr(-1 - N^.Op) + ' is not defined');
   Def := TLandrixXmlXPathFunctionDef(FFunctions[-1 - N^.Op]);
+  if Def = nil then
+    Fail('XPST0017', 'user function ' + IntToStr(-1 - N^.Op) + ' is not defined');
   Args := nil;
   SetLength(Args, Length(N^.Children));
   for I := 0 to Integer(Length(Args)) - 1 do
     Args[I] := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem);
   if Assigned(Def.Host) then
-    Result := CallHost(Def, Args, Context, Position, Size, ContextItem)
+    Result := CallHost(Def, Args, Context, Position, Size, ContextItem, False)
   else
-    Result := CallUser(Def, Args);
+    Result := CallUser(Def, Args, Xp10);
 end;
 
 { The message of a failed call, outside the callers so that it is no
@@ -5554,7 +5744,7 @@ end;
   declared type: atomized, untypedAtomic cast to the atomic type,
   cardinality checked. }
 function TLandrixXmlXPathEvaluator.CallUser(Def: TLandrixXmlXPathFunctionDef;
-  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+  const Args: array of TLandrixXmlXPathSequence; Compatible: Boolean): TLandrixXmlXPathSequence;
 var
   SavedFrame: TLandrixXmlXPathSlots;
   SavedCurrent, I: Integer;
@@ -5562,11 +5752,8 @@ var
   SavedExpr: TLandrixXmlXPathCode;
   SavedBase: Integer;
   Empty, Value: TLandrixXmlXPathSequence;
-  Compatible: Boolean;
 begin
   EnterUser(@SavedBase);
-  { the caller's mode decides the argument conversion }
-  Compatible := Xp10;
   Inc(FDepth);
   SavedFrame := FFrame;
   SavedCurrent := FCurrentNode;
@@ -5616,10 +5803,10 @@ end;
   MaxDepth as those of other user functions. }
 function TLandrixXmlXPathEvaluator.CallHost(Def: TLandrixXmlXPathFunctionDef;
   const Args: array of TLandrixXmlXPathSequence; Context, Position, Size: Integer;
-  const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+  const ContextItem: TLandrixXmlXPathSequence; Dynamic: Boolean): TLandrixXmlXPathSequence;
 var
   Focus: TLandrixXmlXPathFocus;
-  SavedPattern, SavedFinal: Boolean;
+  SavedPattern, SavedFinal, SavedDynamic: Boolean;
 begin
   EnterUser(@Focus);
   { the focus as EvaluateInFocus takes it: a context node is never also
@@ -5637,9 +5824,233 @@ begin
   SavedFinal := FFinal;
   FPattern := False;
   FFinal := False;
+  SavedDynamic := FDynamicHostCall;
+  FDynamicHostCall := Dynamic;
   Inc(FDepth);
   try
     Result := Def.Host(Self, Def, Args, Focus);
+  finally
+    Dec(FDepth);
+    FDynamicHostCall := SavedDynamic;
+    FPattern := SavedPattern;
+    FFinal := SavedFinal;
+  end;
+end;
+
+{ --- function items ------------------------------------------------------ }
+
+{ name#N: a function item; a focus-dependent built-in and a host function
+  take the focus now, a context-dependent built-in the dynamic context,
+  and a user function is that of this evaluator (so they depend on it) }
+procedure TLandrixXmlXPathEvaluator.EvalFunctionRef(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  N: ^TLandrixXmlXPathAstNode;
+  F: TFunctionValue;
+  Item: TLandrixXmlXPathItem;
+  Def: TLandrixXmlXPathFunctionDef;
+begin
+  N := @FNodes[Index];
+  F := TFunctionValue.Create;
+  InitItem(Item, xikFunction);
+  Item.Payload := F;
+  F.Arity := N^.Arity;
+  F.NamespaceUri := N^.NamespaceUri;
+  F.Prefix := N^.Text;
+  F.LocalName := N^.LocalName;
+  if N^.Op < 0 then
+  begin
+    if (FFunctions = nil) or (-1 - N^.Op >= FFunctions.Count) then
+      Fail('XPST0017', 'user function ' + IntToStr(-1 - N^.Op) + ' is not defined');
+    F.Kind := fkUser;
+    F.DefIndex := -1 - N^.Op;
+    Def := TLandrixXmlXPathFunctionDef(FFunctions[F.DefIndex]);
+    { an entry the caller cleared: as a missing definition }
+    if Def = nil then
+      Fail('XPST0017', 'user function ' + IntToStr(F.DefIndex) + ' is not defined');
+    F.DefSerial := Def.Serial;
+    if Def.ReferenceError <> '' then
+      Fail(Def.ReferenceError, Def.Name + ' cannot be referred to as a function item');
+    F.Code := FExpr;
+    F.CodeRef := FExpr;
+    F.Owner := FIdentity;
+    { a host function gets the focus of the reference }
+    F.HasFocus := Assigned(Def.Host);
+  end
+  else
+  begin
+    F.Kind := fkBuiltin;
+    F.Id := TLandrixXmlXPathFunctionId(N^.Op);
+    F.Profile := FExpr.Profile;
+    { a trampoline of a large arity is made when the item is called }
+    if (F.Id = xfnXsQName) or (N^.Arity < MaxCachedArity) then
+      F.Code := CallCode(F.Id, N^.Arity, F.CodeRef);
+    if xffFocus in N^.FunctionFlags then
+      F.HasFocus := True;
+    { a context-dependent one (the parser marks it xffVolatile): the
+      dynamic context of this evaluator as it is now }
+    if xffVolatile in N^.FunctionFlags then
+    begin
+      F.Owner := FIdentity;
+      F.ContextOwner := FContextIdentity;
+    end;
+  end;
+  if F.HasFocus then
+  begin
+    F.Owner := FIdentity;
+    F.ContextOwner := FContextIdentity;
+    F.FocusNode := Context;
+    F.FocusPosition := Position;
+    F.FocusSize := Size;
+    { a copy: the item keeps no array another sequence may share }
+    F.FocusItem.Count := ContextItem.Count;
+    F.FocusItem.Items := Copy(ContextItem.Items, 0, ContextItem.Count);
+  end
+  else
+  begin
+    F.FocusNode := -1;
+    F.FocusItem := LandrixXmlXPathEmpty;
+  end;
+  Output.Items := nil;
+  Output.Count := 0;
+  LandrixXmlXPathAppend(Output, Item);
+end;
+
+{ E(args): E in the caller's focus must be one function item of that
+  arity (XPTY0004 otherwise); the arguments are evaluated before the call }
+procedure TLandrixXmlXPathEvaluator.EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Callee: TLandrixXmlXPathSequence;
+  Args: array of TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Callee.Count <> 1 then
+    Fail('XPTY0004', 'a dynamic function call needs one function item, not ' + IntToStr(Callee.Count) + ' items');
+  if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+    Fail('XPTY0004', 'a dynamic function call needs a function item, not ' + KindName(Callee.Items[0].Kind));
+  Args := nil;
+  SetLength(Args, Length(FNodes[Index].Children) - 1);
+  if Integer(Length(Args)) <> ItemFunction(Callee.Items[0]).Arity then
+    Fail('XPTY0004', 'the function ' + FunctionItemName(ItemFunction(Callee.Items[0])) + ' is called with ' +
+      IntToStr(Length(Args)) + ' arguments');
+  for I := 0 to Integer(Length(Args)) - 1 do
+    Args[I] := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
+  Output := CallFunctionItem(Callee.Items[0], Args);
+end;
+
+{ The trampoline of a built-in function item: the code of the call
+  name($1, ..., $N), kept per evaluator (xs:QName#1 resolves a prefix
+  with the namespaces of the expression that refers to it: not kept) }
+function TLandrixXmlXPathEvaluator.CallCode(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
+  out Ref: IInterface): TLandrixXmlXPathCode;
+var
+  K: Integer;
+begin
+  if (Id = xfnXsQName) or (Arity >= MaxCachedArity) then
+  begin
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, Ref);
+    Exit;
+  end;
+  K := Ord(Id) * MaxCachedArity + Arity;
+  if Length(FCallRefs) = 0 then
+  begin
+    SetLength(FCallRefs, (Ord(High(TLandrixXmlXPathFunctionId)) + 1) * MaxCachedArity);
+    SetLength(FCallCodes, Length(FCallRefs));
+  end;
+  if (FCallRefs[K] = nil) or (FCallCodes[K].Profile <> FExpr.Profile) then
+    FCallCodes[K] := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, FCallRefs[K]);
+  Ref := FCallRefs[K];
+  Result := FCallCodes[K];
+end;
+
+{ Calls a function item with arguments of the right number. One that
+  depends on another evaluator raises FOER0000. The call counts towards
+  MaxDepth and MaxStackBytes as a user function call. }
+function TLandrixXmlXPathEvaluator.CallFunctionItem(const Item: TLandrixXmlXPathItem;
+  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  F: TFunctionValue;
+  SavedExpr, Code: TLandrixXmlXPathCode;
+  CodeRef: IInterface;
+  SavedBase, I: Integer;
+  SavedPattern, SavedFinal: Boolean;
+  Empty: TLandrixXmlXPathSequence;
+  Def: TLandrixXmlXPathFunctionDef;
+begin
+  F := ItemFunction(Item);
+  if Integer(Length(Args)) <> F.Arity then
+    Fail('XPTY0004', 'the function ' + FunctionItemName(F) + ' is called with ' + IntToStr(Length(Args)) +
+      ' arguments');
+  { current() through a function item has no current item, as the XSLT
+    host's current#0 (XTDE1360, as in Saxon); the item is bound to
+    nothing }
+  if (F.Kind = fkBuiltin) and (F.Id = xfnCurrent) then
+    Fail('XTDE1360', 'current() called through a function item has no current item');
+  if (F.Owner <> nil) and (F.Owner <> FIdentity) then
+    Fail('FOER0000', 'the function item ' + FunctionItemName(F) +
+      ' depends on the evaluator that made it and cannot be called in another one');
+  if (F.ContextOwner <> nil) and (F.ContextOwner <> FContextIdentity) then
+    Fail('FOER0000', 'the function item ' + FunctionItemName(F) +
+      ' took a dynamic context or tree of the evaluator that has changed since');
+  if F.Kind = fkUser then
+  begin
+    { the definition must still be the evaluator's (the caller owns the
+      list and the definitions): the one at the index, with the serial
+      the item took (a new definition at the same address has another),
+      and with the parameters of the arity }
+    Def := nil;
+    if (FFunctions <> nil) and (F.DefIndex < FFunctions.Count) then
+      Def := TLandrixXmlXPathFunctionDef(FFunctions[F.DefIndex]);
+    if (Def = nil) or (Def.Serial <> F.DefSerial) then
+      Fail('FOER0000', 'the function item ' + FunctionItemName(F) +
+        ' refers to a user function the evaluator no longer has');
+    if not Assigned(Def.Host) then
+    begin
+      if (Integer(Length(Def.ParamSlots)) <> F.Arity) or (Integer(Length(Def.ParamTypes)) <> F.Arity) then
+        Fail('FOER0000', 'the function item ' + FunctionItemName(F) +
+          ' does not match the parameters of its definition');
+      { as a dynamic call: no XPath 1.0 conversion of the arguments }
+      Result := CallUser(Def, Args, False);
+      Exit;
+    end;
+    { the host sees the expression of the reference as the caller's }
+    EnterExpression(F.Code, SavedExpr, SavedBase);
+    try
+      Result := CallHost(Def, Args, F.FocusNode, F.FocusPosition, F.FocusSize, F.FocusItem, True);
+    finally
+      LeaveExpression(SavedExpr, SavedBase);
+    end;
+    Exit;
+  end;
+  { a built-in: the trampoline with the arguments in its local slots }
+  Code := F.Code;
+  if Code = nil then
+    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, CodeRef);
+  EnterUser(@SavedBase);
+  SavedPattern := FPattern;
+  SavedFinal := FFinal;
+  FPattern := False;
+  FFinal := False;
+  Inc(FDepth);
+  try
+    EnterExpression(Code, SavedExpr, SavedBase);
+    try
+      for I := 0 to Integer(Length(Args)) - 1 do
+        FLocals[FLocalBase + I] := Args[I];
+      if F.HasFocus then
+        Result := Eval(Code.Root, F.FocusNode, F.FocusPosition, F.FocusSize, F.FocusItem)
+      else
+      begin
+        Empty := LandrixXmlXPathEmpty;
+        Result := Eval(Code.Root, -1, 0, 0, Empty);
+      end;
+    finally
+      for I := 0 to Integer(Length(Args)) - 1 do
+        FLocals[FLocalBase + I] := LandrixXmlXPathEmpty;
+      LeaveExpression(SavedExpr, SavedBase);
+    end;
   finally
     Dec(FDepth);
     FPattern := SavedPattern;

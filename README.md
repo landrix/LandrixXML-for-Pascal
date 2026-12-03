@@ -971,8 +971,8 @@ Differences from Xerces, also on purpose:
   use. Both profiles have a QT3 baseline; the differences are tested in
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
-  XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 19,090
-  applicable cases 17,651 pass today. The XPath 3.0 parts it has so far:
+  XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 20,768
+  applicable cases 18,218 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1037,9 +1037,61 @@ Differences from Xerces, also on purpose:
   if it cannot be); in a declared type an untyped value becomes an
   xs:double. Sequence types of XPath 3.1: `function(*)`,
   `function(T, ...) as R`, `map(*)`, `map(K, V)`, `array(*)`,
-  `array(T)` and parenthesized item types; there are no function, map
-  or array values yet, so nothing is an instance of them (the parts of a
-  parsed type: `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`).
+  `array(T)` and parenthesized item types; there are no map or array
+  values yet, so nothing is an instance of those (the parts of a parsed
+  type: `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`).
+  Function items of XPath 3.0, so far named function references
+  (`abs#1`, `fn:concat#3`, `Q{uri}local#2`, `xs:integer#1`, a user
+  function of the static context) and dynamic function calls
+  (`$f(-3)`, `(abs#1)(-3)`, `abs#1(-3)[1]`), with `function-name` and
+  `function-arity`; inline functions, partial application (`?`), the
+  arrow operator, `function-lookup` and the higher-order functions such
+  as `for-each`, `filter` and `sort` with a function are still to come.
+  A reference to a function that depends on the focus (`position#0`,
+  `name#0`, `lang#1`) takes the focus when it is evaluated, as F&O 3.1
+  says; an absent focus fails when the item is called (XPDY0002). The
+  arity of a reference may be any 32-bit integer (`concat#123456`; a
+  larger literal raises FOAR0002). A function item has the item kind `xikFunction`
+  (`LandrixXmlXPathFunctionItemKinds`): it is no atomic value and has no
+  string value (FOTY0014: `TLandrixXmlXPathResult.StringValueUtf8`), no
+  typed value (FOTY0013, also as simple content: `EvaluateString`,
+  `xsl:value-of`, attribute value templates, the content of
+  `xsl:attribute`, sort and grouping keys, `xsl:key`; in the content of
+  an element or a temporary tree XSLT raises XTDE0450, as Saxon),
+  no effective boolean
+  value (FORG0006: `AsBoolean`) and cannot be serialized (SENR0001);
+  `TypeName` gives `function(*)`. A reference to a built-in function
+  that depends on neither the focus nor the dynamic context (`abs#1`;
+  also those that depend on the static context only, such as
+  `xs:QName#1`, `contains#2` and `default-collation#0`) stays valid
+  after its expression and its evaluator are freed. One that took the
+  focus or depends on the dynamic context (`name#0`,
+  `current-dateTime#0`, `implicit-timezone#0`, `doc#1`, `deep-equal#2`
+  with the implicit time zone of its comparisons) belongs to the
+  evaluator that made it: FOER0000 in another one and once
+  `ImplicitTimeZone`, `CurrentDateTime`, `AddDocument` or `ClearCache`
+  changed it. One of a user function belongs to the evaluator too and
+  raises FOER0000 once its definition is no longer in `Functions` (a
+  freed definition is told from a new one by its `Serial`).
+  `current#0` (the built-in of XPath and Schematron, and the XSLT
+  function) can be referred to, but has no current item when it is
+  called: XTDE1360, as Saxon gives for XSLT (a Schematron schema with
+  the query binding xslt2 runs as XSLT there); such an item belongs to
+  no evaluator. A static call `current()` is unchanged, and a
+  Schematron rule context may contain `current#0` (it is no use of
+  `current()`, which a rule context does not support). A dynamic call of an
+  XSLT stylesheet function converts its arguments as XPath 2.0 does,
+  also in a backwards compatible stylesheet; `current-group#0` and
+  `current-grouping-key#0` raise XTDE1061 and XTDE1071 where the
+  reference is evaluated (as Saxon, also when it is never called), and
+  `regex-group#1` called through the item converts its argument and
+  gives the empty string (as Saxon).
+  `instance of function(*)` and a declared type `function(*)` take every
+  function item, and a function type with another number of parameters
+  does not (false, XPTY0004);
+  whether a function of the same arity matches a typed function test
+  (`function(xs:string) as xs:integer`) is not decided yet and raises an
+  unsupported error (FOER0000).
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of

@@ -1,0 +1,1 @@
+<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><out><xsl:for-each-group select="1, 2" group-by="."><xsl:variable name="g" select="current-group#0"/><xsl:value-of select="exists($g)"/></xsl:for-each-group></out></xsl:template></xsl:stylesheet>

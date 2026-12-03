@@ -1,0 +1,110 @@
+ns fn http://www.w3.org/2005/xpath-functions
+ns math http://www.w3.org/2005/xpath-functions/math
+expr abs#1
+expr abs#1(-3)
+expr (abs#1)(-3)
+expr let $f := abs#1 return $f(-3)
+expr let $f := abs#1 return $f(-3)[1]
+expr abs#1[1](-4)
+expr (abs#1)[2]
+expr fn:abs#1(-5)
+expr Q{http://www.w3.org/2005/xpath-functions}abs#1(-5)
+expr math:pi#0()
+expr xs:integer#1('12')
+expr function-name(abs#1)
+expr function-name(xs:integer#1)
+expr function-name(math:sqrt#1)
+expr local-name-from-QName(function-name(abs#1))
+expr namespace-uri-from-QName(function-name(abs#1))
+expr function-arity(abs#1)
+expr function-arity(concat#5)
+expr function-arity(position#0)
+expr concat#3('a', 'b', 'c')
+expr string-join#1(('a', 'b'))
+expr round#2(2.345, 2)
+expr true#0()
+expr count#1((1, 2, 3))
+expr reverse((1, abs#1))[1](-9)
+expr /r/a ! position#0()
+expr let $f := /r/a[2] ! position#0 return $f()
+expr let $f := /r/a ! last#0 return $f[1]()
+expr let $f := position#0 return /r/a ! $f()
+expr /r/a[1] ! name#0()
+expr /r/a[1] ! string#0()
+expr /r/a ! string-length#0()
+expr /r/a[1] ! lang#1('de')
+expr name#0()
+expr string-length#1(('a', 'bc'))
+expr abs#1(1, 2)
+expr abs#1()
+expr (abs#1, abs#1)(1)
+expr (1)(1)
+expr ()(1)
+expr foo#1
+expr abs#2
+expr round#3
+expr boolean(abs#1)
+expr not(abs#1)
+expr if (abs#1) then 1 else 2
+expr (/r, abs#1)[1] and true()
+expr /r/a[(abs#1, 2)]
+expr string(abs#1)
+expr data(abs#1)
+expr abs#1 = 1
+expr abs#1 eq 1
+expr abs#1 + 1
+expr sum(abs#1)
+expr distinct-values(abs#1)
+expr string-join(abs#1, ',')
+expr deep-equal(abs#1, abs#1)
+expr deep-equal((1, abs#1), (2, abs#1))
+expr deep-equal(abs#1, 1)
+expr serialize(abs#1)
+expr abs#1 is abs#1
+expr abs#1 | abs#1
+expr abs#1 instance of function(*)
+expr abs#1 instance of item()
+expr abs#1 instance of function(*)?
+expr (abs#1, 1) instance of item()+
+expr abs#1 instance of xs:anyAtomicType
+expr abs#1 instance of node()
+expr abs#1 instance of function(xs:integer, xs:integer) as xs:integer
+expr abs#1 treat as function(*)
+expr count((abs#1, abs#1))
+expr exists(abs#1)
+expr abs #1(-2)
+expr abs# 1(-2)
+expr number(abs#1)
+expr index-of((1, 2), abs#1)
+expr subsequence((abs#1, 2), 2)
+expr for $f in (abs#1, round#1) return $f(-2.5)
+expr (abs#1, round#1) ! .(-2.5)
+expr function-arity(concat#123456)
+expr function-arity(concat#2147483647)
+expr concat#00002('a', 'b')
+expr concat#2147483648
+expr abs#2147483648
+expr foo#99999999999999999999
+expr abs#100001
+expr concat#1
+expr concat#8('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h')
+expr concat#9('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i')
+expr let $f := concat#10 return $f(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+expr xs:QName#1('fn:abs')
+expr namespace-uri-from-QName(xs:QName#1('fn:abs'))
+expr reverse#1((abs#1, round#1))[1](2.5)
+expr reverse#1((abs#1, round#1))[2](-3)
+expr (abs#1, round#1)[2](2.5)
+expr function-arity(())
+expr function-name(())
+expr function-arity((abs#1, concat#2))
+expr deep-equal(1, abs#1)
+expr deep-equal((abs#1), ('a'))
+expr count((position#0, last#0))
+expr function-arity#1(abs#1)
+expr function-name#1(abs#1)
+expr implicit-timezone#0() = implicit-timezone()
+expr current-dateTime#0() = current-dateTime()
+expr default-collation#0()
+expr contains#2('abc', 'b')
+expr /r/a[1] ! (local-name#0, string-length#0) ! .()

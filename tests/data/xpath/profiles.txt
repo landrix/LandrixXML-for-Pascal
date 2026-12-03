@@ -99,3 +99,7 @@ xs:numeric('1')	error XPST0017	xs:double 1	xs:numeric is XPath 3.1
 1 instance of map(*)	error XPST0003	xs:boolean false	map tests are XPath 3.1
 1 instance of array(*)	error XPST0003	xs:boolean false	array tests are XPath 3.1
 1 instance of (xs:integer)	error XPST0003	xs:boolean true	parenthesized item types are XPath 3.0
+count(abs#1)	error XPST0003	xs:integer 1	named function references are XPath 3.0
+abs#1(-2)	error XPST0003	xs:integer 2	the same, called
+for $f in 1 return $f(1)	error XPST0003	error XPTY0004	dynamic function calls are XPath 3.0
+(1)(1)	error XPST0003	error XPTY0004	the same after a parenthesized expression

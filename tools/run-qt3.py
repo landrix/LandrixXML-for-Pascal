@@ -407,6 +407,12 @@ def parse_output(text):
                     raise SystemExit("helper output: xs:QName without its expanded name "
                                      "(an older helper?): " + line)
                 cur.setdefault(head, []).append((kind, unesc(name), unesc(value)))
+            elif kind == "function(*)":
+                # a function item: its name (Q{uri}local, "-" for none)
+                # and its arity; it has no string value
+                name, _, arity = rest.partition(" ")
+                name = None if name == "-" else unesc(name)
+                cur.setdefault(head, []).append((kind, name, arity))
             elif kind == "tree":
                 trees = cur.setdefault("T" + head, {})
                 trees.setdefault(len(cur[head]) - 1, []).append(rest)
@@ -605,6 +611,13 @@ def atomic_equal(x, y, deep=False):
     xs:untypedAtomic, which compares as a string); None if not decidable
     here (nodes in deep-equal)."""
     (tx, _, vx), (ty, _, vy) = x, y
+    if tx == "function(*)" or ty == "function(*)":
+        # eq atomizes (FOTY0013); deep-equal of two function items raises
+        # FOTY0015, of a function item and another item it is false (Saxon
+        # HE 12.9: deep-equal(abs#1, 1) and deep-equal(1, abs#1) are false)
+        if deep and (tx == "function(*)") != (ty == "function(*)"):
+            return False
+        return None
     if tx.startswith("node:") or ty.startswith("node:"):
         if deep:
             return None
@@ -741,7 +754,7 @@ NODE_TESTS = {"element": "element", "attribute": "attribute", "text": "text", "c
 
 def type_readable(t):
     """Whether type_matches can read the item type t (no occurrence)."""
-    if t in ("item()", "node()"):
+    if t in ("item()", "node()", "function(*)"):
         return True
     m = re.match(r"^([a-z-]+)\((.*)\)$", t)
     if m:
@@ -775,6 +788,10 @@ def type_matches(items, t):
             if not typ.startswith("node:"):
                 return False
             continue
+        if t == "function(*)":
+            if typ != "function(*)":
+                return False
+            continue
         m = re.match(r"^([a-z-]+)\((.*)\)$", t)
         if m:
             kind = NODE_TESTS.get(m.group(1))
@@ -785,7 +802,7 @@ def type_matches(items, t):
             if arg and arg != "*" and name != "Q{}" + arg:
                 return False
             continue
-        if typ.startswith("node:") or t not in ATOMIC_PARENTS.get(typ, ()):
+        if typ.startswith("node:") or typ == "function(*)" or t not in ATOMIC_PARENTS.get(typ, ()):
             return False
     return True
 
@@ -917,10 +934,12 @@ def xml_events(data, ignore_prefixes):
 
 def result_events(items, trees, ignore_prefixes):
     """The events of the XML serialization of the result; None for an
-    attribute node outside an element (SENR0001)."""
+    attribute node outside an element or a function item (SENR0001)."""
     events = []
     atomic = False
     for i, (t, _, v) in enumerate(items):
+        if t == "function(*)":
+            return None
         if t.startswith("node:"):
             e = tree_events(trees.get(i, []), ignore_prefixes)
             if e is None:
@@ -992,6 +1011,8 @@ def check(el, r, idx):
         want = int((el.text or "").strip())
         return ("pass", "") if len(items) == want else ("fail", "expected %d items, got %d" % (want, len(items)))
     if tag == "assert-string-value":
+        if any(t == "function(*)" for t, _, _ in items):
+            return "fail", "assert-string-value: a function item has no string value (FOTY0014)"
         got_s = " ".join(v for _, _, v in items)
         want = el.text or ""
         if xs_true(el.get("normalize-space")):
@@ -1024,7 +1045,7 @@ def check(el, r, idx):
             return "assertion-error", "assert-xml: the expected XML is not well-formed"
         got_e = result_events(items, r.get("TR", {}), ignore)
         if got_e is None:
-            return "fail", "assert-xml: attribute node outside an element (SENR0001)"
+            return "fail", "assert-xml: attribute node outside an element or function item (SENR0001)"
         if got_e == want:
             return "pass", ""
         k = 0
@@ -1044,7 +1065,8 @@ def check(el, r, idx):
             if len(items) != len(v):
                 return "fail", "expected %s, got %s" % (show(v), show(items))
             oks = [atomic_equal(a, b, True) for a, b in zip(items, v)]
-            ok = None if None in oks else all(oks)
+            # a decided difference wins over a pair that is not decidable
+            ok = False if False in oks else (None if None in oks else True)
         else:
             ok = permutation_equal(items, v)
         if ok is None:
@@ -1058,7 +1080,8 @@ def show(items):
         return "nothing"
     if isinstance(items, tuple):
         return "error " + items[1]
-    parts = ["%s %s" % (t, v[:40]) if t != "xs:QName" else "%s %s %s" % (t, n, v[:40])
+    parts = ["%s %s#%s" % (t, n or "(anonymous)", v) if t == "function(*)" else
+             "%s %s" % (t, v[:40]) if t != "xs:QName" else "%s %s %s" % (t, n, v[:40])
              for t, n, v in items[:3]]
     if len(items) > 3:
         parts.append("... (%d items)" % len(items))
@@ -1133,6 +1156,28 @@ def self_test():
         ("<assert-string-value>p:a</assert-string-value>", {"R": [("xs:QName", "Q{u}a", "p:a")]}, "pass"),
         ("<assert-true/>", {"R": items(i1)}, "fail"),
         ("<assert-true/>", {"R": items(b_true, b_true)}, "fail"),
+        # function items: a type of their own, no string value, no eq
+        ("<assert-type>function(*)</assert-type>", {"R": [("function(*)", "Q{u}f", "1")]}, "pass"),
+        ("<assert-type>xs:anyAtomicType</assert-type>", {"R": [("function(*)", "Q{u}f", "1")]}, "fail"),
+        ("<assert-type>function(*)</assert-type>", {"R": items(i1)}, "fail"),
+        ("<assert-type>item()</assert-type>", {"R": [("function(*)", None, "0")]}, "pass"),
+        ("<assert-string-value>1</assert-string-value>", {"R": [("function(*)", "Q{u}f", "1")]}, "fail"),
+        ("<assert-eq>1</assert-eq>", {"R": [("function(*)", "Q{u}f", "1")], "V1": items(i1)},
+         "assertion-unsupported"),
+        ("<assert-deep-eq>1</assert-deep-eq>", {"R": [("function(*)", "Q{u}f", "1")], "V1": items(i1)},
+         "fail"),
+        ("<not><assert-deep-eq>1</assert-deep-eq></not>", {"R": [("function(*)", "Q{u}f", "1")],
+                                                           "V1": items(i1)}, "pass"),
+        ("<assert-deep-eq>1</assert-deep-eq>", {"R": [("function(*)", "Q{u}f", "1")],
+                                                "V1": [("function(*)", "Q{u}f", "1")]},
+         "assertion-unsupported"),
+        # a difference on an earlier pair decides, a later undecidable pair does not hide it
+        ("<not><assert-deep-eq>1, 2</assert-deep-eq></not>",
+         {"R": [("xs:integer", None, "2"), ("function(*)", "Q{u}f", "1")],
+          "V1": [("xs:integer", None, "1"), ("function(*)", "Q{u}f", "1")]}, "pass"),
+        ("<assert-deep-eq>1, 2</assert-deep-eq>",
+         {"R": [("xs:integer", None, "1"), ("function(*)", "Q{u}f", "1")],
+          "V1": [("xs:integer", None, "1"), ("function(*)", "Q{u}f", "1")]}, "assertion-unsupported"),
         ("<assert-false/>", {"R": items(b_true)}, "fail"),
         ("<assert-empty/>", {"R": []}, "pass"),
         ("<assert-empty/>", {"R": items(i1)}, "fail"),

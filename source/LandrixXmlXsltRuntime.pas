@@ -1222,6 +1222,9 @@ procedure TTreeReceiver.AddItem(const It: TLandrixXmlXPathItem);
 var
   S: TLandrixXmlUtf8;
 begin
+  { XSLT 3.0 5.7.1: no function item in the content of a node }
+  if It.Kind in LandrixXmlXPathFunctionItemKinds then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE0450', 'a function item cannot be added to a tree');
   if It.Kind <> xikNode then
   begin
     S := FRun.Evaluator.ItemString(It);
@@ -1640,6 +1643,12 @@ begin
     Def.Name := LandrixXmlUtf8ToString(XsltClarkOf(FC.FunctionUris[I], FC.FunctionNames[I]));
     Def.Host := Host;
     Def.Tag := I;
+    { current-group#0 and current-grouping-key#0 fail where they are
+      evaluated, as in Saxon (current#0 fails when called, see Host) }
+    if I = XfnCurrentGroup then
+      Def.ReferenceError := 'XTDE1061'
+    else if I = XfnCurrentGroupingKey then
+      Def.ReferenceError := 'XTDE1071';
     FDefs.Add(Def);
     FFunctions.Add(Def);
   end;
@@ -2003,7 +2012,9 @@ begin
   if S.Count = 0 then
     Result := LandrixXmlXPathStringItem('')
   else
-    Result := LandrixXmlXPathStringItem(FEvaluator.ItemString(S.Items[0]));
+    { fn:string of the first item (FOTY0014 for a function item, as in
+      Saxon) }
+    Result := LandrixXmlXPathStringItem(FEvaluator.ItemStringValue(S.Items[0]));
 end;
 
 function TRun.FirstNumberSeq(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -2116,8 +2127,9 @@ begin
     (global variables, keys) }
   CheckStack(@Slot, '', 0, 0);
   { a caller in XPath 1.0 compatibility mode: HostCompatible converts the
-    arguments and comes back here (FArgumentsConverted) }
-  if not FArgumentsConverted and (Evaluator.CallerExpression <> nil) and
+    arguments and comes back here (FArgumentsConverted); not in a dynamic
+    call (a function item), which converts as XPath 2.0 does }
+  if not FArgumentsConverted and not Evaluator.DynamicHostCall and (Evaluator.CallerExpression <> nil) and
     Evaluator.CallerExpression.XPath10Compatible then
   begin
     Result := HostCompatible(Evaluator, Def, Args, Focus);
@@ -2177,7 +2189,15 @@ begin
     XfnFormatNumber2, XfnFormatNumber3:
       Result := FormatNumber(Args);
     XfnRegexGroup:
-      Result := RegexGroup(Args[0]);
+      { through a function item: the argument converted, but no
+        captured groups (the empty string, as in Saxon) }
+      if Evaluator.DynamicHostCall then
+      begin
+        FEvaluator.ConvertSequence(Args[0], FIntegerType, 'regex-group()');
+        Result := LandrixXmlXPathStringItem('');
+      end
+      else
+        Result := RegexGroup(Args[0]);
     XfnFormatDateTime2, XfnFormatDateTime5:
       Result := FormatDate(xdkDateTime, Args);
     XfnFormatDate2, XfnFormatDate5:
@@ -2186,6 +2206,10 @@ begin
       Result := FormatDate(xdkTime, Args);
     XfnCurrent:
       begin
+        { called through a function item: no current item (as in Saxon) }
+        if Evaluator.DynamicHostCall then
+          raise ELandrixXmlXPathError.CreateXPath('XTDE1360', 'current() called through a function item ' +
+            'has no current item');
         { the node the evaluator has (also that of a global variable
           being evaluated), else an atomic item of the instruction; an
           absent focus is that of a global without a source (an

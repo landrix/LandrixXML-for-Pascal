@@ -1,0 +1,1 @@
+<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:param name="p" select="1"/><xsl:key name="k" match="doc" use="(abs#1, 1)[position() = $p]"/><xsl:template match="/"><out><xsl:value-of select="count(key('k', 1))"/></out></xsl:template></xsl:stylesheet>

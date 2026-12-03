@@ -802,6 +802,10 @@ begin
     'duplicate function');
   CheckLoadError('<pattern id="A"><rule context="p:a[@k = current ()/@k]" id="" line="1"/></pattern>',
     xecUnsupported, 'current() in a context');
+  { a reference current#0 is no use of current() (its call fails) }
+  Rules := SmallRules('<pattern id="A"><rule context="p:a[function-arity(current#0) = 0]" id="" line="1"/>' +
+    '</pattern>');
+  Rules.Free;
   CheckLoadError('<pattern id="A"><rule context="document-node(element(p:r))" id="" line="1"/></pattern>',
     xecUnsupported, 'document-node() with an argument');
   CheckLoadError('<pattern id="A"><rule context="p:a intersect p:a" id="" line="1"/></pattern>',

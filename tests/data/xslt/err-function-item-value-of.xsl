@@ -1,0 +1,1 @@
+<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:param name="p" select="1"/><xsl:template match="/"><out><xsl:value-of select="(abs#1, 1)[position() = $p]"/></out></xsl:template></xsl:stylesheet>

@@ -438,6 +438,9 @@ def norm_ours(lines):
             # the helper writes the expanded name before the string value;
             # the oracle writes the string value only
             out.append("xs:QName " + unesc(l.split(" ", 2)[2]))
+        elif l.startswith("function(*) "):
+            # the oracle writes "function" for a function item
+            out.append("function")
         else:
             out.append(unesc(l))
     return out

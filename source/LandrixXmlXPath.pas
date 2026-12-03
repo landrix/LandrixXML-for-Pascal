@@ -95,7 +95,10 @@ type
     xakLet,           { let (XPath 3.0): as for, last = return; Slots }
     xakInstanceOf,    { Children = operand; SequenceType }
     xakTreat,         { Children = operand; SequenceType }
-    xakSimpleMap      { E1 ! E2 ! ... (XPath 3.0): Children = the operands }
+    xakSimpleMap,     { E1 ! E2 ! ... (XPath 3.0): Children = the operands }
+    xakFunctionRef,   { name#N (XPath 3.0): Op as xakFunction; NamespaceUri, LocalName, Arity; Text: the prefix of
+                        the name; FunctionFlags: xffFocus for a focus-dependent built-in }
+    xakDynamicCall    { E(args) (XPath 3.0): Children = the function expression, then the arguments }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -122,7 +125,11 @@ type
     (xikGYearMonth to xikGMonth), the binary types (xikHexBinary,
     xikBase64Binary) and xikQName; xikAnyAtomic (abstract), xikNumeric
     (the union type xs:numeric of XPath 3.1: xs:double, xs:float and
-    xs:decimal) and xikNone (no type) only label types. }
+    xs:decimal) and xikNone (no type) only label types. xikFunction is
+    a function item of XPath 3.0 (profile xppSaxon; a named function
+    reference such as abs#1): neither a node nor an atomic value (see
+    LandrixXmlXPathFunctionItemKinds); it has no string value and no
+    effective boolean value. }
   TLandrixXmlXPathItemKind = (xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikBoolean, xikInteger,
     xikDecimal, xikDouble, xikDate, xikDateTime, xikTime, xikFloat, xikAnyAtomic, xikNone,
     xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte, xikNonNegativeInteger,
@@ -130,9 +137,14 @@ type
     xikNormalizedString, xikToken, xikLanguage, xikNMTOKEN, xikName, xikNCName, xikID, xikIDREF, xikENTITY,
     xikDuration, xikYearMonthDuration, xikDayTimeDuration,
     xikGYearMonth, xikGYear, xikGMonthDay, xikGDay, xikGMonth, xikHexBinary, xikBase64Binary, xikQName,
-    xikNumeric);
+    xikNumeric, xikFunction);
 
+const
+  { The kinds of the items that are neither nodes nor atomic values (the
+    function items; maps and arrays will join them). }
+  LandrixXmlXPathFunctionItemKinds = [xikFunction];
 
+type
   { Sequence types: the declared type of a variable, parameter or function
     result. Occurrence: exactly one, ?, * and +. }
   TLandrixXmlXPathOccurrence = (xocOne, xocOptional, xocMany, xocOneOrMore);
@@ -209,8 +221,13 @@ type
     AllowEmpty: Boolean;
     { instance of, treat as; a step with the node test xntKindTest }
     SequenceType: TLandrixXmlXPathSequenceType;
-    { the call of a user function: its flags in the static context }
+    { the call of a user function: its flags in the static context; a
+      named function reference: those of the user function, xffFocus for
+      a focus-dependent built-in, xffVolatile for another context-dependent
+      one }
     FunctionFlags: TLandrixXmlXPathFunctionFlags;
+    { a named function reference: the number of arguments }
+    Arity: Integer;
     { 1-based byte index into the expression text (messages print it
       0-based as "offset") }
     Position: Integer;
@@ -260,7 +277,9 @@ type
     xfnMathPi, xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathPow, xfnMathSqrt,
     xfnMathSin, xfnMathCos, xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathAtan2,
     { XPath 3.1: the constructor of the union type xs:numeric }
-    xfnXsNumeric
+    xfnXsNumeric,
+    { XPath 3.0: function items }
+    xfnFunctionName, xfnFunctionArity
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -391,12 +410,21 @@ type
     FDefaultElementNamespace: TLandrixXmlUtf8;
     FNsPrefixes: TLandrixXmlUtf8Array;
     FNsUris: TLandrixXmlUtf8Array;
+    FIsCall: Boolean;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
     function GetNodeCount: Integer;
     { called once, after an interface holds the object: a failed compile
       frees it through that reference }
     procedure Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
   public
+    { The code of a call of the built-in function Id with Arity arguments,
+      argument K the value of local slot K (FirstLocalSlot 0, SlotCount
+      Arity), compiled for Profile without XPath 1.0 compatibility: the
+      evaluator calls a function item of a built-in function through it.
+      The namespaces and the default element namespace are those of
+      Namespaces (nil: xml, xs and fn). Ref holds the result. }
+    class function CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer; Profile: TLandrixXmlXPathProfile;
+      Namespaces: TLandrixXmlXPathCode; out Ref: IInterface): TLandrixXmlXPathCode;
     { The namespaces of the static context when the expression was compiled
       (xml, xs and fn included); a cast to xs:QName resolves its prefix
       with them. False if Prefix is not bound. }
@@ -418,6 +446,9 @@ type
       expression from a later one at the same address (the evaluator
       keeps values per expression) }
     property Serial: Int64 read FSerial;
+    { made by CreateCall: it has no part worth keeping a value of, so the
+      evaluator keeps none (no cache entry; Serial is 0) }
+    property IsCall: Boolean read FIsCall;
     { the static context's profile when compiled }
     property Profile: TLandrixXmlXPathProfile read FProfile;
     { the static context's XPath 1.0 compatibility mode when compiled }
@@ -469,7 +500,8 @@ type
   { The name and number of arguments of a built-in function, for messages
     and the evaluator. }
 function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
-{ "xs:" and the local name of an atomic type; "node()" for xikNode. }
+{ "xs:" and the local name of an atomic type; "node()" for xikNode,
+  "function(*)" for xikFunction. }
 function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
 { The atomic type with this local name in the xs namespace; xikNone if it
   is not supported. }
@@ -488,6 +520,11 @@ function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   Profile: TLandrixXmlXPathProfile; out Signature: TLandrixXmlXPathSignature): Boolean;
+
+{ Undocumented, for the evaluator: a number counted up under a lock, never
+  the same twice in a process (the serials of expressions and of user
+  function definitions). }
+function LandrixXmlXPathNextSerial: Int64;
 
 { Parses an XPath 2.0 SequenceType ("xs:decimal?", "element(a)*",
   "document-node(element(*, xs:untyped))", "empty-sequence()"); the
@@ -731,7 +768,9 @@ const
     (Name: 'acos'; Xs: False),
     (Name: 'atan'; Xs: False),
     (Name: 'atan2'; Xs: False),
-    (Name: 'numeric'; Xs: True)
+    (Name: 'numeric'; Xs: True),
+    (Name: 'function-name'; Xs: False),
+    (Name: 'function-arity'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -741,7 +780,7 @@ const
     'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte', 'positiveInteger',
     'normalizedString', 'token', 'language', 'NMTOKEN', 'Name', 'NCName', 'ID', 'IDREF', 'ENTITY',
     'duration', 'yearMonthDuration', 'dayTimeDuration', 'gYearMonth', 'gYear', 'gMonthDay', 'gDay', 'gMonth',
-    'hexBinary', 'base64Binary', 'QName', 'numeric');
+    'hexBinary', 'base64Binary', 'QName', 'numeric', '');
 
 function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 begin
@@ -769,6 +808,8 @@ function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
 begin
   if T = xikNode then
     Result := 'node()'
+  else if T = xikFunction then
+    Result := 'function(*)'
   else
     Result := 'xs:' + AtomicNames[T];
 end;
@@ -1162,6 +1203,7 @@ type
     function ParseNodeTest(Step: Integer): Boolean;
     function ParsePrimary: Integer;
     function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer): Integer;
+    function ParseFunctionRef: Integer;
     procedure ParsePredicates(Node: Integer);
     procedure ParseSingleType(Node: Integer);
     function ParseSequenceType: TLandrixXmlXPathSequenceType;
@@ -1597,6 +1639,12 @@ begin
         Symbol(1);
     '(', ')', '[', ']', ',', '@', '=', '+', '-', '?':
       Symbol(1);
+    '#':
+      { a named function reference (XPath 3.0) }
+      if FContext.Profile <> xppXPath20 then
+        Symbol(1)
+      else
+        Error('unexpected character', Start);
   else
     if IsBraced then
     begin
@@ -1720,6 +1768,8 @@ begin
   FNodes[Result].DoubleValue := LandrixXmlDoubleZero(False);
   FNodes[Result].AtomicType := xikNone;
   FNodes[Result].AllowEmpty := False;
+  FNodes[Result].FunctionFlags := [];
+  FNodes[Result].Arity := 0;
   FNodes[Result].Position := Position;
   Inc(FCount);
 end;
@@ -2715,7 +2765,7 @@ const
 
 function TParser.ParseStep: Integer;
 var
-  Step: Integer;
+  Step, Filter: Integer;
   A: TLandrixXmlXPathAxis;
   Found: Boolean;
 begin
@@ -2766,8 +2816,9 @@ begin
     Exit;
   end;
   { a name test or kind test on the child axis (the attribute axis for
-    attribute()), else a filter expression }
-  if FToken.Kind = tkName then
+    attribute()), else a postfix expression (a named function reference
+    name#N too) }
+  if (FToken.Kind = tkName) and not ((FContext.Profile <> xppXPath20) and NextIsSymbol('#')) then
   begin
     Step := NewNode(xakStep, FToken.Position);
     FNodes[Step].Axis := xaxChild;
@@ -2784,13 +2835,43 @@ begin
     Dec(FCount);
   end;
   Result := ParsePrimary;
-  if IsSymbol('[') then
-  begin
-    Step := NewNode(xakFilter, FNodes[Result].Position);
-    AddChild(Step, Result);
-    ParsePredicates(Step);
-    Result := Step;
-  end;
+  { predicates and (Saxon profile) dynamic calls in the order written:
+    $f(1)[2](3) calls the second item of the first call's result; the
+    predicates in a row form one filter }
+  Filter := -1;
+  while True do
+    if IsSymbol('[') then
+    begin
+      if Filter < 0 then
+      begin
+        Filter := NewNode(xakFilter, FNodes[Result].Position);
+        AddChild(Filter, Result);
+        Result := Filter;
+      end;
+      Next;
+      AddPredicate(Filter, ParseExpr);
+      Expect(']');
+    end
+    else if IsSymbol('(') and (FContext.Profile <> xppXPath20) then
+    begin
+      Step := NewNode(xakDynamicCall, FToken.Position);
+      AddChild(Step, Result);
+      Next;
+      if not IsSymbol(')') then
+      begin
+        AddChild(Step, ParseExprSingle);
+        while IsSymbol(',') do
+        begin
+          Next;
+          AddChild(Step, ParseExprSingle);
+        end;
+      end;
+      Expect(')');
+      Result := Step;
+      Filter := -1;
+    end
+    else
+      Break;
 end;
 
 { A name test or kind test at the current token; False (nothing consumed)
@@ -2968,6 +3049,9 @@ begin
         Next;
       end;
     tkName:
+      if (FContext.Profile <> xppXPath20) and NextIsSymbol('#') then
+        Result := ParseFunctionRef
+      else
       begin
         if not NextIsSymbol('(') then
           Error('unexpected "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
@@ -3054,6 +3138,122 @@ begin
     end;
   if not Found then
     ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Args), Position);
+end;
+
+{ The names XPath 3.1 reserves (appendix A.3): unprefixed, they name no
+  function. }
+function IsReservedFunctionName(const Name: TLandrixXmlUtf8): Boolean;
+begin
+  Result := (Name = 'attribute') or (Name = 'comment') or (Name = 'document-node') or (Name = 'element') or
+    (Name = 'empty-sequence') or (Name = 'function') or (Name = 'if') or (Name = 'item') or (Name = 'map') or
+    (Name = 'namespace-node') or (Name = 'node') or (Name = 'processing-instruction') or
+    (Name = 'schema-attribute') or (Name = 'schema-element') or (Name = 'switch') or (Name = 'text') or
+    (Name = 'typeswitch') or (Name = 'array');
+end;
+
+const
+  { the context-dependent built-ins (F&O 3.1 section 1.7.4) whose value
+    depends on the static context only, as this library has it }
+  StaticContextFunctions = [xfnXsQName, xfnDefaultCollation, xfnStaticBaseUri, xfnCompare, xfnContains,
+    xfnContainsToken, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnResolveUri,
+    xfnFormatNumber, xfnFormatInteger, xfnFormatDate, xfnFormatTime, xfnFormatDateTime, xfnParseXml,
+    xfnParseXmlFragment];
+
+{ A named function reference (XPath 3.0, Saxon profile): EQName "#"
+  IntegerLiteral, a user function of the static context first, then the
+  built-ins (XPST0017 if there is none of that name and arity; FOAR0002
+  for an arity beyond the integers of 32 bits, as in Saxon). }
+function TParser.ParseFunctionRef: Integer;
+var
+  Name, Uri, Local, Prefix, Digits: TLandrixXmlUtf8;
+  Id: TLandrixXmlXPathFunctionId;
+  Found, Big: Boolean;
+  Position, Arity, User, Row, I, D: Integer;
+begin
+  Name := FToken.Text;
+  Position := FToken.Position;
+  if NameHasWildcard(Name) then
+    Error('a wildcard cannot be followed by "#"', Position);
+  if IsReservedFunctionName(Name) then
+    Error('unexpected "' + LandrixXmlUtf8ToString(Name) + '#"', Position);
+  ResolveName(Name, Position, ndFunction, Uri, Local);
+  { the prefix as written (none for an EQName or an unprefixed name) }
+  Prefix := '';
+  if (Length(Name) < 2) or (Name[1] <> 'Q') or (Name[2] <> '{') then
+  begin
+    for I := 1 to Length(Name) do
+      if Name[I] = ':' then
+      begin
+        Prefix := Copy(Name, 1, I - 1);
+        Break;
+      end;
+  end;
+  Next;
+  Expect('#');
+  if FToken.Kind <> tkInteger then
+    Error('an integer literal was expected after "#"', FToken.Position);
+  Digits := FToken.Text;
+  Arity := 0;
+  Big := False;
+  for I := 1 to Length(Digits) do
+  begin
+    D := Ord(Digits[I]) - Ord('0');
+    if Big or (Arity > (MaxInt - D) div 10) then
+      Big := True
+    else
+      Arity := 10 * Arity + D;
+  end;
+  Next;
+  if Big then
+    ErrorCode('FOAR0002', 'the arity of ' + LandrixXmlUtf8ToString(Name) + '#' +
+      LandrixXmlUtf8ToString(Digits) + ' is too large', Position);
+  Result := NewNode(xakFunctionRef, Position);
+  FNodes[Result].NamespaceUri := Uri;
+  FNodes[Result].LocalName := Local;
+  FNodes[Result].Arity := Arity;
+  User := FContext.FindFunction(Uri, Local, Arity);
+  if User >= 0 then
+  begin
+    FNodes[Result].Op := -1 - User;
+    FNodes[Result].FunctionFlags := FContext.FFunctions[User].Flags;
+    FNodes[Result].Text := Prefix;
+    Exit;
+  end;
+  Found := False;
+  for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+    if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, FContext.Profile) and
+      (Uri = FunctionUri(Id)) then
+    begin
+      Row := FindRow(Id, Arity, FContext.Profile);
+      if Row < 0 then
+        Break;
+      Found := True;
+      FNodes[Result].Op := Ord(Id);
+      if Functions[Id].Xs then
+      begin
+        FNodes[Result].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
+        FNodes[Result].Text := 'xs';
+      end
+      else if Id in [xfnMathPi .. xfnMathAtan2] then
+        FNodes[Result].Text := 'math'
+      else
+        FNodes[Result].Text := 'fn';
+      { the focus is taken when the reference is evaluated; one that
+        depends on the rest of the dynamic context (the time, the
+        implicit time zone in comparisons, the documents) takes that and
+        is marked xffVolatile; one that depends on the static context
+        only (namespaces, the codepoint collation, the base URI, the
+        decimal formats) is valid everywhere, and so is current#0, whose
+        call always fails (XTDE1360) }
+      if xfpFocusDependent in Signatures[Row].Properties then
+        FNodes[Result].FunctionFlags := [xffFocus]
+      else if (xfpContextDependent in Signatures[Row].Properties) and not (Id in StaticContextFunctions) and
+        (Id <> xfnCurrent) then
+        FNodes[Result].FunctionFlags := [xffVolatile];
+      Break;
+    end;
+  if not Found then
+    ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Arity), Position);
 end;
 
 { --- sequence types --------------------------------------------------- }
@@ -3181,18 +3381,23 @@ end;
 
 { --- TLandrixXmlXPathExpression ---------------------------------------- }
 
+function LandrixXmlXPathNextSerial: Int64;
+begin
+  CounterLock.BeginWrite;
+  try
+    Inc(ExpressionCounter);
+    Result := ExpressionCounter;
+  finally
+    CounterLock.EndWrite;
+  end;
+end;
+
 procedure TLandrixXmlXPathCode.Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
 var
   P: TParser;
 begin
   FText := Text;
-  CounterLock.BeginWrite;
-  try
-    Inc(ExpressionCounter);
-    FSerial := ExpressionCounter;
-  finally
-    CounterLock.EndWrite;
-  end;
+  FSerial := LandrixXmlXPathNextSerial;
   P := TParser.Create(Text, Context);
   try
     FRoot := P.Parse;
@@ -3207,6 +3412,82 @@ begin
     FNsUris := Copy(P.FContext.FUris, 0, Length(P.FContext.FUris));
   finally
     P.Free;
+  end;
+end;
+
+class function TLandrixXmlXPathCode.CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
+  Profile: TLandrixXmlXPathProfile; Namespaces: TLandrixXmlXPathCode; out Ref: IInterface): TLandrixXmlXPathCode;
+var
+  I: Integer;
+  Defaults: TLandrixXmlXPathStaticContext;
+  C: TLandrixXmlXPathCode;
+
+  procedure InitNode(K: Integer; Kind: TLandrixXmlXPathAstKind);
+  begin
+    C.FNodes[K].Kind := Kind;
+    C.FNodes[K].Op := 0;
+    C.FNodes[K].Children := nil;
+    C.FNodes[K].Predicates := nil;
+    C.FNodes[K].Slots := nil;
+    C.FNodes[K].Slot := -1;
+    C.FNodes[K].Axis := xaxChild;
+    C.FNodes[K].NodeTest := xntAnyNode;
+    C.FNodes[K].NamespaceUri := '';
+    C.FNodes[K].LocalName := '';
+    C.FNodes[K].RootStart := False;
+    C.FNodes[K].Text := '';
+    C.FNodes[K].Decimal := LandrixXmlDecimalZero;
+    C.FNodes[K].DoubleValue := LandrixXmlDoubleZero(False);
+    C.FNodes[K].AtomicType := xikNone;
+    C.FNodes[K].AllowEmpty := False;
+    C.FNodes[K].FunctionFlags := [];
+    C.FNodes[K].Arity := 0;
+    C.FNodes[K].Position := 1;
+  end;
+
+begin
+  if (Arity < 0) or (FindRow(Id, Arity, Profile) < 0) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'CreateCall: ' + LandrixXmlXPathFunctionName(Id) + '#' +
+      IntToStr(Arity) + ' does not exist');
+  C := TLandrixXmlXPathCode.Create;
+  Ref := C;
+  Result := C;
+  C.FText := LandrixXmlStringToUtf8(LandrixXmlXPathFunctionName(Id) + '#' + IntToStr(Arity));
+  { no serial: the evaluator keeps no values for it (IsCall) }
+  C.FSerial := 0;
+  C.FIsCall := True;
+  SetLength(C.FNodes, Arity + 1);
+  InitNode(0, xakFunction);
+  C.FNodes[0].Op := Ord(Id);
+  if Functions[Id].Xs then
+    C.FNodes[0].AtomicType := LandrixXmlXPathAtomicTypeByName(LandrixXmlStringToUtf8(Functions[Id].Name));
+  SetLength(C.FNodes[0].Children, Arity);
+  for I := 1 to Arity do
+  begin
+    InitNode(I, xakVariable);
+    C.FNodes[I].Slot := I - 1;
+    C.FNodes[0].Children[I - 1] := I;
+  end;
+  C.FRoot := 0;
+  C.FSlotCount := Arity;
+  C.FFirstLocalSlot := 0;
+  C.FProfile := Profile;
+  C.FXPath10Compatible := False;
+  if Namespaces <> nil then
+  begin
+    C.FDefaultElementNamespace := Namespaces.FDefaultElementNamespace;
+    C.FNsPrefixes := Copy(Namespaces.FNsPrefixes, 0, Length(Namespaces.FNsPrefixes));
+    C.FNsUris := Copy(Namespaces.FNsUris, 0, Length(Namespaces.FNsUris));
+  end
+  else
+  begin
+    Defaults := TLandrixXmlXPathStaticContext.Create;
+    try
+      C.FNsPrefixes := Copy(Defaults.FPrefixes, 0, Length(Defaults.FPrefixes));
+      C.FNsUris := Copy(Defaults.FUris, 0, Length(Defaults.FUris));
+    finally
+      Defaults.Free;
+    end;
   end;
 end;
 

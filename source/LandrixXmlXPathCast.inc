@@ -22,6 +22,11 @@ begin
       Result := LandrixXmlDoubleFormat(ItemDouble(Item));
     xikFloat:
       Result := LandrixXmlDoubleFormatFloat(ItemDouble(Item));
+    xikFunction:
+      begin
+        Fail('FOTY0014', 'a function item has no string value');
+        Result := '';
+      end;
   else
     Result := Item.Text;
   end;
@@ -39,7 +44,7 @@ begin
     Exit;
   end;
   if S.Count > 1 then
-    Fail('FORG0006', 'the effective boolean value of a sequence of several atomic values');
+    Fail('FORG0006', 'the effective boolean value of a sequence of several items that starts with no node');
   case BasicKind(S.Items[0].Kind) of
     xikBoolean:
       Result := ItemBoolean(S.Items[0]);

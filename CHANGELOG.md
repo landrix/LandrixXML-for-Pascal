@@ -7,6 +7,52 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Function items in the XPath profile `xppSaxon` (XPath 3.0): named
+  function references (`abs#1`, `fn:concat#3`, `Q{uri}local#2`,
+  `xs:integer#1`, user functions of the static context), dynamic function
+  calls (`$f(-3)`, `(abs#1)(-3)`, predicates and calls in the order
+  written), and the functions `function-name` and `function-arity`. A
+  built-in function is called through a small compiled call of it,
+  without XPath 1.0 compatibility mode (as Saxon); a reference to a
+  focus-dependent function takes the focus when it is evaluated. The item
+  kind `xikFunction` is new in `TLandrixXmlXPathItemKind` (appended), with
+  the set `LandrixXmlXPathFunctionItemKinds`: a function item is neither a
+  node nor an atomic value. `TLandrixXmlXPathResult` gives it the kind
+  `xikFunction`, the node -1 and the type name `function(*)`;
+  `StringValueUtf8` raises FOTY0014 and `AsBoolean` FORG0006 for it.
+  Atomization raises FOTY0013, also in simple content
+  (`TLandrixXmlXPathEvaluator.EvaluateString`, `xsl:value-of`, attribute
+  value templates, `xsl:attribute` content, Schematron messages) and in
+  sort, grouping and `xsl:key` keys (in element content and temporary
+  trees XSLT raises XTDE0450, as Saxon); `deep-equal` of two function items raises FOTY0015,
+  `serialize` SENR0001. The arity of a reference may be any 32-bit
+  integer (`concat#123456`), a larger one raises FOAR0002. A reference
+  to a built-in function that depends on neither the focus nor the
+  dynamic context (`abs#1`, `xs:QName#1`, `contains#2`) stays valid
+  after its expression and its evaluator are freed. One that took the
+  focus or the dynamic context (`name#0`, `current-dateTime#0`,
+  `doc#1`) raises FOER0000 when it is called in another evaluator or
+  after the evaluator's dynamic context or tree changed
+  (`ImplicitTimeZone`, `CurrentDateTime`, `AddDocument`, `ClearCache`).
+  One of a user function raises FOER0000 in another evaluator and when
+  its definition is no longer in `Functions` (each
+  `TLandrixXmlXPathFunctionDef` has a new `Serial` for this); a host
+  function's item also took the focus. `current#0` (XPath, Schematron
+  and XSLT) can be referred to, but calling it raises XTDE1360, as
+  Saxon does in XSLT; the item belongs to no evaluator, and a reference
+  in a Schematron rule context is no use of `current()`. A declared type `function(*)` takes function items. In XSLT
+  a dynamic call of a stylesheet function converts the arguments as
+  XPath 2.0 does (also in a backwards compatible stylesheet);
+  `current-group#0` and `current-grouping-key#0` raise XTDE1061 and
+  XTDE1071 where the reference is evaluated, and `regex-group#1` called
+  through a function item converts its argument and gives the empty
+  string, as in Saxon. A function item as a string argument of an XSLT
+  function in a backwards compatible stylesheet raises FOTY0014
+  (`fn:string` of the first item). In the
+  QT3 run of the Saxon profile 540 more cases pass (18,218 of 20,768).
+
 ### Changed
 
 - The compiled form of an XPath expression is a reference counted object

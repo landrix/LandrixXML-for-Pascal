@@ -602,7 +602,10 @@ begin
   end;
   FExpressions.Add(Result);
   for I := 0 to Result.NodeCount - 1 do
-    if (Result.Nodes[I].Kind = xakFunction) and (Result.Nodes[I].Op = Ord(xfnDocument)) then
+    if (Result.Nodes[I].Kind = xakFunctionRef) and (Result.Nodes[I].Op = Ord(xfnDocument)) then
+      raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Where +
+        ': document() is only supported in a call with a string literal')
+    else if (Result.Nodes[I].Kind = xakFunction) and (Result.Nodes[I].Op = Ord(xfnDocument)) then
     begin
       if Result.Nodes[Result.Nodes[I].Children[0]].Kind <> xakString then
         raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Where +
@@ -759,6 +762,8 @@ var
   begin
     Result := False;
     for J := 0 to Expr.NodeCount - 1 do
+      { a call; a reference current#0 is no use (its call fails with
+        XTDE1360) }
       if (Expr.Nodes[J].Kind = xakFunction) and (Expr.Nodes[J].Op = Ord(xfnCurrent)) then
       begin
         Result := True;

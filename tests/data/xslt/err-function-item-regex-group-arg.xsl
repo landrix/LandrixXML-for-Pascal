@@ -1,0 +1,1 @@
+<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><out><xsl:analyze-string select="'abc'" regex="(b)"><xsl:matching-substring><xsl:value-of select="regex-group#1('abc')"/></xsl:matching-substring></xsl:analyze-string></out></xsl:template></xsl:stylesheet>
