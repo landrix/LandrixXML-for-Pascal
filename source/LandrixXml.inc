@@ -13,6 +13,17 @@
   { Note 6058 "call to subroutine marked as inline is not inlined" is about
     RTL routines (Move, CompareMem) on some targets, not about our code. }
   {$WARN 6058 OFF}
+  { Warning 6060 "case statement does not handle all possible cases"
+    (known from FPC 3.2.4 on, reported by 3.3.1 since 2026-11): the case
+    statements on enumerations handle the values they mean, the others
+    fall through on purpose. }
+  { not $IF: Delphi 6 evaluates it inside IFDEF FPC; not 3.2.2 and the
+    3.2.3 snapshots, which do not know the number }
+  {$IFNDEF VER3_2_2}
+    {$IFNDEF VER3_2_3}
+      {$WARN 6060 OFF}
+    {$ENDIF}
+  {$ENDIF}
 {$ENDIF}
 
 {$B-} { short-circuit boolean evaluation }

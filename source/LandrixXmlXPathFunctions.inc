@@ -376,10 +376,14 @@ var
     Result := (N - P + 1 = Length(S)) and At(S);
   end;
 
+  { a loop, not Move: FPC 3.2.4 on aarch64-darwin notes that it cannot
+    inline Move in a nested routine }
   procedure Append(From, Count: Integer);
+  var
+    K: Integer;
   begin
-    if Count > 0 then
-      Move(Path[From], Result[W + 1], Count);
+    for K := 0 to Count - 1 do
+      Result[W + 1 + K] := Path[From + K];
     Inc(W, Count);
   end;
 

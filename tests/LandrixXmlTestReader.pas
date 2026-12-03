@@ -688,6 +688,12 @@ begin
 end;
 {$IFDEF FPC}
   {$POP}
+  { FPC 3.3.1 loses this setting of LandrixXml.inc at $POP }
+  {$IFNDEF VER3_2_2}
+    {$IFNDEF VER3_2_3}
+      {$WARN 6060 OFF}
+    {$ENDIF}
+  {$ENDIF}
 {$ENDIF}
 
 procedure TestHandler;
