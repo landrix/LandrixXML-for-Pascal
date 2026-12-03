@@ -52,6 +52,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function in a backwards compatible stylesheet raises FOTY0014
   (`fn:string` of the first item). In the
   QT3 run of the Saxon profile 540 more cases pass (18,218 of 20,768).
+- Inline functions in the XPath profile `xppSaxon` (XPath 3.0):
+  `function($a as xs:integer, $b) as xs:integer { $a + $b }`, types
+  optional, an empty body `{}` (XPath 3.1), XQST0039 for a parameter
+  declared twice. The variables of the surroundings that the body uses
+  are taken by value when the item is created (also global and XSLT
+  variables; an error of such a variable is raised there, as in Saxon),
+  so items made in a loop keep their own values and nested inline
+  functions take them through the outer one. In the body the focus is
+  absent (XPDY0002); in XSLT `current()` raises XTDE1360,
+  `current-group()` XTDE1061, `current-grouping-key()` XTDE1071 and
+  `regex-group()` gives the empty string there, as in Saxon. Arguments
+  and result are converted to the declared types; a parameter of a typed
+  function type takes an inline function whose declared types match it,
+  other function items of the same arity raise an unsupported error
+  (function coercion is still to come), those of another arity XPTY0004.
+  Every call counts against `MaxDepth` and the stack budget, so a function applied to itself 100,000 times stops with
+  FOER0000. An item without captured nodes and without a reference to a
+  user function stays valid after its expression and evaluator are
+  freed; otherwise it belongs to its evaluator as a function reference
+  does. A captured function item keeps its own binding (a captured
+  `implicit-timezone#0` still fails in another evaluator). `function-name` gives the
+  empty sequence. A typed function test of the same arity is decided
+  for an inline function when its declared types decide it (otherwise
+  still unsupported). `TLandrixXmlXPathEvaluator.InlineHostCall`
+  (undocumented, for host functions) tells a call from the body of an
+  inline function. In XPath 2.0 (`xppXPath20`) `function(` stays a
+  function call. In the QT3 run of the Saxon profile 67 more cases pass
+  (18,285 of 20,768).
 
 ### Changed
 

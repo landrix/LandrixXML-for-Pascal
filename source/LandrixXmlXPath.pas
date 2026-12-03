@@ -98,7 +98,13 @@ type
     xakSimpleMap,     { E1 ! E2 ! ... (XPath 3.0): Children = the operands }
     xakFunctionRef,   { name#N (XPath 3.0): Op as xakFunction; NamespaceUri, LocalName, Arity; Text: the prefix of
                         the name; FunctionFlags: xffFocus for a focus-dependent built-in }
-    xakDynamicCall    { E(args) (XPath 3.0): Children = the function expression, then the arguments }
+    xakDynamicCall,   { E(args) (XPath 3.0): Children = the function expression, then the arguments }
+    xakInlineFunction { function($a as T, ...) as R, the body in braces (XPath 3.0): Children = the captured variables
+                        (xakVariable nodes read where the function is created), then the body; Arity = the
+                        number of parameters; Slots = the parameters' slots, then one slot per captured
+                        variable; ParamTypes; SequenceType = the result type (Declared False: none); Op and
+                        Slot = the first slot and the slot after the last of the body's own range;
+                        FunctionFlags = [xffVolatile] if the body calls or refers to a user function }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -226,8 +232,12 @@ type
       a focus-dependent built-in, xffVolatile for another context-dependent
       one }
     FunctionFlags: TLandrixXmlXPathFunctionFlags;
-    { a named function reference: the number of arguments }
+    { a named function reference: the number of arguments; an inline
+      function: the number of parameters }
     Arity: Integer;
+    { an inline function: the declared parameter types (Declared False:
+      none) }
+    ParamTypes: array of TLandrixXmlXPathSequenceType;
     { 1-based byte index into the expression text (messages print it
       0-based as "offset") }
     Position: Integer;
@@ -1141,6 +1151,16 @@ type
   { how ResolveName treats a name without a prefix }
   TNameDefault = (ndNone, ndFunction, ndElement);
 
+  { an inline function being parsed: its node, the index of its first
+    parameter among the variables in scope, and the variables of the
+    expressions around it that it captures (name and slot in its range) }
+  TInlineScope = record
+    Node: Integer;
+    LocalStart: Integer;
+    CaptureKeys: TLandrixXmlUtf8Array;
+    CaptureSlots: array of Integer;
+  end;
+
   TParser = class
   private
     FSource: TLandrixXmlUtf8;
@@ -1155,6 +1175,9 @@ type
     FLocalNames: TLandrixXmlUtf8Array;
     FLocalSlots: array of Integer;
     FLocalCount: Integer;
+    { the inline functions being parsed, innermost last }
+    FScopes: array of TInlineScope;
+    FScopeCount: Integer;
     { nesting of ExprSingle and unary signs being parsed (MaxNesting), and
       the stack address where Parse started (MaxParseStack) }
     FNesting: Integer;
@@ -1204,6 +1227,8 @@ type
     function ParsePrimary: Integer;
     function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer): Integer;
     function ParseFunctionRef: Integer;
+    function ParseInlineFunction: Integer;
+    function ResolveVariable(const Key, Uri, Local: TLandrixXmlUtf8; Level, Top, Position: Integer): Integer;
     procedure ParsePredicates(Node: Integer);
     procedure ParseSingleType(Node: Integer);
     function ParseSequenceType: TLandrixXmlXPathSequenceType;
@@ -1639,6 +1664,12 @@ begin
         Symbol(1);
     '(', ')', '[', ']', ',', '@', '=', '+', '-', '?':
       Symbol(1);
+    '{', '}':
+      { the body of an inline function (XPath 3.0) }
+      if FContext.Profile <> xppXPath20 then
+        Symbol(1)
+      else
+        Error('unexpected character', Start);
     '#':
       { a named function reference (XPath 3.0) }
       if FContext.Profile <> xppXPath20 then
@@ -1770,6 +1801,7 @@ begin
   FNodes[Result].AllowEmpty := False;
   FNodes[Result].FunctionFlags := [];
   FNodes[Result].Arity := 0;
+  FNodes[Result].ParamTypes := nil;
   FNodes[Result].Position := Position;
   Inc(FCount);
 end;
@@ -2999,7 +3031,7 @@ end;
 function TParser.ParsePrimary: Integer;
 var
   Uri, Local, Key: TLandrixXmlUtf8;
-  I, Slot: Integer;
+  Slot: Integer;
 begin
   case FToken.Kind of
     tkString:
@@ -3033,15 +3065,7 @@ begin
         Result := NewNode(xakVariable, FToken.Position);
         ResolveName(FToken.Text, FToken.Position, ndNone, Uri, Local);
         Key := Uri + #0 + Local;
-        Slot := -1;
-        for I := FLocalCount - 1 downto 0 do
-          if FLocalNames[I] = Key then
-          begin
-            Slot := FLocalSlots[I];
-            Break;
-          end;
-        if Slot < 0 then
-          Slot := FContext.FindVariable(Uri, Local);
+        Slot := ResolveVariable(Key, Uri, Local, FScopeCount, FLocalCount, FToken.Position);
         if Slot < 0 then
           ErrorCode('XPST0008', 'the variable $' + LandrixXmlUtf8ToString(FToken.Text) + ' is not declared',
             FToken.Position);
@@ -3051,6 +3075,8 @@ begin
     tkName:
       if (FContext.Profile <> xppXPath20) and NextIsSymbol('#') then
         Result := ParseFunctionRef
+      else if (FContext.Profile <> xppXPath20) and (FToken.Text = 'function') and NextIsSymbol('(') then
+        Result := ParseInlineFunction
       else
       begin
         if not NextIsSymbol('(') then
@@ -3158,6 +3184,164 @@ const
     xfnContainsToken, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnResolveUri,
     xfnFormatNumber, xfnFormatInteger, xfnFormatDate, xfnFormatTime, xfnFormatDateTime, xfnParseXml,
     xfnParseXmlFragment];
+
+{ The slot of the variable Key as the expression at inline function level
+  Level sees it, among the variables in scope below Top: a variable of the
+  function itself (a parameter, for, let), a variable it captures (added
+  to it, and to the functions around it, on first use), or at level 0 a
+  variable of the static context. -1 if there is none. }
+function TParser.ResolveVariable(const Key, Uri, Local: TLandrixXmlUtf8; Level, Top, Position: Integer): Integer;
+var
+  I, Low, Source, Capture, N: Integer;
+begin
+  Low := 0;
+  if Level > 0 then
+    Low := FScopes[Level - 1].LocalStart;
+  for I := Top - 1 downto Low do
+    if FLocalNames[I] = Key then
+    begin
+      Result := FLocalSlots[I];
+      Exit;
+    end;
+  if Level = 0 then
+  begin
+    Result := FContext.FindVariable(Uri, Local);
+    Exit;
+  end;
+  for I := 0 to Integer(Length(FScopes[Level - 1].CaptureKeys)) - 1 do
+    if FScopes[Level - 1].CaptureKeys[I] = Key then
+    begin
+      Result := FScopes[Level - 1].CaptureSlots[I];
+      Exit;
+    end;
+  { the variable as the expression around the function sees it where the
+    function begins }
+  Source := ResolveVariable(Key, Uri, Local, Level - 1, FScopes[Level - 1].LocalStart, Position);
+  if Source < 0 then
+  begin
+    Result := -1;
+    Exit;
+  end;
+  Result := FSlotCount;
+  Inc(FSlotCount);
+  Capture := NewNode(xakVariable, Position);
+  FNodes[Capture].Slot := Source;
+  N := FScopes[Level - 1].Node;
+  AddChild(N, Capture);
+  SetLength(FNodes[N].Slots, Length(FNodes[N].Slots) + 1);
+  FNodes[N].Slots[High(FNodes[N].Slots)] := Result;
+  I := Integer(Length(FScopes[Level - 1].CaptureKeys));
+  SetLength(FScopes[Level - 1].CaptureKeys, I + 1);
+  SetLength(FScopes[Level - 1].CaptureSlots, I + 1);
+  FScopes[Level - 1].CaptureKeys[I] := Key;
+  FScopes[Level - 1].CaptureSlots[I] := Result;
+end;
+
+{ An inline function (XPath 3.0, Saxon profile): function($a as T, ...)
+  as R and the body in braces, the types optional, the body may be empty
+  (XPath 3.1). Its
+  parameters, the variables it captures and its own variables (for, let,
+  those of inline functions in it) take the slots from Op to Slot - 1;
+  a call gives them a block of locals of their own. }
+function TParser.ParseInlineFunction: Integer;
+var
+  Uri, Local, Key: TLandrixXmlUtf8;
+  SavedLocals, Slot, I, Body, Level: Integer;
+  T: TLandrixXmlXPathSequenceType;
+begin
+  Result := NewNode(xakInlineFunction, FToken.Position);
+  FNodes[Result].Op := FSlotCount;
+  SavedLocals := FLocalCount;
+  Next;
+  Expect('(');
+  if FScopeCount = Length(FScopes) then
+    SetLength(FScopes, 2 * FScopeCount + 4);
+  FScopes[FScopeCount].Node := Result;
+  FScopes[FScopeCount].LocalStart := FLocalCount;
+  FScopes[FScopeCount].CaptureKeys := nil;
+  FScopes[FScopeCount].CaptureSlots := nil;
+  Inc(FScopeCount);
+  Level := FScopeCount;
+  if not IsSymbol(')') then
+    repeat
+      if FToken.Kind <> tkVariable then
+        Error('a parameter was expected', FToken.Position);
+      ResolveName(FToken.Text, FToken.Position, ndNone, Uri, Local);
+      Key := Uri + #0 + Local;
+      for I := SavedLocals to FLocalCount - 1 do
+        if FLocalNames[I] = Key then
+          ErrorCode('XQST0039', 'the parameter $' + LandrixXmlUtf8ToString(FToken.Text) + ' is declared twice',
+            FToken.Position);
+      Next;
+      if IsName('as') then
+      begin
+        Next;
+        T := ParseSequenceType;
+      end
+      else
+      begin
+        InitSequenceType(T);
+        T.Occurrence := xocMany;
+        T.Declared := False;
+      end;
+      Slot := FSlotCount;
+      Inc(FSlotCount);
+      I := Integer(Length(FNodes[Result].Slots));
+      SetLength(FNodes[Result].Slots, I + 1);
+      FNodes[Result].Slots[I] := Slot;
+      SetLength(FNodes[Result].ParamTypes, I + 1);
+      FNodes[Result].ParamTypes[I] := T;
+      if FLocalCount = Length(FLocalNames) then
+      begin
+        SetLength(FLocalNames, 2 * FLocalCount + 4);
+        SetLength(FLocalSlots, 2 * FLocalCount + 4);
+      end;
+      FLocalNames[FLocalCount] := Key;
+      FLocalSlots[FLocalCount] := Slot;
+      Inc(FLocalCount);
+      if not IsSymbol(',') then
+        Break;
+      Next;
+    until False;
+  Expect(')');
+  FNodes[Result].Arity := Integer(Length(FNodes[Result].Slots));
+  if IsName('as') then
+  begin
+    Next;
+    T := ParseSequenceType;
+  end
+  else
+  begin
+    InitSequenceType(T);
+    T.Occurrence := xocMany;
+    T.Declared := False;
+  end;
+  FNodes[Result].SequenceType := T;
+  if not IsSymbol('{') then
+    Error('"{" was expected', FToken.Position);
+  Next;
+  if IsSymbol('}') then
+    Body := NewNode(xakEmpty, FToken.Position)
+  else
+    Body := ParseExpr;
+  if not IsSymbol('}') then
+    Error('"}" was expected', FToken.Position);
+  Next;
+  { the captured variables were added as children while the body was
+    parsed: the body comes last }
+  AddChild(Result, Body);
+  FNodes[Result].Slot := FSlotCount;
+  { a body that calls or refers to a user function depends on the
+    evaluator's function list }
+  for I := Result + 1 to FCount - 1 do
+    if (FNodes[I].Kind in [xakFunction, xakFunctionRef]) and (FNodes[I].Op < 0) then
+      FNodes[Result].FunctionFlags := [xffVolatile];
+  { Level is this function's: the scopes inside it are closed }
+  FScopeCount := Level - 1;
+  FScopes[FScopeCount].CaptureKeys := nil;
+  FScopes[FScopeCount].CaptureSlots := nil;
+  FLocalCount := SavedLocals;
+end;
 
 { A named function reference (XPath 3.0, Saxon profile): EQName "#"
   IntegerLiteral, a user function of the static context first, then the

@@ -3,7 +3,7 @@
 this machine.
 
   python tools/bench.py [--build build/fpc322-win64] [--repeat 3]
-                        [--only perf,xpath,regex,xslt,kosit] [--update]
+                        [--only perf,xpath,regex,hof,xslt,kosit] [--update]
 
 Scenarios (each run --repeat times, the fastest run counts):
 
@@ -16,6 +16,8 @@ Scenarios (each run --repeat times, the fastest run counts):
   regex  regular expressions with category and block escapes and class
          subtraction over 55,000 code points (what makes the regex-classes
          cases of the W3C XSLT suite slow), QT3 helper
+  hof    inline functions called in loops, made in a loop, as a predicate
+         and applied to themselves (profile saxon), QT3 helper
   xslt   a generated stylesheet (keys, grouping, sorting, numbering,
          recursion, formatting) on the same document with the helper of
          the cross-check (tests/LandrixXmlXsltRun.dpr)
@@ -54,7 +56,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "bench")
 SLOWER = 1.20
 FLOOR = 0.05
-SCENARIOS = ("perf", "xpath", "regex", "xslt", "kosit")
+SCENARIOS = ("perf", "xpath", "regex", "hof", "xslt", "kosit")
 
 
 def esc(s):
@@ -116,6 +118,14 @@ REGEX = [
     "count((32 to 55000)[matches(codepoints-to-string(.), '" + BS + "P{IsCJKUnifiedIdeographs}')])",
 ]
 
+HOF = [
+    "sum(let $f := function($i) { $i * 2 } return for $i in 1 to 200000 return $f($i))",
+    "sum(let $k := 3 return for $i in 1 to 200000 return function($x) { $x + $k }($i))",
+    "count(let $f := function($e) { $e/@group = 'g7' } return //item[$f(.)])",
+    "sum(let $f := function($f, $n) { if ($n le 1) then $n else $f($f, $n - 1) + $f($f, $n - 2) } "
+    "return $f($f, 20))",
+]
+
 STYLESHEET = """<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
     xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">
   <xsl:output indent="yes"/>
@@ -157,7 +167,7 @@ STYLESHEET = """<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/
 def workload(scenario, size):
     """A fingerprint of what a scenario measures: stored times of another
     workload are not compared."""
-    text = {"perf": str(size), "xpath": repr(XPATH), "regex": repr(REGEX), "xslt": STYLESHEET,
+    text = {"perf": str(size), "xpath": repr(XPATH), "regex": repr(REGEX), "hof": repr(HOF), "xslt": STYLESHEET,
             "kosit": ""}[scenario] + "|" + repr(ITEMS)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -301,6 +311,8 @@ def main():
                     got = run_qt3(build, "xpath", XPATH, doc)
                 elif s == "regex":
                     got = run_qt3(build, "regex", REGEX, doc)
+                elif s == "hof":
+                    got = run_qt3(build, "hof", HOF, doc)
                 elif s == "xslt":
                     got = run_xslt(build, doc)
                 else:

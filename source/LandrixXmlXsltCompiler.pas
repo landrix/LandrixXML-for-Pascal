@@ -4872,20 +4872,25 @@ begin
 end;
 
 { whether Text calls the function Name without a prefix or with the
-  prefix fn, outside string literals and XPath comments (the prefix is
-  not resolved: fn is taken as the function namespace) }
+  prefix fn (or as an EQName in the function namespace), outside string literals and
+  XPath comments (the prefix is not resolved: fn is taken as the function
+  namespace); names are read whole, and a name after $ (also with white
+  space or comments between) is a variable, not a call }
 function CallsFunction(const Text, Name: TLandrixXmlUtf8): Boolean;
 var
-  I, J, K, Depth: Integer;
+  I, J, K, Depth, Start: Integer;
   Quote: AnsiChar;
-  Same: Boolean;
+  Dollar, Match: Boolean;
+  Uri, Prefix, Local: TLandrixXmlUtf8;
 begin
   Result := False;
   Quote := #0;
   Depth := 0;
+  Dollar := False;
   I := 1;
   while I <= Length(Text) do
   begin
+    Match := False;
     if Quote <> #0 then
     begin
       if Text[I] = Quote then
@@ -4903,63 +4908,79 @@ begin
     end
     else if Depth > 0 then
       { inside a comment }
+    else if Text[I] in [#9, #10, #13, ' '] then
+      { white space keeps a pending $ }
+    else if Text[I] = '$' then
+      Dollar := True
     else if (Text[I] = '''') or (Text[I] = '"') then
-      Quote := Text[I]
+    begin
+      Quote := Text[I];
+      Dollar := False;
+    end
     else if (Text[I] = 'Q') and (I < Length(Text)) and (Text[I + 1] = '{') then
     begin
-      { an EQName: its URI is any text; in the function namespace its
-        local name is read as an unprefixed name (the next character
-        after the closing brace), in another one it is skipped }
-      J := I + 2;
-      Inc(I, 2);
+      { an EQName: its URI is any text up to the closing brace }
+      Start := I + 2;
+      I := Start;
       while (I <= Length(Text)) and (Text[I] <> '}') do
         Inc(I);
-      if Trim8(Copy(Text, J, I - J)) <> 'http://www.w3.org/2005/xpath-functions' then
+      Uri := Trim8(Copy(Text, Start, I - Start));
+      Start := I + 1;
+      while (I < Length(Text)) and (Text[I + 1] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', #128..#255]) do
+        Inc(I);
+      Local := Copy(Text, Start, I - Start + 1);
+      Match := not Dollar and (Uri = 'http://www.w3.org/2005/xpath-functions') and (Local = Name);
+      Dollar := False;
+    end
+    else if Text[I] in ['A'..'Z', 'a'..'z', '_', #128..#255] then
+    begin
+      { a name, with an optional prefix (a colon followed by a name start;
+        "::" of an axis is no prefix) }
+      Start := I;
+      while (I < Length(Text)) and (Text[I + 1] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', #128..#255]) do
+        Inc(I);
+      Prefix := '';
+      Local := Copy(Text, Start, I - Start + 1);
+      if (I + 2 <= Length(Text)) and (Text[I + 1] = ':') and
+        (Text[I + 2] in ['A'..'Z', 'a'..'z', '_', #128..#255]) then
+      begin
+        Prefix := Local;
+        Inc(I, 2);
+        Start := I;
         while (I < Length(Text)) and (Text[I + 1] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', #128..#255]) do
           Inc(I);
+        Local := Copy(Text, Start, I - Start + 1);
+      end;
+      Match := not Dollar and ((Prefix = '') or (Prefix = 'fn')) and (Local = Name);
+      Dollar := False;
     end
-    else if I + Length(Name) - 1 <= Length(Text) then
+    else
+      Dollar := False;
+    if Match then
     begin
-      Same := True;
-      for K := 1 to Length(Name) do
-        if Text[I + K - 1] <> Name[K] then
-        begin
-          Same := False;
-          Break;
-        end;
-      { not the end of a longer name, and no prefix but fn }
-      if Same and (I > 1) and (Text[I - 1] in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', #128..#255]) then
-        Same := False;
-      if Same and (I > 1) and (Text[I - 1] = ':') and
-        not ((I >= 4) and (Copy(Text, I - 3, 2) = 'fn') and ((I = 4) or not (Text[I - 4] in ['A'..'Z',
-        'a'..'z', '0'..'9', '_', '-', '.', #128..#255]))) then
-        Same := False;
-      if Same then
+      { white space and comments (nested) up to the parenthesis of a call }
+      J := I + 1;
+      K := 0;
+      while J <= Length(Text) do
       begin
-        { white space and comments (nested) up to the parenthesis of a call }
-        J := I + Length(Name);
-        K := 0;
-        while J <= Length(Text) do
+        if (Text[J] = '(') and (J < Length(Text)) and (Text[J + 1] = ':') then
         begin
-          if (Text[J] = '(') and (J < Length(Text)) and (Text[J + 1] = ':') then
-          begin
-            Inc(K);
-            Inc(J);
-          end
-          else if (K > 0) and (Text[J] = ':') and (J < Length(Text)) and (Text[J + 1] = ')') then
-          begin
-            Dec(K);
-            Inc(J);
-          end
-          else if (K = 0) and not (Text[J] in [#9, #10, #13, ' ']) then
-            Break;
+          Inc(K);
           Inc(J);
-        end;
-        if (K = 0) and (J <= Length(Text)) and (Text[J] = '(') then
+        end
+        else if (K > 0) and (Text[J] = ':') and (J < Length(Text)) and (Text[J + 1] = ')') then
         begin
-          Result := True;
-          Exit;
-        end;
+          Dec(K);
+          Inc(J);
+        end
+        else if (K = 0) and not (Text[J] in [#9, #10, #13, ' ']) then
+          Break;
+        Inc(J);
+      end;
+      if (K = 0) and (J <= Length(Text)) and (Text[J] = '(') then
+      begin
+        Result := True;
+        Exit;
       end;
     end;
     Inc(I);

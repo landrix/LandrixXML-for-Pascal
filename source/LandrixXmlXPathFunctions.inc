@@ -3671,6 +3671,10 @@ begin
       end;
     xfnCurrent:
       begin
+        { none in the body of an inline function (as current() of XSLT
+          in Saxon) }
+        if FInlineBody then
+          Fail('XTDE1360', Name + ': no current node in the body of an inline function');
         if FCurrentNode < 0 then
           Fail('XPDY0002', Name + ': no current node');
         Result := LandrixXmlXPathNodeItem(FCurrentNode);

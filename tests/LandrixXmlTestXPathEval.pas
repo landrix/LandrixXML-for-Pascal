@@ -513,6 +513,30 @@ begin
     Evaluator.MaxStackBytes := 16384;
     CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('f:down#1(100000)'),
       'a dynamic call beyond 16 KB of stack');
+    { an inline function applied to itself: each call counts as a level }
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)),
+      Run('let $f := function($f, $k) { if ($k = 0) then 0 else $f($f, $k - 1) } return $f($f, 100000)'),
+      'an inline function applied to itself beyond 16 KB of stack');
+{$IFDEF MSWINDOWS}
+    Evaluator.MaxStackBytes := LandrixXmlDefaultMaxStackBytes;
+    Evaluator.MaxDepth := MaxInt;
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)),
+      Run('let $f := function($f, $k) { if ($k = 0) then 0 else $f($f, $k - 1) } return $f($f, 100000)'),
+      'an inline function applied to itself: the default budget');
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)),
+      Run('let $f := function($f, $k) { if ($k = 0) then 0 else f:down#1(1) + $f($f, $k - 1) } ' +
+      'return $f($f, 100000)'), 'an inline function and a user function: the default budget');
+{$ENDIF}
+    Evaluator.MaxStackBytes := 0;
+    Evaluator.MaxDepth := 100;
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)),
+      Run('let $f := function($f, $k) { if ($k = 0) then 0 else $f($f, $k - 1) } return $f($f, 200)'),
+      'an inline function applied to itself beyond MaxDepth');
+    CheckEqualsStr('50',
+      Run('let $f := function($f, $k) { if ($k = 0) then 0 else $f($f, $k - 1) + 1 } return $f($f, 50)'),
+      'an inline function applied to itself within the limits');
+    Evaluator.MaxDepth := 100000;
+    Evaluator.MaxStackBytes := 16384;
     Evaluator.MaxStackBytes := 0;
     Evaluator.MaxDepth := 100;
     CheckEqualsStr('3', Run('f:down#1(3)'), 'a dynamic call after the limits');
@@ -3446,6 +3470,247 @@ begin
   end;
 end;
 
+{ Inline functions (XPath 3.0, Saxon profile): closures that outlive
+  their expression, the captured values, the evaluator they are bound to,
+  the state after errors in their bodies. }
+procedure TestInlineFunctions;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  First, Second: TLandrixXmlXPathEvaluator;
+  Host: THostFunctions;
+  Functions: TList;
+  Def: TLandrixXmlXPathFunctionDef;
+  Call: TLandrixXmlXPathExpression;
+  Plain, Nodes, Loop, Nested, Recursive, Failing, Typed, UsesUser, Empty: TLandrixXmlXPathSequence;
+  Bound, Captured, Zone: TLandrixXmlXPathSequence;
+  F, K, V: Integer;
+
+  { UTF-8 bytes (the sources are ASCII) }
+  function Bytes(const B: array of Byte): TLandrixXmlUtf8;
+  var
+    I: Integer;
+  begin
+    Result := '';
+    SetLength(Result, Length(B));
+    for I := 0 to Integer(High(B)) do
+      Result[I + 1] := AnsiChar(B[I]);
+  end;
+
+  function ValueOf(const Text: TLandrixXmlUtf8): string;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(Text, Context);
+    try
+      try
+        Result := LandrixXmlUtf8ToString(First.EvaluateString(E, 0));
+      except
+        on X: ELandrixXmlXPathError do
+          if X.Code = xecUnsupported then
+            Result := 'unsupported'
+          else
+            Result := X.XPathCode;
+      end;
+    finally
+      E.Free;
+    end;
+  end;
+
+  function ErrorIn(const Text: string): string;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    Result := '';
+    E := TLandrixXmlXPathExpression.Create(U(Text), Context);
+    try
+      try
+        First.EvaluateSequence(E, 0);
+      except
+        on X: ELandrixXmlXPathError do
+          if X.Code = xecUnsupported then
+            Result := 'unsupported'
+          else
+            Result := X.XPathCode;
+      end;
+    finally
+      E.Free;
+    end;
+  end;
+
+  function Item(const S: string): TLandrixXmlXPathSequence;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(U(S), Context);
+    try
+      Result := First.EvaluateSequence(E, 0);
+    finally
+      E.Free;
+    end;
+  end;
+
+  procedure UseCall(const S: string);
+  begin
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U(S), Context);
+  end;
+
+  function CallIn(Evaluator: TLandrixXmlXPathEvaluator; const Value: TLandrixXmlXPathSequence): string;
+  begin
+    Evaluator.BindValue(F, Value);
+    try
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Host := THostFunctions.Create;
+  Functions := TList.Create;
+  First := nil;
+  Second := nil;
+  Call := nil;
+  try
+    Tree.LoadFromUtf8(U('<r><a/><b/></r>'));
+    Context.Profile := xppSaxon;
+    Context.AddNamespace(U('h'), U('urn:h'));
+    K := Context.DeclareFunction(U('urn:h'), U('name'), 0);
+    Context.SetFunctionFlags(K, [xffFocus]);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Def.Name := 'h:name';
+    Def.Host := Host.Call;
+    Def.Tag := 3;
+    Functions.Add(Def);
+    K := Context.DeclareFunction(U('urn:h'), U('pos'), 0);
+    Context.SetFunctionFlags(K, [xffFocus]);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Def.Name := 'h:pos';
+    Def.Host := Host.Call;
+    Def.Tag := 0;
+    Functions.Add(Def);
+    F := Context.DeclareVariable(U('f'));
+    V := Context.DeclareVariable(U('v'));
+    First := TLandrixXmlXPathEvaluator.Create(Tree);
+    First.Functions := Functions;
+    First.SetGlobalCount(Context.VariableCount);
+    Second := TLandrixXmlXPathEvaluator.Create(Tree);
+    Second.Functions := Functions;
+    Second.SetGlobalCount(Context.VariableCount);
+    { the closures, their expressions freed }
+    Plain := Item('let $n := 5 return function($x as xs:integer) as xs:integer { $x + $n }');
+    Nodes := Item('let $a := /r/a return function() { local-name($a) }');
+    Loop := Item('for $i in (1, 2) return let $j := $i * 10 return function() { $i + $j }');
+    Nested := Item('let $k := 100 return function($a) { function($b) { $a + $b + $k } }');
+    Recursive := Item('function($f, $k) { if ($k = 0) then 0 else $f($f, $k - 1) + 1 }');
+    Failing := Item('function($x) { $x div 0 }');
+    Typed := Item('function($x as xs:integer) as xs:integer { $x }');
+    UsesUser := Item('function() { count(h:name#0) }');
+    Empty := Item('function() {}');
+    CheckEquals(2, Loop.Count, 'two closures from one loop body');
+    UseCall('$f(1)');
+    CheckEqualsStr('6', CallIn(First, Plain), 'a closure after its expression is freed');
+    CheckEqualsStr('6', CallIn(Second, Plain), 'a closure without nodes in another evaluator');
+    UseCall('$f()');
+    CheckEqualsStr('a', CallIn(First, Nodes), 'a captured node');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Nodes), 'captured nodes belong to the first evaluator');
+    CheckEqualsStr('1', CallIn(First, UsesUser), 'a body that refers to a user function');
+    CheckEqualsStr('error FOER0000', CallIn(Second, UsesUser), 'a user function belongs to the first evaluator');
+    CheckEqualsStr('', CallIn(Second, Empty), 'an empty body');
+    UseCall('string-join(for $g in $f return string($g()), '' '')');
+    CheckEqualsStr('11 22', CallIn(First, Loop), 'each closure keeps the values of its iteration');
+    CheckEqualsStr('11 22', CallIn(Second, Loop), 'the same in another evaluator');
+    UseCall('$f(1)(2)');
+    CheckEqualsStr('103', CallIn(First, Nested), 'a nested closure');
+    UseCall('let $g := $f(1) return ($g(2), $f(10)(2), $g(3))');
+    CheckEqualsStr('103 112 104', CallIn(First, Nested), 'nested closures keep their own values');
+    UseCall('$f($f, 20)');
+    CheckEqualsStr('20', CallIn(First, Recursive), 'recursion through a parameter');
+    CheckEqualsStr('20', CallIn(Second, Recursive), 'the same in another evaluator');
+    { the parameter and result types }
+    UseCall('$f(2.5)');
+    CheckEqualsStr('error XPTY0004', CallIn(First, Typed), 'an argument of another type');
+    UseCall('$f(''1'')');
+    CheckEqualsStr('error XPTY0004', CallIn(First, Typed), 'a string for an integer parameter');
+    { errors inside the body leave no state behind: more failing calls
+      than MaxDepth, then calls that work }
+    First.MaxDepth := 20;
+    UseCall('$f(1)');
+    for K := 1 to 50 do
+      CheckEqualsStr('error FOAR0001', CallIn(First, Failing), 'a failing body');
+    UseCall('let $a := 2 return $f($a) + (for $b in 3 return $b)');
+    CheckEqualsStr('10', CallIn(First, Plain), 'after the failing bodies');
+    First.MaxDepth := 500;
+    { the focus is absent in the body }
+    CheckEqualsStr('XPDY0002', ErrorIn('/r/a ! function() { . }()'), 'the context item in a body');
+    CheckEqualsStr('XPDY0002', ErrorIn('/r/a ! function() { position() }()'), 'position() in a body');
+    UseCall('(/r/a, /r/b) ! function() { h:pos() }()');
+    CheckEqualsStr('0 0', CallIn(First, Empty), 'a focus-dependent host function gets no focus');
+    CheckEqualsStr('', ErrorIn('/r/a ! function($n) { local-name($n) }(.)'), 'the focus as an argument');
+    { not supported yet: the function coercion of a typed function
+      parameter and a function test the parameter types do not decide }
+    CheckEqualsStr('unsupported', ErrorIn('function($a as function() as xs:integer) { $a() }(function() {5})'),
+      'a typed function parameter');
+    CheckEqualsStr('unsupported',
+      ErrorIn('function($a as xs:integer) {$a} instance of function(xs:decimal) as item()*'),
+      'a function test of other parameter types');
+    { decided from the declared types }
+    UseCall('$f instance of function(xs:integer) as xs:integer');
+    CheckEqualsStr('true', CallIn(First, Typed), 'a function test of the same types');
+    UseCall('$f instance of function(xs:integer) as item()*');
+    CheckEqualsStr('true', CallIn(First, Typed), 'a function test of a wider result type');
+    UseCall('$f instance of function(xs:integer, xs:integer) as xs:integer');
+    CheckEqualsStr('false', CallIn(First, Typed), 'a function test of another arity');
+    UseCall('function-name($f), function-arity($f)');
+    CheckEqualsStr('1', CallIn(First, Typed), 'no name and the arity');
+    { a captured value is the item's own: the host changes the sequence
+      it bound after binding another one }
+    Bound := LandrixXmlXPathStringItem(U('before'));
+    First.BindValue(V, Bound);
+    Captured := Item('function() { $v }');
+    First.BindValue(V, LandrixXmlXPathEmpty);
+    Bound.Items[0].Text := U('after');
+    UseCall('$f()');
+    CheckEqualsStr('before', CallIn(First, Captured), 'the value when the item was made');
+    { a captured function item keeps its own binding }
+    Zone := Item('let $g := implicit-timezone#0 return function() { $g() }');
+    CheckEqualsStr('PT0S', CallIn(First, Zone), 'a captured implicit-timezone#0');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Zone), 'a captured implicit-timezone#0 in another evaluator');
+    { names compared as they are, not through a code page }
+    CheckEqualsStr('unsupported', ValueOf(U('function($x as element(') + Bytes([$E7, $94, $B2]) +
+      U(')) {1} instance of function(element(') + Bytes([$E4, $B9, $99]) + U(')) as item()*')),
+      'element names that differ outside ASCII');
+    CheckEqualsStr('true', ValueOf(U('function($x as element(') + Bytes([$E7, $94, $B2]) +
+      U(')) {1} instance of function(element(') + Bytes([$E7, $94, $B2]) + U(')) as item()*')),
+      'the same element name outside ASCII');
+    { a closure with captured nodes after ClearCache }
+    UseCall('$f()');
+    First.ClearCache;
+    CheckEqualsStr('error FOER0000', CallIn(First, Nodes), 'captured nodes after ClearCache');
+    { the second evaluator outlives the first }
+    First.Free;
+    First := nil;
+    UseCall('$f(1)');
+    CheckEqualsStr('6', CallIn(Second, Plain), 'a closure outlives its evaluator');
+    Second.BindValue(F, LandrixXmlXPathEmpty);
+  finally
+    Call.Free;
+    First.Free;
+    Second.Free;
+    for K := 0 to Integer(Functions.Count) - 1 do
+      TObject(Functions[K]).Free;
+    Functions.Free;
+    Host.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { The stack budget in MatchesPattern (one level per step) and StackBase
   (the budget counted from a frame further out). }
 procedure TestPatternStackBudget;
@@ -3790,6 +4055,7 @@ begin
   RegisterTest('XPathEval.TemporaryTrees', TestTemporaryTrees);
   RegisterTest('XPathEval.HostFunctions', TestHostFunctions);
   RegisterTest('XPathEval.FunctionItems', TestFunctionItems);
+  RegisterTest('XPathEval.InlineFunctions', TestInlineFunctions);
   RegisterTest('XPathEval.MatchesPattern', TestMatchesPattern);
   RegisterTest('XPathEval.PatternNumericComponents', TestPatternNumericComponents);
   RegisterTest('XPathEval.AxisShortCuts', TestAxisShortCuts);

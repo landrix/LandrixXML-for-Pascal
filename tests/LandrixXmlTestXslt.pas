@@ -1091,6 +1091,7 @@ const
     '<xsl:sequence select="f:r($k - 1)"/></xsl:matching-substring></xsl:analyze-string>' +
     '</xsl:otherwise></xsl:choose></xsl:function>';
   Deep = '100000000';
+  SelfApply = 'let $f := function($f, $k) { if ($k le 0) then 0 else $f($f, $k - 1) + 1 } return $f($f, ';
 var
   Source: TLandrixXmlXPathTree;
 
@@ -1141,6 +1142,8 @@ begin
     CheckEqualsStr('<r>400</r>', Run(CallT, '<xsl:variable name="v"><xsl:call-template name="t">' +
       '<xsl:with-param name="k" select="400"/></xsl:call-template></xsl:variable>' +
       '<xsl:value-of select="count($v//x)"/>', False), '400 template levels with the defaults');
+    CheckEqualsStr('<r>200</r>', Run('', '<xsl:value-of select="' + SelfApply + '200)"/>', False),
+      '200 levels of an inline function with the defaults');
     if LandrixXmlDefaultMaxStackBytes > 0 then
     begin
       Limit(Down, '<xsl:value-of select="f:down(' + Deep + ')"/>', 'a function');
@@ -1156,6 +1159,9 @@ begin
       Limit(Avt, '<xsl:value-of select="f:v(' + Deep + ')"/>', 'an attribute value template');
       Limit(Build, '<xsl:value-of select="count(f:e(' + Deep + ')//*)"/>', 'a growing result tree');
       Limit(Analyze, '<xsl:value-of select="f:r(' + Deep + ')"/>', 'analyze-string');
+      Limit('', '<xsl:value-of select="' + SelfApply + '100000)"/>', 'an inline function applied to itself');
+      Limit(Down, '<xsl:value-of select="let $f := function($f, $k) { if ($k le 0) then 0 else f:down(1) + ' +
+        '$f($f, $k - 1) } return $f($f, ' + Deep + ')"/>', 'an inline function and a stylesheet function');
     end;
   finally
     Source.Free;

@@ -2150,13 +2150,15 @@ begin
   case Def.Tag of
     XfnCurrentGroup:
       begin
-        if not FGroupActive or (Evaluator.LazyDepth <> FGroupLazyDepth) then
+        { none in the body of an inline function (as in Saxon) }
+        if not FGroupActive or (Evaluator.LazyDepth <> FGroupLazyDepth) or Evaluator.InlineHostCall then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1061', 'there is no current group');
         Result := FGroup;
       end;
     XfnCurrentGroupingKey:
       begin
-        if not FGroupActive or not FGroupHasKey or (Evaluator.LazyDepth <> FGroupLazyDepth) then
+        if not FGroupActive or not FGroupHasKey or (Evaluator.LazyDepth <> FGroupLazyDepth) or
+          Evaluator.InlineHostCall then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1071', 'there is no current grouping key');
         Result := FGroupKey;
       end;
@@ -2189,9 +2191,10 @@ begin
     XfnFormatNumber2, XfnFormatNumber3:
       Result := FormatNumber(Args);
     XfnRegexGroup:
-      { through a function item: the argument converted, but no
-        captured groups (the empty string, as in Saxon) }
-      if Evaluator.DynamicHostCall then
+      { through a function item or in the body of an inline function:
+        the argument converted, but no captured groups (the empty
+        string, as in Saxon) }
+      if Evaluator.DynamicHostCall or Evaluator.InlineHostCall then
       begin
         FEvaluator.ConvertSequence(Args[0], FIntegerType, 'regex-group()');
         Result := LandrixXmlXPathStringItem('');
@@ -2209,6 +2212,9 @@ begin
         { called through a function item: no current item (as in Saxon) }
         if Evaluator.DynamicHostCall then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1360', 'current() called through a function item ' +
+            'has no current item');
+        if Evaluator.InlineHostCall then
+          raise ELandrixXmlXPathError.CreateXPath('XTDE1360', 'current() in the body of an inline function ' +
             'has no current item');
         { the node the evaluator has (also that of a global variable
           being evaluated), else an atomic item of the instruction; an

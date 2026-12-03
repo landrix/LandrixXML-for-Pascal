@@ -1042,9 +1042,11 @@ Differences from Xerces, also on purpose:
   type: `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`).
   Function items of XPath 3.0, so far named function references
   (`abs#1`, `fn:concat#3`, `Q{uri}local#2`, `xs:integer#1`, a user
-  function of the static context) and dynamic function calls
+  function of the static context), inline functions
+  (`function($a as xs:integer, $b) as xs:integer { $a + $b }`, see
+  below) and dynamic function calls
   (`$f(-3)`, `(abs#1)(-3)`, `abs#1(-3)[1]`), with `function-name` and
-  `function-arity`; inline functions, partial application (`?`), the
+  `function-arity`; partial application (`?`), the
   arrow operator, `function-lookup` and the higher-order functions such
   as `for-each`, `filter` and `sort` with a function are still to come.
   A reference to a function that depends on the focus (`position#0`,
@@ -1086,12 +1088,52 @@ Differences from Xerces, also on purpose:
   reference is evaluated (as Saxon, also when it is never called), and
   `regex-group#1` called through the item converts its argument and
   gives the empty string (as Saxon).
+  An inline function `function($a as T, $b) as R { body }` (types
+  optional: `item()*`; a parameter declared twice raises XQST0039; an
+  empty body `{}` returns the empty sequence) takes the values of the
+  variables of its surroundings that the body uses when the function
+  item is created, also global variables and XSLT variables (so an
+  error of such a variable is raised there, as in Saxon, even if the
+  function is never called; two items made in the iterations of a loop
+  keep their own values). In the body the focus is absent (XPDY0002 for
+  `.`, `position()`, a step without a context), and in XSLT `current()`
+  raises XTDE1360, `current-group()` XTDE1061, `current-grouping-key()`
+  XTDE1071, and `regex-group()` gives the empty string, as in Saxon.
+  The arguments are converted to the declared parameter types and the
+  result to the declared result type (XPTY0004 as for a user function);
+  a parameter of a typed function type (`$a as function() as
+  xs:integer`) takes a function item whose type the test below decides
+  (`function(*)`, an inline function with matching declared types); one
+  with another number of parameters raises XPTY0004, any other function
+  item of the same arity needs the function coercion of XPath 3.0, which
+  is not there yet: unsupported (FOER0000). Each call counts against
+  `MaxDepth` and the stack budget like a user function call, so a
+  function that calls itself through a parameter stops cleanly
+  (FOER0000). `function-name` of an inline function is the empty
+  sequence. An inline function item stays valid after its expression
+  and its evaluator are freed, unless it took nodes (from its
+  variables) or its body refers to a user function: then it belongs to
+  the evaluator that made it, as a function reference does (FOER0000
+  in another evaluator; with nodes also after `ClearCache` and the other
+  changes of the dynamic context listed above). A function item among
+  its variables keeps its own binding: a captured `implicit-timezone#0`
+  still raises FOER0000 when the inline function calls it in another
+  evaluator. The dynamic context of
+  the body (current date and time, implicit time zone, documents) is
+  that of the evaluator that calls it. In XSLT the braces of an inline
+  function inside an attribute value template are fine
+  (`a="{function() {1}()}"`).
   `instance of function(*)` and a declared type `function(*)` take every
   function item, and a function type with another number of parameters
   does not (false, XPTY0004);
   whether a function of the same arity matches a typed function test
   (`function(xs:string) as xs:integer`) is not decided yet and raises an
-  unsupported error (FOER0000).
+  unsupported error (FOER0000), except for an inline function whose
+  declared types decide it: where each parameter of the function is
+  `item()*`, or `item()` or the item type of the test's parameter with
+  an occurrence that takes the test's, and the test's result type is
+  `item()*`, or `item()` or the function's result item type with an
+  occurrence that takes the function's (then true).
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of
