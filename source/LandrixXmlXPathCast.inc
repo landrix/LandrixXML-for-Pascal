@@ -847,7 +847,7 @@ end;
 
 function CastTo(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind;
   Xp20: Boolean): TLandrixXmlXPathItem; forward;
-function CastToQName(const Item: TLandrixXmlXPathItem; Expr: TLandrixXmlXPathExpression;
+function CastToQName(const Item: TLandrixXmlXPathItem; Expr: TLandrixXmlXPathCode;
   Xp20, Literal: Boolean): TLandrixXmlXPathItem; forward;
 
 { eq and ne of two xs:QName values: the same namespace URI and local name
@@ -912,7 +912,7 @@ end;
 { Expr: the expression being evaluated, whose namespaces a cast of an
   untypedAtomic to xs:QName uses (Saxon profile). }
 function ComparePairConverted(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
-  Tz: Integer; Expr: TLandrixXmlXPathExpression): Boolean;
+  Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 var
   X, Y: TLandrixXmlXPathItem;
 begin
@@ -974,7 +974,7 @@ end;
   says and Saxon does for a value or variable (Saxon compares an
   attribute or element in the comparison itself as written). }
 function ComparePair(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
-  Tz: Integer; Expr: TLandrixXmlXPathExpression): Boolean;
+  Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 begin
   if ((A.Kind = xikUntypedAtomic) and (not IsStringLike(B.Kind) or (B.Kind = xikAnyUri))) or
     ((B.Kind = xikUntypedAtomic) and (not IsStringLike(A.Kind) or (A.Kind = xikAnyUri))) then
@@ -984,7 +984,7 @@ begin
 end;
 
 function GeneralCompare(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPathCompare;
-  Xp20: Boolean; Tz: Integer; Expr: TLandrixXmlXPathExpression): Boolean;
+  Xp20: Boolean; Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 var
   I, J: Integer;
 begin
@@ -1570,7 +1570,7 @@ end;
   static namespaces of Expr: FORG0001 for an invalid name, FONS0004 for
   an unbound prefix; without a prefix the name is in no namespace (also
   with a default element/type namespace, as in Saxon). }
-function StringToQName(const S: TLandrixXmlUtf8; Expr: TLandrixXmlXPathExpression): TLandrixXmlXPathItem;
+function StringToQName(const S: TLandrixXmlUtf8; Expr: TLandrixXmlXPathCode): TLandrixXmlXPathItem;
 var
   T, Prefix, Local, Uri: TLandrixXmlUtf8;
 begin
@@ -1586,7 +1586,7 @@ end;
 { cast as xs:QName and xs:QName(): an xs:QName stays; XPath 2.0 casts
   only a string literal (Literal: the operand is one), Saxon (XPath 3.1)
   any string or untypedAtomic; prefixes are those of Expr. }
-function CastToQName(const Item: TLandrixXmlXPathItem; Expr: TLandrixXmlXPathExpression;
+function CastToQName(const Item: TLandrixXmlXPathItem; Expr: TLandrixXmlXPathCode;
   Xp20, Literal: Boolean): TLandrixXmlXPathItem;
 begin
   if Item.Kind = xikQName then
@@ -1603,7 +1603,7 @@ end;
 
 { castable as xs:QName: false where the cast fails (in XPath 2.0 also for
   an operand that is no string literal, as QT3 expects). }
-function CastableToQName(const Item: TLandrixXmlXPathItem; Expr: TLandrixXmlXPathExpression;
+function CastableToQName(const Item: TLandrixXmlXPathItem; Expr: TLandrixXmlXPathCode;
   Xp20, Literal: Boolean): Boolean;
 begin
   try

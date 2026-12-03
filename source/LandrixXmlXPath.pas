@@ -374,8 +374,11 @@ type
       write FDefaultElementNamespace;
   end;
 
-  { A compiled expression; immutable, usable from several threads. }
-  TLandrixXmlXPathExpression = class
+  { Undocumented, for the evaluator: the compiled form of an expression,
+    immutable and reference counted (hold it through an IInterface), so
+    that it can outlive the TLandrixXmlXPathExpression it was compiled
+    for (function items keep it). }
+  TLandrixXmlXPathCode = class(TInterfacedObject)
   private
     FText: TLandrixXmlUtf8;
     FNodes: TLandrixXmlXPathAstNodes;
@@ -390,11 +393,10 @@ type
     FNsUris: TLandrixXmlUtf8Array;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
     function GetNodeCount: Integer;
+    { called once, after an interface holds the object: a failed compile
+      frees it through that reference }
+    procedure Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
   public
-    { Compiles Text. Context may be nil (no namespaces besides xml, xs and
-      fn, no variables, no user functions, profile xppXPath20). Raises
-      ELandrixXmlXPathError. }
-    constructor Create(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
     { The namespaces of the static context when the expression was compiled
       (xml, xs and fn included); a cast to xs:QName resolves its prefix
       with them. False if Prefix is not bound. }
@@ -422,6 +424,46 @@ type
     property XPath10Compatible: Boolean read FXPath10Compatible;
     { the static context's default element/type namespace when compiled }
     property DefaultElementNamespace: TLandrixXmlUtf8 read FDefaultElementNamespace;
+  end;
+
+  { A compiled expression; immutable, usable from several threads. The
+    properties are those of TLandrixXmlXPathCode. }
+  TLandrixXmlXPathExpression = class
+  private
+    FCode: TLandrixXmlXPathCode;
+    { keeps FCode }
+    FCodeRef: IInterface;
+    function GetText: TLandrixXmlUtf8;
+    function GetRoot: Integer;
+    function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
+    function GetNodeArray: TLandrixXmlXPathAstNodes;
+    function GetNodeCount: Integer;
+    function GetSlotCount: Integer;
+    function GetFirstLocalSlot: Integer;
+    function GetSerial: Int64;
+    function GetProfile: TLandrixXmlXPathProfile;
+    function GetXPath10Compatible: Boolean;
+    function GetDefaultElementNamespace: TLandrixXmlUtf8;
+  public
+    { Compiles Text. Context may be nil (no namespaces besides xml, xs and
+      fn, no variables, no user functions, profile xppXPath20). Raises
+      ELandrixXmlXPathError. }
+    constructor Create(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
+    function LookupNamespace(const Prefix: TLandrixXmlUtf8; out NamespaceUri: TLandrixXmlUtf8): Boolean;
+    { undocumented: the compiled form (lives as long as the expression or
+      longer while something holds it) }
+    property Code: TLandrixXmlXPathCode read FCode;
+    property Text: TLandrixXmlUtf8 read GetText;
+    property Root: Integer read GetRoot;
+    property Nodes[Index: Integer]: TLandrixXmlXPathAstNode read GetNode;
+    property NodeArray: TLandrixXmlXPathAstNodes read GetNodeArray;
+    property NodeCount: Integer read GetNodeCount;
+    property SlotCount: Integer read GetSlotCount;
+    property FirstLocalSlot: Integer read GetFirstLocalSlot;
+    property Serial: Int64 read GetSerial;
+    property Profile: TLandrixXmlXPathProfile read GetProfile;
+    property XPath10Compatible: Boolean read GetXPath10Compatible;
+    property DefaultElementNamespace: TLandrixXmlUtf8 read GetDefaultElementNamespace;
   end;
 
   { The name and number of arguments of a built-in function, for messages
@@ -3139,11 +3181,10 @@ end;
 
 { --- TLandrixXmlXPathExpression ---------------------------------------- }
 
-constructor TLandrixXmlXPathExpression.Create(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
+procedure TLandrixXmlXPathCode.Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
 var
   P: TParser;
 begin
-  inherited Create;
   FText := Text;
   CounterLock.BeginWrite;
   try
@@ -3169,7 +3210,7 @@ begin
   end;
 end;
 
-function TLandrixXmlXPathExpression.LookupNamespace(const Prefix: TLandrixXmlUtf8;
+function TLandrixXmlXPathCode.LookupNamespace(const Prefix: TLandrixXmlUtf8;
   out NamespaceUri: TLandrixXmlUtf8): Boolean;
 var
   I: Integer;
@@ -3186,14 +3227,83 @@ begin
   Result := False;
 end;
 
-function TLandrixXmlXPathExpression.GetNode(Index: Integer): TLandrixXmlXPathAstNode;
+function TLandrixXmlXPathCode.GetNode(Index: Integer): TLandrixXmlXPathAstNode;
 begin
   Result := FNodes[Index];
 end;
 
-function TLandrixXmlXPathExpression.GetNodeCount: Integer;
+function TLandrixXmlXPathCode.GetNodeCount: Integer;
 begin
   Result := Integer(Length(FNodes));
+end;
+
+constructor TLandrixXmlXPathExpression.Create(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
+begin
+  inherited Create;
+  FCode := TLandrixXmlXPathCode.Create;
+  FCodeRef := FCode;
+  FCode.Compile(Text, Context);
+end;
+
+function TLandrixXmlXPathExpression.LookupNamespace(const Prefix: TLandrixXmlUtf8;
+  out NamespaceUri: TLandrixXmlUtf8): Boolean;
+begin
+  Result := FCode.LookupNamespace(Prefix, NamespaceUri);
+end;
+
+function TLandrixXmlXPathExpression.GetText: TLandrixXmlUtf8;
+begin
+  Result := FCode.Text;
+end;
+
+function TLandrixXmlXPathExpression.GetRoot: Integer;
+begin
+  Result := FCode.Root;
+end;
+
+function TLandrixXmlXPathExpression.GetNode(Index: Integer): TLandrixXmlXPathAstNode;
+begin
+  Result := FCode.FNodes[Index];
+end;
+
+function TLandrixXmlXPathExpression.GetNodeArray: TLandrixXmlXPathAstNodes;
+begin
+  Result := FCode.FNodes;
+end;
+
+function TLandrixXmlXPathExpression.GetNodeCount: Integer;
+begin
+  Result := Integer(Length(FCode.FNodes));
+end;
+
+function TLandrixXmlXPathExpression.GetSlotCount: Integer;
+begin
+  Result := FCode.SlotCount;
+end;
+
+function TLandrixXmlXPathExpression.GetFirstLocalSlot: Integer;
+begin
+  Result := FCode.FirstLocalSlot;
+end;
+
+function TLandrixXmlXPathExpression.GetSerial: Int64;
+begin
+  Result := FCode.Serial;
+end;
+
+function TLandrixXmlXPathExpression.GetProfile: TLandrixXmlXPathProfile;
+begin
+  Result := FCode.Profile;
+end;
+
+function TLandrixXmlXPathExpression.GetXPath10Compatible: Boolean;
+begin
+  Result := FCode.XPath10Compatible;
+end;
+
+function TLandrixXmlXPathExpression.GetDefaultElementNamespace: TLandrixXmlUtf8;
+begin
+  Result := FCode.DefaultElementNamespace;
 end;
 
 initialization

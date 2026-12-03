@@ -325,7 +325,7 @@ type
       can come from a document }
     FRegexSlots: array of Integer;
     { the expression being evaluated and the base of its local slots }
-    FExpr: TLandrixXmlXPathExpression;
+    FExpr: TLandrixXmlXPathCode;
     FNodes: TLandrixXmlXPathAstNodes;
     FLocalBase: Integer;
     { kept values of context-free subexpressions: one entry per expression
@@ -360,7 +360,7 @@ type
     procedure CutAfterFailure(var S: TLandrixXmlXPathSequence; FailAt: Integer; All, Final: Boolean);
     procedure AddFailed(Node: Integer);
     function WithoutFailed(const S: TLandrixXmlXPathSequence; First, Last: Integer): TLandrixXmlXPathSequence;
-    function FindCache(Expr: TLandrixXmlXPathExpression): TObject;
+    function FindCache(Expr: TLandrixXmlXPathCode): TObject;
     function CachedEval(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure DropCachedValues;
@@ -369,9 +369,9 @@ type
     function KeyedStep(Index, Node: Integer; var Output: TLandrixXmlXPathSequence): Boolean;
     { EvaluateSequence without the copy, for read-only use }
     function EvaluateShared(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathSequence;
-    procedure EnterExpression(Expr: TLandrixXmlXPathExpression; out SavedExpr: TLandrixXmlXPathExpression;
+    procedure EnterExpression(Expr: TLandrixXmlXPathCode; out SavedExpr: TLandrixXmlXPathCode;
       out SavedBase: Integer);
-    procedure LeaveExpression(SavedExpr: TLandrixXmlXPathExpression; SavedBase: Integer);
+    procedure LeaveExpression(SavedExpr: TLandrixXmlXPathCode; SavedBase: Integer);
     procedure ComputeBases;
     procedure AppendTree(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree; Named: Boolean);
     function TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
@@ -626,9 +626,10 @@ type
     { how many lazily bound variables are being evaluated (a caller tells
       a function call made for a global variable from one of its own) }
     property LazyDepth: Integer read FLazyDepth;
-    { the expression being evaluated; in a host function the caller's (its
-      LookupNamespace resolves a name given as a string) }
-    property CallerExpression: TLandrixXmlXPathExpression read FExpr;
+    { the compiled form of the expression being evaluated; in a host
+      function the caller's (its LookupNamespace resolves a name given as
+      a string) }
+    property CallerExpression: TLandrixXmlXPathCode read FExpr;
     property Tree: TLandrixXmlXPathTree read FTree;
     { the maximum nesting of user function calls (default 500) }
     property MaxDepth: Integer read FMaxDepth write FMaxDepth;
@@ -704,7 +705,7 @@ type
     context-free subexpressions worth keeping. }
   TExpressionCache = class
   public
-    Expression: TLandrixXmlXPathExpression;
+    Expression: TLandrixXmlXPathCode;
     Serial: Int64;
     Flags: array of Boolean;
     Have: array of Boolean;
@@ -885,6 +886,15 @@ begin
   Item.Bits := 0;
   Item.Text := '';
   Item.Payload := nil;
+end;
+
+{ the compiled form of Expr (nil for nil) }
+function CodeOf(Expr: TLandrixXmlXPathExpression): TLandrixXmlXPathCode;
+begin
+  if Expr = nil then
+    Result := nil
+  else
+    Result := Expr.Code;
 end;
 
 function SingleSeq(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
@@ -1593,7 +1603,7 @@ begin
   end;
 end;
 
-function TLandrixXmlXPathEvaluator.FindCache(Expr: TLandrixXmlXPathExpression): TObject;
+function TLandrixXmlXPathEvaluator.FindCache(Expr: TLandrixXmlXPathCode): TObject;
 var
   H, Mask, I, J, Count: Integer;
   C: TExpressionCache;
@@ -2232,8 +2242,8 @@ begin
   PSlot(SlotRef(Slot))^.TypeErrorCode := TypeCode;
 end;
 
-procedure TLandrixXmlXPathEvaluator.EnterExpression(Expr: TLandrixXmlXPathExpression;
-  out SavedExpr: TLandrixXmlXPathExpression; out SavedBase: Integer);
+procedure TLandrixXmlXPathEvaluator.EnterExpression(Expr: TLandrixXmlXPathCode;
+  out SavedExpr: TLandrixXmlXPathCode; out SavedBase: Integer);
 var
   Need, I: Integer;
 begin
@@ -2258,7 +2268,7 @@ begin
   end;
 end;
 
-procedure TLandrixXmlXPathEvaluator.LeaveExpression(SavedExpr: TLandrixXmlXPathExpression; SavedBase: Integer);
+procedure TLandrixXmlXPathEvaluator.LeaveExpression(SavedExpr: TLandrixXmlXPathCode; SavedBase: Integer);
 begin
   FLocalTop := FLocalBase;
   Dec(FNesting);
@@ -2297,7 +2307,7 @@ end;
 function TLandrixXmlXPathEvaluator.ReadSlot(Slot: Integer): TLandrixXmlXPathSequence;
 var
   P: PSlot;
-  SavedExpr: TLandrixXmlXPathExpression;
+  SavedExpr: TLandrixXmlXPathCode;
   SavedBase, Node, SavedCurrent: Integer;
   Value: TLandrixXmlXPathSequence;
   Empty: TLandrixXmlXPathSequence;
@@ -2323,7 +2333,7 @@ begin
         SavedPattern := FPattern;
         SavedFinal := FFinal;
         FPattern := False;
-        EnterExpression(P^.Expression, SavedExpr, SavedBase);
+        EnterExpression(CodeOf(P^.Expression), SavedExpr, SavedBase);
         Inc(FLazyDepth);
         try
           try
@@ -2932,7 +2942,7 @@ end;
 function TLandrixXmlXPathEvaluator.MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer;
   Relative: Boolean): Boolean;
 var
-  SavedExpr: TLandrixXmlXPathExpression;
+  SavedExpr: TLandrixXmlXPathCode;
   SavedBase, PathIndex, I: Integer;
   Slow: Boolean;
   S: TLandrixXmlXPathSequence;
@@ -3132,7 +3142,7 @@ begin
   if Node < 0 then
     Exit;
   Slow := False;
-  EnterExpression(Expr, SavedExpr, SavedBase);
+  EnterExpression(CodeOf(Expr), SavedExpr, SavedBase);
   try
     PathIndex := Expr.Root;
     if not Simple(PathIndex) then
@@ -3222,7 +3232,7 @@ end;
 function TLandrixXmlXPathEvaluator.EvaluateFocusShared(Expr: TLandrixXmlXPathExpression;
   Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  SavedExpr: TLandrixXmlXPathExpression;
+  SavedExpr: TLandrixXmlXPathCode;
   SavedBase: Integer;
 begin
   { a deep expression tree (nested predicates and calls) recurses once
@@ -3238,7 +3248,7 @@ begin
   end;
   Inc(FEvalNest);
   try
-    EnterExpression(Expr, SavedExpr, SavedBase);
+    EnterExpression(CodeOf(Expr), SavedExpr, SavedBase);
   except
     Dec(FEvalNest);
     if FEvalNest = 0 then
@@ -5549,7 +5559,7 @@ var
   SavedFrame: TLandrixXmlXPathSlots;
   SavedCurrent, I: Integer;
   SavedPattern: Boolean;
-  SavedExpr: TLandrixXmlXPathExpression;
+  SavedExpr: TLandrixXmlXPathCode;
   SavedBase: Integer;
   Empty, Value: TLandrixXmlXPathSequence;
   Compatible: Boolean;
@@ -5587,7 +5597,7 @@ begin
         FFrame[Def.LocalSlots[I]].DeclaredType := Def.LocalTypes[I];
     end;
     Empty := LandrixXmlXPathEmpty;
-    EnterExpression(Def.Body, SavedExpr, SavedBase);
+    EnterExpression(CodeOf(Def.Body), SavedExpr, SavedBase);
     try
       Result := Eval(Def.Body.Root, -1, 0, 0, Empty);
     finally

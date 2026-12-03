@@ -754,6 +754,48 @@ begin
   end;
 end;
 
+{ The compiled form outlives the expression while something holds it
+  (function items will); a failed compile leaves nothing behind (the leak
+  check of the runner sees it). }
+procedure TestExpressionCode;
+var
+  C: TLandrixXmlXPathStaticContext;
+  E: TLandrixXmlXPathExpression;
+  Code: TLandrixXmlXPathCode;
+  Held: IInterface;
+  Uri: TLandrixXmlUtf8;
+  Serial: Int64;
+begin
+  C := TLandrixXmlXPathStaticContext.Create;
+  try
+    C.AddNamespace(U('p'), U('urn:p'));
+    E := TLandrixXmlXPathExpression.Create(U('for $i in 1 to 3 return $i'), C);
+  finally
+    C.Free;
+  end;
+  try
+    Code := E.Code;
+    Held := Code;
+    Serial := E.Serial;
+    CheckEquals(E.NodeCount, Code.NodeCount, 'the same nodes');
+  finally
+    E.Free;
+  end;
+  CheckEqualsUtf8(U('for $i in 1 to 3 return $i'), Code.Text, 'text after the expression is gone');
+  CheckEqualsInt64(Serial, Code.Serial, 'serial after the expression is gone');
+  Check(Code.LookupNamespace(U('p'), Uri) and (Uri = 'urn:p'), 'namespaces after the expression is gone');
+  CheckEquals(1, Code.SlotCount, 'slots after the expression is gone');
+  Check(Held <> nil, 'held');
+  Held := nil;
+  try
+    TLandrixXmlXPathExpression.Create(U('1 +'), nil).Free;
+    Check(False, 'syntax error: no error');
+  except
+    on X: ELandrixXmlXPathError do
+      CheckEqualsStr('XPST0003', X.XPathCode, 'syntax error');
+  end;
+end;
+
 procedure TearDown;
 begin
   Context.Free;
@@ -772,6 +814,7 @@ begin
     TestBuiltinSignatures;
     TestSlots;
     TestExpressionNamespaces;
+    TestExpressionCode;
     TestVariableNames;
   finally
     TearDown;

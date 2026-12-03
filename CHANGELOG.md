@@ -9,6 +9,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The compiled form of an XPath expression is a reference counted object
+  of its own (`TLandrixXmlXPathCode`, undocumented, property `Code` of
+  `TLandrixXmlXPathExpression`), so that function items can keep it after
+  the expression is freed; the properties of `TLandrixXmlXPathExpression`
+  are unchanged. `TLandrixXmlXPathEvaluator.CallerExpression` (undocumented,
+  for host functions) is now the caller's `TLandrixXmlXPathCode`, with the
+  same `LookupNamespace`, `Profile` and `XPath10Compatible`.
 - `tools/run-qt3.py` in the Saxon profile also runs the cases that need the
   optional feature higherOrderFunctions (Saxon HE 12 has it): 1,678 more
   applicable cases, most of them fail until function items are in. xs:QName
