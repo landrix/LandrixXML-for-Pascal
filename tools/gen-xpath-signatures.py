@@ -76,14 +76,19 @@ def load_catalog(path):
             req = urllib.request.Request(CATALOG_URL, headers={"User-Agent": "landrixxml-gen"})
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read()
+            check_digest(CATALOG_URL, data)
             with open(path, "wb") as f:
                 f.write(data)
     with open(path, "rb") as f:
         data = f.read()
+    check_digest(path, data)
+    return ElementTree.fromstring(data)
+
+
+def check_digest(source, data):
     digest = hashlib.sha256(data).hexdigest()
     if digest != CATALOG_SHA256:
-        fail("%s: SHA-256 %s, expected %s" % (path, digest, CATALOG_SHA256))
-    return ElementTree.fromstring(data)
+        fail("%s: SHA-256 %s, expected %s" % (source, digest, CATALOG_SHA256))
 
 
 def read_functions():
@@ -153,6 +158,8 @@ def read_catalog_forms(root):
                 props = []  # no properties element: the defaults (deterministic, independent)
             else:
                 props = None  # ambiguous or missing: only an error if the form is used
+            if arity in forms.get(key, {}):
+                fail("%s:%s#%d: two prototypes in the catalog" % (key[0], key[1], arity))
             forms.setdefault(key, {})[arity] = {
                 "names": names, "types": types, "defaults": defaults, "result": proto.get("return-type"),
                 "variadic": variadic, "props": props, "profiles": set(PROFILES),
@@ -171,8 +178,8 @@ def split_qname(text, line_no):
 
 
 def form_from_fields(fields, line_no, arity):
-    if len(fields) < 4:
-        fail("overlay line %d: names, types and result expected" % line_no)
+    if len(fields) != 4:
+        fail("overlay line %d: names, types, result and properties expected" % line_no)
     names = [] if fields[0] == "-" else fields[0].split(";")
     types = [] if fields[1] == "-" else fields[1].split(";")
     if len(names) != len(types) or len(types) != arity:
@@ -361,8 +368,8 @@ def main():
     out.append("  The signatures of the built-in functions, one row per form (arity)")
     out.append("  and the profiles that have it; the rows of a function follow each")
     out.append("  other in the order of TLandrixXmlXPathFunctionId, SignatureFirst")
-    out.append("  holds the first. Parameter names, types and defaults are separated")
-    out.append("  by semicolons; a default '.' is the context item. Source: the function")
+    out.append("  holds the first. The parameters of a row are SignatureParams from")
+    out.append("  FirstParam on, Arity of them. Source: the function")
     out.append("  catalog of XPath and XQuery Functions and Operators 3.1")
     out.append("  (function-catalog.xml, github.com/w3c/qtspecs commit")
     out.append("  " + COMMIT + "),")
@@ -374,28 +381,33 @@ def main():
     out.append("  SignatureCount = %d;" % len(rows))
     out.append("  Signatures: array[0..SignatureCount - 1] of TSignatureRow = (")
     first = {}
+    params = []
     for n, (ident, arity, form) in enumerate(rows):
         first.setdefault(ident, n)
         if form["props"] is None:
             fail("%s#%d: no properties in the catalog" % (ident, arity))
         props = [pas for cat, pas in PROPERTIES if cat in form["props"]]
         profiles = [p for p in PROFILES if p in form["profiles"]]
-        for t in form["types"] + [form["result"]]:
-            if ";" in t:
-                fail("%s#%d: semicolon in type %s" % (ident, arity, t))
         fields = [
             "Id: %s" % ident,
             "Profiles: [%s]" % ", ".join(profiles),
             "Arity: %d" % arity,
             "Variadic: %s" % ("True" if form["variadic"] else "False"),
-            "Names: %s" % literal(";".join(form["names"])),
-            "Types: %s" % literal(";".join(form["types"])),
-            "Defaults: %s" % literal(";".join(form["defaults"]) if any(form["defaults"]) else ""),
+            "FirstParam: %d" % len(params),
             "ResultType: %s" % literal(form["result"]),
             "Properties: [%s]" % ", ".join(props),
         ]
         text = "(" + "; ".join(fields) + ")" + ("," if n < len(rows) - 1 else "")
         out.extend(wrap_row(text))
+        for name, t, default in zip(form["names"], form["types"], form["defaults"]):
+            params.append("(Name: %s; SequenceType: %s; ContextDefault: %s)"
+                          % (literal(name), literal(t), "True" if default == "." else "False"))
+    out.append("  );")
+    out.append("")
+    out.append("  SignatureParamCount = %d;" % len(params))
+    out.append("  SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (")
+    for n, text in enumerate(params):
+        out.extend(wrap_row(text + ("," if n < len(params) - 1 else "")))
     out.append("  );")
     out.append("")
     out.append("  SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (")

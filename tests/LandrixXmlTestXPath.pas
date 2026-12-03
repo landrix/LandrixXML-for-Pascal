@@ -561,11 +561,17 @@ var
   Id: TLandrixXmlXPathFunctionId;
   Profile: TLandrixXmlXPathProfile;
   Sig: TLandrixXmlXPathSignature;
-  I, J, A, Row: Integer;
+  I, J, A, MaxArity, Row: Integer;
   Name, Uri, Local, Arities, Expected: string;
 begin
   SetUpContext;
   Context.Profile := xppSaxon;
+  { every arity of the table and one more (a variadic form; at least
+    0 .. 7 as in the file) }
+  MaxArity := 6;
+  for I := 0 to LandrixXmlXPathSignatureCount - 1 do
+    if LandrixXmlXPathSignatureAt(I).Arity > MaxArity then
+      MaxArity := LandrixXmlXPathSignatureAt(I).Arity;
   Lines := TStringList.Create;
   try
     Lines.LoadFromFile(IncludeTrailingPathDelimiter(RepositoryRoot) + 'tests' + PathDelim + 'data' + PathDelim +
@@ -593,7 +599,7 @@ begin
           Local := Name;
         end;
         Arities := '';
-        for A := 0 to 7 do
+        for A := 0 to MaxArity + 1 do
           if LandrixXmlXPathBuiltinExists(U(Uri), U(Local), A, Profile) then
           begin
             Check(LandrixXmlXPathFindSignature(Id, A, Profile, Sig), Name + '#' + IntToStr(A) + ' has a signature');

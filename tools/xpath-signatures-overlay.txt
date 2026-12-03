@@ -8,12 +8,15 @@
 #                                            second edition) where it differs;
 #                                            the catalog row stays for xppSaxon
 #   result   form#n type                     another result type in both profiles
-#   props    form#n props                    other properties (catalog errors)
+#   props    form#n props                    other properties (catalog errors), in
+#                                            both profiles
 #   nodefault form#n                         no context item default (catalog error)
 #   extra    form#n names types result props  a form the catalog does not have
 #
 # names and types are separated by semicolons, "-" for none; props are
 # catalog property names (context-dependent, focus-dependent, ...).
+# Parameter names are those of F&O 3.1 in both profiles (also in the
+# xpath20 rows, which differ in types, result or properties).
 
 # not implemented yet
 omit	fn:tokenize#1
@@ -62,7 +65,7 @@ saxon	xs:numeric
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-
-xpath20	fn:error#1	error	xs:QName	none	nondeterministic
+xpath20	fn:error#1	code	xs:QName	none	nondeterministic
 xpath20	fn:collection#0	-	-	node()*	context-dependent
 xpath20	fn:collection#1	arg	xs:string?	node()*	context-dependent
 
@@ -73,6 +76,12 @@ props	fn:max#1	context-dependent
 props	fn:max#2	context-dependent
 props	fn:path#0	context-dependent;focus-dependent
 props	fn:path#1	-
+
+# the rules of these forms contradict their catalog properties: the order
+# of distinct-values is implementation-dependent with a collation too,
+# format-number#2 uses the unnamed decimal format of the static context
+props	fn:distinct-values#2	nondeterministic-wrt-ordering;context-dependent
+props	fn:format-number#2	context-dependent
 
 # the catalog gives error-object the context item as default; F&O 3.1
 # section 3.1.1 has no default

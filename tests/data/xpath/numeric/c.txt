@@ -61,3 +61,6 @@ expr Q{http://www.w3.org/2001/XMLSchema}numeric('4')
 expr 4 instance of Q{http://www.w3.org/2001/XMLSchema}numeric
 expr /* instance of element(*, xs:numeric)
 expr /r/v/text() instance of element(*, xs:numeric)?
+expr xs:numeric('+INF')
+expr '+INF' castable as xs:numeric
+expr xs:numeric(' INF ')

@@ -3709,16 +3709,22 @@ begin
       end;
     xfnDateTime:
       begin
+        { the cardinality of both arguments first, then each type, also
+          when the other argument is empty }
         Found := OptAtom(0, Item);
-        if OptAtom(1, Acc) and Found then
+        Second := OptAtom(1, Acc);
+        if Found and (Item.Kind = xikUntypedAtomic) then
+          Item := CastTo(Item, xikDate, Xp20);
+        if Found and (Item.Kind <> xikDate) then
+          Fail('XPTY0004', Name + ': the first argument must be an xs:date');
+        if Second then
         begin
-          if Item.Kind = xikUntypedAtomic then
-            Item := CastTo(Item, xikDate, Xp20);
           if Acc.Kind = xikUntypedAtomic then
             Acc := CastTo(Acc, xikTime, Xp20);
-          if (Item.Kind <> xikDate) or (Acc.Kind <> xikTime) then
-            Fail('XPTY0004', Name + ': an xs:date and an xs:time are expected');
-          Result := SingleSeq(CombineDateTime(Item, Acc));
+          if Acc.Kind <> xikTime then
+            Fail('XPTY0004', Name + ': the second argument must be an xs:time');
+          if Found then
+            Result := SingleSeq(CombineDateTime(Item, Acc));
         end;
       end;
     xfnCurrentDateTime:

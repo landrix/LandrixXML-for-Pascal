@@ -238,3 +238,9 @@ error FODT0001
 error FORG0001
 # xs:date('2023-02-29')
 error FORG0001
+# dateTime((), 1)
+error XPTY0004
+# dateTime(1, ())
+error XPTY0004
+# dateTime(/r/t, (xs:time('00:00:00'), xs:time('01:00:00')))
+error XPTY0004

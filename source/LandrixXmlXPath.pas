@@ -480,16 +480,21 @@ type
     Xs: Boolean;
   end;
 
-  { a row of the generated signature table; names, types and defaults
-    separated by semicolons }
+  { a parameter of the generated signature table }
+  TSignatureParamRow = record
+    Name: string;
+    SequenceType: string;
+    ContextDefault: Boolean;
+  end;
+
+  { a row of the generated signature table; its parameters are
+    SignatureParams[FirstParam .. FirstParam + Arity - 1] }
   TSignatureRow = record
     Id: TLandrixXmlXPathFunctionId;
     Profiles: TLandrixXmlXPathProfiles;
     Arity: Integer;
     Variadic: Boolean;
-    Names: string;
-    Types: string;
-    Defaults: string;
+    FirstParam: Integer;
     ResultType: string;
     Properties: TLandrixXmlXPathFunctionProperties;
   end;
@@ -748,31 +753,6 @@ begin
   Result := FindRow(F, -1, Profile) >= 0;
 end;
 
-{ the I-th (0-based) part of a list separated by semicolons }
-function ListPart(const List: string; I: Integer): string;
-var
-  P: Integer;
-  Rest: string;
-begin
-  Rest := List;
-  while I > 0 do
-  begin
-    P := Pos(';', Rest);
-    if P = 0 then
-    begin
-      Result := '';
-      Exit;
-    end;
-    Rest := Copy(Rest, P + 1, MaxInt);
-    Dec(I);
-  end;
-  P := Pos(';', Rest);
-  if P = 0 then
-    Result := Rest
-  else
-    Result := Copy(Rest, 1, P - 1);
-end;
-
 function RowSignature(Index: Integer): TLandrixXmlXPathSignature;
 var
   I: Integer;
@@ -784,9 +764,9 @@ begin
   SetLength(Result.Params, Signatures[Index].Arity);
   for I := 0 to Signatures[Index].Arity - 1 do
   begin
-    Result.Params[I].Name := ListPart(Signatures[Index].Names, I);
-    Result.Params[I].SequenceType := ListPart(Signatures[Index].Types, I);
-    Result.Params[I].ContextDefault := ListPart(Signatures[Index].Defaults, I) = '.';
+    Result.Params[I].Name := SignatureParams[Signatures[Index].FirstParam + I].Name;
+    Result.Params[I].SequenceType := SignatureParams[Signatures[Index].FirstParam + I].SequenceType;
+    Result.Params[I].ContextDefault := SignatureParams[Signatures[Index].FirstParam + I].ContextDefault;
   end;
   Result.ResultType := Signatures[Index].ResultType;
   Result.Properties := Signatures[Index].Properties;

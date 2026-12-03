@@ -1655,9 +1655,11 @@ begin
   begin
     { the union type xs:numeric: a number stays as it is, anything else
       is cast to the first member type, xs:double; FORG0001 if that is
-      not possible }
+      not possible. "+INF" is not taken here (tests/data/xpath/numeric). }
     if IsNumeric(Item.Kind) then
       Result := Item
+    else if (BasicKind(Item.Kind) in [xikString, xikUntypedAtomic]) and (Trimmed(Item.Text) = '+INF') then
+      Fail('FORG0001', 'cannot cast ''+INF'' to xs:numeric')
     else
       try
         Result := CastTo(Item, xikDouble, Xp20);

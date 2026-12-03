@@ -126,7 +126,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `TLandrixXmlXPathSignatureParam`, `TLandrixXmlXPathProfiles`,
   `TLandrixXmlXPathFunctionProperty`). The parser and
   `LandrixXmlXPathBuiltinExists` take the arities from it; they are the
-  same as before.
+  same as before. Parameter names are those of F&O 3.1 in both
+  profiles; `distinct-values#2` is nondeterministic with respect to
+  ordering and `format-number#2` context-dependent, as their rules say
+  (the catalog lists other properties).
 
 ### Changed
 
@@ -179,6 +182,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XPath: `fn:dateTime` checks the type of each argument also when the
+  other one is empty (`dateTime((), 1)` gave the empty sequence, now
+  XPTY0004).
+- XPath profile `xppSaxon`: a cast of `'+INF'` to `xs:numeric` is
+  FORG0001 (`castable` false), as Saxon has it; it gave the xs:double
+  INF.
 - Output with a character map: Saxon writes an attribute value in
   apostrophes when it has a quotation mark (and no apostrophe) and a
   character from the lowest to the highest mapped character, mapped or

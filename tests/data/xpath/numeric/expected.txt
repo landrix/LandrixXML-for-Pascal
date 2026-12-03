@@ -125,3 +125,9 @@ xs:boolean true
 xs:boolean false
 # /r/v/text() instance of element(*, xs:numeric)?
 xs:boolean false
+# xs:numeric('+INF')
+error FORG0001
+# '+INF' castable as xs:numeric
+xs:boolean false
+# xs:numeric(' INF ')
+xs:double INF
