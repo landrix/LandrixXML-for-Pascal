@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `tools/run-qt3.py` in the Saxon profile also runs the cases that need the
+  optional feature higherOrderFunctions (Saxon HE 12 has it): 1,678 more
+  applicable cases, most of them fail until function items are in. xs:QName
+  results are compared by namespace URI and local name, no longer by the
+  lexical form (the QT3 helper writes the expanded name too).
+
 ## Releases
 
 - [0.6.0](docs/changelog/0.6.0.md) - 2026-12-03

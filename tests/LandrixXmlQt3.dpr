@@ -216,6 +216,7 @@ type
     Expressions: TList;
     ItemsSlot: Integer;
     ItemStrings: TLandrixXmlXPathExpression;
+    ItemNames: TLandrixXmlXPathExpression;
     Serialize: Boolean;
     constructor Create;
     destructor Destroy; override;
@@ -329,14 +330,27 @@ end;
 
 procedure TRun.PutValue(const Tag: TLandrixXmlUtf8; const Value: TLandrixXmlXPathSequence);
 var
-  Strings: TLandrixXmlXPathResult;
-  I, K, Node: Integer;
+  Strings, Names: TLandrixXmlXPathResult;
+  QItems: TLandrixXmlXPathSequence;
+  I, K, Node, QNames: Integer;
   T: TLandrixXmlXPathTree;
   Name: TLandrixXmlUtf8;
 begin
-  Evaluator.BindValue(ItemsSlot, Value);
-  Strings := Evaluator.Evaluate(ItemStrings, -1);
+  QItems := LandrixXmlXPathEmpty;
+  for I := 0 to Value.Count - 1 do
+    if Value.Items[I].Kind = xikQName then
+      LandrixXmlXPathAppend(QItems, Value.Items[I]);
+  Names := nil;
+  if QItems.Count > 0 then
+  begin
+    Evaluator.BindValue(ItemsSlot, QItems);
+    Names := Evaluator.Evaluate(ItemNames, -1);
+  end;
+  QNames := 0;
+  Strings := nil;
   try
+    Evaluator.BindValue(ItemsSlot, Value);
+    Strings := Evaluator.Evaluate(ItemStrings, -1);
     Put(Tag + U(' count ' + IntToStr(Value.Count)));
     for I := 0 to Value.Count - 1 do
       if Value.Items[I].Kind = xikNode then
@@ -353,10 +367,17 @@ begin
         if Serialize then
           PutTree(Tag, T, Node);
       end
+      else if Value.Items[I].Kind = xikQName then
+      begin
+        Put(Tag + U(' ' + KindNames[xikQName] + ' ') + Esc(Names.StringValueUtf8(QNames), True) + ' ' +
+          Esc(Strings.StringValueUtf8(I), False));
+        Inc(QNames);
+      end
       else
         Put(Tag + U(' ' + KindNames[Value.Items[I].Kind] + ' ') + Esc(Strings.StringValueUtf8(I), False));
   finally
     Strings.Free;
+    Names.Free;
   end;
 end;
 
@@ -415,6 +436,10 @@ begin
       ResultSlot := R.Context.DeclareVariable(ResultName);
       R.ItemsSlot := R.Context.DeclareVariable(ItemsName);
       R.ItemStrings := R.Compile(U('for $i in $' + ItemsName + ' return string($i)'));
+      { the expanded names of xs:QName items (the driver compares QNames by
+        them); no type test, the case may bind the prefix xs to another URI }
+      R.ItemNames := R.Compile(U('for $i in $' + ItemsName + ' return concat(''Q{'', ' +
+        'namespace-uri-from-QName($i), ''}'', local-name-from-QName($i))'));
       R.Evaluator := TLandrixXmlXPathEvaluator.Create(R.Main);
       for I := 0 to Integer(R.Trees.Count) - 1 do
         R.Evaluator.AddDocument(R.TreeUris[I], TLandrixXmlXPathTree(R.Trees[I]));

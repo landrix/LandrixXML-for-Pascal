@@ -434,6 +434,10 @@ def norm_ours(lines):
             out.append("error " + l.split(" ")[1])
         elif l.startswith("exception "):
             out.append("exception " + l.split(" ")[1])
+        elif l.startswith("xs:QName "):
+            # the helper writes the expanded name before the string value;
+            # the oracle writes the string value only
+            out.append("xs:QName " + unesc(l.split(" ", 2)[2]))
         else:
             out.append(unesc(l))
     return out

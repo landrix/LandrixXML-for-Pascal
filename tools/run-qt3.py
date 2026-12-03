@@ -11,7 +11,7 @@ the profile (tests/data/qt3-baseline.txt, qt3-baseline-saxon.txt).
 Applicability: the dependencies of the test set and of the test case
 must all hold (the tokens of one spec value are alternatives): spec
 XP20 or XP20+ (profile saxon: XP20+, XP30+, XP31 or XP31+), no optional
-feature, XML 1.0 (fifth edition), XSD 1.0, the normalization forms NFC,
+feature (profile saxon: higherOrderFunctions), XML 1.0 (fifth edition), XSD 1.0, the normalization forms NFC,
 NFD, NFKC and NFKD (not FULLY-NORMALIZED).
 Environments with schemas, typed sources, collections, collations, a
 static base URI, decimal formats or resources are not provided.
@@ -92,7 +92,7 @@ BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
              "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt")}
 BASELINE = BASELINES["xpath20"]
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "2"
+HARNESS_VERSION = "3"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
 
@@ -108,6 +108,9 @@ PLATFORM_DEPENDENT = {
 SPECS_BY_PROFILE = {"xpath20": {"XP20", "XP20+"},
                     "saxon": {"XP20+", "XP30+", "XP31", "XP31+"}}
 SPECS = SPECS_BY_PROFILE["xpath20"]
+# Optional features per profile: Saxon HE 12 has higher-order functions.
+FEATURES_BY_PROFILE = {"xpath20": set(), "saxon": {"higherOrderFunctions"}}
+FEATURES = FEATURES_BY_PROFILE["xpath20"]
 XML_VERSIONS = {"1.0", "1.0:5+"}
 XSD_VERSIONS = {"1.0"}
 NORMALIZATION_FORMS = {"NFC", "NFD", "NFKC", "NFKD"}
@@ -157,7 +160,7 @@ def dependency_problem(dep):
     if kind == "spec":
         have = bool(tokens & SPECS)
     elif kind == "feature":
-        have = False
+        have = bool(tokens & FEATURES)
     elif kind == "xml-version":
         have = bool(tokens & XML_VERSIONS)
     elif kind == "xsd-version":
@@ -397,6 +400,13 @@ def parse_output(text):
                 nk, _, rest = rest.partition(" ")
                 name, _, value = rest.partition(" ")
                 cur.setdefault(head, []).append(("node:" + nk, unesc(name), unesc(value)))
+            elif kind == "xs:QName":
+                # the expanded name, then the string value (prefix:local)
+                name, sep, value = rest.partition(" ")
+                if not sep or not name.startswith("Q{"):
+                    raise SystemExit("helper output: xs:QName without its expanded name "
+                                     "(an older helper?): " + line)
+                cur.setdefault(head, []).append((kind, unesc(name), unesc(value)))
             elif kind == "tree":
                 trees = cur.setdefault("T" + head, {})
                 trees.setdefault(len(cur[head]) - 1, []).append(rest)
@@ -615,6 +625,9 @@ def atomic_equal(x, y, deep=False):
         if kx is None or ky is None:
             return vx == vy
         return kx == ky
+    if tx == ty == "xs:QName" and x[1] is not None and y[1] is not None:
+        # eq on QNames compares namespace URI and local name, not the prefix
+        return x[1] == y[1]
     if tx == ty and tx in ("xs:date", "xs:dateTime", "xs:time"):
         kx, ky = temporal_key(tx, vx), temporal_key(ty, vy)
         if kx is None or ky is None:
@@ -1045,7 +1058,8 @@ def show(items):
         return "nothing"
     if isinstance(items, tuple):
         return "error " + items[1]
-    parts = ["%s %s" % (t, v[:40]) for t, _, v in items[:3]]
+    parts = ["%s %s" % (t, v[:40]) if t != "xs:QName" else "%s %s %s" % (t, n, v[:40])
+             for t, n, v in items[:3]]
     if len(items) > 3:
         parts.append("... (%d items)" % len(items))
     return "(" + ", ".join(parts) + ")"
@@ -1111,6 +1125,12 @@ def self_test():
     b_true, i1 = ("xs:boolean", "true"), ("xs:integer", "1")
     cases = [
         ("<assert-true/>", {"R": items(b_true)}, "pass"),
+        # QNames: equal by namespace URI and local name, the prefix does not count
+        ("<assert-eq>x</assert-eq>", {"R": [("xs:QName", "Q{u}a", "p:a")],
+                                       "V1": [("xs:QName", "Q{u}a", "q:a")]}, "pass"),
+        ("<assert-eq>x</assert-eq>", {"R": [("xs:QName", "Q{u}a", "p:a")],
+                                       "V1": [("xs:QName", "Q{v}a", "p:a")]}, "fail"),
+        ("<assert-string-value>p:a</assert-string-value>", {"R": [("xs:QName", "Q{u}a", "p:a")]}, "pass"),
         ("<assert-true/>", {"R": items(i1)}, "fail"),
         ("<assert-true/>", {"R": items(b_true, b_true)}, "fail"),
         ("<assert-false/>", {"R": items(b_true)}, "fail"),
@@ -1313,9 +1333,10 @@ def main():
         sys.exit("--update-baseline needs the whole suite (no --filter)")
     if args.force_baseline and not args.update_baseline:
         sys.exit("--force-baseline only goes with --update-baseline")
-    global BASELINE, PROFILE, SPECS
+    global BASELINE, PROFILE, SPECS, FEATURES
     PROFILE = args.profile
     SPECS = SPECS_BY_PROFILE[PROFILE]
+    FEATURES = FEATURES_BY_PROFILE[PROFILE]
     BASELINE = BASELINES[PROFILE]
     if not os.path.exists(os.path.join(SUITE, "catalog.xml")):
         download()
