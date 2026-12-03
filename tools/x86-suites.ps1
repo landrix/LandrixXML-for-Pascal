@@ -4,7 +4,8 @@
   results back.
 
 .DESCRIPTION
-  The suite helpers are built here (fpc322-win64, x64) and run on the x86
+  The suite helpers are built here (fpc322-win64, x64; with the define
+  LANDRIXXML_CHECK_SIGNATURES, except for bench) and run on the x86
   machine (SSH alias ai-rtx5090, Windows 11, 32 threads, Python 3 for all
   users; see CLAUDE.md) natively instead of in the x86 emulator of this ARM
   machine, each suite in its own SSH session at the same time.
@@ -126,8 +127,11 @@ try {
   # the helpers, built here
   $helpers = @($list | ForEach-Object { $Known[$_].Helper } | Select-Object -Unique)
   if (-not $NoBuild) {
+    # the suites run with the signature check of the built-in functions;
+    # bench measures the helpers as a consumer builds them
+    $defines = if ($list -contains 'bench') { @() } else { @('LANDRIXXML_CHECK_SIGNATURES') }
     foreach ($h in $helpers) {
-      $buildOut = @(& "$PSScriptRoot/build.ps1" $Toolchain -Program "tests/$h.dpr" -NoRun 6>&1 | ForEach-Object { "$_" })
+      $buildOut = @(& "$PSScriptRoot/build.ps1" $Toolchain -Program "tests/$h.dpr" -NoRun -Define $defines 6>&1 | ForEach-Object { "$_" })
       if ($LASTEXITCODE -ne 0) {
         $buildOut | ForEach-Object { Write-Host "  $_" }
         throw "building $h failed"
@@ -136,6 +140,12 @@ try {
   }
   foreach ($h in $helpers) {
     if (-not (Test-Path "build/$Toolchain/$h.exe")) { throw "build/$Toolchain/$h.exe missing" }
+    # with -NoBuild: the helpers must have been built as this call builds them
+    $defs = "build/$Toolchain/$h.defines"
+    $checked = (Test-Path $defs) -and (@(Get-Content $defs) -contains 'LANDRIXXML_CHECK_SIGNATURES')
+    if ($checked -ne ($list -notcontains 'bench')) {
+      throw "build/$Toolchain/$h.exe was built $(if ($checked) { 'with' } else { 'without' }) LANDRIXXML_CHECK_SIGNATURES; build it again (without -NoBuild)"
+    }
   }
 
   $files = @(git -c core.quotepath=off ls-files)

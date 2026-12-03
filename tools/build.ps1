@@ -25,7 +25,13 @@
                                              answer
   Append "-checked" to any local toolchain (e.g. fpc322-linux-checked,
   d6-checked) to build with overflow and range checking, as consuming
-  projects may do in debug builds.
+  projects may do in debug builds, and with LANDRIXXML_CHECK_SIGNATURES
+  (after every built-in XPath function call the evaluator checks the
+  arguments and the result against the declared signature).
+  -Define NAME[,NAME] adds conditional defines (LANDRIXXML_* only), e.g.
+  LANDRIXXML_CHECK_SIGNATURES for the suite helpers; not for mac. A local
+  build writes the defines it used, one per line, into
+  build/<toolchain>/<program>.defines (the suite tools check it).
   Sets: min (fpc322-linux, fpc322-linux-checked, d6, d13-win32),
         dev (before every commit: fpc322-win64, fpc322-win32,
         fpc322-linux-checked, d6, d13-win32, d13-win64),
@@ -64,6 +70,7 @@
 param(
   [string[]]$Toolchains = @('min'),
   [string]$Program = 'tests/LandrixXmlTests.dpr',
+  [string[]]$Define = @(),
   [switch]$NoRun,
   [switch]$AllowWarnings,
   [int]$Jobs = 0,
@@ -77,6 +84,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$Define = @($Define | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+foreach ($d in $Define) {
+  if ($d -cnotmatch '^LANDRIXXML_[A-Z0-9_]+$') { throw "-Define ${d}: only LANDRIXXML_* names" }
+}
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
@@ -137,6 +148,10 @@ function Invoke-Toolchain([string]$Name) {
   $Checked = $Base -ne $Name
   $fpcChecks = if ($Checked) { @('-Co', '-Cr') } else { @() }
   $dccChecks = if ($Checked) { @('-$Q+', '-$R+') } else { @() }
+  $defines = @($Define)
+  if ($Checked -and $defines -notcontains 'LANDRIXXML_CHECK_SIGNATURES') { $defines += 'LANDRIXXML_CHECK_SIGNATURES' }
+  $fpcChecks += @($defines | ForEach-Object { "-d$_" })
+  $dccChecks += @($defines | ForEach-Object { "-D$_" })
 
   switch -Regex ($Base) {
     '^fpc(\d+)-linux$' {
@@ -194,6 +209,7 @@ function Invoke-Toolchain([string]$Name) {
     }
     '^mac$' {
       if (-not (Test-Path $MacRunner)) { throw "Mac runner not found: $MacRunner" }
+      if ($Define.Count -gt 0) { throw '-Define is not supported for mac' }
       $log = & $MacRunner -Repository $Root -Program $Program -UnitPath 'source' -NoRun:$NoRun 2>&1
       $code = $LASTEXITCODE
       $log = @($log | ForEach-Object { "$_" })
@@ -207,6 +223,7 @@ function Invoke-Toolchain([string]$Name) {
 
   $log = @($log | ForEach-Object { "$_" })
   $log | Set-Content -Encoding utf8 "$out/build.log"
+  [IO.File]::WriteAllLines((Join-Path $Root "$out/$ProgramName.defines"), [string[]]$defines)
   $diag = Count-OwnDiagnostics $log
   $result = @{ Name = $Name; Build = $code; Diag = $diag.Count; Run = $null; Log = $log }
   if ($code -ne 0) {
@@ -445,6 +462,7 @@ if ($Jobs -eq 1 -or $local.Count -le 1) {
       Remove-Item -Force -ErrorAction SilentlyContinue "$dir/worker-result.json", "$dir/worker-result.json.tmp", "$dir/worker.log", "$dir/worker.err"
       $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Toolchains', $t,
         '-Program', "`"$Program`"", '-Worker')
+      if ($Define.Count -gt 0) { $argList += @('-Define', ($Define -join ',')) }
       if ($NoRun) { $argList += '-NoRun' }
       if ($AllowWarnings) { $argList += '-AllowWarnings' }
       if ($X86Deferred -or ($X86HereD7 -and $t -like 'd7*')) { $argList += '-X86Deferred' }

@@ -15,7 +15,9 @@ name and string value) or the error code.
       --jar .../validator-1.6.3-standalone.jar [--count 5000] [--seed N]
 
 Build the helper first (./tools/build.ps1 fpc322-win64 -Program
-tests/LandrixXmlQt3.dpr -NoRun). javac next to --java compiles the oracle
+tests/LandrixXmlQt3.dpr -NoRun -Define LANDRIXXML_CHECK_SIGNATURES: a
+built-in call whose arguments or result do not match its declared
+signature is then a crash). javac next to --java compiles the oracle
 into build/fuzz-xpath/classes. Only the Saxon profile: the oracle runs
 XPath 3.1.
 
@@ -575,6 +577,10 @@ def main():
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     args.exe = os.path.abspath(args.exe)
+    defines = os.path.splitext(args.exe)[0] + ".defines"
+    if not os.path.isfile(defines) or "LANDRIXXML_CHECK_SIGNATURES" not in open(defines).read().split():
+        sys.exit("%s was not built with -Define LANDRIXXML_CHECK_SIGNATURES (see %s)"
+                 % (args.exe, os.path.basename(defines)))
     saxonjar.check(args.jar)
     os.makedirs(WORK, exist_ok=True)
     classes = os.path.join(WORK, "classes")

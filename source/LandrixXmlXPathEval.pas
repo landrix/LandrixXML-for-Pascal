@@ -244,9 +244,33 @@ type
     function AsBoolean: Boolean;
   end;
 
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+  { A built-in function call being evaluated, for the signature check:
+    the values of the arguments the function evaluated (Have) and the
+    argument node being evaluated now (Busy, -1 for none). }
+  TLandrixXmlXPathCheckedCall = record
+    { the node of the call in the node array Nodes (of the expression
+      being evaluated then) }
+    Nodes: TLandrixXmlXPathAstNodes;
+    Index: Integer;
+    Busy: Integer;
+    Args: array of TLandrixXmlXPathSequence;
+    Have: array of Boolean;
+  end;
+{$ENDIF}
+
   TLandrixXmlXPathEvaluator = class
   private
     FTree: TLandrixXmlXPathTree;
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+    { the calls of built-in functions being evaluated, innermost last; the
+      parsed declared types by function, arity and profile (objects of
+      TCheckedTypes); the static context they are parsed with }
+    FCheckCalls: array of TLandrixXmlXPathCheckedCall;
+    FCheckCount: Integer;
+    FCheckTypes: TStringList;
+    FCheckContext: TLandrixXmlXPathStaticContext;
+{$ENDIF}
     { AddDocument and AddTree: the URIs, trees and the first node number
       of each (the first FDocCount entries; the arrays grow by doubling);
       FDocNamed: added with AddDocument (AddTree's have no URI) }
@@ -388,6 +412,12 @@ type
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure CallFunctionInto(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+    function CheckArgument(Index: Integer): Integer;
+    procedure CheckSignature(const Output: TLandrixXmlXPathSequence);
+    procedure CallFunctionChecked(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+{$ENDIF}
     procedure EvalSequenceExpr(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalFilter(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1327,7 +1357,18 @@ begin
 end;
 
 destructor TLandrixXmlXPathEvaluator.Destroy;
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+var
+  I: Integer;
+{$ENDIF}
 begin
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+  if FCheckTypes <> nil then
+    for I := 0 to FCheckTypes.Count - 1 do
+      FCheckTypes.Objects[I].Free;
+  FCheckTypes.Free;
+  FCheckContext.Free;
+{$ENDIF}
   FKeyIndexes.Free;
   FCaches.Free;
   FRegexes.Free;
@@ -4666,7 +4707,28 @@ procedure TLandrixXmlXPathEvaluator.EvalInto(Index: Integer; Context: Integer; P
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
   N: ^TLandrixXmlXPathAstNode;
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+  K, Top, Saved: Integer;
+{$ENDIF}
 begin
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+  { an argument of the innermost built-in call: keep its value }
+  K := CheckArgument(Index);
+  if K >= 0 then
+  begin
+    Top := FCheckCount - 1;
+    Saved := FCheckCalls[Top].Busy;
+    FCheckCalls[Top].Busy := Index;
+    try
+      EvalInto(Index, Context, Position, Size, ContextItem, Output);
+    finally
+      FCheckCalls[Top].Busy := Saved;
+    end;
+    FCheckCalls[Top].Args[K] := Output;
+    FCheckCalls[Top].Have[K] := True;
+    Exit;
+  end;
+{$ENDIF}
   { a pattern's steps (not their predicates) are not kept: their value is
     not that of the expression }
   if (FCache <> nil) and (Context >= 0) and (Index <> FBypass) and not FPattern and
@@ -4799,6 +4861,41 @@ end;
   need it once per level). }
 procedure TLandrixXmlXPathEvaluator.CallFunctionInto(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+var
+  Top: Integer;
+begin
+  if FNodes[Index].Op < 0 then
+  begin
+    CallFunctionChecked(Index, Context, Position, Size, ContextItem, Output);
+    Exit;
+  end;
+  if FCheckCount = Length(FCheckCalls) then
+    SetLength(FCheckCalls, FCheckCount * 2 + 8);
+  Top := FCheckCount;
+  FCheckCalls[Top].Nodes := FNodes;
+  FCheckCalls[Top].Index := Index;
+  FCheckCalls[Top].Busy := -1;
+  FCheckCalls[Top].Args := nil;
+  FCheckCalls[Top].Have := nil;
+  SetLength(FCheckCalls[Top].Args, Length(FNodes[Index].Children));
+  SetLength(FCheckCalls[Top].Have, Length(FNodes[Index].Children));
+  Inc(FCheckCount);
+  try
+    CallFunctionChecked(Index, Context, Position, Size, ContextItem, Output);
+    CheckSignature(Output);
+  finally
+    Dec(FCheckCount);
+    FCheckCalls[Top].Nodes := nil;
+    FCheckCalls[Top].Args := nil;
+    FCheckCalls[Top].Have := nil;
+  end;
+end;
+
+{ CallFunctionInto without the check }
+procedure TLandrixXmlXPathEvaluator.CallFunctionChecked(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+{$ENDIF}
 begin
   if FNodes[Index].Op < 0 then
   begin

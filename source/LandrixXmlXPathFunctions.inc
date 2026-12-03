@@ -3805,3 +3805,126 @@ begin
     { the functions of CallFunctionInto }
   end;
 end;
+
+{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
+
+{ --- the signature check (LANDRIXXML_CHECK_SIGNATURES) ------------------- }
+
+type
+  { a failed signature check: no XPath error, so that no try/catch and no
+    caller takes it for one }
+  ELandrixXmlXPathSignatureCheck = class(Exception);
+
+  { the declared types of a form, parsed }
+  TCheckedTypes = class
+  public
+    Params: array of TLandrixXmlXPathSequenceType;
+    ResultType: TLandrixXmlXPathSequenceType;
+    HasResult: Boolean;
+    Arity: Integer;
+  end;
+
+{ the argument number of node Index in the innermost built-in call, or -1 }
+function TLandrixXmlXPathEvaluator.CheckArgument(Index: Integer): Integer;
+var
+  Call, I: Integer;
+begin
+  Result := -1;
+  { the node of another expression (a user function body) }
+  if (FCheckCount = 0) or (FCheckCalls[FCheckCount - 1].Busy = Index) or
+    (Pointer(FCheckCalls[FCheckCount - 1].Nodes) <> Pointer(FNodes)) then
+    Exit;
+  Call := FCheckCalls[FCheckCount - 1].Index;
+  for I := 0 to Integer(Length(FNodes[Call].Children)) - 1 do
+    if FNodes[Call].Children[I] = Index then
+    begin
+      Result := I;
+      Exit;
+    end;
+end;
+
+{ After a built-in call returned Output: every argument value the
+  function evaluated converts to its declared type by the function
+  conversion rules (so the function accepted nothing its signature
+  refuses; the value it converted the argument to is its own, and shows
+  in its result), and the result matches the declared result type. A
+  form declared "none" (fn:error) must not return. Function, map and
+  array types are not checked (there are no such items). }
+procedure TLandrixXmlXPathEvaluator.CheckSignature(const Output: TLandrixXmlXPathSequence);
+var
+  Call: Integer;
+  Id: TLandrixXmlXPathFunctionId;
+  Profile: TLandrixXmlXPathProfile;
+  Count, I, P: Integer;
+  Key, Name: string;
+  Sig: TLandrixXmlXPathSignature;
+  Types: TCheckedTypes;
+begin
+  Call := FCheckCount - 1;
+  Id := TLandrixXmlXPathFunctionId(FCheckCalls[Call].Nodes[FCheckCalls[Call].Index].Op);
+  Count := Integer(Length(FCheckCalls[Call].Nodes[FCheckCalls[Call].Index].Children));
+  if Xp20 then
+    Profile := xppXPath20
+  else
+    Profile := xppSaxon;
+  Name := LandrixXmlXPathFunctionName(Id) + '#' + IntToStr(Count);
+  Key := IntToStr(Ord(Id)) + '/' + IntToStr(Count) + '/' + IntToStr(Ord(Profile));
+  if FCheckTypes = nil then
+  begin
+    FCheckTypes := TStringList.Create;
+    FCheckTypes.Sorted := True;
+    FCheckContext := TLandrixXmlXPathStaticContext.Create;
+    FCheckContext.Profile := xppSaxon;
+  end;
+  I := FCheckTypes.IndexOf(Key);
+  if I >= 0 then
+    Types := TCheckedTypes(FCheckTypes.Objects[I])
+  else
+  begin
+    if not LandrixXmlXPathFindSignature(Id, Count, Profile, Sig) then
+      raise ELandrixXmlXPathSignatureCheck.Create('signature check: ' + Name + ' has no signature');
+    Types := TCheckedTypes.Create;
+    try
+      Types.Arity := Sig.Arity;
+      SetLength(Types.Params, Length(Sig.Params));
+      for P := 0 to Integer(Length(Sig.Params)) - 1 do
+        Types.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Sig.Params[P].SequenceType),
+          FCheckContext);
+      Types.HasResult := Sig.ResultType <> 'none';
+      if Types.HasResult then
+        Types.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Sig.ResultType), FCheckContext);
+    except
+      Types.Free;
+      raise;
+    end;
+    FCheckTypes.AddObject(Key, Types);
+  end;
+  if not Types.HasResult then
+    raise ELandrixXmlXPathSignatureCheck.Create('signature check: ' + Name + ' returned, but is declared none');
+  { XPath 1.0 compatibility mode has other argument rules }
+  if not Xp10 then
+    for I := 0 to Count - 1 do
+      if FCheckCalls[Call].Have[I] then
+      begin
+        { a variadic form: the last parameter type repeats }
+        P := I;
+        if P >= Integer(Length(Types.Params)) then
+          P := Integer(Length(Types.Params)) - 1;
+        if Types.Params[P].Kind in [xtkFunction, xtkMap, xtkArray] then
+          Continue;
+        try
+          ConvertTo(FCheckCalls[Call].Args[I], Types.Params[P], Name, Profile = xppXPath20);
+        except
+          on E: ELandrixXmlXPathError do
+            raise ELandrixXmlXPathSignatureCheck.Create('signature check: ' + Name + ' accepted argument ' +
+              IntToStr(I + 1) + ', which is not ' + LandrixXmlXPathSequenceTypeName(Types.Params[P]) + ' (' +
+              E.Message + ')');
+        end;
+      end;
+  if not (Types.ResultType.Kind in [xtkFunction, xtkMap, xtkArray]) and
+    not SequenceMatches(Output, Types.ResultType) then
+    raise ELandrixXmlXPathSignatureCheck.Create('signature check: the result of ' + Name + ' (' +
+      IntToStr(Output.Count) + ' items) is not ' + LandrixXmlXPathSequenceTypeName(Types.ResultType));
+end;
+
+{$ENDIF}

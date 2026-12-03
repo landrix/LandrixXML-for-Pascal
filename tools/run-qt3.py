@@ -45,8 +45,10 @@ Usage:
                           [--force-baseline] [--verbose] [--sets [N]] [--self-test]
 Build the helper first, e.g.
   ./tools/build.ps1 fpc322-win64 -Program tests/LandrixXmlQt3.dpr -NoRun
-Exit code: 0 if no baseline case got worse and no harness error occurred
-(a helper that crashes or hangs after its last case counts as one); a
+Exit code: 0 if no baseline case got worse, no harness error occurred
+(a helper that crashes or hangs after its last case counts as one) and
+no case met the signature check of a helper built with
+LANDRIXXML_CHECK_SIGNATURES (in any value, whatever the case's outcome); a
 missing or empty baseline file fails the run. --update-baseline needs the
 whole suite and refuses on harness errors and, without --force-baseline,
 when baseline cases got worse.
@@ -1326,6 +1328,7 @@ def main():
     if args.filter and not cases:
         sys.exit("--filter %r matches no case" % args.filter)
     exit_problems = []
+    signature = []
     by_set = collections.OrderedDict()
     for c in cases:
         if c.excluded:
@@ -1344,6 +1347,9 @@ def main():
                     c.outcome, c.detail = judge(c, results.get(c.name, {"harness": "missing"}))
                 except Exception as e:
                     c.outcome, c.detail = "harness-error", "checker: %s: %s" % (type(e).__name__, e)
+                for v in results.get(c.name, {}).values():
+                    if isinstance(v, tuple) and v[:2] == ("exception", "ELandrixXmlXPathSignatureCheck"):
+                        signature.append("%s: %s" % (c.key, v[2][:200]))
 
     os.makedirs(WORK, exist_ok=True)
     with open(os.path.join(WORK, "results-%s.txt" % PROFILE), "w", encoding="utf-8", newline="\n") as f:
@@ -1416,9 +1422,14 @@ def main():
     print("baseline: %d cases, %d worse, %d better" % (len(base), len(worse), len(better)))
     for w in worse[:50]:
         print("  WORSE " + w)
+    if signature:
+        print("signature check failed in %d cases:" % len(signature))
+        for s in sorted(signature)[:50]:
+            print("  SIGNATURE " + s)
+        status = 1
     if args.update_baseline:
         if status:
-            print("baseline not written: harness errors")
+            print("baseline not written: harness errors or signature check failures")
             return 1
         if worse and not args.force_baseline:
             print("baseline not written: cases got worse (--force-baseline to accept them)")
