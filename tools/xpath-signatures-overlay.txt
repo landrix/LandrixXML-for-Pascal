@@ -1,0 +1,87 @@
+# Overlay of tools/gen-xpath-signatures.py: what the function catalog of
+# F&O 3.1 does not say about the built-in functions of this library.
+# Tab-separated: directive, form (prefix:name or prefix:name#arity), fields.
+#
+#   omit     form#n                          catalog form not implemented
+#   saxon    form#n or form                  only in profile xppSaxon (XPath 3.0/3.1)
+#   xpath20  form#n names types result props  the XPath 2.0 signature (F&O 2.0,
+#                                            second edition) where it differs;
+#                                            the catalog row stays for xppSaxon
+#   result   form#n type                     another result type in both profiles
+#   props    form#n props                    other properties (catalog errors)
+#   nodefault form#n                         no context item default (catalog error)
+#   extra    form#n names types result props  a form the catalog does not have
+#
+# names and types are separated by semicolons, "-" for none; props are
+# catalog property names (context-dependent, focus-dependent, ...).
+
+# not implemented yet
+omit	fn:tokenize#1
+omit	fn:data#0
+omit	fn:document-uri#0
+omit	fn:nilled#0
+
+# forms new in XPath 3.0 or 3.1
+saxon	fn:round#2
+saxon	fn:string-join#1
+saxon	fn:node-name#0
+saxon	fn:trace#1
+
+# functions new in XPath 3.0 or 3.1
+saxon	fn:format-number
+saxon	fn:format-dateTime
+saxon	fn:format-date
+saxon	fn:format-time
+saxon	fn:head
+saxon	fn:tail
+saxon	fn:contains-token
+saxon	fn:has-children
+saxon	fn:innermost
+saxon	fn:outermost
+saxon	fn:path
+saxon	fn:format-integer
+saxon	fn:analyze-string
+saxon	fn:parse-xml
+saxon	fn:parse-xml-fragment
+saxon	fn:serialize
+saxon	math:pi
+saxon	math:exp
+saxon	math:exp10
+saxon	math:log
+saxon	math:log10
+saxon	math:pow
+saxon	math:sqrt
+saxon	math:sin
+saxon	math:cos
+saxon	math:tan
+saxon	math:asin
+saxon	math:acos
+saxon	math:atan
+saxon	math:atan2
+saxon	xs:numeric
+
+# XPath 2.0 signatures that differ from F&O 3.1
+xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-
+xpath20	fn:error#1	error	xs:QName	none	nondeterministic
+xpath20	fn:collection#0	-	-	node()*	context-dependent
+xpath20	fn:collection#1	arg	xs:string?	node()*	context-dependent
+
+# the catalog gives the properties of these forms for the arities one lower
+props	fn:min#1	context-dependent
+props	fn:min#2	context-dependent
+props	fn:max#1	context-dependent
+props	fn:max#2	context-dependent
+props	fn:path#0	context-dependent;focus-dependent
+props	fn:path#1	-
+
+# the catalog gives error-object the context item as default; F&O 3.1
+# section 3.1.1 has no default
+nodefault	fn:error#3
+
+# xs:dateTimeStamp (F&O 3.1) is not a type of this library; the value is an
+# xs:dateTime with a timezone
+result	fn:current-dateTime#0	xs:dateTime
+
+# the XSLT functions (their properties from the function catalog of XSLT 3.0)
+extra	fn:current#0	-	-	item()	context-dependent;focus-dependent
+extra	fn:document#1	uri-sequence	item()*	node()*	context-dependent

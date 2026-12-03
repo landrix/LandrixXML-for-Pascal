@@ -19,6 +19,7 @@ implementation
 
 uses
   SysUtils,
+  Classes,
   LandrixXmlBase,
   LandrixXmlDecimal,
   LandrixXmlDouble,
@@ -548,6 +549,119 @@ begin
   CheckTypeError('(xs:integer)', 'XPST0003');
 end;
 
+{ The signature table: the arities of every built-in function in both
+  profiles as the lookup before the table had them
+  (tests/data/xpath/builtin-arities.txt), every declared type parses, and
+  a few forms in detail. }
+procedure TestBuiltinSignatures;
+const
+  ProfileNames: array[TLandrixXmlXPathProfile] of string = ('xpath20', 'saxon');
+var
+  Lines: TStringList;
+  Id: TLandrixXmlXPathFunctionId;
+  Profile: TLandrixXmlXPathProfile;
+  Sig: TLandrixXmlXPathSignature;
+  I, J, A, Row: Integer;
+  Name, Uri, Local, Arities, Expected: string;
+begin
+  SetUpContext;
+  Context.Profile := xppSaxon;
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(IncludeTrailingPathDelimiter(RepositoryRoot) + 'tests' + PathDelim + 'data' + PathDelim +
+      'xpath' + PathDelim + 'builtin-arities.txt');
+    Row := 0;
+    while (Row < Lines.Count) and (Copy(Lines[Row], 1, 1) = '#') do
+      Inc(Row);
+    for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+      for Profile := Low(TLandrixXmlXPathProfile) to High(TLandrixXmlXPathProfile) do
+      begin
+        Name := LandrixXmlXPathFunctionName(Id);
+        if Copy(Name, 1, 3) = 'xs:' then
+        begin
+          Uri := LandrixXmlUtf8ToString(LandrixXmlXPathSchemaNamespace);
+          Local := Copy(Name, 4, MaxInt);
+        end
+        else if Copy(Name, 1, 5) = 'math:' then
+        begin
+          Uri := 'http://www.w3.org/2005/xpath-functions/math';
+          Local := Copy(Name, 6, MaxInt);
+        end
+        else
+        begin
+          Uri := LandrixXmlUtf8ToString(LandrixXmlXPathFunctionNamespace);
+          Local := Name;
+        end;
+        Arities := '';
+        for A := 0 to 7 do
+          if LandrixXmlXPathBuiltinExists(U(Uri), U(Local), A, Profile) then
+          begin
+            Check(LandrixXmlXPathFindSignature(Id, A, Profile, Sig), Name + '#' + IntToStr(A) + ' has a signature');
+            Check((Sig.Id = Id) and (Profile in Sig.Profiles), Name + '#' + IntToStr(A) + ': the row');
+            Arities := Arities + ' ' + IntToStr(A);
+          end
+          else
+            Check(not LandrixXmlXPathFindSignature(Id, A, Profile, Sig), Name + '#' + IntToStr(A) + ' has none');
+        if Arities = '' then
+          Arities := ' -';
+        Expected := '';
+        if Row < Lines.Count then
+          Expected := Lines[Row];
+        Inc(Row);
+        CheckEqualsStr(Expected, Name + #9 + ProfileNames[Profile] + #9 + Trim(Arities), 'arities of ' + Name);
+        Check(LandrixXmlXPathBuiltinExists(U(Uri), U(Local), -1, Profile) = (Trim(Arities) <> '-'),
+          Name + ' in profile ' + ProfileNames[Profile]);
+      end;
+    CheckEquals(Lines.Count, Row, 'every line of builtin-arities.txt');
+  finally
+    Lines.Free;
+  end;
+  { every declared type is a sequence type of the Saxon profile }
+  for I := 0 to LandrixXmlXPathSignatureCount - 1 do
+  begin
+    Sig := LandrixXmlXPathSignatureAt(I);
+    CheckEquals(Sig.Arity, Integer(Length(Sig.Params)), 'parameters of signature ' + IntToStr(I));
+    for J := 0 to Integer(Length(Sig.Params)) - 1 do
+    begin
+      Check(Sig.Params[J].Name <> '', 'parameter name of signature ' + IntToStr(I));
+      LandrixXmlXPathParseSequenceType(U(Sig.Params[J].SequenceType), Context);
+    end;
+    if Sig.ResultType <> 'none' then
+      LandrixXmlXPathParseSequenceType(U(Sig.ResultType), Context);
+  end;
+  try
+    LandrixXmlXPathSignatureAt(LandrixXmlXPathSignatureCount);
+    FailNotRaised('a signature after the last');
+  except
+    on X: ELandrixXmlError do
+      Check(X.Code = xecInvalidArgument, 'xecInvalidArgument: ' + X.Message);
+  end;
+  { forms in detail }
+  Check(LandrixXmlXPathFindSignature(xfnConcat, 5, xppXPath20, Sig) and Sig.Variadic and (Sig.Arity = 2),
+    'concat with five arguments');
+  CheckEqualsStr('xs:anyAtomicType?', Sig.Params[1].SequenceType, 'concat: the repeated type');
+  Check(LandrixXmlXPathFindSignature(xfnStringJoin, 2, xppXPath20, Sig), 'string-join#2 in XPath 2.0');
+  CheckEqualsStr('xs:string*', Sig.Params[0].SequenceType, 'string-join#2 in XPath 2.0');
+  Check(LandrixXmlXPathFindSignature(xfnStringJoin, 2, xppSaxon, Sig), 'string-join#2 in XPath 3.1');
+  CheckEqualsStr('xs:anyAtomicType*', Sig.Params[0].SequenceType, 'string-join#2 in XPath 3.1');
+  Check(not LandrixXmlXPathFindSignature(xfnStringJoin, 1, xppXPath20, Sig), 'string-join#1 in XPath 2.0');
+  Check(LandrixXmlXPathFindSignature(xfnNodeName, 1, xppSaxon, Sig) and Sig.Params[0].ContextDefault,
+    'node-name#1: the context item for node-name#0');
+  Check(LandrixXmlXPathFindSignature(xfnNodeName, 1, xppXPath20, Sig) and not Sig.Params[0].ContextDefault,
+    'node-name#1 in XPath 2.0: no node-name#0');
+  Check(LandrixXmlXPathFindSignature(xfnData, 1, xppSaxon, Sig) and not Sig.Params[0].ContextDefault,
+    'data#1: data#0 is not implemented');
+  Check(LandrixXmlXPathFindSignature(xfnNodeName, 0, xppSaxon, Sig) and
+    (Sig.Properties = [xfpContextDependent, xfpFocusDependent]), 'node-name#0 depends on the focus');
+  Check(LandrixXmlXPathFindSignature(xfnFormatDate, 5, xppSaxon, Sig) and
+    not LandrixXmlXPathFindSignature(xfnFormatDate, 4, xppSaxon, Sig), 'format-date: two and five arguments');
+  Check(LandrixXmlXPathFindSignature(xfnXsInt, 1, xppXPath20, Sig) and (Sig.ResultType = 'xs:int?'),
+    'the constructor xs:int');
+  Check(LandrixXmlXPathFindSignature(xfnError, 0, xppSaxon, Sig) and (Sig.ResultType = 'none') and
+    (xfpNondeterministic in Sig.Properties), 'fn:error');
+  Check(not LandrixXmlXPathFindSignature(xfnTrue, -1, xppSaxon, Sig), 'a negative arity');
+end;
+
 procedure TestSlots;
 var
   E: TLandrixXmlXPathExpression;
@@ -649,6 +763,7 @@ begin
     TestErrors;
     TestSequenceTypes;
     TestCompoundSequenceTypes;
+    TestBuiltinSignatures;
     TestSlots;
     TestExpressionNamespaces;
     TestVariableNames;

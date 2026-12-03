@@ -280,6 +280,41 @@ type
     arities, string-join on any atomic values, XML Schema 1.1 lexical
     forms, Java's conversion of large doubles to integers). }
   TLandrixXmlXPathProfile = (xppXPath20, xppSaxon);
+  TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
+
+  { The properties of a form of a built-in function (F&O 3.1 section
+    1.7.4) beyond the defaults (deterministic, context-independent,
+    focus-independent, first order). }
+  TLandrixXmlXPathFunctionProperty = (xfpNondeterministic, xfpNondeterministicOrder, xfpContextDependent,
+    xfpFocusDependent, xfpHigherOrder);
+  TLandrixXmlXPathFunctionProperties = set of TLandrixXmlXPathFunctionProperty;
+
+  { A parameter of a form of a built-in function: its name (ASCII; the
+    catalog's Greek theta of math:sin, cos and tan is "theta"), its
+    declared type as XPath 3.1 writes it ("xs:string?", "function(item())
+    as xs:anyAtomicType*"; read it in profile xppSaxon, also for a form of
+    xppXPath20), and whether the form with one parameter less (in the
+    same profiles) takes the context item in its place. }
+  TLandrixXmlXPathSignatureParam = record
+    Name: string;
+    SequenceType: string;
+    ContextDefault: Boolean;
+  end;
+
+  { One form (arity) of a built-in function and the profiles that have
+    it, from the function catalog of F&O 3.1 (see
+    tools/gen-xpath-signatures.py). Variadic: the last parameter may
+    repeat, Arity is the least number of arguments (fn:concat).
+    ResultType "none": the function never returns (fn:error). }
+  TLandrixXmlXPathSignature = record
+    Id: TLandrixXmlXPathFunctionId;
+    Profiles: TLandrixXmlXPathProfiles;
+    Arity: Integer;
+    Variadic: Boolean;
+    Params: array of TLandrixXmlXPathSignatureParam;
+    ResultType: string;
+    Properties: TLandrixXmlXPathFunctionProperties;
+  end;
 
   { Namespaces, variables and user functions an expression may use. Not
     thread-safe while declarations are added; compiling only reads it. }
@@ -403,6 +438,14 @@ function LandrixXmlXPathAtomicTypeByName(const LocalName: TLandrixXmlUtf8): TLan
   units. }
 function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer;
   Profile: TLandrixXmlXPathProfile): Boolean;
+{ The signatures of the built-in functions: their number, signature
+  Index (0-based, grouped by function in the order of
+  TLandrixXmlXPathFunctionId), and the form of Id that takes Arity
+  arguments in Profile (False if there is none). }
+function LandrixXmlXPathSignatureCount: Integer;
+function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
+function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
+  Profile: TLandrixXmlXPathProfile; out Signature: TLandrixXmlXPathSignature): Boolean;
 
 { Parses an XPath 2.0 SequenceType ("xs:decimal?", "element(a)*",
   "document-node(element(*, xs:untyped))", "empty-sequence()"); the
@@ -434,200 +477,214 @@ const
 type
   TFunctionInfo = record
     Name: string;
-    MinArgs: Integer;
-    MaxArgs: Integer; { -1: any number }
     Xs: Boolean;
   end;
 
+  { a row of the generated signature table; names, types and defaults
+    separated by semicolons }
+  TSignatureRow = record
+    Id: TLandrixXmlXPathFunctionId;
+    Profiles: TLandrixXmlXPathProfiles;
+    Arity: Integer;
+    Variadic: Boolean;
+    Names: string;
+    Types: string;
+    Defaults: string;
+    ResultType: string;
+    Properties: TLandrixXmlXPathFunctionProperties;
+  end;
+
+{$I LandrixXmlXPathSignatures.inc}
+
 const
   Functions: array[TLandrixXmlXPathFunctionId] of TFunctionInfo = (
-    (Name: 'not'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'true'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'false'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'boolean'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'count'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'sum'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'avg'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'min'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'max'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'exists'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'empty'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'string'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'string-length'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'normalize-space'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'concat'; MinArgs: 2; MaxArgs: -1; Xs: False),
-    (Name: 'string-join'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'substring'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'substring-before'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'substring-after'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'contains'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'starts-with'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'ends-with'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'upper-case'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'lower-case'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'translate'; MinArgs: 3; MaxArgs: 3; Xs: False),
-    (Name: 'matches'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'replace'; MinArgs: 3; MaxArgs: 4; Xs: False),
-    (Name: 'tokenize'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'string-to-codepoints'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'codepoints-to-string'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'number'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'abs'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'round'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'round-half-to-even'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'floor'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'ceiling'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'name'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'local-name'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'namespace-uri'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'root'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'position'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'last'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'reverse'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'distinct-values'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'subsequence'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'index-of'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'data'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'exactly-one'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'zero-or-one'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'one-or-more'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'current'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'document'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'string'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'boolean'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'decimal'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'integer'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'double'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'float'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'date'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'dateTime'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'time'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'anyURI'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'untypedAtomic'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'nonPositiveInteger'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'negativeInteger'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'long'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'int'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'short'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'byte'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'nonNegativeInteger'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'unsignedLong'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'unsignedInt'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'unsignedShort'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'unsignedByte'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'positiveInteger'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'normalizedString'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'token'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'language'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'NMTOKEN'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'Name'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'NCName'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'ID'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'IDREF'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'ENTITY'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'duration'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'yearMonthDuration'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'dayTimeDuration'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'years-from-duration'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'months-from-duration'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'days-from-duration'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'hours-from-duration'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'minutes-from-duration'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'seconds-from-duration'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'year-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'month-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'day-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'hours-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'minutes-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'seconds-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'timezone-from-dateTime'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'year-from-date'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'month-from-date'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'day-from-date'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'timezone-from-date'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'hours-from-time'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'minutes-from-time'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'seconds-from-time'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'timezone-from-time'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'adjust-dateTime-to-timezone'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'adjust-date-to-timezone'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'adjust-time-to-timezone'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'dateTime'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'current-dateTime'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'current-date'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'current-time'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'implicit-timezone'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'gYearMonth'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'gYear'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'gMonthDay'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'gDay'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'gMonth'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'hexBinary'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'base64Binary'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'QName'; MinArgs: 1; MaxArgs: 1; Xs: True),
-    (Name: 'QName'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'prefix-from-QName'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'local-name-from-QName'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'namespace-uri-from-QName'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'node-name'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'resolve-QName'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'namespace-uri-for-prefix'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'in-scope-prefixes'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'deep-equal'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'compare'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'codepoint-equal'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'default-collation'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'remove'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'insert-before'; MinArgs: 3; MaxArgs: 3; Xs: False),
-    (Name: 'unordered'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'error'; MinArgs: 0; MaxArgs: 3; Xs: False),
-    (Name: 'encode-for-uri'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'iri-to-uri'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'escape-html-uri'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'resolve-uri'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'lang'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'trace'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'doc'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'doc-available'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'document-uri'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'normalize-unicode'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'nilled'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'static-base-uri'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'base-uri'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'collection'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'id'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'idref'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'format-number'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'format-dateTime'; MinArgs: 2; MaxArgs: 5; Xs: False),
-    (Name: 'format-date'; MinArgs: 2; MaxArgs: 5; Xs: False),
-    (Name: 'format-time'; MinArgs: 2; MaxArgs: 5; Xs: False),
-    (Name: 'head'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'tail'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'contains-token'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'has-children'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'innermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'outermost'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'path'; MinArgs: 0; MaxArgs: 1; Xs: False),
-    (Name: 'format-integer'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'analyze-string'; MinArgs: 2; MaxArgs: 3; Xs: False),
-    (Name: 'parse-xml'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'parse-xml-fragment'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'serialize'; MinArgs: 1; MaxArgs: 2; Xs: False),
-    (Name: 'pi'; MinArgs: 0; MaxArgs: 0; Xs: False),
-    (Name: 'exp'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'exp10'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'log'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'log10'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'pow'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'sqrt'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'sin'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'cos'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'tan'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'asin'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'acos'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'atan'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'atan2'; MinArgs: 2; MaxArgs: 2; Xs: False),
-    (Name: 'numeric'; MinArgs: 1; MaxArgs: 1; Xs: True)
+    (Name: 'not'; Xs: False),
+    (Name: 'true'; Xs: False),
+    (Name: 'false'; Xs: False),
+    (Name: 'boolean'; Xs: False),
+    (Name: 'count'; Xs: False),
+    (Name: 'sum'; Xs: False),
+    (Name: 'avg'; Xs: False),
+    (Name: 'min'; Xs: False),
+    (Name: 'max'; Xs: False),
+    (Name: 'exists'; Xs: False),
+    (Name: 'empty'; Xs: False),
+    (Name: 'string'; Xs: False),
+    (Name: 'string-length'; Xs: False),
+    (Name: 'normalize-space'; Xs: False),
+    (Name: 'concat'; Xs: False),
+    (Name: 'string-join'; Xs: False),
+    (Name: 'substring'; Xs: False),
+    (Name: 'substring-before'; Xs: False),
+    (Name: 'substring-after'; Xs: False),
+    (Name: 'contains'; Xs: False),
+    (Name: 'starts-with'; Xs: False),
+    (Name: 'ends-with'; Xs: False),
+    (Name: 'upper-case'; Xs: False),
+    (Name: 'lower-case'; Xs: False),
+    (Name: 'translate'; Xs: False),
+    (Name: 'matches'; Xs: False),
+    (Name: 'replace'; Xs: False),
+    (Name: 'tokenize'; Xs: False),
+    (Name: 'string-to-codepoints'; Xs: False),
+    (Name: 'codepoints-to-string'; Xs: False),
+    (Name: 'number'; Xs: False),
+    (Name: 'abs'; Xs: False),
+    (Name: 'round'; Xs: False),
+    (Name: 'round-half-to-even'; Xs: False),
+    (Name: 'floor'; Xs: False),
+    (Name: 'ceiling'; Xs: False),
+    (Name: 'name'; Xs: False),
+    (Name: 'local-name'; Xs: False),
+    (Name: 'namespace-uri'; Xs: False),
+    (Name: 'root'; Xs: False),
+    (Name: 'position'; Xs: False),
+    (Name: 'last'; Xs: False),
+    (Name: 'reverse'; Xs: False),
+    (Name: 'distinct-values'; Xs: False),
+    (Name: 'subsequence'; Xs: False),
+    (Name: 'index-of'; Xs: False),
+    (Name: 'data'; Xs: False),
+    (Name: 'exactly-one'; Xs: False),
+    (Name: 'zero-or-one'; Xs: False),
+    (Name: 'one-or-more'; Xs: False),
+    (Name: 'current'; Xs: False),
+    (Name: 'document'; Xs: False),
+    (Name: 'string'; Xs: True),
+    (Name: 'boolean'; Xs: True),
+    (Name: 'decimal'; Xs: True),
+    (Name: 'integer'; Xs: True),
+    (Name: 'double'; Xs: True),
+    (Name: 'float'; Xs: True),
+    (Name: 'date'; Xs: True),
+    (Name: 'dateTime'; Xs: True),
+    (Name: 'time'; Xs: True),
+    (Name: 'anyURI'; Xs: True),
+    (Name: 'untypedAtomic'; Xs: True),
+    (Name: 'nonPositiveInteger'; Xs: True),
+    (Name: 'negativeInteger'; Xs: True),
+    (Name: 'long'; Xs: True),
+    (Name: 'int'; Xs: True),
+    (Name: 'short'; Xs: True),
+    (Name: 'byte'; Xs: True),
+    (Name: 'nonNegativeInteger'; Xs: True),
+    (Name: 'unsignedLong'; Xs: True),
+    (Name: 'unsignedInt'; Xs: True),
+    (Name: 'unsignedShort'; Xs: True),
+    (Name: 'unsignedByte'; Xs: True),
+    (Name: 'positiveInteger'; Xs: True),
+    (Name: 'normalizedString'; Xs: True),
+    (Name: 'token'; Xs: True),
+    (Name: 'language'; Xs: True),
+    (Name: 'NMTOKEN'; Xs: True),
+    (Name: 'Name'; Xs: True),
+    (Name: 'NCName'; Xs: True),
+    (Name: 'ID'; Xs: True),
+    (Name: 'IDREF'; Xs: True),
+    (Name: 'ENTITY'; Xs: True),
+    (Name: 'duration'; Xs: True),
+    (Name: 'yearMonthDuration'; Xs: True),
+    (Name: 'dayTimeDuration'; Xs: True),
+    (Name: 'years-from-duration'; Xs: False),
+    (Name: 'months-from-duration'; Xs: False),
+    (Name: 'days-from-duration'; Xs: False),
+    (Name: 'hours-from-duration'; Xs: False),
+    (Name: 'minutes-from-duration'; Xs: False),
+    (Name: 'seconds-from-duration'; Xs: False),
+    (Name: 'year-from-dateTime'; Xs: False),
+    (Name: 'month-from-dateTime'; Xs: False),
+    (Name: 'day-from-dateTime'; Xs: False),
+    (Name: 'hours-from-dateTime'; Xs: False),
+    (Name: 'minutes-from-dateTime'; Xs: False),
+    (Name: 'seconds-from-dateTime'; Xs: False),
+    (Name: 'timezone-from-dateTime'; Xs: False),
+    (Name: 'year-from-date'; Xs: False),
+    (Name: 'month-from-date'; Xs: False),
+    (Name: 'day-from-date'; Xs: False),
+    (Name: 'timezone-from-date'; Xs: False),
+    (Name: 'hours-from-time'; Xs: False),
+    (Name: 'minutes-from-time'; Xs: False),
+    (Name: 'seconds-from-time'; Xs: False),
+    (Name: 'timezone-from-time'; Xs: False),
+    (Name: 'adjust-dateTime-to-timezone'; Xs: False),
+    (Name: 'adjust-date-to-timezone'; Xs: False),
+    (Name: 'adjust-time-to-timezone'; Xs: False),
+    (Name: 'dateTime'; Xs: False),
+    (Name: 'current-dateTime'; Xs: False),
+    (Name: 'current-date'; Xs: False),
+    (Name: 'current-time'; Xs: False),
+    (Name: 'implicit-timezone'; Xs: False),
+    (Name: 'gYearMonth'; Xs: True),
+    (Name: 'gYear'; Xs: True),
+    (Name: 'gMonthDay'; Xs: True),
+    (Name: 'gDay'; Xs: True),
+    (Name: 'gMonth'; Xs: True),
+    (Name: 'hexBinary'; Xs: True),
+    (Name: 'base64Binary'; Xs: True),
+    (Name: 'QName'; Xs: True),
+    (Name: 'QName'; Xs: False),
+    (Name: 'prefix-from-QName'; Xs: False),
+    (Name: 'local-name-from-QName'; Xs: False),
+    (Name: 'namespace-uri-from-QName'; Xs: False),
+    (Name: 'node-name'; Xs: False),
+    (Name: 'resolve-QName'; Xs: False),
+    (Name: 'namespace-uri-for-prefix'; Xs: False),
+    (Name: 'in-scope-prefixes'; Xs: False),
+    (Name: 'deep-equal'; Xs: False),
+    (Name: 'compare'; Xs: False),
+    (Name: 'codepoint-equal'; Xs: False),
+    (Name: 'default-collation'; Xs: False),
+    (Name: 'remove'; Xs: False),
+    (Name: 'insert-before'; Xs: False),
+    (Name: 'unordered'; Xs: False),
+    (Name: 'error'; Xs: False),
+    (Name: 'encode-for-uri'; Xs: False),
+    (Name: 'iri-to-uri'; Xs: False),
+    (Name: 'escape-html-uri'; Xs: False),
+    (Name: 'resolve-uri'; Xs: False),
+    (Name: 'lang'; Xs: False),
+    (Name: 'trace'; Xs: False),
+    (Name: 'doc'; Xs: False),
+    (Name: 'doc-available'; Xs: False),
+    (Name: 'document-uri'; Xs: False),
+    (Name: 'normalize-unicode'; Xs: False),
+    (Name: 'nilled'; Xs: False),
+    (Name: 'static-base-uri'; Xs: False),
+    (Name: 'base-uri'; Xs: False),
+    (Name: 'collection'; Xs: False),
+    (Name: 'id'; Xs: False),
+    (Name: 'idref'; Xs: False),
+    (Name: 'format-number'; Xs: False),
+    (Name: 'format-dateTime'; Xs: False),
+    (Name: 'format-date'; Xs: False),
+    (Name: 'format-time'; Xs: False),
+    (Name: 'head'; Xs: False),
+    (Name: 'tail'; Xs: False),
+    (Name: 'contains-token'; Xs: False),
+    (Name: 'has-children'; Xs: False),
+    (Name: 'innermost'; Xs: False),
+    (Name: 'outermost'; Xs: False),
+    (Name: 'path'; Xs: False),
+    (Name: 'format-integer'; Xs: False),
+    (Name: 'analyze-string'; Xs: False),
+    (Name: 'parse-xml'; Xs: False),
+    (Name: 'parse-xml-fragment'; Xs: False),
+    (Name: 'serialize'; Xs: False),
+    (Name: 'pi'; Xs: False),
+    (Name: 'exp'; Xs: False),
+    (Name: 'exp10'; Xs: False),
+    (Name: 'log'; Xs: False),
+    (Name: 'log10'; Xs: False),
+    (Name: 'pow'; Xs: False),
+    (Name: 'sqrt'; Xs: False),
+    (Name: 'sin'; Xs: False),
+    (Name: 'cos'; Xs: False),
+    (Name: 'tan'; Xs: False),
+    (Name: 'asin'; Xs: False),
+    (Name: 'acos'; Xs: False),
+    (Name: 'atan'; Xs: False),
+    (Name: 'atan2'; Xs: False),
+    (Name: 'numeric'; Xs: True)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -669,27 +726,95 @@ begin
     Result := 'xs:' + AtomicNames[T];
 end;
 
-{ XPath 2.0 knows fewer functions, and fewer forms of some, than XPath 3.0 }
-function InProfile(F: TLandrixXmlXPathFunctionId; Profile: TLandrixXmlXPathProfile): Boolean;
+{ the row of the form of F with Count arguments in Profile; -1 if there is
+  none (XPath 2.0 knows fewer functions, and fewer forms of some, than
+  XPath 3.0); a negative Count: any form }
+function FindRow(F: TLandrixXmlXPathFunctionId; Count: Integer; Profile: TLandrixXmlXPathProfile): Integer;
 begin
-  Result := (F < xfnFormatNumber) or (Profile <> xppXPath20);
+  Result := SignatureFirst[F];
+  while (Result < SignatureCount) and (Signatures[Result].Id = F) do
+  begin
+    if (Profile in Signatures[Result].Profiles) and ((Count < 0) or (Signatures[Result].Arity = Count) or
+      (Signatures[Result].Variadic and (Count > Signatures[Result].Arity))) then
+      Exit;
+    Inc(Result);
+  end;
+  Result := -1;
 end;
 
-function ArityInProfile(F: TLandrixXmlXPathFunctionId; Count: Integer; Profile: TLandrixXmlXPathProfile): Boolean;
+{ whether Profile has the function F at all }
+function InProfile(F: TLandrixXmlXPathFunctionId; Profile: TLandrixXmlXPathProfile): Boolean;
 begin
-  if F in [xfnFormatDateTime, xfnFormatDate, xfnFormatTime] then
-    Result := (Count = 2) or (Count = 5)
-  else if Profile <> xppXPath20 then
-    Result := True
-  else
-    case F of
-      xfnRound: Result := Count = 1;
-      xfnStringJoin: Result := Count = 2;
-      xfnNodeName: Result := Count = 1;
-      xfnTrace: Result := Count = 2;
-    else
-      Result := True;
+  Result := FindRow(F, -1, Profile) >= 0;
+end;
+
+{ the I-th (0-based) part of a list separated by semicolons }
+function ListPart(const List: string; I: Integer): string;
+var
+  P: Integer;
+  Rest: string;
+begin
+  Rest := List;
+  while I > 0 do
+  begin
+    P := Pos(';', Rest);
+    if P = 0 then
+    begin
+      Result := '';
+      Exit;
     end;
+    Rest := Copy(Rest, P + 1, MaxInt);
+    Dec(I);
+  end;
+  P := Pos(';', Rest);
+  if P = 0 then
+    Result := Rest
+  else
+    Result := Copy(Rest, 1, P - 1);
+end;
+
+function RowSignature(Index: Integer): TLandrixXmlXPathSignature;
+var
+  I: Integer;
+begin
+  Result.Id := Signatures[Index].Id;
+  Result.Profiles := Signatures[Index].Profiles;
+  Result.Arity := Signatures[Index].Arity;
+  Result.Variadic := Signatures[Index].Variadic;
+  SetLength(Result.Params, Signatures[Index].Arity);
+  for I := 0 to Signatures[Index].Arity - 1 do
+  begin
+    Result.Params[I].Name := ListPart(Signatures[Index].Names, I);
+    Result.Params[I].SequenceType := ListPart(Signatures[Index].Types, I);
+    Result.Params[I].ContextDefault := ListPart(Signatures[Index].Defaults, I) = '.';
+  end;
+  Result.ResultType := Signatures[Index].ResultType;
+  Result.Properties := Signatures[Index].Properties;
+end;
+
+function LandrixXmlXPathSignatureCount: Integer;
+begin
+  Result := SignatureCount;
+end;
+
+function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
+begin
+  if (Index < 0) or (Index >= SignatureCount) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'signature ' + IntToStr(Index) + ' does not exist');
+  Result := RowSignature(Index);
+end;
+
+function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
+  Profile: TLandrixXmlXPathProfile; out Signature: TLandrixXmlXPathSignature): Boolean;
+var
+  Row: Integer;
+begin
+  Row := -1;
+  if Arity >= 0 then
+    Row := FindRow(Id, Arity, Profile);
+  Result := Row >= 0;
+  if Result then
+    Signature := RowSignature(Row);
 end;
 
 function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer;
@@ -702,10 +827,7 @@ begin
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = LocalName) and InProfile(Id, Profile) and
       (NamespaceUri = FunctionUri(Id)) then
     begin
-      if Arity < 0 then
-        Exit;
-      if (Arity >= Functions[Id].MinArgs) and ((Functions[Id].MaxArgs < 0) or (Arity <= Functions[Id].MaxArgs)) and
-        ArityInProfile(Id, Arity, Profile) then
+      if FindRow(Id, Arity, Profile) >= 0 then
         Exit;
     end;
   Result := False;
@@ -2866,14 +2988,6 @@ var
   Id: TLandrixXmlXPathFunctionId;
   Found: Boolean;
   Args, User: Integer;
-
-  { round, string-join, node-name and trace have other arities only from
-    XPath 3.0 on }
-  function ArityIn20(F: TLandrixXmlXPathFunctionId; Count: Integer): Boolean;
-  begin
-    Result := ArityInProfile(F, Count, FContext.Profile);
-  end;
-
 begin
   { AName may be the current token's text, which Next replaces; the
     local variable keeps its own reference }
@@ -2909,8 +3023,7 @@ begin
       (Uri = FunctionUri(Id)) then
     begin
       Found := True;
-      if (Args < Functions[Id].MinArgs) or ((Functions[Id].MaxArgs >= 0) and (Args > Functions[Id].MaxArgs)) or
-        not ArityIn20(Id, Args) then
+      if FindRow(Id, Args, FContext.Profile) < 0 then
         ErrorCode('XPST0017', 'wrong number of arguments for ' + LandrixXmlXPathFunctionName(Id) + '()', Position);
       FNodes[Result].Op := Ord(Id);
       if Functions[Id].Xs then

@@ -1,0 +1,377 @@
+# The arities (0 to 7) of every built-in function per profile, as the
+# lookup before the signature table had them; tests/LandrixXmlTestXPath.pas
+# (TestBuiltinSignatures) checks the table against them. "-": not in the profile.
+not	xpath20	1
+not	saxon	1
+true	xpath20	0
+true	saxon	0
+false	xpath20	0
+false	saxon	0
+boolean	xpath20	1
+boolean	saxon	1
+count	xpath20	1
+count	saxon	1
+sum	xpath20	1 2
+sum	saxon	1 2
+avg	xpath20	1
+avg	saxon	1
+min	xpath20	1 2
+min	saxon	1 2
+max	xpath20	1 2
+max	saxon	1 2
+exists	xpath20	1
+exists	saxon	1
+empty	xpath20	1
+empty	saxon	1
+string	xpath20	0 1
+string	saxon	0 1
+string-length	xpath20	0 1
+string-length	saxon	0 1
+normalize-space	xpath20	0 1
+normalize-space	saxon	0 1
+concat	xpath20	2 3 4 5 6 7
+concat	saxon	2 3 4 5 6 7
+string-join	xpath20	2
+string-join	saxon	1 2
+substring	xpath20	2 3
+substring	saxon	2 3
+substring-before	xpath20	2 3
+substring-before	saxon	2 3
+substring-after	xpath20	2 3
+substring-after	saxon	2 3
+contains	xpath20	2 3
+contains	saxon	2 3
+starts-with	xpath20	2 3
+starts-with	saxon	2 3
+ends-with	xpath20	2 3
+ends-with	saxon	2 3
+upper-case	xpath20	1
+upper-case	saxon	1
+lower-case	xpath20	1
+lower-case	saxon	1
+translate	xpath20	3
+translate	saxon	3
+matches	xpath20	2 3
+matches	saxon	2 3
+replace	xpath20	3 4
+replace	saxon	3 4
+tokenize	xpath20	2 3
+tokenize	saxon	2 3
+string-to-codepoints	xpath20	1
+string-to-codepoints	saxon	1
+codepoints-to-string	xpath20	1
+codepoints-to-string	saxon	1
+number	xpath20	0 1
+number	saxon	0 1
+abs	xpath20	1
+abs	saxon	1
+round	xpath20	1
+round	saxon	1 2
+round-half-to-even	xpath20	1 2
+round-half-to-even	saxon	1 2
+floor	xpath20	1
+floor	saxon	1
+ceiling	xpath20	1
+ceiling	saxon	1
+name	xpath20	0 1
+name	saxon	0 1
+local-name	xpath20	0 1
+local-name	saxon	0 1
+namespace-uri	xpath20	0 1
+namespace-uri	saxon	0 1
+root	xpath20	0 1
+root	saxon	0 1
+position	xpath20	0
+position	saxon	0
+last	xpath20	0
+last	saxon	0
+reverse	xpath20	1
+reverse	saxon	1
+distinct-values	xpath20	1 2
+distinct-values	saxon	1 2
+subsequence	xpath20	2 3
+subsequence	saxon	2 3
+index-of	xpath20	2 3
+index-of	saxon	2 3
+data	xpath20	1
+data	saxon	1
+exactly-one	xpath20	1
+exactly-one	saxon	1
+zero-or-one	xpath20	1
+zero-or-one	saxon	1
+one-or-more	xpath20	1
+one-or-more	saxon	1
+current	xpath20	0
+current	saxon	0
+document	xpath20	1
+document	saxon	1
+xs:string	xpath20	1
+xs:string	saxon	1
+xs:boolean	xpath20	1
+xs:boolean	saxon	1
+xs:decimal	xpath20	1
+xs:decimal	saxon	1
+xs:integer	xpath20	1
+xs:integer	saxon	1
+xs:double	xpath20	1
+xs:double	saxon	1
+xs:float	xpath20	1
+xs:float	saxon	1
+xs:date	xpath20	1
+xs:date	saxon	1
+xs:dateTime	xpath20	1
+xs:dateTime	saxon	1
+xs:time	xpath20	1
+xs:time	saxon	1
+xs:anyURI	xpath20	1
+xs:anyURI	saxon	1
+xs:untypedAtomic	xpath20	1
+xs:untypedAtomic	saxon	1
+xs:nonPositiveInteger	xpath20	1
+xs:nonPositiveInteger	saxon	1
+xs:negativeInteger	xpath20	1
+xs:negativeInteger	saxon	1
+xs:long	xpath20	1
+xs:long	saxon	1
+xs:int	xpath20	1
+xs:int	saxon	1
+xs:short	xpath20	1
+xs:short	saxon	1
+xs:byte	xpath20	1
+xs:byte	saxon	1
+xs:nonNegativeInteger	xpath20	1
+xs:nonNegativeInteger	saxon	1
+xs:unsignedLong	xpath20	1
+xs:unsignedLong	saxon	1
+xs:unsignedInt	xpath20	1
+xs:unsignedInt	saxon	1
+xs:unsignedShort	xpath20	1
+xs:unsignedShort	saxon	1
+xs:unsignedByte	xpath20	1
+xs:unsignedByte	saxon	1
+xs:positiveInteger	xpath20	1
+xs:positiveInteger	saxon	1
+xs:normalizedString	xpath20	1
+xs:normalizedString	saxon	1
+xs:token	xpath20	1
+xs:token	saxon	1
+xs:language	xpath20	1
+xs:language	saxon	1
+xs:NMTOKEN	xpath20	1
+xs:NMTOKEN	saxon	1
+xs:Name	xpath20	1
+xs:Name	saxon	1
+xs:NCName	xpath20	1
+xs:NCName	saxon	1
+xs:ID	xpath20	1
+xs:ID	saxon	1
+xs:IDREF	xpath20	1
+xs:IDREF	saxon	1
+xs:ENTITY	xpath20	1
+xs:ENTITY	saxon	1
+xs:duration	xpath20	1
+xs:duration	saxon	1
+xs:yearMonthDuration	xpath20	1
+xs:yearMonthDuration	saxon	1
+xs:dayTimeDuration	xpath20	1
+xs:dayTimeDuration	saxon	1
+years-from-duration	xpath20	1
+years-from-duration	saxon	1
+months-from-duration	xpath20	1
+months-from-duration	saxon	1
+days-from-duration	xpath20	1
+days-from-duration	saxon	1
+hours-from-duration	xpath20	1
+hours-from-duration	saxon	1
+minutes-from-duration	xpath20	1
+minutes-from-duration	saxon	1
+seconds-from-duration	xpath20	1
+seconds-from-duration	saxon	1
+year-from-dateTime	xpath20	1
+year-from-dateTime	saxon	1
+month-from-dateTime	xpath20	1
+month-from-dateTime	saxon	1
+day-from-dateTime	xpath20	1
+day-from-dateTime	saxon	1
+hours-from-dateTime	xpath20	1
+hours-from-dateTime	saxon	1
+minutes-from-dateTime	xpath20	1
+minutes-from-dateTime	saxon	1
+seconds-from-dateTime	xpath20	1
+seconds-from-dateTime	saxon	1
+timezone-from-dateTime	xpath20	1
+timezone-from-dateTime	saxon	1
+year-from-date	xpath20	1
+year-from-date	saxon	1
+month-from-date	xpath20	1
+month-from-date	saxon	1
+day-from-date	xpath20	1
+day-from-date	saxon	1
+timezone-from-date	xpath20	1
+timezone-from-date	saxon	1
+hours-from-time	xpath20	1
+hours-from-time	saxon	1
+minutes-from-time	xpath20	1
+minutes-from-time	saxon	1
+seconds-from-time	xpath20	1
+seconds-from-time	saxon	1
+timezone-from-time	xpath20	1
+timezone-from-time	saxon	1
+adjust-dateTime-to-timezone	xpath20	1 2
+adjust-dateTime-to-timezone	saxon	1 2
+adjust-date-to-timezone	xpath20	1 2
+adjust-date-to-timezone	saxon	1 2
+adjust-time-to-timezone	xpath20	1 2
+adjust-time-to-timezone	saxon	1 2
+dateTime	xpath20	2
+dateTime	saxon	2
+current-dateTime	xpath20	0
+current-dateTime	saxon	0
+current-date	xpath20	0
+current-date	saxon	0
+current-time	xpath20	0
+current-time	saxon	0
+implicit-timezone	xpath20	0
+implicit-timezone	saxon	0
+xs:gYearMonth	xpath20	1
+xs:gYearMonth	saxon	1
+xs:gYear	xpath20	1
+xs:gYear	saxon	1
+xs:gMonthDay	xpath20	1
+xs:gMonthDay	saxon	1
+xs:gDay	xpath20	1
+xs:gDay	saxon	1
+xs:gMonth	xpath20	1
+xs:gMonth	saxon	1
+xs:hexBinary	xpath20	1
+xs:hexBinary	saxon	1
+xs:base64Binary	xpath20	1
+xs:base64Binary	saxon	1
+xs:QName	xpath20	1
+xs:QName	saxon	1
+QName	xpath20	2
+QName	saxon	2
+prefix-from-QName	xpath20	1
+prefix-from-QName	saxon	1
+local-name-from-QName	xpath20	1
+local-name-from-QName	saxon	1
+namespace-uri-from-QName	xpath20	1
+namespace-uri-from-QName	saxon	1
+node-name	xpath20	1
+node-name	saxon	0 1
+resolve-QName	xpath20	2
+resolve-QName	saxon	2
+namespace-uri-for-prefix	xpath20	2
+namespace-uri-for-prefix	saxon	2
+in-scope-prefixes	xpath20	1
+in-scope-prefixes	saxon	1
+deep-equal	xpath20	2 3
+deep-equal	saxon	2 3
+compare	xpath20	2 3
+compare	saxon	2 3
+codepoint-equal	xpath20	2
+codepoint-equal	saxon	2
+default-collation	xpath20	0
+default-collation	saxon	0
+remove	xpath20	2
+remove	saxon	2
+insert-before	xpath20	3
+insert-before	saxon	3
+unordered	xpath20	1
+unordered	saxon	1
+error	xpath20	0 1 2 3
+error	saxon	0 1 2 3
+encode-for-uri	xpath20	1
+encode-for-uri	saxon	1
+iri-to-uri	xpath20	1
+iri-to-uri	saxon	1
+escape-html-uri	xpath20	1
+escape-html-uri	saxon	1
+resolve-uri	xpath20	1 2
+resolve-uri	saxon	1 2
+lang	xpath20	1 2
+lang	saxon	1 2
+trace	xpath20	2
+trace	saxon	1 2
+doc	xpath20	1
+doc	saxon	1
+doc-available	xpath20	1
+doc-available	saxon	1
+document-uri	xpath20	1
+document-uri	saxon	1
+normalize-unicode	xpath20	1 2
+normalize-unicode	saxon	1 2
+nilled	xpath20	1
+nilled	saxon	1
+static-base-uri	xpath20	0
+static-base-uri	saxon	0
+base-uri	xpath20	0 1
+base-uri	saxon	0 1
+collection	xpath20	0 1
+collection	saxon	0 1
+id	xpath20	1 2
+id	saxon	1 2
+idref	xpath20	1 2
+idref	saxon	1 2
+format-number	xpath20	-
+format-number	saxon	2 3
+format-dateTime	xpath20	-
+format-dateTime	saxon	2 5
+format-date	xpath20	-
+format-date	saxon	2 5
+format-time	xpath20	-
+format-time	saxon	2 5
+head	xpath20	-
+head	saxon	1
+tail	xpath20	-
+tail	saxon	1
+contains-token	xpath20	-
+contains-token	saxon	2 3
+has-children	xpath20	-
+has-children	saxon	0 1
+innermost	xpath20	-
+innermost	saxon	1
+outermost	xpath20	-
+outermost	saxon	1
+path	xpath20	-
+path	saxon	0 1
+format-integer	xpath20	-
+format-integer	saxon	2 3
+analyze-string	xpath20	-
+analyze-string	saxon	2 3
+parse-xml	xpath20	-
+parse-xml	saxon	1
+parse-xml-fragment	xpath20	-
+parse-xml-fragment	saxon	1
+serialize	xpath20	-
+serialize	saxon	1 2
+math:pi	xpath20	-
+math:pi	saxon	0
+math:exp	xpath20	-
+math:exp	saxon	1
+math:exp10	xpath20	-
+math:exp10	saxon	1
+math:log	xpath20	-
+math:log	saxon	1
+math:log10	xpath20	-
+math:log10	saxon	1
+math:pow	xpath20	-
+math:pow	saxon	2
+math:sqrt	xpath20	-
+math:sqrt	saxon	1
+math:sin	xpath20	-
+math:sin	saxon	1
+math:cos	xpath20	-
+math:cos	saxon	1
+math:tan	xpath20	-
+math:tan	saxon	1
+math:asin	xpath20	-
+math:asin	saxon	1
+math:acos	xpath20	-
+math:acos	saxon	1
+math:atan	xpath20	-
+math:atan	saxon	1
+math:atan2	xpath20	-
+math:atan2	saxon	2
+xs:numeric	xpath20	-
+xs:numeric	saxon	1

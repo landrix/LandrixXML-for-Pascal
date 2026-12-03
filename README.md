@@ -1040,6 +1040,12 @@ Differences from Xerces, also on purpose:
   `array(T)` and parenthesized item types; there are no function, map
   or array values yet, so nothing is an instance of them (the parts of a
   parsed type: `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`).
+  The declared signatures of the built-in functions (parameter names and
+  types, result type, the properties of F&O 3.1 section 1.7.4, the
+  profiles that have the form), generated from the function catalog of
+  F&O 3.1 with the XPath 2.0 forms where they differ:
+  `LandrixXmlXPathSignatureCount`, `LandrixXmlXPathSignatureAt`,
+  `LandrixXmlXPathFindSignature`.
   The static context's
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on

@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""Generate source/LandrixXmlXPathSignatures.inc: the signatures of the
+built-in functions (one row per form, that is per arity and profile).
+
+  python tools/gen-xpath-signatures.py [--catalog FILE] [--check]
+
+The rows come from the function catalog of XPath and XQuery Functions
+and Operators 3.1 (function-catalog.xml of w3c/qtspecs, pinned commit
+and SHA-256 below; downloaded into build/xpath-signatures/ unless
+--catalog names a copy) and the overlay tools/xpath-signatures-overlay.txt,
+which says what the catalog does not: the forms not implemented yet,
+the forms and functions only in profile xppSaxon (XPath 3.0 and 3.1),
+the XPath 2.0 signatures that differ (Functions and Operators 2.0,
+second edition), type replacements, and the forms the catalog does not
+have (the XSLT functions current() and document()). The constructor
+functions of the xs: types get the generic signature of F&O 3.1 section
+18.1, xs:T($arg as xs:anyAtomicType?) as xs:T?.
+
+The functions themselves (identifier, local name, namespace) are read
+from the enumeration TLandrixXmlXPathFunctionId and the table Functions
+in source/LandrixXmlXPath.pas; every identifier must get at least one
+row. The script fails on an overlay line that matches nothing, on a
+catalog type text longer than a Delphi 6 string literal and on a
+function the catalog does not know.
+"""
+
+import argparse
+import hashlib
+import io
+import os
+import re
+import sys
+import urllib.request
+from xml.etree import ElementTree
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCE = os.path.join(ROOT, "source", "LandrixXmlXPath.pas")
+OUT = os.path.join(ROOT, "source", "LandrixXmlXPathSignatures.inc")
+OVERLAY = os.path.join(ROOT, "tools", "xpath-signatures-overlay.txt")
+CACHE = os.path.join(ROOT, "build", "xpath-signatures", "function-catalog-31.xml")
+
+COMMIT = "7b892b410186a6623be2a0da8d2968051e4c3d6a"
+CATALOG_URL = ("https://raw.githubusercontent.com/w3c/qtspecs/" + COMMIT +
+               "/specifications/xpath-functions-31/src/function-catalog.xml")
+CATALOG_SHA256 = "0a387a2a160d608788e293479412fc4b43152a07193184b315e6323b799426da"
+FOS = "{http://www.w3.org/xpath-functions/spec/namespace}"
+
+PROFILES = ("xppXPath20", "xppSaxon")
+# catalog property -> TLandrixXmlXPathFunctionProperty; the others
+# (deterministic, context-independent, focus-independent, special-streaming-rules)
+# are the defaults or concern XSLT streaming only
+PROPERTIES = [
+    ("nondeterministic", "xfpNondeterministic"),
+    ("nondeterministic-wrt-ordering", "xfpNondeterministicOrder"),
+    ("context-dependent", "xfpContextDependent"),
+    ("focus-dependent", "xfpFocusDependent"),
+    ("higher-order", "xfpHigherOrder"),
+]
+KNOWN_PROPERTIES = {"deterministic", "context-independent", "focus-independent",
+                    "special-streaming-rules"} | {p for p, _ in PROPERTIES}
+MAX_LITERAL = 250
+# the sources are ASCII only: parameter names spelled out
+ASCII_NAMES = {chr(0x3B8): "theta"}
+
+
+def fail(message):
+    sys.stderr.write("gen-xpath-signatures: " + message + "\n")
+    sys.exit(1)
+
+
+def load_catalog(path):
+    if path is None:
+        path = CACHE
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            req = urllib.request.Request(CATALOG_URL, headers={"User-Agent": "landrixxml-gen"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+            with open(path, "wb") as f:
+                f.write(data)
+    with open(path, "rb") as f:
+        data = f.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != CATALOG_SHA256:
+        fail("%s: SHA-256 %s, expected %s" % (path, digest, CATALOG_SHA256))
+    return ElementTree.fromstring(data)
+
+
+def read_functions():
+    """[(identifier, prefix, local name)] in the order of the enumeration."""
+    src = io.open(SOURCE, encoding="utf-8").read()
+    m = re.search(r"TLandrixXmlXPathFunctionId = \((.*?)\);", src, re.S)
+    if not m:
+        fail("enumeration TLandrixXmlXPathFunctionId not found")
+    body = re.sub(r"\{[^}]*\}", "", m.group(1))
+    ids = [x.strip() for x in body.split(",") if x.strip()]
+    m = re.search(r"Functions: array\[TLandrixXmlXPathFunctionId\] of TFunctionInfo = \((.*?)\n  \);", src, re.S)
+    if not m:
+        fail("table Functions not found")
+    rows = re.findall(r"\(Name: '([^']*)';[^)]*Xs: (True|False)\)", m.group(1))
+    if len(rows) != len(ids):
+        fail("%d identifiers, %d rows in Functions" % (len(ids), len(rows)))
+    result = []
+    for ident, (name, xs) in zip(ids, rows):
+        if xs == "True":
+            prefix = "xs"
+        elif ident.startswith("xfnMath"):
+            prefix = "math"
+        else:
+            prefix = "fn"
+        result.append((ident, prefix, name))
+    return result
+
+
+def read_catalog_forms(root):
+    """{(prefix, name): {arity: form}}, a form is a dict; and
+    {(prefix, name): arities} of the properties elements for an arity the
+    function does not have (a catalog error)."""
+    forms, stray = {}, {}
+    for f in root.findall(FOS + "function"):
+        key = (f.get("prefix"), f.get("name"))
+        props_any, props_by = None, {}
+        for p in f.findall(FOS + "properties"):
+            values = [x.text.strip() for x in p.findall(FOS + "property")]
+            for v in values:
+                if v not in KNOWN_PROPERTIES:
+                    fail("%s:%s: unknown property %s" % (key[0], key[1], v))
+            if p.get("arity") is None:
+                props_any = values
+            else:
+                props_by.setdefault(int(p.get("arity")), []).append(values)
+        for proto in f.findall(FOS + "signatures/" + FOS + "proto"):
+            names, types, defaults, variadic = [], [], [], False
+            for a in proto.findall(FOS + "arg"):
+                if a.get("name") == "...":
+                    variadic = True
+                    if a.get("type") != types[-1]:
+                        fail("%s:%s: variadic type differs" % key)
+                    continue
+                name = ASCII_NAMES.get(a.get("name"), a.get("name"))
+                if any(ord(c) > 126 for c in name):
+                    fail("%s:%s: parameter name %r is not ASCII" % (key[0], key[1], name))
+                names.append(name)
+                types.append(a.get("type"))
+                defaults.append("." if a.get("default") == "." else "")
+            arity = len(types)
+            by = props_by.get(arity, [])
+            if len(by) == 1:
+                props = by[0]
+            elif not by and props_any is not None:
+                props = props_any
+            elif not by and not props_by:
+                props = []  # no properties element: the defaults (deterministic, independent)
+            else:
+                props = None  # ambiguous or missing: only an error if the form is used
+            forms.setdefault(key, {})[arity] = {
+                "names": names, "types": types, "defaults": defaults, "result": proto.get("return-type"),
+                "variadic": variadic, "props": props, "profiles": set(PROFILES),
+            }
+        missing = set(props_by) - set(forms.get(key, {}))
+        if missing:
+            stray[key] = missing
+    return forms, stray
+
+
+def split_qname(text, line_no):
+    m = re.match(r"^(fn|math|xs):([\w.-]+)(?:#(\d+))?$", text)
+    if not m:
+        fail("overlay line %d: bad form %r" % (line_no, text))
+    return m.group(1), m.group(2), (int(m.group(3)) if m.group(3) is not None else None)
+
+
+def form_from_fields(fields, line_no, arity):
+    if len(fields) < 4:
+        fail("overlay line %d: names, types and result expected" % line_no)
+    names = [] if fields[0] == "-" else fields[0].split(";")
+    types = [] if fields[1] == "-" else fields[1].split(";")
+    if len(names) != len(types) or len(types) != arity:
+        fail("overlay line %d: %d names, %d types, arity %d" % (line_no, len(names), len(types), arity))
+    props = [] if fields[3] == "-" else fields[3].split(";")
+    for p in props:
+        if p not in KNOWN_PROPERTIES:
+            fail("overlay line %d: unknown property %s" % (line_no, p))
+    return {"names": names, "types": types, "defaults": [""] * len(types), "result": fields[2],
+            "variadic": False, "props": props}
+
+
+def apply_overlay(functions, forms, stray):
+    """The rows: [(identifier, arity, form)] in the order of the enumeration."""
+    wanted = {}
+    overlaid_props = set()
+    for ident, prefix, name in functions:
+        key = (prefix, name)
+        if prefix == "xs":
+            # F&O 3.1 section 18.1: the constructor of xs:QName resolves a
+            # prefix with the namespaces of the static context
+            wanted[ident] = {1: {"names": ["arg"], "types": ["xs:anyAtomicType?"], "defaults": [""],
+                                 "result": "xs:" + name + "?", "variadic": False,
+                                 "props": ["context-dependent"] if name == "QName" else [],
+                                 "profiles": set(PROFILES)}}
+        elif key in forms:
+            wanted[ident] = {a: dict(f, profiles=set(PROFILES)) for a, f in forms[key].items()}
+        else:
+            wanted[ident] = {}
+    by_key = {(p, n): i for i, p, n in functions}
+    extra_20 = []
+    with io.open(OVERLAY, encoding="utf-8") as f:
+        for line_no, line in enumerate(f, 1):
+            line = line.rstrip("\r\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            fields = line.split("\t")
+            directive = fields[0]
+            prefix, name, arity = split_qname(fields[1], line_no)
+            ident = by_key.get((prefix, name))
+            if ident is None:
+                fail("overlay line %d: %s:%s is not a built-in function" % (line_no, prefix, name))
+            table = wanted[ident]
+            if directive == "extra":
+                if arity is None or arity in table:
+                    fail("overlay line %d: extra form exists or has no arity" % line_no)
+                table[arity] = dict(form_from_fields(fields[2:], line_no, arity), profiles=set(PROFILES))
+                continue
+            if arity is None:
+                targets = sorted(table)
+                if directive != "saxon" or not targets:
+                    fail("overlay line %d: %s needs an arity" % (line_no, directive))
+            else:
+                if arity not in table:
+                    fail("overlay line %d: %s:%s#%d not in the catalog" % (line_no, prefix, name, arity))
+                targets = [arity]
+            for a in targets:
+                # the XPath 2.0 rows split off before
+                split = [f2 for i2, a2, f2 in extra_20 if i2 == ident and a2 == a]
+                if split and directive not in ("props", "result"):
+                    fail("overlay line %d: %s after xpath20" % (line_no, directive))
+                if directive == "omit":
+                    del table[a]
+                elif directive == "saxon":
+                    table[a]["profiles"] = {"xppSaxon"}
+                elif directive == "props":
+                    if len(fields) != 3:
+                        fail("overlay line %d: props takes one list" % line_no)
+                    table[a]["props"] = [] if fields[2] == "-" else fields[2].split(";")
+                    for f2 in split:
+                        f2["props"] = table[a]["props"]
+                    overlaid_props.add((ident, a))
+                    for p in table[a]["props"]:
+                        if p not in KNOWN_PROPERTIES:
+                            fail("overlay line %d: unknown property %s" % (line_no, p))
+                elif directive == "nodefault":
+                    table[a]["defaults"] = [""] * len(table[a]["types"])
+                elif directive == "result":
+                    if len(fields) != 3:
+                        fail("overlay line %d: result takes one type" % line_no)
+                    table[a]["result"] = fields[2]
+                    for f2 in split:
+                        f2["result"] = fields[2]
+                elif directive == "xpath20":
+                    if table[a]["profiles"] != set(PROFILES):
+                        fail("overlay line %d: form is not in both profiles" % line_no)
+                    old = table[a]
+                    old["profiles"] = {"xppSaxon"}
+                    new = form_from_fields(fields[2:], line_no, a)
+                    new["variadic"] = old["variadic"]
+                    new["defaults"] = old["defaults"]
+                    new["profiles"] = {"xppXPath20"}
+                    extra_20.append((ident, a, new))
+                else:
+                    fail("overlay line %d: unknown directive %s" % (line_no, directive))
+    rows = []
+    for ident, prefix, name in functions:
+        table = wanted[ident]
+        if not table:
+            fail("%s (%s:%s) has no form" % (ident, prefix, name))
+        # properties for an arity the function does not have: the catalog
+        # gave them for the wrong form; every form needs a props line then
+        if (prefix, name) in stray and any((ident, a) not in overlaid_props for a in table):
+            fail("%s:%s: catalog properties for arity %s, which has no form; add props lines"
+                 % (prefix, name, sorted(stray[(prefix, name)])))
+        # a parameter with the context item as default: the form without it
+        # depends on the focus, this one does not (catches catalog
+        # properties given for the wrong arity)
+        for a, form in table.items():
+            if "." in form["defaults"] and a - 1 in table:
+                if form["props"] is not None and "focus-dependent" in form["props"]:
+                    fail("%s#%d: focus-dependent, but has a context default" % (ident, a))
+                if table[a - 1]["props"] is None or "focus-dependent" not in table[a - 1]["props"]:
+                    fail("%s#%d: not focus-dependent, but the next form has a context default" % (ident, a - 1))
+        own = []
+        for a in sorted(table):
+            own.append((ident, a, table[a]))
+            for i2, a2, f2 in extra_20:
+                if i2 == ident and a2 == a:
+                    own.append((ident, a, f2))
+        rows.extend(context_defaults(own))
+    return rows
+
+
+def context_defaults(rows):
+    """A context item default holds only in the profiles that have the form
+    with one parameter less: elsewhere the row is split off without it."""
+    result = []
+    for ident, a, form in rows:
+        if "." not in form["defaults"]:
+            result.append((ident, a, form))
+            continue
+        before = set()
+        for _, a2, f2 in rows:
+            if a2 == a - 1:
+                before |= f2["profiles"]
+        keep = form["profiles"] & before
+        drop = form["profiles"] - before
+        if keep:
+            result.append((ident, a, dict(form, profiles=keep)))
+        if drop:
+            result.append((ident, a, dict(form, profiles=drop, defaults=[""] * len(form["defaults"]))))
+    return result
+
+
+def literal(text):
+    if any(ord(c) > 126 or ord(c) < 32 for c in text):
+        fail("not printable ASCII: %r" % text)
+    if len(text) > MAX_LITERAL:
+        fail("literal longer than %d characters: %s" % (MAX_LITERAL, text))
+    return "'" + text.replace("'", "''") + "'"
+
+
+def wrap(items, indent, width=100):
+    lines, cur = [], indent
+    for i, item in enumerate(items):
+        piece = item + ("," if i < len(items) - 1 else "")
+        if len(cur) + len(piece) + 1 > width and cur.strip():
+            lines.append(cur.rstrip())
+            cur = indent
+        cur += piece + " "
+    if cur.strip():
+        lines.append(cur.rstrip())
+    return lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--catalog", help="a copy of function-catalog.xml (SHA-256 checked)")
+    ap.add_argument("--check", action="store_true",
+                    help="write nothing; exit code 1 if the include file is not up to date")
+    args = ap.parse_args()
+    functions = read_functions()
+    forms, stray = read_catalog_forms(load_catalog(args.catalog))
+    rows = apply_overlay(functions, forms, stray)
+
+    out = []
+    out.append("{ LandrixXml - dependency-free XML library for Delphi and Free Pascal.")
+    out.append("")
+    out.append("  Copyright (c) 2026 Landrix Software")
+    out.append("  Licensed under the MIT License. See the LICENSE file in the project root")
+    out.append("  or https://opensource.org/licenses/MIT for the full license text.")
+    out.append("")
+    out.append("  GENERATED by tools/gen-xpath-signatures.py - do not edit.")
+    out.append("")
+    out.append("  The signatures of the built-in functions, one row per form (arity)")
+    out.append("  and the profiles that have it; the rows of a function follow each")
+    out.append("  other in the order of TLandrixXmlXPathFunctionId, SignatureFirst")
+    out.append("  holds the first. Parameter names, types and defaults are separated")
+    out.append("  by semicolons; a default '.' is the context item. Source: the function")
+    out.append("  catalog of XPath and XQuery Functions and Operators 3.1")
+    out.append("  (function-catalog.xml, github.com/w3c/qtspecs commit")
+    out.append("  " + COMMIT + "),")
+    out.append("  Copyright (c) 2017 W3C (MIT, ERCIM, Keio, Beihang), used under the")
+    out.append("  W3C Document License (https://www.w3.org/copyright/document-license/);")
+    out.append("  and the overlay tools/xpath-signatures-overlay.txt. }")
+    out.append("")
+    out.append("const")
+    out.append("  SignatureCount = %d;" % len(rows))
+    out.append("  Signatures: array[0..SignatureCount - 1] of TSignatureRow = (")
+    first = {}
+    for n, (ident, arity, form) in enumerate(rows):
+        first.setdefault(ident, n)
+        if form["props"] is None:
+            fail("%s#%d: no properties in the catalog" % (ident, arity))
+        props = [pas for cat, pas in PROPERTIES if cat in form["props"]]
+        profiles = [p for p in PROFILES if p in form["profiles"]]
+        for t in form["types"] + [form["result"]]:
+            if ";" in t:
+                fail("%s#%d: semicolon in type %s" % (ident, arity, t))
+        fields = [
+            "Id: %s" % ident,
+            "Profiles: [%s]" % ", ".join(profiles),
+            "Arity: %d" % arity,
+            "Variadic: %s" % ("True" if form["variadic"] else "False"),
+            "Names: %s" % literal(";".join(form["names"])),
+            "Types: %s" % literal(";".join(form["types"])),
+            "Defaults: %s" % literal(";".join(form["defaults"]) if any(form["defaults"]) else ""),
+            "ResultType: %s" % literal(form["result"]),
+            "Properties: [%s]" % ", ".join(props),
+        ]
+        text = "(" + "; ".join(fields) + ")" + ("," if n < len(rows) - 1 else "")
+        out.extend(wrap_row(text))
+    out.append("  );")
+    out.append("")
+    out.append("  SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (")
+    out.extend(wrap([str(first[i]) for i, _, _ in functions], "    "))
+    out.append("  );")
+    text = "\r\n".join(out) + "\r\n"
+    if args.check:
+        with open(OUT, encoding="utf-8", newline="") as f:
+            if f.read() != text:
+                fail("%s is not up to date; run tools/gen-xpath-signatures.py" % os.path.relpath(OUT, ROOT))
+        return
+    with open(OUT, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    print("%s: %d rows for %d functions" % (os.path.relpath(OUT, ROOT), len(rows), len(functions)))
+
+
+def wrap_row(text, width=110):
+    """One row, broken after a field separator when it is too long."""
+    parts = text.split("; ")
+    lines, cur = [], "    "
+    for i, part in enumerate(parts):
+        piece = part + (";" if i < len(parts) - 1 else "")
+        if len(cur) + len(piece) + 1 > width and cur.strip():
+            lines.append(cur.rstrip())
+            cur = "      "
+        cur += piece + " "
+    lines.append(cur.rstrip())
+    return lines
+
+
+if __name__ == "__main__":
+    main()

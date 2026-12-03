@@ -116,6 +116,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   parameter and result types, key and value type, member type), read
   with `LandrixXmlXPathTypePartCount` and `LandrixXmlXPathTypePart`; a
   `case` over the kinds needs the new values.
+- XPath: the signatures of the built-in functions as a table generated
+  from the function catalog of F&O 3.1 (`tools/gen-xpath-signatures.py`,
+  pinned catalog, with an overlay for the XPath 2.0 forms, the forms not
+  implemented yet and the XSLT functions): parameter names and types,
+  result type, properties and the profiles of every form, read with
+  `LandrixXmlXPathSignatureCount`, `LandrixXmlXPathSignatureAt` and
+  `LandrixXmlXPathFindSignature` (new types `TLandrixXmlXPathSignature`,
+  `TLandrixXmlXPathSignatureParam`, `TLandrixXmlXPathProfiles`,
+  `TLandrixXmlXPathFunctionProperty`). The parser and
+  `LandrixXmlXPathBuiltinExists` take the arities from it; they are the
+  same as before.
 
 ### Changed
 

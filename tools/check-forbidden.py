@@ -20,6 +20,7 @@ Default paths: source, tests, samples, examples.
 
 import os
 import re
+import subprocess
 import sys
 
 ALLOW_MARKER = "check-forbidden: allow"
@@ -474,6 +475,20 @@ def check_normalize_version(root, violations):
                                     % (declared.group(1), generated.group(1))))
 
 
+def check_signatures(root, violations):
+    """The generated signature table is up to date with its generator,
+    overlay and the function table (only when the pinned catalog was
+    downloaded before into build/xpath-signatures/; no network here)."""
+    if not os.path.exists(os.path.join(root, "build", "xpath-signatures", "function-catalog-31.xml")):
+        print("check-forbidden: signature table not checked (run tools/gen-xpath-signatures.py once)")
+        return
+    r = subprocess.run([sys.executable, os.path.join(root, "tools", "gen-xpath-signatures.py"), "--check"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        violations.append(Violation(os.path.join(root, "source", "LandrixXmlXPathSignatures.inc"), 0,
+                                    (r.stderr or r.stdout).strip()))
+
+
 def main(argv):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     paths = argv[1:] or [os.path.join(root, d) for d in ("source", "tests", "samples", "examples")]
@@ -494,6 +509,7 @@ def main(argv):
         check_deviations(root, violations)
         check_saxon_differences(root, violations)
         check_normalize_version(root, violations)
+        check_signatures(root, violations)
     for v in violations:
         print(v)
     print("check-forbidden: %d file(s), %d violation(s)" % (len(files), len(violations)))
