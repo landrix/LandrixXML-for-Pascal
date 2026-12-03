@@ -37,7 +37,7 @@ uses
   Classes;
 
 const
-  LandrixXmlVersion = '0.5.1';
+  LandrixXmlVersion = '0.6.0';
 
   { Highest Unicode code point. }
   LandrixXmlMaxCodePoint = $10FFFF;
