@@ -1650,9 +1650,29 @@ var
   end;
 
 begin
+  InitItem(Result, xikString);
+  if T = xikNumeric then
+  begin
+    { the union type xs:numeric: a number stays as it is, anything else
+      is cast to the first member type, xs:double; FORG0001 if that is
+      not possible }
+    if IsNumeric(Item.Kind) then
+      Result := Item
+    else
+      try
+        Result := CastTo(Item, xikDouble, Xp20);
+      except
+        on E: ELandrixXmlXPathError do
+        begin
+          if E.XPathCode = 'FOER0000' then
+            raise;
+          Fail('FORG0001', 'cannot cast ' + KindName(Item.Kind) + ' to xs:numeric');
+        end;
+      end;
+    Exit;
+  end;
   { xs:anyURI casts only to strings (and anyURI) }
   StringSource := BasicKind(Item.Kind) in [xikString, xikUntypedAtomic];
-  InitItem(Result, xikString);
   case T of
     xikString:
       Result := StringItem(xikString, AtomicString(Item));

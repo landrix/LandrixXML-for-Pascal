@@ -92,3 +92,6 @@ Q{http://www.w3.org/2005/xpath-functions/math}sqrt(4)	error XPST0003	xs:double 2
 count(analyze-string('ab', 'a')/*)	error XPST0017	xs:integer 2	analyze-string is XPath 3.0
 parse-xml('<a/>')/a/name()	error XPST0017	xs:string a	parse-xml is XPath 3.0
 serialize(1)	error XPST0017	xs:string 1	serialize is XPath 3.0
+1 instance of xs:numeric	error XPST0051	xs:boolean true	xs:numeric is XPath 3.1
+'1' cast as xs:numeric	error XPST0051	xs:double 1	xs:numeric is XPath 3.1
+xs:numeric('1')	error XPST0017	xs:double 1	xs:numeric is XPath 3.1

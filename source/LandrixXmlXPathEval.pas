@@ -1932,6 +1932,11 @@ end;
   function conversion rules). }
 function AtomicKindMatches(Kind, T: TLandrixXmlXPathItemKind): Boolean;
 begin
+  if T = xikNumeric then
+  begin
+    Result := IsNumeric(Kind);
+    Exit;
+  end;
   Result := True;
   while Kind <> xikAnyAtomic do
   begin
@@ -2553,7 +2558,7 @@ begin
   Result := FirstOnly(S);
   if T.Kind <> xtkAtomic then
     Exit;
-  if T.AtomicType = xikDouble then
+  if T.AtomicType in [xikDouble, xikNumeric] then
     Result := SingleSeq(Number10(Result))
   else if (T.AtomicType = xikString) and ((Result.Count = 0) or not (Result.Items[0].Kind in StringKinds)) then
     Result := LandrixXmlXPathStringItem(String10(Result));
@@ -3471,7 +3476,8 @@ const
     xfnCompare, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
     { the components of dates, times and durations (not the time zones) }
     xfnYearsFromDuration .. xfnSecondsFromDuration, xfnYearFromDateTime .. xfnSecondsFromDateTime,
-    xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2];
+    xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2,
+    xfnXsNumeric];
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers) }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,
@@ -3519,7 +3525,8 @@ begin
             Result := True;
       end;
     xakCast:
-      Result := Nodes[Index].AtomicType in IntegerKinds + [xikAnyAtomic, xikDecimal, xikDouble, xikFloat];
+      Result := Nodes[Index].AtomicType in IntegerKinds + [xikAnyAtomic, xikDecimal, xikDouble, xikFloat,
+        xikNumeric];
     xakFunction:
       if Nodes[Index].Op < 0 then
         Result := True

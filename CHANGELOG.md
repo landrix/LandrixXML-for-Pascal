@@ -99,6 +99,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   200 function and 400 template levels on every toolchain (Delphi Win64,
   with the largest frames, stops at about 240 function and 550 template
   levels; the README now gives these numbers).
+- XPath profile `xppSaxon` and XSLT: the union type `xs:numeric` of
+  XPath 3.1 in sequence types (`instance of`, `treat as`, `as`
+  attributes), `cast as`, `castable as` and the constructor function
+  `xs:numeric()`. A number keeps its type, anything else is cast to
+  xs:double (in backwards compatible processing a
+  parameter of that type takes `number()` of its first item, as
+  xs:double does). The type label `xikNumeric` is appended to
+  `TLandrixXmlXPathItemKind` (it labels types only, no item has it).
 
 ### Changed
 

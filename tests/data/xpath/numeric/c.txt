@@ -1,0 +1,63 @@
+expr 1 instance of xs:numeric
+expr 1.5 instance of xs:numeric
+expr 1.5e0 instance of xs:numeric
+expr xs:float(1) instance of xs:numeric
+expr xs:byte(1) instance of xs:numeric
+expr '1' instance of xs:numeric
+expr xs:untypedAtomic('1') instance of xs:numeric
+expr (1, 2.5, 3e0) instance of xs:numeric+
+expr (1, 'a') instance of xs:numeric*
+expr () instance of xs:numeric?
+expr () instance of xs:numeric
+expr /r/v instance of xs:numeric
+expr data(/r/v) instance of xs:numeric
+expr '1' cast as xs:numeric
+expr '1.5' cast as xs:numeric
+expr '  12 ' cast as xs:numeric
+expr '1e400' cast as xs:numeric
+expr 'NaN' cast as xs:numeric
+expr '-0' cast as xs:numeric
+expr 1 cast as xs:numeric
+expr 2.5 cast as xs:numeric
+expr xs:float('1.5') cast as xs:numeric
+expr xs:short(7) cast as xs:numeric
+expr true() cast as xs:numeric
+expr false() cast as xs:numeric
+expr /r/v cast as xs:numeric
+expr /r/s cast as xs:numeric
+expr 'abc' cast as xs:numeric
+expr current-date() cast as xs:numeric
+expr xs:anyURI('1') cast as xs:numeric
+expr xs:duration('P1D') cast as xs:numeric
+expr () cast as xs:numeric?
+expr () cast as xs:numeric
+expr (1, 2) cast as xs:numeric
+expr '1' castable as xs:numeric
+expr 'abc' castable as xs:numeric
+expr xs:duration('P1D') castable as xs:numeric
+expr () castable as xs:numeric?
+expr () castable as xs:numeric
+expr /r/w castable as xs:numeric
+expr xs:numeric('2')
+expr xs:numeric(())
+expr xs:numeric(/r/w)
+expr xs:numeric(xs:untypedAtomic('7'))
+expr xs:numeric(xs:float('1.5'))
+expr xs:numeric(xs:decimal('1.5')) instance of xs:decimal
+expr xs:numeric(xs:integer('3')) instance of xs:integer
+expr xs:numeric(true())
+expr xs:numeric('x')
+expr xs:numeric(current-time())
+expr xs:numeric('1', '2')
+expr string(xs:numeric('1.0'))
+expr xs:numeric('INF') + 1
+expr (1 treat as xs:numeric) + 1
+expr ('a' treat as xs:numeric)
+expr (/r/v treat as xs:numeric)
+expr (1.5, 2) treat as xs:numeric+
+expr xs:numeric('3') idiv 2
+expr for $n in (1, 2.5, '3') return $n instance of xs:numeric
+expr Q{http://www.w3.org/2001/XMLSchema}numeric('4')
+expr 4 instance of Q{http://www.w3.org/2001/XMLSchema}numeric
+expr /* instance of element(*, xs:numeric)
+expr /r/v/text() instance of element(*, xs:numeric)?

@@ -120,15 +120,17 @@ type
     xs:string (xikNormalizedString to xikENTITY) and the durations
     (xikDuration to xikDayTimeDuration), xikFloat, the Gregorian types
     (xikGYearMonth to xikGMonth), the binary types (xikHexBinary,
-    xikBase64Binary) and xikQName; xikAnyAtomic (abstract) and xikNone (no
-    type) only label types. }
+    xikBase64Binary) and xikQName; xikAnyAtomic (abstract), xikNumeric
+    (the union type xs:numeric of XPath 3.1: xs:double, xs:float and
+    xs:decimal) and xikNone (no type) only label types. }
   TLandrixXmlXPathItemKind = (xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikBoolean, xikInteger,
     xikDecimal, xikDouble, xikDate, xikDateTime, xikTime, xikFloat, xikAnyAtomic, xikNone,
     xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte, xikNonNegativeInteger,
     xikUnsignedLong, xikUnsignedInt, xikUnsignedShort, xikUnsignedByte, xikPositiveInteger,
     xikNormalizedString, xikToken, xikLanguage, xikNMTOKEN, xikName, xikNCName, xikID, xikIDREF, xikENTITY,
     xikDuration, xikYearMonthDuration, xikDayTimeDuration,
-    xikGYearMonth, xikGYear, xikGMonthDay, xikGDay, xikGMonth, xikHexBinary, xikBase64Binary, xikQName);
+    xikGYearMonth, xikGYear, xikGMonthDay, xikGDay, xikGMonth, xikHexBinary, xikBase64Binary, xikQName,
+    xikNumeric);
 
 
   { Sequence types: the declared type of a variable, parameter or function
@@ -242,7 +244,9 @@ type
     xfnFormatInteger, xfnAnalyzeString, xfnParseXml, xfnParseXmlFragment, xfnSerialize,
     { the math namespace }
     xfnMathPi, xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathPow, xfnMathSqrt,
-    xfnMathSin, xfnMathCos, xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathAtan2
+    xfnMathSin, xfnMathCos, xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathAtan2,
+    { XPath 3.1: the constructor of the union type xs:numeric }
+    xfnXsNumeric
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -602,7 +606,8 @@ const
     (Name: 'asin'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'acos'; MinArgs: 1; MaxArgs: 1; Xs: False),
     (Name: 'atan'; MinArgs: 1; MaxArgs: 1; Xs: False),
-    (Name: 'atan2'; MinArgs: 2; MaxArgs: 2; Xs: False)
+    (Name: 'atan2'; MinArgs: 2; MaxArgs: 2; Xs: False),
+    (Name: 'numeric'; MinArgs: 1; MaxArgs: 1; Xs: True)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -612,7 +617,7 @@ const
     'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte', 'positiveInteger',
     'normalizedString', 'token', 'language', 'NMTOKEN', 'Name', 'NCName', 'ID', 'IDREF', 'ENTITY',
     'duration', 'yearMonthDuration', 'dayTimeDuration', 'gYearMonth', 'gYear', 'gMonthDay', 'gDay', 'gMonth',
-    'hexBinary', 'base64Binary', 'QName');
+    'hexBinary', 'base64Binary', 'QName', 'numeric');
 
 function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 begin
@@ -2042,6 +2047,9 @@ begin
   if Uri <> LandrixXmlXPathSchemaNamespace then
     ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
   FNodes[Node].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
+  if (FNodes[Node].AtomicType = xikNumeric) and (FContext.Profile = xppXPath20) then
+    ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '" (XPath 3.1)',
+      FToken.Position);
   if (FNodes[Node].AtomicType = xikAnyAtomic) or (Local = 'NOTATION') then
     ErrorCode('XPST0080', 'cannot cast to "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
   if FNodes[Node].AtomicType = xikNone then
@@ -2139,6 +2147,8 @@ begin
       ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '"', Position);
     Result.Kind := xtkAtomic;
     Result.AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
+    if (Result.AtomicType = xikNumeric) and (FContext.Profile = xppXPath20) then
+      ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '" (XPath 3.1)', Position);
     if (Result.AtomicType = xikNone) and (Local <> 'NOTATION') then
       ErrorCode('XPST0051', 'the type "' + LandrixXmlUtf8ToString(Name) + '" is not supported here', Position);
     Next;
@@ -2264,7 +2274,8 @@ begin
   if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
     Error('a type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
-  if (Uri <> LandrixXmlXPathSchemaNamespace) or not KnownTypeName(Local) then
+  if (Uri <> LandrixXmlXPathSchemaNamespace) or not (KnownTypeName(Local) or
+    (Local = 'numeric') and (FContext.Profile <> xppXPath20)) then
     ErrorCode('XPST0008', 'unknown type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
   T.ContentType := Local;
   Next;

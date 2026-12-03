@@ -972,7 +972,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 19,090
-  applicable cases 17,633 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 17,651 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1030,7 +1030,12 @@ Differences from Xerces, also on purpose:
   then writes as XHTML5); the methods `json` and
   `adaptive`, `suppress-indentation`, XML 1.1 and the other properties
   of XSLT 3.0 raise an unsupported error, and so does a map as the
-  parameters (maps come later).
+  parameters (maps come later). Of XPath 3.1 the union type `xs:numeric` (xs:double,
+  xs:float, xs:decimal and the types derived from them) in sequence
+  types, `cast as`, `castable as` and its constructor function: a
+  number keeps its type, anything else is cast to xs:double (FORG0001
+  if it cannot be); in a declared type an untyped value becomes an
+  xs:double.
   The static context's
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on
@@ -1049,7 +1054,7 @@ Differences from Xerces, also on purpose:
   and treat values that cannot be compared as unequal (except dates and
   times, which stay a type error). Arguments of user functions follow the
   caller's mode: the first item for a single-item type, `fn:number` for
-  `xs:double` (not for the other numeric types) and the string value for
+  `xs:double` and `xs:numeric` (not for the other numeric types) and the string value for
   `xs:string` (a value of a string type stays as it is). All as in Saxon
   (except that a literal `()` is converted too, which Saxon leaves empty);
   tested against it in `tests/data/xpath/compat10.txt`. The conversions

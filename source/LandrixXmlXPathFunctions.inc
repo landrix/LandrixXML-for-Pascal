@@ -71,6 +71,7 @@ begin
               Ok := AtomicKindMatches(Item.Kind, xikString);
           xikUntypedAtomic: Ok := Item.Kind = xikUntypedAtomic;
           xikBoolean: Ok := Item.Kind = xikBoolean;
+          xikNumeric: Ok := IsNumeric(Item.Kind);
           xikDecimal: Ok := AtomicKindMatches(Item.Kind, xikDecimal);
           xikInteger: Ok := AtomicKindMatches(Item.Kind, xikInteger);
           xikDouble:
@@ -3760,9 +3761,18 @@ begin
     xfnXsString, xfnXsBoolean, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsDate,
     xfnXsDateTime, xfnXsTime, xfnXsAnyUri, xfnXsUntypedAtomic, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
     xfnXsNormalizedString .. xfnXsENTITY, xfnXsDuration .. xfnXsDayTimeDuration,
-    xfnXsGYearMonth .. xfnXsBase64Binary:
+    xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
       begin
-        if not CastArg(0, Item) then
+        { in XPath 1.0 compatibility mode the union constructor takes the
+          first item (the function conversion rules of 1.0) }
+        if (Id = xfnXsNumeric) and Xp10 then
+        begin
+          A := Atomize(Arg(0));
+          if A.Count = 0 then
+            Exit;
+          Item := A.Items[0];
+        end
+        else if not CastArg(0, Item) then
           Exit;
         case Id of
           xfnXsString: Result := SingleSeq(CastTo(Item, xikString, Xp20));
@@ -3777,7 +3787,7 @@ begin
           xfnXsAnyUri: Result := SingleSeq(CastTo(Item, xikAnyUri, Xp20));
           xfnXsUntypedAtomic: Result := SingleSeq(CastTo(Item, xikUntypedAtomic, Xp20));
           xfnXsNonPositiveInteger .. xfnXsPositiveInteger, xfnXsNormalizedString .. xfnXsENTITY,
-          xfnXsDuration .. xfnXsDayTimeDuration, xfnXsGYearMonth .. xfnXsBase64Binary:
+          xfnXsDuration .. xfnXsDayTimeDuration, xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
             Result := SingleSeq(CastTo(Item, FNodes[Index].AtomicType, Xp20));
         else
           { every constructor function is listed above }

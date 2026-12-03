@@ -1,0 +1,127 @@
+# 1 instance of xs:numeric
+xs:boolean true
+# 1.5 instance of xs:numeric
+xs:boolean true
+# 1.5e0 instance of xs:numeric
+xs:boolean true
+# xs:float(1) instance of xs:numeric
+xs:boolean true
+# xs:byte(1) instance of xs:numeric
+xs:boolean true
+# '1' instance of xs:numeric
+xs:boolean false
+# xs:untypedAtomic('1') instance of xs:numeric
+xs:boolean false
+# (1, 2.5, 3e0) instance of xs:numeric+
+xs:boolean true
+# (1, 'a') instance of xs:numeric*
+xs:boolean false
+# () instance of xs:numeric?
+xs:boolean true
+# () instance of xs:numeric
+xs:boolean false
+# /r/v instance of xs:numeric
+xs:boolean false
+# data(/r/v) instance of xs:numeric
+xs:boolean false
+# '1' cast as xs:numeric
+xs:double 1
+# '1.5' cast as xs:numeric
+xs:double 1.5
+# '  12 ' cast as xs:numeric
+xs:double 12
+# '1e400' cast as xs:numeric
+xs:double INF
+# 'NaN' cast as xs:numeric
+xs:double NaN
+# '-0' cast as xs:numeric
+xs:double -0
+# 1 cast as xs:numeric
+xs:integer 1
+# 2.5 cast as xs:numeric
+xs:decimal 2.5
+# xs:float('1.5') cast as xs:numeric
+xs:float 1.5
+# xs:short(7) cast as xs:numeric
+xs:short 7
+# true() cast as xs:numeric
+xs:double 1
+# false() cast as xs:numeric
+xs:double 0
+# /r/v cast as xs:numeric
+xs:double 12
+# /r/s cast as xs:numeric
+error FORG0001
+# 'abc' cast as xs:numeric
+error FORG0001
+# current-date() cast as xs:numeric
+error FORG0001
+# xs:anyURI('1') cast as xs:numeric
+error FORG0001
+# xs:duration('P1D') cast as xs:numeric
+error FORG0001
+# () cast as xs:numeric?
+# () cast as xs:numeric
+error XPTY0004
+# (1, 2) cast as xs:numeric
+error XPTY0004
+# '1' castable as xs:numeric
+xs:boolean true
+# 'abc' castable as xs:numeric
+xs:boolean false
+# xs:duration('P1D') castable as xs:numeric
+xs:boolean false
+# () castable as xs:numeric?
+xs:boolean true
+# () castable as xs:numeric
+xs:boolean false
+# /r/w castable as xs:numeric
+xs:boolean true
+# xs:numeric('2')
+xs:double 2
+# xs:numeric(())
+# xs:numeric(/r/w)
+xs:double 1.5
+# xs:numeric(xs:untypedAtomic('7'))
+xs:double 7
+# xs:numeric(xs:float('1.5'))
+xs:float 1.5
+# xs:numeric(xs:decimal('1.5')) instance of xs:decimal
+xs:boolean true
+# xs:numeric(xs:integer('3')) instance of xs:integer
+xs:boolean true
+# xs:numeric(true())
+xs:double 1
+# xs:numeric('x')
+error FORG0001
+# xs:numeric(current-time())
+error FORG0001
+# xs:numeric('1', '2')
+error XPST0017
+# string(xs:numeric('1.0'))
+xs:string 1
+# xs:numeric('INF') + 1
+xs:double INF
+# (1 treat as xs:numeric) + 1
+xs:integer 2
+# ('a' treat as xs:numeric)
+error XPDY0050
+# (/r/v treat as xs:numeric)
+error XPDY0050
+# (1.5, 2) treat as xs:numeric+
+xs:decimal 1.5
+xs:integer 2
+# xs:numeric('3') idiv 2
+xs:integer 1
+# for $n in (1, 2.5, '3') return $n instance of xs:numeric
+xs:boolean true
+xs:boolean true
+xs:boolean false
+# Q{http://www.w3.org/2001/XMLSchema}numeric('4')
+xs:double 4
+# 4 instance of Q{http://www.w3.org/2001/XMLSchema}numeric
+xs:boolean true
+# /* instance of element(*, xs:numeric)
+xs:boolean false
+# /r/v/text() instance of element(*, xs:numeric)?
+xs:boolean false
