@@ -1102,11 +1102,9 @@ Differences from Xerces, also on purpose:
   The arguments are converted to the declared parameter types and the
   result to the declared result type (XPTY0004 as for a user function);
   a parameter of a typed function type (`$a as function() as
-  xs:integer`) takes a function item whose type the test below decides
-  (`function(*)`, an inline function with matching declared types); one
-  with another number of parameters raises XPTY0004, any other function
-  item of the same arity needs the function coercion of XPath 3.0, which
-  is not there yet: unsupported (FOER0000). Each call counts against
+  xs:integer`) takes a function item of the same arity through function
+  coercion (below); one with another number of parameters raises
+  XPTY0004. Each call counts against
   `MaxDepth` and the stack budget like a user function call, so a
   function that calls itself through a parameter stops cleanly
   (FOER0000). `function-name` of an inline function is the empty
@@ -1125,15 +1123,52 @@ Differences from Xerces, also on purpose:
   (`a="{function() {1}()}"`).
   `instance of function(*)` and a declared type `function(*)` take every
   function item, and a function type with another number of parameters
-  does not (false, XPTY0004);
-  whether a function of the same arity matches a typed function test
-  (`function(xs:string) as xs:integer`) is not decided yet and raises an
-  unsupported error (FOER0000), except for an inline function whose
-  declared types decide it: where each parameter of the function is
-  `item()*`, or `item()` or the item type of the test's parameter with
-  an occurrence that takes the test's, and the test's result type is
-  `item()*`, or `item()` or the function's result item type with an
-  occurrence that takes the function's (then true).
+  does not (false, XPTY0004). A function item is an instance of a typed
+  function test (`function(xs:string) as xs:integer`) when its
+  signature is a subtype of the test (XPath 3.1 section 3.7.2): the same
+  arity, each parameter type of the test within the function's
+  parameter type, and the function's result type within the test's
+  (sequence types, atomic types by derivation, node tests and function
+  tests in their parameters and results compared the same way). The
+  signature of a function item is its declared one: for a built-in
+  function the generated signature below, with the types Saxon gives
+  where they differ (`fn:sum#1` returns `xs:anyAtomicType?`, `fn:error`
+  `item()?`, `fn:analyze-string` `element()`, `xs:numeric#1`
+  `xs:anyAtomicType*`; the second parameter of `math:pow` is
+  `xs:double`, the position and length of `fn:substring` and
+  `fn:subsequence` are `xs:numeric` (the length of `substring#3`
+  `xs:numeric?`), the collation of `fn:deep-equal#3` is `xs:string?`
+  (an empty one is the default collation, also in a static call);
+  cases in `tests/data/xpath/functiontypes`); for a user function its
+  `ParamTypes` and `ResultType` (`item()*` where none is declared); for
+  an inline function its declared types (`item()*` where none); for an
+  XSLT function the signature of XSLT 3.0, for a stylesheet function its
+  `as` attributes. Function coercion (XPath 3.1 section 3.1.5.3): where
+  a declared type is a typed function test (a parameter of an inline or
+  user function, the `as` of an XSLT variable, parameter, template or
+  stylesheet function), a function item of the same arity whose
+  signature is not within the test is wrapped. The wrapper has the test
+  as its signature (`instance of` sees the test's types) and the
+  original's name and arity; its call converts the arguments to the
+  test's parameter types, calls the original and converts the result to
+  the test's result type, so a value that does not match raises
+  XPTY0004 when it is called, not when it is converted. A function item
+  whose signature is within the test stays as it is (as Saxon: an
+  `xs:untypedAtomic` argument reaches an untyped inline function
+  unconverted), so a wrapper converted again to its own type or a wider
+  one gets no second wrapper. Each call of a wrapper counts against
+  `MaxDepth` and the stack budget like a function call, so a long chain
+  of wrappers stops cleanly (FOER0000). The number of items is checked
+  first: two function items for a declared type of one item are a type
+  error of the declaration (XTTE0570 for an XSLT variable), as Saxon. A
+  function item of another arity raises XPTY0004, in XSLT also where
+  the declaration has a code of its own (XTTE0570, XTTE0590, XTTE0600,
+  XTTE0505, XTTE0780), as Saxon. A wrapper belongs to the evaluator the
+  original belongs to. `instance of` with a typed function test whose
+  decision depends on a map or array type (a function item tested
+  against `function(map(*)) as item()*`) raises an unsupported error
+  (FOER0000) until there are maps and arrays; function coercion to such
+  a type wraps the item as it does for any other type.
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of

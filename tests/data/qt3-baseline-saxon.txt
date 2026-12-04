@@ -8307,6 +8307,7 @@ misc-HigherOrderFunctions/function-item-13 pass
 misc-HigherOrderFunctions/function-item-14 pass
 misc-HigherOrderFunctions/function-item-15 pass
 misc-HigherOrderFunctions/function-item-16 pass
+misc-HigherOrderFunctions/function-item-17 pass
 misc-HigherOrderFunctions/function-item-2 pass
 misc-HigherOrderFunctions/function-item-3 pass
 misc-HigherOrderFunctions/function-item-4 pass
@@ -16763,6 +16764,8 @@ prod-InlineFunctionExpr/inline-fn-028 pass
 prod-InlineFunctionExpr/inline-fn-029 pass
 prod-InlineFunctionExpr/inline-fn-030 pass
 prod-InlineFunctionExpr/inline-fn-031 pass
+prod-InlineFunctionExpr/inline-fn-032 pass
+prod-InlineFunctionExpr/inline-fn-033 pass
 prod-InlineFunctionExpr/inline-fn-036 pass
 prod-InstanceofExpr/K-SeqExprInstanceOf-1 pass
 prod-InstanceofExpr/K-SeqExprInstanceOf-10 pass
@@ -16929,7 +16932,16 @@ prod-InstanceofExpr/instanceof110 pass
 prod-InstanceofExpr/instanceof111 pass
 prod-InstanceofExpr/instanceof12 pass
 prod-InstanceofExpr/instanceof121 pass
+prod-InstanceofExpr/instanceof122 pass
+prod-InstanceofExpr/instanceof123 pass
+prod-InstanceofExpr/instanceof124 pass
+prod-InstanceofExpr/instanceof125 pass
+prod-InstanceofExpr/instanceof126 pass
+prod-InstanceofExpr/instanceof127 pass
+prod-InstanceofExpr/instanceof128 pass
+prod-InstanceofExpr/instanceof129 pass
 prod-InstanceofExpr/instanceof13 pass
+prod-InstanceofExpr/instanceof130 pass
 prod-InstanceofExpr/instanceof131 pass
 prod-InstanceofExpr/instanceof14 pass
 prod-InstanceofExpr/instanceof15 pass
@@ -17216,6 +17228,8 @@ prod-MapTest/MapTest-007 pass
 prod-MapTest/MapTest-008 wrong-code
 prod-MapTest/MapTest-016 pass
 prod-MapTest/MapTest-020 wrong-code
+prod-MapTest/MapTest-052 pass
+prod-MapTest/MapTest-053 pass
 prod-NameTest/K-NameTest-1 pass
 prod-NameTest/K-NameTest-10 pass
 prod-NameTest/K-NameTest-11 pass

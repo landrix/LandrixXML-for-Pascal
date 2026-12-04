@@ -3346,17 +3346,18 @@ begin
     CheckEqualsStr('error FOER0000', CallIn(Second, Focused), 'captured nodes belong to the first evaluator');
     CheckEqualsStr('error FOER0000', CallIn(Second, User), 'a user function belongs to the first evaluator');
     { function items as values of a declared type: function(*) takes any,
-      another arity fails, a typed test of the same arity is not
-      supported yet; maps and arrays are no function items here }
+      another arity fails, a typed test of the same arity takes an item
+      whose signature is within it (or coerces it); maps and arrays are
+      no function items here }
     CheckEqualsStr('', Convert(Pure, 'function(*)'), 'function(*) takes a function item');
     CheckEqualsStr('', Convert(Pure, 'item()+'), 'item()+ takes a function item');
     CheckEqualsStr('XPTY0004', Convert(Pure, 'function() as item()*'), 'another arity');
-    CheckEqualsStr('unsupported', Convert(Pure, 'function(xs:numeric?) as xs:numeric?'),
+    CheckEqualsStr('', Convert(Pure, 'function(xs:numeric?) as xs:numeric?'),
       'a typed function test of the same arity');
     CheckEqualsStr('XPTY0004', Convert(Pure, 'map(*)'), 'a function item is no map');
     CheckEqualsStr('XPTY0004', Convert(Pure, 'array(*)'), 'a function item is no array');
     CheckEqualsStr('FOTY0013', Convert(Pure, 'xs:string'), 'an atomic type atomizes (as in Saxon)');
-    CheckEqualsStr('unsupported', ErrorIn('abs#1 instance of function(xs:numeric?) as xs:numeric?'),
+    CheckEqualsStr('', ErrorIn('abs#1 instance of function(xs:numeric?) as xs:numeric?'),
       'instance of a typed function test of the same arity');
     CheckEqualsStr('', ErrorIn('abs#1 instance of function() as item()'), 'instance of another arity');
     { an error inside a dynamic call leaves no state behind: more failing
@@ -3652,13 +3653,16 @@ begin
     UseCall('(/r/a, /r/b) ! function() { h:pos() }()');
     CheckEqualsStr('0 0', CallIn(First, Empty), 'a focus-dependent host function gets no focus');
     CheckEqualsStr('', ErrorIn('/r/a ! function($n) { local-name($n) }(.)'), 'the focus as an argument');
-    { not supported yet: the function coercion of a typed function
-      parameter and a function test the parameter types do not decide }
-    CheckEqualsStr('unsupported', ErrorIn('function($a as function() as xs:integer) { $a() }(function() {5})'),
+    { a typed function parameter coerces the argument; a function test of
+      other parameter types; not supported yet: a test with map types
+      the rules of maps decide }
+    CheckEqualsStr('5', ValueOf(U('function($a as function() as xs:integer) { $a() }(function() {5})')),
       'a typed function parameter');
-    CheckEqualsStr('unsupported',
-      ErrorIn('function($a as xs:integer) {$a} instance of function(xs:decimal) as item()*'),
+    CheckEqualsStr('false',
+      ValueOf(U('function($a as xs:integer) {$a} instance of function(xs:decimal) as item()*')),
       'a function test of other parameter types');
+    CheckEqualsStr('unsupported', ValueOf(U('function($a as map(xs:string, item()*)) {1} instance of ' +
+      'function(map(xs:string, item()*)) as item()*')), 'a function test with typed map tests');
     { decided from the declared types }
     UseCall('$f instance of function(xs:integer) as xs:integer');
     CheckEqualsStr('true', CallIn(First, Typed), 'a function test of the same types');
@@ -3682,7 +3686,7 @@ begin
     CheckEqualsStr('PT0S', CallIn(First, Zone), 'a captured implicit-timezone#0');
     CheckEqualsStr('error FOER0000', CallIn(Second, Zone), 'a captured implicit-timezone#0 in another evaluator');
     { names compared as they are, not through a code page }
-    CheckEqualsStr('unsupported', ValueOf(U('function($x as element(') + Bytes([$E7, $94, $B2]) +
+    CheckEqualsStr('false', ValueOf(U('function($x as element(') + Bytes([$E7, $94, $B2]) +
       U(')) {1} instance of function(element(') + Bytes([$E4, $B9, $99]) + U(')) as item()*')),
       'element names that differ outside ASCII');
     CheckEqualsStr('true', ValueOf(U('function($x as element(') + Bytes([$E7, $94, $B2]) +
@@ -3706,6 +3710,229 @@ begin
       TObject(Functions[K]).Free;
     Functions.Free;
     Host.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
+{ Function coercion (XPath 3.1 section 3.1.5.3, Saxon profile): a
+  function item converted to a typed function test whose signature is not
+  within it gets a wrapper that converts the arguments and the result at
+  the call; one whose signature is within it stays as it is (as Saxon),
+  so a wrapper coerced again to the same type does not grow a chain. The
+  wrapper outlives its expression and keeps the evaluator the original is
+  bound to. }
+procedure TestFunctionCoercion;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  First, Second: TLandrixXmlXPathEvaluator;
+  Call: TLandrixXmlXPathExpression;
+  Pure, Plain, Nodes, Coerced, Again, Narrow, Value, Chain: TLandrixXmlXPathSequence;
+  F, G, K: Integer;
+  Raised: Boolean;
+  Lazy: TLandrixXmlXPathExpression;
+  Kinds: string;
+
+  function SeqType(const Text: string): TLandrixXmlXPathSequenceType;
+  begin
+    Result := LandrixXmlXPathParseSequenceType(U(Text), Context);
+  end;
+
+  function Item(const S: string): TLandrixXmlXPathSequence;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(U(S), Context);
+    try
+      Result := First.EvaluateSequence(E, 0);
+    finally
+      E.Free;
+    end;
+  end;
+
+  procedure UseCall(const Text: string);
+  begin
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U(Text), Context);
+  end;
+
+  function CallIn(Evaluator: TLandrixXmlXPathEvaluator; const Value: TLandrixXmlXPathSequence): string;
+  begin
+    Evaluator.BindValue(F, Value);
+    try
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  First := nil;
+  Second := nil;
+  Call := nil;
+  try
+    Tree.LoadFromUtf8(U('<r><a/></r>'));
+    Context.Profile := xppSaxon;
+    F := Context.DeclareVariable(U('f'));
+    First := TLandrixXmlXPathEvaluator.Create(Tree);
+    First.SetGlobalCount(Context.VariableCount);
+    Second := TLandrixXmlXPathEvaluator.Create(Tree);
+    Second.SetGlobalCount(Context.VariableCount);
+    Pure := Item('abs#1');
+    Plain := Item('let $n := 5 return function($x) { $x + $n }');
+    Nodes := Item('let $a := /r/a return function($x) { concat(local-name($a), $x) }');
+    { within the type: not wrapped }
+    Value := First.ConvertSequence(Pure, SeqType('function(xs:integer) as xs:numeric?'), 'test');
+    Check(Value.Items[0].Payload = Pure.Items[0].Payload, 'abs#1 is within the type');
+    Value := First.ConvertSequence(Plain, SeqType('function(xs:integer) as item()*'), 'test');
+    Check(Value.Items[0].Payload = Plain.Items[0].Payload, 'an untyped inline function is within the type');
+    { a wrapper: the expected signature, the original's name and arity }
+    Coerced := First.ConvertSequence(Plain, SeqType('function(xs:integer) as xs:integer'), 'test');
+    Check(Coerced.Items[0].Payload <> Plain.Items[0].Payload, 'a result type that is narrower: a wrapper');
+    Plain := LandrixXmlXPathEmpty;
+    UseCall('$f(1)');
+    CheckEqualsStr('6', CallIn(First, Coerced), 'the wrapper after the original''s variable is gone');
+    CheckEqualsStr('6', CallIn(Second, Coerced), 'a wrapper without nodes in another evaluator');
+    UseCall('$f(''x'')');
+    CheckEqualsStr('error XPTY0004', CallIn(First, Coerced), 'the argument converted at the call');
+    UseCall('function-arity($f), empty(function-name($f)), $f instance of function(xs:integer) as xs:integer, ' +
+      '$f instance of function(item()*) as item()*');
+    CheckEqualsStr('1 true true false', CallIn(First, Coerced), 'the arity, name and signature of the wrapper');
+    { the result converted at the call }
+    Value := First.ConvertSequence(Nodes, SeqType('function(xs:string) as xs:integer'), 'test');
+    UseCall('$f(''b'')');
+    CheckEqualsStr('error XPTY0004', CallIn(First, Value), 'the result converted at the call');
+    Value := First.ConvertSequence(Nodes, SeqType('function(xs:string) as xs:string'), 'test');
+    CheckEqualsStr('ab', CallIn(First, Value), 'a wrapper of a closure with nodes');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Value), 'its nodes belong to the first evaluator');
+    { coerced again: the same type or a wider one keeps the wrapper, a
+      narrower one wraps it once more }
+    Again := Coerced;
+    for K := 1 to 1000 do
+      Again := First.ConvertSequence(Again, SeqType('function(xs:integer) as xs:integer'), 'test');
+    Check(Again.Items[0].Payload = Coerced.Items[0].Payload, 'the same type: no chain');
+    Again := First.ConvertSequence(Coerced, SeqType('function(xs:integer) as xs:decimal'), 'test');
+    Check(Again.Items[0].Payload = Coerced.Items[0].Payload, 'a wider type: no chain');
+    Again := First.ConvertSequence(Coerced, SeqType('function(xs:short) as xs:integer'), 'test');
+    Check(Again.Items[0].Payload = Coerced.Items[0].Payload, 'a narrower parameter: no chain');
+    Narrow := First.ConvertSequence(Coerced, SeqType('function(xs:integer) as xs:double'), 'test');
+    Check(Narrow.Items[0].Payload <> Coerced.Items[0].Payload, 'another result type: a new wrapper');
+    UseCall('$f(2) instance of xs:double');
+    CheckEqualsStr('true', CallIn(First, Narrow), 'the wrapper of a wrapper promotes the result');
+    Narrow := First.ConvertSequence(Coerced, SeqType('function(xs:integer) as xs:short'), 'test');
+    UseCall('$f(2)');
+    CheckEqualsStr('error XPTY0004', CallIn(First, Narrow), 'an xs:integer result is no xs:short');
+    { another arity: XPTY0004 of function coercion }
+    Raised := False;
+    try
+      First.ConvertSequence(Pure, SeqType('function(xs:integer, xs:integer) as item()*'), 'test');
+    except
+      on E: ELandrixXmlXPathCoercionError do
+        Raised := E.XPathCode = 'XPTY0004';
+    end;
+    Check(Raised, 'another arity');
+    Raised := False;
+    try
+      First.ConvertSequence(LandrixXmlXPathStringItem(U('x')), SeqType('function(xs:integer) as item()*'), 'test');
+    except
+      on E: ELandrixXmlXPathError do
+        Raised := (E.XPathCode = 'XPTY0004') and not (E is ELandrixXmlXPathCoercionError);
+    end;
+    Check(Raised, 'a string is no function item (no coercion error)');
+    { each wrapper call counts towards MaxDepth: two function types
+      neither of which is within the other wrap again and again }
+    Chain := Item('function($a as xs:integer, $b as xs:integer?) { $a + $b }');
+    for K := 1 to 300 do
+    begin
+      Chain := First.ConvertSequence(Chain, SeqType('function(xs:integer?, xs:integer) as item()*'), 'test');
+      Chain := First.ConvertSequence(Chain, SeqType('function(xs:integer, xs:integer?) as item()*'), 'test');
+    end;
+    UseCall('$f(1, 2)');
+    CheckEqualsStr('error FOER0000', CallIn(First, Chain), 'a chain of 600 wrappers stops at MaxDepth');
+    First.MaxDepth := 1000;
+    CheckEqualsStr('3', CallIn(First, Chain), 'the same chain within a larger MaxDepth');
+    First.MaxDepth := 1;
+    UseCall('$f(-1)');
+    Value := First.ConvertSequence(Pure, SeqType('function(xs:integer) as xs:integer'), 'test');
+    CheckEqualsStr('error FOER0000', CallIn(First, Value), 'a wrapper and abs#1 are two levels');
+    First.MaxDepth := 500;
+    CheckEqualsStr('1', CallIn(First, Value), 'two levels within MaxDepth');
+    Chain := LandrixXmlXPathEmpty;
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    { a lazy variable keeps the class of a coercion error for every read }
+    G := Context.DeclareVariable(U('g'));
+    First.SetGlobalCount(Context.VariableCount);
+    Lazy := TLandrixXmlXPathExpression.Create(U('concat#2'), Context);
+    try
+      First.BindLazyAs(G, Lazy, 0, SeqType('function(xs:integer) as item()*'), 'XTTE0570');
+      UseCall('$g');
+      Kinds := '';
+      for K := 1 to 2 do
+        try
+          First.EvaluateSequence(Call, 0);
+          Kinds := Kinds + 'none ';
+        except
+          on E: ELandrixXmlXPathCoercionError do
+            Kinds := Kinds + E.XPathCode + ' ';
+          on E: ELandrixXmlXPathError do
+            Kinds := Kinds + 'other ' + E.XPathCode + ' ';
+        end;
+      CheckEqualsStr('XPTY0004 XPTY0004 ', Kinds, 'a coercion error read twice');
+    finally
+      First.BindValue(G, LandrixXmlXPathEmpty);
+      Lazy.Free;
+    end;
+    { the same when the error is the left operand of "or", which the
+      right one does not decide }
+    Lazy := TLandrixXmlXPathExpression.Create(
+      U('function($f as function() as item()*) { true() }(abs#1) or false()'), Context);
+    try
+      First.BindLazy(G, Lazy, 0);
+      Kinds := '';
+      for K := 1 to 2 do
+        try
+          First.EvaluateSequence(Call, 0);
+          Kinds := Kinds + 'none ';
+        except
+          on E: ELandrixXmlXPathCoercionError do
+            Kinds := Kinds + E.XPathCode + ' ';
+          on E: ELandrixXmlXPathError do
+            Kinds := Kinds + 'other ' + E.XPathCode + ' ';
+        end;
+      CheckEqualsStr('XPTY0004 XPTY0004 ', Kinds, 'a coercion error of the left operand of or');
+    finally
+      First.BindValue(G, LandrixXmlXPathEmpty);
+      Lazy.Free;
+    end;
+    { a long chain is freed without recursion }
+    Chain := Item('function($a as xs:integer, $b as xs:integer?) { $a + $b }');
+    for K := 1 to 50000 do
+    begin
+      Chain := First.ConvertSequence(Chain, SeqType('function(xs:integer?, xs:integer) as item()*'), 'test');
+      Chain := First.ConvertSequence(Chain, SeqType('function(xs:integer, xs:integer?) as item()*'), 'test');
+    end;
+    UseCall('$f(1, 2)');
+    CheckEqualsStr('error FOER0000', CallIn(First, Chain), 'a chain of 100,000 wrappers stops at MaxDepth');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a chain of 100,000 wrappers freed');
+    First.Free;
+    First := nil;
+    UseCall('$f(-1)');
+    Value := Second.ConvertSequence(Pure, SeqType('function(xs:integer) as xs:string'), 'test');
+    CheckEqualsStr('error XPTY0004', CallIn(Second, Value), 'abs#1 returns no xs:string');
+    Value := Second.ConvertSequence(Pure, SeqType('function(xs:integer) as xs:integer'), 'test');
+    CheckEqualsStr('1', CallIn(Second, Value), 'a built-in wrapper outlives the first evaluator');
+    Second.BindValue(F, LandrixXmlXPathEmpty);
+  finally
+    Call.Free;
+    First.Free;
+    Second.Free;
     Context.Free;
     Tree.Free;
   end;
@@ -4056,6 +4283,7 @@ begin
   RegisterTest('XPathEval.HostFunctions', TestHostFunctions);
   RegisterTest('XPathEval.FunctionItems', TestFunctionItems);
   RegisterTest('XPathEval.InlineFunctions', TestInlineFunctions);
+  RegisterTest('XPathEval.FunctionCoercion', TestFunctionCoercion);
   RegisterTest('XPathEval.MatchesPattern', TestMatchesPattern);
   RegisterTest('XPathEval.PatternNumericComponents', TestPatternNumericComponents);
   RegisterTest('XPathEval.AxisShortCuts', TestAxisShortCuts);

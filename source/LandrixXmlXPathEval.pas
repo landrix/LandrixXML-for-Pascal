@@ -153,6 +153,12 @@ type
   TLandrixXmlXPathEvaluator = class;
   TLandrixXmlXPathFunctionDef = class;
 
+  { Internal to the XSLT units, not documented and subject to change:
+    XPTY0004 of function coercion, a function item of another arity than
+    the expected function type. A declaration with a type error code of
+    its own (an XSLT variable or parameter) keeps XPTY0004 for it. }
+  ELandrixXmlXPathCoercionError = class(ELandrixXmlXPathError);
+
   { A user function implemented by the caller (for the XSLT units, not
     part of the documented API yet): the arguments are evaluated (not
     converted to the parameter types), Focus is the caller's, and
@@ -176,6 +182,8 @@ type
     ErrorLibCode: TLandrixXmlErrorCode;
     { the error came from fn:error }
     ErrorRaised: Boolean;
+    { the error was one of function coercion (ELandrixXmlXPathCoercionError) }
+    ErrorCoercion: Boolean;
     { the declared type the value is converted to (xsl:variable as=) }
     DeclaredType: TLandrixXmlXPathSequenceType;
     { the error code when the value does not match DeclaredType ('': that
@@ -196,7 +204,9 @@ type
   { A user function: parameters and local variables are slots of the
     static context its expressions were compiled with (whose first
     GlobalCount variables are the globals); locals are evaluated lazily,
-    the body gives the result. Owned by the caller. }
+    the body gives the result. Owned by the caller. ParamTypes and
+    ResultType (no "as": item()*) are also the signature of a reference
+    to it (name#N), for a host function too, which they do not convert. }
   TLandrixXmlXPathFunctionDef = class
   private
     FSerial: Int64;
@@ -284,6 +294,11 @@ type
     FCheckTypes: TStringList;
     FCheckContext: TLandrixXmlXPathStaticContext;
 {$ENDIF}
+    { the signatures of built-in forms as function items (objects of
+      TBuiltinSignature by function, arity and profile) and the static
+      context they are parsed with; nil until the first one }
+    FSignatures: TStringList;
+    FSignatureContext: TLandrixXmlXPathStaticContext;
     { AddDocument and AddTree: the URIs, trees and the first node number
       of each (the first FDocCount entries; the arrays grow by doubling);
       FDocNamed: added with AddDocument (AddTree's have no URI) }
@@ -852,13 +867,29 @@ type
     function Instance: TObject;
   end;
 
+  { stUnknown: a map or array type takes part, whose rules come later }
+  TSubtype = (stNo, stYes, stUnknown);
+
+  { The signature of a function item: the parameter types and the result
+    type (no "as": item()*). }
+  TFunctionSignature = record
+    Params: array of TLandrixXmlXPathSequenceType;
+    ResultType: TLandrixXmlXPathSequenceType;
+  end;
+
+  { The signature of a built-in form, kept per evaluator (FSignatures) }
+  TBuiltinSignature = class
+  public
+    Signature: TFunctionSignature;
+  end;
+
   { The kinds of function items: a named reference to a built-in function
     (run through a trampoline, the code of the call name($1, ..., $N)) or
     to a user function of the static context (one with a body or one the
-    host implements), or an inline function with the values it captured.
-    Partial applications and coerced functions will be further kinds;
-    only the call looks at the kind. }
-  TFunctionKind = (fkBuiltin, fkUser, fkInline);
+    host implements), an inline function with the values it captured, or
+    a function item coerced to a function type. Partial applications will
+    be a further kind; only the call and the signature look at the kind. }
+  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced);
 
   { The payload of a function item (never changed after construction).
     Function items have no identity: the payload's address means nothing. }
@@ -889,6 +920,13 @@ type
       the variables it captured (in the order of its children) }
     Node: Integer;
     Captures: array of TLandrixXmlXPathSequence;
+    { fkUser: the declared types of the definition when the reference was
+      made }
+    Signature: TFunctionSignature;
+    { fkCoerced: the function item coerced and the function type (its
+      signature) }
+    Target: TLandrixXmlXPathItem;
+    CoercedType: TLandrixXmlXPathSequenceType;
     { the identity of the evaluator the item depends on (a user function,
       a context- or focus-dependent built-in); nil if it is valid in
       every evaluator }
@@ -903,6 +941,7 @@ type
     FocusPosition: Integer;
     FocusSize: Integer;
     FocusItem: TLandrixXmlXPathSequence;
+    destructor Destroy; override;
     function Instance: TObject;
   end;
 
@@ -1006,6 +1045,29 @@ end;
 function TFunctionValue.Instance: TObject;
 begin
   Result := Self;
+end;
+
+{ A chain of coerced items (each the only holder of the next) is freed in
+  a loop: each inner one gives up its target before it is released, so
+  the release does not recurse through the chain (a caller may build
+  any number of wrappers). }
+destructor TFunctionValue.Destroy;
+var
+  Inner: TFunctionValue;
+  Next: TLandrixXmlXPathItem;
+begin
+  while (Kind = fkCoerced) and (Target.Kind = xikFunction) and (Target.Payload <> nil) do
+  begin
+    Inner := TFunctionValue(Target.Payload.Instance);
+    if (Inner.Kind <> fkCoerced) or (Inner.RefCount <> 1) then
+      Break;
+    Next := Inner.Target;
+    Inner.Target.Payload := nil;
+    { releases Inner, whose target is empty now }
+    Target := Next;
+    Next.Payload := nil;
+  end;
+  inherited Destroy;
 end;
 
 { the payload of a function item }
@@ -1518,11 +1580,14 @@ begin
 end;
 
 destructor TLandrixXmlXPathEvaluator.Destroy;
-{$IFDEF LANDRIXXML_CHECK_SIGNATURES}
 var
   I: Integer;
-{$ENDIF}
 begin
+  if FSignatures <> nil then
+    for I := 0 to FSignatures.Count - 1 do
+      FSignatures.Objects[I].Free;
+  FSignatures.Free;
+  FSignatureContext.Free;
 {$IFDEF LANDRIXXML_CHECK_SIGNATURES}
   if FCheckTypes <> nil then
     for I := 0 to FCheckTypes.Count - 1 do
@@ -2187,50 +2252,210 @@ begin
   Result := T = xikAnyAtomic;
 end;
 
-{ True if A and B are the same item type, compared field by field (the
-  names as UTF-8, never through a code page); the parts of function, map
-  and array types the same sequence types in the same order. }
-function SameItemType(const A, B: TLandrixXmlXPathSequenceType): Boolean;
-var
-  I, N: Integer;
-  PartA, PartB: TLandrixXmlXPathSequenceType;
+function SubtypeAnd(A, B: TSubtype): TSubtype;
 begin
-  Result := False;
-  if A.Kind <> B.Kind then
-    Exit;
-  case A.Kind of
-    xtkAtomic:
-      if A.AtomicType <> B.AtomicType then
-        Exit;
-    xtkNode:
-      if (A.KindTest <> B.KindTest) or (A.NamespaceUri <> B.NamespaceUri) or (A.LocalName <> B.LocalName) or
-        (A.ContentType <> B.ContentType) or (A.Nilled <> B.Nilled) or (A.ElementTest <> B.ElementTest) then
-        Exit;
-    xtkFunction, xtkMap, xtkArray:
-      begin
-        if (A.Parts = nil) <> (B.Parts = nil) then
-          Exit;
-        N := LandrixXmlXPathTypePartCount(A);
-        if N <> LandrixXmlXPathTypePartCount(B) then
-          Exit;
-        for I := 0 to N - 1 do
-        begin
-          PartA := LandrixXmlXPathTypePart(A, I);
-          PartB := LandrixXmlXPathTypePart(B, I);
-          if (PartA.Occurrence <> PartB.Occurrence) or (PartA.Declared <> PartB.Declared) or
-            not SameItemType(PartA, PartB) then
-            Exit;
-        end;
-      end;
-  end;
-  Result := True;
+  if (A = stNo) or (B = stNo) then
+    Result := stNo
+  else if (A = stUnknown) or (B = stUnknown) then
+    Result := stUnknown
+  else
+    Result := stYes;
 end;
 
-{ True if every sequence of type A is one of type B, as far as it is
-  known without the type hierarchy: B is item()* (or no type), or the
-  occurrence of A is within that of B and the item types are item() in B
-  or the same in both. False means "not known". }
-function SubtypeKnown(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+{ item()* with "as" }
+function AnySequenceType: TLandrixXmlXPathSequenceType;
+begin
+  Result.Kind := xtkAnyItem;
+  Result.AtomicType := xikNone;
+  Result.KindTest := xktAnyNode;
+  Result.NamespaceUri := '';
+  Result.LocalName := '';
+  Result.ContentType := '';
+  Result.Nilled := False;
+  Result.ElementTest := False;
+  Result.Occurrence := xocMany;
+  Result.Declared := True;
+  Result.Parts := nil;
+end;
+
+{ The atomic type A is B or derived from it; xs:numeric (a union) holds
+  the numeric types, xs:anyAtomicType every atomic type. }
+function AtomicSubtype(A, B: TLandrixXmlXPathItemKind): Boolean;
+begin
+  if (A = B) or (B = xikAnyAtomic) then
+    Result := True
+  else if A = xikNumeric then
+    Result := False
+  else if B = xikNumeric then
+    Result := IsNumeric(A)
+  else
+    Result := AtomicKindMatches(A, B);
+end;
+
+{ The type annotation A of element(N, A) or attribute(N, A) is B or
+  derived from it (local names in the xs namespace): xs:anyType above
+  all, xs:anySimpleType above the simple types, xs:anyAtomicType above
+  the atomic ones, the atomic types by derivation. }
+function TypeNameSubtype(const A, B: TLandrixXmlUtf8): Boolean;
+var
+  KA, KB: TLandrixXmlXPathItemKind;
+begin
+  Result := True;
+  if (A = B) or (B = 'anyType') then
+    Exit;
+  Result := False;
+  if (A = 'anyType') or (A = 'untyped') then
+    Exit;
+  if B = 'anySimpleType' then
+  begin
+    Result := True;
+    Exit;
+  end;
+  { xs:NOTATION: below xs:anyAtomicType, above nothing }
+  if (A = 'NOTATION') or (B = 'NOTATION') then
+  begin
+    Result := (A = 'NOTATION') and (B = 'anyAtomicType');
+    Exit;
+  end;
+  KA := LandrixXmlXPathAtomicTypeByName(A);
+  if A = 'untypedAtomic' then
+    KA := xikUntypedAtomic
+  else if A = 'anyAtomicType' then
+    KA := xikAnyAtomic;
+  KB := LandrixXmlXPathAtomicTypeByName(B);
+  if B = 'anyAtomicType' then
+    KB := xikAnyAtomic
+  else if B = 'untypedAtomic' then
+    KB := xikUntypedAtomic;
+  if (KA = xikNone) or (KB = xikNone) then
+    Exit;
+  Result := AtomicSubtype(KA, KB);
+end;
+
+{ element(NA, TA) within element(NB, TB) (also attribute() and the
+  element of document-node()): the name of B is a wildcard or that of A,
+  the type of B is none (xs:anyType, nillable) or a supertype of A's,
+  and A may be nilled only if B may. }
+function ElementSubtype(const A, B: TLandrixXmlXPathSequenceType; Element: Boolean): Boolean;
+var
+  TypeA, TypeB: TLandrixXmlUtf8;
+begin
+  Result := (B.LocalName = '') or (A.LocalName <> '') and (A.LocalName = B.LocalName) and
+    (A.NamespaceUri = B.NamespaceUri);
+  if not Result then
+    Exit;
+  TypeB := B.ContentType;
+  if (TypeB = '') and not Element then
+    TypeB := 'anySimpleType';
+  if TypeB = '' then
+    Exit;
+  TypeA := A.ContentType;
+  if TypeA = '' then
+  begin
+    if Element then
+      TypeA := 'anyType'
+    else
+      TypeA := 'anySimpleType';
+  end;
+  { an attribute test without a type is attribute(N, xs:anySimpleType);
+    one with xs:anySimpleType is within another attribute test only if
+    that has xs:anySimpleType too (XPath 3.1 section 2.5.6.2: no derived
+    annotation is implied; checked with Saxon in
+    tests/data/xpath/functiontypes) }
+  if not Element and (TypeA = 'anySimpleType') and (TypeB <> 'anySimpleType') then
+    Result := False
+  else
+    Result := TypeNameSubtype(TypeA, TypeB);
+  { element(N) and element(N, T?) may be nilled }
+  if Result and Element and not B.Nilled then
+    Result := (A.ContentType <> '') and not A.Nilled;
+end;
+
+{ The kind test A within the kind test B. }
+function NodeTestSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  if B.KindTest = xktAnyNode then
+    Result := True
+  else if A.KindTest <> B.KindTest then
+    Result := False
+  else
+    case B.KindTest of
+      xktElement: Result := ElementSubtype(A, B, True);
+      xktAttribute: Result := ElementSubtype(A, B, False);
+      xktProcessingInstruction: Result := (B.LocalName = '') or (A.LocalName = B.LocalName);
+      xktDocument: Result := not B.ElementTest or A.ElementTest and ElementSubtype(A, B, True);
+    else
+      { text(), comment() }
+      Result := True;
+    end;
+end;
+
+function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype; forward;
+
+{ The function test A within the function test B: B is function(*), or
+  both have the same number of parameters, each parameter type of B
+  within A's (contravariant) and A's result type within B's. }
+function FunctionTestSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype;
+var
+  I, N: Integer;
+begin
+  if B.Parts = nil then
+  begin
+    Result := stYes;
+    Exit;
+  end;
+  N := LandrixXmlXPathTypePartCount(B);
+  if (A.Parts = nil) or (LandrixXmlXPathTypePartCount(A) <> N) then
+  begin
+    Result := stNo;
+    Exit;
+  end;
+  Result := SequenceSubtype(LandrixXmlXPathTypePart(A, N - 1), LandrixXmlXPathTypePart(B, N - 1));
+  I := 0;
+  while (Result <> stNo) and (I < N - 1) do
+  begin
+    Result := SubtypeAnd(Result, SequenceSubtype(LandrixXmlXPathTypePart(B, I), LandrixXmlXPathTypePart(A, I)));
+    Inc(I);
+  end;
+end;
+
+{ The item type A within the item type B (the occurrences aside). }
+function ItemTypeSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype;
+begin
+  Result := stNo;
+  if B.Kind = xtkAnyItem then
+    Result := stYes
+  else if A.Kind = xtkAnyItem then
+    { item() is within no other item type }
+  else if A.Kind in [xtkMap, xtkArray] then
+  begin
+    { a map or an array is a function: within function(*); the rest is
+      for the rules of maps and arrays }
+    if (B.Kind = xtkFunction) and (B.Parts = nil) or (B.Kind = A.Kind) and (B.Parts = nil) then
+      Result := stYes
+    else if (B.Kind = xtkFunction) or (B.Kind = A.Kind) then
+      Result := stUnknown;
+  end
+  else if B.Kind in [xtkMap, xtkArray] then
+    { no function test, atomic type or kind test is within a map or
+      array test }
+  else if A.Kind <> B.Kind then
+    { an atomic type, a kind test and a function test are disjoint }
+  else
+    case A.Kind of
+      xtkAtomic:
+        if AtomicSubtype(A.AtomicType, B.AtomicType) then
+          Result := stYes;
+      xtkNode:
+        if NodeTestSubtype(A, B) then
+          Result := stYes;
+      xtkFunction:
+        Result := FunctionTestSubtype(A, B);
+    end;
+end;
+
+{ subtype(A, B) of two sequence types (no "as": item()*). }
+function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype;
 const
   Within: array[TLandrixXmlXPathOccurrence, TLandrixXmlXPathOccurrence] of Boolean = (
     { xocOne in: One, Optional, Many, OneOrMore }
@@ -2243,62 +2468,293 @@ const
     (False, False, True, True));
 begin
   if not B.Declared or (B.Kind = xtkAnyItem) and (B.Occurrence = xocMany) then
+    Result := stYes
+  else if not A.Declared then
+    Result := stNo
+  else if A.Kind = xtkEmpty then
   begin
-    Result := True;
-    Exit;
-  end;
-  if not A.Declared then
-  begin
-    Result := False;
-    Exit;
-  end;
-  if A.Kind = xtkEmpty then
-  begin
-    Result := (B.Kind = xtkEmpty) or (B.Occurrence in [xocOptional, xocMany]);
-    Exit;
-  end;
-  Result := (B.Kind <> xtkEmpty) and Within[A.Occurrence, B.Occurrence] and ((B.Kind = xtkAnyItem) or
-    SameItemType(A, B));
+    if (B.Kind = xtkEmpty) or (B.Occurrence in [xocOptional, xocMany]) then
+      Result := stYes
+    else
+      Result := stNo;
+  end
+  else if (B.Kind = xtkEmpty) or not Within[A.Occurrence, B.Occurrence] then
+    Result := stNo
+  else
+    Result := ItemTypeSubtype(A, B);
 end;
 
-{ True if Item is an instance of the function type T: every function
-  item of function(*), none with another number of parameters. With the
-  same arity: an inline function whose signature is known to be a
-  subtype (each parameter type of T within the function's, the
-  function's result type within T's); anything else needs the subtype
-  test of the type hierarchy, which is not there yet: FOER0000
-  (unsupported) rather than a guess. }
-function InlineSubtypeKnown(F: TFunctionValue; const T: TLandrixXmlXPathSequenceType): Boolean;
+{ The signature S within the function test T (T.Parts set): the same
+  number of parameters, each of T's within S's, S's result within T's. }
+function SignatureSubtype(const S: TFunctionSignature; const T: TLandrixXmlXPathSequenceType): TSubtype;
 var
-  Nodes: TLandrixXmlXPathAstNodes;
-  I: Integer;
+  I, N: Integer;
 begin
-  Nodes := F.Code.NodeArray;
-  Result := SubtypeKnown(Nodes[F.Node].SequenceType, LandrixXmlXPathTypePart(T, F.Arity));
-  I := 0;
-  while Result and (I < F.Arity) do
+  N := LandrixXmlXPathTypePartCount(T) - 1;
+  if Integer(Length(S.Params)) <> N then
   begin
-    Result := SubtypeKnown(LandrixXmlXPathTypePart(T, I), Nodes[F.Node].ParamTypes[I]);
+    Result := stNo;
+    Exit;
+  end;
+  Result := SequenceSubtype(S.ResultType, LandrixXmlXPathTypePart(T, N));
+  I := 0;
+  while (Result <> stNo) and (I < N) do
+  begin
+    Result := SubtypeAnd(Result, SequenceSubtype(LandrixXmlXPathTypePart(T, I), S.Params[I]));
     Inc(I);
   end;
 end;
 
-function FunctionItemMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+type
+  { where Saxon's signature of a built-in differs from that of F&O 3.1
+    (each checked with Saxon in tests/data/xpath/functiontypes): the type
+    of parameter Param (-1: the result) of the form of Arity (-1: every
+    form); fn:error's result "none" is item()? there }
+  TSignatureOverride = record
+    Id: TLandrixXmlXPathFunctionId;
+    Arity: Integer;
+    Param: Integer;
+    SequenceType: string;
+  end;
+
+const
+  SignatureOverrides: array[0..8] of TSignatureOverride = (
+    (Id: xfnSum; Arity: 1; Param: -1; SequenceType: 'xs:anyAtomicType?'),
+    (Id: xfnAnalyzeString; Arity: -1; Param: -1; SequenceType: 'element()'),
+    (Id: xfnMathPow; Arity: 2; Param: 1; SequenceType: 'xs:double'),
+    (Id: xfnXsNumeric; Arity: 1; Param: -1; SequenceType: 'xs:anyAtomicType*'),
+    (Id: xfnSubstring; Arity: -1; Param: 1; SequenceType: 'xs:numeric'),
+    (Id: xfnSubstring; Arity: 3; Param: 2; SequenceType: 'xs:numeric?'),
+    (Id: xfnSubsequence; Arity: -1; Param: 1; SequenceType: 'xs:numeric'),
+    (Id: xfnSubsequence; Arity: 3; Param: 2; SequenceType: 'xs:numeric'),
+    (Id: xfnDeepEqual; Arity: 3; Param: 2; SequenceType: 'xs:string?'));
+
+{ The type of parameter Param (-1: the result) of Id#Arity in the Saxon
+  profile: Text (that of F&O 3.1) or Saxon's where it differs }
+function SaxonSignatureType(Id: TLandrixXmlXPathFunctionId; Arity, Param: Integer; const Text: string): string;
+var
+  I: Integer;
+begin
+  Result := Text;
+  for I := Low(SignatureOverrides) to High(SignatureOverrides) do
+    if (SignatureOverrides[I].Id = Id) and (SignatureOverrides[I].Param = Param) and
+      ((SignatureOverrides[I].Arity < 0) or (SignatureOverrides[I].Arity = Arity)) then
+      Result := SignatureOverrides[I].SequenceType;
+end;
+
+{ The signature of the built-in form Id#Arity in Profile, parsed once per
+  evaluator: the declared types of F&O 3.1 (the last parameter of a
+  variadic form repeated), with Saxon's where they differ. }
+function BuiltinSignature(E: TLandrixXmlXPathEvaluator; Id: TLandrixXmlXPathFunctionId; Arity: Integer;
+  Profile: TLandrixXmlXPathProfile): TFunctionSignature;
+var
+  Key, Text: string;
+  I, P: Integer;
+  Sig: TLandrixXmlXPathSignature;
+  Holder: TBuiltinSignature;
+begin
+  Key := IntToStr(Ord(Id)) + '/' + IntToStr(Arity) + '/' + IntToStr(Ord(Profile));
+  if E.FSignatures = nil then
+  begin
+    E.FSignatures := TStringList.Create;
+    E.FSignatures.Sorted := True;
+    E.FSignatureContext := TLandrixXmlXPathStaticContext.Create;
+    E.FSignatureContext.Profile := xppSaxon;
+  end;
+  I := E.FSignatures.IndexOf(Key);
+  if I >= 0 then
+  begin
+    Result := TBuiltinSignature(E.FSignatures.Objects[I]).Signature;
+    Exit;
+  end;
+  Holder := TBuiltinSignature.Create;
+  try
+    if LandrixXmlXPathFindSignature(Id, Arity, Profile, Sig) then
+    begin
+      SetLength(Holder.Signature.Params, Arity);
+      for P := 0 to Arity - 1 do
+      begin
+        if P < Length(Sig.Params) then
+          Text := Sig.Params[P].SequenceType
+        else
+          Text := Sig.Params[High(Sig.Params)].SequenceType;
+        Text := SaxonSignatureType(Id, Arity, P, Text);
+        Holder.Signature.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
+          E.FSignatureContext);
+      end;
+      Text := Sig.ResultType;
+      if Text = 'none' then
+        Text := 'item()?';
+      Text := SaxonSignatureType(Id, Arity, -1, Text);
+      Holder.Signature.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
+        E.FSignatureContext);
+    end
+    else
+    begin
+      { a form without a signature row: item()* throughout }
+      SetLength(Holder.Signature.Params, Arity);
+      for P := 0 to Arity - 1 do
+        Holder.Signature.Params[P] := AnySequenceType;
+      Holder.Signature.ResultType := AnySequenceType;
+    end;
+  except
+    Holder.Free;
+    raise;
+  end;
+  E.FSignatures.AddObject(Key, Holder);
+  Result := Holder.Signature;
+end;
+
+{ The parameter and result types of a user function definition (item()*
+  where it declares none) }
+function DefinitionSignature(Def: TLandrixXmlXPathFunctionDef; Arity: Integer): TFunctionSignature;
+var
+  I: Integer;
+begin
+  Result.Params := nil;
+  SetLength(Result.Params, Arity);
+  for I := 0 to Arity - 1 do
+    if (I < Length(Def.ParamTypes)) and Def.ParamTypes[I].Declared then
+      Result.Params[I] := Def.ParamTypes[I]
+    else
+      Result.Params[I] := AnySequenceType;
+  if Def.ResultType.Declared then
+    Result.ResultType := Def.ResultType
+  else
+    Result.ResultType := AnySequenceType;
+end;
+
+{ The signature of a function item }
+function ItemSignature(E: TLandrixXmlXPathEvaluator; F: TFunctionValue): TFunctionSignature;
+var
+  Nodes: TLandrixXmlXPathAstNodes;
+  I: Integer;
+begin
+  { the warning of Delphi 6 for a dynamic array set in one branch }
+  Nodes := nil;
+  case F.Kind of
+    fkBuiltin:
+      Result := BuiltinSignature(E, F.Id, F.Arity, F.Profile);
+    fkInline:
+      begin
+        Nodes := F.Code.NodeArray;
+        Result.Params := nil;
+        SetLength(Result.Params, F.Arity);
+        for I := 0 to F.Arity - 1 do
+          if Nodes[F.Node].ParamTypes[I].Declared then
+            Result.Params[I] := Nodes[F.Node].ParamTypes[I]
+          else
+            Result.Params[I] := AnySequenceType;
+        if Nodes[F.Node].SequenceType.Declared then
+          Result.ResultType := Nodes[F.Node].SequenceType
+        else
+          Result.ResultType := AnySequenceType;
+      end;
+    fkCoerced:
+      begin
+        Result.Params := nil;
+        SetLength(Result.Params, F.Arity);
+        for I := 0 to F.Arity - 1 do
+          Result.Params[I] := LandrixXmlXPathTypePart(F.CoercedType, I);
+        Result.ResultType := LandrixXmlXPathTypePart(F.CoercedType, F.Arity);
+      end;
+  else
+    { fkUser: taken when the reference was made }
+    Result := F.Signature;
+  end;
+end;
+
+{ A function item within the function test T: function(*) takes every
+  one, a typed test one of the same arity whose signature is within it. }
+function FunctionItemSubtype(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType): TSubtype;
 var
   F: TFunctionValue;
-  Known: Boolean;
 begin
-  Result := Item.Kind = xikFunction;
-  if not Result or (T.Parts = nil) then
+  Result := stNo;
+  if Item.Kind <> xikFunction then
+    Exit;
+  if T.Parts = nil then
+  begin
+    Result := stYes;
+    Exit;
+  end;
+  F := ItemFunction(Item);
+  if F.Arity <> LandrixXmlXPathTypePartCount(T) - 1 then
+    Exit;
+  Result := SignatureSubtype(ItemSignature(E, F), T);
+end;
+
+{ instance of: a subtype test that involves a map or array type is not
+  decided yet (FOER0000, unsupported) }
+function FunctionItemMatches(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  R: TSubtype;
+begin
+  R := FunctionItemSubtype(E, Item, T);
+  if R = stUnknown then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a test against the function type ' +
+      LandrixXmlXPathSequenceTypeName(T) + ' with map or array types is not supported yet', 0, 0);
+  Result := R = stYes;
+end;
+
+{ Function coercion (XPath 3.1 section 3.1.5.3): a function item of the
+  arity of the typed function test T whose signature is not within T (as
+  Saxon, one that is stays as it is) becomes a coerced function: T's
+  signature, the name and arity of the original, which it calls with the
+  arguments converted to T's parameter types, its result converted to
+  T's result type (the errors at the call). A function item coerced to
+  the same type again stays as it is. }
+function CoerceFunction(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathItem;
+var
+  F, W: TFunctionValue;
+begin
+  Result := Item;
+  if FunctionItemSubtype(E, Item, T) = stYes then
     Exit;
   F := ItemFunction(Item);
-  Result := F.Arity = T.Parts.Count - 1;
-  if not Result then
-    Exit;
-  Known := (F.Kind = fkInline) and InlineSubtypeKnown(F, T);
-  if not Known then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a test against the function type ' +
-      LandrixXmlXPathSequenceTypeName(T) + ' is not supported yet', 0, 0);
+  W := TFunctionValue.Create;
+  InitItem(Result, xikFunction);
+  Result.Payload := W;
+  W.Kind := fkCoerced;
+  W.Arity := F.Arity;
+  W.NamespaceUri := F.NamespaceUri;
+  W.Prefix := F.Prefix;
+  W.LocalName := F.LocalName;
+  W.Target := Item;
+  W.CoercedType := T;
+  W.CoercedType.Occurrence := xocOne;
+  W.Owner := F.Owner;
+  W.ContextOwner := F.ContextOwner;
+  W.FocusNode := -1;
+  W.FocusItem := LandrixXmlXPathEmpty;
+end;
+
+{ The call of a coerced function: the arguments converted to the
+  parameter types of its function type, the original called with them,
+  its result converted to the result type. It counts towards MaxDepth and
+  MaxStackBytes as the other calls of a function item, so a long chain
+  of wrappers stops cleanly. }
+function CallCoerced(E: TLandrixXmlXPathEvaluator; F: TFunctionValue;
+  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Values: array of TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Values := nil;
+  E.EnterUser(@Values);
+  Inc(E.FDepth);
+  try
+    SetLength(Values, Length(Args));
+    for I := 0 to Integer(Length(Args)) - 1 do
+      Values[I] := E.ConvertTo(Args[I], LandrixXmlXPathTypePart(F.CoercedType, I), FunctionItemName(F), False);
+    Result := E.CallFunctionItem(F.Target, Values);
+    Result := E.ConvertTo(Result, LandrixXmlXPathTypePart(F.CoercedType, F.Arity), FunctionItemName(F), False);
+  finally
+    Dec(E.FDepth);
+  end;
 end;
 
 { SequenceType matching: instance of, treat as. }
@@ -2326,7 +2782,7 @@ begin
       xtkNode: Result := (S.Items[I].Kind = xikNode) and NodeMatches(S.Items[I].Node, T);
       xtkAtomic: Result := not (S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds) and
         AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
-      xtkFunction: Result := FunctionItemMatches(S.Items[I], T);
+      xtkFunction: Result := FunctionItemMatches(Self, S.Items[I], T);
       { there are no map or array items yet }
       xtkMap, xtkArray: Result := False;
     else
@@ -2386,6 +2842,7 @@ begin
   Slot.ErrorMessage := '';
   Slot.ErrorLibCode := xecXPath;
   Slot.ErrorRaised := False;
+  Slot.ErrorCoercion := False;
   Slot.DeclaredType.Declared := False;
   Slot.TypeErrorCode := '';
 end;
@@ -2670,6 +3127,7 @@ begin
             P^.ErrorMessage := E.Message;
             P^.ErrorLibCode := E.Code;
             P^.ErrorRaised := E is ELandrixXmlXPathRaised;
+            P^.ErrorCoercion := E is ELandrixXmlXPathCoercionError;
             raise;
           end;
           on Exception do
@@ -2695,7 +3153,9 @@ begin
               P^.ErrorMessage := E.Message;
               P^.ErrorLibCode := E.Code;
               P^.ErrorRaised := E is ELandrixXmlXPathRaised;
-              if (P^.TypeErrorCode <> '') and not P^.ErrorRaised and (E.Code <> xecLimit) then
+              P^.ErrorCoercion := E is ELandrixXmlXPathCoercionError;
+              if (P^.TypeErrorCode <> '') and not P^.ErrorRaised and (E.Code <> xecLimit) and
+                not (E is ELandrixXmlXPathCoercionError) then
               begin
                 { the declared type's own code (XTTE0570 of XSLT) }
                 P^.ErrorCode := P^.TypeErrorCode;
@@ -2728,6 +3188,9 @@ begin
       begin
         if P^.ErrorRaised then
           raise ELandrixXmlXPathRaised.CreateXPathAt(P^.ErrorLibCode, P^.ErrorCode,
+            Copy(P^.ErrorMessage, Length(P^.ErrorCode) + 3, MaxInt), 0, 0)
+        else if P^.ErrorCoercion then
+          raise ELandrixXmlXPathCoercionError.CreateXPathAt(P^.ErrorLibCode, P^.ErrorCode,
             Copy(P^.ErrorMessage, Length(P^.ErrorCode) + 3, MaxInt), 0, 0)
         else
           raise ELandrixXmlXPathError.CreateXPathAt(P^.ErrorLibCode, P^.ErrorCode,
@@ -5612,7 +6075,7 @@ procedure TLandrixXmlXPathEvaluator.EvalAndOr(Index: Integer; Context: Integer; 
 var
   Left, Right: Boolean;
   LeftError: ELandrixXmlXPathError;
-  LeftRaised: Boolean;
+  LeftRaised, LeftCoercion: Boolean;
   ErrCode, ErrMsg: string;
   ErrLib: TLandrixXmlErrorCode;
 begin
@@ -5620,6 +6083,7 @@ begin
     decides }
   LeftError := nil;
   LeftRaised := False;
+  LeftCoercion := False;
   Left := False;
   ErrCode := '';
   ErrMsg := '';
@@ -5641,6 +6105,7 @@ begin
         raise;
       LeftError := E;
       LeftRaised := E is ELandrixXmlXPathRaised;
+      LeftCoercion := E is ELandrixXmlXPathCoercionError;
       ErrCode := E.XPathCode;
       ErrMsg := Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
       ErrLib := E.Code;
@@ -5661,6 +6126,8 @@ begin
     end;
     if LeftRaised then
       raise ELandrixXmlXPathRaised.CreateXPath(ErrCode, ErrMsg)
+    else if LeftCoercion then
+      raise ELandrixXmlXPathCoercionError.CreateXPathAt(ErrLib, ErrCode, ErrMsg, 0, 0)
     else
       { the library code too (xecUnsupported stays unsupported) }
       raise ELandrixXmlXPathError.CreateXPathAt(ErrLib, ErrCode, ErrMsg, 0, 0);
@@ -6018,6 +6485,7 @@ begin
     if Def = nil then
       Fail('XPST0017', 'user function ' + IntToStr(F.DefIndex) + ' is not defined');
     F.DefSerial := Def.Serial;
+    F.Signature := DefinitionSignature(Def, F.Arity);
     if Def.ReferenceError <> '' then
       Fail(Def.ReferenceError, Def.Name + ' cannot be referred to as a function item');
     F.Code := FExpr;
@@ -6279,6 +6747,11 @@ begin
   if F.Kind = fkInline then
   begin
     Result := CallInline(F, Args);
+    Exit;
+  end;
+  if F.Kind = fkCoerced then
+  begin
+    Result := CallCoerced(Self, F, Args);
     Exit;
   end;
   if F.Kind = fkUser then

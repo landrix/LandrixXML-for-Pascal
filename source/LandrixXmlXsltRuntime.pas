@@ -380,6 +380,7 @@ type
     function DocFunction(Kind, Module: Integer; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    procedure SetSignature(Def: TLandrixXmlXPathFunctionDef; Tag: Integer);
     { Host for a caller in XPath 1.0 compatibility mode: the arguments
       converted, then Host; FirstStringSeq and FirstNumberSeq: fn:string
       and fn:number of the first item }
@@ -1559,6 +1560,132 @@ begin
     Result := xecXslt;
 end;
 
+{ the error code of a declaration whose type does not match (Code: its
+  XTTE code): XPTY0004 for a function item of another arity (function
+  coercion, as Saxon reports it) }
+function DeclarationCode(E: ELandrixXmlXPathError; const Code: string): string;
+begin
+  if E is ELandrixXmlXPathCoercionError then
+    Result := E.XPathCode
+  else
+    Result := Code;
+end;
+
+const
+  { the signatures of the XSLT functions as function items (XSLT 3.0 and
+    F&O 3.1; checked with Saxon in tests/data/xslt/function-types), by
+    tag; '' for the internal one }
+  XsltSignatures: array[0..XfnFixedCount - 1] of string = (
+    '',
+    'function() as item()',
+    'function(xs:dateTime?, xs:string) as xs:string?',
+    'function(xs:dateTime?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?',
+    'function(xs:date?, xs:string) as xs:string?',
+    'function(xs:date?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?',
+    'function(xs:time?, xs:string) as xs:string?',
+    'function(xs:time?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?',
+    'function() as item()*',
+    'function() as xs:anyAtomicType*',
+    'function() as xs:string',
+    'function(node()?) as xs:string',
+    'function(xs:string, xs:anyAtomicType*) as node()*',
+    'function(xs:string, xs:anyAtomicType*, node()) as node()*',
+    'function(xs:numeric?, xs:string) as xs:string',
+    'function(xs:numeric?, xs:string, xs:string?) as xs:string',
+    'function(xs:string) as xs:string',
+    'function(xs:string) as xs:boolean',
+    'function(xs:string, xs:integer) as xs:boolean',
+    'function(xs:string) as xs:boolean',
+    'function(xs:integer) as xs:string');
+  { the same for the functions of each module (doc, document and the
+    others resolve against its base URI) }
+  XsltModuleSignatures: array[0..XfnPerModule - 1] of string = (
+    'function(xs:string?) as document-node()?',
+    'function(xs:string?) as xs:boolean',
+    'function(item()*) as node()*',
+    'function(item()*, node()) as node()*',
+    'function() as xs:anyURI?',
+    'function(xs:string?) as xs:anyURI?',
+    'function(xs:string?) as xs:string?',
+    'function(xs:string?, xs:string) as xs:string?',
+    'function(xs:string?) as xs:boolean',
+    'function(xs:string?, xs:string) as xs:boolean');
+
+var
+  { the two tables parsed once, when the unit is initialized (read only
+    afterwards, so the transformations of several threads share them);
+    the fixed functions first, Declared False for '' }
+  XsltSignatureTypes: array[0..XfnFixedCount + XfnPerModule - 1] of TLandrixXmlXPathSequenceType;
+
+{ into a local table first: an error leaves the global one empty (the
+  local one is freed with the frame) }
+procedure ParseXsltSignatures;
+var
+  Ctx: TLandrixXmlXPathStaticContext;
+  I: Integer;
+  Text: string;
+  Types: array[0..XfnFixedCount + XfnPerModule - 1] of TLandrixXmlXPathSequenceType;
+begin
+  Ctx := TLandrixXmlXPathStaticContext.Create;
+  try
+    Ctx.Profile := xppSaxon;
+    for I := Low(XsltSignatureTypes) to High(XsltSignatureTypes) do
+    begin
+      if I < XfnFixedCount then
+        Text := XsltSignatures[I]
+      else
+        Text := XsltModuleSignatures[I - XfnFixedCount];
+      if Text = '' then
+        Types[I].Declared := False
+      else
+        Types[I] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text), Ctx);
+    end;
+  finally
+    Ctx.Free;
+  end;
+  for I := Low(Types) to High(Types) do
+    XsltSignatureTypes[I] := Types[I];
+end;
+
+{ The signature of the function of Tag as function item: the declared
+  types of a stylesheet function (no "as": item()*), the table above for
+  the others. }
+procedure TRun.SetSignature(Def: TLandrixXmlXPathFunctionDef; Tag: Integer);
+var
+  T: TXsltTemplate;
+  P: TXsltInstr;
+  F: TLandrixXmlXPathSequenceType;
+  I, N: Integer;
+begin
+  if Tag >= FC.UserFunctionBase then
+  begin
+    T := TXsltTemplate(FC.UserFunctions[Tag - FC.UserFunctionBase]);
+    SetLength(Def.ParamTypes, T.Params.Count);
+    for I := 0 to Integer(T.Params.Count) - 1 do
+    begin
+      P := TXsltInstr(T.Params[I]);
+      if P.HasAs then
+        Def.ParamTypes[I] := P.AsType
+      else
+        Def.ParamTypes[I].Declared := False;
+    end;
+    if T.HasAs then
+      Def.ResultType := T.AsType;
+    Exit;
+  end;
+  if Tag >= XfnFixedCount then
+    F := XsltSignatureTypes[XfnFixedCount + (Tag - XfnFixedCount) mod XfnPerModule]
+  else
+    F := XsltSignatureTypes[Tag];
+  if not F.Declared then
+    Exit;
+  N := LandrixXmlXPathTypePartCount(F) - 1;
+  SetLength(Def.ParamTypes, N);
+  for I := 0 to N - 1 do
+    Def.ParamTypes[I] := LandrixXmlXPathTypePart(F, I);
+  Def.ResultType := LandrixXmlXPathTypePart(F, N);
+end;
+
 constructor TRun.Create(Compiled: TXsltCompiled; Settings: TXsltRunSettings; Source: TLandrixXmlXPathTree);
 var
   I: Integer;
@@ -1649,6 +1776,7 @@ begin
       Def.ReferenceError := 'XTDE1061'
     else if I = XfnCurrentGroupingKey then
       Def.ReferenceError := 'XTDE1071';
+    SetSignature(Def, I);
     FDefs.Add(Def);
     FFunctions.Add(Def);
   end;
@@ -2569,6 +2697,7 @@ begin
             Code := 'XTTE0590'
           else
             Code := 'XTTE0570';
+          Code := DeclarationCode(E, Code);
         end;
         if (Instr = nil) and (Code = E.XPathCode) then
           raise
@@ -3257,7 +3386,7 @@ begin
             V := FEvaluator.ConvertSequence(V, P.AsType, '$' + LandrixXmlUtf8ToString(P.VarName));
           except
             on E: ELandrixXmlXPathError do
-              raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0590',
+              raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
                 System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
           end;
         FEvaluator.BindValue(P.Slot, V);
@@ -3290,7 +3419,7 @@ begin
         if E.Code = xecLimit then
           raise
         else
-          raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0505',
+          raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0505'),
           System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
     end;
   finally
@@ -3366,7 +3495,7 @@ begin
         Result := FEvaluator.ConvertSequence(Result, T.AsType, 'function ' + LandrixXmlUtf8ToString(T.Name));
       except
         on E: ELandrixXmlXPathError do
-          raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0780',
+          raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0780'),
             System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
       end;
   finally
@@ -4459,7 +4588,7 @@ begin
           if E.Code = xecLimit then
             raise
           else
-            raise ELandrixXmlXsltError.CreateXslt(xecXslt, IterateTypeCode[P.Select <> nil],
+            raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, IterateTypeCode[P.Select <> nil]),
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
       end;
       FEvaluator.BindValue(P.Slot, V);
@@ -4525,7 +4654,7 @@ begin
         Values[I] := FEvaluator.ConvertSequence(Values[I], P.Target.AsType, '$' + LandrixXmlUtf8ToString(P.Name));
       except
         on E: ELandrixXmlXPathError do
-          raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0590',
+          raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
             System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), Instr.Module, Instr.Line, Instr.Column);
       end;
     FEvaluator.BindValue(P.Target.Slot, Values[I]);
@@ -6141,7 +6270,7 @@ begin
               V := FEvaluator.ConvertSequence(V, G.AsType, '$' + LandrixXmlUtf8ToString(G.Name));
             except
               on E: ELandrixXmlXPathError do
-                raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0590',
+                raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
                   System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
             end;
           FEvaluator.BindValue(G.Slot, V);
@@ -6283,4 +6412,6 @@ begin
   end;
 end;
 
+initialization
+  ParseXsltSignatures;
 end.

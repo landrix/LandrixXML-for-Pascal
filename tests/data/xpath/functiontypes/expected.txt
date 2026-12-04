@@ -1,0 +1,846 @@
+# function($a as function(xs:string) as xs:integer) { $a('x') }(abs#1)
+error XPTY0004
+# function($a as function(xs:string) as xs:integer) { 1 }(abs#1)
+xs:integer 1
+# function($a as function(xs:integer) as item()*) { $a('x') }(function($b) {$b})
+xs:string x
+# function($a as function(xs:integer) as xs:string) { $a(1) }(function($b) {$b})
+error XPTY0004
+# function($a as function(xs:integer) as xs:string) { $a(1) }(string#1)
+xs:string 1
+# function($a as function(xs:integer) as xs:string) { function-name($a) }(string#1)
+xs:QName fn:string
+# function($a as function(xs:integer) as xs:string) { function-arity($a) }(string#1)
+xs:integer 1
+# function($a as function(xs:integer, xs:integer) as xs:string) { 1 }(string#1)
+error XPTY0004
+# function($a as function(xs:integer) as xs:string) { $a instance of function(xs:integer) as xs:string }(function($b) {$b})
+xs:boolean true
+# function($a as function(xs:integer) as xs:string) { $a instance of function(item()*) as item()* }(function($b) {$b})
+xs:boolean false
+# function($a as function(xs:integer) as xs:string) { $a instance of function(xs:integer) as xs:string }(string#1)
+xs:boolean true
+# abs#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# abs#1 instance of function(xs:integer) as xs:numeric?
+xs:boolean true
+# abs#1 instance of function(xs:anyAtomicType?) as xs:numeric?
+xs:boolean false
+# abs#1 instance of function(xs:numeric?) as xs:integer?
+xs:boolean false
+# abs#1 instance of function(xs:numeric?) as item()*
+xs:boolean true
+# concat#3 instance of function(xs:anyAtomicType?, xs:anyAtomicType?, xs:anyAtomicType?) as xs:string
+xs:boolean true
+# concat#3 instance of function(xs:string, xs:string, xs:string) as xs:string
+xs:boolean true
+# xs:integer#1 instance of function(xs:anyAtomicType?) as xs:integer?
+xs:boolean true
+# xs:integer#1 instance of function(xs:string) as xs:integer?
+xs:boolean true
+# xs:integer#1 instance of function(xs:anyAtomicType?) as xs:integer
+xs:boolean false
+# name#0 instance of function() as xs:string
+xs:boolean true
+# name#1 instance of function(node()?) as xs:string
+xs:boolean true
+# string#1 instance of function(item()?) as xs:string
+xs:boolean true
+# position#0 instance of function() as xs:integer
+xs:boolean true
+# count#1 instance of function(item()*) as xs:integer
+xs:boolean true
+# data#1 instance of function(item()*) as xs:anyAtomicType*
+xs:boolean true
+# sum#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType
+xs:boolean false
+# not#1 instance of function(item()*) as xs:boolean
+xs:boolean true
+# root#1 instance of function(node()?) as node()?
+xs:boolean true
+# doc#1 instance of function(xs:string?) as document-node()?
+xs:boolean true
+# function-name#1 instance of function(function(*)) as xs:QName?
+xs:boolean true
+# function($x as xs:integer) as xs:string {''} instance of function(xs:int) as xs:anyAtomicType
+xs:boolean true
+# function($x as xs:integer) as xs:string {''} instance of function(xs:decimal) as xs:string
+xs:boolean false
+# function($x as element()) {1} instance of function(element(a)) as item()*
+xs:boolean true
+# function($x as element(a)) {1} instance of function(element()) as item()*
+xs:boolean false
+# function($x as element(*, xs:untyped)) {1} instance of function(element(a)) as item()*
+xs:boolean false
+# function($x as element(a)) {1} instance of function(element(a, xs:untyped)) as item()*
+xs:boolean true
+# function($x as document-node()) {1} instance of function(document-node(element(a))) as item()*
+xs:boolean true
+# function($x as processing-instruction()) {1} instance of function(processing-instruction(p)) as item()*
+xs:boolean true
+# function($x as xs:numeric) {1} instance of function(xs:integer) as item()*
+xs:boolean true
+# function($x as xs:integer) {1} instance of function(xs:numeric) as item()*
+xs:boolean false
+# function($x as function(*)) {1} instance of function(function(xs:string) as item()) as item()*
+xs:boolean true
+# function($x as function(xs:string) as item()) {1} instance of function(function(*)) as item()*
+xs:boolean false
+# function($x) as empty-sequence() {()} instance of function(item()*) as xs:string?
+xs:boolean true
+# function($x) as empty-sequence() {()} instance of function(item()*) as xs:string
+xs:boolean false
+# function($x as item()) {1} instance of function(item()?) as item()*
+xs:boolean false
+# function($x as item()?) {1} instance of function(item()) as item()*
+xs:boolean true
+# function($x as map(*)) {1} instance of function(map(*)) as item()*
+xs:boolean true
+# function() as xs:integer+ {1} instance of function() as xs:integer*
+xs:boolean true
+# function() as xs:integer* {1} instance of function() as xs:integer+
+xs:boolean false
+# function($x as text()) {1} instance of function(node()) as item()*
+xs:boolean false
+# function($x as node()) {1} instance of function(text()) as item()*
+xs:boolean true
+# function($x as attribute()) {1} instance of function(attribute(a)) as item()*
+xs:boolean true
+# function($x as xs:untypedAtomic) {1} instance of function(xs:untypedAtomic) as item()*
+xs:boolean true
+# function($x as xs:anyAtomicType) {1} instance of function(xs:untypedAtomic) as item()*
+xs:boolean true
+# let $f := function($x as xs:string) as xs:string {$x} return (($f treat as function(xs:string) as xs:string)('a'))
+xs:string a
+# fn:sum#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType?
+xs:boolean true
+# fn:sum#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType*
+xs:boolean true
+# fn:sum#1 instance of function(item()*) as xs:anyAtomicType?
+xs:boolean false
+# fn:error#0 instance of function() as item()*
+xs:boolean true
+# fn:error#0 instance of function() as xs:string
+xs:boolean false
+# fn:error#1 instance of function(xs:QName?) as item()*
+xs:boolean true
+# fn:error#1 instance of function(xs:QName) as item()*
+xs:boolean true
+# fn:analyze-string#2 instance of function(xs:string?, xs:string) as element(fn:analyze-string-result)
+xs:boolean false
+# fn:analyze-string#2 instance of function(xs:string?, xs:string) as element()
+xs:boolean true
+# math:pow#2 instance of function(xs:double?, xs:double) as xs:double?
+xs:boolean true
+# math:pow#2 instance of function(xs:double?, xs:numeric) as item()*
+xs:boolean false
+# math:pow#2 instance of function(xs:double?, xs:double?) as xs:double?
+xs:boolean false
+# math:pow#2 instance of function(xs:double, xs:double) as xs:double?
+xs:boolean true
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:double?
+xs:boolean false
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:anyAtomicType?
+xs:boolean false
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as item()*
+xs:boolean true
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:numeric*
+xs:boolean false
+# xs:numeric#1 instance of function(item()?) as item()*
+xs:boolean false
+# fn:concat#3 instance of function(xs:anyAtomicType?, xs:anyAtomicType?, xs:anyAtomicType?) as xs:string
+xs:boolean true
+# fn:concat#2 instance of function(item()?, item()?) as xs:string
+xs:boolean false
+# xs:integer#1 instance of function(item()?) as xs:integer?
+xs:boolean false
+# xs:QName#1 instance of function(xs:anyAtomicType?) as xs:QName?
+xs:boolean true
+# fn:abs#1 instance of function(item()?) as xs:numeric?
+xs:boolean false
+# fn:string#1 instance of function(item()*) as xs:string
+xs:boolean false
+# fn:count#1 instance of function(item()*) as xs:integer
+xs:boolean true
+# function($a as function(xs:integer) as item()*) { $a(xs:untypedAtomic('5')) }(function($x) {$x})
+xs:untypedAtomic 5
+# function($a as function(xs:integer) as item()*) { $a(xs:untypedAtomic('5')) instance of xs:integer }(function($x) {$x})
+xs:boolean false
+# function($a as function(xs:integer) as xs:string) { $a(xs:untypedAtomic('5')) }(function($x) {string($x instance of xs:integer)})
+xs:string true
+# function($a as function(xs:double) as xs:double) { $a(1) }(function($x) {$x})
+xs:double 1
+# function($a as function(xs:double) as xs:double) { $a(1) instance of xs:double }(function($x) {$x})
+xs:boolean true
+# function($a as function(xs:double) as xs:double) { $a(1) instance of xs:double }(abs#1)
+xs:boolean true
+# function($a as function(xs:string) as xs:double) { $a('1') }(function($x) {$x})
+error XPTY0004
+# function($a as function(xs:string) as xs:string) { $a(xs:anyURI('u')) instance of xs:string }(function($x) {$x})
+xs:boolean true
+# function($a as function(*)) { $a(1) }(abs#1)
+xs:integer 1
+# function($a as function(xs:integer) as xs:integer) { 1 }(1)
+error XPTY0004
+# function($a as function(xs:integer) as xs:integer) { 1 }((abs#1, abs#1))
+error XPTY0004
+# function($a as function(xs:integer) as xs:integer*) { count($a) }((abs#1, abs#1))
+error XPTY0004
+# function($a as (function(xs:integer) as xs:integer)*) { count($a) }((abs#1, abs#1))
+xs:integer 2
+# function($a as (function(xs:integer) as xs:integer)*) { $a ! .(-2) }((abs#1, function($x) {$x * 3}))
+xs:integer 2
+xs:integer -6
+# let $r := function($r, $g as function(xs:integer) as xs:integer, $n) { if ($n = 0) then $g(1) else $r($r, $g, $n - 1) } return $r($r, function($x) {$x * 2}, 100)
+xs:integer 2
+# (function() as function(xs:string) as xs:string { upper-case#1 })()('a')
+xs:string A
+# (function() as function(xs:string) as xs:integer { upper-case#1 })()('a')
+error XPTY0004
+# (function() as function(xs:string) as xs:integer { upper-case#1 })() instance of function(xs:string) as xs:integer
+xs:boolean true
+# function($a as function(function(xs:integer) as xs:integer) as xs:integer) { $a(function($x) {$x + 1}) }(function($g as function(*)) { $g(1) })
+xs:integer 2
+# function($a as function(function(xs:integer) as xs:integer) as xs:integer) { $a(function($x) {$x + 1}) }(function($g) { $g('x') })
+error XPTY0004
+# function($a as function(xs:integer) as xs:integer) { function-name($a) }(function($x) {$x})
+# function($a as function(xs:integer) as xs:integer) { $a instance of function(xs:integer) as xs:integer }(function($x as xs:decimal) as xs:string {'a'})
+xs:boolean true
+# function($a as function(xs:integer) as xs:integer) { $a(1) }(function($x as xs:decimal) as xs:string {'a'})
+error XPTY0004
+# function($a as function(xs:integer) as xs:integer) { 1 }(function($x as xs:decimal) as xs:string {'a'})
+xs:integer 1
+# function($a as function(xs:integer) as xs:integer) { $a(1) }(function($x as xs:string) {1})
+error XPTY0004
+# function($a as function(xs:integer) as xs:integer) { $a(1) }(function($x as xs:integer?) as xs:integer {$x})
+xs:integer 1
+# function($a as function(xs:integer) as xs:integer) { $a(1) }(fn:error#0)
+error XPTY0004
+# function($a as function() as xs:integer) { $a() }(fn:error#0)
+error FOER0000
+# function($a as function() as xs:integer) { 1 }(fn:error#0)
+xs:integer 1
+# function($a as function() as xs:integer) { $a() }(fn:position#0)
+xs:integer 1
+# (1 to 3) ! function($a as function() as xs:integer) { $a() }(fn:position#0)
+xs:integer 1
+xs:integer 2
+xs:integer 3
+# function($a as function(xs:string) as xs:string) { $a('a') }(fn:concat#1)
+error XPST0017
+# fn:not#1 instance of function(item()*) as xs:boolean
+xs:boolean true
+# fn:true#0 instance of function() as xs:boolean
+xs:boolean true
+# fn:false#0 instance of function() as xs:boolean
+xs:boolean true
+# fn:boolean#1 instance of function(item()*) as xs:boolean
+xs:boolean true
+# fn:sum#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType
+xs:boolean false
+# fn:sum#2 instance of function(xs:anyAtomicType*, xs:anyAtomicType?) as xs:anyAtomicType?
+xs:boolean true
+# fn:avg#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType?
+xs:boolean true
+# fn:min#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType?
+xs:boolean true
+# fn:min#2 instance of function(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?
+xs:boolean true
+# fn:max#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType?
+xs:boolean true
+# fn:max#2 instance of function(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?
+xs:boolean true
+# fn:exists#1 instance of function(item()*) as xs:boolean
+xs:boolean true
+# fn:empty#1 instance of function(item()*) as xs:boolean
+xs:boolean true
+# fn:string#0 instance of function() as xs:string
+xs:boolean true
+# fn:string#1 instance of function(item()?) as xs:string
+xs:boolean true
+# fn:string-length#0 instance of function() as xs:integer
+xs:boolean true
+# fn:string-length#1 instance of function(xs:string?) as xs:integer
+xs:boolean true
+# fn:normalize-space#0 instance of function() as xs:string
+xs:boolean true
+# fn:normalize-space#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:string-join#1 instance of function(xs:anyAtomicType*) as xs:string
+xs:boolean true
+# fn:string-join#2 instance of function(xs:anyAtomicType*, xs:string) as xs:string
+xs:boolean true
+# fn:substring#2 instance of function(xs:string?, xs:double) as xs:string
+xs:boolean true
+# fn:substring#3 instance of function(xs:string?, xs:double, xs:double) as xs:string
+xs:boolean true
+# fn:substring-before#2 instance of function(xs:string?, xs:string?) as xs:string
+xs:boolean true
+# fn:substring-before#3 instance of function(xs:string?, xs:string?, xs:string) as xs:string
+xs:boolean true
+# fn:substring-after#2 instance of function(xs:string?, xs:string?) as xs:string
+xs:boolean true
+# fn:substring-after#3 instance of function(xs:string?, xs:string?, xs:string) as xs:string
+xs:boolean true
+# fn:contains#2 instance of function(xs:string?, xs:string?) as xs:boolean
+xs:boolean true
+# fn:contains#3 instance of function(xs:string?, xs:string?, xs:string) as xs:boolean
+xs:boolean true
+# fn:starts-with#2 instance of function(xs:string?, xs:string?) as xs:boolean
+xs:boolean true
+# fn:starts-with#3 instance of function(xs:string?, xs:string?, xs:string) as xs:boolean
+xs:boolean true
+# fn:ends-with#2 instance of function(xs:string?, xs:string?) as xs:boolean
+xs:boolean true
+# fn:ends-with#3 instance of function(xs:string?, xs:string?, xs:string) as xs:boolean
+xs:boolean true
+# fn:upper-case#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:lower-case#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:translate#3 instance of function(xs:string?, xs:string, xs:string) as xs:string
+xs:boolean true
+# fn:matches#2 instance of function(xs:string?, xs:string) as xs:boolean
+xs:boolean true
+# fn:matches#3 instance of function(xs:string?, xs:string, xs:string) as xs:boolean
+xs:boolean true
+# fn:replace#3 instance of function(xs:string?, xs:string, xs:string) as xs:string
+xs:boolean true
+# fn:replace#4 instance of function(xs:string?, xs:string, xs:string, xs:string) as xs:string
+xs:boolean true
+# fn:tokenize#2 instance of function(xs:string?, xs:string) as xs:string*
+xs:boolean true
+# fn:tokenize#3 instance of function(xs:string?, xs:string, xs:string) as xs:string*
+xs:boolean true
+# fn:string-to-codepoints#1 instance of function(xs:string?) as xs:integer*
+xs:boolean true
+# fn:codepoints-to-string#1 instance of function(xs:integer*) as xs:string
+xs:boolean true
+# fn:number#0 instance of function() as xs:double
+xs:boolean true
+# fn:number#1 instance of function(xs:anyAtomicType?) as xs:double
+xs:boolean true
+# fn:abs#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# fn:round#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# fn:round#2 instance of function(xs:numeric?, xs:integer) as xs:numeric?
+xs:boolean true
+# fn:round-half-to-even#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# fn:round-half-to-even#2 instance of function(xs:numeric?, xs:integer) as xs:numeric?
+xs:boolean true
+# fn:floor#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# fn:ceiling#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# fn:name#0 instance of function() as xs:string
+xs:boolean true
+# fn:name#1 instance of function(node()?) as xs:string
+xs:boolean true
+# fn:local-name#0 instance of function() as xs:string
+xs:boolean true
+# fn:local-name#1 instance of function(node()?) as xs:string
+xs:boolean true
+# fn:namespace-uri#0 instance of function() as xs:anyURI
+xs:boolean true
+# fn:namespace-uri#1 instance of function(node()?) as xs:anyURI
+xs:boolean true
+# fn:root#0 instance of function() as node()
+xs:boolean true
+# fn:root#1 instance of function(node()?) as node()?
+xs:boolean true
+# fn:position#0 instance of function() as xs:integer
+xs:boolean true
+# fn:last#0 instance of function() as xs:integer
+xs:boolean true
+# fn:reverse#1 instance of function(item()*) as item()*
+xs:boolean true
+# fn:distinct-values#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType*
+xs:boolean true
+# fn:distinct-values#2 instance of function(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*
+xs:boolean true
+# fn:subsequence#2 instance of function(item()*, xs:double) as item()*
+xs:boolean true
+# fn:subsequence#3 instance of function(item()*, xs:double, xs:double) as item()*
+xs:boolean true
+# fn:index-of#2 instance of function(xs:anyAtomicType*, xs:anyAtomicType) as xs:integer*
+xs:boolean true
+# fn:index-of#3 instance of function(xs:anyAtomicType*, xs:anyAtomicType, xs:string) as xs:integer*
+xs:boolean true
+# fn:data#1 instance of function(item()*) as xs:anyAtomicType*
+xs:boolean true
+# fn:exactly-one#1 instance of function(item()*) as item()
+xs:boolean true
+# fn:zero-or-one#1 instance of function(item()*) as item()?
+xs:boolean true
+# fn:one-or-more#1 instance of function(item()*) as item()+
+xs:boolean true
+# xs:string#1 instance of function(xs:anyAtomicType?) as xs:string?
+xs:boolean true
+# xs:boolean#1 instance of function(xs:anyAtomicType?) as xs:boolean?
+xs:boolean true
+# xs:decimal#1 instance of function(xs:anyAtomicType?) as xs:decimal?
+xs:boolean true
+# xs:double#1 instance of function(xs:anyAtomicType?) as xs:double?
+xs:boolean true
+# xs:float#1 instance of function(xs:anyAtomicType?) as xs:float?
+xs:boolean true
+# xs:date#1 instance of function(xs:anyAtomicType?) as xs:date?
+xs:boolean true
+# xs:dateTime#1 instance of function(xs:anyAtomicType?) as xs:dateTime?
+xs:boolean true
+# xs:time#1 instance of function(xs:anyAtomicType?) as xs:time?
+xs:boolean true
+# xs:anyURI#1 instance of function(xs:anyAtomicType?) as xs:anyURI?
+xs:boolean true
+# xs:untypedAtomic#1 instance of function(xs:anyAtomicType?) as xs:untypedAtomic?
+xs:boolean true
+# xs:negativeInteger#1 instance of function(xs:anyAtomicType?) as xs:negativeInteger?
+xs:boolean true
+# xs:long#1 instance of function(xs:anyAtomicType?) as xs:long?
+xs:boolean true
+# xs:int#1 instance of function(xs:anyAtomicType?) as xs:int?
+xs:boolean true
+# xs:short#1 instance of function(xs:anyAtomicType?) as xs:short?
+xs:boolean true
+# xs:byte#1 instance of function(xs:anyAtomicType?) as xs:byte?
+xs:boolean true
+# xs:unsignedLong#1 instance of function(xs:anyAtomicType?) as xs:unsignedLong?
+xs:boolean true
+# xs:unsignedInt#1 instance of function(xs:anyAtomicType?) as xs:unsignedInt?
+xs:boolean true
+# xs:unsignedShort#1 instance of function(xs:anyAtomicType?) as xs:unsignedShort?
+xs:boolean true
+# xs:unsignedByte#1 instance of function(xs:anyAtomicType?) as xs:unsignedByte?
+xs:boolean true
+# xs:positiveInteger#1 instance of function(xs:anyAtomicType?) as xs:positiveInteger?
+xs:boolean true
+# xs:normalizedString#1 instance of function(xs:anyAtomicType?) as xs:normalizedString?
+xs:boolean true
+# xs:token#1 instance of function(xs:anyAtomicType?) as xs:token?
+xs:boolean true
+# xs:language#1 instance of function(xs:anyAtomicType?) as xs:language?
+xs:boolean true
+# xs:NMTOKEN#1 instance of function(xs:anyAtomicType?) as xs:NMTOKEN?
+xs:boolean true
+# xs:Name#1 instance of function(xs:anyAtomicType?) as xs:Name?
+xs:boolean true
+# xs:NCName#1 instance of function(xs:anyAtomicType?) as xs:NCName?
+xs:boolean true
+# xs:ID#1 instance of function(xs:anyAtomicType?) as xs:ID?
+xs:boolean true
+# xs:IDREF#1 instance of function(xs:anyAtomicType?) as xs:IDREF?
+xs:boolean true
+# xs:ENTITY#1 instance of function(xs:anyAtomicType?) as xs:ENTITY?
+xs:boolean true
+# xs:duration#1 instance of function(xs:anyAtomicType?) as xs:duration?
+xs:boolean true
+# xs:dayTimeDuration#1 instance of function(xs:anyAtomicType?) as xs:dayTimeDuration?
+xs:boolean true
+# fn:years-from-duration#1 instance of function(xs:duration?) as xs:integer?
+xs:boolean true
+# fn:months-from-duration#1 instance of function(xs:duration?) as xs:integer?
+xs:boolean true
+# fn:days-from-duration#1 instance of function(xs:duration?) as xs:integer?
+xs:boolean true
+# fn:hours-from-duration#1 instance of function(xs:duration?) as xs:integer?
+xs:boolean true
+# fn:year-from-dateTime#1 instance of function(xs:dateTime?) as xs:integer?
+xs:boolean true
+# fn:month-from-dateTime#1 instance of function(xs:dateTime?) as xs:integer?
+xs:boolean true
+# fn:day-from-dateTime#1 instance of function(xs:dateTime?) as xs:integer?
+xs:boolean true
+# fn:hours-from-dateTime#1 instance of function(xs:dateTime?) as xs:integer?
+xs:boolean true
+# fn:year-from-date#1 instance of function(xs:date?) as xs:integer?
+xs:boolean true
+# fn:month-from-date#1 instance of function(xs:date?) as xs:integer?
+xs:boolean true
+# fn:day-from-date#1 instance of function(xs:date?) as xs:integer?
+xs:boolean true
+# fn:timezone-from-date#1 instance of function(xs:date?) as xs:dayTimeDuration?
+xs:boolean true
+# fn:hours-from-time#1 instance of function(xs:time?) as xs:integer?
+xs:boolean true
+# fn:minutes-from-time#1 instance of function(xs:time?) as xs:integer?
+xs:boolean true
+# fn:seconds-from-time#1 instance of function(xs:time?) as xs:decimal?
+xs:boolean true
+# fn:timezone-from-time#1 instance of function(xs:time?) as xs:dayTimeDuration?
+xs:boolean true
+# fn:dateTime#2 instance of function(xs:date?, xs:time?) as xs:dateTime?
+xs:boolean true
+# fn:current-dateTime#0 instance of function() as xs:dateTime
+xs:boolean true
+# fn:current-date#0 instance of function() as xs:date
+xs:boolean true
+# fn:current-time#0 instance of function() as xs:time
+xs:boolean true
+# fn:implicit-timezone#0 instance of function() as xs:dayTimeDuration
+xs:boolean true
+# xs:gYearMonth#1 instance of function(xs:anyAtomicType?) as xs:gYearMonth?
+xs:boolean true
+# xs:gYear#1 instance of function(xs:anyAtomicType?) as xs:gYear?
+xs:boolean true
+# xs:gMonthDay#1 instance of function(xs:anyAtomicType?) as xs:gMonthDay?
+xs:boolean true
+# xs:gDay#1 instance of function(xs:anyAtomicType?) as xs:gDay?
+xs:boolean true
+# xs:gMonth#1 instance of function(xs:anyAtomicType?) as xs:gMonth?
+xs:boolean true
+# xs:hexBinary#1 instance of function(xs:anyAtomicType?) as xs:hexBinary?
+xs:boolean true
+# xs:base64Binary#1 instance of function(xs:anyAtomicType?) as xs:base64Binary?
+xs:boolean true
+# fn:QName#2 instance of function(xs:string?, xs:string) as xs:QName
+xs:boolean true
+# fn:prefix-from-QName#1 instance of function(xs:QName?) as xs:NCName?
+xs:boolean true
+# fn:local-name-from-QName#1 instance of function(xs:QName?) as xs:NCName?
+xs:boolean true
+# fn:node-name#0 instance of function() as xs:QName?
+xs:boolean true
+# fn:node-name#1 instance of function(node()?) as xs:QName?
+xs:boolean true
+# fn:resolve-QName#2 instance of function(xs:string?, element()) as xs:QName?
+xs:boolean true
+# fn:in-scope-prefixes#1 instance of function(element()) as xs:string*
+xs:boolean true
+# fn:deep-equal#2 instance of function(item()*, item()*) as xs:boolean
+xs:boolean true
+# fn:deep-equal#3 instance of function(item()*, item()*, xs:string) as xs:boolean
+xs:boolean true
+# fn:compare#2 instance of function(xs:string?, xs:string?) as xs:integer?
+xs:boolean true
+# fn:compare#3 instance of function(xs:string?, xs:string?, xs:string) as xs:integer?
+xs:boolean true
+# fn:codepoint-equal#2 instance of function(xs:string?, xs:string?) as xs:boolean?
+xs:boolean true
+# fn:default-collation#0 instance of function() as xs:string
+xs:boolean true
+# fn:remove#2 instance of function(item()*, xs:integer) as item()*
+xs:boolean true
+# fn:insert-before#3 instance of function(item()*, xs:integer, item()*) as item()*
+xs:boolean true
+# fn:unordered#1 instance of function(item()*) as item()*
+xs:boolean true
+# fn:error#0 instance of function() as empty-sequence()
+xs:boolean false
+# fn:error#1 instance of function(xs:QName?) as empty-sequence()
+xs:boolean false
+# fn:error#2 instance of function(xs:QName?, xs:string) as empty-sequence()
+xs:boolean false
+# fn:error#3 instance of function(xs:QName?, xs:string, item()*) as empty-sequence()
+xs:boolean false
+# fn:encode-for-uri#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:iri-to-uri#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:escape-html-uri#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:resolve-uri#1 instance of function(xs:string?) as xs:anyURI?
+xs:boolean true
+# fn:resolve-uri#2 instance of function(xs:string?, xs:string) as xs:anyURI?
+xs:boolean true
+# fn:lang#1 instance of function(xs:string?) as xs:boolean
+xs:boolean true
+# fn:lang#2 instance of function(xs:string?, node()) as xs:boolean
+xs:boolean true
+# fn:trace#1 instance of function(item()*) as item()*
+xs:boolean true
+# fn:trace#2 instance of function(item()*, xs:string) as item()*
+xs:boolean true
+# fn:doc#1 instance of function(xs:string?) as document-node()?
+xs:boolean true
+# fn:doc-available#1 instance of function(xs:string?) as xs:boolean
+xs:boolean true
+# fn:document-uri#1 instance of function(node()?) as xs:anyURI?
+xs:boolean true
+# fn:normalize-unicode#1 instance of function(xs:string?) as xs:string
+xs:boolean true
+# fn:normalize-unicode#2 instance of function(xs:string?, xs:string) as xs:string
+xs:boolean true
+# fn:nilled#1 instance of function(node()?) as xs:boolean?
+xs:boolean true
+# fn:static-base-uri#0 instance of function() as xs:anyURI?
+xs:boolean true
+# fn:base-uri#0 instance of function() as xs:anyURI?
+xs:boolean true
+# fn:base-uri#1 instance of function(node()?) as xs:anyURI?
+xs:boolean true
+# fn:collection#0 instance of function() as item()*
+xs:boolean true
+# fn:collection#1 instance of function(xs:string?) as item()*
+xs:boolean true
+# fn:id#1 instance of function(xs:string*) as element()*
+xs:boolean true
+# fn:id#2 instance of function(xs:string*, node()) as element()*
+xs:boolean true
+# fn:idref#1 instance of function(xs:string*) as node()*
+xs:boolean true
+# fn:idref#2 instance of function(xs:string*, node()) as node()*
+xs:boolean true
+# fn:format-number#2 instance of function(xs:numeric?, xs:string) as xs:string
+xs:boolean true
+# fn:format-number#3 instance of function(xs:numeric?, xs:string, xs:string?) as xs:string
+xs:boolean true
+# fn:format-dateTime#2 instance of function(xs:dateTime?, xs:string) as xs:string?
+xs:boolean true
+# fn:format-dateTime#5 instance of function(xs:dateTime?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?
+xs:boolean true
+# fn:format-date#2 instance of function(xs:date?, xs:string) as xs:string?
+xs:boolean true
+# fn:format-date#5 instance of function(xs:date?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?
+xs:boolean true
+# fn:format-time#2 instance of function(xs:time?, xs:string) as xs:string?
+xs:boolean true
+# fn:format-time#5 instance of function(xs:time?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?
+xs:boolean true
+# fn:head#1 instance of function(item()*) as item()?
+xs:boolean true
+# fn:tail#1 instance of function(item()*) as item()*
+xs:boolean true
+# fn:contains-token#2 instance of function(xs:string*, xs:string) as xs:boolean
+xs:boolean true
+# fn:contains-token#3 instance of function(xs:string*, xs:string, xs:string) as xs:boolean
+xs:boolean true
+# fn:has-children#0 instance of function() as xs:boolean
+xs:boolean true
+# fn:has-children#1 instance of function(node()?) as xs:boolean
+xs:boolean true
+# fn:innermost#1 instance of function(node()*) as node()*
+xs:boolean true
+# fn:outermost#1 instance of function(node()*) as node()*
+xs:boolean true
+# fn:path#0 instance of function() as xs:string?
+xs:boolean true
+# fn:path#1 instance of function(node()?) as xs:string?
+xs:boolean true
+# fn:format-integer#2 instance of function(xs:integer?, xs:string) as xs:string
+xs:boolean true
+# fn:format-integer#3 instance of function(xs:integer?, xs:string, xs:string?) as xs:string
+xs:boolean true
+# fn:analyze-string#3 instance of function(xs:string?, xs:string, xs:string) as element(fn:analyze-string-result)
+xs:boolean false
+# fn:parse-xml#1 instance of function(xs:string?) as document-node(element(*))?
+xs:boolean true
+# fn:parse-xml-fragment#1 instance of function(xs:string?) as document-node()?
+xs:boolean true
+# fn:serialize#1 instance of function(item()*) as xs:string
+xs:boolean true
+# fn:serialize#2 instance of function(item()*, item()?) as xs:string
+xs:boolean true
+# math:pi#0 instance of function() as xs:double
+xs:boolean true
+# math:exp#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:exp10#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:log#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:log10#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:pow#2 instance of function(xs:double?, xs:numeric) as xs:double?
+xs:boolean false
+# math:sqrt#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:sin#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:cos#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:tan#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:asin#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:acos#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:atan#1 instance of function(xs:double?) as xs:double?
+xs:boolean true
+# math:atan2#2 instance of function(xs:double, xs:double) as xs:double
+xs:boolean true
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:numeric?
+xs:boolean false
+# fn:function-name#1 instance of function(function(*)) as xs:QName?
+xs:boolean true
+# fn:function-arity#1 instance of function(function(*)) as xs:integer
+xs:boolean true
+# Q{http://www.w3.org/2005/xpath-functions}abs#1 instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# function($a as function(xs:string) as xs:string) { $a('a') }(fn:concat#2)
+error XPTY0004
+# substring#2 instance of function(xs:string?, xs:numeric) as xs:string
+xs:boolean true
+# subsequence#3 instance of function(item()*, xs:numeric, xs:numeric) as item()*
+xs:boolean true
+# deep-equal#3 instance of function(item()*, item()*, xs:string?) as xs:boolean
+xs:boolean true
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:anyAtomicType*
+xs:boolean true
+# error#0 instance of function() as item()?
+xs:boolean true
+# error#0 instance of function() as empty-sequence()
+xs:boolean false
+# error#1 instance of function(xs:QName?) as empty-sequence()
+xs:boolean false
+# error#2 instance of function(xs:QName?, xs:string) as empty-sequence()
+xs:boolean false
+# error#3 instance of function(xs:QName?, xs:string, item()*) as empty-sequence()
+xs:boolean false
+# function($x as element(*,xs:anyAtomicType)) {1} instance of function(element(*,xs:NOTATION)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute()) as item()*
+xs:boolean false
+# function($x as attribute(*, xs:anyAtomicType)) {1} instance of function(attribute()) as item()*
+xs:boolean false
+# function($x as attribute()) {1} instance of function(attribute(*, xs:anyAtomicType)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anySimpleType)) {1} instance of function(attribute()) as item()*
+xs:boolean true
+# function($x as attribute(a)) {1} instance of function(attribute(a, xs:anySimpleType)) as item()*
+xs:boolean true
+# function($x as element()) {1} instance of function(element(*, xs:anyType)) as item()*
+xs:boolean true
+# function($x as element(*, xs:anyType)) {1} instance of function(element()) as item()*
+xs:boolean false
+# function($x as element(*, xs:anyType?)) {1} instance of function(element()) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:anySimpleType)) as item()*
+xs:boolean false
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:string)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:untypedAtomic)) as item()*
+xs:boolean true
+# function($x as attribute(a, xs:anyType)) {1} instance of function(attribute(a)) as item()*
+xs:boolean false
+# function($x as element(*, xs:anyType)) {1} instance of function(element(*, xs:string)) as item()*
+xs:boolean true
+# function($x as element(*, xs:anyType)) {1} instance of function(element(*, xs:untyped)) as item()*
+xs:boolean true
+# function($x as element(*, xs:anySimpleType)) {1} instance of function(element(*, xs:string)) as item()*
+xs:boolean true
+# function($x as attribute()) {1} instance of function(attribute(*, xs:anySimpleType)) as item()*
+xs:boolean true
+# function($x as attribute()) {1} instance of function(attribute(*, xs:anyType)) as item()*
+xs:boolean false
+# function($x as attribute(*, xs:untypedAtomic)) {1} instance of function(attribute()) as item()*
+xs:boolean false
+# function($x as element(*,xs:NOTATION)) {1} instance of function(element(*,xs:anyAtomicType)) as item()*
+xs:boolean false
+# function($x as element(*,xs:anySimpleType)) {1} instance of function(element(*,xs:NOTATION)) as item()*
+xs:boolean true
+# function($x as element(*,xs:string)) {1} instance of function(element(*,xs:NOTATION)) as item()*
+xs:boolean false
+# function($x as element(*,xs:NOTATION)) {1} instance of function(element(*,xs:NOTATION)) as item()*
+xs:boolean true
+# function($x as attribute(*,xs:anyAtomicType)) {1} instance of function(attribute(*,xs:NOTATION)) as item()*
+xs:boolean true
+# function($x as element(*, xs:anyType)) {1} instance of function(element(*, xs:anySimpleType)) as item()*
+xs:boolean true
+# function($x as element(*, xs:anyType)) {1} instance of function(element(*, xs:anyAtomicType)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:anyAtomicType)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:NOTATION)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:anyType)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:anyType)) {1} instance of function(attribute(*, xs:untyped)) as item()*
+xs:boolean true
+# function($x as attribute(*, xs:untyped)) {1} instance of function(attribute(*, xs:string)) as item()*
+xs:boolean false
+# function($x as attribute(*, xs:anySimpleType)) {1} instance of function(attribute(*, xs:untyped)) as item()*
+xs:boolean false
+# error#0 instance of function() as item()
+xs:boolean false
+# error#0 instance of function() as xs:anyAtomicType?
+xs:boolean false
+# error#0 instance of function() as node()?
+xs:boolean false
+# error#0 instance of function() as item()+
+xs:boolean false
+# error#1 instance of function(xs:QName?) as item()
+xs:boolean false
+# error#3 instance of function(item()*, xs:string, item()*) as item()?
+xs:boolean false
+# error#2 instance of function(xs:QName?, xs:string?) as item()?
+xs:boolean false
+# error#2 instance of function(xs:QName?, xs:anyAtomicType) as item()?
+xs:boolean false
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:anyAtomicType
+xs:boolean false
+# xs:numeric#1 instance of function(xs:anyAtomicType?) as xs:anyAtomicType+
+xs:boolean false
+# xs:numeric#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType*
+xs:boolean false
+# xs:numeric#1 instance of function(item()?) as xs:anyAtomicType*
+xs:boolean false
+# substring#2 instance of function(xs:string?, xs:numeric?) as xs:string
+xs:boolean false
+# substring#2 instance of function(xs:string?, xs:anyAtomicType) as xs:string
+xs:boolean false
+# substring#3 instance of function(xs:string?, xs:numeric, xs:numeric?) as xs:string
+xs:boolean true
+# substring#3 instance of function(xs:string?, xs:numeric, xs:numeric*) as xs:string
+xs:boolean false
+# substring#3 instance of function(xs:string?, xs:numeric, xs:anyAtomicType?) as xs:string
+xs:boolean false
+# subsequence#2 instance of function(item()*, xs:numeric?) as item()*
+xs:boolean false
+# subsequence#3 instance of function(item()*, xs:numeric, xs:numeric?) as item()*
+xs:boolean false
+# subsequence#3 instance of function(item()*, xs:numeric?, xs:numeric) as item()*
+xs:boolean false
+# deep-equal#3 instance of function(item()*, item()*, xs:string*) as xs:boolean
+xs:boolean false
+# deep-equal#3 instance of function(item()*, item()*, xs:anyAtomicType?) as xs:boolean
+xs:boolean false
+# analyze-string#2 instance of function(xs:string?, xs:string) as element()
+xs:boolean true
+# analyze-string#2 instance of function(xs:string?, xs:string) as element()?
+xs:boolean true
+# Q{http://www.w3.org/2005/xpath-functions/math}pow#2 instance of function(xs:double?, xs:numeric) as xs:double?
+xs:boolean false
+# Q{http://www.w3.org/2005/xpath-functions/math}pow#2 instance of function(xs:double?, xs:double) as xs:double?
+xs:boolean true
+# sum#1 instance of function(xs:anyAtomicType*) as xs:anyAtomicType?
+xs:boolean true
+# function($x as xs:anyAtomicType) {1} instance of function(xs:NOTATION) as item()*
+xs:boolean true
+# function($x as xs:NOTATION) {1} instance of function(xs:anyAtomicType) as item()*
+xs:boolean false
+# function($f as function(map(xs:string, item()*)) as item()*) { function-arity($f) }(function($x as map(xs:string, item()*)) {1})
+xs:integer 1
+# let $f := function($x as xs:integer) as xs:integer { $x } return function($g as function(xs:integer?, xs:integer) as item()*) { $g(1, 2) }(function($a as xs:integer, $b as xs:integer?) { $a + $b })
+xs:integer 3
+# function($x as attribute()) {1} instance of function(attribute(*, xs:string)) as item()*
+xs:boolean true
+# function($x as attribute()) {1} instance of function(attribute(*, xs:anySimpleType)) as item()*
+xs:boolean true
+# function($x as attribute()) {1} instance of function(attribute(*, xs:untyped)) as item()*
+xs:boolean false
+# function($x as attribute()) {1} instance of function(attribute(*, xs:anyAtomicType)) as item()*
+xs:boolean true
+# function($x as attribute(a)) {1} instance of function(attribute(a, xs:string)) as item()*
+xs:boolean true
+# function($x as attribute(a, xs:string)) {1} instance of function(attribute(a)) as item()*
+xs:boolean false
+# function($x as attribute(*, xs:string)) {1} instance of function(attribute(a, xs:token)) as item()*
+xs:boolean true
+# function($f as function(map(*)) as item()*) { $f(1) }(function($x) { $x })
+xs:integer 1
+# function($f as function(xs:string) as item()*) { $f(1) }(function($x) { $x })
+xs:integer 1
+# function($f as function(xs:string) as item()*) { $f(1) }(function($x as item()*) as item()* { $x })
+xs:integer 1
+# function($f as function(xs:integer) as xs:integer) { $f(xs:untypedAtomic('5')) }(function($x) { $x })
+xs:integer 5
+# function($f as function(xs:integer) as item()*) { $f(xs:untypedAtomic('5')) instance of xs:integer }(function($x) { $x })
+xs:boolean false
+# function($f as function(xs:string) as item()*) { $f(1) }(abs#1)
+error XPTY0004
+# deep-equal#3(1, 1, ())
+xs:boolean true
+# deep-equal(1, 1, ())
+xs:boolean true

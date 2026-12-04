@@ -43,13 +43,33 @@ begin
   end
   else if T.Kind = xtkFunction then
   begin
-    { a function item as it is (no coercion of typed function tests yet:
-      FunctionItemMatches raises an unsupported error for them) }
-    for I := 0 to S.Count - 1 do
-      if not FunctionItemMatches(S.Items[I], T) then
-        Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
-          LandrixXmlXPathSequenceTypeName(T));
+    { a function item of the arity (function coercion for a typed
+      function test); the number of items first, so that a sequence of
+      the wrong length is a type error of the declaration, not one of
+      function coercion (as Saxon) }
+    if (T.Occurrence = xocOne) and (S.Count <> 1) then
+      Fail('XPTY0004', FunctionName + ': exactly one item was expected, got ' + IntToStr(S.Count))
+    else if (T.Occurrence = xocOptional) and (S.Count > 1) then
+      Fail('XPTY0004', FunctionName + ': at most one item was expected, got ' + IntToStr(S.Count));
     Result := S;
+    for I := 0 to S.Count - 1 do
+      if S.Items[I].Kind <> xikFunction then
+        Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
+          LandrixXmlXPathSequenceTypeName(T))
+      else if (T.Parts <> nil) and
+        (ItemFunction(S.Items[I]).Arity <> LandrixXmlXPathTypePartCount(T) - 1) then
+        raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': a function of arity ' +
+          IntToStr(ItemFunction(S.Items[I]).Arity) + ' does not match ' + LandrixXmlXPathSequenceTypeName(T))
+      else if T.Parts <> nil then
+      begin
+        Item := CoerceFunction(Self, S.Items[I], T);
+        if Item.Payload <> S.Items[I].Payload then
+        begin
+          if Pointer(Result.Items) = Pointer(S.Items) then
+            Result.Items := Copy(S.Items, 0, S.Count);
+          Result.Items[I] := Item;
+        end;
+      end;
   end
   else if T.Kind in [xtkMap, xtkArray] then
   begin
@@ -2490,8 +2510,24 @@ begin
   Result := LandrixXmlXPathEmpty;
   case Id of
     xfnContains, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnIndexOf,
-    xfnDeepEqual, xfnCompare:
+    xfnCompare:
       CheckCollation(2);
+    xfnDeepEqual:
+      { the Saxon profile takes an empty collation as the default one (as
+        Saxon, whose signature has xs:string? there) }
+      if (FExpr.Profile = xppSaxon) and (ArgCount > 2) and not Xp10 then
+      begin
+        if OptAtom(2, Item) then
+        begin
+          if not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 3 is ' + KindName(Item.Kind) + ', not xs:string');
+          if Item.Text <> CodepointCollation then
+            Fail('FOCH0002', Name + ': the collation ' + LandrixXmlUtf8ToString(Item.Text) +
+              ' is not supported (only the code point collation)');
+        end;
+      end
+      else
+        CheckCollation(2);
     xfnDistinctValues, xfnMin, xfnMax:
       CheckCollation(1);
     xfnContainsToken:
@@ -3936,9 +3972,15 @@ begin
     try
       Types.Arity := Sig.Arity;
       SetLength(Types.Params, Length(Sig.Params));
+      { the parameter types of Saxon in its profile (an argument that
+        Saxon takes and F&O does not is accepted there) }
       for P := 0 to Integer(Length(Sig.Params)) - 1 do
-        Types.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Sig.Params[P].SequenceType),
-          FCheckContext);
+        if Profile = xppSaxon then
+          Types.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(
+            SaxonSignatureType(Id, Count, P, Sig.Params[P].SequenceType)), FCheckContext)
+        else
+          Types.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Sig.Params[P].SequenceType),
+            FCheckContext);
       Types.HasResult := Sig.ResultType <> 'none';
       if Types.HasResult then
         Types.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Sig.ResultType), FCheckContext);

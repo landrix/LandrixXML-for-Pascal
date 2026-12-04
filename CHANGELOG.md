@@ -64,22 +64,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `current-group()` XTDE1061, `current-grouping-key()` XTDE1071 and
   `regex-group()` gives the empty string there, as in Saxon. Arguments
   and result are converted to the declared types; a parameter of a typed
-  function type takes an inline function whose declared types match it,
-  other function items of the same arity raise an unsupported error
-  (function coercion is still to come), those of another arity XPTY0004.
+  function type takes a function item of the same arity through function
+  coercion (see below), one of another arity raises XPTY0004.
   Every call counts against `MaxDepth` and the stack budget, so a function applied to itself 100,000 times stops with
   FOER0000. An item without captured nodes and without a reference to a
   user function stays valid after its expression and evaluator are
   freed; otherwise it belongs to its evaluator as a function reference
   does. A captured function item keeps its own binding (a captured
   `implicit-timezone#0` still fails in another evaluator). `function-name` gives the
-  empty sequence. A typed function test of the same arity is decided
-  for an inline function when its declared types decide it (otherwise
-  still unsupported). `TLandrixXmlXPathEvaluator.InlineHostCall`
+  empty sequence. `TLandrixXmlXPathEvaluator.InlineHostCall`
   (undocumented, for host functions) tells a call from the body of an
   inline function. In XPath 2.0 (`xppXPath20`) `function(` stays a
   function call. In the QT3 run of the Saxon profile 67 more cases pass
   (18,285 of 20,768).
+- Function types and function coercion in the XPath profile `xppSaxon`
+  (XPath 3.1 sections 3.7.2 and 3.1.5.3). `instance of` and declared
+  types decide a typed function test (`function(xs:string) as
+  xs:integer`) by the subtype rules of sequence types: the same arity,
+  parameters contravariant, result covariant. Every function item has a
+  signature: the generated one of a built-in function (with the types
+  Saxon gives for `fn:sum#1`, `fn:error`, `fn:analyze-string`,
+  `fn:substring`, `fn:subsequence`, `fn:deep-equal#3`, `math:pow#2` and
+  `xs:numeric#1`), the declared types of a user
+  function (`ParamTypes`, `ResultType`, also for a host function, where
+  they are not used to convert), of an inline function and of an XSLT
+  stylesheet function, and the signatures of XSLT 3.0 for `current`,
+  `key`, `format-number`, `doc` and the other XSLT functions. A function
+  item whose signature is not within a typed function test it is
+  converted to (a parameter, an XSLT `as` on a variable, parameter,
+  template or function) gets a wrapper with the test's signature that
+  converts its arguments and result when it is called (XPTY0004 then;
+  each wrapper call counts towards `MaxDepth`);
+  one within the test stays as it is (as Saxon). A function item of
+  another arity raises XPTY0004, in XSLT also for a declaration with an
+  error code of its own (as Saxon). A test that depends on a map or
+  array type still raises an unsupported error (FOER0000). In the QT3
+  run of the Saxon profile 14 more cases pass (18,299 of 20,768).
 
 ### Changed
 
