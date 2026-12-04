@@ -783,6 +783,57 @@ begin
   Rules.Free;
 end;
 
+{ Function items in rules: a global and a rule variable bound to inline
+  functions (a closure over a rule variable), a function reference to a
+  rule function, calls in assert and report tests and in a message; a
+  function item as a test (no effective boolean value) and as the value
+  of value-of (no atomization) are dynamic errors of that check only. }
+procedure TestFunctionItems;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+  S: string;
+  I: Integer;
+begin
+  Rules := SmallRules(
+    '<let name="inc" value="function($x) { $x + 1 }" line="1"/>' +
+    '<function name="p:twice" as="xs:integer" line="2"><param name="x" as="xs:integer"/>' +
+    '<result value="$x * 2"/></function>' +
+    '<pattern id="A"><rule context="p:a" id="" line="3">' +
+    '<let name="k" value="xs:integer(@k)"/><let name="add" value="function($x) { $x + $k }"/>' +
+    '<let name="tw" value="p:twice#1"/>' +
+    '<assert id="A1" flag="fatal" role="" test="$inc($k) = 2 and $tw($add(1)) = 4" line="4">' +
+    '<text>k=</text><value-of select="$k"/><text> sum=</text>' +
+    '<value-of select="sum(for-each((1, 2), $add))"/></assert>' +
+    '<report id="A2" flag="" role="" test="fold-left((1, 2, 3), 0, function($a, $b) { $a + $b }) = 6" line="5">' +
+    '<text>fold </text><value-of select="$tw(3)"/></report>' +
+    '<assert id="A3" flag="fatal" role="" test="$add" line="6"><text>ebv</text></assert>' +
+    '<report id="A4" flag="" role="" test="true()" line="7"><text>v=</text><value-of select="$add"/></report>' +
+    '</rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p"><p:a k="1"/><p:a k="2"/></p:r>'));
+    V.ValidateTree(Tree);
+    S := '';
+    for I := 0 to V.ResultCount - 1 do
+      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' ' +
+        LandrixXmlUtf8ToString(V.Results[I].Location + ' ' + V.Results[I].Message) + ' / ';
+    CheckEqualsStr('A2  /Q{urn:p}r[1]/Q{urn:p}a[1] fold 6 / ' +
+      'A3 FORG0006 /Q{urn:p}r[1]/Q{urn:p}a[1] FORG0006: no effective boolean value for function(*) / ' +
+      'A4 FOTY0013 /Q{urn:p}r[1]/Q{urn:p}a[1] FOTY0013: a function item cannot be atomized / ' +
+      'A1  /Q{urn:p}r[1]/Q{urn:p}a[2] k=2 sum=7 / A2  /Q{urn:p}r[1]/Q{urn:p}a[2] fold 6 / ' +
+      'A3 FORG0006 /Q{urn:p}r[1]/Q{urn:p}a[2] FORG0006: no effective boolean value for function(*) / ' +
+      'A4 FOTY0013 /Q{urn:p}r[1]/Q{urn:p}a[2] FOTY0013: a function item cannot be atomized / ', S, 'results');
+    Check(V.Incomplete, 'the dynamic errors make the run incomplete');
+  finally
+    Tree.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 procedure TestLoadErrors;
 var
   Rules: TLandrixXmlSchematronRules;
@@ -1355,6 +1406,7 @@ begin
   RegisterTest('Schematron.SmallRules', TestSmallRules);
   RegisterTest('Schematron.DateContext', TestDateContext);
   RegisterTest('Schematron.ReviewEdges', TestReviewEdges);
+  RegisterTest('Schematron.FunctionItems', TestFunctionItems);
   RegisterTest('Schematron.ContextErrors', TestContextErrors);
   RegisterTest('Schematron.CompilerDocuments', TestCompilerDocuments);
   RegisterTest('Schematron.Svrl', TestSvrl);

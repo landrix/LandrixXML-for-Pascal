@@ -145,6 +145,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `sort-key-function`, `function-lookup-arity`,
   `function-lookup-current`). In the QT3 run of the Saxon profile 652
   more cases pass (18,998 of 20,768).
+- Function items in XSLT and Schematron: closures in global variables,
+  template variables, tunnel and `xsl:iterate` parameters, function types
+  in `as`, and function calls in keys, sort and grouping keys and
+  `xsl:number value` (cases `tests/data/xslt/function-item-*`, checked
+  with Saxon). A function item at the top of the principal result or of
+  an `xsl:result-document` raises SENR0001 (in element content and
+  temporary trees XTDE0450, as before), and at the top of
+  `xsl:message` its name is written (`fn:abs#1`, `f:x#1`, `function#2`
+  for an inline function) instead of failing. A global variable is
+  not in scope in its own declaration (XPST0008). A test data case may hold
+  our result in a `NAME.ours` file where it differs from Saxon on
+  purpose.
 
 ### Changed
 
@@ -160,6 +172,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   applicable cases, most of them fail until function items are in. xs:QName
   results are compared by namespace URI and local name, no longer by the
   lexical form (the QT3 helper writes the expanded name too).
+- `tools/run-xslt-tests.py` also runs the XSLT 3.0 cases of the test sets
+  `higher-order-functions` and `function-lookup` and 37 XSLT 3.0 cases of
+  other sets about function items (`XSLT30_CASES`); an XSLT 3.0 case
+  without a source document and an initial template or mode starts with
+  `xsl:initial-template`. 5,761 applicable cases (was 5,643), 5,461 pass
+  (was 5,344).
 
 ## Releases
 

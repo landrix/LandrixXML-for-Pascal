@@ -775,6 +775,10 @@ function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; o
   documented API yet. }
 function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;
   out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
+{ The name of the function item Item as messages give it (name#arity, or
+  function#arity for an anonymous one); for the XSLT units, not part of
+  the documented API yet. }
+function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
 { The default of MaxStackBytes (TLandrixXmlXPathEvaluator and
   TLandrixXmlXsltTransformer): on Windows 3/4 of the stack size of the
   program (SizeOfStackReserve of its PE header, 1 MB unless set with
@@ -1185,16 +1189,24 @@ end;
 
 { the name of a function item for messages: name#arity, or
   function#arity for an anonymous one }
+function FunctionItemNameUtf8(F: TFunctionValue): TLandrixXmlUtf8;
+var
+  Arity: TLandrixXmlUtf8;
+begin
+  Arity := '#' + LandrixXmlStringToUtf8(IntToStr(F.Arity));
+  if F.LocalName = '' then
+    Result := 'function' + Arity
+  else if F.Prefix <> '' then
+    Result := F.Prefix + ':' + F.LocalName + Arity
+  else if F.NamespaceUri <> '' then
+    Result := 'Q{' + F.NamespaceUri + '}' + F.LocalName + Arity
+  else
+    Result := F.LocalName + Arity;
+end;
+
 function FunctionItemName(F: TFunctionValue): string;
 begin
-  if F.LocalName = '' then
-    Result := 'function#' + IntToStr(F.Arity)
-  else if F.Prefix <> '' then
-    Result := LandrixXmlUtf8ToString(F.Prefix + ':' + F.LocalName) + '#' + IntToStr(F.Arity)
-  else if F.NamespaceUri <> '' then
-    Result := LandrixXmlUtf8ToString('Q{' + F.NamespaceUri + '}' + F.LocalName) + '#' + IntToStr(F.Arity)
-  else
-    Result := LandrixXmlUtf8ToString(F.LocalName) + '#' + IntToStr(F.Arity);
+  Result := LandrixXmlUtf8ToString(FunctionItemNameUtf8(F));
 end;
 
 procedure InitItem(out Item: TLandrixXmlXPathItem; Kind: TLandrixXmlXPathItemKind);
@@ -7132,6 +7144,14 @@ end;
 function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin
   Result := ResolveUriReference(Relative, Base);
+end;
+
+function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+begin
+  if Item.Kind in LandrixXmlXPathFunctionItemKinds then
+    Result := FunctionItemNameUtf8(ItemFunction(Item))
+  else
+    Result := '';
 end;
 
 function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;

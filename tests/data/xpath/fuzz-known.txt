@@ -26,6 +26,10 @@ saxon-quantified-single ^\((some|every) \$	^xs:boolean [^|]*\|\| (?!xs:boolean |
 # Saxon's optimizer: contains() whose second argument is a substring-before()
 # with a zero-length second argument is false
 saxon-contains-substring-before contains\((?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*, substring-before\(	^xs:boolean true \|\| xs:boolean false$
+# Saxon's optimizer: contains() whose first argument is a substring-before()
+# with a zero-length second argument is true (the empty string contains
+# only the empty string)
+saxon-contains-first-substring-before ^contains\(substring-before\((?:[^(),]|\([^()]*\))*, (?:''|codepoints-to-string\(\(\)\)|string\(\(\)\))\), (?!''\)|string\(\(\)\)\))	^xs:boolean false \|\| xs:boolean true$
 # Saxon's optimizer: after a parent step, the children of several parents
 # are not sorted again: ((//text())/..)/node() lists the text after b/c
 # before the text inside it (here in document order)

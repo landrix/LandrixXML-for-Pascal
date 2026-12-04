@@ -514,6 +514,30 @@ and template rules without a `mode` (also on the element itself), and
 Saxon does (the unnamed mode cannot be chosen then); an initial template
 starts in the unnamed mode, also with an `InitialMode` (which must
 exist), as in Saxon.
+Function items (inline functions and closures, function references,
+dynamic calls, partial application, the arrow operator and the
+higher-order functions; see the XPath section below) work in every XPath
+expression of a stylesheet, also with `version="2.0"`: in variables and
+parameters with function types in `as` (also of `xsl:function`,
+templates, tunnel parameters and `xsl:iterate`), and as functions called
+in keys, sort and grouping keys and `xsl:number value`. A closure keeps
+the values it uses, also those of a template's local variables after the
+template returned and those of global variables in every run. A function
+item is never part of a result: in element content and in a temporary
+tree it raises `XTDE0450`, at the top of the principal result or of an
+`xsl:result-document` `SENR0001`, and where it is atomized
+(`xsl:value-of`, attribute value templates, `xsl:attribute`,
+`xsl:comment`, `xsl:processing-instruction`, sort and grouping keys,
+`xsl:key use`, `xsl:number value`) `FOTY0013`, as in Saxon (cases
+`tests/data/xslt/function-item-*`). At the top of an `xsl:message`
+its text is the function's name and arity (`fn:abs#1` for a built-in,
+`f:x#1` for a stylesheet function, `function#2` for an inline function),
+after an atomic value or another function item with a space; in an element
+inside the message it is `XTDE0450`. Function items do not leave
+a run: the API gives trees, text and messages only. A parameter set with
+`SetParameterXPath` may be one (evaluated anew in each run). A global
+variable is not in scope in its own declaration (`XPST0008`, as the W3C
+XSLT test suite expects).
 A version above 3.0 means forwards compatible processing as in Saxon (an
 unknown declaration is ignored, an unknown instruction runs its
 `xsl:fallback` and is `XTSE0010` without one, unknown attributes of XSLT
@@ -608,9 +632,10 @@ without such a comment and on a comment without an entry.
   the template around it (mark `analyze-string-rule`).
 - `xsl:next-match` in the body of `xsl:key` is `XTDE0560`; Saxon runs it
   (mark `key-rule`).
-- `xsl:apply-templates` that selects an atomic value is `XTTE0520`;
-  Saxon passes it to the built-in rule as XSLT 3.0 does (mark
-  `apply-templates-atomic`).
+- `xsl:apply-templates` that selects an atomic value or a function item
+  is `XTTE0520`; Saxon passes it to the built-in rule as XSLT 3.0 does
+  (case `tests/data/xslt/function-item-apply-templates`, our result in
+  its `.ours` file) (mark `apply-templates-atomic`).
 - `xsl:result-document` in the content of `xsl:attribute` (a temporary
   output state) is `XTDE1480`; Saxon writes the document, or reports
   `XTDE1490` when it has no `href` of its own and the principal result
@@ -1321,16 +1346,22 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 2.0 the XSLT units cover: of its 14,601 cases 5,643 are XSLT 1.0
-  or 2.0 cases, or XSLT 3.0 cases of the test sets `iterate`, `mode` and
-  `initial-mode` (the parts of XSLT 3.0 being added; the other sets
+  XSLT 2.0 the XSLT units cover: of its 14,601 cases 5,761 are XSLT 1.0
+  or 2.0 cases, or XSLT 3.0 cases of the test sets `iterate`, `mode`,
+  `initial-mode`, `higher-order-functions` and `function-lookup` and
+  37 XSLT 3.0 cases of other sets that are about function items (the
+  parts of XSLT 3.0 being added; the other sets
   follow one by one; a case that needs `on-multiple-match="recover"`
-  runs, as Saxon takes the last matching rule), without a feature the catalog names that this
+  runs, as Saxon takes the last matching rule; an XSLT 3.0 case without
+  a source document and an initial template or mode starts with the
+  template `xsl:initial-template`), without a feature the catalog names that this
   library leaves out (schema awareness, streaming, the namespace axis,
   DTDs and the like);
-  5,344 of them pass and 39 more raise an error where one is expected,
-  but with another code. 109 use an instruction or option that is not
-  supported yet and are rejected as such. The test set
+  5,461 of them pass and 38 more raise an error where one is expected,
+  but with another code. 65 use an instruction or option that is not
+  supported yet and are rejected as such, and 46 expect a result the
+  harness cannot check (an assertion on a serialization error, on
+  messages or warnings, or on the type of a result). The test set
   `unicode-90` is left out: its cases never pass the parameter the
   stylesheet needs. The passing cases are a baseline for the CI.
 - The [W3C XML Schema Test Suite](https://github.com/w3c/xsdtests)

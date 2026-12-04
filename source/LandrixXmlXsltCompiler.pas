@@ -1026,6 +1026,10 @@ type
       contexts bind them to }
     FVarUris: TStringList;
     FInternalCall: Boolean;
+    { the slot of the global variable whose declaration is compiled (-1:
+      none): out of scope in its own declaration (XPST0008, as the W3C
+      XSLT tests variable-0118 and higher-order-functions-070 expect) }
+    FOwnGlobal: Integer;
     { IsPatternNode: the branch was compiled with "//" before it }
     FRelativeBranch: Boolean;
     { the pattern has one branch (SplitPattern), and this branch is
@@ -1200,6 +1204,7 @@ constructor TCompiler.Create(Resolver: TLandrixXmlXsltResolver);
 begin
   inherited Create;
   FResolver := Resolver;
+  FOwnGlobal := -1;
   if FResolver = nil then
   begin
     FResolver := TLandrixXmlXsltResolver.Create;
@@ -2893,7 +2898,8 @@ begin
     for I := 0 to Integer(FC.Globals.Count) - 1 do
     begin
       G := TXsltGlobal(FC.Globals[I]);
-      Names[G.Slot] := VarName(G.Name);
+      if G.Slot <> FOwnGlobal then
+        Names[G.Slot] := VarName(G.Name);
     end;
     if Scope <> nil then
       for I := 0 to Scope.Count - 1 do
@@ -4495,12 +4501,19 @@ begin
       try
         Scope.NextSlot := FC.GlobalCount;
         Scope.MaxSlot := FC.GlobalCount;
-        G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
-        G.HasAs := ParseType(D.Module, D.Element, Scope, G.AsType);
-        if G.Select = nil then
-          CompileBody(D.Module, D.Element, Scope, G.Body, -1)
-        else
-          CheckSelectOnly(D.Module, D.Element, 'XTSE0620');
+        { the variable is out of scope in its own declaration, also in an
+          inline function there (XPST0008) }
+        FOwnGlobal := G.Slot;
+        try
+          G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
+          G.HasAs := ParseType(D.Module, D.Element, Scope, G.AsType);
+          if G.Select = nil then
+            CompileBody(D.Module, D.Element, Scope, G.Body, -1)
+          else
+            CheckSelectOnly(D.Module, D.Element, 'XTSE0620');
+        finally
+          FOwnGlobal := -1;
+        end;
         G.FrameSize := Scope.MaxSlot;
         if (G.Select = nil) and (G.Body.Count > 0) then
         begin

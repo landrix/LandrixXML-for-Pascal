@@ -9,12 +9,13 @@ run them one by one; this script checks the assertions and compares the
 outcome with the committed baseline tests/data/xslt-baseline.txt.
 
 Applicability: the spec of the case (or its test set) names XSLT 1.0+,
-2.0+ or 2.0, or XSLT 3.0+ or 3.0 in a test set of XSLT30_SETS (the XSLT
-3.0 parts done so far; the other XSLT 3.0 cases follow set by set); an
+2.0+ or 2.0, or XSLT 3.0+ or 3.0 in a test set of XSLT30_SETS or a case
+of XSLT30_CASES (the XSLT 3.0 parts done so far; the other XSLT 3.0 cases
+follow set by set; such a case without a source document and an initial
+template or mode starts with xsl:initial-template); an
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
-not provided (streaming, schema awareness, higher-order functions,
-XPath 3.1, XML 1.1, dynamic evaluation, the namespace axis,
+not provided (streaming, schema awareness, XPath 3.1, XML 1.1, dynamic evaluation, the namespace axis,
 disable-output-escaping, DTD processing, HTML 4, the xml-stylesheet
 processing instruction); no other implementation-defined dependency
 except the Unicode version and HTML 5 as the default. The
@@ -81,19 +82,38 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "1"
+HARNESS_VERSION = "2"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 TIMEOUT = 60
 
 SPECS = {"XSLT10+", "XSLT20+", "XSLT20"}
 # the test sets whose XSLT 3.0 cases are applicable too (named in the
-# baseline header): xsl:iterate and xsl:mode
-XSLT30_SETS = {"iterate", "mode", "initial-mode"}
+# baseline header): xsl:iterate, xsl:mode and the function items
+# (higher-order functions, function-lookup)
+XSLT30_SETS = {"iterate", "mode", "initial-mode", "higher-order-functions", "function-lookup"}
 SPECS30 = {"XSLT30+", "XSLT30"}
+# XSLT 3.0 cases of other test sets that are about function items (inline
+# functions, function references, dynamic calls, the higher-order
+# functions) and need no other XSLT 3.0 feature
+XSLT30_CASES = {
+    "analyze-string/analyze-string-037", "analyze-string/analyze-string-097",
+    "analyze-string/analyze-string-097a", "error/error-0450a", "error/error-0640k",
+    "error/error-0640l", "error/error-1360b", "expand-text/cvt-014", "expand-text/cvt-015",
+    "expand-text/cvt-016", "for-each-group/for-each-group-078a",
+    "for-each-group/for-each-group-078b", "for-each-group/for-each-group-079a",
+    "for-each-group/for-each-group-079b", "for-each-group/for-each-group-090",
+    "function/function-0002", "function/function-0003", "function/function-0004",
+    "lre/lre-026", "maps/maps-015", "message/message-0409", "select/select-2003",
+    "select/select-2027", "select/select-2028", "seqtor/seqtor-043a", "seqtor/seqtor-043b",
+    "seqtor/seqtor-043c", "seqtor/seqtor-043d", "seqtor/seqtor-043e", "seqtor/seqtor-043g",
+    "seqtor/seqtor-043h", "seqtor/seqtor-043i", "string/string-134", "string/string-135",
+    "system-property/system-property-023", "system-property/system-property-024",
+    "variable/variable-0118"
+}
 # features: provided (True) or not (False); a feature not listed is not
 # provided
 FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": True,
-            "backwards_compatibility": True}
+            "backwards_compatibility": True, "higher_order_functions": True}
 # test sets left out as a whole, with the reason: unicode-90 never passes
 # the charclass parameter its generated cases need (Saxon fails them too)
 # and runs every code point through regular expressions (the catalog marks
@@ -199,19 +219,23 @@ class Case:
         # (its base URI, as the reference driver takes it)
         self.inline_base = None
         self.template = ""
+        # applicable as an XSLT 3.0 case only
+        self.xslt30 = False
         self.mode = ""
         self.params = []
         self.result = el.find(NS + "result")
 
 
-def dependency_problem(dep, set_name):
+def dependency_problem(dep, case):
     kind = local(dep)
     value = dep.get("value", "")
     satisfied = dep.get("satisfied", "true") == "true"
     if kind == "spec":
         specs = set(value.split())
-        if not specs & SPECS and not (set_name in XSLT30_SETS and specs & SPECS30):
-            return "spec " + value
+        if not specs & SPECS:
+            if not ((case.set in XSLT30_SETS or case.key in XSLT30_CASES) and specs & SPECS30):
+                return "spec " + value
+            case.xslt30 = True
         return None
     if kind == "on-multiple-match":
         # the last matching rule is taken, as Saxon does
@@ -317,7 +341,7 @@ def plan(case, el, set_deps, envs):
         for dep in deps:
             if local(dep) == "spec":
                 has_spec = True
-            problem = dependency_problem(dep, case.set)
+            problem = dependency_problem(dep, case)
             if problem:
                 return problem
     if not has_spec:
@@ -374,6 +398,11 @@ def plan(case, el, set_deps, envs):
             return problem
     if case.stylesheet is None:
         return "no stylesheet"
+    # XSLT 3.0 without a source document or an initial template or mode:
+    # the template xsl:initial-template (XSLT 3.0 section 2.3.2)
+    if case.xslt30 and case.source is None and case.inline_source is None and not case.template \
+            and not case.mode:
+        case.template = "{http://www.w3.org/1999/XSL/Transform}initial-template"
     if case.result is None:
         return "no result"
     problem = assertion_problem(case.result)
@@ -753,6 +782,7 @@ def write_baseline(cases):
     with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
         f.write("# W3C XSLT test suite baseline: the XSLT 1.0 and 2.0 cases that pass (or give another error code)\n")
         f.write("# and the XSLT 3.0 cases of the test sets %s\n" % ", ".join(sorted(XSLT30_SETS)))
+        f.write("# and %d XSLT 3.0 cases of other sets (XSLT30_CASES)\n" % len(XSLT30_CASES))
         f.write("# suite commit %s, harness %s; written by tools/run-xslt-tests.py --update-baseline\n"
                 % (COMMIT, HARNESS_VERSION))
         for c in sorted(cases, key=lambda c: c.key):

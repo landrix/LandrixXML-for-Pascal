@@ -148,8 +148,12 @@ type
       string): a principal result besides xsl:result-document is XTDE1490 }
     FWritten: Boolean;
     FDocument: Boolean;
-    { an attribute at the top is its value as text (xsl:message) }
+    { an attribute at the top is its value as text, a function item its
+      name (xsl:message) }
     FAttributesAsText: Boolean;
+    { a final result tree (the principal result, xsl:result-document): a
+      function item at its top cannot be serialized (SENR0001) }
+    FFinalTree: Boolean;
     { a final result tree: where its raw text parts go (nil for a
       temporary tree: disable-output-escaping is ignored) }
     FRawProps: TXPathOutputProperties;
@@ -1223,9 +1227,27 @@ procedure TTreeReceiver.AddItem(const It: TLandrixXmlXPathItem);
 var
   S: TLandrixXmlUtf8;
 begin
-  { XSLT 3.0 5.7.1: no function item in the content of a node }
   if It.Kind in LandrixXmlXPathFunctionItemKinds then
+  begin
+    { xsl:message: its name as text (the content is implementation-
+      dependent; the transformation goes on) }
+    if (FDepth = 0) and FAttributesAsText then
+    begin
+      S := LandrixXmlXPathFunctionItemName(It);
+      if FLastAtomic then
+        S := ' ' + S;
+      FWritten := True;
+      Flush;
+      FTree.BuildText(S);
+      FLastAtomic := True;
+      Exit;
+    end;
+    { the top of a final result is serialized: SENR0001 (as Saxon) }
+    if FFinalTree and (FDepth = 0) then
+      raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'a function item cannot be serialized');
+    { XSLT 3.0 5.7.1: no function item in the content of a node }
     raise ELandrixXmlXPathError.CreateXPath('XTDE0450', 'a function item cannot be added to a tree');
+  end;
   if It.Kind <> xikNode then
   begin
     S := FRun.Evaluator.ItemString(It);
@@ -3946,6 +3968,7 @@ begin
     R := TTreeReceiver.Create(Self, T, True);
     try
       R.FRawProps := Props;
+      R.FFinalTree := True;
       Exec(Instr.Body, Focus, Mode, R);
       R.Finish;
     finally
@@ -6327,6 +6350,7 @@ begin
   Target.BeginBuild(True);
   R := TTreeReceiver.Create(Self, Target, True);
   R.FRawProps := TXPathOutputProperties(FSettings.PrincipalRaw);
+  R.FFinalTree := True;
   FImplicit := Target;
   FImplicitReceiver := R;
   try

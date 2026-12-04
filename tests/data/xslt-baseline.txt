@@ -1,6 +1,7 @@
 # W3C XSLT test suite baseline: the XSLT 1.0 and 2.0 cases that pass (or give another error code)
-# and the XSLT 3.0 cases of the test sets initial-mode, iterate, mode
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 1; written by tools/run-xslt-tests.py --update-baseline
+# and the XSLT 3.0 cases of the test sets function-lookup, higher-order-functions, initial-mode, iterate, mode
+# and 37 XSLT 3.0 cases of other sets (XSLT30_CASES)
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 2; written by tools/run-xslt-tests.py --update-baseline
 accessor/accessor-002 pass
 accessor/accessor-012 pass
 accessor/accessor-016 pass
@@ -27,6 +28,7 @@ analyze-string/analyze-string-008 pass
 analyze-string/analyze-string-012 pass
 analyze-string/analyze-string-033 pass
 analyze-string/analyze-string-034 pass
+analyze-string/analyze-string-037 pass
 analyze-string/analyze-string-042 pass
 analyze-string/analyze-string-048 pass
 analyze-string/analyze-string-049 pass
@@ -58,6 +60,8 @@ analyze-string/analyze-string-090a pass
 analyze-string/analyze-string-091a pass
 analyze-string/analyze-string-095 pass
 analyze-string/analyze-string-096 pass
+analyze-string/analyze-string-097 pass
+analyze-string/analyze-string-097a pass
 apply-templates/apply-templates-001 pass
 apply-templates/conflict-resolution-0101 pass
 apply-templates/conflict-resolution-0102a pass
@@ -1363,6 +1367,7 @@ error/error-0420b pass
 error/error-0430a pass
 error/error-0440a pass
 error/error-0440b pass
+error/error-0450a pass
 error/error-0500a pass
 error/error-0500b pass
 error/error-0500c pass
@@ -1404,6 +1409,8 @@ error/error-0640e-1 pass
 error/error-0640f pass
 error/error-0640g pass
 error/error-0640h pass
+error/error-0640k pass
+error/error-0640l pass
 error/error-0650a pass
 error/error-0650b pass
 error/error-0650c pass
@@ -1524,6 +1531,7 @@ error/error-1310g-20 wrong-code
 error/error-1310h-20 wrong-code
 error/error-1310i-20 wrong-code
 error/error-1360a pass
+error/error-1360b pass
 error/error-1390a pass
 error/error-1390b pass
 error/error-1390c pass
@@ -1601,6 +1609,9 @@ error/error-XPTY0004g pass
 error/error-XPTY0019a pass
 error/error-XPTY0020a pass
 error/error-XPTY0020b pass
+expand-text/cvt-014 pass
+expand-text/cvt-015 pass
+expand-text/cvt-016 pass
 expression/expression-0101 pass
 expression/expression-0301 pass
 expression/expression-0302 pass
@@ -1755,9 +1766,14 @@ for-each-group/for-each-group-065 pass
 for-each-group/for-each-group-066 pass
 for-each-group/for-each-group-067 pass
 for-each-group/for-each-group-071 pass
+for-each-group/for-each-group-078a pass
+for-each-group/for-each-group-078b pass
+for-each-group/for-each-group-079a pass
+for-each-group/for-each-group-079b pass
 for-each-group/for-each-group-083 pass
 for-each-group/for-each-group-084 pass
 for-each-group/for-each-group-088 pass
+for-each-group/for-each-group-090 pass
 for/for-001 pass
 for/for-002 pass
 for/for-003 pass
@@ -1884,6 +1900,12 @@ function-available/function-available-1008 pass
 function-available/function-available-1010 pass
 function-available/function-available-1015 pass
 function-available/function-available-1016 pass
+function-lookup/function-lookup-001 pass
+function-lookup/function-lookup-002 pass
+function-lookup/function-lookup-003 pass
+function/function-0002 pass
+function/function-0003 pass
+function/function-0004 pass
 function/function-0101 pass
 function/function-0102 pass
 function/function-0103 pass
@@ -1931,6 +1953,76 @@ function/function-2105 pass
 function/function-2106 wrong-code
 function/function-2107 pass
 function/function-2108 pass
+higher-order-functions/higher-order-functions-001 pass
+higher-order-functions/higher-order-functions-002 pass
+higher-order-functions/higher-order-functions-003 pass
+higher-order-functions/higher-order-functions-004 pass
+higher-order-functions/higher-order-functions-005 pass
+higher-order-functions/higher-order-functions-006 pass
+higher-order-functions/higher-order-functions-008 pass
+higher-order-functions/higher-order-functions-009 pass
+higher-order-functions/higher-order-functions-010 pass
+higher-order-functions/higher-order-functions-011 pass
+higher-order-functions/higher-order-functions-012 pass
+higher-order-functions/higher-order-functions-013 pass
+higher-order-functions/higher-order-functions-014 pass
+higher-order-functions/higher-order-functions-015 pass
+higher-order-functions/higher-order-functions-016 pass
+higher-order-functions/higher-order-functions-017 pass
+higher-order-functions/higher-order-functions-018 pass
+higher-order-functions/higher-order-functions-019 pass
+higher-order-functions/higher-order-functions-020 pass
+higher-order-functions/higher-order-functions-021 pass
+higher-order-functions/higher-order-functions-022 pass
+higher-order-functions/higher-order-functions-023 pass
+higher-order-functions/higher-order-functions-024 pass
+higher-order-functions/higher-order-functions-025 pass
+higher-order-functions/higher-order-functions-026 pass
+higher-order-functions/higher-order-functions-027 pass
+higher-order-functions/higher-order-functions-028 pass
+higher-order-functions/higher-order-functions-029 pass
+higher-order-functions/higher-order-functions-030 pass
+higher-order-functions/higher-order-functions-031 pass
+higher-order-functions/higher-order-functions-032 pass
+higher-order-functions/higher-order-functions-033 pass
+higher-order-functions/higher-order-functions-034 pass
+higher-order-functions/higher-order-functions-035 pass
+higher-order-functions/higher-order-functions-036 pass
+higher-order-functions/higher-order-functions-037 pass
+higher-order-functions/higher-order-functions-038 pass
+higher-order-functions/higher-order-functions-039 pass
+higher-order-functions/higher-order-functions-040 pass
+higher-order-functions/higher-order-functions-041 pass
+higher-order-functions/higher-order-functions-042 pass
+higher-order-functions/higher-order-functions-043 pass
+higher-order-functions/higher-order-functions-044 pass
+higher-order-functions/higher-order-functions-045 pass
+higher-order-functions/higher-order-functions-046 pass
+higher-order-functions/higher-order-functions-047 pass
+higher-order-functions/higher-order-functions-048 pass
+higher-order-functions/higher-order-functions-049 pass
+higher-order-functions/higher-order-functions-050 pass
+higher-order-functions/higher-order-functions-051 pass
+higher-order-functions/higher-order-functions-052 pass
+higher-order-functions/higher-order-functions-053 pass
+higher-order-functions/higher-order-functions-054 pass
+higher-order-functions/higher-order-functions-055 pass
+higher-order-functions/higher-order-functions-056 pass
+higher-order-functions/higher-order-functions-057 pass
+higher-order-functions/higher-order-functions-058 pass
+higher-order-functions/higher-order-functions-059 pass
+higher-order-functions/higher-order-functions-060 pass
+higher-order-functions/higher-order-functions-061 pass
+higher-order-functions/higher-order-functions-062 pass
+higher-order-functions/higher-order-functions-063 pass
+higher-order-functions/higher-order-functions-064 pass
+higher-order-functions/higher-order-functions-065 pass
+higher-order-functions/higher-order-functions-066 pass
+higher-order-functions/higher-order-functions-068 pass
+higher-order-functions/higher-order-functions-070 pass
+higher-order-functions/higher-order-functions-073 pass
+higher-order-functions/higher-order-functions-074 pass
+higher-order-functions/higher-order-functions-076 pass
 id/id-014 pass
 import/import-0001 pass
 import/import-0101 pass
@@ -2020,7 +2112,14 @@ iterate/iterate-030 pass
 iterate/iterate-031 pass
 iterate/iterate-032 pass
 iterate/iterate-033 pass
-iterate/iterate-037 wrong-code
+iterate/iterate-034 pass
+iterate/iterate-037 pass
+iterate/iterate-038 pass
+iterate/iterate-039 pass
+iterate/iterate-040 pass
+iterate/iterate-041 pass
+iterate/iterate-042 pass
+iterate/iterate-043 pass
 iterate/iterate-901 pass
 iterate/iterate-902 pass
 key/key-001 pass
@@ -2128,7 +2227,9 @@ lre/lre-021 pass
 lre/lre-022 pass
 lre/lre-023 pass
 lre/lre-024 pass
+lre/lre-026 pass
 lre/lre-110 pass
+maps/maps-015 pass
 match/match-001 pass
 match/match-002 pass
 match/match-003 pass
@@ -2381,6 +2482,7 @@ message/message-0001 pass
 message/message-0002 pass
 message/message-0405 pass
 message/message-0406 pass
+message/message-0409 pass
 mode/mode-0001 pass
 mode/mode-0003 pass
 mode/mode-0005 pass
@@ -4529,6 +4631,7 @@ select/select-1804 pass
 select/select-1901 pass
 select/select-2001 pass
 select/select-2002 pass
+select/select-2003 pass
 select/select-2004 pass
 select/select-2005 pass
 select/select-2006 pass
@@ -4552,6 +4655,8 @@ select/select-2023 pass
 select/select-2024 pass
 select/select-2025 pass
 select/select-2026 pass
+select/select-2027 pass
+select/select-2028 pass
 select/select-2029 pass
 select/select-2030 pass
 select/select-2031 pass
@@ -4641,6 +4746,13 @@ select/select-7201 pass
 select/select-7301 pass
 select/select-7401 pass
 select/select-7501 pass
+seqtor/seqtor-043a pass
+seqtor/seqtor-043c pass
+seqtor/seqtor-043d pass
+seqtor/seqtor-043e pass
+seqtor/seqtor-043g pass
+seqtor/seqtor-043h pass
+seqtor/seqtor-043i pass
 sequence/sequence-0101 pass
 sequence/sequence-0102 pass
 sequence/sequence-0103 pass
@@ -4926,6 +5038,8 @@ string/string-130 pass
 string/string-131 pass
 string/string-132 pass
 string/string-133 pass
+string/string-134 pass
+string/string-135 pass
 strip-space/strip-space-001 pass
 strip-space/strip-space-002 pass
 strip-space/strip-space-003 pass
@@ -4959,6 +5073,8 @@ system-property/system-property-010 pass
 system-property/system-property-011 pass
 system-property/system-property-019 pass
 system-property/system-property-021 pass
+system-property/system-property-023 pass
+system-property/system-property-024 pass
 template/template-001 pass
 template/template-002 pass
 template/template-003 pass
@@ -5171,6 +5287,7 @@ variable/variable-0114 pass
 variable/variable-0115 pass
 variable/variable-0116 pass
 variable/variable-0117 pass
+variable/variable-0118 pass
 variable/variable-0122 pass
 variable/variable-0123 pass
 variable/variable-0201 pass

@@ -92,14 +92,30 @@ begin
   end;
 end;
 
+{ The cases of tests/data/xslt: NAME.xsl on NAME.xml (or <doc/>), the
+  result as Saxon gives it in NAME.out (or NAME.err, the error code); a
+  case where this library deliberately differs from Saxon (a Saxon
+  difference of the README) has its own result in NAME.ours ("error
+  CODE" or the output), which must differ from Saxon's (as bytes and
+  after the same trimming of an error); a NAME.ours without NAME.xsl is
+  an error. }
 procedure TestCases;
 var
   SR: TSearchRec;
   Name: string;
-  Expected: TLandrixXmlUtf8;
+  Expected, Ours, SaxonRaw: TLandrixXmlUtf8;
   Count: Integer;
 begin
   Count := 0;
+  if FindFirst(DataFolder + '*.ours', faAnyFile, SR) = 0 then
+    try
+      repeat
+        Check((Copy(SR.Name, 1, 1) <> '_') and FileExists(DataFolder + ChangeFileExt(SR.Name, '.xsl')),
+          SR.Name + ' belongs to a case');
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
   if FindFirst(DataFolder + '*.xsl', faAnyFile, SR) = 0 then
     try
       repeat
@@ -109,9 +125,26 @@ begin
         { the expected output as bytes (a string would lose what the
           platform's code page has not) }
         if FileExists(DataFolder + Name + '.err') then
-          Expected := U('error ' + Trim(LandrixXmlUtf8ToString(FileBytes(DataFolder + Name + '.err'))))
+        begin
+          SaxonRaw := FileBytes(DataFolder + Name + '.err');
+          Expected := U('error ' + Trim(LandrixXmlUtf8ToString(SaxonRaw)));
+        end
         else
-          Expected := FileBytes(DataFolder + Name + '.out');
+        begin
+          SaxonRaw := FileBytes(DataFolder + Name + '.out');
+          Expected := SaxonRaw;
+        end;
+        if FileExists(DataFolder + Name + '.ours') then
+        begin
+          Ours := FileBytes(DataFolder + Name + '.ours');
+          Check(Ours <> SaxonRaw, 'case ' + Name + ': NAME.ours differs from Saxon');
+          if Copy(Ours, 1, 6) = 'error ' then
+            Ours := U(Trim(LandrixXmlUtf8ToString(Ours)));
+          if Copy(Expected, 1, 6) = 'error ' then
+            Expected := U(Trim(LandrixXmlUtf8ToString(Expected)));
+          Check(Ours <> Expected, 'case ' + Name + ': NAME.ours differs from Saxon after trimming');
+          Expected := Ours;
+        end;
         CheckEqualsUtf8(Expected, RunCase(Name), 'case ' + Name);
         Inc(Count);
       until FindNext(SR) <> 0;
@@ -221,6 +254,120 @@ begin
     T.Free;
     Target.Free;
     Param.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ The text of an xsl:message for a function item at its top: the name
+  with its prefix as written or bound (fn:abs#1, f:x#1), function#N for
+  an inline function, a space between adjacent items; a name outside the
+  code page stays UTF-8. }
+procedure TestFunctionItemMessages;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  A: TLandrixXmlUtf8;
+begin
+  { U+6771 U+4EAC }
+  A := Utf8Bytes([$E6, $9D, $B1, $E4, $BA, $AC]);
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U('<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+      ' xmlns:f="urn:f" exclude-result-prefixes="f"><xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:function name="f:x"><xsl:param name="a"/><xsl:sequence select="$a"/></xsl:function>' +
+      '<xsl:function name="f:') + A + U('"><xsl:param name="a"/><xsl:sequence select="$a"/></xsl:function>' +
+      '<xsl:template match="/"><xsl:message select="abs#1"/><xsl:message select="function($a, $b) { $a }"/>' +
+      '<xsl:message select="f:x#1"/><xsl:message select="abs#1, f:x#1"/>' +
+      '<xsl:message>a<xsl:sequence select="1, abs#1"/>b</xsl:message>' +
+      '<xsl:message select="f:') + A + U('#1"/><r/></xsl:template></xsl:stylesheet>'), U(''));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckEqualsUtf8(U('<r/>'), T.TransformToUtf8(Source), 'the result');
+    CheckEquals(6, T.MessageCount, 'six messages');
+    if T.MessageCount = 6 then
+    begin
+      CheckEqualsUtf8(U('fn:abs#1'), T.Messages[0].TextUtf8, 'a built-in function');
+      CheckEqualsUtf8(U('function#2'), T.Messages[1].TextUtf8, 'an inline function');
+      CheckEqualsUtf8(U('f:x#1'), T.Messages[2].TextUtf8, 'a stylesheet function');
+      CheckEqualsUtf8(U('fn:abs#1 f:x#1'), T.Messages[3].TextUtf8, 'two adjacent items');
+      CheckEqualsUtf8(U('a1 fn:abs#1b'), T.Messages[4].TextUtf8, 'among text and an atomic value');
+      CheckEqualsUtf8(U('f:') + A + U('#1'), T.Messages[5].TextUtf8, 'a name outside the code page');
+    end;
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ Function items do not outlive a run: the API hands out trees, text and
+  messages only, so a function item reaches the host as text (a message)
+  or not at all. Parameters given as XPath expressions may be function
+  items (closures too); they are evaluated anew in each run, and two
+  transformers of one stylesheet keep their own. A function item in a
+  global variable is made again in each run, over that run's parameter. }
+procedure TestFunctionItemLifetime;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+    ' xmlns:xs="http://www.w3.org/2001/XMLSchema" exclude-result-prefixes="xs">' +
+    '<xsl:output omit-xml-declaration="yes"/>' +
+    '<xsl:param name="f" as="function(xs:integer) as xs:integer" select="function($x) { $x }"/>' +
+    '<xsl:param name="n" as="xs:integer" select="1"/>' +
+    '<xsl:variable name="g" select="function($x) { $f($x) + $n }"/>' +
+    '<xsl:template match="/"><xsl:message select="$g"/><r><xsl:value-of select="$g(10)"/></r></xsl:template>' +
+    '</xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T1, T2: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T1 := nil;
+  T2 := nil;
+  try
+    Sheet.LoadFromUtf8(U(Sheet1), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T1 := TLandrixXmlXsltTransformer.Create(Sheet);
+    T2 := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckEqualsUtf8(U('<r>11</r>'), T1.TransformToUtf8(Source), 'the defaults');
+    CheckEquals(1, T1.MessageCount, 'a message');
+    CheckEqualsUtf8(U('function#1'), T1.Messages[0].TextUtf8, 'a function item in a message');
+    T1.SetParameterXPath(U('f'), U('let $k := 5 return function($x) { $x * $k }'));
+    T2.SetParameterXPath(U('f'), U('abs#1'));
+    T2.SetParameter(U('n'), U('3'));
+    CheckEqualsUtf8(U('<r>51</r>'), T1.TransformToUtf8(Source), 'a closure as a parameter');
+    CheckEqualsUtf8(U('<r>13</r>'), T2.TransformToUtf8(Source), 'a function reference as a parameter');
+    CheckEqualsUtf8(U('<r>51</r>'), T1.TransformToUtf8(Source), 'the closure again in a second run');
+    T1.SetParameter(U('n'), U('2'));
+    CheckEqualsUtf8(U('<r>52</r>'), T1.TransformToUtf8(Source), 'the global closure over the new parameter');
+    T2.Free;
+    T2 := nil;
+    CheckEqualsUtf8(U('<r>52</r>'), T1.TransformToUtf8(Source), 'after the other transformer is gone');
+    T1.SetParameterXPath(U('f'), U('function($x) { $x }, 1'));
+    try
+      T1.TransformToUtf8(Source);
+      FailNotRaised('a sequence for a function parameter');
+    except
+      on E: ELandrixXmlXPathError do
+        CheckEqualsStr('XTTE0590', E.XPathCode, 'a sequence for a function parameter');
+    end;
+    T1.SetParameterXPath(U('f'), U('concat#2'));
+    try
+      T1.TransformToUtf8(Source);
+      FailNotRaised('a function of another arity');
+    except
+      on E: ELandrixXmlXPathError do
+        { function coercion: the arity is checked as in XPath }
+        CheckEqualsStr('XPTY0004', E.XPathCode, 'a function of another arity');
+    end;
+  finally
+    T2.Free;
+    T1.Free;
     Source.Free;
     Sheet.Free;
   end;
@@ -1090,6 +1237,12 @@ const
     '<xsl:analyze-string select="''a''" regex="a"><xsl:matching-substring>' +
     '<xsl:sequence select="f:r($k - 1)"/></xsl:matching-substring></xsl:analyze-string>' +
     '</xsl:otherwise></xsl:choose></xsl:function>';
+  { a stylesheet function that recurses through function items: a
+    function reference passed to a higher-order function and one called
+    through a variable of a function type }
+  HofDown = '<xsl:function name="f:h" as="xs:integer"><xsl:param name="k" as="xs:integer"/>' +
+    '<xsl:variable name="g" as="function(xs:integer) as xs:integer" select="f:h#1"/>' +
+    '<xsl:sequence select="if ($k le 0) then 0 else sum(for-each($k - 1, $g)) + 1"/></xsl:function>';
   Deep = '100000000';
   SelfApply = 'let $f := function($f, $k) { if ($k le 0) then 0 else $f($f, $k - 1) + 1 } return $f($f, ';
 var
@@ -1144,6 +1297,11 @@ begin
       '<xsl:value-of select="count($v//x)"/>', False), '400 template levels with the defaults');
     CheckEqualsStr('<r>200</r>', Run('', '<xsl:value-of select="' + SelfApply + '200)"/>', False),
       '200 levels of an inline function with the defaults');
+    { each level is a stylesheet function, for-each and a dynamic call:
+      the built-in function call takes much more stack per level in a
+      Delphi build (about 45 levels in 1 MB on Delphi 13 Win64) }
+    CheckEqualsStr('<r>30</r>', Run(HofDown, '<xsl:value-of select="f:h(30)"/>', False),
+      '30 levels of a function through function items with the defaults');
     if LandrixXmlDefaultMaxStackBytes > 0 then
     begin
       Limit(Down, '<xsl:value-of select="f:down(' + Deep + ')"/>', 'a function');
@@ -1162,6 +1320,7 @@ begin
       Limit('', '<xsl:value-of select="' + SelfApply + '100000)"/>', 'an inline function applied to itself');
       Limit(Down, '<xsl:value-of select="let $f := function($f, $k) { if ($k le 0) then 0 else f:down(1) + ' +
         '$f($f, $k - 1) } return $f($f, ' + Deep + ')"/>', 'an inline function and a stylesheet function');
+      Limit(HofDown, '<xsl:value-of select="f:h(' + Deep + ')"/>', 'a function through function items');
     end;
   finally
     Source.Free;
@@ -1827,6 +1986,8 @@ begin
   RegisterTest('Xslt.Cases', TestCases);
   RegisterTest('Xslt.Api', TestApi);
   RegisterTest('Xslt.NoSource', TestNoSource);
+  RegisterTest('Xslt.FunctionItemLifetime', TestFunctionItemLifetime);
+  RegisterTest('Xslt.FunctionItemMessages', TestFunctionItemMessages);
   RegisterTest('Xslt.Messages', TestMessages);
   RegisterTest('Xslt.SystemProperty', TestSystemProperty);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
