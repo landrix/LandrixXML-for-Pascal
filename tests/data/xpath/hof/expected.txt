@@ -474,3 +474,35 @@ xs:integer 2
 xs:integer 2
 # count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), -2))
 xs:integer 0
+# for-each(xs:untypedAtomic('n'), function($x as xs:NOTATION) { $x })
+error XPTY0117
+# function($x as xs:NOTATION) { $x }(xs:untypedAtomic('n'))
+error XPTY0117
+# function($x as xs:NOTATION) { $x }('n')
+error XPTY0004
+# (function($x as xs:integer) { $x })(abs#1)
+error XPTY0117
+# (function($x as xs:integer*) { $x })((1, abs#1))
+error FOTY0013
+# string-length((1, abs#1))
+error XPTY0004
+# abs((1, abs#1))
+error FOTY0013
+# /r/a ! (function-lookup#2)(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)()
+xs:integer 1
+xs:integer 1
+# /r/a ! function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)()
+xs:integer 1
+xs:integer 2
+# let $z := implicit-timezone() return function() { $z eq implicit-timezone() }()
+xs:boolean true
+# let $f := function() { current-dateTime#0() } return $f() eq current-dateTime()
+xs:boolean true
+# abs(xs:untypedAtomic('+INF'))
+xs:double INF
+# format-number(xs:untypedAtomic('+INF'), '0')
+xs:string Infinity
+# (function($x as xs:numeric) { $x })(xs:untypedAtomic('+INF'))
+error XPTY0004
+# format-number#2(xs:untypedAtomic('+INF'), '0')
+error XPTY0004

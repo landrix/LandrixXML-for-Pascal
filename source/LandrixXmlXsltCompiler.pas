@@ -514,7 +514,7 @@ function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
 function XsltArityArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Integer;
 { function-available(): an XPath function of the calling expression's
   profile or a function of the stylesheet's table (not the internal
-  global(), not document() with two arguments); while the table is still
+  global()); while the table is still
   empty (use-when) the XSLT functions of this processor; Arity -1: any }
 function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCompiled;
   const Uri, Local: TLandrixXmlUtf8; Arity: Integer): Boolean;
@@ -2197,14 +2197,25 @@ end;
   element-available() answer here; the others raise an error when
   called); an error in it is a static error. }
 function TCompiler.UseWhen(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): Boolean;
+const
+  { the signatures of the functions below as function items (as at run
+    time, see XsltSignatures), by tag }
+  Signatures: array[0..5] of string = (
+    'function(xs:string) as xs:string',
+    'function(xs:string) as xs:boolean',
+    'function(xs:string, xs:integer) as xs:boolean',
+    'function(xs:string) as xs:boolean',
+    'function() as xs:anyURI?',
+    'function(xs:string?) as xs:anyURI?');
 var
   Ctx: TLandrixXmlXPathStaticContext;
   Prefixes: TLandrixXmlUtf8Array;
   Uri: TLandrixXmlUtf8;
-  I: Integer;
+  I, J, N: Integer;
   Expr: TLandrixXmlXPathExpression;
   Def: TLandrixXmlXPathFunctionDef;
   Focus: TLandrixXmlXPathFocus;
+  T: TLandrixXmlXPathSequenceType;
 begin
   Result := True;
   if FUseWhenEvaluator = nil then
@@ -2213,13 +2224,27 @@ begin
     FUseWhenEvaluator := TLandrixXmlXPathEvaluator.Create(FUseWhenTree);
     FUseWhenDefs := TObjectList.Create;
     FUseWhenFunctions := TList.Create;
-    for I := 0 to 5 do
-    begin
-      Def := TLandrixXmlXPathFunctionDef.Create;
-      Def.Host := UseWhenHost;
-      Def.Tag := I;
-      FUseWhenDefs.Add(Def);
-      FUseWhenFunctions.Add(Def);
+    Ctx := TLandrixXmlXPathStaticContext.Create;
+    try
+      Ctx.Profile := xppSaxon;
+      for I := 0 to 5 do
+      begin
+        Def := TLandrixXmlXPathFunctionDef.Create;
+        Def.Host := UseWhenHost;
+        Def.Tag := I;
+        FUseWhenDefs.Add(Def);
+        FUseWhenFunctions.Add(Def);
+        { the parameter and result types (a function test on a
+          reference such as system-property#1) }
+        T := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Signatures[I]), Ctx);
+        N := LandrixXmlXPathTypePartCount(T) - 1;
+        SetLength(Def.ParamTypes, N);
+        for J := 0 to N - 1 do
+          Def.ParamTypes[J] := LandrixXmlXPathTypePart(T, J);
+        Def.ResultType := LandrixXmlXPathTypePart(T, N);
+      end;
+    finally
+      Ctx.Free;
     end;
     FUseWhenEvaluator.Functions := FUseWhenFunctions;
     FUseWhenTrue := TLandrixXmlXPathExpression.Create('true()', nil);
@@ -5512,8 +5537,7 @@ begin
   end;
   for I := 0 to Integer(Length(FC.FunctionNames)) - 1 do
     if (FC.FunctionNames[I] = Local) and (FC.FunctionUris[I] = Uri) and
-      ((Arity < 0) or (FC.FunctionArities[I] = Arity)) and (I <> XfnGlobal) and
-      not ((Local = 'document') and (FC.FunctionArities[I] = 2) and (Uri = LandrixXmlXPathFunctionNamespace)) then
+      ((Arity < 0) or (FC.FunctionArities[I] = Arity)) and (I <> XfnGlobal) then
     begin
       Result := True;
       Exit;

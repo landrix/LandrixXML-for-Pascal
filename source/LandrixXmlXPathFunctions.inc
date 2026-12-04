@@ -81,19 +81,39 @@ begin
   end
   else
   begin
+    { atomized first, as the arguments of the built-ins (OptAtom,
+      CallStrArg): a function item is FOTY0013 (XPath 3.1 section
+      3.1.5.2), also as the only item or one too many; Saxon reports
+      XPTY0117 for one function item to an atomic parameter (of an
+      inline function, or of an XSLT function such as key#2 called
+      dynamically), and XPTY0004 when some built-ins' single-item
+      argument has more items (string-length, not abs). Saxon
+      difference: function-item-argument }
     A := Atomize(S);
     Result := LandrixXmlXPathEmpty;
     for I := 0 to A.Count - 1 do
     begin
       Item := A.Items[I];
-      { no value has the type xs:NOTATION }
+      { no value has the type xs:NOTATION; an untypedAtomic would be cast
+        to it (namespace-sensitive): XPTY0117 as for xs:QName below }
       if T.AtomicType = xikNone then
+      begin
+        if (Item.Kind = xikUntypedAtomic) and not AsXPath20 then
+          Fail('XPTY0117', FunctionName + ': xs:untypedAtomic does not convert to xs:NOTATION');
         Fail('XPTY0004', FunctionName + ': ' + KindName(Item.Kind) + ' does not match xs:NOTATION');
+      end;
       { an untypedAtomic does not become a QName (namespace-sensitive):
         XPath 3.1 has an error code of its own for it }
       if (Item.Kind = xikUntypedAtomic) and (T.AtomicType = xikQName) and not AsXPath20 then
         Fail('XPTY0117', FunctionName + ': xs:untypedAtomic does not convert to xs:QName');
-      if (Item.Kind = xikUntypedAtomic) and (T.AtomicType <> xikAnyAtomic) and (T.AtomicType <> xikUntypedAtomic) then
+      { an untypedAtomic to a numeric type is cast to xs:double (XPath 3.1
+        section 3.1.5.2), not by the rules of the xs:numeric cast (which
+        takes no "+INF"): format-number(xs:untypedAtomic('+INF'), '0'); Saxon
+        does so where a static call binds the argument. Saxon difference:
+        untyped-numeric-argument }
+      if (Item.Kind = xikUntypedAtomic) and (T.AtomicType = xikNumeric) then
+        Item := CastTo(Item, xikDouble, AsXPath20)
+      else if (Item.Kind = xikUntypedAtomic) and (T.AtomicType <> xikAnyAtomic) and (T.AtomicType <> xikUntypedAtomic) then
         Item := CastTo(Item, T.AtomicType, AsXPath20)
       else
       begin
@@ -2782,7 +2802,9 @@ begin
               ' is not supported (only the code point collation)');
         end;
       end
-      else
+      { XPath 1.0 compatibility mode: a literal () is the default
+        collation too (as Saxon); another empty sequence becomes '' }
+      else if not ((FExpr.Profile = xppSaxon) and (ArgCount > 2) and LiteralEmpty(2)) then
         CheckCollation(2);
     xfnDistinctValues, xfnMin, xfnMax:
       CheckCollation(1);
@@ -3794,6 +3816,10 @@ begin
       end;
     xfnFunctionLookup:
       begin
+        { called through the item function-lookup#2 the focus is the one
+          the reference took (F&O 3.1 section 1.7.4, as lang#1); Saxon's
+          result does not follow that focus (position() gives 1 on every
+          item). Saxon difference: function-lookup-focus }
         A := SigArg(0);
         B := SigArg(1);
         Result := LookupFunctionItem(A.Items[0], B.Items[0], Context, Position, Size, ContextItem);
@@ -4160,10 +4186,11 @@ begin
     xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
       begin
         { in XPath 1.0 compatibility mode the union constructor takes the
-          first item (the function conversion rules of 1.0) }
+          first item (the function conversion rules of 1.0), before it is
+          atomized (as Saxon: a function item after it is no error) }
         if (Id = xfnXsNumeric) and Xp10 then
         begin
-          A := Atomize(Arg(0));
+          A := Atomize(FirstOnly(Arg(0)));
           if A.Count = 0 then
             Exit;
           Item := A.Items[0];

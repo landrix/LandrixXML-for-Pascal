@@ -618,7 +618,7 @@ parameters, attributes, comments, processing instructions,
 ### XSLT: the specification, not Saxon
 
 Where Saxon departs from XSLT 2.0, the XSLT units follow Saxon, except
-in the cases below, which follow the specification (the last four are
+in the cases below, which follow the specification (the last seven are
 cases of the XPath evaluator, also outside XSLT). The code of each
 case carries the comment `Saxon difference: name` with the name given
 at the end of the entry; `tools/check-forbidden.py` fails on an entry
@@ -679,6 +679,29 @@ without such a comment and on a comment without an entry.
   when it is evaluated without a current node); Saxon gives the empty
   sequence there (cases in `tests/data/xpath/hof/ours.txt`) (mark
   `function-lookup-current`).
+- A function item as an argument of an atomic type is atomized and
+  raises FOTY0013 (XPath 3.1 section 3.1.5.2), also when it is one item
+  too many; Saxon reports XPTY0117 for one function item to the atomic
+  parameter of an inline function or of a function called dynamically
+  (`(function($x as xs:integer) { $x })(abs#1)`,
+  `key#2('k', abs#1)`) and XPTY0004 for some built-ins' single-item
+  argument with more items (`string-length((1, abs#1))`, while
+  `abs((1, abs#1))` is FOTY0013 there too) (cases in
+  `tests/data/xpath/hof/ours.txt`) (mark `function-item-argument`).
+- The function item `function-lookup#2` takes the focus where the
+  reference is evaluated, as other focus-dependent functions do (F&O 3.1
+  section 1.7.4), so a function it finds through a dynamic call sees
+  that focus; Saxon's result does not follow it
+  (`/r/a ! (function-lookup#2)(QName(..., 'position'), 0)()` gives 1
+  for every `a`) (cases in
+  `tests/data/xpath/hof/ours.txt`) (mark `function-lookup-focus`).
+- An `xs:untypedAtomic` for a parameter of type `xs:numeric` is cast
+  to `xs:double` (XPath 3.1 section 3.1.5.2), so `"+INF"` gives INF in
+  every call; Saxon does so where a static call binds the argument
+  and reports XPTY0004 where a dynamic call supplies it
+  (`format-number#2(xs:untypedAtomic('+INF'), '0')`) and for an inline
+  function's parameter (cases in `tests/data/xpath/hof/ours.txt`) (mark
+  `untyped-numeric-argument`).
 
 ## Limitations
 
@@ -1136,7 +1159,14 @@ Differences from Xerces, also on purpose:
   `current-grouping-key#0` raise XTDE1061 and XTDE1071 where the
   reference is evaluated (as Saxon, also when it is never called), and
   `regex-group#1` called through the item converts its argument and
-  gives the empty string (as Saxon).
+  gives the empty string (as Saxon). The other XSLT functions (`doc`,
+  `doc-available`, `document`, `key`, `format-number`, `unparsed-text`
+  and the rest) convert their arguments to their signature as XPath 2.0
+  does in a static call outside backwards compatible processing, in a
+  dynamic call and in a partial application alike: `doc(42)`,
+  `doc#1(42)` and `doc(?)(42)` raise XPTY0004, an untyped value or an
+  `xs:anyURI` is taken (as Saxon). `format-number` takes the empty
+  sequence as the name of the unnamed decimal format (as Saxon).
   An inline function `function($a as T, $b) as R { body }` (types
   optional: `item()*`; a parameter declared twice raises XQST0039; an
   empty body `{}` returns the empty sequence) takes the values of the
@@ -1159,7 +1189,9 @@ Differences from Xerces, also on purpose:
   (FOER0000). `function-name` of an inline function is the empty
   sequence. An inline function item stays valid after its expression
   and its evaluator are freed, unless it took nodes (from its
-  variables) or its body refers to a user function: then it belongs to
+  variables) or its body refers to a user function or to
+  `implicit-timezone`, `current-dateTime`, `current-date` or
+  `current-time` (a call or a reference): then it belongs to
   the evaluator that made it, as a function reference does (FOER0000
   in another evaluator; with nodes also after `ClearCache` and the other
   changes of the dynamic context listed above). A function item among
@@ -1167,7 +1199,10 @@ Differences from Xerces, also on purpose:
   still raises FOER0000 when the inline function calls it in another
   evaluator. The dynamic context of
   the body (current date and time, implicit time zone, documents) is
-  that of the evaluator that calls it. In XSLT the braces of an inline
+  that of the evaluator that calls it; for a body that reads the clock
+  or the implicit time zone that is the evaluator that made it (the
+  implicit time zone of comparisons in a body without those calls is
+  the caller's). In XSLT the braces of an inline
   function inside an attribute value template are fine
   (`a="{function() {1}()}"`).
   `instance of function(*)` and a declared type `function(*)` take every

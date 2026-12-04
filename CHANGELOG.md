@@ -178,6 +178,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without a source document and an initial template or mode starts with
   `xsl:initial-template`. 5,761 applicable cases (was 5,643), 5,461 pass
   (was 5,344).
+- Two more cases where the XPath evaluator follows the specification
+  instead of Saxon are listed in the README: a function item as an
+  argument of an atomic type raises FOTY0013 (Saxon: XPTY0117 for one
+  item in a dynamic call or to an inline function, XPTY0004 for some built-ins' argument with more items; mark
+  `function-item-argument`), and the function item `function-lookup#2`
+  takes the focus of the reference (mark `function-lookup-focus`).
+- An `xs:untypedAtomic` for an `xs:numeric` parameter is cast to
+  `xs:double`, so `(function($x as xs:numeric) { $x })(xs:untypedAtomic('+INF'))`
+  gives INF (it raised FORG0001 by the rules of the `xs:numeric` cast);
+  Saxon raises XPTY0004 where a dynamic call supplies the argument (mark
+  `untyped-numeric-argument`).
+
+### Fixed
+
+- The XSLT functions (`doc`, `doc-available`, `document`, `key`,
+  `format-number`, `unparsed-text`, `resolve-uri`, `system-property`
+  and the others) convert their arguments to their signature in a
+  static call outside backwards compatible processing, in a dynamic call
+  and in a partial application alike: `doc(42)`, `doc#1(42)` and
+  `doc(?)(42)` all raise XPTY0004 (`doc#1(42)` gave FODC0002,
+  `doc-available#1(42)` false), an untyped value or `xs:anyURI` is
+  taken (as Saxon).
+- `format-number` in XSLT takes the empty sequence as the name of the
+  unnamed decimal format (`format-number#3(12, '0', ())` raised
+  XPTY0004), also in a backwards compatible stylesheet; an empty or
+  blank name raises FODF1280 (it gave the unnamed format), as Saxon.
+- `function-available('document', 2)` is true at run time (as
+  `function-lookup` finds `document#2`); in `use-when` it stays false,
+  as in Saxon.
+- In `use-when`, `system-property#1`, `function-available#1` and `#2`,
+  `element-available#1`, `static-base-uri#0` and `resolve-uri#1` have
+  their signatures (`system-property#1 instance of function(xs:string)
+  as xs:string` was false and removed the element).
+- An inline function whose body calls or refers to `implicit-timezone`,
+  `current-dateTime`, `current-date` or `current-time` belongs to the
+  evaluator that made it (FOER0000 in another one), as one that calls a
+  user function: it read the time zone and the clock of the evaluator
+  that called it.
+- In a backwards compatible stylesheet `deep-equal(1, 1, ())` is true
+  (the default collation, as Saxon; it raised XPTY0004) and
+  `xs:numeric((1, abs#1))` takes the first item before it is atomized
+  (1, as Saxon; it raised FOTY0013).
+- An `xs:untypedAtomic` argument for an `xs:NOTATION` parameter (an
+  inline function, a function coercion) raises XPTY0117 in the Saxon
+  profile, as for `xs:QName` (it raised XPTY0004).
 
 ## Releases
 

@@ -104,7 +104,8 @@ type
                         number of parameters; Slots = the parameters' slots, then one slot per captured
                         variable; ParamTypes; SequenceType = the result type (Declared False: none); Op and
                         Slot = the first slot and the slot after the last of the body's own range;
-                        FunctionFlags = [xffVolatile] if the body calls or refers to a user function }
+                        FunctionFlags = [xffVolatile] if the body calls or refers to a user function
+                        or to implicit-timezone, current-dateTime, current-date or current-time }
     ,
     xakPlaceholder,   { "?" as an argument (XPath 3.0): only as a child of xakPartialApply }
     xakPartialApply   { f(1, ?) or E(?, 2) (XPath 3.0): Children = the function expression (an xakFunctionRef
@@ -3514,10 +3515,19 @@ begin
   FNodes[Result].Slot := FSlotCount;
   { a body that calls or refers to a user function depends on the
     evaluator's function list (also one with fn:function-lookup, which
-    may find one) }
+    may find one); one that reads the implicit time zone (also the one-
+    argument form of adjust-*-to-timezone) or the clock is
+    bound to its evaluator too: another one may have another time zone
+    or clock than the one the item was made in }
   for I := Result + 1 to FCount - 1 do
     if (FNodes[I].Kind in [xakFunction, xakFunctionRef]) and ((FNodes[I].Op < 0) or
-      (FNodes[I].Op = Ord(xfnFunctionLookup))) then
+      (FNodes[I].Op = Ord(xfnFunctionLookup)) or (FNodes[I].Op = Ord(xfnImplicitTimezone)) or
+      (FNodes[I].Op = Ord(xfnCurrentDateTime)) or (FNodes[I].Op = Ord(xfnCurrentDate)) or
+      (FNodes[I].Op = Ord(xfnCurrentTime)) or
+      (((FNodes[I].Op = Ord(xfnAdjustDateTimeToTimezone)) or (FNodes[I].Op = Ord(xfnAdjustDateToTimezone)) or
+      (FNodes[I].Op = Ord(xfnAdjustTimeToTimezone))) and
+      (((FNodes[I].Kind = xakFunction) and (Length(FNodes[I].Children) = 1)) or
+      ((FNodes[I].Kind = xakFunctionRef) and (FNodes[I].Arity = 1))))) then
       FNodes[Result].FunctionFlags := [xffVolatile];
   { Level is this function's: the scopes inside it are closed }
   FScopeCount := Level - 1;

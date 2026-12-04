@@ -316,8 +316,8 @@ type
       reads): current() without a current item is XTDE1360 there, as Saxon,
       XPDY0002 elsewhere }
     FInFunction: Boolean;
-    { set by HostCompatible for the Host call it makes with the converted
-      arguments }
+    { set by HostCompatible and HostConverted for the Host call they make
+      with the converted arguments }
     FArgumentsConverted: Boolean;
     { disable-output-escaping: the text nodes made at the top of a sequence
       (xsl:function, a template with as) from raw text, in the order made;
@@ -391,6 +391,10 @@ type
     function FirstStringSeq(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function FirstNumberSeq(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function HostCompatible(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+      const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    { Host for the other callers: the arguments of an XSLT function
+      converted to its signature, then Host }
+    function HostConverted(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     procedure Fail(Instr: TXsltInstr; const Code, Msg: string);
     procedure CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string);
@@ -2235,8 +2239,10 @@ begin
     XfnFormatNumber2, XfnFormatNumber3:
       begin
         A[0] := FirstNumberSeq(A[0]);
+        { the name stays empty if it is (the unnamed format) }
         for I := 1 to Integer(High(A)) do
-          A[I] := FirstStringSeq(A[I]);
+          if (I = 1) or (A[I].Count > 0) then
+            A[I] := FirstStringSeq(A[I]);
       end;
     XfnSystemProperty, XfnFunctionAvailable1, XfnElementAvailable, XfnFunctionAvailable2:
       A[0] := FirstStringSeq(A[0]);
@@ -2249,6 +2255,29 @@ begin
   else
     { the others take no argument, or one XPath 1.0 does not have }
   end;
+  FArgumentsConverted := True;
+  Result := Host(Evaluator, Def, A, Focus);
+end;
+
+{ the function conversion rules of XPath 2.0 for the arguments of an
+  XSLT function, by its signature (SetSignature), for a static call, a
+  function item and a partial application alike: XPTY0004 for doc(42) or
+  doc(xs:QName(...)), untyped values cast (as Saxon) }
+function TRun.HostConverted(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+  const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  A: array of TLandrixXmlXPathSequence;
+  I: Integer;
+  Name: string;
+begin
+  A := nil;
+  SetLength(A, Length(Args));
+  Name := LandrixXmlUtf8ToString(FC.FunctionNames[Def.Tag]) + '()';
+  for I := 0 to Integer(High(Args)) do
+    if I < Length(Def.ParamTypes) then
+      A[I] := Evaluator.ConvertSequence(Args[I], Def.ParamTypes[I], Name)
+    else
+      A[I] := Args[I];
   FArgumentsConverted := True;
   Result := Host(Evaluator, Def, A, Focus);
 end;
@@ -2283,6 +2312,13 @@ begin
     Evaluator.CallerExpression.XPath10Compatible then
   begin
     Result := HostCompatible(Evaluator, Def, Args, Focus);
+    Exit;
+  end;
+  { the other callers: the arguments of an XSLT function converted to
+    its signature (the global() of the processor has none) }
+  if not FArgumentsConverted and (Def.Tag < FC.UserFunctionBase) and (Length(Def.ParamTypes) > 0) then
+  begin
+    Result := HostConverted(Evaluator, Def, Args, Focus);
     Exit;
   end;
   FArgumentsConverted := False;
@@ -5518,14 +5554,24 @@ function TRun.FormatNumber(const Args: array of TLandrixXmlXPathSequence): TLand
 var
   Value, Picture, Name: TLandrixXmlUtf8;
   It: TLandrixXmlXPathItem;
+  S: TLandrixXmlXPathSequence;
   K, Scale: Integer;
   Scaled: Boolean;
 begin
   Picture := FEvaluator.ItemString(FEvaluator.ConvertSequence(Args[1], FStringType, 'format-number()').Items[0]);
+  { the name xs:string?: the empty sequence is the unnamed format, an
+    empty name is no name (FODF1280; both as Saxon) }
   Name := '';
   if High(Args) >= 2 then
-    Name := Trim8(FEvaluator.ItemString(FEvaluator.ConvertSequence(Args[2], FStringType,
-      'format-number()').Items[0]));
+  begin
+    S := FEvaluator.ConvertSequence(Args[2], FOptionalStringType, 'format-number()');
+    if S.Count > 0 then
+    begin
+      Name := Trim8(FEvaluator.ItemString(S.Items[0]));
+      if Name = '' then
+        raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): an empty decimal format name');
+    end;
+  end;
   { an EQName in no namespace (Q, empty braces, the local name) }
   K := Pos8('}', Name);
   if (Copy(Name, 1, 2) = 'Q{') and (K > 0) and (Trim8(Copy(Name, 3, K - 3)) = '') then

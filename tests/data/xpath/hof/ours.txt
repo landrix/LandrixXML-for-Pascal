@@ -15,3 +15,28 @@ xs:integer 0
 ; current node); Saxon finds none outside XSLT.
 # count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'current'), 0))
 xs:integer 1
+; Saxon difference: function-item-argument. An argument of an atomic
+; type is atomized first, so a function item there is FOTY0013, also as
+; one item too many; Saxon reports XPTY0117 for one function item to the
+; atomic parameter of an inline function or a dynamic call and XPTY0004
+; for some built-ins' single-item argument with more items
+; (string-length, not abs; an equal case, a sequence type, in c.txt).
+# (function($x as xs:integer) { $x })(abs#1)
+error FOTY0013
+# string-length((1, abs#1))
+error FOTY0013
+; Saxon difference: function-lookup-focus. Through the item
+; function-lookup#2 the focus is the one the reference took (F&O 3.1
+; section 1.7.4); Saxon's result does not follow that focus (the static
+; call, an equal case, in c.txt).
+# /r/a ! (function-lookup#2)(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)()
+xs:integer 1
+xs:integer 2
+; Saxon difference: untyped-numeric-argument. An untypedAtomic to a
+; parameter of type xs:numeric is cast to xs:double (XPath 3.1 section
+; 3.1.5.2), so "+INF" is INF also in a dynamic call; Saxon reports
+; XPTY0004 there (the static calls, equal cases, in c.txt).
+# (function($x as xs:numeric) { $x })(xs:untypedAtomic('+INF'))
+xs:double INF
+# format-number#2(xs:untypedAtomic('+INF'), '0')
+xs:string Infinity

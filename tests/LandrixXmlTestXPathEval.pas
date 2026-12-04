@@ -3759,6 +3759,16 @@ begin
     Zone := Item('let $g := implicit-timezone#0 return function() { $g() }');
     CheckEqualsStr('PT0S', CallIn(First, Zone), 'a captured implicit-timezone#0');
     CheckEqualsStr('error FOER0000', CallIn(Second, Zone), 'a captured implicit-timezone#0 in another evaluator');
+    { a body that reads the implicit time zone or the clock (a call or a
+      reference) belongs to the evaluator that made it }
+    Zone := Item('let $z := implicit-timezone() return function() { $z eq implicit-timezone() }');
+    CheckEqualsStr('true', CallIn(First, Zone), 'a body that calls implicit-timezone()');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Zone), 'a body that calls implicit-timezone() in another evaluator');
+    Zone := Item('function() { current-dateTime#0() instance of xs:dateTime }');
+    CheckEqualsStr('true', CallIn(First, Zone), 'a body that refers to current-dateTime#0');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Zone), 'a body that refers to current-dateTime#0 in another evaluator');
+    Zone := Item('function() { current-date() instance of xs:date and current-time() instance of xs:time }');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Zone), 'a body that calls current-date() in another evaluator');
     { names compared as they are, not through a code page }
     CheckEqualsStr('false', ValueOf(U('function($x as element(') + Bytes([$E7, $94, $B2]) +
       U(')) {1} instance of function(element(') + Bytes([$E4, $B9, $99]) + U(')) as item()*')),
