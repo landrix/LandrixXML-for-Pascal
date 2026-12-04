@@ -102,23 +102,77 @@ begin
   Result := Copy(S, P + 1, MaxInt);
 end;
 
-{ The cases of Folder (c.txt, d.xml) in Profile against the results in
-  the file ExpectedName, which Source (Saxon, an oracle) computed. }
-procedure RunCases(const Folder, Name, ExpectedName, Source: string; Profile: TLandrixXmlXPathProfile);
+{ ours.txt of a folder: the cases where this library deliberately
+  differs from Saxon (the specification instead), in the form of
+  expected.txt ("# EXPRESSION", then the result lines); lines starting
+  with ";" and empty lines are skipped. LoadOurs reads it into Exprs and Wants (both
+  empty without the file) and fails a check on a result line before the
+  first case, a case without a result and a case listed twice; the
+  result: the number of cases. }
+function LoadOurs(const Folder, Name: string; out Exprs, Wants: TLandrixXmlUtf8Array): Integer;
 var
-  Cases, Expected: TLandrixXmlUtf8Array;
+  Rows: TLandrixXmlUtf8Array;
+  I, K: Integer;
+begin
+  Exprs := nil;
+  Wants := nil;
+  Rows := nil;
+  Result := 0;
+  if not FileExists(Folder + 'ours.txt') then
+    Exit;
+  Rows := Lines(Folder + 'ours.txt');
+  for I := 0 to Integer(Length(Rows)) - 1 do
+    if (Rows[I] = '') or (Copy(Rows[I], 1, 1) = ';') then
+      Continue
+    else if Copy(Rows[I], 1, 2) = '# ' then
+    begin
+      for K := 0 to Result - 1 do
+        Check(Exprs[K] <> Copy(Rows[I], 3, MaxInt), Name + ': ours.txt lists ' +
+          LandrixXmlUtf8ToString(Copy(Rows[I], 3, MaxInt)) + ' twice');
+      Check((Result = 0) or (Wants[Result - 1] <> ''), Name + ': a result for every case of ours.txt');
+      SetLength(Exprs, Result + 1);
+      SetLength(Wants, Result + 1);
+      Exprs[Result] := Copy(Rows[I], 3, MaxInt);
+      Wants[Result] := '';
+      Inc(Result);
+    end
+    else
+    begin
+      Check(Result > 0, Name + ': no result line before the first case of ours.txt');
+      if Result > 0 then
+        Wants[Result - 1] := Wants[Result - 1] + Rows[I] + #10;
+    end;
+  Check((Result = 0) or (Wants[Result - 1] <> ''), Name + ': a result for every case of ours.txt');
+  Check(FileExists(Folder + 'ours.txt') = (Result > 0), Name + ': cases in ours.txt');
+end;
+
+{ The cases of Folder (c.txt, d.xml) in Profile against the results in
+  the file ExpectedName, which Source (Saxon, an oracle) computed; a
+  case in the folder's ours.txt has the result given there, which must
+  differ from Source's. The result: the number of cases of ours.txt
+  checked. }
+function RunCases(const Folder, Name, ExpectedName, Source: string; Profile: TLandrixXmlXPathProfile): Integer;
+var
+  Cases, Expected, OursExprs, OursWants: TLandrixXmlUtf8Array;
+  OursUsed: array of Boolean;
   Tree: TLandrixXmlXPathTree;
   Context: TLandrixXmlXPathStaticContext;
   Evaluator: TLandrixXmlXPathEvaluator;
   Expr: TLandrixXmlXPathExpression;
   R: TLandrixXmlXPathResult;
   Got, Want: TLandrixXmlUtf8;
-  I, K, E, Count, Mismatches, Base: Integer;
+  I, K, E, Count, Mismatches, Base, OursCount, O: Integer;
   Head, Rest, Prefix: TLandrixXmlUtf8;
   Report: string;
 begin
   Cases := Lines(Folder + 'c.txt');
   Expected := Lines(Folder + ExpectedName);
+  Result := 0;
+  OursCount := LoadOurs(Folder, Name, OursExprs, OursWants);
+  OursUsed := nil;
+  SetLength(OursUsed, OursCount);
+  for O := 0 to OursCount - 1 do
+    OursUsed[O] := False;
   Tree := TLandrixXmlXPathTree.Create;
   Context := TLandrixXmlXPathStaticContext.Create;
   Context.Profile := Profile;
@@ -187,6 +241,16 @@ begin
             Inc(E);
           end;
         end;
+        for O := 0 to OursCount - 1 do
+          if OursExprs[O] = Rest then
+          begin
+            Check(OursWants[O] <> Want, Name + ': ' + LandrixXmlUtf8ToString(Rest) + ' differs from ' + Source +
+              ' (ours.txt)');
+            Want := OursWants[O];
+            if not OursUsed[O] then
+              Inc(Result);
+            OursUsed[O] := True;
+          end;
         if Got <> Want then
         begin
           Inc(Mismatches);
@@ -197,6 +261,8 @@ begin
       end;
     end;
     Check(Count > 0, Name + ': cases present');
+    for O := 0 to OursCount - 1 do
+      Check(OursUsed[O], Name + ': ' + LandrixXmlUtf8ToString(OursExprs[O]) + ' of ours.txt is a case of c.txt');
     { no expected results without a case }
     while (E < Length(Expected)) and (Copy(Expected[E], 1, 2) <> '# ') do
       Inc(E);
@@ -211,16 +277,16 @@ begin
 end;
 
 { a folder of tests/data/xpath: the expected results come from Saxon }
-procedure RunFolder(const Name: string);
+function RunFolder(const Name: string): Integer;
 begin
-  RunCases(DataFolder(Name), Name, 'expected.txt', 'saxon', xppSaxon);
+  Result := RunCases(DataFolder(Name), Name, 'expected.txt', 'saxon', xppSaxon);
 end;
 
 procedure TestSaxonCases;
 var
   SR: TSearchRec;
   Names: TStringList;
-  I: Integer;
+  I, Checked: Integer;
 begin
   Names := TStringList.Create;
   try
@@ -236,8 +302,16 @@ begin
     end;
     Names.Sort;
     Check(Names.Count > 0, 'XPath test folders present');
+    Checked := 0;
     for I := 0 to Names.Count - 1 do
-      RunFolder(Names[I]);
+      if Names[I] = 'partialapply' then
+        Checked := RunFolder(Names[I])
+      else
+        RunFolder(Names[I]);
+    { the deliberate differences from Saxon were checked (a missing
+      ours.txt or c.txt would let a return to Saxon's result pass) }
+    CheckEquals(2, Checked, 'partialapply: the cases of ours.txt checked (mark ' +
+      'partial-application-focus)');
   finally
     Names.Free;
   end;
@@ -3938,6 +4012,251 @@ begin
   end;
 end;
 
+{ Partial function application (XPath 3.0, Saxon profile): the items
+  outlive their expression, keep the evaluator of their target or of the
+  nodes among their fixed arguments, count towards MaxDepth when called,
+  and a long chain of them is freed without recursion. }
+procedure TestPartialApplication;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  First, Second: TLandrixXmlXPathEvaluator;
+  Host: THostFunctions;
+  Functions: TList;
+  Def: TLandrixXmlXPathFunctionDef;
+  Call, Step, Step2: TLandrixXmlXPathExpression;
+  Pure, Nodes, Hosted, Closure, Chain: TLandrixXmlXPathSequence;
+  Coerce: TLandrixXmlXPathSequenceType;
+  F, K: Integer;
+
+  function Item(const S: string): TLandrixXmlXPathSequence;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(U(S), Context);
+    try
+      Result := First.EvaluateSequence(E, 0);
+    finally
+      E.Free;
+    end;
+  end;
+
+  procedure UseCall(const Text: string);
+  begin
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U(Text), Context);
+  end;
+
+  { the item made by evaluating Text 100,000 times, $f bound to the item
+    before (first Pure) }
+  procedure BuildChain(const Text: string);
+  var
+    I: Integer;
+  begin
+    Step.Free;
+    Step := nil;
+    Step := TLandrixXmlXPathExpression.Create(U(Text), Context);
+    Chain := Pure;
+    for I := 1 to 100000 do
+    begin
+      First.BindValue(F, Chain);
+      Chain := First.EvaluateSequence(Step, 0);
+    end;
+    First.BindValue(F, LandrixXmlXPathEmpty);
+  end;
+
+  { the error code of parsing S in a profile, or '' }
+  function ParseCode(const S: string; Profile: TLandrixXmlXPathProfile): string;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    Result := '';
+    Context.Profile := Profile;
+    try
+      try
+        E := TLandrixXmlXPathExpression.Create(U(S), Context);
+        E.Free;
+      except
+        on X: ELandrixXmlXPathError do
+          Result := X.XPathCode;
+      end;
+    finally
+      Context.Profile := xppSaxon;
+    end;
+  end;
+
+  function CallIn(Evaluator: TLandrixXmlXPathEvaluator; const Value: TLandrixXmlXPathSequence): string;
+  begin
+    Evaluator.BindValue(F, Value);
+    try
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Host := THostFunctions.Create;
+  Functions := TList.Create;
+  First := nil;
+  Second := nil;
+  Call := nil;
+  Step := nil;
+  Step2 := nil;
+  try
+    Tree.LoadFromUtf8(U('<r><a>x</a><b/></r>'));
+    Context.Profile := xppSaxon;
+    Context.AddNamespace(U('h'), U('urn:h'));
+    K := Context.DeclareFunction(U('urn:h'), U('double'), 1);
+    Context.SetFunctionFlags(K, []);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Def.Name := 'h:double';
+    Def.Host := Host.Call;
+    Def.Tag := 2;
+    Functions.Add(Def);
+    Host.DoubleExpr := TLandrixXmlXPathExpression.Create(U('. * 2'), nil);
+    F := Context.DeclareVariable(U('f'));
+    First := TLandrixXmlXPathEvaluator.Create(Tree);
+    First.Functions := Functions;
+    First.SetGlobalCount(Context.VariableCount);
+    Second := TLandrixXmlXPathEvaluator.Create(Tree);
+    Second.Functions := Functions;
+    Second.SetGlobalCount(Context.VariableCount);
+    { the items, their expressions freed }
+    Pure := Item('substring(?, 2, ?)');
+    Nodes := Item('function($n, $s) { concat($n, $s) }(/r/a, ?)');
+    Hosted := Item('h:double(?)');
+    Closure := Item('let $k := 10 return function($a, $b) { $a * $k + $b }(?, 5)');
+    UseCall('$f(''abcd'', 2)');
+    CheckEqualsStr('bc', CallIn(First, Pure), 'a partial application after its expression is freed');
+    CheckEqualsStr('bc', CallIn(Second, Pure), 'a built-in without nodes in another evaluator');
+    UseCall('$f(''y'')');
+    CheckEqualsStr('xy', CallIn(First, Nodes), 'a fixed node argument');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Nodes), 'its nodes belong to the first evaluator');
+    UseCall('$f(4)');
+    CheckEqualsStr('8', CallIn(First, Hosted), 'a host function');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Hosted), 'a user function belongs to the first evaluator');
+    CheckEqualsStr('45', CallIn(First, Closure), 'an inline function with a captured value');
+    CheckEqualsStr('45', CallIn(Second, Closure), 'the same in another evaluator');
+    UseCall('function-arity($f), empty(function-name($f))');
+    CheckEqualsStr('2 true', CallIn(First, Pure), 'the arity and the name of a partial application');
+    { each call counts towards MaxDepth: the partial application and abs }
+    UseCall('$f(-1)');
+    Pure := Item('abs(?)');
+    First.MaxDepth := 1;
+    CheckEqualsStr('error FOER0000', CallIn(First, Pure), 'a partial application and abs#1 are two levels');
+    First.MaxDepth := 500;
+    CheckEqualsStr('1', CallIn(First, Pure), 'two levels within MaxDepth');
+    { a question mark that is no placeholder (the lookup operator) is not
+      supported; neither placeholders nor the arrow operator exist in the
+      XPath 2.0 profile }
+    CheckEqualsStr('XPST0003', ParseCode('abs(?x)', xppSaxon), 'a lookup in an argument');
+    CheckEqualsStr('XPST0003', ParseCode('abs(?1)', xppSaxon), 'a numeric lookup in an argument');
+    CheckEqualsStr('', ParseCode('abs(?)', xppSaxon), 'a placeholder');
+    CheckEqualsStr('XPST0003', ParseCode('abs(?)', xppXPath20), 'a placeholder in XPath 2.0');
+    CheckEqualsStr('XPST0003', ParseCode('1 => abs()', xppXPath20), 'the arrow operator in XPath 2.0');
+    { a chain of partial applications: stops at MaxDepth when called, and
+      is freed without recursion }
+    Step := TLandrixXmlXPathExpression.Create(U('$f(?)'), Context);
+    Chain := Pure;
+    for K := 1 to 100000 do
+    begin
+      First.BindValue(F, Chain);
+      Chain := First.EvaluateSequence(Step, 0);
+    end;
+    CheckEqualsStr('error FOER0000', CallIn(First, Chain), 'a chain of 100,000 partial applications');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a chain of 100,000 partial applications freed');
+    { chains through captured values: each item holds the one before as a
+      fixed argument or as a captured variable; freed without recursion }
+    Step.Free;
+    Step := nil;
+    Step := TLandrixXmlXPathExpression.Create(U('function($p, $x) { $x }($f, ?)'), Context);
+    Chain := Pure;
+    for K := 1 to 100000 do
+    begin
+      First.BindValue(F, Chain);
+      Chain := First.EvaluateSequence(Step, 0);
+    end;
+    UseCall('$f(7)');
+    CheckEqualsStr('7', CallIn(First, Chain), 'the last of 100,000 items holding the one before as an argument');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a chain of 100,000 fixed arguments freed');
+    Step.Free;
+    Step := nil;
+    Step := TLandrixXmlXPathExpression.Create(U('let $g := $f return function() { count($g) }'), Context);
+    Chain := Pure;
+    for K := 1 to 100000 do
+    begin
+      First.BindValue(F, Chain);
+      Chain := First.EvaluateSequence(Step, 0);
+    end;
+    UseCall('$f()');
+    CheckEqualsStr('1', CallIn(First, Chain), 'the last of 100,000 closures holding the one before');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a chain of 100,000 closures freed');
+    { the item before held twice }
+    BuildChain('function($p, $q, $x) { $x }($f, $f, ?)');
+    UseCall('$f(7)');
+    CheckEqualsStr('7', CallIn(First, Chain), 'the last of 100,000 items holding the one before twice');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a chain of 100,000 items holding the one before twice freed');
+    { the item before held as the focus of a reference }
+    BuildChain('$f ! lang(?)');
+    UseCall('function-arity($f)');
+    CheckEqualsStr('1', CallIn(First, Chain), 'the last of 100,000 items holding the one before as a focus');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a chain of 100,000 items holding the one before as a focus freed');
+    { coerced items, partial applications and closures in turn }
+    Step.Free;
+    Step := nil;
+    Step := TLandrixXmlXPathExpression.Create(U('function($p, $x) { $x }($f, ?)'), Context);
+    Step2 := TLandrixXmlXPathExpression.Create(U('let $g := $f return function($x) { if (empty($g)) then 0 else $x }'),
+      Context);
+    Coerce := LandrixXmlXPathParseSequenceType(U('function(xs:integer) as xs:integer'), Context);
+    Chain := Item('abs#1');
+    for K := 1 to 100000 do
+    begin
+      First.BindValue(F, Chain);
+      case K mod 3 of
+        0: Chain := First.EvaluateSequence(Step, 0);
+        1: Chain := First.EvaluateSequence(Step2, 0);
+      else
+        Chain := First.ConvertSequence(Chain, Coerce, 'test');
+      end;
+    end;
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    UseCall('$f(7)');
+    CheckEqualsStr('7', CallIn(First, Chain), 'the last of a mixed chain of 100,000 (its closures do not call the item before)');
+    First.BindValue(F, LandrixXmlXPathEmpty);
+    Chain := LandrixXmlXPathEmpty;
+    Check(True, 'a mixed chain of 100,000 freed');
+    Second.BindValue(F, LandrixXmlXPathEmpty);
+  finally
+    Step.Free;
+    Step2.Free;
+    Call.Free;
+    First.Free;
+    Second.Free;
+    for K := 0 to Integer(Functions.Count) - 1 do
+      TObject(Functions[K]).Free;
+    Functions.Free;
+    Host.DoubleExpr.Free;
+    Host.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { The stack budget in MatchesPattern (one level per step) and StackBase
   (the budget counted from a frame further out). }
 procedure TestPatternStackBudget;
@@ -4284,6 +4603,7 @@ begin
   RegisterTest('XPathEval.FunctionItems', TestFunctionItems);
   RegisterTest('XPathEval.InlineFunctions', TestInlineFunctions);
   RegisterTest('XPathEval.FunctionCoercion', TestFunctionCoercion);
+  RegisterTest('XPathEval.PartialApplication', TestPartialApplication);
   RegisterTest('XPathEval.MatchesPattern', TestMatchesPattern);
   RegisterTest('XPathEval.PatternNumericComponents', TestPatternNumericComponents);
   RegisterTest('XPathEval.AxisShortCuts', TestAxisShortCuts);

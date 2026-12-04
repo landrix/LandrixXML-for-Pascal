@@ -594,7 +594,8 @@ parameters, attributes, comments, processing instructions,
 ### XSLT: the specification, not Saxon
 
 Where Saxon departs from XSLT 2.0, the XSLT units follow Saxon, except
-in the cases below, which follow the specification. The code of each
+in the cases below, which follow the specification (the last one is a
+case of the XPath evaluator, also outside XSLT). The code of each
 case carries the comment `Saxon difference: name` with the name given
 at the end of the entry; `tools/check-forbidden.py` fails on an entry
 without such a comment and on a comment without an entry.
@@ -634,6 +635,12 @@ without such a comment and on a comment without an entry.
   Saxon reports `XPST0010`; `xsl:use-when` on it is `XTSE0150` whatever
   its value, where Saxon accepts `true()` and reports `XPST0010` for
   `false()` (mark `simplified-root`).
+- A partial application of a focus-dependent function (`lang(?)`,
+  XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
+  partial application is evaluated, as a function reference such as
+  `lang#1` does (F&O 3.1 section 1.7.4); Saxon uses the focus of the
+  later call (cases in `tests/data/xpath/partialapply/ours.txt`) (mark
+  `partial-application-focus`).
 
 ## Limitations
 
@@ -1046,8 +1053,9 @@ Differences from Xerces, also on purpose:
   (`function($a as xs:integer, $b) as xs:integer { $a + $b }`, see
   below) and dynamic function calls
   (`$f(-3)`, `(abs#1)(-3)`, `abs#1(-3)[1]`), with `function-name` and
-  `function-arity`; partial application (`?`), the
-  arrow operator, `function-lookup` and the higher-order functions such
+  `function-arity`, partial function application (`substring(?, 2)`,
+  see below) and the arrow operator (`$s => upper-case()`);
+  `function-lookup` and the higher-order functions such
   as `for-each`, `filter` and `sort` with a function are still to come.
   A reference to a function that depends on the focus (`position#0`,
   `name#0`, `lang#1`) takes the focus when it is evaluated, as F&O 3.1
@@ -1169,6 +1177,37 @@ Differences from Xerces, also on purpose:
   against `function(map(*)) as item()*`) raises an unsupported error
   (FOER0000) until there are maps and arrays; function coercion to such
   a type wraps the item as it does for any other type.
+  Partial function application (XPath 3.1 section 3.1.5.4): a static
+  or dynamic call with the placeholder `?` for some arguments
+  (`substring(?, 2, ?)`, `$f(1, ?)`, `f:add(?, 10)` of an XSLT
+  stylesheet function) gives a function item instead of calling the
+  function. Its arity is the number of placeholders, it has no name
+  (`function-name` gives the empty sequence), and its signature is that
+  of the function at the placeholders, with the function's result
+  type. The other arguments are evaluated and converted to the
+  function's parameter types when the partial application is
+  evaluated, with the error of the conversion there (XPTY0004,
+  FOTY0013, FORG0001, ...), not when it is called; the arguments of a
+  call are converted to the parameter types of the partial
+  application. A
+  dynamic call with another number of arguments than the arity of the
+  function raises XPTY0004, a static one XPST0017. A partial
+  application of a focus-dependent function (`lang(?)`) uses the focus
+  of the partial application, as for a function reference (F&O 3.1
+  section 1.7.4; Saxon differs, see
+  [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon)). The item belongs to the evaluator of its function;
+  if a fixed argument holds nodes, to the evaluator that made it
+  (FOER0000 in another one, as above). Each call counts against
+  `MaxDepth` and the stack budget, so a long chain of partial
+  applications stops cleanly (FOER0000). The arrow operator (XPath 3.1
+  section 3.21) `E => f(a)`, `E => $f(a)` and `E => (expr)(a)` calls
+  the function with `E` as its first argument; it binds tighter than
+  the arithmetic operators and looser than unary minus (`-1 => abs()`
+  is 1), and may be chained (`(1 to 3) => sum() => string()`); a
+  wildcard is no function name there (`1 => fn:*()` is XPST0003).
+  Neither exists in the `xppXPath20` profile (XPST0003). A `?` that is
+  no placeholder (the lookup operator of XPath 3.1) is not supported
+  yet (XPST0003).
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of

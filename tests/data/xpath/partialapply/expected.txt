@@ -1,0 +1,224 @@
+# function-name(substring(?, 1))
+# function-name(abs(?))
+# function-arity(substring(?, 1, ?))
+xs:integer 2
+# substring(?, 1, 2)('abcdef')
+xs:string ab
+# concat(?, 'x')('a')
+xs:string ax
+# concat(?, ?, ?)('a', 'b', 'c')
+xs:string abc
+# function-arity(concat(?, 'x', ?))
+xs:integer 2
+# let $f := substring(?, 'x') return $f('abc')
+error XPTY0004
+# abs#1(?, 1)
+error XPTY0004
+# abs(?) instance of function(xs:numeric?) as xs:numeric?
+xs:boolean true
+# abs(?) instance of function(item()*) as item()*
+xs:boolean false
+# let $f := function($a as xs:integer, $b) { $a + $b } return $f(?, 2)(1)
+xs:integer 3
+# let $f := function($a as xs:integer, $b) { $a + $b } return $f(?, 2) instance of function(xs:integer) as item()*
+xs:boolean true
+# let $f := function($a as xs:integer, $b) { $a + $b } return $f(?, 2) instance of function(item()*) as item()*
+xs:boolean false
+# substring(?, ?, ?)(?, 2, ?)('abcdef', 3)
+xs:string bcd
+# (//*)[1] ! name(?)(.)
+xs:string r
+# function-name(name(?))
+# -1 => abs()
+xs:integer 1
+# 'abc' => substring(2)
+xs:string bc
+# 'abc' => upper-case() => lower-case()
+xs:string abc
+# let $f := function($a) { $a * 2 } return 2 => $f()
+xs:integer 4
+# (1, 2) => count()
+xs:integer 2
+# 1 => (function($a) { $a + 1 })()
+xs:integer 2
+# ('a' => concat(?, 'b'))('c')
+xs:string acb
+# 'a' => concat('b', ?)
+function
+# 1 + 2 => string()
+error XPTY0004
+# 1 => xs:string()
+xs:string 1
+# 'a' => Q{http://www.w3.org/2005/xpath-functions}upper-case()
+xs:string A
+# (1 => string()) cast as xs:integer
+xs:integer 1
+# 1 => string() cast as xs:integer
+xs:integer 1
+# 2 => string() || 'x'
+xs:string 2x
+# - 1 => abs()
+xs:integer 1
+# -(1 => abs())
+xs:integer -1
+# 1 instance of xs:integer => not()
+error XPST0003
+# 1 => not() instance of xs:boolean
+xs:boolean true
+# let $f := abs#1 return $f(?)(-3)
+xs:integer 3
+# function-name(let $f := abs#1 return $f(?))
+# substring(?, 'x')
+error XPTY0004
+# substring((), ?)
+function
+# substring((), ?)(1)
+xs:string 
+# let $f := substring#2 return $f((1,2), ?)
+error XPTY0004
+# count(?)
+function
+# count(?)((1,2,3))
+xs:integer 3
+# (1, 2)[. => string() = '2']
+xs:integer 2
+# 1 =>abs()
+xs:integer 1
+# 1=>abs()
+xs:integer 1
+# 1 => abs(?)
+error XPST0017
+# function-name(1 => abs(?))
+error XPST0017
+# function-arity(1 => substring(?, ?))
+error XPTY0004
+# string-join(?, '-')(('a', 'b'))
+xs:string a-b
+# position(?)
+error XPST0017
+# current-dateTime(?)
+error XPST0017
+# abs(? )
+function
+# abs(?,)
+error XPST0003
+# xs:integer(?)('5')
+xs:integer 5
+# function-arity(concat(?, ?))
+xs:integer 2
+# true(?)
+error XPST0017
+# error(?) instance of function(xs:QName?) as item()?
+xs:boolean true
+# 1 => $nope()
+error XPST0008
+# 1 => (abs#1, abs#1)()
+error XPTY0004
+# 'a' => (function($x, $y) { $x || $y })('b')
+xs:string ab
+# 1 => abs#1()
+error XPST0003
+# 1 => abs
+error XPST0003
+# (1, 2, 3) ! (. => string())
+xs:string 1
+xs:string 2
+xs:string 3
+# 'a' => concat('b') => concat('c')
+xs:string abc
+# 'x' => substring-before(?)
+function
+# ('xay' => substring-before(?))('a')
+xs:string x
+# let $f := function($a, $b, $c) { $a || $b || $c } return $f(?, 'b', ?)('a', 'c')
+xs:string abc
+# let $f := function($a, $b, $c) { $a || $b || $c } return $f(?, 'b', ?)(?, 'c')('a')
+xs:string abc
+# let $f := function($a, $b, $c) { $a || $b || $c } return function-arity($f(?, ?, ?))
+xs:integer 3
+# let $f := function($a as xs:integer) as xs:string { string($a) } return $f(?) instance of function(xs:integer) as xs:string
+xs:boolean true
+# let $f := function($a as xs:integer) as xs:string { string($a) } return $f(?) instance of function(xs:decimal) as xs:string
+xs:boolean false
+# let $f := function($a as xs:integer) as xs:string { string($a) } return $f(?)('1')
+error XPTY0004
+# let $f := abs#1 return $f(?)('x')
+error XPTY0004
+# substring(?, 1)(1)
+error XPTY0004
+# let $a := /r/a return name(?)($a[1])
+xs:string a
+# let $p := /r/a[1] ! name(?) return $p(/r/b)
+xs:string b
+# (/r/a) ! (position(), last())
+xs:integer 1
+xs:integer 2
+xs:integer 2
+xs:integer 2
+# /r/a[1] ! name#1(.)
+xs:string a
+# lang(?, /r/a[1])('de')
+xs:boolean true
+# string-join(('a', 'b'), ?)('-')
+xs:string a-b
+# for $i in 1 to 3 return substring(?, $i, 1)('abc')
+xs:string a
+xs:string b
+xs:string c
+# sum(?)((1, 2))
+xs:integer 3
+# 1 => -abs()
+error XPST0003
+# -1 => abs() => string()
+xs:string 1
+# 1 => string() = '1'
+xs:boolean true
+# let $f := /r/a[1] ! lang#1 return $f('de')
+xs:boolean true
+# let $f := /r/a[1] ! name#0 return $f()
+xs:string a
+# let $f := /r/a[1] ! name(.) return $f
+xs:string a
+# let $f := /r/a[1] ! function($l) { lang($l) } return 1
+xs:integer 1
+# let $f := /r/a[1] ! local-name#0 return $f()
+xs:string a
+# let $f := /r/b ! lang#1 return $f('de')
+xs:boolean true
+# let $f := /r/b ! lang(?, .) return $f('de')
+xs:boolean true
+# /r/a[1] ! lang(?)('de')
+xs:boolean true
+# (/r/a[1], /r/b) ! lang(?)('de')
+xs:boolean true
+xs:boolean true
+# /r/a[1] ! (let $f := lang(?) return $f('de'))
+xs:boolean true
+# round((), ?)('bad')
+error XPTY0004
+# round((), ?)(1.5)
+error XPTY0004
+# round(?, 1)('x')
+error XPTY0004
+# function-arity(concat(?, abs#1))
+error FOTY0013
+# round(?, xs:untypedAtomic('bad'))
+error FORG0001
+# 1 => fn:*()
+error XPST0003
+# 1 => *:abs()
+error XPST0003
+# 1 => *()
+error XPST0003
+# 1 => xs:*()
+error XPST0003
+# 1 => Q{urn:x}*()
+error XPST0003
+# *:abs#1
+error XPST0003
+# *:abs(1)
+error XPST0003
+# let $f := /r/a[1] ! lang(?) return $f('de')
+xs:boolean false
+# let $f := lang(?) return /r/a[1] ! $f('de')
+xs:boolean true

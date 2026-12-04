@@ -100,6 +100,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   error code of its own (as Saxon). A test that depends on a map or
   array type still raises an unsupported error (FOER0000). In the QT3
   run of the Saxon profile 14 more cases pass (18,299 of 20,768).
+- Partial function application and the arrow operator in the XPath
+  profile `xppSaxon` (XPath 3.1 sections 3.1.5.4 and 3.21). A static or
+  dynamic call with the placeholder `?` (`substring(?, 2, ?)`,
+  `$f(1, ?)`, also of host, user, inline and XSLT stylesheet functions
+  and of other partial applications) gives a function item: arity the
+  number of placeholders, no name, the signature of the function at the
+  placeholders. The other arguments are evaluated and converted to the
+  function's parameter types when the partial application is evaluated
+  (the conversion's error there: XPTY0004, FOTY0013, FORG0001, ...); the
+  arguments of a call are converted to the parameter types of the
+  partial application. A partial application of a focus-dependent
+  function (`lang(?)`) takes the focus where it is evaluated, as
+  `lang#1` does (Saxon uses the focus of the call; see the README list
+  "XSLT: the specification, not Saxon"). The item belongs to the evaluator of its function, or
+  to the evaluator that made it when a fixed argument holds nodes; each
+  call counts against `MaxDepth`. `E => f(a)`, `E => $f(a)` and
+  `E => (expr)(a)` call the function with `E` as the first argument; the
+  arrow binds tighter than arithmetic and looser than unary minus; a
+  wildcard after it (`1 => fn:*()`) is XPST0003. A `?`
+  that is no placeholder (the lookup operator) raises XPST0003 for now.
+  Both stay syntax errors in `xppXPath20`. In the QT3 run of the Saxon
+  profile 47 more cases pass (18,346 of 20,768).
 
 ### Changed
 

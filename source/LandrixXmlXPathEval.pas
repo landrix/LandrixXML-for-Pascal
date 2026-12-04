@@ -524,6 +524,8 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalPartialApply(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function CallCode(Id: TLandrixXmlXPathFunctionId; Arity: Integer; out Ref: IInterface): TLandrixXmlXPathCode;
     function CallFunctionItem(const Item: TLandrixXmlXPathItem;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -887,9 +889,12 @@ type
     (run through a trampoline, the code of the call name($1, ..., $N)) or
     to a user function of the static context (one with a body or one the
     host implements), an inline function with the values it captured, or
-    a function item coerced to a function type. Partial applications will
-    be a further kind; only the call and the signature look at the kind. }
-  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced);
+    a function item coerced to a function type, or a partial application
+    of a function item; only the call and the signature look at the
+    kind. }
+  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced, fkPartial);
+
+  TFunctionCaptures = array of TLandrixXmlXPathSequence;
 
   { The payload of a function item (never changed after construction).
     Function items have no identity: the payload's address means nothing. }
@@ -917,14 +922,18 @@ type
     DefIndex: Integer;
     DefSerial: Int64;
     { fkInline: the node of the inline function in Code and the values of
-      the variables it captured (in the order of its children) }
+      the variables it captured (in the order of its children); fkPartial:
+      the arguments of the target, those of the placeholders empty }
     Node: Integer;
-    Captures: array of TLandrixXmlXPathSequence;
+    Captures: TFunctionCaptures;
+    { fkPartial: the argument positions of the placeholders, in order }
+    Placeholders: array of Integer;
     { fkUser: the declared types of the definition when the reference was
-      made }
+      made; fkPartial: the target's parameter types of the placeholders
+      and its result type }
     Signature: TFunctionSignature;
-    { fkCoerced: the function item coerced and the function type (its
-      signature) }
+    { fkCoerced and fkPartial: the function item coerced or applied;
+      fkCoerced: the function type (its signature) }
     Target: TLandrixXmlXPathItem;
     CoercedType: TLandrixXmlXPathSequenceType;
     { the identity of the evaluator the item depends on (a user function,
@@ -1047,25 +1056,106 @@ begin
   Result := Self;
 end;
 
-{ A chain of coerced items (each the only holder of the next) is freed in
-  a loop: each inner one gives up its target before it is released, so
-  the release does not recurse through the chain (a caller may build
-  any number of wrappers). }
+type
+  { The fields of a function value that may hold other values (the
+    others hold compiled code and identity markers only), moved out
+    of a value freed inside the release of another one (see
+    TFunctionValue.Destroy) }
+  TFunctionFields = class
+  public
+    Target: TLandrixXmlXPathItem;
+    Captures: TFunctionCaptures;
+    FocusItem: TLandrixXmlXPathSequence;
+  end;
+
+threadvar
+  { True while a function value of this thread releases its fields }
+  ReleaseBusy: Boolean;
+  { the TList of the TFunctionFields still to free (nil if none); a
+    plain pointer, as threadvars are not finalized }
+  ReleaseQueue: Pointer;
+
+{ Frees the queued fields, last first, until the queue is empty (freeing
+  some may queue more); after an error the rest is freed too, in the
+  same loop, then the first error goes on (later ones are dropped) }
+procedure DrainReleaseQueue(Queue: TList);
+var
+  Fields: TObject;
+  FirstError: Pointer;
+begin
+  FirstError := nil;
+  while Queue.Count > 0 do
+  begin
+    Fields := TObject(Queue[Queue.Count - 1]);
+    Queue.Delete(Queue.Count - 1);
+    try
+      Fields.Free;
+    except
+      if FirstError = nil then
+        FirstError := AcquireExceptionObject;
+    end;
+  end;
+  if FirstError <> nil then
+    raise TObject(FirstError);
+end;
+
+{ Releasing a function value releases what it holds (its target,
+  captured values, focus item), which may be function values holding
+  others, and so on: a chain of any length and shape. So that this does
+  not recurse, the release is a trampoline. The outermost destructor of
+  a thread releases its own fields; every function value freed meanwhile
+  only moves its fields into a TFunctionFields on the queue and returns,
+  and the outermost one frees the queued fields one by one until none
+  are left. The stack depth stays the same whatever the chain. }
 destructor TFunctionValue.Destroy;
 var
-  Inner: TFunctionValue;
-  Next: TLandrixXmlXPathItem;
+  Fields: TFunctionFields;
+  Queue: TList;
 begin
-  while (Kind = fkCoerced) and (Target.Kind = xikFunction) and (Target.Payload <> nil) do
+  { holds no other value (CodeRef holds compiled code, Owner and
+    ContextOwner are identity markers): released as it is }
+  if (Target.Payload = nil) and (Captures = nil) and (FocusItem.Items = nil) then
   begin
-    Inner := TFunctionValue(Target.Payload.Instance);
-    if (Inner.Kind <> fkCoerced) or (Inner.RefCount <> 1) then
-      Break;
-    Next := Inner.Target;
-    Inner.Target.Payload := nil;
-    { releases Inner, whose target is empty now }
-    Target := Next;
-    Next.Payload := nil;
+    inherited Destroy;
+    Exit;
+  end;
+  if ReleaseBusy then
+  begin
+    Fields := TFunctionFields.Create;
+    try
+      if ReleaseQueue = nil then
+        ReleaseQueue := TList.Create;
+      TList(ReleaseQueue).Add(Fields);
+    except
+      Fields.Free;
+      raise;
+    end;
+    { moved: the references go to Fields, none is released here }
+    Fields.Target := Target;
+    Target.Payload := nil;
+    Fields.Captures := Captures;
+    Captures := nil;
+    Fields.FocusItem := FocusItem;
+    FocusItem.Items := nil;
+  end
+  else
+  begin
+    ReleaseBusy := True;
+    try
+      try
+        Target.Payload := nil;
+        Captures := nil;
+        FocusItem.Items := nil;
+      finally
+        if ReleaseQueue <> nil then
+          DrainReleaseQueue(TList(ReleaseQueue));
+      end;
+    finally
+      Queue := TList(ReleaseQueue);
+      ReleaseQueue := nil;
+      ReleaseBusy := False;
+      Queue.Free;
+    end;
   end;
   inherited Destroy;
 end;
@@ -2757,6 +2847,39 @@ begin
   end;
 end;
 
+{ The call of a partial application: the arguments in the places of the
+  placeholders (converted to the parameter types of the partial
+  application), copies of the fixed ones in the others, the target
+  called with them. It counts towards MaxDepth
+  and MaxStackBytes as the other calls of a function item. }
+function CallPartial(E: TLandrixXmlXPathEvaluator; F: TFunctionValue;
+  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Values: array of TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Values := nil;
+  E.EnterUser(@Values);
+  Inc(E.FDepth);
+  try
+    SetLength(Values, Length(F.Captures));
+    { the fixed arguments as copies: a host function may change the
+      items of its arguments }
+    for I := 0 to Integer(Length(F.Captures)) - 1 do
+    begin
+      Values[I].Items := Copy(F.Captures[I].Items, 0, F.Captures[I].Count);
+      Values[I].Count := F.Captures[I].Count;
+    end;
+    { the arguments converted to the parameter types of the partial
+      application (a target may not look at an argument at all) }
+    for I := 0 to Integer(Length(Args)) - 1 do
+      Values[F.Placeholders[I]] := E.ConvertTo(Args[I], F.Signature.Params[I], FunctionItemName(F), False);
+    Result := E.CallFunctionItem(F.Target, Values);
+  finally
+    Dec(E.FDepth);
+  end;
+end;
+
 { SequenceType matching: instance of, treat as. }
 function TLandrixXmlXPathEvaluator.SequenceMatches(const S: TLandrixXmlXPathSequence;
   const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -4323,7 +4446,7 @@ begin
     { "." too: a pattern's predicates are evaluated on nodes }
     xakGeneralCompare, xakValueCompare, xakAnd, xakOr, xakString, xakCastable, xakUnion, xakSome, xakEvery,
     xakStep, xakEmpty, xakRoot, xakContextItem, xakIntersectExcept, xakNodeCompare, xakInstanceOf,
-    xakFunctionRef, xakInlineFunction:
+    xakFunctionRef, xakInlineFunction, xakPartialApply:
       Result := False;
     xakTreat:
       Result := MayBeNumeric(Nodes, Nodes[Index].Children[0]);
@@ -5615,6 +5738,8 @@ begin
       EvalDynamicCall(Index, Context, Position, Size, ContextItem, Output);
     xakInlineFunction:
       EvalInlineFunction(Index, Context, Position, Size, ContextItem, Output);
+    xakPartialApply:
+      EvalPartialApply(Index, Context, Position, Size, ContextItem, Output);
   end;
 end;
 
@@ -6605,6 +6730,84 @@ begin
   LandrixXmlXPathAppend(Output, Item);
 end;
 
+{ A partial application f(1, ?) or E(?, 2): the function item (one, of
+  the arity of the arguments: XPTY0004 otherwise), the fixed arguments
+  evaluated now and converted to its parameter types (XPTY0004 here, as
+  Saxon), the placeholders left open. The result has the parameter types
+  of the placeholders and the result type of the target, no name, and
+  belongs to the evaluator the target belongs to, or to this one if a
+  fixed argument has nodes. }
+procedure TLandrixXmlXPathEvaluator.EvalPartialApply(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Callee, V: TLandrixXmlXPathSequence;
+  T, F: TFunctionValue;
+  Sig: TFunctionSignature;
+  Item: TLandrixXmlXPathItem;
+  I, J, K, Count: Integer;
+  HasNodes: Boolean;
+begin
+  { for a static call the function: a reference that takes the focus
+    here, as lang#1 does (F&O 3.1 section 1.7.4), not the focus of a
+    later call. Saxon difference: partial-application-focus }
+  Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Callee.Count <> 1 then
+    Fail('XPTY0004', 'a partial function application needs one function item, not ' + IntToStr(Callee.Count) +
+      ' items');
+  if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+    Fail('XPTY0004', 'a partial function application needs a function item, not ' +
+      KindName(Callee.Items[0].Kind));
+  T := ItemFunction(Callee.Items[0]);
+  Count := Integer(Length(FNodes[Index].Children)) - 1;
+  if Count <> T.Arity then
+    Fail('XPTY0004', 'the function ' + FunctionItemName(T) + ' is applied to ' + IntToStr(Count) + ' arguments');
+  Sig := ItemSignature(Self, T);
+  F := TFunctionValue.Create;
+  InitItem(Item, xikFunction);
+  Item.Payload := F;
+  F.Kind := fkPartial;
+  F.Arity := FNodes[Index].Arity;
+  F.Target := Callee.Items[0];
+  F.FocusNode := -1;
+  F.FocusItem := LandrixXmlXPathEmpty;
+  SetLength(F.Captures, Count);
+  SetLength(F.Placeholders, F.Arity);
+  SetLength(F.Signature.Params, F.Arity);
+  F.Signature.ResultType := Sig.ResultType;
+  HasNodes := False;
+  K := 0;
+  for I := 0 to Count - 1 do
+    if FNodes[FNodes[Index].Children[I + 1]].Kind = xakPlaceholder then
+    begin
+      F.Placeholders[K] := I;
+      F.Signature.Params[K] := Sig.Params[I];
+      F.Captures[I] := LandrixXmlXPathEmpty;
+      Inc(K);
+    end
+    else
+    begin
+      V := ConvertTo(Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem), Sig.Params[I],
+        FunctionItemName(T), False);
+      { a copy: the item keeps no array another sequence may share }
+      { Count only once the copy is there }
+      F.Captures[I].Items := Copy(V.Items, 0, V.Count);
+      F.Captures[I].Count := V.Count;
+      for J := 0 to V.Count - 1 do
+        if V.Items[J].Kind = xikNode then
+          HasNodes := True;
+    end;
+  F.Owner := T.Owner;
+  F.ContextOwner := T.ContextOwner;
+  if HasNodes then
+  begin
+    F.Owner := FIdentity;
+    F.ContextOwner := FContextIdentity;
+  end;
+  Output.Items := nil;
+  Output.Count := 0;
+  LandrixXmlXPathAppend(Output, Item);
+end;
+
 { The call of an inline function: the arguments converted to the
   parameter types, then the body in a block of locals of its own (its
   parameters, the captured values, its own variables), without a focus,
@@ -6752,6 +6955,11 @@ begin
   if F.Kind = fkCoerced then
   begin
     Result := CallCoerced(Self, F, Args);
+    Exit;
+  end;
+  if F.Kind = fkPartial then
+  begin
+    Result := CallPartial(Self, F, Args);
     Exit;
   end;
   if F.Kind = fkUser then

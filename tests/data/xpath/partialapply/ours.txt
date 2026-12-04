@@ -1,0 +1,8 @@
+; Saxon difference: partial-application-focus. A partial application of a
+; focus-dependent function takes the focus where it is evaluated (F&O 3.1
+; section 1.7.4, as a reference such as lang#1 does); expected.txt holds
+; Saxon's results, which use the focus of the call.
+# let $f := /r/a[1] ! lang(?) return $f('de')
+xs:boolean true
+# let $f := lang(?) return /r/a[1] ! $f('de')
+xs:boolean false

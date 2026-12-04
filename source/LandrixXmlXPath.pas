@@ -105,6 +105,11 @@ type
                         variable; ParamTypes; SequenceType = the result type (Declared False: none); Op and
                         Slot = the first slot and the slot after the last of the body's own range;
                         FunctionFlags = [xffVolatile] if the body calls or refers to a user function }
+    ,
+    xakPlaceholder,   { "?" as an argument (XPath 3.0): only as a child of xakPartialApply }
+    xakPartialApply   { f(1, ?) or E(?, 2) (XPath 3.0): Children = the function expression (an xakFunctionRef
+                        of the arity of the call for a static one), then the arguments, xakPlaceholder for
+                        each "?"; Arity = the number of placeholders }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -1217,6 +1222,7 @@ type
     function ParseTreat: Integer;
     function ParseCastable: Integer;
     function ParseCast: Integer;
+    function ParseArrow: Integer;
     function ParseUnary: Integer;
     function ParseSimpleMap: Integer;
     function ParsePath: Integer;
@@ -1225,8 +1231,12 @@ type
     function ParseStep: Integer;
     function ParseNodeTest(Step: Integer): Boolean;
     function ParsePrimary: Integer;
-    function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer): Integer;
+    function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer; FirstArg: Integer = -1): Integer;
+    function ParseArgument: Integer;
+    procedure ParseArguments(Node: Integer);
+    function PartialApply(Node: Integer): Boolean;
     function ParseFunctionRef: Integer;
+    function FunctionRefNode(const Name, Uri, Local: TLandrixXmlUtf8; Arity, Position: Integer): Integer;
     function ParseInlineFunction: Integer;
     function ResolveVariable(const Key, Uri, Local: TLandrixXmlUtf8; Level, Top, Position: Integer): Integer;
     procedure ParsePredicates(Node: Integer);
@@ -1662,7 +1672,13 @@ begin
         Symbol(2)
       else
         Symbol(1);
-    '(', ')', '[', ']', ',', '@', '=', '+', '-', '?':
+    '=':
+      { the arrow operator (XPath 3.1) }
+      if (PeekChar(1) = '>') and (FContext.Profile <> xppXPath20) then
+        Symbol(2)
+      else
+        Symbol(1);
+    '(', ')', '[', ']', ',', '@', '+', '-', '?':
       Symbol(1);
     '{', '}':
       { the body of an inline function (XPath 3.0) }
@@ -2272,7 +2288,7 @@ function TParser.ParseCast: Integer;
 var
   N: Integer;
 begin
-  Result := ParseUnary;
+  Result := ParseArrow;
   if IsName('cast') then
   begin
     N := NewNode(xakCast, FToken.Position);
@@ -2661,6 +2677,47 @@ begin
   end;
 end;
 
+{ E => f(args), E => $f(args), E => (expr)(args) (XPath 3.1, only in the
+  Saxon profile): a call with E as its first argument (a partial
+  application if the arguments have a placeholder); a chain from the
+  left. It binds tighter than cast and weaker than a sign: -1 => abs()
+  is abs(-1). }
+function TParser.ParseArrow: Integer;
+var
+  N, Callee, Position: Integer;
+begin
+  Result := ParseUnary;
+  while IsSymbol('=>') do
+  begin
+    Position := FToken.Position;
+    EnterNesting(Position);
+    Next;
+    { a wildcard (fn:*, *:abs, *) is no function name: a syntax error }
+    if (FToken.Kind = tkName) and not NameHasWildcard(FToken.Text) and NextIsSymbol('(') then
+      Result := ParseFunctionCall(FToken.Text, FToken.Position, Result)
+    else
+    begin
+      if (FToken.Kind = tkVariable) or IsSymbol('(') then
+        Callee := ParsePrimary
+      else
+      begin
+        Error('a function name, a variable or a parenthesized expression was expected after "=>"',
+          FToken.Position);
+        Callee := -1;
+      end;
+      if not IsSymbol('(') then
+        Error('"(" was expected', FToken.Position);
+      N := NewNode(xakDynamicCall, Position);
+      AddChild(N, Callee);
+      AddChild(N, Result);
+      ParseArguments(N);
+      PartialApply(N);
+      Result := N;
+    end;
+    Dec(FNesting);
+  end;
+end;
+
 function TParser.ParseUnary: Integer;
 var
   N: Integer;
@@ -2888,17 +2945,8 @@ begin
     begin
       Step := NewNode(xakDynamicCall, FToken.Position);
       AddChild(Step, Result);
-      Next;
-      if not IsSymbol(')') then
-      begin
-        AddChild(Step, ParseExprSingle);
-        while IsSymbol(',') do
-        begin
-          Next;
-          AddChild(Step, ParseExprSingle);
-        end;
-      end;
-      Expect(')');
+      ParseArguments(Step);
+      PartialApply(Step);
       Result := Step;
       Filter := -1;
     end
@@ -3114,12 +3162,68 @@ begin
   end;
 end;
 
-function TParser.ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer): Integer;
+{ The arguments of a call in parentheses, "(" the current token, added to
+  Node }
+procedure TParser.ParseArguments(Node: Integer);
+begin
+  Expect('(');
+  if not IsSymbol(')') then
+  begin
+    AddChild(Node, ParseArgument);
+    while IsSymbol(',') do
+    begin
+      Next;
+      AddChild(Node, ParseArgument);
+    end;
+  end;
+  Expect(')');
+end;
+
+{ An argument: an expression, or (Saxon profile) the placeholder "?" of a
+  partial application, a "?" followed by "," or ")" (any other "?" would
+  be the unary lookup of XPath 3.1, which needs maps and arrays) }
+function TParser.ParseArgument: Integer;
+begin
+  if IsSymbol('?') and (FContext.Profile <> xppXPath20) then
+  begin
+    Result := NewNode(xakPlaceholder, FToken.Position);
+    Next;
+    if not IsSymbol(',') and not IsSymbol(')') then
+      Error('the lookup operator "?" is not supported', FNodes[Result].Position);
+  end
+  else
+    Result := ParseExprSingle;
+end;
+
+{ Node (a call with its arguments) becomes a partial application if an
+  argument is a placeholder: the kind xakPartialApply, Arity the number
+  of placeholders. }
+function TParser.PartialApply(Node: Integer): Boolean;
+var
+  I, Count: Integer;
+begin
+  Count := 0;
+  for I := 0 to Integer(High(FNodes[Node].Children)) do
+    if FNodes[FNodes[Node].Children[I]].Kind = xakPlaceholder then
+      Inc(Count);
+  Result := Count > 0;
+  if Result then
+  begin
+    FNodes[Node].Kind := xakPartialApply;
+    FNodes[Node].Arity := Count;
+  end;
+end;
+
+{ A static call: FirstArg (if not -1) is the left operand of "=>", the
+  first argument. With a placeholder: a partial application of a
+  reference to the function of the arity of the call. }
+function TParser.ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer; FirstArg: Integer): Integer;
 var
   Name, Uri, Local: TLandrixXmlUtf8;
   Id: TLandrixXmlXPathFunctionId;
   Found: Boolean;
-  Args, User: Integer;
+  Args, User, I, Ref: Integer;
+  Children: array of Integer;
 begin
   { AName may be the current token's text, which Next replaces; the
     local variable keeps its own reference }
@@ -3128,19 +3232,25 @@ begin
     Error('unexpected "' + LandrixXmlUtf8ToString(Name) + '("', Position);
   ResolveName(Name, Position, ndFunction, Uri, Local);
   Result := NewNode(xakFunction, Position);
+  if FirstArg >= 0 then
+    AddChild(Result, FirstArg);
   Next;
-  Expect('(');
-  if not IsSymbol(')') then
-  begin
-    AddChild(Result, ParseExprSingle);
-    while IsSymbol(',') do
-    begin
-      Next;
-      AddChild(Result, ParseExprSingle);
-    end;
-  end;
-  Expect(')');
+  ParseArguments(Result);
   Args := Integer(Length(FNodes[Result].Children));
+  if PartialApply(Result) then
+  begin
+    { the reference first, then the arguments }
+    Ref := FunctionRefNode(Name, Uri, Local, Args, Position);
+    Children := nil;
+    SetLength(Children, Args);
+    for I := 0 to Args - 1 do
+      Children[I] := FNodes[Result].Children[I];
+    FNodes[Result].Children := nil;
+    AddChild(Result, Ref);
+    for I := 0 to Integer(High(Children)) do
+      AddChild(Result, Children[I]);
+    Exit;
+  end;
   { a user function first, then the built-ins }
   User := FContext.FindFunction(Uri, Local, Args);
   if User >= 0 then
@@ -3349,10 +3459,9 @@ end;
   for an arity beyond the integers of 32 bits, as in Saxon). }
 function TParser.ParseFunctionRef: Integer;
 var
-  Name, Uri, Local, Prefix, Digits: TLandrixXmlUtf8;
-  Id: TLandrixXmlXPathFunctionId;
-  Found, Big: Boolean;
-  Position, Arity, User, Row, I, D: Integer;
+  Name, Uri, Local, Digits: TLandrixXmlUtf8;
+  Big: Boolean;
+  Position, Arity, I, D: Integer;
 begin
   Name := FToken.Text;
   Position := FToken.Position;
@@ -3361,17 +3470,6 @@ begin
   if IsReservedFunctionName(Name) then
     Error('unexpected "' + LandrixXmlUtf8ToString(Name) + '#"', Position);
   ResolveName(Name, Position, ndFunction, Uri, Local);
-  { the prefix as written (none for an EQName or an unprefixed name) }
-  Prefix := '';
-  if (Length(Name) < 2) or (Name[1] <> 'Q') or (Name[2] <> '{') then
-  begin
-    for I := 1 to Length(Name) do
-      if Name[I] = ':' then
-      begin
-        Prefix := Copy(Name, 1, I - 1);
-        Break;
-      end;
-  end;
   Next;
   Expect('#');
   if FToken.Kind <> tkInteger then
@@ -3391,6 +3489,29 @@ begin
   if Big then
     ErrorCode('FOAR0002', 'the arity of ' + LandrixXmlUtf8ToString(Name) + '#' +
       LandrixXmlUtf8ToString(Digits) + ' is too large', Position);
+  Result := FunctionRefNode(Name, Uri, Local, Arity, Position);
+end;
+
+{ The node of a reference to the function Name (resolved to Uri and
+  Local) of Arity: XPST0017 if there is none. }
+function TParser.FunctionRefNode(const Name, Uri, Local: TLandrixXmlUtf8; Arity, Position: Integer): Integer;
+var
+  Prefix: TLandrixXmlUtf8;
+  Id: TLandrixXmlXPathFunctionId;
+  Found: Boolean;
+  User, Row, I: Integer;
+begin
+  { the prefix as written (none for an EQName or an unprefixed name) }
+  Prefix := '';
+  if (Length(Name) < 2) or (Name[1] <> 'Q') or (Name[2] <> '{') then
+  begin
+    for I := 1 to Length(Name) do
+      if Name[I] = ':' then
+      begin
+        Prefix := Copy(Name, 1, I - 1);
+        Break;
+      end;
+  end;
   Result := NewNode(xakFunctionRef, Position);
   FNodes[Result].NamespaceUri := Uri;
   FNodes[Result].LocalName := Local;
