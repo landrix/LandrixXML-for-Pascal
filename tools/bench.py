@@ -16,7 +16,8 @@ Scenarios (each run --repeat times, the fastest run counts):
   regex  regular expressions with category and block escapes and class
          subtraction over 55,000 code points (what makes the regex-classes
          cases of the W3C XSLT suite slow), QT3 helper
-  hof    inline functions called in loops, made in a loop, as a predicate
+  hof    inline functions called in loops, made in a loop, as a predicate,
+         the higher-order functions (for-each, filter, fold-left, sort)
          and applied to themselves (profile saxon), QT3 helper
   xslt   a generated stylesheet (keys, grouping, sorting, numbering,
          recursion, formatting) on the same document with the helper of
@@ -124,6 +125,11 @@ HOF = [
     "count(let $f := function($e) { $e/@group = 'g7' } return //item[$f(.)])",
     "sum(let $f := function($f, $n) { if ($n le 1) then $n else $f($f, $n - 1) + $f($f, $n - 2) } "
     "return $f($f, 20))",
+    "count(for-each(1 to 200000, function($x) { $x * 2 }))",
+    "count(filter(1 to 200000, function($x) { $x mod 3 = 0 }))",
+    "fold-left(1 to 200000, 0, function($a, $b) { $a + $b })",
+    "count(sort(reverse(1 to 100000), (), function($x) { -$x }))",
+    "count(sort(//item, (), function($e) { string($e/@group) }))",
 ]
 
 STYLESHEET = """<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"

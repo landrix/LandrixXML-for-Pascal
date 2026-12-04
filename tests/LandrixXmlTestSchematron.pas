@@ -828,6 +828,41 @@ begin
     xecSchema, 'one rule variable twice, its slot allocated by an earlier rule');
   CheckLoadError('<pattern id="A"><rule context="(:c:) document-node()" id="" line="1"/></pattern>',
     xecUnsupported, 'a comment in a context');
+  { function-lookup might reach document() past the check of its
+    argument: only with a literal QName of a rule function or of a
+    built-in other than document() and function-lookup(), resolved as
+    the call resolves it }
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup(xs:QName(''  fn:document ''), 1))" line="2"><text>t</text></assert>' +
+    '</rule></pattern>', xecUnsupported, 'function-lookup of a padded fn:document');
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup(xs:QName(''fn:function-lookup''), 2))" line="2"><text>t</text></assert>' +
+    '</rule></pattern>', xecUnsupported, 'function-lookup of function-lookup');
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup(xs:QName(''p:other''), 0))" line="2"><text>t</text></assert>' +
+    '</rule></pattern>', xecUnsupported, 'function-lookup of a name that is no rule function');
+  Rules := SmallRules('<function name="p:document" as="" line="1"><result value="1"/></function>' +
+    '<pattern id="A"><rule context="p:a" id="" line="2"><assert id="A1" flag="fatal" ' +
+    'role="" test="function-lookup(xs:QName(''p:document''), 0)() = 1" line="3"><text>t</text></assert>' +
+    '</rule></pattern>');
+  Rules.Free;
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup(xs:QName(''fn:document''), 1)(''x.xml''))" line="2"><text>t</text></assert>' +
+    '</rule></pattern>', xecUnsupported, 'function-lookup of document()');
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ''document''), 1))" ' +
+    'line="2"><text>t</text></assert></rule></pattern>', xecUnsupported, 'function-lookup of document() by QName');
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup(xs:QName(@k), 1))" line="2"><text>t</text></assert></rule></pattern>',
+    xecUnsupported, 'function-lookup of a computed name');
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="exists(function-lookup#2)" line="2"><text>t</text></assert></rule></pattern>',
+    xecUnsupported, 'a reference function-lookup#2');
+  Rules := SmallRules('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" ' +
+    'role="" test="function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ''abs''), 1)(-1) = 1" ' +
+    'line="2"><text>t</text></assert>' +
+    '</rule></pattern>');
+  Rules.Free;
   { the message of an XPath error names the line of the rule set }
   Rules := nil;
   try

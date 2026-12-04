@@ -594,8 +594,8 @@ parameters, attributes, comments, processing instructions,
 ### XSLT: the specification, not Saxon
 
 Where Saxon departs from XSLT 2.0, the XSLT units follow Saxon, except
-in the cases below, which follow the specification (the last one is a
-case of the XPath evaluator, also outside XSLT). The code of each
+in the cases below, which follow the specification (the last four are
+cases of the XPath evaluator, also outside XSLT). The code of each
 case carries the comment `Saxon difference: name` with the name given
 at the end of the entry; `tools/check-forbidden.py` fails on an entry
 without such a comment and on a comment without an entry.
@@ -641,6 +641,19 @@ without such a comment and on a comment without an entry.
   `lang#1` does (F&O 3.1 section 1.7.4); Saxon uses the focus of the
   later call (cases in `tests/data/xpath/partialapply/ours.txt`) (mark
   `partial-application-focus`).
+- A key function of `sort` that returns a function item raises FOTY0013
+  (its result is atomized, F&O 3.1 section 2.1); Saxon reports XPTY0117
+  when the key is one function item (cases in
+  `tests/data/xpath/hof/ours.txt`) (mark `sort-key-function`).
+- `function-lookup` with a negative arity gives the empty sequence (no
+  function has that arity); Saxon gives a function item for the arity
+  -1 only (for -2 and -3 it gives the empty sequence too) (cases in
+  `tests/data/xpath/hof/ours.txt`) (mark `function-lookup-arity`).
+- `function-lookup` finds `current#0` in the `xppSaxon` profile outside
+  XSLT too, as a static call of `current()` compiles there (and fails
+  when it is evaluated without a current node); Saxon gives the empty
+  sequence there (cases in `tests/data/xpath/hof/ours.txt`) (mark
+  `function-lookup-current`).
 
 ## Limitations
 
@@ -979,7 +992,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 20,768
-  applicable cases 18,218 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 18,998 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1011,7 +1024,9 @@ Differences from Xerces, also on purpose:
   which may be one unit in the last place off (`math:sin(2.5)` gives
   0.5984721441039565, Saxon 0.5984721441039564), and they are slower
   than native floating point; of XPath 3.1
-  `contains-token` (the code point collation only). Of XPath 3.0 also
+  `contains-token` (the code point collation only), `tokenize` with one
+  argument and `sort` (see the function items below); `data` without an
+  argument (the context item). Of XPath 3.0 also
   `analyze-string`, its groups nested as Saxon nests them (a group
   captured by an earlier repetition stands next to the later one); a
   call makes a new tree (a call that does not depend on the focus may be
@@ -1054,9 +1069,10 @@ Differences from Xerces, also on purpose:
   below) and dynamic function calls
   (`$f(-3)`, `(abs#1)(-3)`, `abs#1(-3)[1]`), with `function-name` and
   `function-arity`, partial function application (`substring(?, 2)`,
-  see below) and the arrow operator (`$s => upper-case()`);
-  `function-lookup` and the higher-order functions such
-  as `for-each`, `filter` and `sort` with a function are still to come.
+  see below), the arrow operator (`$s => upper-case()`) and the
+  higher-order functions `for-each`, `filter`, `fold-left`, `fold-right`,
+  `for-each-pair`, `sort` and `function-lookup` (see below); `apply`
+  needs arrays and is still to come.
   A reference to a function that depends on the focus (`position#0`,
   `name#0`, `lang#1`) takes the focus when it is evaluated, as F&O 3.1
   says; an absent focus fails when the item is called (XPDY0002). The
@@ -1208,6 +1224,38 @@ Differences from Xerces, also on purpose:
   Neither exists in the `xppXPath20` profile (XPST0003). A `?` that is
   no placeholder (the lookup operator of XPath 3.1) is not supported
   yet (XPST0003).
+  The higher-order functions (F&O 3.1 section 16.2) convert their
+  arguments to the declared types, so a callback goes through function
+  coercion (`for-each`: `function(item()) as item()*`; `filter`:
+  `function(item()) as xs:boolean`, so a callback that returns another
+  value raises XPTY0004 when it is called, and an `xs:untypedAtomic` is
+  cast; one of another arity raises XPTY0004). Every callback call counts
+  against `MaxDepth` and the stack budget and follows the rules of a
+  dynamic call (FOER0000 for a callback that belongs to another
+  evaluator); the items are visited in a loop, so a fold over a million
+  items needs no stack per item (`fold-right` runs from the end), and an
+  error of a callback ends the call. `sort` orders by the atomized items
+  or the keys of its key function, item by item as F&O 3.1 says
+  (`xs:untypedAtomic` as `xs:string`, NaN before every other value, a
+  shorter key first, XPTY0004 for keys that cannot be compared), stable,
+  with the code point collation only (another collation raises
+  FOCH0002). `function-lookup` gives the function of that name and arity
+  as a named function reference would (a user or host function of the
+  static context first, also an XSLT function, then a built-in of the
+  profile), made in the focus of the call, or the empty sequence; an
+  arity beyond the 32-bit integers gives the empty sequence. A call of
+  one of these functions is never kept for another evaluation (it is
+  treated as a dynamic call); a `function-lookup` call counts as a use of
+  `position()` and `last()`, and an inline function that calls it
+  belongs to its evaluator as one that calls a user function. In a
+  pattern, a predicate with `function-lookup` after a predicate that
+  failed on a node keeps only the nodes before that one, as Saxon does
+  (whatever it looks up). In XPath 1.0 compatibility mode a static call
+  takes the first item for a parameter of one item. Schematron rules may
+  use `function-lookup` only in a call whose name is a literal
+  (`xs:QName('...')` or `QName('...', '...')`, resolved as the call
+  resolves it) of a rule function or of a built-in other than
+  `document()` and `function-lookup()`.
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of

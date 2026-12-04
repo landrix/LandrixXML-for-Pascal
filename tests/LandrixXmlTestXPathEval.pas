@@ -4257,6 +4257,157 @@ begin
   end;
 end;
 
+{ The higher-order functions: a callback that fails in the middle of the
+  loop, a host function as callback, a callback that belongs to another
+  evaluator, long folds without stack per item, and the result of
+  function-lookup in another evaluator. }
+procedure TestHigherOrderFunctions;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  First, Second: TLandrixXmlXPathEvaluator;
+  Host: THostFunctions;
+  Functions: TList;
+  Def: TLandrixXmlXPathFunctionDef;
+  Call: TLandrixXmlXPathExpression;
+  Nodes, Lookup: TLandrixXmlXPathSequence;
+  F, K: Integer;
+
+  function Run(Evaluator: TLandrixXmlXPathEvaluator; const Text: string): string;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(U(Text), Context);
+    try
+      try
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(E, 0));
+      except
+        on X: ELandrixXmlXPathError do
+          Result := 'error ' + X.XPathCode;
+      end;
+    finally
+      E.Free;
+    end;
+  end;
+
+  function Item(const Text: string): TLandrixXmlXPathSequence;
+  var
+    E: TLandrixXmlXPathExpression;
+  begin
+    E := TLandrixXmlXPathExpression.Create(U(Text), Context);
+    try
+      Result := First.EvaluateSequence(E, 0);
+    finally
+      E.Free;
+    end;
+  end;
+
+  function CallIn(Evaluator: TLandrixXmlXPathEvaluator; const Value: TLandrixXmlXPathSequence;
+    const Text: string): string;
+  begin
+    Call.Free;
+    Call := nil;
+    Call := TLandrixXmlXPathExpression.Create(U(Text), Context);
+    Evaluator.BindValue(F, Value);
+    try
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+    except
+      on X: ELandrixXmlXPathError do
+        Result := 'error ' + X.XPathCode;
+    end;
+    Evaluator.BindValue(F, LandrixXmlXPathEmpty);
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Host := THostFunctions.Create;
+  Functions := TList.Create;
+  First := nil;
+  Second := nil;
+  Call := nil;
+  try
+    Tree.LoadFromUtf8(U('<r><a>x</a><a>y</a></r>'));
+    Context.Profile := xppSaxon;
+    Context.AddNamespace(U('h'), U('urn:h'));
+    K := Context.DeclareFunction(U('urn:h'), U('count'), 1);
+    Context.SetFunctionFlags(K, []);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Def.Name := 'h:count';
+    Def.Host := Host.Call;
+    Def.Tag := 1;
+    Functions.Add(Def);
+    F := Context.DeclareVariable(U('f'));
+    First := TLandrixXmlXPathEvaluator.Create(Tree);
+    First.Functions := Functions;
+    First.SetGlobalCount(Context.VariableCount);
+    Second := TLandrixXmlXPathEvaluator.Create(Tree);
+    Second.Functions := Functions;
+    Second.SetGlobalCount(Context.VariableCount);
+    { an error of the callback in the middle of the loop ends the call }
+    Host.Calls := 0;
+    CheckEqualsStr('error FOER0000', Run(First, 'for-each(1 to 5, function($x) { if ($x = 3) then error() ' +
+      'else h:count($x) })'), 'an error in the third call');
+    CheckEquals(2, Host.Calls, 'two calls before the error');
+    CheckEqualsStr('error XPTY0004', Run(First, 'filter(1 to 5, function($x) { if ($x = 4) then 1 ' +
+      'else true() })'), 'filter: a callback result that is no xs:boolean');
+    { a host function as callback, through a reference and through
+      function-lookup }
+    Host.Calls := 0;
+    CheckEqualsStr('1 2 3', Run(First, 'for-each(1 to 3, h:count#1)'), 'a host function as callback');
+    CheckEqualsStr('4', Run(First, 'function-lookup(QName(''urn:h'', ''count''), 1)(())'),
+      'a host function through function-lookup');
+    CheckEqualsStr('true', Run(First, 'empty(function-lookup(QName(''urn:h'', ''count''), 2))'),
+      'function-lookup of another arity');
+    { a callback that holds nodes of the first evaluator }
+    Nodes := Item('let $a := /r/a return function($x) { $a[$x] }');
+    CheckEqualsStr('x y', CallIn(First, Nodes, 'for-each(1 to 2, $f)'), 'a callback with nodes');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Nodes, 'for-each(1 to 2, $f)'),
+      'its nodes belong to the first evaluator');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Nodes, 'sort(1 to 2, (), $f)'),
+      'also as a sort key');
+    { function-lookup of a host function belongs to the evaluator that
+      made it }
+    Lookup := Item('function-lookup(QName(''urn:h'', ''count''), 1)');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Lookup, '$f(1)'), 'function-lookup in another evaluator');
+    { an inline function whose body calls function-lookup (which may find
+      a function of the evaluator) belongs to the evaluator that made it }
+    Lookup := Item('function() { function-lookup(QName(''urn:h'', ''count''), 1)(()) }');
+    Host.Calls := 0;
+    CheckEqualsStr('1', CallIn(First, Lookup, '$f()'), 'a closure with function-lookup');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Lookup, '$f()'),
+      'a closure with function-lookup in another evaluator');
+    Lookup := Item('function() { function-lookup#2(QName(''urn:h'', ''count''), 1)(()) }');
+    CheckEqualsStr('error FOER0000', CallIn(Second, Lookup, '$f()'),
+      'a closure with a reference function-lookup#2 in another evaluator');
+    { long loops: no stack per item }
+    CheckEqualsStr('500000500000', Run(First, 'fold-left(1 to 1000000, 0, function($a, $b) { $a + $b })'),
+      'fold-left over a million items');
+    CheckEqualsStr('500000500000', Run(First, 'fold-right(1 to 1000000, 0, function($a, $b) { $a + $b })'),
+      'fold-right over a million items');
+    CheckEqualsStr('1000000', Run(First, 'count(sort(reverse(1 to 1000000)))'), 'sort of a million items');
+    CheckEqualsStr('1 2 3', Run(First, 'sort(reverse(1 to 1000000))[position() <= 3]'), 'in order');
+    { a callback that calls a higher-order function in turn stops at
+      MaxDepth }
+    First.MaxDepth := 50;
+    CheckEqualsStr('error FOER0000', Run(First, 'let $g := function($g, $n) { for-each($n, function($x) ' +
+      '{ $g($g, $x + 1) }) } return $g($g, 1)'), 'nested callbacks stop at MaxDepth');
+    First.MaxDepth := 500;
+    Nodes := LandrixXmlXPathEmpty;
+    Lookup := LandrixXmlXPathEmpty;
+  finally
+    Call.Free;
+    First.Free;
+    Second.Free;
+    for K := 0 to Integer(Functions.Count) - 1 do
+      TObject(Functions[K]).Free;
+    Functions.Free;
+    Host.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { The stack budget in MatchesPattern (one level per step) and StackBase
   (the budget counted from a frame further out). }
 procedure TestPatternStackBudget;
@@ -4604,6 +4755,7 @@ begin
   RegisterTest('XPathEval.InlineFunctions', TestInlineFunctions);
   RegisterTest('XPathEval.FunctionCoercion', TestFunctionCoercion);
   RegisterTest('XPathEval.PartialApplication', TestPartialApplication);
+  RegisterTest('XPathEval.HigherOrderFunctions', TestHigherOrderFunctions);
   RegisterTest('XPathEval.MatchesPattern', TestMatchesPattern);
   RegisterTest('XPathEval.PatternNumericComponents', TestPatternNumericComponents);
   RegisterTest('XPathEval.AxisShortCuts', TestAxisShortCuts);

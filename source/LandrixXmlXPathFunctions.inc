@@ -2029,6 +2029,246 @@ begin
     Props.Free;
   end;
 end;
+{ fn:for-each, fn:filter (Second unused), fn:fold-left, fn:fold-right and
+  fn:for-each-pair: the arguments converted to their declared types, the
+  callback F coerced to its function type. Each callback call goes
+  through CallFunctionItem (MaxDepth, the stack budget, the evaluator
+  checks); the items are visited in a loop, so a long input needs no
+  stack (fold-right from the end). }
+function TLandrixXmlXPathEvaluator.CallHigherOrder(Id: TLandrixXmlXPathFunctionId;
+  const Input, Second, F: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  CallArgs: array of TLandrixXmlXPathSequence;
+  R: TLandrixXmlXPathSequence;
+  I, Count: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  CallArgs := nil;
+  case Id of
+    xfnForEach, xfnFilter:
+      begin
+        SetLength(CallArgs, 1);
+        for I := 0 to Input.Count - 1 do
+        begin
+          CallArgs[0] := SingleSeq(Input.Items[I]);
+          R := CallFunctionItem(F.Items[0], CallArgs);
+          if Id = xfnForEach then
+            AppendAll(Result, R)
+          else
+          begin
+            { the callback's result type is xs:boolean (coerced) }
+            if (R.Count <> 1) or (R.Items[0].Kind <> xikBoolean) then
+              Fail('XPTY0004', 'filter(): the function must return one xs:boolean');
+            if ItemBoolean(R.Items[0]) then
+              LandrixXmlXPathAppend(Result, Input.Items[I]);
+          end;
+        end;
+      end;
+    xfnFoldLeft:
+      begin
+        SetLength(CallArgs, 2);
+        Result := Second;
+        for I := 0 to Input.Count - 1 do
+        begin
+          CallArgs[0] := Result;
+          CallArgs[1] := SingleSeq(Input.Items[I]);
+          Result := CallFunctionItem(F.Items[0], CallArgs);
+        end;
+      end;
+    xfnFoldRight:
+      begin
+        SetLength(CallArgs, 2);
+        Result := Second;
+        for I := Input.Count - 1 downto 0 do
+        begin
+          CallArgs[0] := SingleSeq(Input.Items[I]);
+          CallArgs[1] := Result;
+          Result := CallFunctionItem(F.Items[0], CallArgs);
+        end;
+      end;
+  else
+    { for-each-pair: up to the end of the shorter input }
+    SetLength(CallArgs, 2);
+    Count := Input.Count;
+    if Second.Count < Count then
+      Count := Second.Count;
+    for I := 0 to Count - 1 do
+    begin
+      CallArgs[0] := SingleSeq(Input.Items[I]);
+      CallArgs[1] := SingleSeq(Second.Items[I]);
+      AppendAll(Result, CallFunctionItem(F.Items[0], CallArgs));
+    end;
+  end;
+end;
+
+{ The order of two sort keys of fn:sort (F&O 3.1 section 18.2.4): item
+  by item; two NaN are equal, NaN comes before any other value (with no
+  check of the other's type), otherwise "lt" both ways (XPTY0004 for
+  values that cannot be compared, also equal ones such as two equal
+  xs:QName); a key that ends first comes first. }
+function TLandrixXmlXPathEvaluator.CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
+var
+  I: Integer;
+  XNaN, YNaN: Boolean;
+begin
+  I := 0;
+  while (I < X.Count) and (I < Y.Count) do
+  begin
+    XNaN := (X.Items[I].Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(X.Items[I]));
+    YNaN := (Y.Items[I].Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(Y.Items[I]));
+    if XNaN <> YNaN then
+    begin
+      if XNaN then
+        Result := -1
+      else
+        Result := 1;
+      Exit;
+    end;
+    if not XNaN then
+    begin
+      if CompareAtomic(X.Items[I], Y.Items[I], xpcLt, False, FImplicitTimeZone) then
+      begin
+        Result := -1;
+        Exit;
+      end;
+      if CompareAtomic(Y.Items[I], X.Items[I], xpcLt, False, FImplicitTimeZone) then
+      begin
+        Result := 1;
+        Exit;
+      end;
+    end;
+    Inc(I);
+  end;
+  if X.Count < Y.Count then
+    Result := -1
+  else if X.Count > Y.Count then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+{ fn:sort: the keys (the atomized items, or the results of the coerced
+  key function Key), untypedAtomic compared as xs:string, then a stable
+  merge sort of the positions (bottom up, without recursion) }
+function TLandrixXmlXPathEvaluator.SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Keys, CallArgs: array of TLandrixXmlXPathSequence;
+  Order, Work, Swap: array of Integer;
+  I, J, Count, Width, Lo, Mid, Hi, L, R, K: Integer;
+  Copied: Boolean;
+begin
+  Count := Input.Count;
+  Keys := nil;
+  CallArgs := nil;
+  Order := nil;
+  Work := nil;
+  Swap := nil;
+  SetLength(Keys, Count);
+  SetLength(CallArgs, 1);
+  for I := 0 to Count - 1 do
+  begin
+    if Key.Count > 0 then
+    begin
+      CallArgs[0] := SingleSeq(Input.Items[I]);
+      { the coerced key function atomizes its result: a function item
+        there is FOTY0013 (F&O 3.1 section 2.1), where Saxon reports
+        XPTY0117 for a key of one function item. Saxon difference:
+        sort-key-function }
+      Keys[I] := CallFunctionItem(Key.Items[0], CallArgs);
+    end
+    else
+      Keys[I] := Atomize(SingleSeq(Input.Items[I]));
+    Copied := False;
+    for J := 0 to Keys[I].Count - 1 do
+      if Keys[I].Items[J].Kind = xikUntypedAtomic then
+      begin
+        { a copy first: the array may be shared }
+        if not Copied then
+          Keys[I].Items := Copy(Keys[I].Items, 0, Keys[I].Count);
+        Copied := True;
+        Keys[I].Items[J].Kind := xikString;
+      end;
+  end;
+  SetLength(Order, Count);
+  SetLength(Work, Count);
+  for I := 0 to Count - 1 do
+    Order[I] := I;
+  Width := 1;
+  while Width < Count do
+  begin
+    Lo := 0;
+    while Lo < Count do
+    begin
+      Mid := Lo + Width;
+      if Mid > Count then
+        Mid := Count;
+      Hi := Mid + Width;
+      if Hi > Count then
+        Hi := Count;
+      L := Lo;
+      R := Mid;
+      K := Lo;
+      while (L < Mid) and (R < Hi) do
+      begin
+        { the left one first unless the right one is less: stable }
+        if CompareSortKeys(Keys[Order[R]], Keys[Order[L]]) < 0 then
+        begin
+          Work[K] := Order[R];
+          Inc(R);
+        end
+        else
+        begin
+          Work[K] := Order[L];
+          Inc(L);
+        end;
+        Inc(K);
+      end;
+      while L < Mid do
+      begin
+        Work[K] := Order[L];
+        Inc(L);
+        Inc(K);
+      end;
+      while R < Hi do
+      begin
+        Work[K] := Order[R];
+        Inc(R);
+        Inc(K);
+      end;
+      Lo := Hi;
+    end;
+    Swap := Order;
+    Order := Work;
+    Work := Swap;
+    Width := Width * 2;
+  end;
+  Result.Items := nil;
+  SetLength(Result.Items, Count);
+  Result.Count := Count;
+  for I := 0 to Count - 1 do
+    Result.Items[I] := Input.Items[Order[I]];
+end;
+
+{ fn:function-lookup: the function Name#Arity of the static context of
+  the expression (a user function, then a built-in of its profile) as a
+  named function reference made in the focus of the call; the empty
+  sequence if there is none }
+function TLandrixXmlXPathEvaluator.LookupFunctionItem(const Name, Arity: TLandrixXmlXPathItem; Context: Integer;
+  Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Node: TLandrixXmlXPathAstNode;
+  V64: Int64;
+begin
+  Result := LandrixXmlXPathEmpty;
+  { no function has a negative arity: the empty sequence, where Saxon
+    gives a function item for -1. Saxon difference: function-lookup-arity }
+  if not LandrixXmlDecimalTryToInt64(ItemDecimal(Arity), V64) or (V64 < 0) or (V64 > MaxInt) then
+    Exit;
+  if FExpr.LookupFunction(ItemQName(Name).NamespaceUri, ItemQName(Name).LocalName, ItemQName(Name).Prefix,
+    Integer(V64), Node) then
+    Result := SingleSeq(FunctionRefItem(Node, Context, Position, Size, ContextItem));
+end;
+
 
 function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -2053,6 +2293,22 @@ var
   function Arg(K: Integer): TLandrixXmlXPathSequence;
   begin
     Result := Eval(FNodes[Index].Children[K], Context, Position, Size, ContextItem);
+  end;
+
+  { argument K converted to its declared type (a callback through
+    function coercion) }
+  function SigArg(K: Integer): TLandrixXmlXPathSequence;
+  var
+    T: TLandrixXmlXPathSequenceType;
+  begin
+    T := BuiltinSignature(Self, Id, ArgCount, FExpr.Profile).Params[K];
+    Result := Arg(K);
+    { XPath 1.0 compatibility mode (a static call): the first item for a
+      parameter of one item (the empty sequence stays for an optional
+      one: the default collation of sort) }
+    if Xp10 and ((Result.Count > 0) or (T.Occurrence <> xocOptional)) then
+      Result := Argument10(Result, T);
+    Result := ConvertTo(Result, T, Name, False);
   end;
 
   { argument K is the literal () }
@@ -2886,6 +3142,21 @@ begin
         Result := LandrixXmlXPathNodeItem(AnalyzeString(S, Re));
       end;
     xfnTokenize:
+      if ArgCount = 1 then
+      begin
+        { XPath 3.1: the words of the normalized string }
+        S := NormalizeSpace(StrArg(0));
+        if S = '' then
+          Exit;
+        Tok := 1;
+        for I := 1 to Length(S) + 1 do
+          if (I > Length(S)) or (S[I] = ' ') then
+          begin
+            LandrixXmlXPathAppend(Result, StringItem(xikString, Copy(S, Tok, I - Tok)));
+            Tok := I + 1;
+          end;
+      end
+      else
       begin
         S := StrArg(0);
         Re := Compile(1, 2);
@@ -3498,6 +3769,35 @@ begin
           Result := SingleSeq(StringItem(xikAnyUri, ItemQName(Item).NamespaceUri));
         end;
       end;
+    xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair:
+      begin
+        A := SigArg(0);
+        if Id in [xfnFoldLeft, xfnFoldRight, xfnForEachPair] then
+          Result := CallHigherOrder(Id, A, SigArg(1), SigArg(2))
+        else
+          Result := CallHigherOrder(Id, A, LandrixXmlXPathEmpty, SigArg(1));
+      end;
+    xfnSort:
+      begin
+        A := Arg(0);
+        if ArgCount > 1 then
+        begin
+          B := SigArg(1);
+          if (B.Count > 0) and (B.Items[0].Text <> CodepointCollation) then
+            Fail('FOCH0002', Name + ': the collation ' + LandrixXmlUtf8ToString(B.Items[0].Text) +
+              ' is not supported (only the code point collation)');
+        end;
+        if ArgCount > 2 then
+          Result := SortSequence(A, SigArg(2))
+        else
+          Result := SortSequence(A, LandrixXmlXPathEmpty);
+      end;
+    xfnFunctionLookup:
+      begin
+        A := SigArg(0);
+        B := SigArg(1);
+        Result := LookupFunctionItem(A.Items[0], B.Items[0], Context, Position, Size, ContextItem);
+      end;
     xfnFunctionName, xfnFunctionArity:
       begin
         { XPath 1.0 compatibility mode: the first item (a static call) }
@@ -3693,7 +3993,10 @@ begin
             LandrixXmlXPathAppend(Result, IntegerItemOf(Int64(I) + 1));
       end;
     xfnData:
-      Result := Atomize(Arg(0));
+      if ArgCount = 0 then
+        Result := Atomize(ContextSeq)
+      else
+        Result := Atomize(Arg(0));
     xfnExactlyOne, xfnZeroOrOne, xfnOneOrMore:
       begin
         A := Arg(0);

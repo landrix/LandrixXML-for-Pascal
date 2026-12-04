@@ -56,7 +56,7 @@ matches	saxon	2 3
 replace	xpath20	3 4
 replace	saxon	3 4
 tokenize	xpath20	2 3
-tokenize	saxon	2 3
+tokenize	saxon	1 2 3
 string-to-codepoints	xpath20	1
 string-to-codepoints	saxon	1
 codepoints-to-string	xpath20	1
@@ -94,7 +94,7 @@ subsequence	saxon	2 3
 index-of	xpath20	2 3
 index-of	saxon	2 3
 data	xpath20	1
-data	saxon	1
+data	saxon	0 1
 exactly-one	xpath20	1
 exactly-one	saxon	1
 zero-or-one	xpath20	1
@@ -379,3 +379,17 @@ function-name	xpath20	-
 function-name	saxon	1
 function-arity	xpath20	-
 function-arity	saxon	1
+for-each	xpath20	-
+for-each	saxon	2
+filter	xpath20	-
+filter	saxon	2
+fold-left	xpath20	-
+fold-left	saxon	3
+fold-right	xpath20	-
+fold-right	saxon	3
+for-each-pair	xpath20	-
+for-each-pair	saxon	3
+sort	xpath20	-
+sort	saxon	1 2 3
+function-lookup	xpath20	-
+function-lookup	saxon	2

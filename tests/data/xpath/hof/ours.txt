@@ -1,0 +1,17 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+; Saxon difference: sort-key-function. The key function's result is
+; atomized (function coercion), so a function item there is FOTY0013;
+; Saxon reports XPTY0117 when the key is one function item.
+# count(sort((1, 2), (), function($x) { abs#1 }))
+error FOTY0013
+; Saxon difference: function-lookup-arity. No function has a negative
+; arity: the empty sequence; Saxon gives a function item for -1 (the
+; empty sequence for -2, an equal case in c.txt).
+# count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), -1))
+xs:integer 0
+; Saxon difference: function-lookup-current. current#0 is found as a
+; static call of current() compiles in the profile (and fails without a
+; current node); Saxon finds none outside XSLT.
+# count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'current'), 0))
+xs:integer 1

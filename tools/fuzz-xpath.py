@@ -303,7 +303,7 @@ class Gen:
         return "boolean(%s)" % self.gen(self.pick(["str", "num", "int"]), d)
 
     def g_seq(self, d):
-        c = self.r.randrange(13)
+        c = self.r.randrange(16)
         if c == 0:
             return "(%s, %s)" % (self.gen(self.pick(["num", "int", "str"]), d), self.gen(self.pick(["seq", "int"]), d))
         if c == 1:
@@ -331,6 +331,18 @@ class Gen:
             return "index-of(%s, %s)" % (self.gen("seq", d), self.gen(self.pick(["int", "str"]), d))
         if c == 11:
             return "(if (%s) then %s else %s)" % (self.gen("bool", d), self.gen("seq", d), self.gen("seq", d))
+        if c == 13:
+            # the higher-order functions with inline callbacks
+            return "%s(%s, function($x) { %s })" % (self.pick(["for-each", "filter"]), self.gen("seq", d),
+                                                   self.pick(["string($x) = '1'", "$x = 2", "exists($x)",
+                                                              "string($x) < 'b'"]))
+        if c == 14:
+            return self.pick(["sort(%s)", "sort(%s, (), function($x) { string($x) })",
+                              "sort(%s, (), function($x) { -string-length(string($x)) })"]) % self.gen("seq", d)
+        if c == 15:
+            return self.pick(["fold-left(%s, (), function($a, $b) { ($b, $a) })",
+                              "fold-right(%s, (), function($a, $b) { ($b, $a) })",
+                              "tokenize(string-join(%s, ' '))"]) % self.gen("seq", d)
         return "string-to-codepoints(%s)" % self.gen("str", d)
 
     def g_nodes(self, d):

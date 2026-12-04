@@ -107,3 +107,6 @@ function() {1}()	error XPST0003	xs:integer 1	inline functions are XPath 3.0
 count(function($a) {$a})	error XPST0008	xs:integer 1	in XPath 2.0 a call of a function named function: $a is undeclared
 count(abs(?))	error XPST0003	xs:integer 1	partial function application is XPath 3.0
 -1 => abs()	error XPST0003	xs:integer 1	the arrow operator is XPath 3.1
+count(tokenize(' a b '))	error XPST0017	xs:integer 2	tokenize with one argument is XPath 3.1
+count(data())	error XPST0017	xs:integer 1	data with no argument is XPath 3.0
+count(sort((2, 1)))	error XPST0017	xs:integer 2	sort is XPath 3.1

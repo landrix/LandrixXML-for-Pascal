@@ -131,6 +131,9 @@ type
     FExpressions: TObjectList;
     { embedded documents (document()): the URIs and their trees }
     FDocumentUris: TLandrixXmlUtf8Array;
+    { the expanded names of the rule functions (the URI in braces, then
+      the local name; every arity) }
+    FFunctionKeys: TLandrixXmlUtf8Array;
     { the namespaces of the rule file, in order (for SVRL) }
     FNsPrefixes: TLandrixXmlUtf8Array;
     FNsUris: TLandrixXmlUtf8Array;
@@ -566,6 +569,7 @@ end;
 procedure TLandrixXmlSchematronRules.Clear;
 begin
   FDocumentUris := nil;
+  FFunctionKeys := nil;
   FNsPrefixes := nil;
   FNsUris := nil;
   FDocuments.Clear;
@@ -585,13 +589,33 @@ begin
 end;
 
 { Every document() must read an embedded document, named by a string
-  literal. }
+  literal; function-lookup() must name, by a literal QName, a rule
+  function or a built-in other than document() and function-lookup()
+  itself (either could reach a document the check above never saw). }
 function TLandrixXmlSchematronRules.Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext;
   const Where: string): TLandrixXmlXPathExpression;
 var
   I, K: Integer;
   Found: Boolean;
-  Arg: TLandrixXmlUtf8;
+  Arg, Uri, Local: TLandrixXmlUtf8;
+
+  function LookupAllowed(Expr: TLandrixXmlXPathExpression; Index: Integer): Boolean;
+  var
+    J: Integer;
+  begin
+    Result := False;
+    if (Expr.Nodes[Index].Kind <> xakFunction) or not LandrixXmlXPathLookupLiteral(Expr, Index, Uri, Local) then
+      Exit;
+    if Uri = LandrixXmlXPathFunctionNamespace then
+      Result := (Local <> 'document') and (Local <> 'function-lookup')
+    else if (Uri = LandrixXmlXPathSchemaNamespace) or (Uri = 'http://www.w3.org/2005/xpath-functions/math') then
+      Result := True
+    else
+      for J := 0 to Integer(Length(FFunctionKeys)) - 1 do
+        if FFunctionKeys[J] = '{' + Uri + '}' + Local then
+          Result := True;
+  end;
+
 begin
   try
     Result := TLandrixXmlXPathExpression.Create(Text, Context);
@@ -605,6 +629,11 @@ begin
     if (Result.Nodes[I].Kind = xakFunctionRef) and (Result.Nodes[I].Op = Ord(xfnDocument)) then
       raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Where +
         ': document() is only supported in a call with a string literal')
+    else if (Result.Nodes[I].Kind in [xakFunction, xakFunctionRef]) and
+      (Result.Nodes[I].Op = Ord(xfnFunctionLookup)) and not LookupAllowed(Result, I) then
+      raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Where +
+        ': function-lookup() is only supported in a call with a literal QName of a rule function or of ' +
+        'a built-in other than document() and function-lookup()')
     else if (Result.Nodes[I].Kind = xakFunction) and (Result.Nodes[I].Op = Ord(xfnDocument)) then
     begin
       if Result.Nodes[Result.Nodes[I].Children[0]].Kind <> xakString then
@@ -830,6 +859,11 @@ var
         if CheckDuplicates and (Target.FindFunction(NsUri, L, Count) >= 0) then
           SchemaError('the function ' + LandrixXmlUtf8ToString(Q) + '#' + IntToStr(Count) + ' is defined twice');
         Target.DeclareFunction(NsUri, L, Count);
+        if CheckDuplicates then
+        begin
+          SetLength(FFunctionKeys, Length(FFunctionKeys) + 1);
+          FFunctionKeys[High(FFunctionKeys)] := '{' + NsUri + '}' + L;
+        end;
       end;
       X := X.NextSiblingElement;
     end;

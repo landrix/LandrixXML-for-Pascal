@@ -655,8 +655,10 @@ begin
     'node-name#1: the context item for node-name#0');
   Check(LandrixXmlXPathFindSignature(xfnNodeName, 1, xppXPath20, Sig) and not Sig.Params[0].ContextDefault,
     'node-name#1 in XPath 2.0: no node-name#0');
-  Check(LandrixXmlXPathFindSignature(xfnData, 1, xppSaxon, Sig) and not Sig.Params[0].ContextDefault,
-    'data#1: data#0 is not implemented');
+  Check(LandrixXmlXPathFindSignature(xfnData, 1, xppSaxon, Sig) and Sig.Params[0].ContextDefault,
+    'data#1: the context item for data#0');
+  Check(LandrixXmlXPathFindSignature(xfnData, 1, xppXPath20, Sig) and not Sig.Params[0].ContextDefault,
+    'data#1 in XPath 2.0: no data#0');
   Check(LandrixXmlXPathFindSignature(xfnNodeName, 0, xppSaxon, Sig) and
     (Sig.Properties = [xfpContextDependent, xfpFocusDependent]), 'node-name#0 depends on the focus');
   Check(LandrixXmlXPathFindSignature(xfnFormatDate, 5, xppSaxon, Sig) and

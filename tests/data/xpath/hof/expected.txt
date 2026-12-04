@@ -1,0 +1,476 @@
+# for-each(1 to 3, function($x) { $x * 2 })
+xs:integer 2
+xs:integer 4
+xs:integer 6
+# for-each((), function($x) { error() })
+# for-each(1 to 3, function($x, $y) { $x })
+error XPTY0004
+# for-each(1 to 3, 1)
+error XPTY0004
+# for-each(1 to 3, (abs#1, abs#1))
+error XPTY0004
+# for-each(('a', 1), function($x as xs:string) { $x })
+error XPTY0004
+# for-each(/r/a, string#1)
+xs:string -3
+xs:string 4
+# filter(1 to 5, function($x) { $x mod 2 = 0 })
+xs:integer 2
+xs:integer 4
+# filter(1 to 5, function($x) { 1 })
+error XPTY0004
+# filter(1 to 5, function($x) { () })
+error XPTY0004
+# filter(1 to 5, function($x) { (true(), true()) })
+error XPTY0004
+# filter(1 to 5, function($x) { xs:untypedAtomic('true') })
+xs:integer 1
+xs:integer 2
+xs:integer 3
+xs:integer 4
+xs:integer 5
+# filter(1 to 5, function($x) { 'true' })
+error XPTY0004
+# filter(/r/a, function($x) { $x = 4 })
+node /Q{}r[1]/Q{}a[2]
+# filter((), 1)
+error XPTY0004
+# fold-left(1 to 5, 0, function($a, $b) { $a + $b })
+xs:integer 15
+# fold-left(1 to 5, (), function($a, $b) { ($b, $a) })
+xs:integer 5
+xs:integer 4
+xs:integer 3
+xs:integer 2
+xs:integer 1
+# fold-right(1 to 5, (), function($a, $b) { ($b, $a) })
+xs:integer 5
+xs:integer 4
+xs:integer 3
+xs:integer 2
+xs:integer 1
+# fold-left((), 7, function($a, $b) { $a + $b })
+xs:integer 7
+# fold-left(1 to 3, 0, function($a) { $a })
+error XPTY0004
+# fold-right(1 to 3, 0, function($a, $b, $c) { $a })
+error XPTY0004
+# fold-left(1 to 1000000, 0, function($a, $b) { $a + $b })
+xs:integer 500000500000
+# fold-right(1 to 1000000, 0, function($a, $b) { $a + $b })
+xs:integer 500000500000
+# for-each-pair(1 to 3, 4 to 6, function($a, $b) { $a * $b })
+xs:integer 4
+xs:integer 10
+xs:integer 18
+# for-each-pair(1 to 3, 4 to 9, function($a, $b) { $a * $b })
+xs:integer 4
+xs:integer 10
+xs:integer 18
+# for-each-pair((), 4 to 9, function($a, $b) { $a * $b })
+# for-each-pair(1 to 3, 4 to 9, function($a) { $a })
+error XPTY0004
+# sort((3, 1, 2))
+xs:integer 1
+xs:integer 2
+xs:integer 3
+# sort(('b', 'a', 'C'))
+xs:string C
+xs:string a
+xs:string b
+# sort((3, 'a'))
+error XPTY0004
+# sort((1, xs:untypedAtomic('a')))
+error XPTY0004
+# sort((xs:untypedAtomic('b'), 'a'))
+xs:string a
+xs:untypedAtomic b
+# sort((xs:double('NaN'), 1, -1))
+xs:double NaN
+xs:integer -1
+xs:integer 1
+# sort((1, 2.5, xs:float(2)))
+xs:integer 1
+xs:float 2
+xs:decimal 2.5
+# sort(((), 1))
+xs:integer 1
+# sort((1,2,3), (), function($x) { -$x })
+xs:integer 3
+xs:integer 2
+xs:integer 1
+# sort((1,2,3), (), function($x) { () })
+xs:integer 1
+xs:integer 2
+xs:integer 3
+# sort(('aa','b','ccc'), (), string-length#1)
+xs:string b
+xs:string aa
+xs:string ccc
+# sort((1,2,3,4), (), function($x) { $x mod 2 })
+xs:integer 2
+xs:integer 4
+xs:integer 1
+xs:integer 3
+# sort((1,2,3,4), (), function($x) { ($x mod 2, -$x) })
+xs:integer 4
+xs:integer 2
+xs:integer 3
+xs:integer 1
+# sort((1,2,3,4), (), function($x) { if ($x = 2) then () else $x })
+xs:integer 2
+xs:integer 1
+xs:integer 3
+xs:integer 4
+# sort((1,2), 'http://www.w3.org/2005/xpath-functions/collation/codepoint')
+xs:integer 1
+xs:integer 2
+# sort((true(), false()))
+xs:boolean false
+xs:boolean true
+# sort((xs:QName('a'), xs:QName('b')))
+error XPTY0004
+# sort((xs:date('2020-01-01'), xs:date('2019-01-01')))
+xs:date 2019-01-01
+xs:date 2020-01-01
+# sort(/r/a)
+node /Q{}r[1]/Q{}a[1]
+node /Q{}r[1]/Q{}a[2]
+# sort((1,2), ())
+xs:integer 1
+xs:integer 2
+# sort((3,1,2), 'http://www.w3.org/2005/xpath-functions/collation/codepoint', function($x) { $x })
+xs:integer 1
+xs:integer 2
+xs:integer 3
+# sort((1,2), (), 1)
+error XPTY0004
+# sort(abs#1)
+error FOTY0013
+# sort((1, abs#1))
+error FOTY0013
+# function-name(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), 1))
+xs:QName fn:abs
+# function-lookup(xs:QName('xs:integer'), 1)('5')
+xs:integer 5
+# function-lookup(xs:QName('math:pi'), 0)()
+error FONS0004
+# function-lookup((), 1)
+error XPTY0004
+# function-lookup('abs', 1)
+error XPTY0004
+# tokenize('  a  b c ')
+xs:string a
+xs:string b
+xs:string c
+# tokenize('')
+# tokenize(())
+# tokenize(' ')
+# tokenize(1)
+error XPTY0004
+# data(/r/a[1])
+xs:untypedAtomic -3
+# /r/a[1] ! data()
+xs:untypedAtomic -3
+# data()
+xs:untypedAtomic -34
+# (1, 2) ! data()
+xs:integer 1
+xs:integer 2
+# abs#1 ! data()
+error FOTY0013
+# /r ! data()
+xs:untypedAtomic -34
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'abs'), 1)(-3)
+xs:integer 3
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'abs'), 2)
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'nope'), 1)
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-name(function-lookup(QName($fn, 'abs'), 1))
+xs:QName fn:abs
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'concat'), 3)('a','b','c')
+xs:string abc
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'concat'), 1)
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'function-lookup'), 2)(QName($fn, 'abs'), 1)(-1)
+xs:integer 1
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return /r/a[1] ! function-lookup(QName($fn, 'name'), 0)()
+xs:string a
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return let $f := /r/a[1] ! function-lookup(QName($fn, 'name'), 0) return $f()
+xs:string a
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'position'), 0)()
+xs:integer 1
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return (/r/a) ! function-lookup(QName($fn, 'position'), 0)()
+xs:integer 1
+xs:integer 2
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return (/r/a) ! function-lookup(QName($fn, 'last'), 0)()
+xs:integer 2
+xs:integer 2
+# let $fn := 'http://www.w3.org/2005/xpath-functions/math' return function-lookup(QName($fn, 'pi'), 0)()
+xs:double 3.141592653589793
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'abs'), 100000000000)
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'concat'), 100000)
+function
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-arity(function-lookup(QName($fn, 'concat'), 7))
+xs:integer 7
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'current-group'), 0)
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'for-each'), 2)(1 to 2, abs#1)
+xs:integer 1
+xs:integer 2
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'true'), 0)()
+xs:boolean true
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'tokenize'), 1)(' a b')
+xs:string a
+xs:string b
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'data'), 0)
+function
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return /r/a[2] ! function-lookup(QName($fn, 'data'), 0)()
+xs:untypedAtomic 4
+# function-lookup(QName('', 'abs'), 1)
+# function-lookup(QName('http://www.w3.org/2001/XMLSchema', 'integer'), 1)('7')
+xs:integer 7
+# let $f := function-lookup#2 return $f(QName('http://www.w3.org/2001/XMLSchema', 'double'), 1)('1')
+xs:double 1
+# sort(('b', 'a'), 'http://www.w3.org/2005/xpath-functions/collation/codepoint')
+xs:string a
+xs:string b
+# sort((xs:untypedAtomic('10'), 9))
+error XPTY0004
+# sort((1, xs:double('NaN'), xs:double('NaN'), 0))
+xs:double NaN
+xs:double NaN
+xs:integer 0
+xs:integer 1
+# sort((xs:float('NaN'), xs:double('NaN')))
+xs:float NaN
+xs:double NaN
+# sort(((1, 2), (1)), (), function($x) { $x })
+xs:integer 1
+xs:integer 1
+xs:integer 2
+# sort((xs:dayTimeDuration('PT1H'), xs:yearMonthDuration('P1M')))
+error XPTY0004
+# sort((xs:duration('PT1H'), xs:duration('PT2H')))
+error XPTY0004
+# sort((xs:dayTimeDuration('PT2H'), xs:dayTimeDuration('PT1H')))
+xs:dayTimeDuration PT1H
+xs:dayTimeDuration PT2H
+# sort((xs:anyURI('b'), 'a'))
+xs:string a
+xs:anyURI b
+# sort((xs:hexBinary('0F'), xs:hexBinary('0A')))
+xs:hexBinary 0A
+xs:hexBinary 0F
+# sort((xs:gYear('2020'), xs:gYear('2019')))
+error XPTY0004
+# sort((xs:time('10:00:00Z'), xs:time('09:00:00')))
+xs:time 09:00:00
+xs:time 10:00:00Z
+# sort(('a', 'b'), (), function($x) { if ($x = 'a') then 1 else 'x' })
+error XPTY0004
+# sort((1, 2, 3), (), function($x) { if ($x = 2) then xs:double('NaN') else $x })
+xs:integer 2
+xs:integer 1
+xs:integer 3
+# sort(('a', 'b'), (), function($x) { if ($x = 'a') then (1, 2) else (1, 'x') })
+error XPTY0004
+# sort(('a', 'b'), (), function($x) { if ($x = 'a') then (1, 2) else (1) })
+xs:string b
+xs:string a
+# sort(('a', 'b'), (), function($x) { if ($x = 'a') then (1) else (1, 2) })
+xs:string a
+xs:string b
+# sort((1,2), 1)
+error XPTY0004
+# sort((1,2), ('a','b'))
+error XPTY0004
+# for-each(1 to 3, function($x) { if ($x = 2) then error(QName('', 'E'), 'x') else $x })
+error E
+# filter((1, 'a'), function($x) { $x instance of xs:string })
+xs:string a
+# filter(1 to 3, function($x as xs:string) { true() })
+error XPTY0004
+# filter(1 to 3, abs#1)
+error XPTY0004
+# fold-left((1, 2), 0, function($a as xs:string, $b) { $a })
+error XPTY0004
+# fold-left(('a','b','c'), '', concat#2)
+xs:string abc
+# fold-right(('a','b','c'), '', concat#2)
+xs:string abc
+# fold-left(1 to 3, 0, function($a, $b) as xs:integer { $a + $b })
+xs:integer 6
+# fold-left(1 to 3, (), function($a, $b) as xs:integer { $a })
+error XPTY0004
+# for-each-pair(('a','b'), ('c', 'd'), concat#2)
+xs:string ac
+xs:string bd
+# for-each-pair(('a','b'), ('c', 'd'), concat(?, '-', ?))
+xs:string a-c
+xs:string b-d
+# for-each(1 to 3, function($x) { ($x, $x) })
+xs:integer 1
+xs:integer 1
+xs:integer 2
+xs:integer 2
+xs:integer 3
+xs:integer 3
+# for-each((), 1)
+error XPTY0004
+# for-each(1 to 2, function($x) as xs:string { $x })
+error XPTY0004
+# for-each(1 to 2, function($x as xs:integer) as xs:integer { $x + 1 })
+xs:integer 2
+xs:integer 3
+# for-each(('1', '2'), xs:integer#1)
+xs:integer 1
+xs:integer 2
+# for-each(1 to 3, concat('x', ?))
+xs:string x1
+xs:string x2
+xs:string x3
+# for-each(1 to 3, function-arity#1)
+error XPTY0004
+# for-each((abs#1, concat#2), function-arity#1)
+xs:integer 1
+xs:integer 2
+# filter(1 to 10, function($x) { $x > 7 })
+xs:integer 8
+xs:integer 9
+xs:integer 10
+# filter((1, 2), function($x) { boolean($x) })
+xs:integer 1
+xs:integer 2
+# fold-left(('a', 'b'), 'x', function($a, $b) { $a || $b })
+xs:string xab
+# fold-right(('a', 'b'), 'x', function($a, $b) { $a || $b })
+xs:string abx
+# fold-left(1 to 10, 1, function($a, $b) { $a * $b })
+xs:integer 3628800
+# fold-left(1 to 3, (), function($a, $b) { $a, $b * $b })
+xs:integer 1
+xs:integer 4
+xs:integer 9
+# for-each-pair(1 to 3, ('a', 'b'), function($a, $b) { $b || $a })
+xs:string a1
+xs:string b2
+# for-each-pair(1 to 3, 1 to 3, function($a, $b) { () })
+# sort((2, 1, 3)) ! string()
+xs:string 1
+xs:string 2
+xs:string 3
+# sort(('10', '9', '1'))
+xs:string 1
+xs:string 10
+xs:string 9
+# sort((10, 9, 1), (), string#1)
+xs:integer 1
+xs:integer 10
+xs:integer 9
+# sort(('b', 'B', 'a', 'A'))
+xs:string A
+xs:string B
+xs:string a
+xs:string b
+# sort((), (), function($x) { error() })
+# sort(/r/a, (), function($a) { xs:integer($a) })
+node /Q{}r[1]/Q{}a[1]
+node /Q{}r[1]/Q{}a[2]
+# sort(/r/a, (), function($a) { - xs:integer($a) }) ! string()
+xs:string 4
+xs:string -3
+# sort(reverse(1 to 5))
+xs:integer 1
+xs:integer 2
+xs:integer 3
+xs:integer 4
+xs:integer 5
+# sort((1, 1.0, 1e0, xs:float(1)))
+xs:integer 1
+xs:decimal 1
+xs:double 1
+xs:float 1
+# sort((xs:dateTime('2020-01-01T00:00:00Z'), xs:dateTime('2020-01-01T00:00:00+01:00')))
+xs:dateTime 2020-01-01T00:00:00+01:00
+xs:dateTime 2020-01-01T00:00:00Z
+# count(sort(1 to 1000))
+xs:integer 1000
+# sum(fold-left(1 to 100000, 0, function($a, $b) { $a + $b }))
+xs:integer 5000050000
+# count(for-each(1 to 100000, function($x) { $x }))
+xs:integer 100000
+# count(filter(1 to 100000, function($x) { $x mod 2 = 0 }))
+xs:integer 50000
+# let $f := function-lookup#2 return function-arity($f)
+xs:integer 2
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return function-lookup(QName($fn, 'sort'), 1)((3, 1))
+xs:integer 1
+xs:integer 3
+# let $fn := 'http://www.w3.org/2005/xpath-functions' return for-each(('upper-case', 'lower-case'), function($n) { function-lookup(QName($fn, $n), 1)('aB') })
+xs:string AB
+xs:string ab
+# tokenize('a')
+xs:string a
+# tokenize('a b', ' ')
+xs:string a
+xs:string b
+# tokenize(xs:untypedAtomic(' x  y '))
+xs:string x
+xs:string y
+# tokenize(('a', 'b'))
+error XPTY0004
+# /r/a ! tokenize()
+error XPST0017
+# tokenize#1(' p q ')
+xs:string p
+xs:string q
+# data(())
+# data((1, /r/a))
+xs:integer 1
+xs:untypedAtomic -3
+xs:untypedAtomic 4
+# /r/a ! data#0()
+xs:untypedAtomic -3
+xs:untypedAtomic 4
+# data#0
+function
+# count(sort((xs:double('NaN'), 'a')))
+xs:integer 2
+# count(sort(('a', xs:double('NaN'))))
+xs:integer 2
+# count(sort((xs:double('NaN'), xs:untypedAtomic('a'))))
+xs:integer 2
+# count(sort(((xs:double('NaN'), 'a'), (xs:double('NaN'), 1)), (), function($x) { $x }))
+error XPTY0004
+# count(sort((xs:QName('x'), xs:QName('x'))))
+error XPTY0004
+# count(sort(xs:QName('x')))
+xs:integer 1
+# count(sort((xs:gYear('2001'), xs:gYear('2001'))))
+error XPTY0004
+# count(sort((xs:duration('P1Y'), xs:duration('P1Y'))))
+error XPTY0004
+# count(sort((xs:dayTimeDuration('PT0S'), xs:yearMonthDuration('P0Y'))))
+error XPTY0004
+# count(sort((xs:hexBinary('00'), xs:hexBinary('00'))))
+xs:integer 2
+# count(sort((true(), true())))
+xs:integer 2
+# count(sort((1, 2), (), function($x) { (1, abs#1) }))
+error FOTY0013
+# count(sort((1, 2), (), function($x) { abs#1 }))
+error XPTY0117
+# count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), -1))
+xs:integer 1
+# count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'current'), 0))
+xs:integer 0
+# count(parse-xml('<r><g><a/></g><g><a/></g></r>')//a[function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)() eq 1])
+xs:integer 2
+# let $d := parse-xml('<r><g><a/></g><g><a/></g></r>') return count($d//a[function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)() eq 1])
+xs:integer 2
+# let $d := parse-xml('<r><g><a/><a/></g><g><a/></g></r>') return count($d//a[function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'last'), 0)() eq 1])
+xs:integer 1
+# let $d := parse-xml('<r><g><a/></g><g><a/></g></r>') return count($d//a[function-lookup#2(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)() eq 1])
+xs:integer 2
+# let $d := parse-xml('<r><g><a/></g><g><a/></g></r>') return count($d//a[function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'position'), 0)()])
+xs:integer 2
+# count(function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), -2))
+xs:integer 0

@@ -147,3 +147,15 @@ function-name((abs#1, concat#2))	error XPTY0004	xs:QName fn:abs
 function-arity#1((abs#1, concat#2))	error XPTY0004	error XPTY0004
 string-length#1(('a', 'bc'))	error XPTY0004	error XPTY0004
 let $f := function-name#1 return $f((abs#1, concat#2))	error XPTY0004	error XPTY0004
+for-each(('A','B'), (lower-case#1, upper-case#1))	error XPTY0004	xs:string a | xs:string b
+count(filter(//x, (function($n) { $n = 2 }, 1)))	error XPTY0004	xs:integer 1
+string-join(sort(('b', 'a'), ('http://www.w3.org/2005/xpath-functions/collation/codepoint', 'x')), ' ')	error XPTY0004	xs:string a b
+fold-left(//x, 0, (function($a, $b) { $a + $b }, 1))	error XPTY0004	xs:double 3
+fold-right(//x, 0, (function($a, $b) { $a + $b }, 1))	error XPTY0004	xs:double 3
+for-each-pair((1, 2), (3, 4), (function($a, $b) { $a + $b }, 1))	error XPTY0004	xs:double 4 | xs:double 6
+count(function-lookup((QName('http://www.w3.org/2005/xpath-functions', 'abs'), QName('http://www.w3.org/2005/xpath-functions', 'floor')), 1))	error XPTY0004	xs:integer 1
+function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), (1, 2))(-2)	error XPTY0004	xs:double 2
+function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'abs'), //x)(-2)	error XPTY0004	xs:double 2
+string-join(sort(//x, (), (function($n) { -$n }, 1)), ' ')	error XPTY0004	xs:string 2 1
+tokenize((' a b ', 'c'))	error XPTY0004	xs:string a | xs:string b
+string-join(sort(('b', 'a'), ()), ' ')	xs:string a b	xs:string a b

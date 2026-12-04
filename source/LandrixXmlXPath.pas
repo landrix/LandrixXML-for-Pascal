@@ -294,7 +294,9 @@ type
     { XPath 3.1: the constructor of the union type xs:numeric }
     xfnXsNumeric,
     { XPath 3.0: function items }
-    xfnFunctionName, xfnFunctionArity
+    xfnFunctionName, xfnFunctionArity,
+    { XPath 3.0: the higher-order functions (fn:sort with one argument too) }
+    xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort, xfnFunctionLookup
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -305,6 +307,7 @@ type
     Arity: Integer;
     Flags: TLandrixXmlXPathFunctionFlags;
   end;
+  TLandrixXmlXPathUserFunctions = array of TLandrixXmlXPathUserFunction;
 
   { The language an expression is compiled and evaluated for.
     xppXPath20: XPath 2.0 as specified (the function signatures, casting
@@ -360,7 +363,7 @@ type
     FPrefixes: TLandrixXmlUtf8Array;
     FUris: TLandrixXmlUtf8Array;
     FVariables: TLandrixXmlUtf8Array;
-    FFunctions: array of TLandrixXmlXPathUserFunction;
+    FFunctions: TLandrixXmlXPathUserFunctions;
     function GetVariableCount: Integer;
     function GetFunctionCount: Integer;
   public
@@ -426,6 +429,9 @@ type
     FNsPrefixes: TLandrixXmlUtf8Array;
     FNsUris: TLandrixXmlUtf8Array;
     FIsCall: Boolean;
+    { the user functions of the static context, kept if the expression
+      uses fn:function-lookup }
+    FUserFunctions: TLandrixXmlXPathUserFunctions;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
     function GetNodeCount: Integer;
     { called once, after an interface holds the object: a failed compile
@@ -444,6 +450,13 @@ type
       (xml, xs and fn included); a cast to xs:QName resolves its prefix
       with them. False if Prefix is not bound. }
     function LookupNamespace(const Prefix: TLandrixXmlUtf8; out NamespaceUri: TLandrixXmlUtf8): Boolean;
+    { fn:function-lookup: the named function reference to the function
+      NamespaceUri:LocalName#Arity of the static context the expression
+      was compiled with (a user function first, then the built-ins of the
+      profile), as the parser makes it for name#Arity; False if there is
+      none. Prefix is the prefix function-name gives a user function. }
+    function LookupFunction(const NamespaceUri, LocalName, Prefix: TLandrixXmlUtf8; Arity: Integer;
+      out Node: TLandrixXmlXPathAstNode): Boolean;
     property Text: TLandrixXmlUtf8 read FText;
     property Root: Integer read FRoot;
     property Nodes[Index: Integer]: TLandrixXmlXPathAstNode read GetNode;
@@ -785,7 +798,14 @@ const
     (Name: 'atan2'; Xs: False),
     (Name: 'numeric'; Xs: True),
     (Name: 'function-name'; Xs: False),
-    (Name: 'function-arity'; Xs: False)
+    (Name: 'function-arity'; Xs: False),
+    (Name: 'for-each'; Xs: False),
+    (Name: 'filter'; Xs: False),
+    (Name: 'fold-left'; Xs: False),
+    (Name: 'fold-right'; Xs: False),
+    (Name: 'for-each-pair'; Xs: False),
+    (Name: 'sort'; Xs: False),
+    (Name: 'function-lookup'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -1186,6 +1206,9 @@ type
     { nesting of ExprSingle and unary signs being parsed (MaxNesting), and
       the stack address where Parse started (MaxParseStack) }
     FNesting: Integer;
+    { a call of or a reference to fn:function-lookup: the code keeps the
+      user functions of the static context }
+    FUsesLookup: Boolean;
     FStackBase: PAnsiChar;
     procedure Error(const Msg: string; Position: Integer);
     procedure EnterNesting(Position: Integer);
@@ -3270,6 +3293,8 @@ begin
       FNodes[Result].Op := Ord(Id);
       if Functions[Id].Xs then
         FNodes[Result].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
+      if Id = xfnFunctionLookup then
+        FUsesLookup := True;
       Break;
     end;
   if not Found then
@@ -3294,6 +3319,52 @@ const
     xfnContainsToken, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnResolveUri,
     xfnFormatNumber, xfnFormatInteger, xfnFormatDate, xfnFormatTime, xfnFormatDateTime, xfnParseXml,
     xfnParseXmlFragment];
+
+{ The reference to the built-in function Uri:Local#Arity of Profile:
+  Op, AtomicType, Text (the prefix function-name gives it) and
+  FunctionFlags of Node; False if there is none }
+function ResolveBuiltinRef(const Uri, Local: TLandrixXmlUtf8; Arity: Integer; Profile: TLandrixXmlXPathProfile;
+  var Node: TLandrixXmlXPathAstNode): Boolean;
+var
+  Id: TLandrixXmlXPathFunctionId;
+  Found: Boolean;
+  Row: Integer;
+begin
+  Found := False;
+  for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+    if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, Profile) and
+      (Uri = FunctionUri(Id)) then
+    begin
+      Row := FindRow(Id, Arity, Profile);
+      if Row < 0 then
+        Break;
+      Found := True;
+      Node.Op := Ord(Id);
+      if Functions[Id].Xs then
+      begin
+        Node.AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
+        Node.Text := 'xs';
+      end
+      else if Id in [xfnMathPi .. xfnMathAtan2] then
+        Node.Text := 'math'
+      else
+        Node.Text := 'fn';
+      { the focus is taken when the reference is evaluated; one that
+        depends on the rest of the dynamic context (the time, the
+        implicit time zone in comparisons, the documents) takes that and
+        is marked xffVolatile; one that depends on the static context
+        only (namespaces, the codepoint collation, the base URI, the
+        decimal formats) is valid everywhere, and so is current#0, whose
+        call always fails (XTDE1360) }
+      if xfpFocusDependent in Signatures[Row].Properties then
+        Node.FunctionFlags := [xffFocus]
+      else if (xfpContextDependent in Signatures[Row].Properties) and not (Id in StaticContextFunctions) and
+        (Id <> xfnCurrent) then
+        Node.FunctionFlags := [xffVolatile];
+      Break;
+    end;
+  Result := Found;
+end;
 
 { The slot of the variable Key as the expression at inline function level
   Level sees it, among the variables in scope below Top: a variable of the
@@ -3442,9 +3513,11 @@ begin
   AddChild(Result, Body);
   FNodes[Result].Slot := FSlotCount;
   { a body that calls or refers to a user function depends on the
-    evaluator's function list }
+    evaluator's function list (also one with fn:function-lookup, which
+    may find one) }
   for I := Result + 1 to FCount - 1 do
-    if (FNodes[I].Kind in [xakFunction, xakFunctionRef]) and (FNodes[I].Op < 0) then
+    if (FNodes[I].Kind in [xakFunction, xakFunctionRef]) and ((FNodes[I].Op < 0) or
+      (FNodes[I].Op = Ord(xfnFunctionLookup))) then
       FNodes[Result].FunctionFlags := [xffVolatile];
   { Level is this function's: the scopes inside it are closed }
   FScopeCount := Level - 1;
@@ -3497,9 +3570,7 @@ end;
 function TParser.FunctionRefNode(const Name, Uri, Local: TLandrixXmlUtf8; Arity, Position: Integer): Integer;
 var
   Prefix: TLandrixXmlUtf8;
-  Id: TLandrixXmlXPathFunctionId;
-  Found: Boolean;
-  User, Row, I: Integer;
+  User, I: Integer;
 begin
   { the prefix as written (none for an EQName or an unprefixed name) }
   Prefix := '';
@@ -3524,41 +3595,10 @@ begin
     FNodes[Result].Text := Prefix;
     Exit;
   end;
-  Found := False;
-  for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
-    if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, FContext.Profile) and
-      (Uri = FunctionUri(Id)) then
-    begin
-      Row := FindRow(Id, Arity, FContext.Profile);
-      if Row < 0 then
-        Break;
-      Found := True;
-      FNodes[Result].Op := Ord(Id);
-      if Functions[Id].Xs then
-      begin
-        FNodes[Result].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
-        FNodes[Result].Text := 'xs';
-      end
-      else if Id in [xfnMathPi .. xfnMathAtan2] then
-        FNodes[Result].Text := 'math'
-      else
-        FNodes[Result].Text := 'fn';
-      { the focus is taken when the reference is evaluated; one that
-        depends on the rest of the dynamic context (the time, the
-        implicit time zone in comparisons, the documents) takes that and
-        is marked xffVolatile; one that depends on the static context
-        only (namespaces, the codepoint collation, the base URI, the
-        decimal formats) is valid everywhere, and so is current#0, whose
-        call always fails (XTDE1360) }
-      if xfpFocusDependent in Signatures[Row].Properties then
-        FNodes[Result].FunctionFlags := [xffFocus]
-      else if (xfpContextDependent in Signatures[Row].Properties) and not (Id in StaticContextFunctions) and
-        (Id <> xfnCurrent) then
-        FNodes[Result].FunctionFlags := [xffVolatile];
-      Break;
-    end;
-  if not Found then
+  if not ResolveBuiltinRef(Uri, Local, Arity, FContext.Profile, FNodes[Result]) then
     ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Arity), Position);
+  if TLandrixXmlXPathFunctionId(FNodes[Result].Op) = xfnFunctionLookup then
+    FUsesLookup := True;
 end;
 
 { --- sequence types --------------------------------------------------- }
@@ -3715,6 +3755,8 @@ begin
     { a copy: the static context may change or go after compiling }
     FNsPrefixes := Copy(P.FContext.FPrefixes, 0, Length(P.FContext.FPrefixes));
     FNsUris := Copy(P.FContext.FUris, 0, Length(P.FContext.FUris));
+    if P.FUsesLookup then
+      FUserFunctions := Copy(P.FContext.FFunctions, 0, Length(P.FContext.FFunctions));
   finally
     P.Free;
   end;
@@ -3783,6 +3825,7 @@ begin
     C.FDefaultElementNamespace := Namespaces.FDefaultElementNamespace;
     C.FNsPrefixes := Copy(Namespaces.FNsPrefixes, 0, Length(Namespaces.FNsPrefixes));
     C.FNsUris := Copy(Namespaces.FNsUris, 0, Length(Namespaces.FNsUris));
+    C.FUserFunctions := Copy(Namespaces.FUserFunctions, 0, Length(Namespaces.FUserFunctions));
   end
   else
   begin
@@ -3794,6 +3837,38 @@ begin
       Defaults.Free;
     end;
   end;
+end;
+
+function TLandrixXmlXPathCode.LookupFunction(const NamespaceUri, LocalName, Prefix: TLandrixXmlUtf8;
+  Arity: Integer; out Node: TLandrixXmlXPathAstNode): Boolean;
+var
+  I: Integer;
+begin
+  Node.Kind := xakFunctionRef;
+  Node.Op := 0;
+  Node.Arity := Arity;
+  Node.NamespaceUri := NamespaceUri;
+  Node.LocalName := LocalName;
+  Node.Text := '';
+  Node.AtomicType := xikNone;
+  Node.FunctionFlags := [];
+  Node.Slot := -1;
+  Node.Position := 1;
+  for I := 0 to Integer(Length(FUserFunctions)) - 1 do
+    if (FUserFunctions[I].LocalName = LocalName) and (FUserFunctions[I].NamespaceUri = NamespaceUri) and
+      (FUserFunctions[I].Arity = Arity) then
+    begin
+      Node.Op := -1 - I;
+      Node.FunctionFlags := FUserFunctions[I].Flags;
+      Node.Text := Prefix;
+      Result := True;
+      Exit;
+    end;
+  { the built-ins a static call finds, current#0 too (a call of current()
+    compiles in plain XPath and fails when it is evaluated without a
+    current node); Saxon finds no current#0 outside XSLT. Saxon
+    difference: function-lookup-current }
+  Result := ResolveBuiltinRef(NamespaceUri, LocalName, Arity, FProfile, Node);
 end;
 
 function TLandrixXmlXPathCode.LookupNamespace(const Prefix: TLandrixXmlUtf8;

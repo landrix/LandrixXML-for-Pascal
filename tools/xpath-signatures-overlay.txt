@@ -19,8 +19,6 @@
 # xpath20 rows, which differ in types, result or properties).
 
 # not implemented yet
-omit	fn:tokenize#1
-omit	fn:data#0
 omit	fn:document-uri#0
 omit	fn:nilled#0
 
@@ -29,6 +27,8 @@ saxon	fn:round#2
 saxon	fn:string-join#1
 saxon	fn:node-name#0
 saxon	fn:trace#1
+saxon	fn:tokenize#1
+saxon	fn:data#0
 
 # functions new in XPath 3.0 or 3.1
 saxon	fn:format-number
@@ -64,6 +64,13 @@ saxon	math:atan2
 saxon	xs:numeric
 saxon	fn:function-name
 saxon	fn:function-arity
+saxon	fn:for-each
+saxon	fn:filter
+saxon	fn:fold-left
+saxon	fn:fold-right
+saxon	fn:for-each-pair
+saxon	fn:sort
+saxon	fn:function-lookup
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-

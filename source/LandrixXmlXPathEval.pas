@@ -520,6 +520,15 @@ type
       trampoline of a built-in, a call of a function item }
     procedure EvalFunctionRef(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    function FunctionRefItem(const Node: TLandrixXmlXPathAstNode; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+    { the higher-order functions (LandrixXmlXPathFunctions.inc) }
+    function CallHigherOrder(Id: TLandrixXmlXPathFunctionId;
+      const Input, Second, F: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
+    function SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function LookupFunctionItem(const Name, Arity: TLandrixXmlXPathItem; Context: Integer;
+      Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -758,6 +767,14 @@ function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLand
 { The base URI of node Node of Tree (as fn:base-uri: xml:base included),
   False for none; for the XSLT units, not part of the documented API yet. }
 function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; out Uri: TLandrixXmlUtf8): Boolean;
+{ The name the fn:function-lookup call at node Index of Expr looks up, if
+  its first argument is a literal (xs:QName('...') or QName('...', '...')
+  with string literals), resolved as the call resolves it (white space
+  trimmed, the prefix in the static namespaces of Expr); False if it is
+  no literal or no valid name. For the Schematron loader, not part of the
+  documented API yet. }
+function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;
+  out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
 { The default of MaxStackBytes (TLandrixXmlXPathEvaluator and
   TLandrixXmlXsltTransformer): on Windows 3/4 of the stack size of the
   program (SizeOfStackReserve of its PE header, 1 MB unless set with
@@ -1700,7 +1717,11 @@ const
 
 const
   ContextFunctions = [xfnString, xfnStringLength, xfnNormalizeSpace, xfnNumber, xfnName, xfnLocalName,
-    xfnNamespaceUri, xfnRoot, xfnNodeName, xfnBaseUri, xfnHasChildren, xfnPath];
+    xfnNamespaceUri, xfnRoot, xfnNodeName, xfnBaseUri, xfnHasChildren, xfnPath, xfnData];
+  { the built-ins that call function items (or make them from the static
+    context): what they do is not known, as for a dynamic call }
+  CallbackFunctions = [xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort,
+    xfnFunctionLookup];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
@@ -1796,6 +1817,11 @@ begin
         Include(Deps, xdFocus)
       else if Id = xfnCurrent then
         Include(Deps, xdOther);
+      if Id in CallbackFunctions then
+        Include(Deps, xdOther);
+      { function-lookup takes the focus for a focus-dependent function }
+      if Id = xfnFunctionLookup then
+        Include(Deps, xdFocus);
     end;
     { a function item: a reference takes the focus if the function
       depends on it; one of a user function depends on the evaluator and
@@ -1828,9 +1854,10 @@ const
   var
     J: Integer;
   begin
-    { a call, or a reference (position#0 takes the position) }
+    { a call, or a reference (position#0 takes the position); the
+      function function-lookup finds may be position#0 or last#0 }
     Result := (Nodes[I].Kind in [xakFunction, xakFunctionRef]) and ((Nodes[I].Op >= 0) and
-      (TLandrixXmlXPathFunctionId(Nodes[I].Op) in [xfnPosition, xfnLast]) or
+      (TLandrixXmlXPathFunctionId(Nodes[I].Op) in [xfnPosition, xfnLast, xfnFunctionLookup]) or
       (Nodes[I].Op < 0) and (xffFocus in Nodes[I].FunctionFlags));
     { the body of an inline function has no focus }
     if Nodes[I].Kind = xakInlineFunction then
@@ -1885,14 +1912,17 @@ begin
     MarkOutermost(Nodes, Nodes[Index].Predicates[I], Free[Index], Free, Flags);
 end;
 
-{ True if Index calls a user function flagged xffVolatile or makes a
-  dynamic call (anywhere below it). }
+{ True if Index calls a user function flagged xffVolatile, makes a
+  dynamic call or calls a built-in that calls function items (anywhere
+  below it). }
 function CallsVolatile(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
 var
   J: Integer;
 begin
   Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and (Nodes[Index].Op < 0) and
-    (xffVolatile in Nodes[Index].FunctionFlags) or (Nodes[Index].Kind = xakDynamicCall);
+    (xffVolatile in Nodes[Index].FunctionFlags) or (Nodes[Index].Kind = xakDynamicCall) or
+    (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op >= 0) and
+    (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in CallbackFunctions);
   J := 0;
   while not Result and (J < Length(Nodes[Index].Children)) do
   begin
@@ -4339,6 +4369,41 @@ end;
 
 function MayBeNumeric(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean; forward;
 
+{ The name of the fn:function-lookup call Index as a literal: see
+  LandrixXmlXPathLookupLiteral }
+function LookupLiteral(Code: TLandrixXmlXPathCode; const Nodes: TLandrixXmlXPathAstNodes; Index: Integer;
+  out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
+var
+  N: Integer;
+  Name: TLandrixXmlXPathItem;
+begin
+  Result := False;
+  NamespaceUri := '';
+  LocalName := '';
+  if Length(Nodes[Index].Children) = 0 then
+    Exit;
+  N := Nodes[Index].Children[0];
+  if Nodes[N].Kind <> xakFunction then
+    Exit;
+  try
+    if (Nodes[N].Op = Ord(xfnXsQName)) and (Length(Nodes[N].Children) = 1) and
+      (Nodes[Nodes[N].Children[0]].Kind = xakString) then
+      Name := StringToQName(Nodes[Nodes[N].Children[0]].Text, Code)
+    else if (Nodes[N].Op = Ord(xfnQName)) and (Length(Nodes[N].Children) = 2) and
+      (Nodes[Nodes[N].Children[0]].Kind = xakString) and (Nodes[Nodes[N].Children[1]].Kind = xakString) then
+      Name := MakeQName(Nodes[Nodes[N].Children[0]].Text, Nodes[Nodes[N].Children[1]].Text,
+        Code.Profile = xppXPath20)
+    else
+      Exit;
+  except
+    on E: ELandrixXmlXPathError do
+      Exit;
+  end;
+  NamespaceUri := ItemQName(Name).NamespaceUri;
+  LocalName := ItemQName(Name).LocalName;
+  Result := True;
+end;
+
 { True if the value of Index may contain its context item: "." where the
   result is taken from (not in a comparison, an arithmetic operation or a
   path step) }
@@ -4346,7 +4411,7 @@ function MayReturnContext(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer)
 const
   { the items of the first argument }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,
-    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace, xfnHead, xfnTail];
+    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace, xfnHead, xfnTail, xfnFilter, xfnSort];
 var
   J, R: Integer;
 begin
@@ -4434,11 +4499,14 @@ const
     { the components of dates, times and durations (not the time zones) }
     xfnYearsFromDuration .. xfnSecondsFromDuration, xfnYearFromDateTime .. xfnSecondsFromDateTime,
     xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2,
-    xfnXsNumeric, xfnFunctionArity];
+    xfnXsNumeric, xfnFunctionArity,
+    { the results of a callback; function-lookup as a dynamic call }
+    xfnForEach, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnFunctionLookup];
   { the items of the first argument (distinct-values and data atomize
-    them: untyped values, numbers only if the argument has numbers) }
+    them: untyped values, numbers only if the argument has numbers;
+    filter and sort keep some of them) }
   PassOn = [xfnReverse, xfnDistinctValues, xfnSubsequence, xfnData, xfnExactlyOne, xfnZeroOrOne,
-    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace, xfnHead, xfnTail];
+    xfnOneOrMore, xfnRemove, xfnUnordered, xfnTrace, xfnHead, xfnTail, xfnFilter, xfnSort];
 var
   J, R: Integer;
 begin
@@ -4532,6 +4600,26 @@ begin
   while not Result and (J < Length(Nodes[Index].Children)) do
   begin
     Result := UsesOwnPosition(Nodes, Nodes[Index].Children[J]);
+    Inc(J);
+  end;
+end;
+
+{ True if Index or a node below it calls or refers to fn:function-lookup }
+function CallsLookup(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
+var
+  J: Integer;
+begin
+  Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and (Nodes[Index].Op = Ord(xfnFunctionLookup));
+  J := 0;
+  while not Result and (J < Length(Nodes[Index].Children)) do
+  begin
+    Result := CallsLookup(Nodes, Nodes[Index].Children[J]);
+    Inc(J);
+  end;
+  J := 0;
+  while not Result and (J < Length(Nodes[Index].Predicates)) do
+  begin
+    Result := CallsLookup(Nodes, Nodes[Index].Predicates[J]);
     Inc(J);
   end;
 end;
@@ -4673,7 +4761,10 @@ begin
     for P := 0 to Integer(High(Predicates)) do
     begin
       Own := Pattern and (FailAt < MaxInt) and UsesOwnPosition(FNodes, Predicates[P]);
-      if Pattern and (FailAt < MaxInt) and (Own or MayBeNumeric(FNodes, Predicates[P])) then
+      { fn:function-lookup anywhere in it (whatever it looks up): only the
+        items before FailAt, as Saxon }
+      if Pattern and (FailAt < MaxInt) and (Own or MayBeNumeric(FNodes, Predicates[P]) or
+        CallsLookup(FNodes, Predicates[P])) then
       begin
         { a new sequence: Current may be Input, the storage of a variable }
         Next := LandrixXmlXPathEmpty;
@@ -6585,13 +6676,23 @@ end;
   and a user function is that of this evaluator (so they depend on it) }
 procedure TLandrixXmlXPathEvaluator.EvalFunctionRef(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+begin
+  Output.Items := nil;
+  Output.Count := 0;
+  LandrixXmlXPathAppend(Output, FunctionRefItem(FNodes[Index], Context, Position, Size, ContextItem));
+end;
+
+{ The function item of the named function reference Node (also one
+  fn:function-lookup made), in the focus given }
+function TLandrixXmlXPathEvaluator.FunctionRefItem(const Node: TLandrixXmlXPathAstNode; Context: Integer;
+  Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
 var
   N: ^TLandrixXmlXPathAstNode;
   F: TFunctionValue;
   Item: TLandrixXmlXPathItem;
   Def: TLandrixXmlXPathFunctionDef;
 begin
-  N := @FNodes[Index];
+  N := @Node;
   F := TFunctionValue.Create;
   InitItem(Item, xikFunction);
   Item.Payload := F;
@@ -6653,9 +6754,7 @@ begin
     F.FocusNode := -1;
     F.FocusItem := LandrixXmlXPathEmpty;
   end;
-  Output.Items := nil;
-  Output.Count := 0;
-  LandrixXmlXPathAppend(Output, Item);
+  Result := Item;
 end;
 
 { E(args): E in the caller's focus must be one function item of that
@@ -6895,13 +6994,15 @@ end;
 
 { The trampoline of a built-in function item: the code of the call
   name($1, ..., $N), kept per evaluator (xs:QName#1 resolves a prefix
-  with the namespaces of the expression that refers to it: not kept) }
+  with the namespaces of the expression that refers to it, and
+  function-lookup#2 finds the user functions of its static context: not
+  kept) }
 function TLandrixXmlXPathEvaluator.CallCode(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   out Ref: IInterface): TLandrixXmlXPathCode;
 var
   K: Integer;
 begin
-  if (Id = xfnXsQName) or (Arity >= MaxCachedArity) then
+  if (Id = xfnXsQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) then
   begin
     Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, Ref);
     Exit;
@@ -7031,6 +7132,16 @@ end;
 function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin
   Result := ResolveUriReference(Relative, Base);
+end;
+
+function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;
+  out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
+begin
+  NamespaceUri := '';
+  LocalName := '';
+  Result := (Expr <> nil) and (Index >= 0) and (Index < Expr.Code.NodeCount) and
+    (Expr.Code.Nodes[Index].Kind = xakFunction) and (Expr.Code.Nodes[Index].Op = Ord(xfnFunctionLookup)) and
+    LookupLiteral(Expr.Code, Expr.Code.NodeArray, Index, NamespaceUri, LocalName);
 end;
 
 function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; out Uri: TLandrixXmlUtf8): Boolean;

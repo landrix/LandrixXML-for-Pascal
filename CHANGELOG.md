@@ -122,6 +122,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that is no placeholder (the lookup operator) raises XPST0003 for now.
   Both stay syntax errors in `xppXPath20`. In the QT3 run of the Saxon
   profile 47 more cases pass (18,346 of 20,768).
+- The higher-order functions of XPath 3.1 in the profile `xppSaxon`:
+  `for-each`, `filter`, `fold-left`, `fold-right`, `for-each-pair`,
+  `sort` (one to three arguments, stable, the code point collation only)
+  and `function-lookup`, and the XPath 3.1 forms `tokenize#1` and
+  `data#0`. Callbacks are converted to the declared function types
+  (function coercion: a `filter` callback that returns no single
+  `xs:boolean` raises XPTY0004) and called as dynamic calls (MaxDepth,
+  the stack budget, FOER0000 for a callback of another evaluator); the
+  loops need no stack per item (a fold over a million items).
+  `function-lookup` finds user, host and XSLT functions of the static
+  context and the built-ins of the profile, made in the focus of the
+  call (it counts as a use of `position()` and `last()` for the
+  optimizer, and an inline function that calls it belongs to its
+  evaluator). In XPath 1.0 compatibility mode a static call takes the
+  first item for a parameter of one item, as for the other built-ins.
+  The Schematron loader rejects a `function-lookup` that is not a call
+  with a literal name of a rule function or of a built-in other than
+  `document()` and `function-lookup()`. A call of
+  one of them is never kept for another evaluation. Three deliberate
+  differences from Saxon are listed in the README (marks
+  `sort-key-function`, `function-lookup-arity`,
+  `function-lookup-current`). In the QT3 run of the Saxon profile 652
+  more cases pass (18,998 of 20,768).
 
 ### Changed
 
