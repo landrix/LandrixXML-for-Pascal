@@ -23,11 +23,23 @@ assert-count, assert-string-value, assert-type (from the item types),
 error codes, and assert-eq/assert-deep-eq/assert-permutation against
 the expected expression evaluated on its own. Only assert (an XPath
 expression over $result) and an assert-type whose type is not read here
-($result instance of T) are evaluated by the engine. assert-xml: the
+($result instance of T) are evaluated by the engine. Maps and arrays
+come as one line each with the normal form of their content (entries
+sorted by key, values and members recursively; tools/xdmform.py):
+assert-deep-eq and assert-permutation compare them as deep-equal does
+(map keys by op:same-key, in any order; nodes inside, keys of the g
+types and a function item against a map or array are not compared
+here), assert-eq atomizes an array to its flattened members (a map
+fails, FOTY0013), assert-string-value and assert-true fail on them (no
+string value, FOTY0014; not an xs:boolean), assert-count counts each as
+one item, and assert-type reads map(*), array(*), map(K, V) and array(T)
+(also nested; function(*) matches them too) when K, V and T are types
+read here. assert-xml: the
 helper writes the subtrees of the result nodes, the expected XML is
 parsed here with expat, and both are compared exactly as the XML
-serialization of the sequence (adjacent atomic values separated by a
-space, a document node by its children, adjacent text merged): names
+serialization of the sequence (arrays flattened, adjacent atomic values
+separated by a space, a document node by its children, adjacent text
+merged; a map or function item fails, SENR0001): names
 with prefix (unless ignore-prefixes), attributes as a set, text,
 comments and processing instructions; namespace declarations are not
 compared. The serialization assertions (serialization-matches,
@@ -37,7 +49,8 @@ Outcomes: pass; wrong-code (an error was expected, another code came);
 fail (with the error our engine raised, or "value"); assertion-error
 (the engine could not evaluate an assert expression);
 assertion-unsupported; excluded (not applicable, with the reason);
-harness-error (crash, timeout, setup).
+harness-error (crash, timeout, setup; an exception while planning
+the case, reading its helper lines or checking it, the run goes on).
 
 Usage:
   python tools/run-qt3.py [--exe PATH] [--filter PREFIX] [--jobs N]
@@ -81,6 +94,7 @@ from fractions import Fraction
 # the shared module next to this script (also with python -m)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import suitesets  # noqa: E402
+import xdmform  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMMIT = "201a6e466940cdfc727f4babfedcde5332b9f578"
@@ -235,6 +249,8 @@ class Case:
         # assert-xml the expected XML (text inline, bytes from a file)
         self.idx = {}
         self.serialize = False
+        # an exception while planning the case: a harness error, not run
+        self.harness = None
         self.outcome = None
         self.detail = ""
 
@@ -317,7 +333,10 @@ def load_cases(filt):
                 continue
             case.expr = test.text or ""
             case.result = list(tc.find(NS + "result"))[0]
-            plan_assertion(case, case.result, base)
+            try:
+                plan_assertion(case, case.result, base)
+            except Exception as e:
+                case.harness = "planning: %s: %s" % (type(e).__name__, e)
     return cases
 
 
@@ -371,9 +390,14 @@ def job_text(cases, profile):
 
 def parse_output(text):
     """{case name: {tag: value}}; a value is ("error", code, msg) or a list
-    of items (type, name, string); "done" marks a complete case. With
-    serialize, "T" + tag maps the index of a node item to the tree lines
-    of its subtree (tree_events reads them)."""
+    of items (type, name, string; a map or array as tools/xdmform.py
+    parses it); "done" marks a complete case. With serialize, "T" + tag
+    maps the index of a node item to the tree lines of its subtree
+    (tree_events reads them), and the index of an array to the lines
+    "member N" (N the position of a node among the flattened members)
+    each followed by the tree lines of that node. A line that cannot be
+    read (or any other exception while reading it) gives the case the
+    key "harness" (a harness error); the run goes on."""
     out = collections.OrderedDict()
     cur = None
     for line in text.split("\n"):
@@ -390,35 +414,87 @@ def parse_output(text):
         elif head == "setup":
             cur["setup"] = unesc(rest.partition(" ")[2])
         else:
-            kind, _, rest = rest.partition(" ")
-            if kind == "count":
-                cur[head] = []
-            elif kind in ("error", "exception"):
-                code, _, msg = rest.partition(" ")
-                cur[head] = (kind, code, unesc(msg))
-            elif kind == "node":
-                nk, _, rest = rest.partition(" ")
-                name, _, value = rest.partition(" ")
-                cur.setdefault(head, []).append(("node:" + nk, unesc(name), unesc(value)))
-            elif kind == "xs:QName":
-                # the expanded name, then the string value (prefix:local)
-                name, sep, value = rest.partition(" ")
-                if not sep or not name.startswith("Q{"):
-                    raise SystemExit("helper output: xs:QName without its expanded name "
-                                     "(an older helper?): " + line)
-                cur.setdefault(head, []).append((kind, unesc(name), unesc(value)))
-            elif kind == "function(*)":
-                # a function item: its name (Q{uri}local, "-" for none)
-                # and its arity; it has no string value
-                name, _, arity = rest.partition(" ")
-                name = None if name == "-" else unesc(name)
-                cur.setdefault(head, []).append((kind, name, arity))
-            elif kind == "tree":
-                trees = cur.setdefault("T" + head, {})
-                trees.setdefault(len(cur[head]) - 1, []).append(rest)
-            else:
-                cur.setdefault(head, []).append((kind, None, unesc(rest)))
+            try:
+                read_value_line(cur, head, rest, line)
+            except Exception as e:
+                # an unreadable line or a defect of the checks: a harness
+                # error of this case (judge), the run goes on
+                cur.setdefault("harness", "helper output: %s: %s: %s" % (type(e).__name__, e, line[:200]))
     return out
+
+
+def read_value_line(cur, head, rest, line):
+    """One line of a value (head R, C1.., V1..) into the case result cur."""
+    kind, _, rest = rest.partition(" ")
+    if isinstance(cur.get(head), tuple) and kind != "count":
+        # the rest of a value already judged (a map or array too deep)
+        return
+    if kind == "count":
+        cur[head] = []
+    elif kind in ("error", "exception"):
+        code, _, msg = rest.partition(" ")
+        cur[head] = (kind, code, unesc(msg))
+    elif kind == "node":
+        nk, _, rest = rest.partition(" ")
+        name, _, value = rest.partition(" ")
+        cur.setdefault(head, []).append(("node:" + nk, unesc(name), unesc(value)))
+    elif kind == "xs:QName":
+        # the expanded name, then the string value (prefix:local)
+        name, sep, value = rest.partition(" ")
+        if not sep or not name.startswith("Q{"):
+            raise SystemExit("helper output: xs:QName without its expanded name "
+                             "(an older helper?): " + line)
+        cur.setdefault(head, []).append((kind, unesc(name), unesc(value)))
+    elif kind == "function(*)":
+        # a function item: its name (Q{uri}local, "-" for none)
+        # and its arity; it has no string value
+        name, _, arity = rest.partition(" ")
+        name = None if name == "-" else unesc(name)
+        cur.setdefault(head, []).append((kind, name, arity))
+    elif kind in ("map(*)", "array(*)"):
+        # the normal form of the whole map or array
+        try:
+            item = xdmform.parse(unesc(rest), MAX_DEPTH)
+            if item[0] != kind:
+                raise ValueError("a %s line with another item" % kind)
+            check_container(item)
+        except xdmform.TooDeep as e:
+            # fails this case only (the checks recurse per level)
+            cur[head] = ("exception", "depth-limit", str(e))
+            return
+        cur.setdefault(head, []).append(item)
+    elif kind == "tree":
+        trees = cur.setdefault("T" + head, {})
+        trees.setdefault(len(cur[head]) - 1, []).append(rest)
+    else:
+        cur.setdefault(head, []).append((kind, None, unesc(rest)))
+
+
+# maps and arrays nested deeper fail their case (the checks recurse)
+MAX_DEPTH = 100
+
+def check_container(item):
+    """ValueError if a map or array the helper wrote is not a value: two
+    keys of one map that are the same key (op:same-key, or the same type
+    and form for a key without an identity here). Numbers are checked
+    by the reader (tools/xdmform.py)."""
+    todo = [item]
+    while todo:
+        t, n, v = todo.pop()
+        if t == "array(*)":
+            for m in n:
+                todo.extend(m)
+        elif t == "map(*)":
+            seen = set()
+            for k, vs in n:
+                todo.append(k)
+                todo.extend(vs)
+                ident = key_identity(k)
+                if ident is None:
+                    ident = ("form", xdmform.form(k))
+                if ident in seen:
+                    raise ValueError("two keys of a map are the same key: " + xdmform.form(k))
+                seen.add(ident)
 
 
 # key in the results of run_set for a crash or hang after the last case
@@ -594,13 +670,13 @@ DURATION_RE = re.compile(r"^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)
 
 
 def duration_key(v):
-    """A duration as (months, seconds); None if it cannot be read."""
+    """A duration as (months, seconds as a Fraction); None if it cannot be read."""
     m = DURATION_RE.match(v)
     if not m or v.endswith("P") or v.endswith("T"):
         return None
     sign, y, mo, d, h, mi, sec = m.groups()
     months = int(y or 0) * 12 + int(mo or 0)
-    seconds = (int(d or 0) * 86400 + int(h or 0) * 3600 + int(mi or 0) * 60) + decimal.Decimal(sec or 0)
+    seconds = (int(d or 0) * 86400 + int(h or 0) * 3600 + int(mi or 0) * 60) + Fraction(sec or 0)
     if sign:
         months, seconds = -months, -seconds
     return (months, seconds)
@@ -653,6 +729,147 @@ def atomic_equal(x, y, deep=False):
     return False
 
 
+CONTAINERS = ("map(*)", "array(*)")
+# items without a string value or typed value of their own
+NO_STRING_VALUE = ("function(*)",) + CONTAINERS
+
+
+def flatten(items):
+    """The items with every array replaced by its members, recursively (as
+    atomization and the serialization flatten them)."""
+    out = []
+    for it in items:
+        if it[0] == "array(*)":
+            for m in it[1]:
+                out.extend(flatten(m))
+        else:
+            out.append(it)
+    return out
+
+
+# deep-equal of a function item and a map or array: not decided here (an
+# error or false); it makes the whole comparison undecidable, also when
+# another pair differs
+FUNCTION_PAIR = "function and map or array"
+
+
+def all_of(oks):
+    """A decided difference wins over a pair that is not decidable."""
+    if any(o is FUNCTION_PAIR for o in oks):
+        return FUNCTION_PAIR
+    return False if False in oks else (None if None in oks else True)
+
+
+def decided(ok):
+    """True, False or None (not decidable here) for an assertion."""
+    return None if ok is FUNCTION_PAIR else ok
+
+
+def key_identity(k):
+    """A value equal for two map keys exactly when op:same-key holds:
+    numbers by their exact value (NaN equal to NaN), strings, anyURI and
+    untypedAtomic by code points, dates and times with the time zone
+    applied but a value without one apart from a value with one,
+    durations by months and exact seconds, QNames by expanded name; None
+    if it cannot be read or is not decided here (the g types and
+    unknown types; xs:dateTimeStamp as xs:dateTime)."""
+    t, n, v = k
+    if t in NUMERIC:
+        try:
+            x = number(t, v)
+        except decimal.InvalidOperation:
+            return None
+        if isinstance(x, float):
+            if x != x:
+                return ("num", "NaN")
+            if x in (float("inf"), float("-inf")):
+                return ("num", x)
+        return ("num", Fraction(x))
+    if t in STRINGS:
+        return ("str", v)
+    if t in DURATIONS:
+        d = duration_key(v)
+        return None if d is None else ("dur",) + d
+    if t == "xs:QName":
+        return None if n is None else ("qname", n)
+    if t == "xs:dateTimeStamp":
+        # the same key as an xs:dateTime of the same instant
+        t = "xs:dateTime"
+    if t in ("xs:date", "xs:dateTime", "xs:time"):
+        tk = temporal_key(t, v)
+        return None if tk is None else (t,) + tk
+    if t in ("xs:boolean", "xs:hexBinary", "xs:base64Binary"):
+        return (t, v)
+    return None
+
+
+# types whose values are compared lexically by atomic_equal; inside a map
+# or array two different forms are not decided here
+LEXICAL_ONLY = {"xs:gYearMonth", "xs:gYear", "xs:gMonthDay", "xs:gDay", "xs:gMonth", "xs:dateTimeStamp"}
+
+
+def has_function(item):
+    """Whether item is or holds a function item (not a map or array)."""
+    todo = [item]
+    while todo:
+        t, n, _ = todo.pop()
+        if t == "function(*)":
+            return True
+        if t == "array(*)":
+            for m in n:
+                todo.extend(m)
+        elif t == "map(*)":
+            for k, vs in n:
+                todo.extend(vs)
+    return False
+
+
+def deep_item_equal(x, y, inside=False):
+    """deep-equal of two items: maps by their entries (keys by
+    op:same-key, any order), arrays member by member, other items as
+    atomic_equal(deep=True); None if not decidable here. inside: the
+    items are members or values of a map or array."""
+    tx, ty = x[0], y[0]
+    if tx not in CONTAINERS and ty not in CONTAINERS:
+        if inside and (tx in LEXICAL_ONLY or ty in LEXICAL_ONLY) and not (tx == ty and x[2] == y[2]):
+            return None
+        return atomic_equal(x, y, True)
+    # a function item anywhere in the pair: not decided, whatever the
+    # lengths or the other items
+    if has_function(x) or has_function(y):
+        return FUNCTION_PAIR
+    if tx != ty or len(x[1]) != len(y[1]):
+        return False
+    if tx == "array(*)":
+        return all_of([deep_seq_equal(a, b, True) for a, b in zip(x[1], y[1])])
+    others = {}
+    for k, vs in y[1]:
+        ident = key_identity(k)
+        if ident is None:
+            return None
+        others[ident] = vs
+    oks = []
+    for k, vs in x[1]:
+        ident = key_identity(k)
+        if ident is None:
+            return None
+        if ident not in others:
+            return False
+        # each entry matches once (the keys of a map are distinct)
+        oks.append(deep_seq_equal(vs, others.pop(ident), True))
+    return all_of(oks)
+
+
+def deep_seq_equal(a, b, inside=False):
+    """deep-equal of two sequences; None if not decidable here."""
+    oks = [deep_item_equal(x, y, inside) for x, y in zip(a, b)]
+    if len(a) != len(b):
+        # a function item against a map or array in the common part is
+        # not decided here either
+        return FUNCTION_PAIR if any(o is FUNCTION_PAIR for o in oks) else False
+    return all_of(oks)
+
+
 def permutation_equal(a, b):
     """The same items in any order (deep-equal per item, with counts);
     None if not decidable here."""
@@ -662,7 +879,7 @@ def permutation_equal(a, b):
     for x in a:
         row = []
         for k, y in enumerate(b):
-            same = atomic_equal(x, y, True)
+            same = decided(deep_item_equal(x, y))
             if same is None:
                 return None
             if same:
@@ -731,6 +948,7 @@ ATOMIC_PARENTS = {
     "xs:boolean": {"xs:boolean", "xs:anyAtomicType"},
     "xs:date": {"xs:date", "xs:anyAtomicType"},
     "xs:dateTime": {"xs:dateTime", "xs:anyAtomicType"},
+    "xs:dateTimeStamp": {"xs:dateTimeStamp", "xs:dateTime", "xs:anyAtomicType"},
     "xs:time": {"xs:time", "xs:anyAtomicType"},
     "xs:duration": {"xs:duration", "xs:anyAtomicType"},
     "xs:yearMonthDuration": {"xs:yearMonthDuration", "xs:duration", "xs:anyAtomicType"},
@@ -748,14 +966,71 @@ for _derived in INTEGER_BASES:
         _t = INTEGER_BASES[_t]
         _chain.add(_t)
     ATOMIC_PARENTS[_derived] = _chain | ATOMIC_PARENTS["xs:integer"]
+# the atomic types item_matches decides (others go to the engine)
+KNOWN_ATOMIC = set(ATOMIC_PARENTS) | {"xs:anyAtomicType", "xs:numeric"}
 NODE_TESTS = {"element": "element", "attribute": "attribute", "text": "text", "comment": "comment",
               "processing-instruction": "processing-instruction", "document-node": "document-node"}
 
 
+CONTAINER_TYPE_RE = re.compile(r"^(map|array)\((.*)\)$")
+
+
+def split_top(s):
+    """The parts of s between the commas outside parentheses."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(s):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(s[start:i].strip())
+            start = i + 1
+    parts.append(s[start:].strip())
+    return parts
+
+
+def split_occurrence(st):
+    """(item type, occurrence) of the sequence type st."""
+    st = " ".join(st.split())
+    if st and st[-1] in "?*+":
+        return st[:-1].strip(), st[-1]
+    return st, ""
+
+
+def sequence_readable(st):
+    t = split_occurrence(st)[0]
+    return t == "empty-sequence()" or type_readable(t)
+
+
+# item types nested deeper are left to the engine (the matcher recurses)
+MAX_TYPE_DEPTH = 50
+
+
+def type_depth(t):
+    """The deepest nesting of parentheses in t."""
+    depth = deepest = 0
+    for ch in t:
+        if ch == "(":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif ch == ")":
+            depth -= 1
+    return deepest
+
+
 def type_readable(t):
     """Whether type_matches can read the item type t (no occurrence)."""
-    if t in ("item()", "node()", "function(*)"):
+    if type_depth(t) > MAX_TYPE_DEPTH:
+        return False
+    if t in ("item()", "node()", "function(*)", "map(*)", "array(*)"):
         return True
+    m = CONTAINER_TYPE_RE.match(t)
+    if m:
+        args = split_top(m.group(2))
+        if m.group(1) == "map":
+            return len(args) == 2 and args[0] in KNOWN_ATOMIC and sequence_readable(args[1])
+        return len(args) == 1 and sequence_readable(args[0])
     m = re.match(r"^([a-z-]+)\((.*)\)$", t)
     if m:
         kind = NODE_TESTS.get(m.group(1))
@@ -765,46 +1040,62 @@ def type_readable(t):
         if arg and arg != "*":
             return kind in ("element", "attribute") and "," not in arg and ":" not in arg
         return True
-    return t.startswith("xs:")
+    return t in KNOWN_ATOMIC
+
+
+def item_matches(item, t):
+    """Whether item matches the item type t (readable, see type_readable)."""
+    typ, name, _ = item
+    if t == "item()":
+        return True
+    if t == "node()":
+        return typ.startswith("node:")
+    if t == "function(*)":
+        # maps and arrays are function items
+        return typ in NO_STRING_VALUE
+    if t in CONTAINERS:
+        return typ == t
+    m = CONTAINER_TYPE_RE.match(t)
+    if m:
+        args = split_top(m.group(2))
+        if m.group(1) == "map":
+            return typ == "map(*)" and all(item_matches(k, args[0]) and sequence_matches(vs, args[1])
+                                           for k, vs in item[1])
+        return typ == "array(*)" and all(sequence_matches(v, args[0]) for v in item[1])
+    m = re.match(r"^([a-z-]+)\((.*)\)$", t)
+    if m:
+        kind = NODE_TESTS.get(m.group(1))
+        if typ != "node:" + kind:
+            return False
+        arg = m.group(2).strip()
+        if not arg or arg == "*":
+            return True
+        # an EQName, or a name without prefix: no default element namespace
+        # in the static context
+        return name == (arg if arg.startswith("Q{") else "Q{}" + arg)
+    if typ.startswith("node:") or typ in NO_STRING_VALUE:
+        return False
+    if t == "xs:numeric":
+        return typ in NUMERIC
+    return t in ATOMIC_PARENTS.get(typ, ())
+
+
+def sequence_matches(items, st):
+    """Whether items match the sequence type st (readable)."""
+    t, occ = split_occurrence(st)
+    if t == "empty-sequence()":
+        return len(items) == 0
+    n = len(items)
+    if (occ == "" and n != 1) or (occ == "?" and n > 1) or (occ == "+" and n < 1):
+        return False
+    return all(item_matches(i, t) for i in items)
 
 
 def type_matches(items, t):
     """assert-type from the item types; None if the type cannot be read."""
-    t = " ".join(t.split())
-    if t == "empty-sequence()":
-        return len(items) == 0
-    occ = ""
-    if t and t[-1] in "?*+":
-        occ, t = t[-1], t[:-1].strip()
-    if not type_readable(t):
+    if not sequence_readable(t):
         return None
-    n = len(items)
-    if (occ == "" and n != 1) or (occ == "?" and n > 1) or (occ == "+" and n < 1):
-        return False
-    for typ, name, _ in items:
-        if t == "item()":
-            continue
-        if t == "node()":
-            if not typ.startswith("node:"):
-                return False
-            continue
-        if t == "function(*)":
-            if typ != "function(*)":
-                return False
-            continue
-        m = re.match(r"^([a-z-]+)\((.*)\)$", t)
-        if m:
-            kind = NODE_TESTS.get(m.group(1))
-            if typ != "node:" + kind:
-                return False
-            arg = m.group(2).strip()
-            # no default element namespace in the static context
-            if arg and arg != "*" and name != "Q{}" + arg:
-                return False
-            continue
-        if typ.startswith("node:") or typ == "function(*)" or t not in ATOMIC_PARENTS.get(typ, ()):
-            return False
-    return True
+    return sequence_matches(items, t)
 
 
 # --- assertions --------------------------------------------------------------
@@ -932,16 +1223,107 @@ def xml_events(data, ignore_prefixes):
     return normalize_events(events[1:-1])
 
 
+# the first line of the subtree lines of a node by its kind (a document
+# node may have none)
+TREE_START = {"node:element": "start ", "node:attribute": "attr ", "node:text": "text ",
+              "node:comment": "comment ", "node:processing-instruction": "pi "}
+
+
+def tree_name(line):
+    """The expanded name in the first tree line of a node (start, attr:
+    PREFIX NAME; pi: TARGET, a name without namespace); None for a line
+    without a name."""
+    kind, _, rest = line.partition(" ")
+    if kind in ("start", "attr"):
+        return unesc(rest.split(" ")[1]) if " " in rest else None
+    if kind == "pi":
+        return "Q{}" + unesc(rest.split(" ")[0])
+    return None
+
+
+def subtree_problem(leaf, sub):
+    """None if the tree lines sub are the subtree of exactly one node of
+    the kind, name and string value of leaf (a document node: any
+    children), else what is wrong."""
+    t, name, value = leaf
+    first = TREE_START.get(t)
+    if first is None and t != "node:document-node":
+        # a namespace node: refused when serialized (result_events)
+        return None
+    if t == "node:document-node":
+        children = sub
+    else:
+        if not sub or not sub[0].startswith(first):
+            return "subtree lines of another kind"
+        if tree_name(sub[0]) not in (None, name):
+            return "subtree lines of another node"
+        if first == "start ":
+            # one element: the start tag closes on the last line only
+            depth = 0
+            for k, line in enumerate(sub):
+                if line.startswith("start "):
+                    depth += 1
+                elif line == "end":
+                    depth -= 1
+                    if depth == 0 and k != len(sub) - 1:
+                        return "more than one subtree"
+            if depth != 0:
+                return "an element that does not end"
+            children = sub[1:-1]
+        else:
+            if len(sub) != 1:
+                return "more than one subtree"
+            kind, _, rest = sub[0].partition(" ")
+            if kind == "attr":
+                got = unesc(rest.split(" ", 2)[2]) if rest.count(" ") >= 2 else ""
+            elif kind == "pi":
+                got = unesc(rest.partition(" ")[2])
+            else:
+                got = unesc(rest)
+            return None if got == value else "string value %r, not %r" % (got, value)
+    got = "".join(unesc(line[5:]) for line in children if line.startswith("text "))
+    return None if got == value else "string value %r, not %r" % (got, value)
+
+
+def member_trees(lines):
+    """The tree lines of the nodes in an array: {N: lines} by the lines
+    "member N" that start them."""
+    out, cur = {}, None
+    for line in lines:
+        if line.startswith("member "):
+            cur = out.setdefault(int(line[7:]), [])
+        elif cur is not None:
+            cur.append(line)
+    return out
+
+
 def result_events(items, trees, ignore_prefixes):
-    """The events of the XML serialization of the result; None for an
-    attribute node outside an element or a function item (SENR0001)."""
+    """The events of the XML serialization of the result (arrays
+    flattened); None for an attribute node outside an element, a map or
+    a function item (SENR0001)."""
+    leaves = []
+    for i, it in enumerate(items):
+        if it[0] == "array(*)":
+            inner = member_trees(trees.get(i, []))
+            for k, leaf in enumerate(flatten([it])):
+                if leaf[0].startswith("node:"):
+                    # a protocol error of the helper (a harness error)
+                    if k not in inner:
+                        raise ValueError("array member %d: a node without its subtree lines" % k)
+                    problem = subtree_problem(leaf, inner[k])
+                    if problem:
+                        raise ValueError("array member %d (%s %s): %s" % (k, leaf[0], leaf[1], problem))
+                leaves.append((leaf, inner.get(k, [])))
+        else:
+            leaves.append((it, trees.get(i, [])))
     events = []
     atomic = False
-    for i, (t, _, v) in enumerate(items):
-        if t == "function(*)":
+    for (t, _, v), lines in leaves:
+        # the XML method refuses namespace nodes as items, like attributes
+        if t in NO_STRING_VALUE or t == "node:namespace":
             return None
         if t.startswith("node:"):
-            e = tree_events(trees.get(i, []), ignore_prefixes)
+            e = tree_events(lines, ignore_prefixes)
             if e is None:
                 return None
             events.extend(e)
@@ -1011,8 +1393,8 @@ def check(el, r, idx):
         want = int((el.text or "").strip())
         return ("pass", "") if len(items) == want else ("fail", "expected %d items, got %d" % (want, len(items)))
     if tag == "assert-string-value":
-        if any(t == "function(*)" for t, _, _ in items):
-            return "fail", "assert-string-value: a function item has no string value (FOTY0014)"
+        if any(t in NO_STRING_VALUE for t, _, _ in items):
+            return "fail", "assert-string-value: a function item, map or array has no string value (FOTY0014)"
         got_s = " ".join(v for _, _, v in items)
         want = el.text or ""
         if xs_true(el.get("normalize-space")):
@@ -1045,7 +1427,7 @@ def check(el, r, idx):
             return "assertion-error", "assert-xml: the expected XML is not well-formed"
         got_e = result_events(items, r.get("TR", {}), ignore)
         if got_e is None:
-            return "fail", "assert-xml: attribute node outside an element or function item (SENR0001)"
+            return "fail", "assert-xml: attribute node outside an element, map or function item (SENR0001)"
         if got_e == want:
             return "pass", ""
         k = 0
@@ -1058,15 +1440,20 @@ def check(el, r, idx):
         if isinstance(v, tuple) or v is None:
             return "assertion-error", "expected value %s: %s" % (el.text, v[1] if v else "missing")
         if tag == "assert-eq":
-            if len(items) != 1 or len(v) != 1:
+            # eq atomizes: an array gives its flattened members
+            a, b = flatten(items), flatten(v)
+            if any(x[0] == "map(*)" for x in a + b):
+                return "fail", "assert-eq: a map has no typed value (FOTY0013)"
+            if len(a) != 1 or len(b) != 1:
                 return "fail", "expected %s, got %s" % (show(v), show(items))
-            ok = atomic_equal(items[0], v[0])
+            ok = atomic_equal(a[0], b[0])
+            arrays = any(x[0] == "array(*)" for x in items + v)
+            if arrays and (a[0][0] in LEXICAL_ONLY or b[0][0] in LEXICAL_ONLY) and \
+                    not (a[0][0] == b[0][0] and a[0][2] == b[0][2]):
+                # compared lexically here: not decided for a member of an array
+                ok = None
         elif tag == "assert-deep-eq":
-            if len(items) != len(v):
-                return "fail", "expected %s, got %s" % (show(v), show(items))
-            oks = [atomic_equal(a, b, True) for a, b in zip(items, v)]
-            # a decided difference wins over a pair that is not decidable
-            ok = False if False in oks else (None if None in oks else True)
+            ok = decided(deep_seq_equal(items, v))
         else:
             ok = permutation_equal(items, v)
         if ok is None:
@@ -1302,6 +1689,270 @@ def self_test():
         ("<assert-xml>&lt;?xml version='1.0'?>\n&lt;a/></assert-xml>",
          {"R": items(("node:element", "")), "TR": {0: ["start - Q{}a", "end"]}}, "pass"),
     ]
+    # maps and arrays: made-up helper lines (the form escaped as the helper
+    # writes it), read by parse_output
+    def lines(*ls):
+        text = "case t" + chr(10) + chr(10).join(ls) + chr(10) + "done" + chr(10)
+        return parse_output(text)["t"]
+
+    def m(tag, nf):
+        return "%s %s %s" % (tag, "map(*)" if nf.startswith("map{") else "array(*)", esc(nf))
+    m1 = 'map{xs:string "a":(xs:integer "1"), xs:integer "2":(xs:string "x", xs:string "y")}'
+    # the same map: other order, the key 2 as a decimal (op:same-key)
+    m1b = 'map{xs:decimal "2":(xs:string "x", xs:string "y"), xs:string "a":(xs:double "1")}'
+    m2 = 'map{xs:string "a":(xs:integer "1"), xs:integer "2":(xs:string "y", xs:string "x")}'
+    a1 = 'array[(xs:integer "1"), (), (xs:integer "2", xs:integer "3")]'
+    cases += [
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", m1), "V1 count 1", m("V1", m1b)), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", m1), "V1 count 1", m("V1", m2)), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:string "1":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:integer "1":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:untypedAtomic "1":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:anyURI "1":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:double "NaN":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:float "NaN":()}')), "pass"),
+        # 0.1 as a float is another number than 0.1 as a decimal
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:float "0.1":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:decimal "0.1":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:date "2000-01-01Z":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:date "2000-01-01":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>",
+         lines("R count 1", m("R", 'map{xs:dateTime "2000-01-01T01:00:00+01:00":()}'),
+               "V1 count 1", m("V1", 'map{xs:dateTime "2000-01-01T00:00:00Z":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{}'), "V1 count 1",
+                                                     m("V1", 'array[]')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", a1), "V1 count 1", m("V1", a1)), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>",
+         lines("R count 1", m("R", a1), "V1 count 3", "V1 xs:integer 1", "V1 xs:integer 2", "V1 xs:integer 3"),
+         "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'array[(xs:integer "1", xs:integer "2")]'),
+                                                     "V1 count 1", m("V1", 'array[(xs:integer "1"), (xs:integer "2")]')),
+         "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", "array[(" + m1 + ")]"),
+                                                     "V1 count 1", m("V1", "array[(" + m1b + ")]")), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:string "a":(node element "Q{}a" "")}'),
+                                                     "V1 count 1", m("V1", 'map{xs:string "a":(node element "Q{}a" "")}')),
+         "assertion-unsupported"),
+        # a decided difference wins over the nodes
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:string "a":(node element "Q{}a" ""), '
+                                                                    'xs:string "b":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:string "a":(node element "Q{}a" ""), '
+                                                                     'xs:string "c":()}')), "fail"),
+        ("<assert-permutation>x</assert-permutation>",
+         lines("R count 2", m("R", m1), m("R", a1), "V1 count 2", m("V1", a1), m("V1", m1b)), "pass"),
+        ("<assert-eq>1</assert-eq>", lines("R count 1", m("R", 'array[(xs:integer "1")]'), "V1 count 1",
+                                          "V1 xs:integer 1"), "pass"),
+        ("<assert-eq>1</assert-eq>", lines("R count 1", m("R", 'array[(), (xs:decimal "1.0")]'), "V1 count 1",
+                                          "V1 xs:integer 1"), "pass"),
+        ("<assert-eq>1</assert-eq>", lines("R count 1", m("R", a1), "V1 count 1", "V1 xs:integer 1"), "fail"),
+        ("<assert-eq>1</assert-eq>", lines("R count 1", m("R", 'map{xs:integer "1":()}'), "V1 count 1",
+                                          "V1 xs:integer 1"), "fail"),
+        ("<assert-count>1</assert-count>", lines("R count 1", m("R", a1)), "pass"),
+        ("<assert-empty/>", lines("R count 1", m("R", 'array[]')), "fail"),
+        ("<assert-true/>", lines("R count 1", m("R", 'array[(xs:boolean "true")]')), "fail"),
+        ("<assert>$result</assert>", lines("R count 0", "C1 count 1", m("C1", 'map{}')), "assertion-error"),
+        ("<assert-string-value>1</assert-string-value>", lines("R count 1", m("R", 'array[(xs:integer "1")]')),
+         "fail"),
+        ("<assert-string-value></assert-string-value>", lines("R count 1", m("R", 'map{}')), "fail"),
+        ("<assert-type>map(*)</assert-type>", lines("R count 1", m("R", m1)), "pass"),
+        ("<assert-type>array(*)</assert-type>", lines("R count 1", m("R", m1)), "fail"),
+        ("<assert-type>map(*)</assert-type>", lines("R count 1", "R xs:integer 1"), "fail"),
+        ("<assert-type>function(*)</assert-type>", lines("R count 1", m("R", a1)), "pass"),
+        ("<assert-type>item()</assert-type>", lines("R count 1", m("R", m1)), "pass"),
+        ("<assert-type>xs:anyAtomicType</assert-type>", lines("R count 1", m("R", m1)), "fail"),
+        ("<assert-type>array(*)+</assert-type>", lines("R count 2", m("R", a1), m("R", "array[]")), "pass"),
+        ("<assert-type>map(xs:string, xs:integer+)</assert-type>",
+         lines("R count 1", m("R", 'map{xs:string "a":(xs:integer "1"), xs:string "b":(xs:byte "2", xs:integer "3")}')),
+         "pass"),
+        ("<assert-type>map(xs:string, xs:integer+)</assert-type>",
+         lines("R count 1", m("R", 'map{xs:string "a":(xs:integer "1"), xs:string "b":()}')), "fail"),
+        ("<assert-type>map(xs:string, xs:integer)</assert-type>", lines("R count 1", m("R", m1)), "fail"),
+        ("<assert-type>map(xs:integer, xs:integer)</assert-type>", lines("R count 1", m("R", 'map{}')), "pass"),
+        ("<assert-type>map(xs:integer, map(xs:integer, xs:string))</assert-type>",
+         lines("R count 1", m("R", 'map{xs:integer "1":(map{xs:integer "2":(xs:string "x")})}')), "pass"),
+        ("<assert-type>map(xs:integer, map(xs:integer, xs:string))</assert-type>",
+         lines("R count 1", m("R", 'map{xs:integer "1":(map{xs:string "2":(xs:string "x")})}')), "fail"),
+        ("<assert-type>map(xs:QName, element()+)</assert-type>",
+         lines("R count 1", m("R", 'map{xs:QName "Q{u}a" "p:a":(node element "Q{}e" "")}')), "pass"),
+        ("<assert-type>array(xs:string)</assert-type>",
+         lines("R count 1", m("R", 'array[(xs:string "a"), (xs:NCName "b")]')), "pass"),
+        ("<assert-type>array(xs:string)</assert-type>",
+         lines("R count 1", m("R", 'array[(xs:string "a"), ()]')), "fail"),
+        ("<assert-type>array(empty-sequence())</assert-type>", lines("R count 1", m("R", 'array[(), ()]')), "pass"),
+        ("<assert-type>array(array(array(*)))</assert-type>", lines("R count 1", m("R", 'array[(array[(array[])])]')),
+         "pass"),
+        ("<assert-type>array(map(*))</assert-type>", lines("R count 1", m("R", 'array[(array[])]')), "fail"),
+        # a function type is read by the engine
+        ("<assert-type>function(xs:anyAtomicType) as item()*</assert-type>",
+         lines("R count 1", m("R", 'map{}'), "C1 count 1", "C1 xs:boolean true"), "pass"),
+        ("<assert-xml>1 2 3</assert-xml>", lines("R count 1", m("R", a1)), "pass"),
+        ("<assert-xml>&lt;a>t&lt;/a>1&lt;b/></assert-xml>",
+         lines("R count 2", m("R", 'array[(node element "Q{}a" "t"), (xs:integer "1")]'),
+               "R tree member 0", "R tree start - Q{}a", "R tree text t", "R tree end",
+               "R node element Q{}b ", "R tree start - Q{}b", "R tree end"), "pass"),
+        ("<assert-xml>&lt;a>t&lt;/a>1</assert-xml>",
+         lines("R count 1", m("R", 'array[(xs:integer "1"), (node element "Q{}a" "t")]'),
+               "R tree member 1", "R tree start - Q{}a", "R tree text t", "R tree end"), "fail"),
+        ("<assert-xml></assert-xml>", lines("R count 1", m("R", 'map{}')), "fail"),
+        # every node among the members needs its subtree lines, of its kind
+        ("<assert-xml></assert-xml>", lines("R count 1", m("R", 'array[(node element "Q{}a" "")]')),
+         "harness-error"),
+        ("<assert-xml>x</assert-xml>", lines("R count 1", m("R", 'array[(node element "Q{}a" "")]'),
+                                             "R tree member 0", "R tree text x"), "harness-error"),
+        ("<assert-xml>x</assert-xml>", lines("R count 1", m("R", 'array[(node text - "x")]'),
+                                             "R tree member 0", "R tree text x"), "pass"),
+        ("<assert-xml></assert-xml>", lines("R count 1", m("R", 'array[(node document-node - "")]'),
+                                            "R tree member 0"), "pass"),
+        # map keys: op:same-key
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:float "1":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:double "1":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:float "0.1":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:double "0.1":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:float "INF":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:double "INF":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:double "-INF":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:double "INF":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:double "-0":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:integer "0":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:QName "Q{u}a" "p:a":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:QName "Q{u}a" "q:a":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:QName "Q{u}a" "p:a":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:QName "Q{v}a" "p:a":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:dayTimeDuration "PT60S":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:duration "PT1M":()}')), "pass"),
+        # durations exactly, beyond 28 digits
+        ("<assert-deep-eq>x</assert-deep-eq>",
+         lines("R count 1", m("R", 'map{xs:dayTimeDuration "PT1.00000000000000000000000000001S":()}'),
+               "V1 count 1", m("V1", 'map{xs:dayTimeDuration "PT1S":()}')), "fail"),
+        ("<assert-eq>x</assert-eq>", lines("R count 1", "R xs:dayTimeDuration PT1.00000000000000000000000000001S",
+                                          "V1 count 1", "V1 xs:dayTimeDuration PT1S"), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:time "24:00:00":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:time "00:00:00":()}')), "pass"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:time "10:00:00Z":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:time "10:00:00":()}')), "fail"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:integer "1":(), xs:integer "2":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:integer "1":()}')), "fail"),
+        # keys of the g types are not compared here
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'map{xs:gYear "2000Z":()}'),
+                                                     "V1 count 1", m("V1", 'map{xs:gYear "2000Z":()}')),
+         "assertion-unsupported"),
+        # a function item against a map or array is not decided here, even
+        # when another pair differs or under not
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'array[(function(*) "Q{u}f" 1)]'),
+                                                     "V1 count 1", m("V1", 'array[(map{})]')), "assertion-unsupported"),
+        ("<not><assert-deep-eq>x</assert-deep-eq></not>",
+         lines("R count 1", m("R", 'array[(function(*) "Q{u}f" 1)]'), "V1 count 1", m("V1", 'array[(array[])]')),
+         "assertion-unsupported"),
+        ("<not><assert-deep-eq>x</assert-deep-eq></not>",
+         lines("R count 2", "R function(*) Q{u}f 1", "R xs:integer 1", "V1 count 2", m("V1", 'map{}'),
+               "V1 xs:integer 2"), "assertion-unsupported"),
+        ("<assert-permutation>x</assert-permutation>",
+         lines("R count 1", m("R", 'map{}'), "V1 count 1", "V1 function(*) Q{u}f 1"), "assertion-unsupported"),
+        # xs:numeric is read here; types the matcher does not know go to the engine
+        ("<assert-type>array(xs:numeric)</assert-type>", lines("R count 1", m("R", 'array[(xs:integer "1")]')),
+         "pass"),
+        ("<assert-type>array(xs:numeric)</assert-type>", lines("R count 1", m("R", 'array[(xs:string "1")]')),
+         "fail"),
+        ("<assert-type>map(xs:numeric, xs:string)</assert-type>",
+         lines("R count 1", m("R", 'map{xs:double "1":(xs:string "a")}')), "pass"),
+        ("<assert-type>xs:numeric</assert-type>", lines("R count 1", "R xs:float 1"), "pass"),
+        ("<assert-type>xs:numeric</assert-type>", lines("R count 1", "R xs:string 1"), "fail"),
+        ("<assert-type>array(xs:NOTATION)</assert-type>",
+         lines("R count 1", m("R", 'array[]'), "C1 count 1", "C1 xs:boolean false"), "fail"),
+        # a function item anywhere in a container pair, whatever the lengths
+        ("<assert-deep-eq>x</assert-deep-eq>",
+         lines("R count 1", m("R", 'array[(function(*) "Q{u}f" 1, xs:integer "1")]'),
+               "V1 count 1", m("V1", 'array[(map{})]')), "assertion-unsupported"),
+        ("<not><assert-deep-eq>x</assert-deep-eq></not>",
+         lines("R count 1", m("R", 'array[(function(*) "Q{u}f" 1, xs:integer "1")]'),
+               "V1 count 1", m("V1", 'array[(map{})]')), "assertion-unsupported"),
+        ("<not><assert-deep-eq>x</assert-deep-eq></not>",
+         lines("R count 1", m("R", 'map{xs:string "a":(array[(function(*) - 1)])}'),
+               "V1 count 1", m("V1", 'map{xs:string "b":()}')), "assertion-unsupported"),
+        # g types inside maps and arrays: only equal forms are decided
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'array[(xs:gDay "---02+14:00")]'),
+                                                     "V1 count 1", m("V1", 'array[(xs:gDay "---01-10:00")]')),
+         "assertion-unsupported"),
+        ("<not><assert-deep-eq>x</assert-deep-eq></not>",
+         lines("R count 1", m("R", 'map{xs:string "a":(xs:gYear "2000Z")}'),
+               "V1 count 1", m("V1", 'map{xs:string "a":(xs:gYear "2000+00:00")}')), "assertion-unsupported"),
+        ("<assert-deep-eq>x</assert-deep-eq>", lines("R count 1", m("R", 'array[(xs:gDay "---02Z")]'),
+                                                     "V1 count 1", m("V1", 'array[(xs:gDay "---02Z")]')), "pass"),
+        # EQNames in element() and attribute()
+        ("<assert-type>array(element(Q{urn}a))</assert-type>",
+         lines("R count 1", m("R", 'array[(node element "Q{urn}a" "")]')), "pass"),
+        ("<assert-type>array(element(Q{urn}b))</assert-type>",
+         lines("R count 1", m("R", 'array[(node element "Q{urn}a" "")]')), "fail"),
+        ("<assert-type>element(Q{urn}a)</assert-type>", lines("R count 1", "R node element Q{urn}a "), "pass"),
+        ("<assert-type>attribute(Q{}x)</assert-type>", lines("R count 1", "R node attribute Q{}x 1"), "pass"),
+        # xs:dateTimeStamp is an xs:dateTime
+        ("<assert-type>array(xs:dateTime)</assert-type>",
+         lines("R count 1", m("R", 'array[(xs:dateTimeStamp "2000-01-01T00:00:00Z")]')), "pass"),
+        ("<assert-type>xs:dateTimeStamp</assert-type>", lines("R count 1", "R xs:dateTime 2000-01-01T00:00:00Z"),
+         "fail"),
+        # serialization: a namespace node is refused; the subtree lines of a
+        # member must belong to its node
+        ("<assert-xml></assert-xml>", lines("R count 1", m("R", 'array[(node namespace "Q{}p" "urn:p")]'),
+                                            "R tree member 0"), "fail"),
+        ("<assert-xml>&lt;b/></assert-xml>", lines("R count 1", m("R", 'array[(node element "Q{}a" "")]'),
+                                                    "R tree member 0", "R tree start - Q{}b", "R tree end"),
+         "harness-error"),
+        ("<assert-xml>&lt;?p d?></assert-xml>",
+         lines("R count 1", m("R", 'array[(node processing-instruction "Q{}p" "d")]'), "R tree member 0",
+               "R tree pi p d"), "pass"),
+        ("<assert-xml>&lt;?q d?></assert-xml>",
+         lines("R count 1", m("R", 'array[(node processing-instruction "Q{}p" "d")]'), "R tree member 0",
+               "R tree pi q d"), "harness-error"),
+        # g types and xs:dateTimeStamp from arrays in assert-eq: only equal
+        # forms are decided
+        ("<assert-eq>x</assert-eq>", lines("R count 1", m("R", 'array[(xs:gDay "---02+14:00")]'),
+                                          "V1 count 1", "V1 xs:gDay ---01-10:00"), "assertion-unsupported"),
+        ("<not><assert-eq>x</assert-eq></not>", lines("R count 1", m("R", 'array[(xs:gDay "---02+14:00")]'),
+                                                     "V1 count 1", "V1 xs:gDay ---01-10:00"), "assertion-unsupported"),
+        ("<not><assert-eq>x</assert-eq></not>",
+         lines("R count 1", m("R", 'array[(xs:dateTimeStamp "2000-01-01T00:00:00Z")]'),
+               "V1 count 1", "V1 xs:dateTime 2000-01-01T00:00:00Z"), "assertion-unsupported"),
+        ("<assert-eq>x</assert-eq>", lines("R count 1", m("R", 'array[(xs:gDay "---02Z")]'),
+                                          "V1 count 1", "V1 xs:gDay ---02Z"), "pass"),
+        # an xs:dateTimeStamp key is the same key as an xs:dateTime of the same instant
+        ("<assert-deep-eq>x</assert-deep-eq>",
+         lines("R count 1", m("R", 'map{xs:dateTimeStamp "2000-01-01T01:00:00+01:00":()}'),
+               "V1 count 1", m("V1", 'map{xs:dateTime "2000-01-01T00:00:00Z":()}')), "pass"),
+        # a function item against a map or array in the common part of
+        # sequences of other lengths
+        ("<not><assert-deep-eq>x</assert-deep-eq></not>",
+         lines("R count 2", m("R", 'array[(function(*) "Q{u}f" 1)]'), "R xs:integer 1",
+               "V1 count 1", m("V1", 'array[(map{})]')), "assertion-unsupported"),
+        ("<assert-deep-eq>x</assert-deep-eq>",
+         lines("R count 2", m("R", 'array[]'), "R xs:integer 1", "V1 count 1", m("V1", 'array[]')), "fail"),
+        # one subtree per member, of its kind, name and string value
+        ("<assert-xml>richtig</assert-xml>", lines("R count 1", m("R", 'array[(node text - "falsch")]'),
+                                                   "R tree member 0", "R tree text richtig"), "harness-error"),
+        ("<assert-xml>&lt;a/>&lt;b/></assert-xml>",
+         lines("R count 1", m("R", 'array[(node element "Q{}a" "")]'), "R tree member 0",
+               "R tree start - Q{}a", "R tree end", "R tree start - Q{}b", "R tree end"), "harness-error"),
+        ("<assert-xml>&lt;a>y&lt;/a></assert-xml>",
+         lines("R count 1", m("R", 'array[(node element "Q{}a" "x")]'), "R tree member 0",
+               "R tree start - Q{}a", "R tree text y", "R tree end"), "harness-error"),
+        ("<assert-xml>&lt;a n='v'>x&lt;b>y&lt;/b>&lt;/a></assert-xml>",
+         lines("R count 1", m("R", 'array[(node element "Q{}a" "xy")]'), "R tree member 0",
+               "R tree start - Q{}a", "R tree attr - Q{}n v", "R tree text x", "R tree start - Q{}b",
+               "R tree text y", "R tree end", "R tree end"), "pass"),
+        ("<assert-xml>&lt;?p d?></assert-xml>",
+         lines("R count 1", m("R", 'array[(node processing-instruction "Q{}p" "e")]'), "R tree member 0",
+               "R tree pi p d"), "harness-error"),
+        # an item type nested too deep is left to the engine
+        ("<assert-type>" + "array(" * 600 + "xs:integer" + ")" * 600 + "</assert-type>",
+         lines("R count 1", m("R", 'array[]'), "C1 count 1", "C1 xs:boolean true"), "pass"),
+        # an unexpected exception while checking: a harness error of the case
+        ("<assert-count>x</assert-count>", lines("R count 1", "R xs:integer 1"), "harness-error"),
+        ("<assert-count>1</assert-count>", lines("R tree text x", "R count 1", "R xs:integer 1"), "harness-error"),
+        # too deep: this case fails, the others go on
+        ("<assert-count>1</assert-count>",
+         lines("R count 1", m("R", "array[(" * (MAX_DEPTH + 1) + ")]" * (MAX_DEPTH + 1)), "R xs:integer 1"), "fail"),
+        ("<assert-count>1</assert-count>",
+         lines("R count 1", m("R", "array[(" * MAX_DEPTH + ")]" * MAX_DEPTH)), "pass"),
+    ]
     bad = 0
     for xml, r, want in cases:
         e = el(xml)
@@ -1314,7 +1965,12 @@ def self_test():
                 idx[id(sub)] = 1
         for sub in e.iter(NS + "assert-xml"):
             idx[id(sub)] = sub.text or ""
-        got = check(e, r, idx)[0]
+        try:
+            # judge: a harness error of the case comes first
+            got = "harness-error" if "harness" in r else check(e, r, idx)[0]
+        except Exception:
+            # main() counts an exception of the checker as a harness error
+            got = "harness-error"
         if got != want:
             bad += 1
             print("self-test: %s on %r gives %s, expected %s" % (xml, r, got, want))
@@ -1348,8 +2004,34 @@ def self_test():
         if xml_events(data, False) != plain:
             bad += 1
             print("self-test: %s without byte order mark not read" % codec)
-    print("self-test: %d checks, %d wrong" % (len(cases) + 9, bad))
-    return 1 if bad else 0
+    # a line that is not a normal form is a harness error of its case
+    for bad_line in ("R map(*) map{", "R array(*) " + esc('map{}'), "R map(*) " + esc('map{xs:string "a":()} x'),
+                     # the same key twice, a key that is not atomic, a number that is not one
+                     "R map(*) " + esc('map{xs:integer "1":(), xs:decimal "1.0":()}'),
+                     "R map(*) " + esc('map{xs:string "a":(), xs:untypedAtomic "a":()}'),
+                     "R map(*) " + esc('map{array[]:()}'),
+                     "R map(*) " + esc('map{xs:double "junk":()}'),
+                     "R array(*) " + esc('array[(xs:integer "1.5")]'),
+                     # a container type as an atomic value, a decimal that is not one,
+                     # the same key without an identity here
+                     "R array(*) " + esc('array(*) "array[]"'),
+                     "R map(*) " + esc('map{xs:decimal "INF":()}'),
+                     "R map(*) " + esc('map{xs:gDay "---01":(), xs:gDay "---01":()}'),
+                     # dates without their fields or off the calendar, the same
+                     # instant as xs:dateTime and xs:dateTimeStamp keys, an
+                     # integer out of range, a name that is not an expanded name
+                     "R map(*) " + esc('map{xs:dateTime "2000-01-01":()}'),
+                     "R map(*) " + esc('map{xs:date "2001-02-29":()}'),
+                     "R map(*) " + esc('map{xs:dateTime "2000-01-01T00:00:00Z":(), '
+                                       'xs:dateTimeStamp "2000-01-01T01:00:00+01:00":()}'),
+                     "R array(*) " + esc('array[(xs:byte "128")]'),
+                     "R array(*) " + esc('array[(function(*) "-" 1)]')):
+        if "harness" not in lines("R count 1", bad_line):
+            bad += 1
+            print("self-test: %r read" % bad_line)
+    form_count, form_bad = xdmform.self_test()
+    print("self-test: %d checks, %d wrong" % (len(cases) + 25 + form_count, bad + form_bad))
+    return 1 if bad or form_bad else 0
 
 
 def main():
@@ -1399,6 +2081,8 @@ def main():
     for c in cases:
         if c.excluded:
             c.outcome, c.detail = "excluded", c.excluded
+        elif c.harness:
+            c.outcome, c.detail = "harness-error", c.harness
         else:
             by_set.setdefault(c.test_set, []).append(c)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:

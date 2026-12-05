@@ -8,11 +8,14 @@ small fixed document with the QT3 helper (tests/LandrixXmlQt3.dpr, profile
 saxon) and with Saxon HE (tools/XPathOracle.java, the Saxon classes of the
 KoSIT validator jar, checked against tests/data/saxon-oracle.txt), and
 compares the results: the items (type and string value; nodes by kind,
-name and string value) or the error code.
+name and string value; maps and arrays by their normal form,
+tools/xdmform.py, read and written again so that the order of map
+entries does not count) or the error code.
 
   python tools/fuzz-xpath.py --exe build/fpc322-win64/LandrixXmlQt3.exe
       --java D:/Bin/jdk-21.0.6+7/bin/java.exe
       --jar .../validator-1.6.3-standalone.jar [--count 5000] [--seed N]
+  python tools/fuzz-xpath.py --self-test   (the comparison on made-up lines)
 
 Build the helper first (./tools/build.ps1 fpc322-win64 -Program
 tests/LandrixXmlQt3.dpr -NoRun -Define LANDRIXXML_CHECK_SIGNATURES: a
@@ -49,6 +52,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import saxonjar  # noqa: E402
+import xdmform  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "fuzz-xpath")
@@ -435,6 +439,22 @@ def run_ours(exe, exprs, doc):
     return results, codes
 
 
+def norm_container(line):
+    """A map or array line ("map(*) FORM", "array(*) FORM", unescaped)
+    with its form written again (map entries sorted); a form that cannot
+    be read is a defect of the helper or the oracle ("exception
+    unreadable ...": a crash on our side, the end of the run on the
+    oracle's, see norm_saxon)."""
+    kind, _, text = line.partition(" ")
+    try:
+        item = xdmform.parse(text)
+    except ValueError:
+        return "exception unreadable " + line
+    if item[0] != kind:
+        return "exception unreadable " + line
+    return kind + " " + item[2]
+
+
 def norm_ours(lines):
     if lines == ["crash"]:
         return ["crash"]
@@ -453,6 +473,8 @@ def norm_ours(lines):
         elif l.startswith("function(*) "):
             # the oracle writes "function" for a function item
             out.append("function")
+        elif l.startswith(("map(*) ", "array(*) ")):
+            out.append(norm_container(unesc(l)))
         else:
             out.append(unesc(l))
     return out
@@ -486,7 +508,70 @@ def run_saxon(args, classes, exprs, doc):
     if p.returncode not in (0, 1) or (p.returncode == 1 and not internal) or len(results) != len(exprs):
         sys.exit("oracle: exit code %d, %d results for %d expressions\n%s" % (
             p.returncode, len(results), len(exprs), p.stderr.decode("utf-8", "replace")[-2000:]))
-    return [[unesc(l) for l in r] for r in results]
+    try:
+        return [norm_saxon(r) for r in results]
+    except ValueError as e:
+        sys.exit("oracle: %s" % e)
+
+
+def norm_saxon(lines):
+    """The oracle's lines of one expression, unescaped, maps and arrays
+    written again; ValueError for a line that cannot be read."""
+    out = []
+    for l in lines:
+        if l.startswith(("map(*) ", "array(*) ")):
+            l = norm_container(unesc(l))
+            if l.startswith("exception "):
+                raise ValueError(l[:300])
+            out.append(l)
+        else:
+            out.append(unesc(l))
+    return out
+
+
+def compare(ours, saxon):
+    """"equal" or the class of the difference (kind_of); an exception on
+    our side (also an unreadable line) is a crash even if the oracle
+    wrote the same."""
+    if ours != saxon or any(l.startswith("exception ") for l in ours):
+        return kind_of(ours, saxon)
+    return "equal"
+
+
+def self_test():
+    """The normalization and comparison on made-up lines."""
+    bad = 0
+    m1 = 'map(*) map{xs:string "b":(), xs:string "a":(xs:integer "1")}'
+    m2 = 'map(*) map{xs:string "a":(xs:integer "1"), xs:string "b":()}'
+    unreadable = 'map(*) map{xs:string "a"'
+    checks = [
+        (compare(norm_ours(["count 1", esc(m1)]), norm_saxon([esc(m2)])), "equal"),
+        (compare(norm_ours(["count 1", esc(m1)]), norm_saxon(['map(*) map{xs:string "a":()}'])), "value"),
+        (compare(norm_ours(["count 1", esc('array(*) array[(xs:integer "1")]')]),
+                 norm_saxon(['array(*) array[(xs:integer "1")]'])), "equal"),
+        # the same unreadable line on both sides is not equal
+        (compare(norm_ours(["count 1", unreadable]), [norm_container(unreadable)]), "crash"),
+        (compare(norm_ours(["count 1", 'map(*) array[]']), ["map(*) array[]"]), "crash"),
+        (compare(norm_ours(["count 1", esc('array(*) array(*) "array[]"')]),
+                 [norm_container('array(*) array(*) "array[]"')]), "crash"),
+        (compare(norm_ours(["count 1", esc('map(*) map{xs:double "junk":()}')]),
+                 [norm_container('map(*) map{xs:double "junk":()}')]), "crash"),
+        # only the unquoted - is no name
+        (compare(norm_ours(["count 1", esc('array(*) array[(function(*) "-" 1)]')]),
+                 norm_saxon(['array(*) array[(function(*) - 1)]'])), "crash"),
+    ]
+    for k, (got, want) in enumerate(checks):
+        if got != want:
+            bad += 1
+            print("self-test %d: %s, expected %s" % (k, got, want))
+    try:
+        norm_saxon([unreadable])
+        bad += 1
+        print("self-test: an unreadable oracle line was read")
+    except ValueError:
+        pass
+    print("self-test: %d checks, %d wrong" % (len(checks) + 1, bad))
+    return 1 if bad else 0
 
 
 def load_known():
@@ -586,14 +671,19 @@ MIN_EQUAL = 0.97
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", required=True)
-    ap.add_argument("--java", required=True)
-    ap.add_argument("--jar", required=True)
+    ap.add_argument("--exe")
+    ap.add_argument("--java")
+    ap.add_argument("--jar")
     ap.add_argument("--count", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--batch", type=int, default=1000)
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--self-test", action="store_true", help="only check the comparison on made-up lines")
     args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    if not (args.exe and args.java and args.jar):
+        ap.error("--exe, --java and --jar are required")
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     args.exe = os.path.abspath(args.exe)
     defines = os.path.splitext(args.exe)[0] + ".defines"
@@ -628,10 +718,10 @@ def main():
         ours = [norm_ours(r or ["crash"]) for r in raw]
         sax = run_saxon(args, classes, part, doc)
         for e, o, s in zip(part, ours, sax):
-            if o == s:
+            kind = compare(o, s)
+            if kind == "equal":
                 same += 1
                 continue
-            kind = kind_of(o, s)
             cat = None
             if kind not in ("crash", "saxon-internal"):
                 cat = known_category(known, e, o, s)

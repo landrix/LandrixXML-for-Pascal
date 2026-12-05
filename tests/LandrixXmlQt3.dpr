@@ -26,12 +26,18 @@
   checks, V1.. the values) "X count N" and one line per item ("X TYPE
   VALUE", "X node KIND NAME VALUE"; NAME as in LocationPathUtf8 or -) or
   "X error CODE MESSAGE" (an XPath error) or "X exception CLASS MESSAGE"
-  (any other exception); "done" after the case. With serialize, every
+  (any other exception); "done" after the case. A map or an array is
+  one line, "X map(*) FORM" or "X array(*) FORM": FORM the normal form
+  of its content that tools/xdmform.py defines (map entries sorted by
+  the UTF-8 bytes of the form of their key, values and members as
+  sequences of items in the same notation). With serialize, every
   node line is followed by the nodes of its subtree in document order (a
   document node only by its children): "X tree start PREFIX NAME", one
   "X tree attr PREFIX NAME VALUE" per attribute, the children, "X tree
   end"; "X tree text VALUE", "X tree comment VALUE", "X tree pi TARGET
-  VALUE" (PREFIX "-" for none, NAME as in the node lines). Every line
+  VALUE" (PREFIX "-" for none, NAME as in the node lines); an array
+  line by "X tree member N" and the subtree lines of each node among
+  its flattened members (N its position there, from 0). Every line
   is written at once, so a crash leaves the cases before it complete.
   Only the context item, variables and params are set; everything else
   is the default static and dynamic context. }

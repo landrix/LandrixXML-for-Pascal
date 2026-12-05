@@ -13,6 +13,9 @@
  *   TYPE VALUE          one line per atomic item (xs:integer 3)
  *   node LOCATION       one line per node, location as SchXslt writes it
  *   map, array, function  one line per map, array or other function item
+ *   map(*) FORM, array(*) FORM  with "nodes value": a map or array with
+ *                       its content in the normal form of tools/xdmform.py
+ *                       (map entries sorted by the UTF-8 bytes of the key form)
  *   error CODE          a static or dynamic error (XPTY0004, FORG0001, ...)
  *   error internal      a Java exception inside Saxon, or it ran out of stack
  *                       or memory (exit code 1 at the end)
@@ -36,7 +39,9 @@ import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.sf.saxon.s9api.DocumentBuilder;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
@@ -86,6 +91,10 @@ public class XPathOracle {
                             out.println("node " + nodeValue((XdmNode) item));
                         } else if (item instanceof XdmNode) {
                             out.println("node " + esc(location((XdmNode) item)));
+                        } else if (item instanceof XdmMap && nodeValues) {
+                            out.println("map(*) " + esc(form(item)));
+                        } else if (item instanceof XdmArray && nodeValues) {
+                            out.println("array(*) " + esc(form(item)));
                         } else if (item instanceof XdmMap) {
                             out.println("map");
                         } else if (item instanceof XdmArray) {
@@ -141,21 +150,98 @@ public class XPathOracle {
 
     /* KIND NAME VALUE as tests/LandrixXmlQt3.dpr writes a node. */
     static String nodeValue(XdmNode n) {
-        String kind;
-        switch (n.getNodeKind()) {
-            case DOCUMENT: kind = "document-node"; break;
-            case ELEMENT: kind = "element"; break;
-            case ATTRIBUTE: kind = "attribute"; break;
-            case TEXT: kind = "text"; break;
-            case COMMENT: kind = "comment"; break;
-            case PROCESSING_INSTRUCTION: kind = "processing-instruction"; break;
-            default: kind = "namespace";
-        }
+        String kind = nodeKind(n);
         String name = "-";
         if (n.getNodeName() != null) {
             name = esc("Q{" + uri(n) + "}" + n.getNodeName().getLocalName()).replace(" ", "\\x20");
         }
         return kind + " " + name + " " + esc(n.getStringValue());
+    }
+
+    /* The normal form of an item inside a map or array (tools/xdmform.py). */
+    static String form(XdmItem item) {
+        if (item instanceof XdmMap) {
+            // [key form, value form], sorted by the key form alone
+            List<String[]> entries = new ArrayList<>();
+            for (Map.Entry<XdmAtomicValue, XdmValue> e : ((XdmMap) item).entrySet()) {
+                entries.add(new String[] {form(e.getKey()), sequenceForm(e.getValue())});
+            }
+            entries.sort((x, y) -> compareUtf8(x[0], y[0]));
+            List<String> parts = new ArrayList<>();
+            for (String[] e : entries) {
+                parts.add(e[0] + ":" + e[1]);
+            }
+            return "map{" + String.join(", ", parts) + "}";
+        }
+        if (item instanceof XdmArray) {
+            List<String> members = new ArrayList<>();
+            for (XdmValue m : ((XdmArray) item).asList()) {
+                members.add(sequenceForm(m));
+            }
+            return "array[" + String.join(", ", members) + "]";
+        }
+        if (item instanceof XdmNode) {
+            XdmNode n = (XdmNode) item;
+            String name = n.getNodeName() == null ? "-"
+                    : quote("Q{" + uri(n) + "}" + n.getNodeName().getLocalName());
+            return "node " + nodeKind(n) + " " + name + " " + quote(n.getStringValue());
+        }
+        if (item instanceof XdmFunctionItem) {
+            XdmFunctionItem f = (XdmFunctionItem) item;
+            // an anonymous function: no name (the name made up for it in
+            // this namespace changes from run to run)
+            boolean anonymous = f.getName() != null
+                    && f.getName().getNamespaceUri().toString().equals(ANONYMOUS);
+            String name = f.getName() == null || anonymous ? "-"
+                    : quote("Q{" + f.getName().getNamespaceUri() + "}" + f.getName().getLocalName());
+            return "function(*) " + name + " " + f.getArity();
+        }
+        XdmAtomicValue a = (XdmAtomicValue) item;
+        String t = typeName(a);
+        if (t.equals("xs:QName")) {
+            net.sf.saxon.s9api.QName q = a.getQNameValue();
+            return t + " " + quote("Q{" + q.getNamespaceUri() + "}" + q.getLocalName()) + " "
+                    + quote(a.getStringValue());
+        }
+        return t + " " + quote(a.getStringValue());
+    }
+
+    static final String ANONYMOUS = "http://ns.saxonica.com/anonymous-type";
+
+    static String sequenceForm(XdmValue v) {
+        List<String> items = new ArrayList<>();
+        for (XdmItem i : v) {
+            items.add(form(i));
+        }
+        return "(" + String.join(", ", items) + ")";
+    }
+
+    static String quote(String s) {
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    /* By the UTF-8 bytes (code points), not by UTF-16 units. */
+    static int compareUtf8(String x, String y) {
+        byte[] a = x.getBytes(StandardCharsets.UTF_8);
+        byte[] b = y.getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < Math.min(a.length, b.length); i++) {
+            if (a[i] != b[i]) {
+                return (a[i] & 0xff) - (b[i] & 0xff);
+            }
+        }
+        return a.length - b.length;
+    }
+
+    static String nodeKind(XdmNode n) {
+        switch (n.getNodeKind()) {
+            case DOCUMENT: return "document-node";
+            case ELEMENT: return "element";
+            case ATTRIBUTE: return "attribute";
+            case TEXT: return "text";
+            case COMMENT: return "comment";
+            case PROCESSING_INSTRUCTION: return "processing-instruction";
+            default: return "namespace";
+        }
     }
 
     /* The location as SchXslt's schxslt:location writes it. */
