@@ -3,7 +3,13 @@
 
 For every document of a KoSIT validator configuration the transformations
 below run with Saxon HE (the validator jar) and with the helper
-tests/LandrixXmlXsltRun.dpr; their outputs must be equal byte for byte:
+tests/LandrixXmlXsltRun.dpr; their outputs must be equal byte for byte,
+except for the values of generate-id() (implementation-dependent, XSLT 2.0
+section 16.6.4) that xrechnung-html.xsl puts into the identifiers of its
+attachment downloads ("download-" and the value): an output whose only
+differences are those values, in a one-to-one correspondence, counts as
+equal; the stage summary counts these outputs ("up to generate-id"), and
+--verbose names them ("equal up to generate-id"):
 
   report   the KoSIT validator writes the input of its report stylesheet
            (--serialize-report-input); the report stylesheet it chose (the
@@ -75,9 +81,9 @@ import saxonjar
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "xslt-crosscheck")
 LOCAL = os.path.join(ROOT, "tests", "data", "local")
-VISUALIZATION = ("https://github.com/itplr-kosit/xrechnung-visualization/releases/download/v2026-01-31/"
-                 "xrechnung-3.0.2-visualization-2026-01-31.zip",
-                 "af9f0be80db3035d9beaeee4c066bdc7a3ccbec2e25a428c460c25b9f894b383")
+VISUALIZATION = ("https://github.com/itplr-kosit/xrechnung-visualization/releases/download/v2026-12-03/"
+                 "xrechnung-3.0.2-visualization-2026-12-03.zip",
+                 "6e35ec10b45a72c36bb4ff120aa0d7722681f8b3b3dfff6069a5014d498d0be1")
 # the configurations besides xrechnung (that one comes with the KoSIT suite)
 CONFIGS = {
     "bis": ("https://github.com/itplr-kosit/validator-configuration-bis/releases/download/release-3.0.21/"
@@ -316,8 +322,49 @@ def visualization_sheet(xsl, doc):
     return os.path.join(xsl, name) if name else None
 
 
-def compare(args, sheet, paths, params):
-    """params: (kind, name, value), kind "d" (a document) or "x" (XPath)."""
+EQUAL_IDS = "equal up to generate-id"
+# the generate-id() values in the three places of the attachment template of
+# xrechnung-html.xsl: the link's href, the argument of downloadData() in its
+# onClick and the id of the attachment's div. Only whole start tags match
+# (text content cannot hold them: its "<" is escaped); a generate-id() value
+# starts with a letter; everything but the values is compared exactly.
+_ID = rb"([A-Za-z][A-Za-z0-9]*)"
+GENERATED_ID = re.compile(rb"<a href=\"#download-" + _ID + rb"\" onClick=\"downloadData\('download-" + _ID +
+                          rb"'\)\">|<div id=\"download-" + _ID + rb"\" data-download-type=\"")
+
+
+def generated_id_pieces(data):
+    """The bytes between the values of GENERATED_ID and the values."""
+    texts, ids, pos = [], [], 0
+    for m in GENERATED_ID.finditer(data):
+        for g in (1, 2, 3):
+            if m.group(g) is not None:
+                texts.append(data[pos:m.start(g)])
+                ids.append(m.group(g))
+                pos = m.end(g)
+    texts.append(data[pos:])
+    return texts, ids
+
+
+def equal_up_to_generated_ids(want, got):
+    """True if want and got differ only in the generate-id() values of
+    GENERATED_ID: the bytes around them are equal and the values correspond
+    one to one (each value of one side always pairs with the same value of
+    the other side, in both directions)."""
+    a_texts, a_ids = generated_id_pieces(want)
+    b_texts, b_ids = generated_id_pieces(got)
+    if a_texts != b_texts or len(a_ids) != len(b_ids):
+        return False
+    forward, backward = {}, {}
+    for x, y in zip(a_ids, b_ids):
+        if forward.setdefault(x, y) != y or backward.setdefault(y, x) != x:
+            return False
+    return True
+
+
+def compare(args, sheet, paths, params, generated_ids=False):
+    """params: (kind, name, value), kind "d" (a document) or "x" (XPath);
+    generated_ids: the output of xrechnung-html.xsl (see GENERATED_ID)."""
     source, saxon, ours = paths
     if not os.path.exists(source):
         return "no input"
@@ -351,6 +398,8 @@ def compare(args, sheet, paths, params):
         got = f.read()
     if want == got:
         return "equal"
+    if generated_ids and equal_up_to_generated_ids(want, got):
+        return EQUAL_IDS
     i = 0
     while i < min(len(want), len(got)) and want[i] == got[i]:
         i += 1
@@ -383,7 +432,7 @@ def check(args, name, config, work, xsl, doc):
         if "html" in args.stages:
             if os.path.exists(files(work, doc, "html")[0]):
                 result.append(("html", compare(args, os.path.join(xsl, "xrechnung-html.xsl"),
-                                               files(work, doc, "html"), [])))
+                                               files(work, doc, "html"), [], generated_ids=True)))
             else:
                 result.append(("html", "no XR XML from Saxon"))
     return result
@@ -416,18 +465,20 @@ def run_config(args, kosit, xsl, name):
     failed = 0
     for doc, verdicts in zip(docs, results):
         for stage, verdict in verdicts:
-            if verdict != "equal":
+            if verdict not in ("equal", EQUAL_IDS):
                 failed += 1
                 if doc.startswith(LOCAL):
                     # a message may quote the file: the kind of failure only
                     verdict = verdict.split(":")[0]
-            if verdict != "equal" or args.verbose:
+            if verdict not in ("equal", EQUAL_IDS) or args.verbose:
                 print("%s %s %s: %s" % (name, os.path.basename(doc), stage, verdict))
     for stage in args.stages:
         n = sum(1 for verdicts in results for s, _ in verdicts if s == stage)
         if n:
             equal = sum(1 for verdicts in results for s, v in verdicts if s == stage and v == "equal")
-            print("%s %s: %d documents, %d equal, %d not" % (name, stage, n, equal, n - equal))
+            ids = sum(1 for verdicts in results for s, v in verdicts if s == stage and v == EQUAL_IDS)
+            print("%s %s: %d documents, %d equal%s, %d not" % (
+                name, stage, n, equal + ids, " (%d up to generate-id)" % ids if ids else "", n - equal - ids))
     return failed, sum(len(v) for v in results)
 
 

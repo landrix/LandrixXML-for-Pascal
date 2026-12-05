@@ -476,7 +476,8 @@ with `(?:...)` and the flag `q`); the exceptions are listed under
 [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon). The report stylesheet of the KoSIT validator and the XRechnung
 visualization (invoice to XR XML to HTML) run with it: for the 86
 invoices of the KoSIT test suite the report, the XR XML and the HTML
-are the ones Saxon writes, byte for byte, and so are the reports of the
+are the ones Saxon writes, byte for byte (up to the values of
+`generate-id()`), and so are the reports of the
 Peppol BIS and ZUGFeRD configurations, also for a schema error, a
 document that is not well-formed and one no scenario matches
 (`tools/xslt-crosscheck.py`).
@@ -1362,8 +1363,9 @@ Differences from Xerces, also on purpose:
   `tools/xslt-crosscheck.py` lets the KoSIT validator write the report
   input of each of the 86 invoices and compares the report the XSLT
   units write with Saxon's, byte for byte, and does the same for both
-  stages of the XRechnung visualization (pinned release 2026-01-31):
-  all 3 x 86 outputs are equal. With `--config bis` and
+  stages of the XRechnung visualization (pinned release 2026-12-03):
+  all 3 x 86 outputs are equal (32 HTML outputs up to the values of
+  `generate-id()`, which are implementation-dependent). With `--config bis` and
   `--config zugferd` it checks the report stylesheets (each with its
   own `default-report.xsl`) of the Peppol BIS 3.0.21 configuration on
   the 10 Peppol examples and of the ZUGFeRD 2.5.2 configuration on the

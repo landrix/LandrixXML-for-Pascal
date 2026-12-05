@@ -189,6 +189,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gives INF (it raised FORG0001 by the rules of the `xs:numeric` cast);
   Saxon raises XPTY0004 where a dynamic call supplies the argument (mark
   `untyped-numeric-argument`).
+- `tools/xslt-crosscheck.py` runs the XRechnung visualization release
+  2026-12-03 (was 2026-01-31). Its HTML stage names the attachment
+  download links with `generate-id()`, whose values are
+  implementation-dependent: an HTML output whose only differences are
+  those values (in the link, its `downloadData()` call and the
+  attachment's `id`), in a one-to-one correspondence, counts as equal;
+  the stage summary counts these outputs ("up to generate-id", 32 of
+  the 86) and `--verbose` names them. Report and XR outputs must still
+  be equal byte for byte.
 
 ### Fixed
 
