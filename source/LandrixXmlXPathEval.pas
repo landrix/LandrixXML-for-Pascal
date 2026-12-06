@@ -598,6 +598,14 @@ type
       at the position) as a function item }
     function CallContainer(const Item: TLandrixXmlXPathItem;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { the constructors of maps and arrays and the lookup operator ?
+      (XPath 3.1) }
+    procedure EvalMapConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalArrayConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalLookup(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     { AsXPath20: the profile of the definition the type belongs to (the
       function, the variable), not that of the caller }
     function ConvertTo(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
@@ -3002,9 +3010,14 @@ begin
       Values[I].Count := F.Captures[I].Count;
     end;
     { the arguments converted to the parameter types of the partial
-      application (a target may not look at an argument at all) }
+      application (a target may not look at an argument at all); for a
+      map or array unchanged: its call converts the key itself, and in
+      XPath 1.0 compatibility mode takes the first item }
     for I := 0 to Integer(Length(Args)) - 1 do
-      Values[F.Placeholders[I]] := E.ConvertTo(Args[I], F.Signature.Params[I], FunctionItemName(F), False);
+      if F.Target.Kind <> xikFunction then
+        Values[F.Placeholders[I]] := Args[I]
+      else
+        Values[F.Placeholders[I]] := E.ConvertTo(Args[I], F.Signature.Params[I], FunctionItemName(F), False);
     Result := E.CallFunctionItem(F.Target, Values);
   finally
     Dec(E.FDepth);
@@ -4624,8 +4637,9 @@ begin
     xakVariable:
       { a let binding of "." }
       Result := True;
-    { a function item may have taken the focus }
-    xakDynamicCall:
+    { a function item may have taken the focus; a map or array may hold
+      it }
+    xakDynamicCall, xakLookup:
       Result := True;
   else
     { comparisons, arithmetic, literals, steps, paths, casts, function
@@ -4673,7 +4687,8 @@ begin
     { "." too: a pattern's predicates are evaluated on nodes }
     xakGeneralCompare, xakValueCompare, xakAnd, xakOr, xakString, xakCastable, xakUnion, xakSome, xakEvery,
     xakStep, xakEmpty, xakRoot, xakContextItem, xakIntersectExcept, xakNodeCompare, xakInstanceOf,
-    xakFunctionRef, xakInlineFunction, xakPartialApply:
+    { a map raises FOTY0013 when atomized (arrays: below) }
+    xakFunctionRef, xakInlineFunction, xakPartialApply, xakMapConstructor:
       Result := False;
     xakTreat:
       Result := MayBeNumeric(Nodes, Nodes[Index].Children[0]);
@@ -4702,7 +4717,9 @@ begin
       those of the operands before as "." }
     xakSimpleMap:
       Result := MapMayBeNumeric(Nodes, Index, Integer(High(Nodes[Index].Children)));
-    xakSequence:
+    { an array atomizes to the items of its members: data([3]) is a
+      number, data([true()]) is not }
+    xakSequence, xakArrayConstructor:
       begin
         Result := False;
         for J := 0 to Integer(High(Nodes[Index].Children)) do
@@ -5990,6 +6007,12 @@ begin
       EvalInlineFunction(Index, Context, Position, Size, ContextItem, Output);
     xakPartialApply:
       EvalPartialApply(Index, Context, Position, Size, ContextItem, Output);
+    xakMapConstructor:
+      EvalMapConstructor(Index, Context, Position, Size, ContextItem, Output);
+    xakArrayConstructor:
+      EvalArrayConstructor(Index, Context, Position, Size, ContextItem, Output);
+    xakLookup:
+      EvalLookup(Index, Context, Position, Size, ContextItem, Output);
   end;
 end;
 
@@ -7017,8 +7040,9 @@ var
   T, F: TFunctionValue;
   Sig: TFunctionSignature;
   Item: TLandrixXmlXPathItem;
-  I, K, Count: Integer;
+  I, K, Count, Arity: Integer;
   Owner, ContextOwner: IInterface;
+  Name: string;
 begin
   { for a static call the function: a reference that takes the focus
     here, as lang#1 does (F&O 3.1 section 1.7.4), not the focus of a
@@ -7030,14 +7054,46 @@ begin
   if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
     Fail('XPTY0004', 'a partial function application needs a function item, not ' +
       KindName(Callee.Items[0].Kind));
-  if Callee.Items[0].Kind <> xikFunction then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a partial application of a map or ' +
-      'array is not supported yet', 0, 0);
-  T := ItemFunction(Callee.Items[0]);
+  if Callee.Items[0].Kind = xikFunction then
+  begin
+    T := ItemFunction(Callee.Items[0]);
+    Arity := T.Arity;
+    Name := FunctionItemName(T);
+    Sig := ItemSignature(Self, T);
+    Owner := T.Owner;
+    ContextOwner := T.ContextOwner;
+  end
+  else
+  begin
+    { a map: function(xs:anyAtomicType) as item()*, an array:
+      function(xs:integer) as item()* (XPath 3.1 sections 3.11.1 and
+      3.11.2); bound as the map or array is }
+    CheckContainer(Callee.Items[0]);
+    Arity := 1;
+    Sig.Params := nil;
+    SetLength(Sig.Params, 1);
+    Sig.Params[0] := AnySequenceType;
+    Sig.Params[0].Kind := xtkAtomic;
+    Sig.Params[0].Occurrence := xocOne;
+    Sig.ResultType := AnySequenceType;
+    if Callee.Items[0].Kind = xikMap then
+    begin
+      Name := 'map(*)';
+      Sig.Params[0].AtomicType := xikAnyAtomic;
+      Owner := ItemMap(Callee.Items[0]).Owner;
+      ContextOwner := ItemMap(Callee.Items[0]).ContextOwner;
+    end
+    else
+    begin
+      Name := 'array(*)';
+      Sig.Params[0].AtomicType := xikInteger;
+      Owner := ItemArray(Callee.Items[0]).Owner;
+      ContextOwner := ItemArray(Callee.Items[0]).ContextOwner;
+    end;
+  end;
   Count := Integer(Length(FNodes[Index].Children)) - 1;
-  if Count <> T.Arity then
-    Fail('XPTY0004', 'the function ' + FunctionItemName(T) + ' is applied to ' + IntToStr(Count) + ' arguments');
-  Sig := ItemSignature(Self, T);
+  if Count <> Arity then
+    Fail('XPTY0004', 'the function ' + Name + ' is applied to ' + IntToStr(Count) + ' arguments');
   F := TFunctionValue.Create;
   InitItem(Item, xikFunction);
   Item.Payload := F;
@@ -7050,8 +7106,6 @@ begin
   SetLength(F.Placeholders, F.Arity);
   SetLength(F.Signature.Params, F.Arity);
   F.Signature.ResultType := Sig.ResultType;
-  Owner := T.Owner;
-  ContextOwner := T.ContextOwner;
   K := 0;
   for I := 0 to Count - 1 do
     if FNodes[FNodes[Index].Children[I + 1]].Kind = xakPlaceholder then
@@ -7064,7 +7118,7 @@ begin
     else
     begin
       V := ConvertTo(Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem), Sig.Params[I],
-        FunctionItemName(T), False);
+        Name, False);
       { a copy: the item keeps no array another sequence may share }
       { Count only once the copy is there }
       F.Captures[I].Items := Copy(V.Items, 0, V.Count);

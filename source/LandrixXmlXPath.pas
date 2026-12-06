@@ -108,9 +108,15 @@ type
                         or to implicit-timezone, current-dateTime, current-date or current-time }
     ,
     xakPlaceholder,   { "?" as an argument (XPath 3.0): only as a child of xakPartialApply }
-    xakPartialApply   { f(1, ?) or E(?, 2) (XPath 3.0): Children = the function expression (an xakFunctionRef
+    xakPartialApply,  { f(1, ?) or E(?, 2) (XPath 3.0): Children = the function expression (an xakFunctionRef
                         of the arity of the call for a static one), then the arguments, xakPlaceholder for
                         each "?"; Arity = the number of placeholders }
+    xakMapConstructor, { map constructor (XPath 3.1): Children = each key, then its value }
+    xakArrayConstructor, { [E, ...] (Op 0: Children = the members) or the curly array constructor (Op 1:
+                        Children = its expression, none if empty) (XPath 3.1) }
+    xakLookup         { E?K (XPath 3.1): Children = E (an xakContextItem for the unary lookup ?K), then the key
+                        expression (an xakString for a name, an xakInteger, the parenthesized expression);
+                        Op 1: the wildcard "*", no key expression }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -1262,6 +1268,11 @@ type
     function ParseStep: Integer;
     function ParseNodeTest(Step: Integer): Boolean;
     function ParsePrimary: Integer;
+    function ParsePostfix(Primary: Integer; AxisStep: Boolean): Integer;
+    function ParseLookup(Base: Integer): Integer;
+    function ParseMapConstructor: Integer;
+    function ParseArrayConstructor: Integer;
+    function StartsConstructor: Boolean;
     function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer; FirstArg: Integer = -1): Integer;
     function ParseArgument: Integer;
     procedure ParseArguments(Node: Integer);
@@ -1696,6 +1707,9 @@ begin
     ':':
       if (PeekChar(1) = ':') or (PeekChar(1) = '=') then
         Symbol(2)
+      { between the key and the value in a map constructor (XPath 3.1) }
+      else if FContext.Profile <> xppXPath20 then
+        Symbol(1)
       else
         Error('unexpected character ":"', Start);
     '|':
@@ -1712,7 +1726,8 @@ begin
     '(', ')', '[', ']', ',', '@', '+', '-', '?':
       Symbol(1);
     '{', '}':
-      { the body of an inline function (XPath 3.0) }
+      { the body of an inline function (XPath 3.0), map and array
+        constructors (XPath 3.1) }
       if FContext.Profile <> xppXPath20 then
         Symbol(1)
       else
@@ -2812,10 +2827,20 @@ begin
     tkName, tkString, tkInteger, tkDecimal, tkDouble, tkVariable:
       Result := True;
     tkSymbol:
-      Result := IsSymbol('@') or IsSymbol('.') or IsSymbol('..') or IsSymbol('(');
+      { a square array constructor too (XPath 3.1; as Saxon, not the unary
+        lookup "?") }
+      Result := IsSymbol('@') or IsSymbol('.') or IsSymbol('..') or IsSymbol('(') or
+        (IsSymbol('[') and (FContext.Profile <> xppXPath20));
   else
     Result := False;
   end;
+end;
+
+{ True if the current token begins a map constructor (the name map and a left
+  brace) or a curly array constructor (array and a left brace) (XPath 3.1, Saxon profile) }
+function TParser.StartsConstructor: Boolean;
+begin
+  Result := (FContext.Profile <> xppXPath20) and (IsName('map') or IsName('array')) and NextIsSymbol('{');
 end;
 
 function TParser.ParsePath: Integer;
@@ -2885,7 +2910,7 @@ const
 
 function TParser.ParseStep: Integer;
 var
-  Step, Filter: Integer;
+  Step: Integer;
   A: TLandrixXmlXPathAxis;
   Found: Boolean;
 begin
@@ -2896,7 +2921,7 @@ begin
     FNodes[Step].NodeTest := xntAnyNode;
     Next;
     ParsePredicates(Step);
-    Result := Step;
+    Result := ParsePostfix(Step, True);
     Exit;
   end;
   if IsSymbol('@') then
@@ -2907,7 +2932,7 @@ begin
     if not ParseNodeTest(Step) then
       Error('a node test was expected', FToken.Position);
     ParsePredicates(Step);
-    Result := Step;
+    Result := ParsePostfix(Step, True);
     Exit;
   end;
   if (FToken.Kind = tkName) and NextIsSymbol('::') then
@@ -2932,13 +2957,14 @@ begin
     if not ParseNodeTest(Step) then
       Error('a node test was expected', FToken.Position);
     ParsePredicates(Step);
-    Result := Step;
+    Result := ParsePostfix(Step, True);
     Exit;
   end;
   { a name test or kind test on the child axis (the attribute axis for
     attribute()), else a postfix expression (a named function reference
-    name#N too) }
-  if (FToken.Kind = tkName) and not ((FContext.Profile <> xppXPath20) and NextIsSymbol('#')) then
+    name#N and the constructors of maps and curly arrays too) }
+  if (FToken.Kind = tkName) and not ((FContext.Profile <> xppXPath20) and NextIsSymbol('#')) and
+    not StartsConstructor then
   begin
     Step := NewNode(xakStep, FToken.Position);
     FNodes[Step].Axis := xaxChild;
@@ -2948,19 +2974,36 @@ begin
         (FNodes[Step].SequenceType.KindTest = xktAttribute)) then
         FNodes[Step].Axis := xaxAttribute;
       ParsePredicates(Step);
-      Result := Step;
+      Result := ParsePostfix(Step, True);
       Exit;
     end;
     { not a node test: drop the node again }
     Dec(FCount);
   end;
-  Result := ParsePrimary;
-  { predicates and (Saxon profile) dynamic calls in the order written:
-    $f(1)[2](3) calls the second item of the first call's result; the
-    predicates in a row form one filter }
+  Result := ParsePostfix(ParsePrimary, False);
+end;
+
+{ The postfix operators after Primary: predicates, (Saxon profile)
+  dynamic calls and lookups, in the order written: $f(1)[2](3) calls the
+  second item of the first call's result; the predicates in a row form
+  one filter. After an axis step (AxisStep; its predicates parsed
+  already) Primary is the step: only a lookup may follow, as Saxon reads r?a (XPath 3.1
+  allows it after a primary expression only); then the rest. }
+function TParser.ParsePostfix(Primary: Integer; AxisStep: Boolean): Integer;
+var
+  Step, Filter: Integer;
+begin
+  Result := Primary;
+  if AxisStep and not (IsSymbol('?') and (FContext.Profile <> xppXPath20)) then
+    Exit;
   Filter := -1;
   while True do
-    if IsSymbol('[') then
+    if IsSymbol('?') and (FContext.Profile <> xppXPath20) then
+    begin
+      Result := ParseLookup(Result);
+      Filter := -1;
+    end
+    else if IsSymbol('[') then
     begin
       if Filter < 0 then
       begin
@@ -3152,7 +3195,14 @@ begin
         Next;
       end;
     tkName:
-      if (FContext.Profile <> xppXPath20) and NextIsSymbol('#') then
+      if StartsConstructor then
+      begin
+        if FToken.Text = 'map' then
+          Result := ParseMapConstructor
+        else
+          Result := ParseArrayConstructor;
+      end
+      else if (FContext.Profile <> xppXPath20) and NextIsSymbol('#') then
         Result := ParseFunctionRef
       else if (FContext.Profile <> xppXPath20) and (FToken.Text = 'function') and NextIsSymbol('(') then
         Result := ParseInlineFunction
@@ -3182,6 +3232,11 @@ begin
           Expect(')');
         end;
       end
+      else if IsSymbol('[') and (FContext.Profile <> xppXPath20) then
+        Result := ParseArrayConstructor
+      else if IsSymbol('?') and (FContext.Profile <> xppXPath20) then
+        { the unary lookup ?K: a lookup on the context item }
+        Result := ParseLookup(NewNode(xakContextItem, FToken.Position))
       else
       begin
         Error('unexpected "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
@@ -3191,6 +3246,111 @@ begin
     Error('unexpected end of the expression', FToken.Position);
     Result := -1;
   end;
+end;
+
+{ A lookup Base?K (XPath 3.1, Saxon profile), "?" the current token. The
+  key specifier: an NCName (a string key), an IntegerLiteral, a
+  parenthesized expression (evaluated in the focus of the lookup
+  expression, not the map's) or "*" (all values or members). }
+function TParser.ParseLookup(Base: Integer): Integer;
+var
+  Key, Position, Start: Integer;
+begin
+  Result := NewNode(xakLookup, FToken.Position);
+  AddChild(Result, Base);
+  { a name is read as an NCName: a colon after it is no prefix but the
+    colon of a map constructor (the key $m?a:1 is $m?a, then the value 1) }
+  SkipSpace;
+  if (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
+  begin
+    Start := FPos;
+    while (FPos <= Length(FSource)) and IsNameChar(AnsiChar(FSource[FPos])) do
+      Inc(FPos);
+    FToken.Kind := tkName;
+    FToken.Position := Start;
+    FToken.Text := Copy(FSource, Start, FPos - Start);
+    CheckName(FToken.Text, Start);
+  end
+  else
+    Next;
+  Position := FToken.Position;
+  if IsName('*') then
+  begin
+    FNodes[Result].Op := 1;
+    Next;
+  end
+  else if (FToken.Kind = tkName) and IsNCName(FToken.Text) then
+  begin
+    Key := NewNode(xakString, Position);
+    FNodes[Key].Text := FToken.Text;
+    AddChild(Result, Key);
+    Next;
+  end
+  else if FToken.Kind = tkInteger then
+  begin
+    Key := NewNode(xakInteger, Position);
+    if not LandrixXmlTryParseDecimal(FToken.Text, FNodes[Key].Decimal) then
+      ErrorCode('FOAR0002', 'the numeric literal is out of range', Position);
+    AddChild(Result, Key);
+    Next;
+  end
+  else if IsSymbol('(') then
+  begin
+    Next;
+    if IsSymbol(')') then
+      Key := NewNode(xakEmpty, Position)
+    else
+      Key := ParseExpr;
+    Expect(')');
+    AddChild(Result, Key);
+  end
+  else
+    Error('a name, an integer, "(" or "*" was expected after the lookup operator "?"', Position);
+end;
+
+{ A map constructor (XPath 3.1, Saxon profile): map, then K : V, ... in
+  braces; "map" the current token. Each key, then its value. }
+function TParser.ParseMapConstructor: Integer;
+begin
+  Result := NewNode(xakMapConstructor, FToken.Position);
+  Next;
+  Expect('{');
+  if not IsSymbol('}') then
+    repeat
+      AddChild(Result, ParseExprSingle);
+      Expect(':');
+      AddChild(Result, ParseExprSingle);
+      if not IsSymbol(',') then
+        Break;
+      Next;
+    until False;
+  Expect('}');
+end;
+
+{ [E, ...] or the curly array constructor (XPath 3.1, Saxon profile), "[" or "array" the
+  current token }
+function TParser.ParseArrayConstructor: Integer;
+begin
+  Result := NewNode(xakArrayConstructor, FToken.Position);
+  if IsSymbol('[') then
+  begin
+    Next;
+    if not IsSymbol(']') then
+      repeat
+        AddChild(Result, ParseExprSingle);
+        if not IsSymbol(',') then
+          Break;
+        Next;
+      until False;
+    Expect(']');
+    Exit;
+  end;
+  FNodes[Result].Op := 1;
+  Next;
+  Expect('{');
+  if not IsSymbol('}') then
+    AddChild(Result, ParseExpr);
+  Expect('}');
 end;
 
 { The arguments of a call in parentheses, "(" the current token, added to
@@ -3211,16 +3371,14 @@ begin
 end;
 
 { An argument: an expression, or (Saxon profile) the placeholder "?" of a
-  partial application, a "?" followed by "," or ")" (any other "?" would
-  be the unary lookup of XPath 3.1, which needs maps and arrays) }
+  partial application, a "?" followed by "," or ")" (any other "?" is
+  the unary lookup of XPath 3.1) }
 function TParser.ParseArgument: Integer;
 begin
-  if IsSymbol('?') and (FContext.Profile <> xppXPath20) then
+  if IsSymbol('?') and (FContext.Profile <> xppXPath20) and (NextIsSymbol(',') or NextIsSymbol(')')) then
   begin
     Result := NewNode(xakPlaceholder, FToken.Position);
     Next;
-    if not IsSymbol(',') and not IsSymbol(')') then
-      Error('the lookup operator "?" is not supported', FNodes[Result].Position);
   end
   else
     Result := ParseExprSingle;
@@ -3245,6 +3403,17 @@ begin
   end;
 end;
 
+{ The names XPath 3.1 reserves (appendix A.3): unprefixed, they name no
+  function. }
+function IsReservedFunctionName(const Name: TLandrixXmlUtf8): Boolean;
+begin
+  Result := (Name = 'attribute') or (Name = 'comment') or (Name = 'document-node') or (Name = 'element') or
+    (Name = 'empty-sequence') or (Name = 'function') or (Name = 'if') or (Name = 'item') or (Name = 'map') or
+    (Name = 'namespace-node') or (Name = 'node') or (Name = 'processing-instruction') or
+    (Name = 'schema-attribute') or (Name = 'schema-element') or (Name = 'switch') or (Name = 'text') or
+    (Name = 'typeswitch') or (Name = 'array');
+end;
+
 { A static call: FirstArg (if not -1) is the left operand of "=>", the
   first argument. With a placeholder: a partial application of a
   reference to the function of the arity of the call. }
@@ -3259,7 +3428,9 @@ begin
   { AName may be the current token's text, which Next replaces; the
     local variable keeps its own reference }
   Name := AName;
-  if (Name = 'if') or (Name = 'typeswitch') or (Name = 'item') or (Name = 'empty-sequence') then
+  { XPath 3.1 reserves more names (as Saxon, XPST0003 for map(1) too) }
+  if (Name = 'if') or (Name = 'typeswitch') or (Name = 'item') or (Name = 'empty-sequence') or
+    ((FContext.Profile <> xppXPath20) and IsReservedFunctionName(Name)) then
     Error('unexpected "' + LandrixXmlUtf8ToString(Name) + '("', Position);
   ResolveName(Name, Position, ndFunction, Uri, Local);
   Result := NewNode(xakFunction, Position);
@@ -3307,17 +3478,6 @@ begin
     end;
   if not Found then
     ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Args), Position);
-end;
-
-{ The names XPath 3.1 reserves (appendix A.3): unprefixed, they name no
-  function. }
-function IsReservedFunctionName(const Name: TLandrixXmlUtf8): Boolean;
-begin
-  Result := (Name = 'attribute') or (Name = 'comment') or (Name = 'document-node') or (Name = 'element') or
-    (Name = 'empty-sequence') or (Name = 'function') or (Name = 'if') or (Name = 'item') or (Name = 'map') or
-    (Name = 'namespace-node') or (Name = 'node') or (Name = 'processing-instruction') or
-    (Name = 'schema-attribute') or (Name = 'schema-element') or (Name = 'switch') or (Name = 'text') or
-    (Name = 'typeswitch') or (Name = 'array');
 end;
 
 const

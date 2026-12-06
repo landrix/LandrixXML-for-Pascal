@@ -307,7 +307,7 @@ class Gen:
         return "boolean(%s)" % self.gen(self.pick(["str", "num", "int"]), d)
 
     def g_seq(self, d):
-        c = self.r.randrange(16)
+        c = self.r.randrange(18)
         if c == 0:
             return "(%s, %s)" % (self.gen(self.pick(["num", "int", "str"]), d), self.gen(self.pick(["seq", "int"]), d))
         if c == 1:
@@ -343,6 +343,23 @@ class Gen:
         if c == 14:
             return self.pick(["sort(%s)", "sort(%s, (), function($x) { string($x) })",
                               "sort(%s, (), function($x) { -string-length(string($x)) })"]) % self.gen("seq", d)
+        if c == 16:
+            # array constructors and lookups (the members in order)
+            a, b = self.gen("seq", d), self.gen(self.pick(["seq", "str", "int"]), d)
+            return self.pick(["[%s, %s]?*" % (a, b), "array { %s }?*" % a,
+                              "[%s, %s]?%s" % (a, b, self.pick(["1", "2", "3", "0", "(2, 1)", "(1 to 2)"])),
+                              "array { %s }?(%s)" % (a, self.gen("int", d)),
+                              "[[%s], [%s]]?*?*" % (a, b), "data([%s, [%s]])" % (a, b)])
+        if c == 17:
+            # map constructors and lookups (a wildcard only on one entry:
+            # the order of more entries is not Saxon's)
+            a, b = self.gen("seq", d), self.gen(self.pick(["seq", "str", "num"]), d)
+            k = self.pick(["'a'", "1", "2.0", "xs:double(1)", "'1'", "xs:untypedAtomic('a')"])
+            return self.pick(["map { %s : %s }?*" % (k, a),
+                              "map { 'a' : %s, 'b' : %s }?%s" % (a, b, self.pick(["a", "b", "c", "('b', 'a')"])),
+                              "map { 1 : %s, 'b' : %s }(%s)" % (a, b, self.pick(["1", "1.0", "'1'", "'b'"])),
+                              "map { %s : %s }?(%s)" % (k, a, self.gen(self.pick(["int", "str", "num"]), d)),
+                              "(%s) ! map { 'k' : . }?k" % a])
         if c == 15:
             return self.pick(["fold-left(%s, (), function($a, $b) { ($b, $a) })",
                               "fold-right(%s, (), function($a, $b) { ($b, $a) })",

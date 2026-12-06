@@ -696,6 +696,12 @@ without such a comment and on a comment without an entry.
   (`/r/a ! (function-lookup#2)(QName(..., 'position'), 0)()` gives 1
   for every `a`) (cases in
   `tests/data/xpath/hof/ours.txt`) (mark `function-lookup-focus`).
+- Map keys of `xs:date` and the Gregorian types (`xs:gYear`, `xs:gDay`
+  and the others) that have time zones are the same key only when they
+  are equal (op:same-key: `eq`, the same point on the time line), so
+  `xs:gDay('---01Z')` and `xs:gDay('---01+01:00')` are two keys; Saxon
+  compares their values without the time zone offset and finds one key
+  (cases in `tests/data/xpath/maps/ours.txt`) (mark `map-key-zone`).
 - An `xs:untypedAtomic` for a parameter of type `xs:numeric` is cast
   to `xs:double` (XPath 3.1 section 3.1.5.2), so `"+INF"` gives INF in
   every call; Saxon does so where a static call binds the argument
@@ -1041,7 +1047,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 20,768
-  applicable cases 18,998 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 19,258 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1108,9 +1114,12 @@ Differences from Xerces, also on purpose:
   if it cannot be); in a declared type an untyped value becomes an
   xs:double. Sequence types of XPath 3.1: `function(*)`,
   `function(T, ...) as R`, `map(*)`, `map(K, V)`, `array(*)`,
-  `array(T)` and parenthesized item types; there are no map or array
-  values yet, so nothing is an instance of those (the parts of a parsed
-  type: `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`).
+  `array(T)` and parenthesized item types: every map is an instance of
+  `map(*)`, every array of `array(*)`; a test against a typed map or
+  array type (`map(xs:string, xs:integer)`, `array(xs:integer)`) on a
+  map or array raises an unsupported error (FOER0000) for now (the parts
+  of a parsed type: `LandrixXmlXPathTypePartCount`,
+  `LandrixXmlXPathTypePart`).
   Function items of XPath 3.0, so far named function references
   (`abs#1`, `fn:concat#3`, `Q{uri}local#2`, `xs:integer#1`, a user
   function of the static context), inline functions
@@ -1252,8 +1261,8 @@ Differences from Xerces, also on purpose:
   original belongs to. `instance of` with a typed function test whose
   decision depends on a map or array type (a function item tested
   against `function(map(*)) as item()*`) raises an unsupported error
-  (FOER0000) until there are maps and arrays; function coercion to such
-  a type wraps the item as it does for any other type.
+  (FOER0000) for now, as the typed map and array tests above; function
+  coercion to such a type wraps the item as it does for any other type.
   Partial function application (XPath 3.1 section 3.1.5.4): a static
   or dynamic call with the placeholder `?` for some arguments
   (`substring(?, 2, ?)`, `$f(1, ?)`, `f:add(?, 10)` of an XSLT
@@ -1282,9 +1291,30 @@ Differences from Xerces, also on purpose:
   the arithmetic operators and looser than unary minus (`-1 => abs()`
   is 1), and may be chained (`(1 to 3) => sum() => string()`); a
   wildcard is no function name there (`1 => fn:*()` is XPST0003).
-  Neither exists in the `xppXPath20` profile (XPST0003). A `?` that is
-  no placeholder (the lookup operator of XPath 3.1) is not supported
-  yet (XPST0003).
+  Neither exists in the `xppXPath20` profile (XPST0003).
+  Maps and arrays (XPath 3.1 sections 3.11.1 and 3.11.2, `xppSaxon`
+  profile only): the map constructor `map { 'a' : 1, 2 : (3, 4) }` (each
+  key atomized to one atomic value, XPTY0004 otherwise; a key twice is
+  XQDY0137, the keys compared as op:same-key), the square array
+  constructor `[1, (2, 3), ()]` (one member per expression) and the curly
+  one `array { 1 to 3 }` (one member per item). `map` and `array` are
+  reserved function names: `map(1)` is XPST0003, as Saxon. The lookup
+  operator (section 3.11.3) `E?K` and the unary `?K` (on the context
+  item, e.g. in a predicate `[?1 = 3]`) take a name (a string key), an
+  integer, a parenthesized expression (evaluated in the focus of the
+  lookup, every atomized value a key) or `*` (all values of a map in its
+  order, all members of an array); on an array a key must be an integer
+  (an `xs:untypedAtomic` is cast; XPTY0004 otherwise, FOAY0001 outside
+  the array), on a sequence it applies to each item, on anything else it
+  raises XPTY0004. A `?` followed by `,` or `)` in an argument list is a
+  placeholder. As Saxon, a lookup may also follow an axis step (`r?a`,
+  XPTY0004 unless the step is empty). `?*` and every other walk over a
+  map give its entries in insertion order in this library (a replaced
+  value keeps its place); XPath 3.1 leaves that order unspecified. A
+  map or array can also be partially applied (`[7](?)`, a function of
+  one argument). In XPath 1.0 compatibility mode a dynamic call of a map
+  or array takes the first item of its argument, as Saxon
+  (`[11, 22]((1, 2))` is 11).
   The higher-order functions (F&O 3.1 section 16.2) convert their
   arguments to the declared types, so a callback goes through function
   coercion (`for-each`: `function(item()) as item()*`; `filter`:

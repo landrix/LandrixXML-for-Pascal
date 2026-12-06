@@ -497,7 +497,8 @@ end;
   their reference dates; durations of the three types by months and
   seconds; xs:hexBinary and xs:base64Binary each by its octets; xs:QName
   by namespace URI and local name; xs:boolean by its value. Anything that
-  is no atomic value: XPTY0004. }
+  is no atomic value: XPTY0004. Saxon difference: map-key-zone (dates and
+  the Gregorian types with time zones compare on the time line here). }
 procedure KeyForm(const Key: TLandrixXmlXPathItem; out KeyClass: AnsiChar; out Form: TLandrixXmlUtf8);
 var
   D: TLandrixXmlDouble;
@@ -2223,7 +2224,12 @@ begin
   if Length(Args) <> 1 then
     Fail('XPTY0004', What + ' is called with ' + IntToStr(Length(Args)) + ' arguments, it takes one');
   CheckContainer(Item);
-  A := Atomize(Args[0]);
+  { XPath 1.0 compatibility mode: the first item of the argument, then
+    atomized (an array there may still give more values), as Saxon }
+  if Xp10 and (Args[0].Count > 1) then
+    A := Atomize(SingleSeq(Args[0].Items[0]))
+  else
+    A := Atomize(Args[0]);
   if A.Count <> 1 then
     Fail('XPTY0004', What + ' is called with ' + IntToStr(A.Count) + ' items, it takes one atomic value');
   if Item.Kind = xikMap then
@@ -2243,6 +2249,112 @@ begin
     Fail('FOAY0001', 'array index ' + LandrixXmlUtf8ToString(LandrixXmlFormatDecimal(ItemDecimal(K))) +
       ' out of bounds (1 to ' + IntToStr(ItemArray(Item).FCount) + ')');
   Result := ItemArray(Item).Get(Integer(V) - 1);
+end;
+
+{ A map constructor: each key atomized to one atomic value (XPTY0004
+  otherwise), the value as it is; a key twice is XQDY0137 (both
+  compared as op:same-key). Built without copies. }
+procedure TLandrixXmlXPathEvaluator.EvalMapConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  B: TMapBuilder;
+  K, V: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  B := TMapBuilder.Create(Self);
+  try
+    I := 0;
+    while I + 1 < Integer(Length(FNodes[Index].Children)) do
+    begin
+      K := Atomize(Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem));
+      if K.Count <> 1 then
+        Fail('XPTY0004', 'a key of a map constructor must be one atomic value, not ' + IntToStr(K.Count) +
+          ' items');
+      V := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
+      if not B.Add(K.Items[0], V, False) then
+        Fail('XQDY0137', 'the key "' + LandrixXmlEscapeForMessage(StringOf(K.Items[0]), 60) + '" occurs twice in a map constructor');
+      Inc(I, 2);
+    end;
+    Output := SingleSeq(B.Freeze);
+  finally
+    B.Free;
+  end;
+end;
+
+{ [E, ...]: one member per expression; the curly array constructor: one
+  member per item of its expression. Built without copies. }
+procedure TLandrixXmlXPathEvaluator.EvalArrayConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  B: TArrayBuilder;
+  S: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  B := TArrayBuilder.Create(Self);
+  try
+    if FNodes[Index].Op = 0 then
+      for I := 0 to Integer(High(FNodes[Index].Children)) do
+        B.Add(Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem))
+    else if Integer(Length(FNodes[Index].Children)) > 0 then
+    begin
+      S := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+      for I := 0 to S.Count - 1 do
+        B.Add(SingleSeq(S.Items[I]));
+    end;
+    Output := SingleSeq(B.Freeze);
+  finally
+    B.Free;
+  end;
+end;
+
+{ E?K (XPath 3.1 section 3.11.3): for each item of E (a map or an array,
+  XPTY0004 otherwise) the values of the keys, in order: of a map the
+  value of each key (none for a missing key), of an array the member at
+  each position (an xs:integer, an xs:untypedAtomic cast to one; XPTY0004
+  for others, FOAY0001 outside), as a call of the map or array with the
+  key; "*" all values of a map in its order, all members of an array.
+  The key expression is evaluated once, in the focus of the lookup and
+  only if E is not empty, and atomized. }
+procedure TLandrixXmlXPathEvaluator.EvalLookup(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Base, Keys: TLandrixXmlXPathSequence;
+  Item: TLandrixXmlXPathItem;
+  MapKeys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  I, J: Integer;
+begin
+  Output := LandrixXmlXPathEmpty;
+  Base := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Base.Count = 0 then
+    Exit;
+  Keys := LandrixXmlXPathEmpty;
+  if FNodes[Index].Op = 0 then
+    Keys := Atomize(Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem));
+  for I := 0 to Base.Count - 1 do
+  begin
+    Item := Base.Items[I];
+    if not (Item.Kind in [xikMap, xikArray]) then
+      Fail('XPTY0004', 'the lookup operator "?" needs a map or an array, not ' + KindName(Item.Kind));
+    CheckContainer(Item);
+    if FNodes[Index].Op = 0 then
+    begin
+      for J := 0 to Keys.Count - 1 do
+        AppendAll(Output, CallContainer(Item, [SingleSeq(Keys.Items[J])]));
+    end
+    else if Item.Kind = xikMap then
+    begin
+      ItemMap(Item).GetEntries(MapKeys, Values);
+      for J := 0 to Integer(Length(Values)) - 1 do
+        AppendAll(Output, Values[J]);
+    end
+    else
+    begin
+      ArrayMembersOf(ItemArray(Item), Values);
+      for J := 0 to Integer(Length(Values)) - 1 do
+        AppendAll(Output, Values[J]);
+    end;
+  end;
 end;
 
 type

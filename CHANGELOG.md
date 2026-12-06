@@ -7,16 +7,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- XPath 3.1 map and array syntax in the `xppSaxon` profile (also XSLT
+  and Schematron): the map constructor `map { K : V, ... }` (a key is one
+  atomic value, XPTY0004 otherwise; a duplicate key XQDY0137), the array
+  constructors `[E, ...]` and `array { E }`, and the lookup operator
+  `E?K` and `?K` with a name, an integer, a parenthesized expression or
+  `*` as the key (XPTY0004 on other items, FOAY0001 outside an array).
+  A lookup may follow an axis step as in Saxon. `map`, `array` and the
+  other names XPath 3.1 reserves are no function names in calls
+  (XPST0003). Map keys of `xs:date` and the Gregorian types with time
+  zones compare on the time line (op:same-key), where Saxon ignores the
+  offset (README list "XSLT: the specification, not Saxon").
+  In the Saxon profile 19,258 of 20,768 QT3 cases pass (was 18,998).
+
 ### Changed
 
+- XSLT `document()`: a map, an array or another function item in the
+  first argument raises FOTY0014 when it is reached (the string value of
+  the item), as Saxon; it was FOTY0013 for function items.
 - The item kinds `xikMap` and `xikArray` are new in
   `TLandrixXmlXPathItemKind` (appended after `xikFunction`) and members of
   `LandrixXmlXPathFunctionItemKinds`: maps and arrays of XPath 3.1 are
   function items, neither nodes nor atomic values (code that handles every
   item kind needs them). `TLandrixXmlXPathResult.TypeName` gives `map(*)`
   and `array(*)`, `StringValueUtf8` raises FOTY0014 and `AsBoolean`
-  FORG0006 for them. The XPath syntax that makes maps and arrays follows
-  in the next steps; the evaluator already stores them (immutable, shared
+  FORG0006 for them. The evaluator stores them (immutable, shared
   between versions), atomizes an array to its members (a map raises
   FOTY0013, also as simple content), compares them in `deep-equal`, calls
   them as functions of one argument and flattens arrays in serialization

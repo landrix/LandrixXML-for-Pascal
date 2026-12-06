@@ -2090,12 +2090,6 @@ begin
       if not LandrixXmlXPathNodeBaseUri(T, Args[1].Items[0].Node - B, Base) then
         Base := '';
     end;
-    { nodes and atomic values only (XSLT 3.0 20.1), checked before any
-      URI is resolved }
-    for I := 0 to Args[0].Count - 1 do
-      if Args[0].Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
-        raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'document(): the first argument must be nodes and ' +
-          'atomic values, not ' + LandrixXmlXPathAtomicTypeName(Args[0].Items[I].Kind));
     Found := nil;
     Count := 0;
     for I := 0 to Args[0].Count - 1 do
@@ -2112,6 +2106,14 @@ begin
       end
       else
       begin
+        { an item that is no node: its string value. A map, an array or
+          another function item raises FOTY0014 when it is reached, as
+          Saxon does (XSLT 3.0 20.1 would make it XPTY0004; the XSLT
+          units follow Saxon: tests/data/xslt err-array-document,
+          err-map-document, err-function-item-document) }
+        if Args[0].Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+          raise ELandrixXmlXPathError.CreateXPath('FOTY0014', 'document(): ' +
+            LandrixXmlXPathAtomicTypeName(Args[0].Items[I].Kind) + ' has no string value');
         Href := FEvaluator.ItemString(Args[0].Items[I]);
         { document#2: a relative URI needs the base URI of the node
           (XTDE1162); document#1 leaves an empty base to the resolver. An

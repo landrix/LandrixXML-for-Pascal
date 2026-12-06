@@ -191,6 +191,9 @@ begin
         Rest := AfterSpace(Rest, Prefix);
         Context.AddNamespace(Prefix, Rest);
       end
+      { XPath 1.0 compatibility mode for the cases that follow }
+      else if Head = 'compat' then
+        Context.XPath10Compatible := Rest = 'on'
       else if Head = 'expr' then
       begin
         Inc(Count);
@@ -208,6 +211,10 @@ begin
                 else if R.Kind[K] = xikFunction then
                   { the oracle writes no name for a function item }
                   Got := Got + 'function' + #10
+                else if R.Kind[K] = xikMap then
+                  Got := Got + 'map' + #10
+                else if R.Kind[K] = xikArray then
+                  Got := Got + 'array' + #10
                 else
                   Got := Got + U(R.TypeName(K)) + ' ' + Esc(R.StringValueUtf8(K)) + #10;
             finally
@@ -286,8 +293,9 @@ procedure TestSaxonCases;
 var
   SR: TSearchRec;
   Names: TStringList;
-  I, Checked: Integer;
+  I, Checked, CheckedMaps: Integer;
 begin
+  CheckedMaps := 0;
   Names := TStringList.Create;
   try
     if FindFirst(DataFolder('') + '*', faDirectory, SR) = 0 then
@@ -306,12 +314,15 @@ begin
     for I := 0 to Names.Count - 1 do
       if Names[I] = 'partialapply' then
         Checked := RunFolder(Names[I])
+      else if Names[I] = 'maps' then
+        CheckedMaps := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
       ours.txt or c.txt would let a return to Saxon's result pass) }
     CheckEquals(2, Checked, 'partialapply: the cases of ours.txt checked (mark ' +
       'partial-application-focus)');
+    CheckEquals(4, CheckedMaps, 'maps: the cases of ours.txt checked (mark map-key-zone)');
   finally
     Names.Free;
   end;
@@ -4161,11 +4172,16 @@ begin
     CheckEqualsStr('error FOER0000', CallIn(First, Pure), 'a partial application and abs#1 are two levels');
     First.MaxDepth := 500;
     CheckEqualsStr('1', CallIn(First, Pure), 'two levels within MaxDepth');
-    { a question mark that is no placeholder (the lookup operator) is not
-      supported; neither placeholders nor the arrow operator exist in the
+    { a question mark that is no placeholder is the unary lookup operator;
+      neither placeholders, lookups nor the arrow operator exist in the
       XPath 2.0 profile }
-    CheckEqualsStr('XPST0003', ParseCode('abs(?x)', xppSaxon), 'a lookup in an argument');
-    CheckEqualsStr('XPST0003', ParseCode('abs(?1)', xppSaxon), 'a numeric lookup in an argument');
+    CheckEqualsStr('', ParseCode('abs(?x)', xppSaxon), 'a lookup in an argument');
+    CheckEqualsStr('', ParseCode('abs(? (: c :) 1)', xppSaxon), 'a numeric lookup in an argument');
+    CheckEqualsStr('', ParseCode('abs(? (: c :) )', xppSaxon), 'a placeholder before a comment');
+    CheckEqualsStr('XPST0003', ParseCode('abs(?x)', xppXPath20), 'a lookup in XPath 2.0');
+    CheckEqualsStr('XPST0003', ParseCode('map { 1 : 2 }', xppXPath20), 'a map in XPath 2.0');
+    CheckEqualsStr('XPST0003', ParseCode('[1]', xppXPath20), 'an array in XPath 2.0');
+    CheckEqualsStr('XPST0017', ParseCode('map(1)', xppXPath20), 'map is no reserved name in XPath 2.0');
     CheckEqualsStr('', ParseCode('abs(?)', xppSaxon), 'a placeholder');
     CheckEqualsStr('XPST0003', ParseCode('abs(?)', xppXPath20), 'a placeholder in XPath 2.0');
     CheckEqualsStr('XPST0003', ParseCode('1 => abs()', xppXPath20), 'the arrow operator in XPath 2.0');

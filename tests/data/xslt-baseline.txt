@@ -2022,6 +2022,7 @@ higher-order-functions/higher-order-functions-068 pass
 higher-order-functions/higher-order-functions-070 pass
 higher-order-functions/higher-order-functions-073 pass
 higher-order-functions/higher-order-functions-074 pass
+higher-order-functions/higher-order-functions-075 pass
 higher-order-functions/higher-order-functions-076 pass
 id/id-014 pass
 import/import-0001 pass
