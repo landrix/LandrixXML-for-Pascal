@@ -141,7 +141,9 @@ type
     a function item of XPath 3.0 (profile xppSaxon; a named function
     reference such as abs#1): neither a node nor an atomic value (see
     LandrixXmlXPathFunctionItemKinds); it has no string value and no
-    effective boolean value. }
+    effective boolean value. xikMap and xikArray are the maps and arrays
+    of XPath 3.1 (profile xppSaxon), function items too: a map has no
+    typed value, an array's is that of its members. }
   TLandrixXmlXPathItemKind = (xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikBoolean, xikInteger,
     xikDecimal, xikDouble, xikDate, xikDateTime, xikTime, xikFloat, xikAnyAtomic, xikNone,
     xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte, xikNonNegativeInteger,
@@ -149,12 +151,12 @@ type
     xikNormalizedString, xikToken, xikLanguage, xikNMTOKEN, xikName, xikNCName, xikID, xikIDREF, xikENTITY,
     xikDuration, xikYearMonthDuration, xikDayTimeDuration,
     xikGYearMonth, xikGYear, xikGMonthDay, xikGDay, xikGMonth, xikHexBinary, xikBase64Binary, xikQName,
-    xikNumeric, xikFunction);
+    xikNumeric, xikFunction, xikMap, xikArray);
 
 const
-  { The kinds of the items that are neither nodes nor atomic values (the
-    function items; maps and arrays will join them). }
-  LandrixXmlXPathFunctionItemKinds = [xikFunction];
+  { The kinds of the items that are neither nodes nor atomic values: the
+    function items, maps and arrays among them. }
+  LandrixXmlXPathFunctionItemKinds = [xikFunction, xikMap, xikArray];
 
 type
   { Sequence types: the declared type of a variable, parameter or function
@@ -530,7 +532,8 @@ type
     and the evaluator. }
 function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 { "xs:" and the local name of an atomic type; "node()" for xikNode,
-  "function(*)" for xikFunction. }
+  "function(*)" for xikFunction, "map(*)" and "array(*)" for xikMap and
+  xikArray. }
 function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
 { The atomic type with this local name in the xs namespace; xikNone if it
   is not supported. }
@@ -816,7 +819,7 @@ const
     'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte', 'positiveInteger',
     'normalizedString', 'token', 'language', 'NMTOKEN', 'Name', 'NCName', 'ID', 'IDREF', 'ENTITY',
     'duration', 'yearMonthDuration', 'dayTimeDuration', 'gYearMonth', 'gYear', 'gMonthDay', 'gDay', 'gMonth',
-    'hexBinary', 'base64Binary', 'QName', 'numeric', '');
+    'hexBinary', 'base64Binary', 'QName', 'numeric', '', '', '');
 
 function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 begin
@@ -846,6 +849,10 @@ begin
     Result := 'node()'
   else if T = xikFunction then
     Result := 'function(*)'
+  else if T = xikMap then
+    Result := 'map(*)'
+  else if T = xikArray then
+    Result := 'array(*)'
   else
     Result := 'xs:' + AtomicNames[T];
 end;

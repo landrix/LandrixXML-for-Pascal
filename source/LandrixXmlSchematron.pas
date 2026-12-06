@@ -1318,20 +1318,41 @@ var
       Aborted := True;
   end;
 
-  { xsl:value-of (XSLT 2.0 5.7.2): zero-length text nodes dropped,
-    adjacent text nodes merged, the rest joined with a space }
-  function SimpleContent(const S: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+  { xsl:value-of (XSLT 2.0 5.7.2): arrays replaced by their members,
+    zero-length text nodes dropped, adjacent text nodes merged, the rest
+    joined with a space }
+  function SimpleContent(const Values: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
   var
     J, B: Integer;
     T: TLandrixXmlXPathTree;
     Text: TLandrixXmlUtf8;
     First, PrevText, IsText: Boolean;
+    S, Members: TLandrixXmlXPathSequence;
+    K: Integer;
   begin
+    { an array: its members flattened and atomized, each a value of its
+      own (text nodes in it are not merged) }
+    S := Values;
     Result := '';
     First := True;
     PrevText := False;
     for J := 0 to Integer(S.Count) - 1 do
     begin
+      if S.Items[J].Kind = xikArray then
+      begin
+        Members := LandrixXmlXPathEmpty;
+        LandrixXmlXPathAppend(Members, S.Items[J]);
+        Members := LandrixXmlXPathFlattenArrays(E, Members);
+        for K := 0 to Members.Count - 1 do
+        begin
+          if not First then
+            Result := Result + ' ';
+          Result := Result + E.ItemString(Members.Items[K]);
+          First := False;
+        end;
+        PrevText := False;
+        Continue;
+      end;
       IsText := False;
       if S.Items[J].Kind = xikNode then
       begin

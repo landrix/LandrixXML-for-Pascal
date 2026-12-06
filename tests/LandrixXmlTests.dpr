@@ -44,6 +44,7 @@ uses
   LandrixXmlTestXPathTree,
   LandrixXmlTestXPath,
   LandrixXmlTestXPathEval,
+  LandrixXmlTestXPathMaps,
   LandrixXmlTestSha256,
   LandrixXmlTestSchematron,
   LandrixXmlTestXslt,
@@ -78,6 +79,7 @@ begin
   LandrixXmlTestXPathTree.Register;
   LandrixXmlTestXPath.Register;
   LandrixXmlTestXPathEval.Register;
+  LandrixXmlTestXPathMaps.Register;
   LandrixXmlTestSha256.Register;
   LandrixXmlTestSchematron.Register;
   LandrixXmlTestXslt.Register;

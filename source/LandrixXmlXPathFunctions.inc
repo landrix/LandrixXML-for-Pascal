@@ -53,9 +53,19 @@ begin
       Fail('XPTY0004', FunctionName + ': at most one item was expected, got ' + IntToStr(S.Count));
     Result := S;
     for I := 0 to S.Count - 1 do
-      if S.Items[I].Kind <> xikFunction then
+      if not (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
         Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
           LandrixXmlXPathSequenceTypeName(T))
+      else if (T.Parts <> nil) and (S.Items[I].Kind <> xikFunction) and
+        (LandrixXmlXPathTypePartCount(T) <> 2) then
+        raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': ' +
+          KindName(S.Items[I].Kind) + ' (a function of arity 1) does not match ' +
+          LandrixXmlXPathSequenceTypeName(T))
+      else if (T.Parts <> nil) and (S.Items[I].Kind <> xikFunction) then
+        { a map or array to a typed function test of arity 1: decided
+          with the types of maps and arrays }
+        raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', FunctionName + ': ' +
+          KindName(S.Items[I].Kind) + ' as ' + LandrixXmlXPathSequenceTypeName(T) + ' is not supported yet', 0, 0)
       else if (T.Parts <> nil) and
         (ItemFunction(S.Items[I]).Arity <> LandrixXmlXPathTypePartCount(T) - 1) then
         raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': a function of arity ' +
@@ -73,10 +83,12 @@ begin
   end
   else if T.Kind in [xtkMap, xtkArray] then
   begin
-    { there are no map or array items yet }
-    if S.Count > 0 then
-      Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[0].Kind) + ' does not match ' +
-        LandrixXmlXPathSequenceTypeName(T));
+    { map(*) and array(*) take maps and arrays as they are; the typed
+      tests come with the types of maps and arrays }
+    for I := 0 to S.Count - 1 do
+      if not ContainerMatches(S.Items[I], T) then
+        Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
+          LandrixXmlXPathSequenceTypeName(T));
     Result := S;
   end
   else
@@ -1958,12 +1970,13 @@ begin
 end;
 
 { fn:serialize: the items normalized into a document (Serialization 3.1
-  section 2: atomic values as text, adjacent ones separated by a space,
+  section 2: arrays replaced by their members, flattened; atomic values
+  as text, adjacent ones separated by a space,
   or every two items by item-separator; a document node by its children;
   an attribute or namespace node SENR0001), serialized with the
   parameters (Params: an element, or -1) over the defaults method xml
   and omit-xml-declaration yes }
-function TLandrixXmlXPathEvaluator.SerializeItems(const Items: TLandrixXmlXPathSequence;
+function TLandrixXmlXPathEvaluator.SerializeItems(const Values: TLandrixXmlXPathSequence;
   Params: Integer): TLandrixXmlUtf8;
 var
   Props: TXPathOutputProperties;
@@ -1971,7 +1984,9 @@ var
   Separator: TLandrixXmlUtf8;
   HasSeparator, PrevAtomic: Boolean;
   I, Base, Node, Budget, Used: Integer;
+  Items: TLandrixXmlXPathSequence;
 begin
+  Items := FlattenArrays(Values);
   Tree := nil;
   Props := TXPathOutputProperties.Create;
   try
@@ -2008,6 +2023,8 @@ begin
           end;
           PrevAtomic := False;
         end
+        else if Items.Items[I].Kind = xikMap then
+          FailParams('SENR0001', 'a map cannot be serialized')
         else if Items.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
           FailParams('SENR0001', 'a function item cannot be serialized')
         else
@@ -2708,6 +2725,170 @@ var
       Result := False;
   end;
 
+  { fn:deep-equal of two sequences, item by item: atomic values by
+    SameValue (NaN equal to NaN), nodes by NodesDeepEqual; two maps with
+    the same keys (op:same-key) whose values are deep-equal, two arrays
+    whose members are, at any depth without recursion. A function item
+    (no map or array) against a function item, map or array raises
+    FOTY0015; a map or array against a function item, and items of
+    other kinds, differ. The pairs are compared in order: the first
+    difference decides. The asymmetry (a function item first raises
+    FOTY0015, a map or array first against a function item is false) is
+    deliberate: it is what the reference processor of the test data gave
+    in the oracle runs for this; a committed oracle case follows with the
+    map and array syntax. A sequence without maps and arrays is compared
+    without the frame stack. }
+  function DeepEqual(const A, B: TLandrixXmlXPathSequence): Boolean;
+  var
+    Stack: array of TDeepEqualFrame;
+    Top, I: Integer;
+    P, Q: TLandrixXmlXPathItem;
+    V: TLandrixXmlXPathSequence;
+    Nested: Boolean;
+
+    { a pair that is no two maps and no two arrays }
+    function LeafEqual(const X, Y: TLandrixXmlXPathItem): Boolean;
+    begin
+      if (X.Kind = xikFunction) and (Y.Kind in LandrixXmlXPathFunctionItemKinds) then
+        Fail('FOTY0015', Name + ': two function items cannot be compared');
+      if (X.Kind in LandrixXmlXPathFunctionItemKinds) or (Y.Kind in LandrixXmlXPathFunctionItemKinds) then
+        Result := False
+      else if (X.Kind = xikNode) and (Y.Kind = xikNode) then
+        Result := NodesDeepEqual(X.Node, Y.Node)
+      else if (X.Kind = xikNode) or (Y.Kind = xikNode) then
+        Result := False
+      else
+        Result := SameValue(X, Y, True);
+    end;
+
+    procedure Push;
+    begin
+      Inc(Top);
+      if Top = Length(Stack) then
+        SetLength(Stack, 2 * Top + 4);
+      Stack[Top].X := LandrixXmlXPathEmpty;
+      Stack[Top].Y := LandrixXmlXPathEmpty;
+      Stack[Top].MapY := nil;
+      Stack[Top].Keys := nil;
+      Stack[Top].Values := nil;
+      Stack[Top].ArrX := nil;
+      Stack[Top].ArrY := nil;
+      Stack[Top].Index := 0;
+    end;
+
+    procedure PushSequences(const SX, SY: TLandrixXmlXPathSequence);
+    begin
+      Push;
+      Stack[Top].X := SX;
+      Stack[Top].Y := SY;
+    end;
+
+  begin
+    Result := A.Count = B.Count;
+    if not Result then
+      Exit;
+    { no two maps or two arrays to descend into: item by item }
+    Nested := False;
+    for I := 0 to A.Count - 1 do
+      if (A.Items[I].Kind in [xikMap, xikArray]) and (B.Items[I].Kind = A.Items[I].Kind) then
+      begin
+        Nested := True;
+        Break;
+      end;
+    if not Nested then
+    begin
+      for I := 0 to A.Count - 1 do
+        if not LeafEqual(A.Items[I], B.Items[I]) then
+        begin
+          Result := False;
+          Exit;
+        end;
+      Exit;
+    end;
+    Stack := nil;
+    Top := -1;
+    PushSequences(A, B);
+    while Top >= 0 do
+    begin
+      if Stack[Top].MapY <> nil then
+      begin
+        { a map: the next key of X in Y }
+        if Stack[Top].Index >= Length(Stack[Top].Keys) then
+        begin
+          Dec(Top);
+          Continue;
+        end;
+        Inc(Stack[Top].Index);
+        if not Stack[Top].MapY.Get(Stack[Top].Keys[Stack[Top].Index - 1], V) or
+          (V.Count <> Stack[Top].Values[Stack[Top].Index - 1].Count) then
+        begin
+          Result := False;
+          Exit;
+        end;
+        PushSequences(Stack[Top].Values[Stack[Top].Index - 1], V);
+        Continue;
+      end;
+      if Stack[Top].ArrX <> nil then
+      begin
+        { an array: the next members }
+        if Stack[Top].Index >= Stack[Top].ArrX.Count then
+        begin
+          Dec(Top);
+          Continue;
+        end;
+        Inc(Stack[Top].Index);
+        if ArrayMember(Stack[Top].ArrX, Stack[Top].Index - 1).Count <>
+          ArrayMember(Stack[Top].ArrY, Stack[Top].Index - 1).Count then
+        begin
+          Result := False;
+          Exit;
+        end;
+        PushSequences(ArrayMember(Stack[Top].ArrX, Stack[Top].Index - 1),
+          ArrayMember(Stack[Top].ArrY, Stack[Top].Index - 1));
+        Continue;
+      end;
+      { a sequence: the next pair of items }
+      if Stack[Top].Index >= Stack[Top].X.Count then
+      begin
+        Dec(Top);
+        Continue;
+      end;
+      P := Stack[Top].X.Items[Stack[Top].Index];
+      Q := Stack[Top].Y.Items[Stack[Top].Index];
+      Inc(Stack[Top].Index);
+      if (P.Kind = xikMap) and (Q.Kind = xikMap) then
+      begin
+        CheckContainer(P);
+        CheckContainer(Q);
+        if ItemMap(P).Count <> ItemMap(Q).Count then
+        begin
+          Result := False;
+          Exit;
+        end;
+        Push;
+        Stack[Top].MapY := ItemMap(Q);
+        ItemMap(P).GetEntries(Stack[Top].Keys, Stack[Top].Values);
+      end
+      else if (P.Kind = xikArray) and (Q.Kind = xikArray) then
+      begin
+        CheckContainer(P);
+        CheckContainer(Q);
+        if ItemArray(P).Count <> ItemArray(Q).Count then
+        begin
+          Result := False;
+          Exit;
+        end;
+        Push;
+        Stack[Top].ArrX := ItemArray(P);
+        Stack[Top].ArrY := ItemArray(Q);
+      end
+      else
+        Result := LeafEqual(P, Q);
+      if not Result then
+        Exit;
+    end;
+  end;
+
   { distinct-values(): a string-like value (equal only to one with the
     same text) through a hash table of its text, every other value
     compared with the other values kept }
@@ -3342,31 +3523,7 @@ begin
     xfnQName:
       Result := SingleSeq(MakeQName(StrArg(0), ReqStrArg(1), Xp20));
     xfnDeepEqual:
-      begin
-        A := Arg(0);
-        B := Arg(1);
-        Found := A.Count = B.Count;
-        I := 0;
-        while Found and (I < A.Count) do
-        begin
-          { two function items cannot be compared (FOTY0015); a function
-            item and another item differ }
-          if (A.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) and
-            (B.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
-            Fail('FOTY0015', Name + ': two function items cannot be compared')
-          else if (A.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) or
-            (B.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
-            Found := False
-          else if (A.Items[I].Kind = xikNode) and (B.Items[I].Kind = xikNode) then
-            Found := NodesDeepEqual(A.Items[I].Node, B.Items[I].Node)
-          else if (A.Items[I].Kind = xikNode) or (B.Items[I].Kind = xikNode) then
-            Found := False
-          else
-            Found := SameValue(A.Items[I], B.Items[I], True);
-          Inc(I);
-        end;
-        Result := BooleanSeq(Found);
-      end;
+      Result := BooleanSeq(DeepEqual(Arg(0), Arg(1)));
     xfnCompare, xfnCodepointEqual:
       begin
         { both arguments are checked, also when one is empty }
@@ -3833,8 +3990,11 @@ begin
           A := Arg(0);
         if (A.Count <> 1) or not (A.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
           Fail('XPTY0004', Name + ': the argument is not one function item');
+        { a map or array: arity 1, no name }
         if Id = xfnFunctionArity then
-          Result := SingleSeq(IntegerItemOf(ItemFunction(A.Items[0]).Arity))
+          Result := SingleSeq(IntegerItemOf(ItemArity(A.Items[0])))
+        else if A.Items[0].Kind <> xikFunction then
+          { no name }
         else if ItemFunction(A.Items[0]).LocalName <> '' then
           Result := SingleSeq(QNameItem(ItemFunction(A.Items[0]).NamespaceUri, ItemFunction(A.Items[0]).Prefix,
             ItemFunction(A.Items[0]).LocalName));

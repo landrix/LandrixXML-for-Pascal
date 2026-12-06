@@ -7,6 +7,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The item kinds `xikMap` and `xikArray` are new in
+  `TLandrixXmlXPathItemKind` (appended after `xikFunction`) and members of
+  `LandrixXmlXPathFunctionItemKinds`: maps and arrays of XPath 3.1 are
+  function items, neither nodes nor atomic values (code that handles every
+  item kind needs them). `TLandrixXmlXPathResult.TypeName` gives `map(*)`
+  and `array(*)`, `StringValueUtf8` raises FOTY0014 and `AsBoolean`
+  FORG0006 for them. The XPath syntax that makes maps and arrays follows
+  in the next steps; the evaluator already stores them (immutable, shared
+  between versions), atomizes an array to its members (a map raises
+  FOTY0013, also as simple content), compares them in `deep-equal`, calls
+  them as functions of one argument and flattens arrays in serialization
+  and in XSLT and Schematron content (a map raises SENR0001 or XTDE0450).
+
 ## Releases
 
 - [0.6.1](docs/changelog/0.6.1.md) - 2026-12-05

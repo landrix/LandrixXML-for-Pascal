@@ -185,9 +185,80 @@ const
     'xs:normalizedString', 'xs:token', 'xs:language', 'xs:NMTOKEN', 'xs:Name', 'xs:NCName', 'xs:ID',
     'xs:IDREF', 'xs:ENTITY', 'xs:duration', 'xs:yearMonthDuration', 'xs:dayTimeDuration',
     'xs:gYearMonth', 'xs:gYear', 'xs:gMonthDay', 'xs:gDay', 'xs:gMonth', 'xs:hexBinary', 'xs:base64Binary',
-    'xs:QName', 'xs:numeric', 'function(*)');
+    'xs:QName', 'xs:numeric', 'function(*)', 'map(*)', 'array(*)');
   NodeKindNames: array[TLandrixXmlXPathNodeKind] of string = ('document-node', 'element', 'attribute', 'text',
     'comment', 'processing-instruction');
+
+type
+  { The positions of pointers added once each (a hash table on the bytes
+    of the pointer). }
+  TPointerIndex = class
+  private
+    FKeys: array of Pointer;
+    FSlots: array of Integer;
+    FCount: Integer;
+    function Slot(P: Pointer): Integer;
+  public
+    constructor Create;
+    { the position of P, -1 if it was not added }
+    function IndexOf(P: Pointer): Integer;
+    procedure Add(P: Pointer);
+  end;
+
+constructor TPointerIndex.Create;
+var
+  I: Integer;
+begin
+  inherited Create;
+  SetLength(FSlots, 64);
+  for I := 0 to 63 do
+    FSlots[I] := -1;
+end;
+
+{ the slot of P or the free slot where it goes }
+function TPointerIndex.Slot(P: Pointer): Integer;
+var
+  B: array[0..15] of Byte;
+  H: Cardinal;
+  I, Mask: Integer;
+begin
+  for I := 0 to 15 do
+    B[I] := 0;
+  Move(P, B, SizeOf(Pointer));
+  H := 0;
+  for I := 0 to SizeOf(Pointer) - 1 do
+    H := (H * 31 + B[I]) and $FFFFFF;
+  Mask := Integer(Length(FSlots)) - 1;
+  Result := Integer(H and Cardinal(Mask));
+  while (FSlots[Result] >= 0) and (FKeys[FSlots[Result]] <> P) do
+    Result := (Result + 1) and Mask;
+end;
+
+function TPointerIndex.IndexOf(P: Pointer): Integer;
+begin
+  Result := FSlots[Slot(P)];
+end;
+
+procedure TPointerIndex.Add(P: Pointer);
+var
+  I: Integer;
+begin
+  if FCount = Integer(Length(FKeys)) then
+    SetLength(FKeys, 2 * FCount + 16);
+  FKeys[FCount] := P;
+  Inc(FCount);
+  if 2 * FCount > Integer(Length(FSlots)) then
+  begin
+    { a larger table, every pointer placed again }
+    SetLength(FSlots, 2 * Integer(Length(FSlots)));
+    for I := 0 to Integer(Length(FSlots)) - 1 do
+      FSlots[I] := -1;
+    for I := 0 to FCount - 1 do
+      FSlots[Slot(FKeys[I])] := I;
+  end
+  else
+    FSlots[Slot(P)] := FCount - 1;
+end;
 
 type
   { One case of the job file. }
@@ -233,6 +304,10 @@ type
     function Compile(const Text: TLandrixXmlUtf8): TLandrixXmlXPathExpression;
     procedure PutTree(const Tag: TLandrixXmlUtf8; T: TLandrixXmlXPathTree; Node: Integer);
     procedure PutValue(const Tag: TLandrixXmlUtf8; const Value: TLandrixXmlXPathSequence);
+    function LeafForm(const Item: TLandrixXmlXPathItem; Functions, Names: TLandrixXmlXPathResult;
+      FunctionPayloads, QNamePayloads: TPointerIndex): TLandrixXmlUtf8;
+    function ContainerForm(const Item: TLandrixXmlXPathItem; Functions, Names: TLandrixXmlXPathResult;
+      FunctionPayloads, QNamePayloads: TPointerIndex): TLandrixXmlUtf8;
   end;
 
 procedure Add(var A: TLandrixXmlUtf8Array; const S: TLandrixXmlUtf8);
@@ -337,36 +412,335 @@ begin
   end;
 end;
 
+function Quote(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  Result := '"';
+  for I := 1 to Length(S) do
+    if S[I] = '"' then
+      Result := Result + '""'
+    else
+      Result := Result + Copy(S, I, 1);
+  Result := Result + '"';
+end;
+
+{ the order of two strings by their bytes }
+function CompareBytes(const A, B: TLandrixXmlUtf8): Integer;
+var
+  I, N: Integer;
+begin
+  N := Length(A);
+  if Length(B) < N then
+    N := Length(B);
+  for I := 1 to N do
+    if A[I] <> B[I] then
+    begin
+      Result := Ord(A[I]) - Ord(B[I]);
+      Exit;
+    end;
+  Result := Length(A) - Length(B);
+end;
+
+{ the indexes of Keys in the byte order of the keys (a merge sort) }
+function SortedIndexes(const Keys: TLandrixXmlUtf8Array): TLandrixXmlXPathIntArray;
+var
+  Temp: TLandrixXmlXPathIntArray;
+  Count, Width, Lo, Mid, Hi, I, J, K: Integer;
+begin
+  Count := Integer(Length(Keys));
+  Result := nil;
+  Temp := nil;
+  SetLength(Result, Count);
+  SetLength(Temp, Count);
+  for I := 0 to Count - 1 do
+    Result[I] := I;
+  Width := 1;
+  while Width < Count do
+  begin
+    Lo := 0;
+    while Lo < Count do
+    begin
+      Mid := Lo + Width;
+      if Mid > Count then
+        Mid := Count;
+      Hi := Mid + Width;
+      if Hi > Count then
+        Hi := Count;
+      I := Lo;
+      J := Mid;
+      K := Lo;
+      while K < Hi do
+      begin
+        if (J >= Hi) or ((I < Mid) and (CompareBytes(Keys[Result[I]], Keys[Result[J]]) <= 0)) then
+        begin
+          Temp[K] := Result[I];
+          Inc(I);
+        end
+        else
+        begin
+          Temp[K] := Result[J];
+          Inc(J);
+        end;
+        Inc(K);
+      end;
+      Lo := Hi;
+    end;
+    for I := 0 to Count - 1 do
+      Result[I] := Temp[I];
+    Width := Width * 2;
+  end;
+end;
+
+{ the normal form of an item that is no map or array (tools/xdmform.py):
+  a function item's name and arity from Functions (two strings per
+  function item, by its payload in FunctionPayloads), the expanded name
+  of an xs:QName from Names (by its payload in QNamePayloads) }
+function TRun.LeafForm(const Item: TLandrixXmlXPathItem; Functions, Names: TLandrixXmlXPathResult;
+  FunctionPayloads, QNamePayloads: TPointerIndex): TLandrixXmlUtf8;
+var
+  T: TLandrixXmlXPathTree;
+  Node, Base, K: Integer;
+  Name: TLandrixXmlUtf8;
+begin
+  case Item.Kind of
+    xikNode:
+      begin
+        T := Evaluator.TreeOfNode(Item.Node, Base);
+        Node := Item.Node - Base;
+        if T.Kind[Node] in [xnkElement, xnkAttribute, xnkProcessingInstruction] then
+          Name := Quote(U('Q{') + T.NamespaceUriUtf8(Node) + U('}') + T.LocalNameUtf8(Node))
+        else
+          Name := '-';
+        Result := U('node ' + NodeKindNames[T.Kind[Node]] + ' ') + Name + ' ' + Quote(T.StringValueUtf8(Node));
+      end;
+    xikFunction:
+      begin
+        K := FunctionPayloads.IndexOf(Pointer(Item.Payload));
+        Name := Functions.StringValueUtf8(2 * K);
+        if Name <> '-' then
+          Name := Quote(Name);
+        Result := U('function(*) ') + Name + ' ' + Functions.StringValueUtf8(2 * K + 1);
+      end;
+    xikQName:
+      Result := U('xs:QName ') + Quote(Names.StringValueUtf8(QNamePayloads.IndexOf(Pointer(Item.Payload)))) + ' ' +
+        Quote(Item.Text);
+  else
+    Result := U(KindNames[Item.Kind] + ' ') + Quote(Evaluator.ItemStringValue(Item));
+  end;
+end;
+
+type
+  { a map or array whose form is being written: the members, or the
+    values with the forms of their keys; the sequence and item being
+    written and the forms so far }
+  TFormFrame = record
+    IsMap: Boolean;
+    Seqs: TLandrixXmlXPathSequences;
+    KeyForms: TLandrixXmlUtf8Array;
+    SeqForms: TLandrixXmlUtf8Array;
+    Seq: Integer;
+    Next: Integer;
+    Current: TLandrixXmlUtf8;
+  end;
+
+{ the normal form of a map or array (tools/xdmform.py), nested ones
+  without recursion }
+function TRun.ContainerForm(const Item: TLandrixXmlXPathItem; Functions, Names: TLandrixXmlXPathResult;
+  FunctionPayloads, QNamePayloads: TPointerIndex): TLandrixXmlUtf8;
+var
+  Stack: array of TFormFrame;
+  Top, I: Integer;
+  It: TLandrixXmlXPathItem;
+  Form: TLandrixXmlUtf8;
+  Keys: TLandrixXmlXPathItems;
+  Order: TLandrixXmlXPathIntArray;
+
+  procedure Push(const C: TLandrixXmlXPathItem);
+  var
+    K: Integer;
+  begin
+    Inc(Top);
+    if Top = Length(Stack) then
+      SetLength(Stack, 2 * Top + 4);
+    Stack[Top].IsMap := C.Kind = xikMap;
+    Stack[Top].Seqs := nil;
+    Stack[Top].KeyForms := nil;
+    Stack[Top].Seq := 0;
+    Stack[Top].Next := 0;
+    Stack[Top].Current := '';
+    if C.Kind = xikMap then
+    begin
+      LandrixXmlXPathMapEntries(Evaluator, C, Keys, Stack[Top].Seqs);
+      SetLength(Stack[Top].KeyForms, Length(Keys));
+      for K := 0 to Integer(Length(Keys)) - 1 do
+        Stack[Top].KeyForms[K] := LeafForm(Keys[K], Functions, Names, FunctionPayloads, QNamePayloads);
+    end
+    else
+      Stack[Top].Seqs := LandrixXmlXPathArrayMembers(Evaluator, C);
+    Stack[Top].SeqForms := nil;
+    SetLength(Stack[Top].SeqForms, Length(Stack[Top].Seqs));
+  end;
+
+begin
+  Result := '';
+  Stack := nil;
+  Order := nil;
+  Top := -1;
+  Push(Item);
+  while Top >= 0 do
+  begin
+    if Stack[Top].Seq >= Length(Stack[Top].Seqs) then
+    begin
+      { the map or array is complete }
+      if Stack[Top].IsMap then
+      begin
+        Order := SortedIndexes(Stack[Top].KeyForms);
+        Form := 'map{';
+        for I := 0 to Integer(Length(Order)) - 1 do
+        begin
+          if I > 0 then
+            Form := Form + ', ';
+          Form := Form + Stack[Top].KeyForms[Order[I]] + ':' + Stack[Top].SeqForms[Order[I]];
+        end;
+        Form := Form + '}';
+      end
+      else
+      begin
+        Form := 'array[';
+        for I := 0 to Integer(Length(Stack[Top].SeqForms)) - 1 do
+        begin
+          if I > 0 then
+            Form := Form + ', ';
+          Form := Form + Stack[Top].SeqForms[I];
+        end;
+        Form := Form + ']';
+      end;
+      Stack[Top].Seqs := nil;
+      Stack[Top].SeqForms := nil;
+      Stack[Top].KeyForms := nil;
+      Dec(Top);
+      if Top < 0 then
+        Result := Form
+      else
+      begin
+        if Stack[Top].Next > 0 then
+          Stack[Top].Current := Stack[Top].Current + ', ';
+        Stack[Top].Current := Stack[Top].Current + Form;
+        Inc(Stack[Top].Next);
+      end;
+      Continue;
+    end;
+    if Stack[Top].Next >= Stack[Top].Seqs[Stack[Top].Seq].Count then
+    begin
+      { the sequence is complete }
+      Stack[Top].SeqForms[Stack[Top].Seq] := '(' + Stack[Top].Current + ')';
+      Stack[Top].Current := '';
+      Stack[Top].Next := 0;
+      Inc(Stack[Top].Seq);
+      Continue;
+    end;
+    It := Stack[Top].Seqs[Stack[Top].Seq].Items[Stack[Top].Next];
+    if It.Kind in [xikMap, xikArray] then
+      Push(It)
+    else
+    begin
+      if Stack[Top].Next > 0 then
+        Stack[Top].Current := Stack[Top].Current + ', ';
+      Stack[Top].Current := Stack[Top].Current + LeafForm(It, Functions, Names, FunctionPayloads, QNamePayloads);
+      Inc(Stack[Top].Next);
+    end;
+  end;
+end;
+
 procedure TRun.PutValue(const Tag: TLandrixXmlUtf8; const Value: TLandrixXmlXPathSequence);
 var
   Strings, Names, Functions: TLandrixXmlXPathResult;
-  QItems, FItems, Plain: TLandrixXmlXPathSequence;
-  I, K, Node, QNames, FNames: Integer;
+  QItems, FItems, Plain, Flat: TLandrixXmlXPathSequence;
+  I, J, K, N, Node: Integer;
   T: TLandrixXmlXPathTree;
   Name: TLandrixXmlUtf8;
+  FunctionPayloads, QNamePayloads: TPointerIndex;
+  Pending: TLandrixXmlXPathSequences;
+  Keys: TLandrixXmlXPathItems;
+  Values: TLandrixXmlXPathSequences;
+  S: TLandrixXmlXPathSequence;
 begin
   QItems := LandrixXmlXPathEmpty;
   FItems := LandrixXmlXPathEmpty;
-  { function items have no string value: an empty string in their place }
+  { function items, maps and arrays have no string value: an empty
+    string in their place }
   Plain := LandrixXmlXPathEmpty;
   for I := 0 to Value.Count - 1 do
   begin
-    if Value.Items[I].Kind = xikQName then
-      LandrixXmlXPathAppend(QItems, Value.Items[I]);
-    if Value.Items[I].Kind = xikFunction then
-    begin
-      LandrixXmlXPathAppend(FItems, Value.Items[I]);
-      LandrixXmlXPathAppend(Plain, LandrixXmlXPathStringItem('').Items[0]);
-    end
+    if Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+      LandrixXmlXPathAppend(Plain, LandrixXmlXPathStringItem('').Items[0])
     else
       LandrixXmlXPathAppend(Plain, Value.Items[I]);
   end;
   Names := nil;
   Functions := nil;
   Strings := nil;
-  QNames := 0;
-  FNames := 0;
+  QNamePayloads := nil;
+  FunctionPayloads := TPointerIndex.Create;
   try
+    QNamePayloads := TPointerIndex.Create;
+    { the function items and xs:QName values, also those in maps and
+      arrays (each payload once) }
+    Pending := nil;
+    SetLength(Pending, 1);
+    Pending[0] := Value;
+    K := 1;
+    while K > 0 do
+    begin
+      Dec(K);
+      S := Pending[K];
+      for I := 0 to S.Count - 1 do
+        case S.Items[I].Kind of
+          xikQName:
+            if QNamePayloads.IndexOf(Pointer(S.Items[I].Payload)) < 0 then
+            begin
+              QNamePayloads.Add(Pointer(S.Items[I].Payload));
+              LandrixXmlXPathAppend(QItems, S.Items[I]);
+            end;
+          xikFunction:
+            if FunctionPayloads.IndexOf(Pointer(S.Items[I].Payload)) < 0 then
+            begin
+              FunctionPayloads.Add(Pointer(S.Items[I].Payload));
+              LandrixXmlXPathAppend(FItems, S.Items[I]);
+            end;
+          xikMap:
+            begin
+              LandrixXmlXPathMapEntries(Evaluator, S.Items[I], Keys, Values);
+              for J := 0 to Integer(Length(Keys)) - 1 do
+                if (Keys[J].Kind = xikQName) and (QNamePayloads.IndexOf(Pointer(Keys[J].Payload)) < 0) then
+                begin
+                  QNamePayloads.Add(Pointer(Keys[J].Payload));
+                  LandrixXmlXPathAppend(QItems, Keys[J]);
+                end;
+              if K + Length(Values) > Length(Pending) then
+                SetLength(Pending, 2 * (K + Length(Values)));
+              for J := 0 to Integer(Length(Values)) - 1 do
+              begin
+                Pending[K] := Values[J];
+                Inc(K);
+              end;
+            end;
+          xikArray:
+            begin
+              Values := LandrixXmlXPathArrayMembers(Evaluator, S.Items[I]);
+              N := Integer(Length(Values));
+              if K + N > Length(Pending) then
+                SetLength(Pending, 2 * (K + N));
+              for J := 0 to N - 1 do
+              begin
+                Pending[K] := Values[J];
+                Inc(K);
+              end;
+            end;
+        end;
+    end;
+    Pending := nil;
     if QItems.Count > 0 then
     begin
       Evaluator.BindValue(ItemsSlot, QItems);
@@ -400,20 +774,39 @@ begin
           PutTree(Tag, T, Node);
       end
       else if Value.Items[I].Kind = xikQName then
-      begin
-        Put(Tag + U(' ' + KindNames[xikQName] + ' ') + Esc(Names.StringValueUtf8(QNames), True) + ' ' +
-          Esc(Strings.StringValueUtf8(I), False));
-        Inc(QNames);
-      end
+        Put(Tag + U(' ' + KindNames[xikQName] + ' ') +
+          Esc(Names.StringValueUtf8(QNamePayloads.IndexOf(Pointer(Value.Items[I].Payload))), True) + ' ' +
+          Esc(Strings.StringValueUtf8(I), False))
       else if Value.Items[I].Kind = xikFunction then
       begin
-        Put(Tag + U(' ' + KindNames[xikFunction] + ' ') + Esc(Functions.StringValueUtf8(2 * FNames), True) + ' ' +
-          Functions.StringValueUtf8(2 * FNames + 1));
-        Inc(FNames);
+        K := FunctionPayloads.IndexOf(Pointer(Value.Items[I].Payload));
+        Put(Tag + U(' ' + KindNames[xikFunction] + ' ') + Esc(Functions.StringValueUtf8(2 * K), True) + ' ' +
+          Functions.StringValueUtf8(2 * K + 1));
+      end
+      else if Value.Items[I].Kind in [xikMap, xikArray] then
+      begin
+        Put(Tag + U(' ' + KindNames[Value.Items[I].Kind] + ' ') +
+          Esc(ContainerForm(Value.Items[I], Functions, Names, FunctionPayloads, QNamePayloads), False));
+        { the subtrees of the nodes among the flattened members }
+        if Serialize and (Value.Items[I].Kind = xikArray) then
+        begin
+          Flat := LandrixXmlXPathEmpty;
+          LandrixXmlXPathAppend(Flat, Value.Items[I]);
+          Flat := LandrixXmlXPathFlattenArrays(Evaluator, Flat);
+          for J := 0 to Flat.Count - 1 do
+            if Flat.Items[J].Kind = xikNode then
+            begin
+              Put(Tag + U(' tree member ' + IntToStr(J)));
+              T := Evaluator.TreeOfNode(Flat.Items[J].Node, K);
+              PutTree(Tag, T, Flat.Items[J].Node - K);
+            end;
+        end;
       end
       else
         Put(Tag + U(' ' + KindNames[Value.Items[I].Kind] + ' ') + Esc(Strings.StringValueUtf8(I), False));
   finally
+    QNamePayloads.Free;
+    FunctionPayloads.Free;
     Strings.Free;
     Names.Free;
     Functions.Free;

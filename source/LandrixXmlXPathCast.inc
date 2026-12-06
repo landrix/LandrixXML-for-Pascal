@@ -22,9 +22,14 @@ begin
       Result := LandrixXmlDoubleFormat(ItemDouble(Item));
     xikFloat:
       Result := LandrixXmlDoubleFormatFloat(ItemDouble(Item));
-    xikFunction:
+    xikFunction, xikMap, xikArray:
       begin
-        Fail('FOTY0014', 'a function item has no string value');
+        if Item.Kind = xikMap then
+          Fail('FOTY0014', 'a map has no string value')
+        else if Item.Kind = xikArray then
+          Fail('FOTY0014', 'an array has no string value')
+        else
+          Fail('FOTY0014', 'a function item has no string value');
         Result := '';
       end;
   else

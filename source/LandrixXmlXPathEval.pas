@@ -153,6 +153,10 @@ type
   TLandrixXmlXPathEvaluator = class;
   TLandrixXmlXPathFunctionDef = class;
 
+  { The members of an array or the values of a map (for the unit-level
+    routines on maps and arrays below) }
+  TLandrixXmlXPathSequences = array of TLandrixXmlXPathSequence;
+
   { Internal to the XSLT units, not documented and subject to change:
     XPTY0004 of function coercion, a function item of another arity than
     the expected function type. A declaration with a type error code of
@@ -548,7 +552,7 @@ type
     function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
     function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
     function KeepTree(Tree: TLandrixXmlXPathTree): Integer;
-    function SerializeItems(const Items: TLandrixXmlXPathSequence; Params: Integer): TLandrixXmlUtf8;
+    function SerializeItems(const Values: TLandrixXmlXPathSequence; Params: Integer): TLandrixXmlUtf8;
     function StringOf(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }
@@ -577,6 +581,23 @@ type
       conversion for xs:float, xs:decimal and xs:integer) }
     function Argument10(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequence;
     function Atomize(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { the typed value of an item that is no array appended to Output (a
+      map or function item: FOTY0013) }
+    procedure AtomizeItem(const Item: TLandrixXmlXPathItem; var Output: TLandrixXmlXPathSequence);
+    { a map or array bound to another evaluator or to a dynamic context of
+      this one that has changed: FOER0000 }
+    procedure CheckContainer(const Item: TLandrixXmlXPathItem);
+    { Item appended to Output, an array as its members flattened (at any
+      depth, without recursion) }
+    procedure AppendFlattened(var Output: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem);
+    { the sequence with every array replaced by its members, flattened
+      (sequence normalization, simple content); S itself if it has no
+      array; FOER0000 for an array bound to another evaluator }
+    function FlattenArrays(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { the call of a map (its value for the key) or an array (its member
+      at the position) as a function item }
+    function CallContainer(const Item: TLandrixXmlXPathItem;
+      const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { AsXPath20: the profile of the definition the type belongs to (the
       function, the variable), not that of the caller }
     function ConvertTo(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
@@ -617,13 +638,14 @@ type
       as the caller sets it. }
     function MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     { Helpers for the XSLT units (not part of the documented API yet): the
-      string value of an item (as simple content: a function item cannot
-      be atomized, FOTY0013), the effective boolean value of
+      string value of an item (as simple content: a function item or map
+      cannot be atomized, FOTY0013; an array gives the string values of
+      its atomized members joined with spaces), the effective boolean value of
       a sequence (FORG0006), the function conversion rules to a declared
       type (as in the Saxon profile; Name for messages), the tree of a
       node and the number its nodes start from. }
     function ItemString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
-    { fn:string of an item (FOTY0014 for a function item) }
+    { fn:string of an item (FOTY0014 for a function item, map or array) }
     function ItemStringValue(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function EffectiveBoolean(const S: TLandrixXmlXPathSequence): Boolean;
     { Helpers of xsl:sort (for the XSLT units, not part of the documented
@@ -776,9 +798,38 @@ function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; o
 function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;
   out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
 { The name of the function item Item as messages give it (name#arity, or
-  function#arity for an anonymous one); for the XSLT units, not part of
-  the documented API yet. }
+  function#arity for an anonymous one; map(*) or array(*) for a map or
+  an array); for the XSLT units, not part of the documented API yet. }
 function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+{ Maps and arrays of XPath 3.1, for the XSLT and Schematron units, the
+  QT3 helper and the tests; not part of the documented API yet. The
+  sequence S with every array replaced by its members, flattened
+  (sequence normalization, simple content; S itself if it has no array;
+  FOER0000 for an array bound to another evaluator or to a dynamic
+  context of Evaluator that has changed). }
+function LandrixXmlXPathFlattenArrays(Evaluator: TLandrixXmlXPathEvaluator;
+  const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+{ The keys and values of the map Map in insertion order, read by
+  Evaluator (FOER0000 for a map bound to another evaluator or to a
+  dynamic context of Evaluator that has changed). }
+procedure LandrixXmlXPathMapEntries(Evaluator: TLandrixXmlXPathEvaluator; const Map: TLandrixXmlXPathItem;
+  out Keys: TLandrixXmlXPathItems; out Values: TLandrixXmlXPathSequences);
+{ The members of the array AnArray, read by Evaluator (FOER0000 as for
+  LandrixXmlXPathMapEntries). }
+function LandrixXmlXPathArrayMembers(Evaluator: TLandrixXmlXPathEvaluator;
+  const AnArray: TLandrixXmlXPathItem): TLandrixXmlXPathSequences;
+{ A map of the keys (atomic values, XPTY0004 otherwise) and values in
+  this order; XQDY0137 for two keys that are the same key. Evaluator:
+  the evaluator of the nodes among the values (nil without nodes). }
+function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
+  const Values: array of TLandrixXmlXPathSequence; Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+{ An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
+function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
+  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+{ Checks of the storage of maps and arrays for the tests (the switch
+  between their forms, order, sharing, subarrays, the work of many
+  changes): '' if all pass, else the failures, one per line. }
+function LandrixXmlXPathContainerSelfCheck: string;
 { The default of MaxStackBytes (TLandrixXmlXPathEvaluator and
   TLandrixXmlXsltTransformer): on Windows 3/4 of the stack size of the
   program (SizeOfStackReserve of its PE header, 1 MB unless set with
@@ -1209,6 +1260,32 @@ begin
   Result := LandrixXmlUtf8ToString(FunctionItemNameUtf8(F));
 end;
 
+{ the arity of an item of LandrixXmlXPathFunctionItemKinds (maps and
+  arrays take one argument) }
+function ItemArity(const Item: TLandrixXmlXPathItem): Integer;
+begin
+  if Item.Kind = xikFunction then
+    Result := ItemFunction(Item).Arity
+  else
+    Result := 1;
+end;
+
+{ the name of an item of LandrixXmlXPathFunctionItemKinds for messages }
+function ItemFunctionNameUtf8(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+begin
+  if Item.Kind = xikMap then
+    Result := 'map(*)'
+  else if Item.Kind = xikArray then
+    Result := 'array(*)'
+  else
+    Result := FunctionItemNameUtf8(ItemFunction(Item));
+end;
+
+function ItemFunctionName(const Item: TLandrixXmlXPathItem): string;
+begin
+  Result := LandrixXmlUtf8ToString(ItemFunctionNameUtf8(Item));
+end;
+
 procedure InitItem(out Item: TLandrixXmlXPathItem; Kind: TLandrixXmlXPathItemKind);
 begin
   Item.Kind := Kind;
@@ -1597,6 +1674,8 @@ end;
 {$I LandrixXmlXPathCast.inc}
 
 {$I LandrixXmlXPathMath.inc}
+
+{$I LandrixXmlXPathMaps.inc}
 
 { The tree of Node in the numbering of TLandrixXmlXPathEvaluator.AddDocument
   and the number its nodes start from (the bases of the first Count trees
@@ -2804,11 +2883,20 @@ var
   F: TFunctionValue;
 begin
   Result := stNo;
-  if Item.Kind <> xikFunction then
+  if not (Item.Kind in LandrixXmlXPathFunctionItemKinds) then
     Exit;
   if T.Parts = nil then
   begin
     Result := stYes;
+    Exit;
+  end;
+  { a map or array (arity 1) against a typed function test: of another
+    arity no instance; of arity 1 decided with the types of maps and
+    arrays }
+  if Item.Kind <> xikFunction then
+  begin
+    if LandrixXmlXPathTypePartCount(T) = 2 then
+      Result := stUnknown;
     Exit;
   end;
   F := ItemFunction(Item);
@@ -2817,8 +2905,9 @@ begin
   Result := SignatureSubtype(ItemSignature(E, F), T);
 end;
 
-{ instance of: a subtype test that involves a map or array type is not
-  decided yet (FOER0000, unsupported) }
+{ instance of: a subtype test that involves a map or array type, or a
+  map or array against a typed function test, is not decided yet
+  (FOER0000, unsupported) }
 function FunctionItemMatches(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
   const T: TLandrixXmlXPathSequenceType): Boolean;
 var
@@ -2922,6 +3011,19 @@ begin
   end;
 end;
 
+{ An item within map(*) or array(*); a typed map or array test on a map
+  or array is not decided yet (FOER0000, unsupported) }
+function ContainerMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  if T.Kind = xtkMap then
+    Result := Item.Kind = xikMap
+  else
+    Result := Item.Kind = xikArray;
+  if Result and (T.Parts <> nil) then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a test against the type ' +
+      LandrixXmlXPathSequenceTypeName(T) + ' is not supported yet', 0, 0);
+end;
+
 { SequenceType matching: instance of, treat as. }
 function TLandrixXmlXPathEvaluator.SequenceMatches(const S: TLandrixXmlXPathSequence;
   const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -2948,8 +3050,7 @@ begin
       xtkAtomic: Result := not (S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds) and
         AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
       xtkFunction: Result := FunctionItemMatches(Self, S.Items[I], T);
-      { there are no map or array items yet }
-      xtkMap, xtkArray: Result := False;
+      xtkMap, xtkArray: Result := ContainerMatches(S.Items[I], T);
     else
       { item() }
     end;
@@ -3395,7 +3496,12 @@ function TLandrixXmlXPathEvaluator.Number10(const S: TLandrixXmlXPathSequence): 
 var
   A: TLandrixXmlXPathSequence;
 begin
+  { the first item, atomized: an array of more than one value is no
+    single number (XPTY0004), an empty one none (NaN) }
   A := Atomize(FirstOnly(S));
+  if A.Count > 1 then
+    Fail('XPTY0004', 'a sequence of more than one item is not allowed as a number in XPath 1.0 compatibility ' +
+      'mode (an array of ' + IntToStr(A.Count) + ' values)');
   if A.Count = 0 then
     Result := DoubleItem(LandrixXmlDoubleNaN)
   else if A.Items[0].Kind = xikDouble then
@@ -3425,6 +3531,10 @@ function TLandrixXmlXPathEvaluator.Operand10(const S: TLandrixXmlXPathSequence):
 begin
   if S.Count = 0 then
     Result := DoubleItem(LandrixXmlDoubleNaN)
+  else if S.Items[0].Kind = xikArray then
+    { an array: its one value as a number (NaN for none, XPTY0004 for
+      more than one) }
+    Result := Number10(SingleSeq(S.Items[0]))
   else
   begin
     Result := S.Items[0];
@@ -3564,13 +3674,36 @@ begin
     Result := AtomicString(Item);
 end;
 
+procedure TLandrixXmlXPathEvaluator.AtomizeItem(const Item: TLandrixXmlXPathItem;
+  var Output: TLandrixXmlXPathSequence);
+var
+  Base: Integer;
+  T: TLandrixXmlXPathTree;
+begin
+  if Item.Kind = xikMap then
+    Fail('FOTY0013', 'a map cannot be atomized')
+  else if Item.Kind in LandrixXmlXPathFunctionItemKinds then
+    Fail('FOTY0013', 'a function item cannot be atomized')
+  else if Item.Kind = xikNode then
+  begin
+    T := TreeOf(Item.Node, Base);
+    if T.Kind[Item.Node - Base] in [xnkComment, xnkProcessingInstruction] then
+      LandrixXmlXPathAppend(Output, StringItem(xikString, T.StringValueUtf8(Item.Node - Base)))
+    else
+      LandrixXmlXPathAppend(Output, StringItem(xikUntypedAtomic, T.StringValueUtf8(Item.Node - Base)));
+  end
+  else
+    LandrixXmlXPathAppend(Output, Item);
+end;
+
 { fn:data: nodes become their typed value (untypedAtomic, xs:string for
-  comments and processing instructions). }
+  comments and processing instructions), arrays that of their members
+  (flattened); a map or function item cannot be atomized (FOTY0013). }
 function TLandrixXmlXPathEvaluator.Atomize(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  I, Base: Integer;
+  I, J: Integer;
   HasNode: Boolean;
-  T: TLandrixXmlXPathTree;
+  Flat: TLandrixXmlXPathSequence;
 begin
   HasNode := False;
   for I := 0 to S.Count - 1 do
@@ -3587,18 +3720,15 @@ begin
   Result := LandrixXmlXPathEmpty;
   SetLength(Result.Items, S.Count);
   for I := 0 to S.Count - 1 do
-    if S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
-      Fail('FOTY0013', 'a function item cannot be atomized')
-    else if S.Items[I].Kind = xikNode then
+    if S.Items[I].Kind = xikArray then
     begin
-      T := TreeOf(S.Items[I].Node, Base);
-      if T.Kind[S.Items[I].Node - Base] in [xnkComment, xnkProcessingInstruction] then
-        LandrixXmlXPathAppend(Result, StringItem(xikString, T.StringValueUtf8(S.Items[I].Node - Base)))
-      else
-        LandrixXmlXPathAppend(Result, StringItem(xikUntypedAtomic, T.StringValueUtf8(S.Items[I].Node - Base)));
+      Flat := LandrixXmlXPathEmpty;
+      AppendFlattened(Flat, S.Items[I]);
+      for J := 0 to Flat.Count - 1 do
+        AtomizeItem(Flat.Items[J], Result);
     end
     else
-      LandrixXmlXPathAppend(Result, S.Items[I]);
+      AtomizeItem(S.Items[I], Result);
 end;
 
 function TLandrixXmlXPathEvaluator.Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
@@ -3724,7 +3854,24 @@ begin
 end;
 
 function TLandrixXmlXPathEvaluator.ItemString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+var
+  A: TLandrixXmlXPathSequence;
+  I: Integer;
 begin
+  if Item.Kind = xikArray then
+  begin
+    A := Atomize(SingleSeq(Item));
+    Result := '';
+    for I := 0 to A.Count - 1 do
+    begin
+      if I > 0 then
+        Result := Result + ' ';
+      Result := Result + StringOf(A.Items[I]);
+    end;
+    Exit;
+  end;
+  if Item.Kind = xikMap then
+    Fail('FOTY0013', 'a map cannot be atomized');
   if Item.Kind in LandrixXmlXPathFunctionItemKinds then
     Fail('FOTY0013', 'a function item cannot be atomized');
   Result := StringOf(Item);
@@ -4251,7 +4398,7 @@ var
   S: TLandrixXmlXPathSequence;
   I: Integer;
 begin
-  S := EvaluateShared(Expr, ContextNode);
+  S := FlattenArrays(EvaluateShared(Expr, ContextNode));
   Result := '';
   for I := 0 to S.Count - 1 do
   begin
@@ -6395,23 +6542,36 @@ procedure TLandrixXmlXPathEvaluator.EvalOperator10(Index: Integer; Context: Inte
 var
   A, B: TLandrixXmlXPathSequence;
   X, Y: TLandrixXmlXPathItem;
+
+  { the first item atomized: an array of more than one value is no
+    single operand }
+  function FirstAtomized(Child: Integer): TLandrixXmlXPathSequence;
+  begin
+    Result := Atomize(FirstOnly(Eval(Child, Context, Position, Size, ContextItem)));
+    if Result.Count > 1 then
+      Fail('XPTY0004', 'a sequence of more than one item is not allowed as an operand in XPath 1.0 ' +
+        'compatibility mode (an array of ' + IntToStr(Result.Count) + ' values)');
+  end;
+
 begin
   if FNodes[Index].Kind = xakRange then
   begin
-    A := Atomize(FirstOnly(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem)));
-    B := Atomize(FirstOnly(Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem)));
+    A := FirstAtomized(FNodes[Index].Children[0]);
+    B := FirstAtomized(FNodes[Index].Children[1]);
     Output := RangeOf(A, B, Xp20);
     Exit;
   end;
-  A := FirstOnly(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));
   if FNodes[Index].Kind = xakNegate then
-    Output := SingleSeq(UnaryOp(Number10(A), True, Xp20))
+  begin
+    A := FirstOnly(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));
+    Output := SingleSeq(UnaryOp(Number10(A), True, Xp20));
+  end
   else if FNodes[Index].Kind = xakUnaryPlus then
-    Output := SingleSeq(UnaryOp(Operand10(Atomize(A)), False, Xp20))
+    Output := SingleSeq(UnaryOp(Operand10(FirstAtomized(FNodes[Index].Children[0])), False, Xp20))
   else
   begin
-    X := Operand10(Atomize(A));
-    Y := Operand10(Atomize(FirstOnly(Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem))));
+    X := Operand10(FirstAtomized(FNodes[Index].Children[0]));
+    Y := Operand10(FirstAtomized(FNodes[Index].Children[1]));
     Output := SingleSeq(Arithmetic(X, Y, TLandrixXmlXPathArithmetic(FNodes[Index].Op), Xp20,
       FImplicitTimeZone));
   end;
@@ -6785,8 +6945,8 @@ begin
     Fail('XPTY0004', 'a dynamic function call needs a function item, not ' + KindName(Callee.Items[0].Kind));
   Args := nil;
   SetLength(Args, Length(FNodes[Index].Children) - 1);
-  if Integer(Length(Args)) <> ItemFunction(Callee.Items[0]).Arity then
-    Fail('XPTY0004', 'the function ' + FunctionItemName(ItemFunction(Callee.Items[0])) + ' is called with ' +
+  if Integer(Length(Args)) <> ItemArity(Callee.Items[0]) then
+    Fail('XPTY0004', 'the function ' + ItemFunctionName(Callee.Items[0]) + ' is called with ' +
       IntToStr(Length(Args)) + ' arguments');
   for I := 0 to Integer(Length(Args)) - 1 do
     Args[I] := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
@@ -6796,15 +6956,16 @@ end;
 { An inline function expression: a function item with the values of the
   variables it captures, read now (a lazy let is evaluated in its own
   focus; its error is raised here, as in Saxon). Captured nodes make it
-  depend on this evaluator and its tree, a body with user functions on
+  depend on this evaluator and its tree (a captured map, array or function
+  item on what that one depends on), a body with user functions on
   this evaluator; otherwise it is valid in every evaluator. }
 procedure TLandrixXmlXPathEvaluator.EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
   F: TFunctionValue;
   Item: TLandrixXmlXPathItem;
-  I, J, Count: Integer;
-  HasNodes: Boolean;
+  I, Count: Integer;
+  Owner, ContextOwner: IInterface;
 begin
   F := TFunctionValue.Create;
   InitItem(Item, xikFunction);
@@ -6816,26 +6977,26 @@ begin
   F.Node := Index;
   F.FocusNode := -1;
   F.FocusItem := LandrixXmlXPathEmpty;
+  Owner := nil;
+  ContextOwner := nil;
   Count := Integer(High(FNodes[Index].Children));
   SetLength(F.Captures, Count);
-  HasNodes := False;
   for I := 0 to Count - 1 do
   begin
     F.Captures[I] := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem);
     { a copy: the item keeps no array another sequence may share (a
       value the host bound and changes later) }
     F.Captures[I].Items := Copy(F.Captures[I].Items, 0, F.Captures[I].Count);
-    for J := 0 to F.Captures[I].Count - 1 do
-      if F.Captures[I].Items[J].Kind = xikNode then
-        HasNodes := True;
+    { nodes bind it to this evaluator, a captured map or array or
+      function item to the one that one is bound to }
+    MergeOwners(F.Captures[I], Self, Owner, ContextOwner);
   end;
-  if HasNodes then
-  begin
-    F.Owner := FIdentity;
-    F.ContextOwner := FContextIdentity;
-  end;
+  { a body that depends on the dynamic context: this evaluator too (a
+    capture bound to another one: FOER0000) }
   if xffVolatile in FNodes[Index].FunctionFlags then
-    F.Owner := FIdentity;
+    MergeOwner(Owner, ContextOwner, FIdentity, nil);
+  F.Owner := Owner;
+  F.ContextOwner := ContextOwner;
   Output.Items := nil;
   Output.Count := 0;
   LandrixXmlXPathAppend(Output, Item);
@@ -6847,7 +7008,8 @@ end;
   Saxon), the placeholders left open. The result has the parameter types
   of the placeholders and the result type of the target, no name, and
   belongs to the evaluator the target belongs to, or to this one if a
-  fixed argument has nodes. }
+  fixed argument has nodes (a fixed map, array or function item: to the
+  one that one belongs to; FOER0000 for two). }
 procedure TLandrixXmlXPathEvaluator.EvalPartialApply(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
@@ -6855,8 +7017,8 @@ var
   T, F: TFunctionValue;
   Sig: TFunctionSignature;
   Item: TLandrixXmlXPathItem;
-  I, J, K, Count: Integer;
-  HasNodes: Boolean;
+  I, K, Count: Integer;
+  Owner, ContextOwner: IInterface;
 begin
   { for a static call the function: a reference that takes the focus
     here, as lang#1 does (F&O 3.1 section 1.7.4), not the focus of a
@@ -6868,6 +7030,9 @@ begin
   if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
     Fail('XPTY0004', 'a partial function application needs a function item, not ' +
       KindName(Callee.Items[0].Kind));
+  if Callee.Items[0].Kind <> xikFunction then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a partial application of a map or ' +
+      'array is not supported yet', 0, 0);
   T := ItemFunction(Callee.Items[0]);
   Count := Integer(Length(FNodes[Index].Children)) - 1;
   if Count <> T.Arity then
@@ -6885,7 +7050,8 @@ begin
   SetLength(F.Placeholders, F.Arity);
   SetLength(F.Signature.Params, F.Arity);
   F.Signature.ResultType := Sig.ResultType;
-  HasNodes := False;
+  Owner := T.Owner;
+  ContextOwner := T.ContextOwner;
   K := 0;
   for I := 0 to Count - 1 do
     if FNodes[FNodes[Index].Children[I + 1]].Kind = xakPlaceholder then
@@ -6903,17 +7069,12 @@ begin
       { Count only once the copy is there }
       F.Captures[I].Items := Copy(V.Items, 0, V.Count);
       F.Captures[I].Count := V.Count;
-      for J := 0 to V.Count - 1 do
-        if V.Items[J].Kind = xikNode then
-          HasNodes := True;
+      { nodes bind it to this evaluator, a fixed map, array or function
+        item to the one that one is bound to }
+      MergeOwners(F.Captures[I], Self, Owner, ContextOwner);
     end;
-  F.Owner := T.Owner;
-  F.ContextOwner := T.ContextOwner;
-  if HasNodes then
-  begin
-    F.Owner := FIdentity;
-    F.ContextOwner := FContextIdentity;
-  end;
+  F.Owner := Owner;
+  F.ContextOwner := ContextOwner;
   Output.Items := nil;
   Output.Count := 0;
   LandrixXmlXPathAppend(Output, Item);
@@ -7045,6 +7206,11 @@ var
   Empty: TLandrixXmlXPathSequence;
   Def: TLandrixXmlXPathFunctionDef;
 begin
+  if Item.Kind <> xikFunction then
+  begin
+    Result := CallContainer(Item, Args);
+    Exit;
+  end;
   F := ItemFunction(Item);
   if Integer(Length(Args)) <> F.Arity then
     Fail('XPTY0004', 'the function ' + FunctionItemName(F) + ' is called with ' + IntToStr(Length(Args)) +
@@ -7149,9 +7315,67 @@ end;
 function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
 begin
   if Item.Kind in LandrixXmlXPathFunctionItemKinds then
-    Result := FunctionItemNameUtf8(ItemFunction(Item))
+    Result := ItemFunctionNameUtf8(Item)
   else
     Result := '';
+end;
+
+function LandrixXmlXPathFlattenArrays(Evaluator: TLandrixXmlXPathEvaluator;
+  const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+begin
+  Result := Evaluator.FlattenArrays(S);
+end;
+
+procedure LandrixXmlXPathMapEntries(Evaluator: TLandrixXmlXPathEvaluator; const Map: TLandrixXmlXPathItem;
+  out Keys: TLandrixXmlXPathItems; out Values: TLandrixXmlXPathSequences);
+var
+  I: Integer;
+begin
+  if (Map.Kind <> xikMap) or (Evaluator = nil) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathMapEntries: not a map or no evaluator');
+  Evaluator.CheckContainer(Map);
+  ItemMap(Map).GetEntries(Keys, Values);
+  for I := 0 to Integer(Length(Values)) - 1 do
+    Values[I] := OwnSequence(Values[I]);
+end;
+
+function LandrixXmlXPathArrayMembers(Evaluator: TLandrixXmlXPathEvaluator;
+  const AnArray: TLandrixXmlXPathItem): TLandrixXmlXPathSequences;
+var
+  I: Integer;
+begin
+  if (AnArray.Kind <> xikArray) or (Evaluator = nil) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathArrayMembers: not an array or no ' +
+      'evaluator');
+  Evaluator.CheckContainer(AnArray);
+  ArrayMembersOf(ItemArray(AnArray), Result);
+  for I := 0 to Integer(Length(Result)) - 1 do
+    Result[I] := OwnSequence(Result[I]);
+end;
+
+function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
+  const Values: array of TLandrixXmlXPathSequence; Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+var
+  B: TMapBuilder;
+  I: Integer;
+begin
+  if Length(Keys) <> Length(Values) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathMakeMap: as many keys as values needed');
+  B := TMapBuilder.Create(Evaluator);
+  try
+    for I := 0 to Integer(Length(Keys)) - 1 do
+      if not B.Add(Keys[I], Values[I], False) then
+        Fail('XQDY0137', 'two keys of a map are the same key');
+    Result := B.Freeze;
+  finally
+    B.Free;
+  end;
+end;
+
+function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
+  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+begin
+  Result := TArrayValue.Make(Members, Evaluator);
 end;
 
 function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;

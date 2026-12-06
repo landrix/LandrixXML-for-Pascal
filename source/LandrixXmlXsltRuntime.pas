@@ -400,7 +400,8 @@ type
     procedure CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string);
     function Eval(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
-    function SimpleContent(const S: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8): TLandrixXmlUtf8;
+    function SimpleContent(const Values: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8):
+      TLandrixXmlUtf8;
     function EvalString(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus; const Separator: TLandrixXmlUtf8): TLandrixXmlUtf8;
     { the string value of the first item of Expr's value ('' for none):
@@ -1230,7 +1231,19 @@ end;
 procedure TTreeReceiver.AddItem(const It: TLandrixXmlXPathItem);
 var
   S: TLandrixXmlUtf8;
+  Members: TLandrixXmlXPathSequence;
+  I: Integer;
 begin
+  { an array: its members, flattened (sequence normalization) }
+  if It.Kind = xikArray then
+  begin
+    Members := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Members, It);
+    Members := LandrixXmlXPathFlattenArrays(FRun.Evaluator, Members);
+    for I := 0 to Members.Count - 1 do
+      AddItem(Members.Items[I]);
+    Exit;
+  end;
   if It.Kind in LandrixXmlXPathFunctionItemKinds then
   begin
     { xsl:message: its name as text (the content is implementation-
@@ -1248,9 +1261,9 @@ begin
     end;
     { the top of a final result is serialized: SENR0001 (as Saxon) }
     if FFinalTree and (FDepth = 0) then
-      raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'a function item cannot be serialized');
-    { XSLT 3.0 5.7.1: no function item in the content of a node }
-    raise ELandrixXmlXPathError.CreateXPath('XTDE0450', 'a function item cannot be added to a tree');
+      raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'a function item or map cannot be serialized');
+    { XSLT 3.0 5.7.1: no function item (or map) in the content of a node }
+    raise ELandrixXmlXPathError.CreateXPath('XTDE0450', 'a function item or map cannot be added to a tree');
   end;
   if It.Kind <> xikNode then
   begin
@@ -2077,6 +2090,12 @@ begin
       if not LandrixXmlXPathNodeBaseUri(T, Args[1].Items[0].Node - B, Base) then
         Base := '';
     end;
+    { nodes and atomic values only (XSLT 3.0 20.1), checked before any
+      URI is resolved }
+    for I := 0 to Args[0].Count - 1 do
+      if Args[0].Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+        raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'document(): the first argument must be nodes and ' +
+          'atomic values, not ' + LandrixXmlXPathAtomicTypeName(Args[0].Items[I].Kind));
     Found := nil;
     Count := 0;
     for I := 0 to Args[0].Count - 1 do
@@ -2176,6 +2195,10 @@ var
   A: TLandrixXmlXPathSequence;
 begin
   A := FEvaluator.DataOf(FirstOf(S));
+  { an array of more than one value is no single number }
+  if A.Count > 1 then
+    raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'a sequence of more than one item is not allowed as a ' +
+      'number in XPath 1.0 compatibility mode (an array of ' + IntToStr(A.Count) + ' values)');
   Result := LandrixXmlXPathEmpty;
   if A.Count = 0 then
     LandrixXmlXPathAppend(Result, FEvaluator.NumberOf(LandrixXmlXPathStringItem('NaN').Items[0]))
@@ -2519,19 +2542,40 @@ begin
 end;
 
 { Simple content (XSLT 2.0 5.7.2): zero-length text nodes dropped,
-  adjacent text nodes merged, the rest joined with the separator. }
-function TRun.SimpleContent(const S: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  adjacent text nodes merged, the rest atomized (an array gives its
+  members, flattened, each a value of its own: text nodes in it are not
+  merged) and joined with the separator. }
+function TRun.SimpleContent(const Values: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8):
+  TLandrixXmlUtf8;
 var
   I, B: Integer;
   T: TLandrixXmlXPathTree;
   Text: TLandrixXmlUtf8;
   First, PrevText, IsText: Boolean;
+  S, Members: TLandrixXmlXPathSequence;
+  J: Integer;
 begin
+  S := Values;
   Result := '';
   First := True;
   PrevText := False;
   for I := 0 to Integer(S.Count) - 1 do
   begin
+    if S.Items[I].Kind = xikArray then
+    begin
+      Members := LandrixXmlXPathEmpty;
+      LandrixXmlXPathAppend(Members, S.Items[I]);
+      Members := LandrixXmlXPathFlattenArrays(FEvaluator, Members);
+      for J := 0 to Members.Count - 1 do
+      begin
+        if not First then
+          Result := Result + Separator;
+        Result := Result + FEvaluator.ItemString(Members.Items[J]);
+        First := False;
+      end;
+      PrevText := False;
+      Continue;
+    end;
     IsText := False;
     if S.Items[I].Kind = xikNode then
     begin
@@ -2560,7 +2604,9 @@ function TRun.FirstString(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
 var
   V, W: TLandrixXmlXPathSequence;
 begin
-  V := Eval(Instr, Expr, Focus);
+  { arrays replaced by their members first: the first value, not the
+    first item }
+  V := LandrixXmlXPathFlattenArrays(FEvaluator, Eval(Instr, Expr, Focus));
   W := LandrixXmlXPathEmpty;
   if V.Count > 0 then
     LandrixXmlXPathAppend(W, V.Items[0]);
@@ -5171,7 +5217,8 @@ begin
   end;
   if Instr.NumberValue <> nil then
   begin
-    S := Eval(Instr, Instr.NumberValue, Focus);
+    { atomized first: an array gives its members }
+    S := FEvaluator.DataOf(Eval(Instr, Instr.NumberValue, Focus));
     { backwards compatible mode: the first item, NaN for none }
     if Instr.Backwards then
     begin
@@ -5812,6 +5859,8 @@ begin
             FEvaluator.PopFrame;
           end;
         end;
+        { atomized first: an array gives its members }
+        V := FEvaluator.DataOf(V);
         for J := 0 to Integer(V.Count) - 1 do
         begin
           { a declaration of the key in backwards compatible mode: all
@@ -5878,6 +5927,7 @@ var
   Count: Integer;
   Nodes: TKeyNodes;
   Inside: Boolean;
+  Values: TLandrixXmlXPathSequence;
 begin
   Result := LandrixXmlXPathEmpty;
   Found := nil;
@@ -5914,12 +5964,14 @@ begin
     raise ELandrixXmlXPathError.CreateXPath('XTDE1270', 'key(): the node is not in a document');
   Index := TKeyIndex(KeyIndex(K, Root + B));
   Count := 0;
-  for I := 0 to Integer(Args[1].Count) - 1 do
+  { an array gives its members (also in XPath 1.0 compatibility mode) }
+  Values := LandrixXmlXPathFlattenArrays(FEvaluator, Args[1]);
+  for I := 0 to Integer(Values.Count) - 1 do
   begin
     if Strings then
-      J := Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Args[1].Items[I])))
+      J := Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Values.Items[I])))
     else
-      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(Args[1].Items[I])));
+      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(Values.Items[I])));
     if J < 0 then
       Continue;
     Nodes := TKeyNodes(Index.Map.Objects[J]);
@@ -6041,7 +6093,9 @@ begin
       case Instr.GroupKind of
         0:
           begin
-            Keys := Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1, Population.Count));
+            { atomized first: an array gives its members }
+            Keys := FEvaluator.DataOf(Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1,
+              Population.Count)));
             for J := 0 to Integer(Keys.Count) - 1 do
             begin
               Key := AtomKey(Keys.Items[J]);
@@ -6082,7 +6136,8 @@ begin
           end;
         1:
           begin
-            Keys := Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1, Population.Count));
+            Keys := FEvaluator.DataOf(Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1,
+              Population.Count)));
             if Keys.Count <> 1 then
               Fail(Instr, 'XTTE1100', 'xsl:for-each-group: group-adjacent must give one value');
             Key := AtomKey(Keys.Items[0]);
