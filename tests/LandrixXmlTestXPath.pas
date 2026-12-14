@@ -598,6 +598,11 @@ begin
           Uri := 'http://www.w3.org/2005/xpath-functions/map';
           Local := Copy(Name, 5, MaxInt);
         end
+        else if Copy(Name, 1, 6) = 'array:' then
+        begin
+          Uri := 'http://www.w3.org/2005/xpath-functions/array';
+          Local := Copy(Name, 7, MaxInt);
+        end
         else
         begin
           Uri := LandrixXmlUtf8ToString(LandrixXmlXPathFunctionNamespace);

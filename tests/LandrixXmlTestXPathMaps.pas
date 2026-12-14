@@ -7,7 +7,8 @@
   Tests for the maps and arrays of the XPath evaluator (XPath 3.1, profile
   xppSaxon): op:same-key and its hash, the storage of maps (flat and
   trie) and arrays (flat and vector) through LandrixXmlXPathContainerSelfCheck
-  and the functions of the map namespace, their release, the guards where
+  (forms, hash collisions, work), the functions of the map and array
+  namespaces, their release, the guards where
   values are needed (atomization, string value, effective boolean value,
   deep-equal, serialization, calls) and the binding to an evaluator. }
 
@@ -65,6 +66,7 @@ begin
   Context := TLandrixXmlXPathStaticContext.Create;
   Context.Profile := xppSaxon;
   Context.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
+  Context.AddNamespace(U('array'), U('http://www.w3.org/2005/xpath-functions/array'));
   SlotA := Context.DeclareVariable(U('a'));
   SlotB := Context.DeclareVariable(U('b'));
   SlotM := Context.DeclareVariable(U('m'));
@@ -837,6 +839,237 @@ begin
   end;
 end;
 
+{ the integers From to N as members, each in parentheses }
+function Members(From, N: Integer): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := From to N do
+    Result := Result + '(' + IntToStr(I) + ')';
+end;
+
+const
+  { the members of $x, each in parentheses (an XPath expression) }
+  ShowMembers = 'string-join(array:for-each($x, function($m) { ''('' || string-join($m ! string(), '' '') || '')'' })?*)';
+
+{ ShowMembers for the array Expr }
+function Show(const Expr: string): string;
+begin
+  Result := 'let $x := ' + Expr + ' return ' + ShowMembers;
+end;
+
+{ the storage of arrays through the functions of the array namespace:
+  flat up to 32 members (of up to 64 items), a vector above, parts that
+  share the vector (views), changes that leave the array before as it
+  was, and the errors of positions out of range }
+procedure TestArrayStorage;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    CheckEqualsStr('(1)()(2 3)', F.Text(Show('[1, (), (2, 3)]'), nil), 'the members');
+    CheckEqualsStr('error FOAY0001', F.Text('array:get([1, (), (2, 3)], 4)', nil), 'past the end');
+    CheckEqualsStr('error FOAY0001', F.Text('array:get([1, (), (2, 3)], 0)', nil), 'before the start');
+    { 32 members and one more; the array before is unchanged }
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('fold-left(1 to 32, [], function($a, $i) { array:append($a, $i) })')));
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('array:append($a, 33)')));
+    CheckEqualsStr(Members(1, 32), F.Text(Show('$a'), nil), 'the members of 32');
+    CheckEqualsStr(Members(1, 33), F.Text(Show('$b'), nil), 'the members of 33');
+    CheckEqualsStr('(2 3)(2)(3)', F.Text('substring(' + Show('array:put($b, 1, (2, 3))') + ', 1, 11)', nil),
+      'put on the vector');
+    CheckEqualsStr('(1)(2)', F.Text('substring(' + Show('$b') + ', 1, 6)', nil), 'put leaves the array before');
+    CheckEqualsStr('34 (1)(0)(2)', F.Text('let $c := array:insert-before($b, 2, 0) return (array:size($c), ' +
+      'substring(' + Show('$c') + ', 1, 9))', nil), 'insert-before');
+    CheckEqualsStr(Members(1, 34), F.Text(Show('array:insert-before($b, 34, 34)'), nil), 'insert-before at the end');
+    CheckEqualsStr(Members(1, 32) + '(0)(33)', F.Text(Show('array:insert-before($b, 33, 0)'), nil),
+      'insert-before the last member');
+    CheckEqualsStr(Members(1, 32), F.Text(Show('array:remove($b, 33)'), nil), 'remove the last member');
+    CheckEqualsStr('32 (1)(3)(4)', F.Text('let $c := array:remove($b, 2) return (array:size($c), ' +
+      'substring(' + Show('$c') + ', 1, 9))', nil), 'remove in the middle');
+    CheckEqualsStr(Members(1, 34), F.Text(Show('array:join(($b, [34]))'), nil), 'join a small array');
+    CheckEqualsStr('(0)' + Members(1, 33), F.Text(Show('array:join(([0], $b))'), nil), 'join to a small array');
+    CheckEqualsStr(Members(1, 33), F.Text(Show('array:join(([], $b, []))'), nil), 'join empty arrays');
+    CheckEqualsStr(Members(1, 33), F.Text(Show('$b'), nil), 'the array before all changes');
+    { members of many items: a vector of few members }
+    CheckEqualsStr('2 65 3 / 60', F.Text('let $c := array:append([1 to 60], 61 to 65) return (array:size($c), ' +
+      'count($c(2)) + 60, count(array:put($c, 1, (1, 2, 3))(1)), ''/'', count($c(1)))', nil),
+      'members of many items');
+    { the parts of 200 members }
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('array{0 to 199}')));
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('array:subarray($a, 51, 100)')));
+    CheckEqualsStr('100 50 149', F.Text('array:size($b), $b(1), $b(100)', nil), 'the members of a part');
+    CheckEqualsStr('error FOAY0001', F.Text('$b(101)', nil), 'past the end of a part');
+    CheckEqualsStr('101 1000 150 100', F.Text('let $c := array:append($b, 1000) return (array:size($c), $c(101), ' +
+      '$a(151), array:size($b))', nil), 'appended to a part: the array and the part unchanged');
+    CheckEqualsStr('20 60 79', F.Text('let $c := array:subarray($b, 11, 20) return (array:size($c), $c(1), $c(20))',
+      nil), 'a small part of a part');
+    CheckEqualsStr('40 39', F.Text('let $c := array:subarray($a, 1, 40) return (array:size($c), $c(40))', nil),
+      'a part of less than a quarter');
+    CheckEqualsStr('0', F.Text('array:size(array:subarray($a, 201, 0))', nil), 'an empty part at the end');
+    CheckEqualsStr('error FOAY0001', F.Text('array:subarray($a, 202, 0)', nil), 'a start past the end');
+    CheckEqualsStr('error FOAY0002', F.Text('array:subarray($a, 1, -1)', nil), 'a negative length');
+    CheckEqualsStr('error FOAY0001', F.Text('array:subarray($a, 151, 51)', nil), 'a part past the end');
+    CheckEqualsStr('error FOAY0001', F.Text('array:subarray($a, 2, 2147483647)', nil), 'a length past the end (overflow)');
+    CheckEqualsStr('error FOAY0001', F.Text('array:subarray($a, 2147483647, 1)', nil), 'a start past the end (overflow)');
+    CheckEqualsStr('error FOAY0001', F.Text('array:subarray($a, 1, 18446744073709551617)', nil),
+      'a length beyond 64 bits');
+    CheckEqualsStr('error FOAY0002', F.Text('array:subarray($a, 1, -18446744073709551617)', nil),
+      'a negative length beyond 64 bits');
+    CheckEqualsStr('51 99 / 50', F.Text('let $c := array:remove($b, 1) return ($c(1), array:size($c), ''/'', $b(1))',
+      nil), 'remove the first member of a part');
+    CheckEqualsStr('1005 55 55', F.Text('let $c := array:put($b, 6, 1005) return ($c(6), $a(56), $b(6))', nil),
+      'put on a part');
+    CheckEqualsStr('50 0 51 / 101', F.Text('let $c := array:insert-before($b, 2, 0) return ($c(1), $c(2), $c(3), ' +
+      '''/'', array:size($c))', nil), 'insert-before at the start of a part');
+    CheckEqualsStr('148 0 149 150 / 101 149', F.Text('let $c := array:insert-before($b, 100, 0) return ($c(99), $c(100), ' +
+      '$c(101), $a(151), ''/'', array:size($c), $b(100))', nil), 'insert-before near the end of a part');
+    CheckEqualsStr('50 52 148 / 97', F.Text('let $c := array:remove($b, (2, 100, 98)) return ($c(1), $c(2), ' +
+      '$c(array:size($c)), ''/'', array:size($c))', nil), 'remove members of a part');
+    CheckEqualsStr('50 146 149 / 98 150', F.Text('let $c := array:remove($b, (99, 98)) return ($c(1), $c(97), $c(98), ' +
+      '''/'', array:size($c), $a(151))', nil), 'remove members near the end of a part');
+    CheckEqualsStr('149 50 / 100 1000', F.Text('let $c := array:join(($b, [1000])) return ($c(100), $c(1), ''/'', ' +
+      'array:size($b), $c(101))', nil), 'join to a part');
+    { the members after a part in the vector are not the part's }
+    CheckEqualsStr('100 150', F.Text('array:size(array:join(($b, []))), array:get(array:join(([], $a)), 151)', nil),
+      'join with empty arrays');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+{ large and deep arrays through the functions of the array namespace:
+  100,000 appends, puts, parts, joins, removals; a nesting of 100,000
+  levels flattened without recursion; folds over 100,000 members }
+procedure TestLargeArrays;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('fold-left(0 to 99999, [], function($a, $i) { array:append($a, $i) })')));
+    CheckEqualsStr('100000', F.Text('array:size($a)', nil), '100,000 members by array:append');
+    CheckEqualsStr('true', F.Text('every $i in 1 to 100000 satisfies $a($i) eq $i - 1', nil), 'every member');
+    CheckEqualsStr('true', F.Text('deep-equal(array:flatten($a), 0 to 99999)', nil), 'flattened');
+    CheckEqualsStr('-1 54322 54320', F.Text('let $c := array:put($a, 54322, -1) return ($c(54322), $c(54323), ' +
+      '$a(54321))', nil), 'put');
+    CheckEqualsStr('true', F.Text('deep-equal($a, array{0 to 99999})', nil), 'the same as the constructor');
+    CheckEqualsStr('99999 1 99999', F.Text('let $c := fold-left(1 to 99999, $a, function($a, $i) { array:tail($a) }) ' +
+      'return (array:size(array:tail(array:subarray($a, 1, 100000))) + 0, array:size($c), $c(1))', nil),
+      'tails to the last member');
+    CheckEqualsStr('50000 99999', F.Text('let $c := array:remove($a, (1 to 100000)[. mod 2 = 1]) return ' +
+      '(array:size($c), $c(array:size($c)))', nil), 'every second member removed');
+    CheckEqualsStr('100001 7 99999', F.Text('let $c := array:insert-before($a, 50001, 7) return (array:size($c), ' +
+      '$c(50001), $c(100001))', nil), 'insert-before in the middle');
+    CheckEqualsStr('200000 99999 0', F.Text('let $c := array:join(($a, $a)) return (array:size($c), $c(100000), ' +
+      '$c(100001))', nil), 'two large arrays joined');
+    CheckEqualsStr('100000 99999 0', F.Text('let $c := array:reverse($a) return (array:size($c), $c(1), $c(100000))',
+      nil), 'reversed');
+    CheckEqualsStr('4999950000 99999 1', F.Text('array:fold-left($a, 0, function($s, $m) { $s + $m }), ' +
+      'array:fold-right($a, (), function($m, $s) { if (empty($s)) then $m else $s }), ' +
+      'array:fold-left($a, (), function($s, $m) { if (empty($s) and $m = 1) then $m else $s })', nil),
+      'folds over 100,000 members');
+    CheckEqualsStr('99999 50000', F.Text('let $c := array:sort($a, (), function($m) { -$m }) return ($c(1), ' +
+      'array:size(array:filter($a, function($m) { $m mod 2 = 0 })))', nil), 'sorted and filtered');
+    CheckEqualsStr('100000', F.Text('array:size(array:for-each-pair($a, $a, function($x, $y) { $x + $y }))', nil),
+      'for-each-pair');
+    { a nesting of 100,000 levels }
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('fold-left(1 to 100000, [1], function($a, $i) { [$a, $i] })')));
+    CheckEqualsStr('100001 1 100000', F.Text('let $f := array:flatten($b) return (count($f), $f[1], $f[last()])', nil),
+      'flattened from 100,000 levels');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+    Check(True, 'released');
+  finally
+    F.Free;
+  end;
+end;
+
+{ the array Expr bound to $a of Second, then its size read there: the
+  size if the array is free, "error FOER0000" if it is bound to the
+  first evaluator }
+function SizeIn(F: TFixture; Second: TLandrixXmlXPathEvaluator; const Expr: string): string;
+begin
+  Second.BindValue(F.SlotA, One(F.Item(Expr)));
+  Result := F.Text('array:size($a)', Second);
+  Second.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+end;
+
+{ the functions of the array namespace bind what they make to the
+  evaluator only as long as it holds a node or a bound function item:
+  flat arrays, vectors and parts of them }
+procedure TestArrayOwners;
+var
+  F: TFixture;
+  Second: TLandrixXmlXPathEvaluator;
+begin
+  F := TFixture.Create;
+  Second := nil;
+  try
+    Second := TLandrixXmlXPathEvaluator.Create(F.Tree);
+    Second.SetGlobalCount(F.Context.VariableCount);
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, '[/r/a, 2]'), 'a node: bound');
+    CheckEqualsStr('1', SizeIn(F, Second, 'array:remove([/r/a, 2], 1)'), 'the node removed');
+    CheckEqualsStr('1', SizeIn(F, Second, 'array:subarray([/r/a, 2], 2)'), 'a part without the node');
+    CheckEqualsStr('2', SizeIn(F, Second, 'array:put([/r/a, 2], 1, 1)'), 'the node replaced');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:put([1, 2], 1, /r/a)'), 'a node put in');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:append([1], /r/a)'), 'a node appended');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:insert-before([1], 1, /r/a)'), 'a node inserted');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'let $n := /r/a return array:for-each([1], function($m) { $n })'),
+      'a node from for-each');
+    CheckEqualsStr('1', SizeIn(F, Second, 'array:filter([/r/a, 2], function($m) { $m instance of xs:integer })'),
+      'the node filtered out');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:filter([/r/a, 2], function($m) { true() })'),
+      'the node kept by filter');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:sort([/r/a, 2], (), function($m) { 1 })'),
+      'the node kept by sort');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:reverse([/r/a, 2])'), 'the node kept by reverse');
+    CheckEqualsStr('2', SizeIn(F, Second, 'array:join(([1], [2]))'), 'free arrays joined');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:join(([1], [/r/a]))'), 'a bound array joined');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:join((array{1 to 100}, [/r/a]))'),
+      'a bound array joined to a vector');
+    { a vector with a node first: parts, changes, the tail }
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('array{/r/a, 1 to 199}')));
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, '$a'), 'a bound vector');
+    CheckEqualsStr('150', SizeIn(F, Second, 'array:subarray($a, 2, 150)'), 'a part without the node');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:subarray($a, 1, 150)'), 'a part with the node');
+    CheckEqualsStr('199', SizeIn(F, Second, 'array:tail($a)'), 'the tail without the node');
+    CheckEqualsStr('200', SizeIn(F, Second, 'array:put($a, 1, 0)'), 'the node of a vector replaced');
+    CheckEqualsStr('199', SizeIn(F, Second, 'array:remove($a, 1)'), 'the node of a vector removed');
+    CheckEqualsStr('198', SizeIn(F, Second, 'array:remove($a, (1, 100))'), 'the node and another removed');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:append(array:tail($a), /r/a)'),
+      'a node appended to a part');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:insert-before(array:tail($a), 199, /r/a)'),
+      'a node inserted near the end of a part');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:join((array:tail($a), [/r/a]))'),
+      'a bound array joined to a part');
+    { a vector with nodes far apart: the parts between them are free }
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('let $n := /r/a return array{(1 to 3000) ! (if (. mod 1000 = 0) then $n else .)}')));
+    CheckEqualsStr('998', SizeIn(F, Second, 'array:subarray($a, 1001, 998)'), 'a part between two nodes');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:subarray($a, 1001, 1000)'), 'a part to a node');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:subarray($a, 1000, 999)'), 'a part from a node');
+    CheckEqualsStr('2000', SizeIn(F, Second, 'array:subarray(array:put(array:put($a, 2000, 0), 3000, 0), 1001)'),
+      'the nodes of a part replaced');
+    CheckEqualsStr('error FOER0000', SizeIn(F, Second, 'array:subarray(array:put($a, 2000, 0), 1001)'),
+      'one node of a part replaced');
+    Second.BindValue(F.SlotA, One(F.Item('$a')));
+    CheckEqualsStr('error FOER0000', F.Text('array:size($a)', Second), 'read in another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('array:get($a, 1)', Second), 'get in another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('array:join(([1], $a))', Second), 'join in another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('array:flatten([$a])', Second), 'flatten in another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('array:for-each-pair([1], $a, function($x, $y) { 1 })', Second),
+      'for-each-pair in another evaluator');
+    Second.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+  finally
+    Second.Free;
+    F.Free;
+  end;
+end;
+
 { arrays in XPath 1.0 compatibility mode: a number from the first item,
   atomized (a committed oracle case follows with the array syntax) }
 procedure TestCompatibility;
@@ -876,6 +1109,9 @@ begin
   RegisterTest('XPathMaps.SharedMatch', TestSharedMatch);
   RegisterTest('XPathMaps.Guards', TestGuards);
   RegisterTest('XPathMaps.Owners', TestOwners);
+  RegisterTest('XPathMaps.ArrayStorage', TestArrayStorage);
+  RegisterTest('XPathMaps.LargeArrays', TestLargeArrays);
+  RegisterTest('XPathMaps.ArrayOwners', TestArrayOwners);
   RegisterTest('XPathMaps.Compatibility', TestCompatibility);
 end;
 

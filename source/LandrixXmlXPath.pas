@@ -308,7 +308,11 @@ type
     xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort, xfnFunctionLookup,
     { XPath 3.1: the map namespace }
     xfnMapMerge, xfnMapSize, xfnMapKeys, xfnMapContains, xfnMapGet, xfnMapFind, xfnMapPut, xfnMapEntry,
-    xfnMapRemove, xfnMapForEach
+    xfnMapRemove, xfnMapForEach,
+    { XPath 3.1: the array namespace }
+    xfnArraySize, xfnArrayGet, xfnArrayPut, xfnArrayAppend, xfnArraySubarray, xfnArrayRemove,
+    xfnArrayInsertBefore, xfnArrayHead, xfnArrayTail, xfnArrayReverse, xfnArrayJoin, xfnArrayFlatten,
+    xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight, xfnArrayForEachPair, xfnArraySort
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -594,6 +598,7 @@ var
 const
   MathNamespace = 'http://www.w3.org/2005/xpath-functions/math';
   MapNamespace = 'http://www.w3.org/2005/xpath-functions/map';
+  ArrayNamespace = 'http://www.w3.org/2005/xpath-functions/array';
 
 type
   TFunctionInfo = record
@@ -829,7 +834,25 @@ const
     (Name: 'put'; Xs: False),
     (Name: 'entry'; Xs: False),
     (Name: 'remove'; Xs: False),
-    (Name: 'for-each'; Xs: False)
+    (Name: 'for-each'; Xs: False),
+    (Name: 'size'; Xs: False),
+    (Name: 'get'; Xs: False),
+    (Name: 'put'; Xs: False),
+    (Name: 'append'; Xs: False),
+    (Name: 'subarray'; Xs: False),
+    (Name: 'remove'; Xs: False),
+    (Name: 'insert-before'; Xs: False),
+    (Name: 'head'; Xs: False),
+    (Name: 'tail'; Xs: False),
+    (Name: 'reverse'; Xs: False),
+    (Name: 'join'; Xs: False),
+    (Name: 'flatten'; Xs: False),
+    (Name: 'for-each'; Xs: False),
+    (Name: 'filter'; Xs: False),
+    (Name: 'fold-left'; Xs: False),
+    (Name: 'fold-right'; Xs: False),
+    (Name: 'for-each-pair'; Xs: False),
+    (Name: 'sort'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -849,12 +872,14 @@ begin
     Result := 'math:' + Functions[Id].Name
   else if Id in [xfnMapMerge .. xfnMapForEach] then
     Result := 'map:' + Functions[Id].Name
+  else if Id in [xfnArraySize .. xfnArraySort] then
+    Result := 'array:' + Functions[Id].Name
   else
     Result := Functions[Id].Name;
 end;
 
 { the namespace of a built-in function: xs for the constructors, the
-  math or the map namespace, or fn }
+  math, map or array namespace, or fn }
 function FunctionUri(Id: TLandrixXmlXPathFunctionId): TLandrixXmlUtf8;
 begin
   if Functions[Id].Xs then
@@ -863,6 +888,8 @@ begin
     Result := MathNamespace
   else if Id in [xfnMapMerge .. xfnMapForEach] then
     Result := MapNamespace
+  else if Id in [xfnArraySize .. xfnArraySort] then
+    Result := ArrayNamespace
   else
     Result := LandrixXmlXPathFunctionNamespace;
 end;
@@ -3535,6 +3562,8 @@ begin
         Node.Text := 'math'
       else if Id in [xfnMapMerge .. xfnMapForEach] then
         Node.Text := 'map'
+      else if Id in [xfnArraySize .. xfnArraySort] then
+        Node.Text := 'array'
       else
         Node.Text := 'fn';
       { the focus is taken when the reference is evaluated; one that

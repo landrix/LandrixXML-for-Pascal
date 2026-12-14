@@ -36,6 +36,14 @@ saxon-contains-first-substring-before ^contains\(substring-before\((?:[^(),]|\([
 # are not sorted again: ((//text())/..)/node() lists the text after b/c
 # before the text inside it (here in document order)
 saxon-order-after-parent /\.\.\)*/	=same items
+# Saxon difference arith-atomized-array (README list): an operand of
+# arithmetic is atomized, an array to its members; Saxon gives the empty
+# sequence when the operand is computed and an array whose members are
+# empty comes after a number ((2, [()]) ! . * 2; ([()], 2) ! . * 2 is 4
+# in Saxon too; cases in tests/data/xpath/arrays). Only the one complete
+# expression the fuzzer found (fold-right turning [[()], 2] into
+# (2, [()])), with the result 4 here and none in Saxon
+saxon-arith-atomized-array ^tokenize\(string\(\(\(Q\{http://www\.w3\.org/2005/xpath\-functions/array\}fold\-right\(\[\[\(\)\],\ 2\],\ \(\),\ function\(\$x,\ \$a\)\ \{\ \(\$a,\ \$x\)\ \}\)\ !\ \.\ \*\ 2\)\)\[1\]\),\ 'a'\)$	^xs:string 4 \|\| $
 #
 # Not listed, kept out by the generator instead (Gen.position): Saxon
 # converts a large position or length to a Java int, which wraps:

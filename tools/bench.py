@@ -3,7 +3,7 @@
 this machine.
 
   python tools/bench.py [--build build/fpc322-win64] [--repeat 3]
-                        [--only perf,xpath,regex,hof,maps,xslt,kosit] [--update]
+                        [--only perf,xpath,regex,hof,maps,arrays,xslt,kosit] [--update]
 
 Scenarios (each run --repeat times, the fastest run counts):
 
@@ -23,6 +23,10 @@ Scenarios (each run --repeat times, the fastest run counts):
          map:merge (also with combined duplicates, into 1,000 keys and
          into one), read by key, emptied by map:remove and listed by
          map:keys (profile saxon), QT3 helper
+  arrays arrays of 100,000 members built by array:append in fold-left,
+         changed by array:put, array:remove and array:insert-before near
+         the end, cut by array:tail and array:subarray, joined, sorted,
+         filtered, folded and flattened (profile saxon), QT3 helper
   xslt   a generated stylesheet (keys, grouping, sorting, numbering,
          recursion, formatting) on the same document with the helper of
          the cross-check (tests/LandrixXmlXsltRun.dpr)
@@ -61,7 +65,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "bench")
 SLOWER = 1.20
 FLOOR = 0.05
-SCENARIOS = ("perf", "xpath", "regex", "hof", "maps", "xslt", "kosit")
+SCENARIOS = ("perf", "xpath", "regex", "hof", "maps", "arrays", "xslt", "kosit")
 
 
 def esc(s):
@@ -149,6 +153,24 @@ MAPS = [
     "let $m := map:merge(for $i in 1 to 100000 return map{$i: $i}) return sum(map:keys($m))",
 ]
 
+ARRAY_NS = "http://www.w3.org/2005/xpath-functions/array"
+ARRAYS = [
+    "array:size(fold-left(1 to 100000, [], function($a, $i) { array:append($a, $i) }))",
+    "let $a := array{1 to 100000} return sum(fold-left(1 to 100000, $a, function($a, $i) { array:put($a, $i, 0) })?*)",
+    "let $a := array{1 to 100000} return array:size(fold-left(1 to 99999, $a, function($a, $i) { array:tail($a) }))",
+    "let $a := array{1 to 100000} return sum((1 to 1000) ! array:size(array:subarray($a, ., 50000)))",
+    "let $a := array{1 to 100000} "
+    "return array:size(fold-left(1 to 50000, $a, function($a, $i) { array:remove($a, array:size($a)) }))",
+    "let $a := array{1 to 100000} "
+    "return array:size(fold-left(1 to 10000, $a, function($a, $i) { array:insert-before($a, array:size($a), $i) }))",
+    "array:size(array:join((1 to 1000) ! array{1 to 100}))",
+    "array:get(array:sort(array{(1 to 100000) ! (-.)}), 1)",
+    "array:size(array:filter(array{1 to 100000}, function($m) { $m mod 3 = 0 }))",
+    "array:fold-left(array{1 to 100000}, 0, function($s, $m) { $s + $m })",
+    "count(array:flatten(array:for-each(array{1 to 100000}, function($m) { [$m, [$m]] })))",
+    "count(array:flatten(fold-left(1 to 100000, [0], function($a, $i) { [$a, $i] })))",
+]
+
 STYLESHEET = """<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
     xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">
   <xsl:output indent="yes"/>
@@ -191,6 +213,7 @@ def workload(scenario, size):
     """A fingerprint of what a scenario measures: stored times of another
     workload are not compared."""
     text = {"perf": str(size), "xpath": repr(XPATH), "regex": repr(REGEX), "hof": repr(HOF), "maps": repr(MAPS),
+            "arrays": repr(ARRAYS),
             "xslt": STYLESHEET,
             "kosit": ""}[scenario] + "|" + repr(ITEMS)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -342,6 +365,8 @@ def main():
                     got = run_qt3(build, "hof", HOF, doc)
                 elif s == "maps":
                     got = run_qt3(build, "maps", MAPS, doc, [("map", MAP_NS)])
+                elif s == "arrays":
+                    got = run_qt3(build, "arrays", ARRAYS, doc, [("array", ARRAY_NS)])
                 elif s == "xslt":
                     got = run_xslt(build, doc)
                 else:

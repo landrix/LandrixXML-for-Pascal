@@ -544,7 +544,10 @@ type
     function CallHigherOrder(Id: TLandrixXmlXPathFunctionId;
       const Input, Second, F: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
+    function SortKey(const Value, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function SortOrder(const Keys: TLandrixXmlXPathSequences): TLandrixXmlXPathIntArray;
     function SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    procedure CheckSortCollation(const Collation: TLandrixXmlXPathSequence; const FunctionName: string);
     function LookupFunctionItem(const Name, Arity: TLandrixXmlXPathItem; Context: Integer;
       Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -601,12 +604,16 @@ type
     { a map or array bound to another evaluator or to a dynamic context of
       this one that has changed: FOER0000 }
     procedure CheckContainer(const Item: TLandrixXmlXPathItem);
-    { Item appended to Output, an array as its members flattened (at any
-      depth, without recursion) }
-    procedure AppendFlattened(var Output: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem);
+    { Item appended to Output (atomized if Atomized), an array as its
+      members flattened; Memo
+      (nil at first, released with FreeFlattenMemo) remembers the arrays
+      flattened into Output during one call }
+    procedure AppendFlattened(var Output: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem;
+      var Memo: Pointer; Atomized: Boolean);
     { the sequence with every array replaced by its members, flattened
-      (sequence normalization, simple content); S itself if it has no
-      array; FOER0000 for an array bound to another evaluator }
+      (sequence normalization, simple content; at any depth, without
+      recursion, an array shared within S read once); S itself if it has
+      no array; FOER0000 for an array bound to another evaluator }
     function FlattenArrays(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { the call of a map (its value for the key) or an array (its member
       at the position) as a function item; Compatible: in XPath 1.0
@@ -628,6 +635,10 @@ type
     function MergeMaps(const Maps, Options: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     function FindInMaps(const Input: TLandrixXmlXPathSequence; const Key: TLandrixXmlXPathItem):
       TLandrixXmlXPathItem;
+    { the functions of the array namespace, the arguments converted to
+      their declared types (LandrixXmlXPathMaps.inc) }
+    function CallArrayFunction(Id: TLandrixXmlXPathFunctionId;
+      const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { AsXPath20: the profile of the definition the type belongs to (the
       function, the variable), not that of the caller }
     function ConvertTo(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
@@ -856,10 +867,10 @@ function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
 { An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
-{ Checks of the storage of maps and arrays for the tests (the switch
-  between their forms, order, sharing, subarrays, colliding keys, the
-  work of many changes, also through the functions of the map
-  namespace): '' if all pass, else the failures, one per line. }
+{ Checks of the storage of maps and arrays for the tests, of what XPath
+  cannot show: the form of maps and arrays (flat, trie, vector, view),
+  colliding keys, the work of the functions of the map and array
+  namespaces: '' if all pass, else the failures, one per line. }
 function LandrixXmlXPathContainerSelfCheck: string;
 { The default of MaxStackBytes (TLandrixXmlXPathEvaluator and
   TLandrixXmlXsltTransformer): on Windows 3/4 of the stack size of the
@@ -1840,7 +1851,8 @@ const
   { the built-ins that call function items (or make them from the static
     context): what they do is not known, as for a dynamic call }
   CallbackFunctions = [xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort,
-    xfnFunctionLookup, xfnMapForEach];
+    xfnFunctionLookup, xfnMapForEach, xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight,
+    xfnArrayForEachPair, xfnArraySort];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
@@ -2987,7 +2999,7 @@ begin
     Exit;
   V := Pointer(Item.Payload);
   P := Pointer(T.Parts);
-  Mask := Integer(Length(FMatchValues)) - 1;
+  Mask := Integer(Length(FMatchValues) - 1);
   I := MatchHash(V, P, Mask);
   while FMatchValues[I] <> nil do
   begin
@@ -3006,15 +3018,17 @@ var
   OldValues, OldTypes: array of Pointer;
   I, J, Mask: Integer;
 begin
-  if 2 * (FMatchCount + 1) > Length(FMatchValues) then
+  if Int64(2) * (Int64(FMatchCount) + 1) > Length(FMatchValues) then
   begin
+    if Length(FMatchValues) >= 1 shl 30 then
+      MemoTooLarge;
     { grown to twice the size, the pairs put in again }
     { copied one by one: the fields have their own array types }
     OldValues := nil;
     OldTypes := nil;
     SetLength(OldValues, Length(FMatchValues));
     SetLength(OldTypes, Length(FMatchValues));
-    for I := 0 to Integer(Length(FMatchValues)) - 1 do
+    for I := 0 to Integer(Length(FMatchValues) - 1) do
     begin
       OldValues[I] := FMatchValues[I];
       OldTypes[I] := FMatchTypes[I];
@@ -3034,7 +3048,7 @@ begin
       raise;
     end;
     Mask := I - 1;
-    for I := 0 to Integer(Length(OldValues)) - 1 do
+    for I := 0 to Integer(Length(OldValues) - 1) do
       if OldValues[I] <> nil then
       begin
         J := MatchHash(OldValues[I], OldTypes[I], Mask);
@@ -3044,7 +3058,7 @@ begin
         FMatchTypes[J] := OldTypes[I];
       end;
   end;
-  Mask := Integer(Length(FMatchValues)) - 1;
+  Mask := Integer(Length(FMatchValues) - 1);
   J := MatchHash(Pointer(Item.Payload), Pointer(T.Parts), Mask);
   while FMatchValues[J] <> nil do
     J := (J + 1) and Mask;
@@ -4005,9 +4019,9 @@ end;
   (flattened); a map or function item cannot be atomized (FOTY0013). }
 function TLandrixXmlXPathEvaluator.Atomize(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  I, J: Integer;
+  I: Integer;
   HasNode: Boolean;
-  Flat: TLandrixXmlXPathSequence;
+  Memo: Pointer;
 begin
   HasNode := False;
   for I := 0 to S.Count - 1 do
@@ -4021,18 +4035,27 @@ begin
     Result := S;
     Exit;
   end;
+  { the items in order, an array flattened and atomized item by item as
+  they are reached (an array shared within S read once,
+  AppendFlattened), so an item that cannot be atomized stops before what
+  follows it is read. An array
+  whose members are empty adds nothing, so (2, [()]) atomizes to one
+  value, also as an operand of arithmetic, where Saxon gives the empty
+  sequence when the operand is computed and the array comes after a
+  number ((2, [()]) ! . * 2; ([()], 2) ! . * 2 is 4 there too). Saxon
+  difference: arith-atomized-array }
   Result := LandrixXmlXPathEmpty;
   SetLength(Result.Items, S.Count);
-  for I := 0 to S.Count - 1 do
-    if S.Items[I].Kind = xikArray then
-    begin
-      Flat := LandrixXmlXPathEmpty;
-      AppendFlattened(Flat, S.Items[I]);
-      for J := 0 to Flat.Count - 1 do
-        AtomizeItem(Flat.Items[J], Result);
-    end
-    else
-      AtomizeItem(S.Items[I], Result);
+  Memo := nil;
+  try
+    for I := 0 to S.Count - 1 do
+      if S.Items[I].Kind = xikArray then
+        AppendFlattened(Result, S.Items[I], Memo, True)
+      else
+        AtomizeItem(S.Items[I], Result);
+  finally
+    FreeFlattenMemo(Memo);
+  end;
 end;
 
 function TLandrixXmlXPathEvaluator.Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
@@ -4925,8 +4948,9 @@ begin
       else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) = xfnInsertBefore then
         Result := (Length(Nodes[Index].Children) = 3) and (MayReturnContext(Nodes, Nodes[Index].Children[0]) or
           MayReturnContext(Nodes, Nodes[Index].Children[2]))
-      { a value of a map, a result of a callback }
-      else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnMapGet, xfnMapForEach] then
+      { a value of a map, a member of an array, a result of a callback }
+      else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnMapGet, xfnMapForEach, xfnArrayGet, xfnArrayHead,
+        xfnArrayFlatten, xfnArrayFoldLeft, xfnArrayFoldRight] then
         Result := True;
     xakVariable:
       { a let binding of "." }
@@ -4971,7 +4995,10 @@ const
     xfnForEach, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnFunctionLookup,
     { the size, the keys and values of a map; map:find gives an array,
       which atomizes to its members }
-    xfnMapSize, xfnMapKeys, xfnMapGet, xfnMapFind, xfnMapForEach];
+    xfnMapSize, xfnMapKeys, xfnMapGet, xfnMapFind, xfnMapForEach,
+    { the size and members of an array, arrays (which atomize to their
+      members), results of callbacks }
+    xfnArraySize .. xfnArraySort];
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers;
     filter and sort keep some of them) }

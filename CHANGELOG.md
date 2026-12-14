@@ -56,6 +56,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `map:put` of an existing key keeps its place, a new key comes last,
   `map:merge` keeps the place where a key occurs first.
   In the Saxon profile 19,553 of 20,768 QT3 cases pass (was 19,303).
+- The functions of the array namespace (F&O 3.1 section 17.3,
+  `http://www.w3.org/2005/xpath-functions/array`) in the `xppSaxon`
+  profile (also XSLT and Schematron): `array:size`, `array:get`,
+  `array:put`, `array:append`, `array:subarray`, `array:remove` (a
+  sequence of positions), `array:insert-before`, `array:head`,
+  `array:tail`, `array:reverse`, `array:join`, `array:flatten`,
+  `array:for-each`, `array:filter` (the callback's result converted to
+  one `xs:boolean`: an `xs:untypedAtomic` cast, FORG0001 if it is no
+  boolean, XPTY0004 for anything but one boolean), `array:fold-left`,
+  `array:fold-right`, `array:for-each-pair` and `array:sort`, with their
+  signatures for named function references, `function-lookup` and
+  `function-available`; FOAY0001 for a position outside the array,
+  FOAY0002 for a negative length. A key function of `array:sort` that
+  returns a map or a function item that is no array (neither can be
+  atomized) raises FOTY0013 as for `sort`, where Saxon reports XPTY0117
+  (README list "XSLT: the specification, not Saxon", mark
+  `sort-key-function`). Arithmetic atomizes an array operand to its
+  members, so `data((2, [()])) * 2` is 4, where Saxon gives the empty
+  sequence (same list, mark `arith-atomized-array`). `array:flatten`
+  and the atomization of arrays read an array shared within their
+  argument once. Arrays built with more than 32 members (or
+  64 items) live in a persistent vector: `array:put`, `array:append` and
+  changes near the end copy one path, parts share the vector, so an
+  array of 100,000 members built by `array:append` in `fold-left`
+  takes linear time; an insertion or removal in the middle and most
+  joins rebuild the member references (README).
+  In the Saxon profile 19,761 of 20,768 QT3 cases pass (was 19,553).
 
 ### Changed
 

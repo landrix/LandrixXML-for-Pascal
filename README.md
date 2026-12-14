@@ -667,10 +667,20 @@ without such a comment and on a comment without an entry.
   `lang#1` does (F&O 3.1 section 1.7.4); Saxon uses the focus of the
   later call (cases in `tests/data/xpath/partialapply/ours.txt`) (mark
   `partial-application-focus`).
-- A key function of `sort` that returns a function item raises FOTY0013
-  (its result is atomized, F&O 3.1 section 2.1); Saxon reports XPTY0117
-  when the key is one function item (cases in
-  `tests/data/xpath/hof/ours.txt`) (mark `sort-key-function`).
+- A key function of `sort` or `array:sort` that returns a map or a
+  function item that is no array raises FOTY0013 (its result is
+  atomized, F&O 3.1 section 2.1, and only an array can be: to its
+  members); Saxon reports XPTY0117 when the key is one such function
+  item (cases in
+  `tests/data/xpath/hof/ours.txt` and `tests/data/xpath/arrays/ours.txt`)
+  (mark `sort-key-function`).
+- An operand of arithmetic is atomized as XPath 3.1 says, an array to
+  its members, so `data((2, [()])) * 2` and
+  `let $s := (2, [()]) return $s * 2` are 4 (the array adds no value);
+  Saxon gives the empty sequence when the operand is computed and the
+  array comes after a number (also `(2, [()]) ! . * 2`; 4 for the
+  literal `(2, [()]) * 2` and for `([()], 2) ! . * 2`) (cases in
+  `tests/data/xpath/arrays/ours.txt`) (mark `arith-atomized-array`).
 - `function-lookup` with a negative arity gives the empty sequence (no
   function has that arity); Saxon gives a function item for the arity
   -1 only (for -2 and -3 it gives the empty sequence too) (cases in
@@ -1378,6 +1388,35 @@ Differences from Xerces, also on purpose:
   order of entries `map:put` of an existing key keeps its place, a new
   key comes last, and `map:merge` keeps the place where a key occurs
   first.
+  The functions of the array namespace (F&O 3.1 section 17.3, namespace
+  `http://www.w3.org/2005/xpath-functions/array`, bound to a prefix in
+  the same way): `array:size`, `array:get`, `array:put`, `array:append`,
+  `array:subarray` (two or three arguments), `array:remove` (a sequence
+  of positions, in any order, duplicates once), `array:insert-before`,
+  `array:head`, `array:tail`, `array:reverse`, `array:join`,
+  `array:flatten` (at any depth, without recursion; an array shared
+  within the argument is read once, as in atomization), `array:for-each`,
+  `array:filter` (the callback's result converted to one `xs:boolean`
+  by the function conversion rules: an `xs:untypedAtomic` is cast, so
+  `'true'` is true and `'yes'` raises FORG0001; anything but one boolean
+  XPTY0004), `array:fold-left`, `array:fold-right`,
+  `array:for-each-pair` and `array:sort` (the rules of `sort` above). A
+  position outside the array raises FOAY0001, a negative length of
+  `array:subarray` FOAY0002. An array is never changed: an array built
+  with up to 32 members (and 64 items) is stored flat, a larger one in a
+  persistent vector of 32-way nodes (`array:put` keeps the form of the
+  array it changes), so `array:put`, `array:append` and
+  the removal or insertion near the end copy one path of the vector,
+  and `array:subarray`, `array:tail` and `array:remove` at the start or
+  the end share the vector (a part of less than a quarter of a large
+  array is copied, so it does not keep the whole array alive; so is the
+  result of changes near the end that leave less than a quarter). An
+  insertion or removal in the middle and `array:join` (unless the first
+  array ends its vector or the others have at most 32 members together)
+  build the result again from the member
+  references (linear in the number of members, the members themselves
+  are shared). An array of 100,000 members built by `array:append` in
+  `fold-left` takes linear time.
   The higher-order functions (F&O 3.1 section 16.2) convert their
   arguments to the declared types, so a callback goes through function
   coercion (`for-each`: `function(item()) as item()*`; `filter`:

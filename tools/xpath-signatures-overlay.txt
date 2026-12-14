@@ -81,6 +81,24 @@ saxon	map:put
 saxon	map:entry
 saxon	map:remove
 saxon	map:for-each
+saxon	array:size
+saxon	array:get
+saxon	array:put
+saxon	array:append
+saxon	array:subarray
+saxon	array:remove
+saxon	array:insert-before
+saxon	array:head
+saxon	array:tail
+saxon	array:reverse
+saxon	array:join
+saxon	array:flatten
+saxon	array:for-each
+saxon	array:filter
+saxon	array:fold-left
+saxon	array:fold-right
+saxon	array:for-each-pair
+saxon	array:sort
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-
@@ -95,6 +113,11 @@ props	fn:max#1	context-dependent
 props	fn:max#2	context-dependent
 props	fn:path#0	context-dependent;focus-dependent
 props	fn:path#1	-
+
+# the catalog gives array:sort two property lists for the arity 2 and none
+# for the arity 3 (the second list belongs to it, as for fn:sort)
+props	array:sort#2	context-dependent
+props	array:sort#3	context-dependent;higher-order
 
 # the rules of these forms contradict their catalog properties: the order
 # of distinct-values is implementation-dependent with a collation too,

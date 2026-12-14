@@ -914,6 +914,12 @@ begin
     'line="2"><text>t</text></assert>' +
     '</rule></pattern>');
   Rules.Free;
+  { a built-in of the array namespace }
+  Rules := SmallRules('<pattern id="A"><rule context="p:a" id="" line="1"><assert id="A1" flag="fatal" ' +
+    'role="" test="exists(function-lookup(QName(''http://www.w3.org/2005/xpath-functions/array'', ''size''), 1))" ' +
+    'line="2"><text>t</text></assert>' +
+    '</rule></pattern>');
+  Rules.Free;
   { the message of an XPath error names the line of the rule set }
   Rules := nil;
   try

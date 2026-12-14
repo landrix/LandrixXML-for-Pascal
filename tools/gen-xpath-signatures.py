@@ -113,6 +113,8 @@ def read_functions():
             prefix = "math"
         elif ident.startswith("xfnMap"):
             prefix = "map"
+        elif ident.startswith("xfnArray"):
+            prefix = "array"
         else:
             prefix = "fn"
         result.append((ident, prefix, name))
@@ -173,7 +175,7 @@ def read_catalog_forms(root):
 
 
 def split_qname(text, line_no):
-    m = re.match(r"^(fn|math|map|xs):([\w.-]+)(?:#(\d+))?$", text)
+    m = re.match(r"^(fn|math|map|array|xs):([\w.-]+)(?:#(\d+))?$", text)
     if not m:
         fail("overlay line %d: bad form %r" % (line_no, text))
     return m.group(1), m.group(2), (int(m.group(3)) if m.group(3) is not None else None)

@@ -2196,106 +2196,139 @@ begin
     Result := 0;
 end;
 
-{ fn:sort: the keys (the atomized items, or the results of the coerced
-  key function Key), untypedAtomic compared as xs:string, then a stable
-  merge sort of the positions (bottom up, without recursion) }
-function TLandrixXmlXPathEvaluator.SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+{ The sort key of an item (fn:sort) or a member (array:sort) Value: Value
+  atomized, or the result of the coerced key function Key; each
+  xs:untypedAtomic as an xs:string }
+function TLandrixXmlXPathEvaluator.SortKey(const Value, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  Keys, CallArgs: array of TLandrixXmlXPathSequence;
-  Order, Work, Swap: array of Integer;
-  I, J, Count, Width, Lo, Mid, Hi, L, R, K: Integer;
+  CallArgs: array of TLandrixXmlXPathSequence;
+  J: Integer;
   Copied: Boolean;
 begin
-  Count := Input.Count;
-  Keys := nil;
-  CallArgs := nil;
-  Order := nil;
+  if Key.Count > 0 then
+  begin
+    CallArgs := nil;
+    SetLength(CallArgs, 1);
+    CallArgs[0] := Value;
+    { the coerced key function atomizes its result (F&O 3.1 section
+      2.1): an array to its members, a map or another function item is
+      FOTY0013, where Saxon reports XPTY0117 for a key of one such item.
+      Saxon difference: sort-key-function }
+    Result := CallFunctionItem(Key.Items[0], CallArgs);
+  end
+  else
+    Result := Atomize(Value);
+  Copied := False;
+  for J := 0 to Result.Count - 1 do
+    if Result.Items[J].Kind = xikUntypedAtomic then
+    begin
+      { a copy first: the array may be shared }
+      if not Copied then
+        Result.Items := Copy(Result.Items, 0, Result.Count);
+      Copied := True;
+      Result.Items[J].Kind := xikString;
+    end;
+end;
+
+{ The stable order of the sort keys Keys (CompareSortKeys): the
+  positions, a merge sort from the bottom up (without recursion) }
+function TLandrixXmlXPathEvaluator.SortOrder(const Keys: TLandrixXmlXPathSequences): TLandrixXmlXPathIntArray;
+var
+  Work, Swap: TLandrixXmlXPathIntArray;
+  I, Count, Width, Lo, Mid, Hi, L, R, K: Integer;
+begin
+  Count := Integer(Length(Keys));
+  Result := nil;
   Work := nil;
   Swap := nil;
-  SetLength(Keys, Count);
-  SetLength(CallArgs, 1);
-  for I := 0 to Count - 1 do
-  begin
-    if Key.Count > 0 then
-    begin
-      CallArgs[0] := SingleSeq(Input.Items[I]);
-      { the coerced key function atomizes its result: a function item
-        there is FOTY0013 (F&O 3.1 section 2.1), where Saxon reports
-        XPTY0117 for a key of one function item. Saxon difference:
-        sort-key-function }
-      Keys[I] := CallFunctionItem(Key.Items[0], CallArgs);
-    end
-    else
-      Keys[I] := Atomize(SingleSeq(Input.Items[I]));
-    Copied := False;
-    for J := 0 to Keys[I].Count - 1 do
-      if Keys[I].Items[J].Kind = xikUntypedAtomic then
-      begin
-        { a copy first: the array may be shared }
-        if not Copied then
-          Keys[I].Items := Copy(Keys[I].Items, 0, Keys[I].Count);
-        Copied := True;
-        Keys[I].Items[J].Kind := xikString;
-      end;
-  end;
-  SetLength(Order, Count);
+  SetLength(Result, Count);
   SetLength(Work, Count);
   for I := 0 to Count - 1 do
-    Order[I] := I;
+    Result[I] := I;
   Width := 1;
   while Width < Count do
   begin
     Lo := 0;
     while Lo < Count do
     begin
-      Mid := Lo + Width;
-      if Mid > Count then
-        Mid := Count;
-      Hi := Mid + Width;
-      if Hi > Count then
-        Hi := Count;
+      { clamped before the sum could pass MaxInt }
+      if Width >= Count - Lo then
+        Mid := Count
+      else
+        Mid := Lo + Width;
+      if Width >= Count - Mid then
+        Hi := Count
+      else
+        Hi := Mid + Width;
       L := Lo;
       R := Mid;
       K := Lo;
       while (L < Mid) and (R < Hi) do
       begin
         { the left one first unless the right one is less: stable }
-        if CompareSortKeys(Keys[Order[R]], Keys[Order[L]]) < 0 then
+        if CompareSortKeys(Keys[Result[R]], Keys[Result[L]]) < 0 then
         begin
-          Work[K] := Order[R];
+          Work[K] := Result[R];
           Inc(R);
         end
         else
         begin
-          Work[K] := Order[L];
+          Work[K] := Result[L];
           Inc(L);
         end;
         Inc(K);
       end;
       while L < Mid do
       begin
-        Work[K] := Order[L];
+        Work[K] := Result[L];
         Inc(L);
         Inc(K);
       end;
       while R < Hi do
       begin
-        Work[K] := Order[R];
+        Work[K] := Result[R];
         Inc(R);
         Inc(K);
       end;
       Lo := Hi;
     end;
-    Swap := Order;
-    Order := Work;
+    Swap := Result;
+    Result := Work;
     Work := Swap;
-    Width := Width * 2;
+    if Width > Count div 2 then
+      Width := Count
+    else
+      Width := Width * 2;
   end;
+end;
+
+{ fn:sort: the keys of the items (SortKey), then their stable order }
+function TLandrixXmlXPathEvaluator.SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Keys: TLandrixXmlXPathSequences;
+  Order: TLandrixXmlXPathIntArray;
+  I: Integer;
+begin
+  Keys := nil;
+  SetLength(Keys, Input.Count);
+  for I := 0 to Input.Count - 1 do
+    Keys[I] := SortKey(SingleSeq(Input.Items[I]), Key);
+  Order := SortOrder(Keys);
   Result.Items := nil;
-  SetLength(Result.Items, Count);
-  Result.Count := Count;
-  for I := 0 to Count - 1 do
+  SetLength(Result.Items, Input.Count);
+  Result.Count := Input.Count;
+  for I := 0 to Input.Count - 1 do
     Result.Items[I] := Input.Items[Order[I]];
+end;
+
+{ the collation argument of fn:sort and array:sort: the code point
+  collation or the empty sequence (FOCH0002 for another one) }
+procedure TLandrixXmlXPathEvaluator.CheckSortCollation(const Collation: TLandrixXmlXPathSequence;
+  const FunctionName: string);
+begin
+  if (Collation.Count > 0) and (Collation.Items[0].Text <> CodepointCollation) then
+    Fail('FOCH0002', FunctionName + ': the collation ' + LandrixXmlUtf8ToString(Collation.Items[0].Text) +
+      ' is not supported (only the code point collation)');
 end;
 
 { fn:function-lookup: the function Name#Arity of the static context of
@@ -3973,12 +4006,7 @@ begin
       begin
         A := Arg(0);
         if ArgCount > 1 then
-        begin
-          B := SigArg(1);
-          if (B.Count > 0) and (B.Items[0].Text <> CodepointCollation) then
-            Fail('FOCH0002', Name + ': the collation ' + LandrixXmlUtf8ToString(B.Items[0].Text) +
-              ' is not supported (only the code point collation)');
-        end;
+          CheckSortCollation(SigArg(1), Name);
         if ArgCount > 2 then
           Result := SortSequence(A, SigArg(2))
         else
@@ -4001,6 +4029,14 @@ begin
         for I := 0 to ArgCount - 1 do
           MapArgs[I] := SigArg(I);
         Result := CallMapFunction(Id, MapArgs);
+      end;
+    xfnArraySize .. xfnArraySort:
+      begin
+        MapArgs := nil;
+        SetLength(MapArgs, ArgCount);
+        for I := 0 to ArgCount - 1 do
+          MapArgs[I] := SigArg(I);
+        Result := CallArrayFunction(Id, MapArgs);
       end;
     xfnFunctionName, xfnFunctionArity:
       begin

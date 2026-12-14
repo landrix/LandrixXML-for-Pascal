@@ -1,0 +1,24 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+; Saxon difference: sort-key-function. The key function's result is
+; atomized (function coercion), so a map or a function item that is no
+; array there is FOTY0013 (an array is atomized to its members);
+; Saxon reports XPTY0117 when the key is one such function item (a map
+; or a function that is no array).
+# array:sort([1, 2], (), function($m) { abs#1 })
+error FOTY0013
+# count(sort((1, 2), (), function($x) { map{} }))
+error FOTY0013
+# array:sort([1, 2], (), function($m) { map{} })
+error FOTY0013
+; Saxon difference: arith-atomized-array. An operand of arithmetic is
+; atomized, an array to its members, so (2, [()]) gives the one value 2;
+; Saxon gives the empty sequence when the operand is computed and the
+; array comes after a number (the literal operand and ([()], 2) ! . * 2,
+; equal cases, in c.txt).
+# data((2, [()])) * 2
+xs:integer 4
+# let $s := (2, [()]) return $s * 2
+xs:integer 4
+# (2, [()]) ! . * 2
+xs:integer 4

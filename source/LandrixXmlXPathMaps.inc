@@ -13,8 +13,10 @@
 const
   { a map of up to this many entries is a flat array }
   MapFlatMax = 16;
-  { an array of up to this many members is flat }
+  { an array of up to this many members with up to ArrayFlatItems items
+    together is flat }
   ArrayFlatMax = 32;
+  ArrayFlatItems = 64;
   { the shift from which a trie node of a map is a collision bucket (the
     hash has 32 bits, 5 per level) }
   HamtShiftLimit = 32;
@@ -61,6 +63,8 @@ type
   TArrayMembers = TLandrixXmlXPathSequences;
   { what members are bound to (SequenceBinding), one per member }
   TMemberBindings = array of Integer;
+  { positions of members, numbered from 0 }
+  TArrayPositions = array of Integer;
 
   { The payload of a map (Kind xikMap). Up to MapFlatMax entries it is a
     flat array in insertion order, above a hash array mapped trie (32
@@ -104,11 +108,14 @@ type
   end;
 
   { The payload of an array (Kind xikArray). Up to ArrayFlatMax members
-    it is flat: the items of all members in one array and the end of
-    each member; above a persistent vector (a trie of 32 ways with a
-    tail of up to 32 members) of which the array shows Count members
-    from Offset on (a subarray shares the vector). Members are numbered
-    from 0 here. }
+    with up to ArrayFlatItems items together it is flat: the items of all
+    members in one array and the end of each member; otherwise a
+    persistent vector (a trie of 32 ways with a tail of up to 32
+    members) of which the array shows Count members from Offset on (a
+    subarray shares the vector). The vector keeps what each member is
+    bound to (SequenceBinding) with it and each of its nodes the counts
+    of its bound members, so that a change or a part reads no member
+    again. Members are numbered from 0 here. }
   TArrayValue = class(TInterfacedObject, ILandrixXmlXPathValue)
   private
     FCount: Integer;
@@ -117,6 +124,8 @@ type
     FRoot: ILandrixXmlXPathValue;
     FShift: Integer;
     FTail: TArrayMembers;
+    { what the members of the tail are bound to (nil: none is) }
+    FTailBindings: TMemberBindings;
     FSize: Integer;
     FOffset: Integer;
     FOwner: IInterface;
@@ -143,9 +152,11 @@ type
     { Member before the member Index (Index = Count: at the end) }
     function InsertBefore(Index: Integer; const Member: TLandrixXmlXPathSequence;
       Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
-    function Remove(Index: Integer): TLandrixXmlXPathItem;
-    { this array followed by the members of Other (an array item) }
-    function Join(const Other: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+    { without the members at Indexes[0 .. Count - 1] (ascending, distinct,
+      in range) }
+    function RemoveAt(const Indexes: TArrayPositions; Count: Integer): TLandrixXmlXPathItem;
+    { the members in the reverse order }
+    function Reverse: TLandrixXmlXPathItem;
     property Owner: IInterface read FOwner;
     property ContextOwner: IInterface read FContextOwner;
   end;
@@ -188,10 +199,14 @@ type
     FCount: Integer;
     FOwner: IInterface;
     FContextOwner: IInterface;
+    procedure Grow;
   public
     constructor Create(Evaluator: TLandrixXmlXPathEvaluator);
     property Count: Integer read FCount;
     procedure Add(const Member: TLandrixXmlXPathSequence);
+    { a member of an array whose owners are Owner and ContextOwner, shared
+      (its items are never appended to in place), bound as Binding says }
+    procedure AddMember(const Member: TLandrixXmlXPathSequence; Binding: Integer; const Owner, ContextOwner: IInterface);
     { the member Index once more, its items shared, its owners and
       binding taken over (relies on members never being appended to in
       place: each is a copy of exact length, see ArrayOfBoundMembers) }
@@ -214,12 +229,15 @@ type
     function Instance: TObject;
   end;
 
-  { A node of the vector of an array: the members of a leaf, the child
-    nodes of an inner node }
+  { A node of the vector of an array: the members of a leaf and what
+    they are bound to (nil: none is), the child nodes of an inner node;
+    the members of its subtree bound to an owner, to a context owner }
   TVecNode = class(TInterfacedObject, ILandrixXmlXPathValue)
   public
     Children: TValueRefs;
     Members: TArrayMembers;
+    Bindings: TMemberBindings;
+    OwnerSum, ContextSum: Integer;
     function Instance: TObject;
   end;
 
@@ -487,6 +505,8 @@ end;
   of the binding B }
 procedure CountBinding(B, Delta: Integer; var OwnerCount, ContextCount: Integer);
 begin
+  { a binding read: counted as work }
+  CountCopies(1);
   if (B and 1) <> 0 then
     Inc(OwnerCount, Delta);
   if (B and 2) <> 0 then
@@ -1120,12 +1140,15 @@ begin
     Lo := 0;
     while Lo < Count do
     begin
-      Mid := Lo + Width;
-      if Mid > Count then
-        Mid := Count;
-      Hi := Mid + Width;
-      if Hi > Count then
-        Hi := Count;
+      { clamped before the sum could pass MaxInt }
+      if Width >= Count - Lo then
+        Mid := Count
+      else
+        Mid := Lo + Width;
+      if Width >= Count - Mid then
+        Hi := Count
+      else
+        Hi := Mid + Width;
       I := Lo;
       J := Mid;
       K := Lo;
@@ -1147,7 +1170,10 @@ begin
     end;
     for I := 0 to Count - 1 do
       Index[I] := Temp[I];
-    Width := Width * 2;
+    if Width > Count div 2 then
+      Width := Count
+    else
+      Width := Width * 2;
   end;
   Copied := nil;
   SetLength(Copied, Count);
@@ -1591,6 +1617,53 @@ begin
     Result := ((Size - 1) shr 5) shl 5;
 end;
 
+{ what the member I of the bindings B is bound to (nil: no member is) }
+function BindingAt(const B: TMemberBindings; I: Integer): Integer;
+begin
+  CountCopies(1);
+  if B = nil then
+    Result := 0
+  else
+    Result := B[I];
+end;
+
+{ the binding of the member I of B (of Count members) set to Value; B is
+  made when a member is bound for the first time }
+procedure SetBinding(var B: TMemberBindings; Count, I, Value: Integer);
+var
+  J: Integer;
+begin
+  if B = nil then
+  begin
+    if Value = 0 then
+      Exit;
+    SetLength(B, Count);
+    for J := 0 to Count - 1 do
+      B[J] := 0;
+  end;
+  B[I] := Value;
+end;
+
+{ the counts of the bound members of N from its children or its members }
+procedure VecSums(N: TVecNode);
+var
+  I: Integer;
+  C: TVecNode;
+begin
+  N.OwnerSum := 0;
+  N.ContextSum := 0;
+  if N.Children <> nil then
+    for I := 0 to Integer(Length(N.Children)) - 1 do
+    begin
+      C := VecOf(N.Children[I]);
+      Inc(N.OwnerSum, C.OwnerSum);
+      Inc(N.ContextSum, C.ContextSum);
+    end
+  else if N.Bindings <> nil then
+    for I := 0 to Integer(Length(N.Bindings)) - 1 do
+      CountBinding(N.Bindings[I], 1, N.OwnerSum, N.ContextSum);
+end;
+
 { a copy of N (freed on an error, as HamtCopy) }
 function VecCopy(N: TVecNode): TVecNode;
 begin
@@ -1598,27 +1671,28 @@ begin
   try
     Result.Children := Copy(N.Children, 0, Length(N.Children));
     Result.Members := Copy(N.Members, 0, Length(N.Members));
+    Result.Bindings := Copy(N.Bindings, 0, Length(N.Bindings));
   except
     Result.Free;
     raise;
   end;
+  Result.OwnerSum := N.OwnerSum;
+  Result.ContextSum := N.ContextSum;
   CountCopies(Integer(Length(N.Children)) + Integer(Length(N.Members)));
 end;
 
-{ the member I of the trie (I before the tail) }
-function VecGet(Root: TVecNode; Shift, I: Integer): TLandrixXmlXPathSequence;
+{ the leaf of the trie that holds the member I (I before the tail) }
+function VecLeaf(Root: TVecNode; Shift, I: Integer): TVecNode;
 var
-  N: TVecNode;
   Level: Integer;
 begin
-  N := Root;
+  Result := Root;
   Level := Shift;
   while Level > 0 do
   begin
-    N := TVecNode(N.Children[(I shr Level) and 31].Instance);
+    Result := TVecNode(Result.Children[(I shr Level) and 31].Instance);
     Dec(Level, 5);
   end;
-  Result := N.Members[I and 31];
 end;
 
 { the path from Level down to the leaf Leaf }
@@ -1640,6 +1714,8 @@ begin
     raise;
   end;
   Result.Children[0] := Sub;
+  Result.OwnerSum := Leaf.OwnerSum;
+  Result.ContextSum := Leaf.ContextSum;
 end;
 
 { Parent (on Level) with the full leaf Leaf added as the last leaf of a
@@ -1665,10 +1741,13 @@ begin
     raise;
   end;
   Result.Children[Sub] := Insert;
+  VecSums(Result);
 end;
 
-{ the trie with member I (before the tail) replaced }
-function VecAssoc(Level: Integer; N: TVecNode; I: Integer; const M: TLandrixXmlXPathSequence): TVecNode;
+{ the trie with the member I (before the tail) replaced by M, bound as
+  Binding says }
+function VecAssoc(Level: Integer; N: TVecNode; I: Integer; const M: TLandrixXmlXPathSequence;
+  Binding: Integer): TVecNode;
 var
   Sub: Integer;
   Child: ILandrixXmlXPathValue;
@@ -1676,36 +1755,94 @@ begin
   if Level = 0 then
   begin
     Result := VecCopy(N);
-    Result.Members[I and 31] := M;
+    try
+      Result.Members[I and 31] := M;
+      SetBinding(Result.Bindings, Integer(Length(Result.Members)), I and 31, Binding);
+    except
+      Result.Free;
+      raise;
+    end;
+    VecSums(Result);
     Exit;
   end;
   Sub := (I shr Level) and 31;
-  Child := VecAssoc(Level - 5, TVecNode(N.Children[Sub].Instance), I, M);
+  Child := VecAssoc(Level - 5, TVecNode(N.Children[Sub].Instance), I, M, Binding);
   Result := VecCopy(N);
   Result.Children[Sub] := Child;
+  VecSums(Result);
 end;
 
-{ the members of a large array, Count from its Offset on (shared) }
-procedure VecMembers(A: TArrayValue; var Output: TArrayMembers);
+{ the members Lo to Hi - 1 of the subtree N (on Level; Base its first
+  member) that are bound to the owner, to the context owner, added to
+  OwnerCount and ContextCount: a child inside the range by its counts,
+  one across a bound of it member by member (at most two per level) }
+procedure VecCountRange(N: TVecNode; Level: Integer; Base, Lo, Hi: Int64; var OwnerCount, ContextCount: Integer);
 var
-  I, U, TailOff: Integer;
-  Root: TVecNode;
+  J, First, Last: Integer;
+  Width, ChildBase: Int64;
+  C: TVecNode;
 begin
-  TailOff := VecTailOffset(A.FSize);
-  Root := VecOf(A.FRoot);
-  for I := 0 to A.FCount - 1 do
+  if Level = 0 then
   begin
-    U := A.FOffset + I;
-    if U >= TailOff then
-      Output[I] := A.FTail[U - TailOff]
+    if N.Bindings = nil then
+      Exit;
+    First := 0;
+    if Lo > Base then
+      First := Integer(Lo - Base);
+    Last := Integer(Length(N.Bindings));
+    if Hi - Base < Last then
+      Last := Integer(Hi - Base);
+    for J := First to Last - 1 do
+      CountBinding(N.Bindings[J], 1, OwnerCount, ContextCount);
+    CountCopies(Last - First);
+    Exit;
+  end;
+  CountCopies(Integer(Length(N.Children)));
+  Width := Int64(1) shl Level;
+  for J := 0 to Integer(Length(N.Children)) - 1 do
+  begin
+    ChildBase := Base + J * Width;
+    if (ChildBase >= Hi) or (ChildBase + Width <= Lo) then
+      Continue;
+    C := VecOf(N.Children[J]);
+    if (ChildBase >= Lo) and (ChildBase + Width <= Hi) then
+    begin
+      Inc(OwnerCount, C.OwnerSum);
+      Inc(ContextCount, C.ContextSum);
+    end
     else
-      Output[I] := VecGet(Root, A.FShift, U);
+      VecCountRange(C, Level - 5, ChildBase, Lo, Hi, OwnerCount, ContextCount);
   end;
 end;
 
-{ A gets the vector of the members M[0 .. Count - 1] (more than 32),
-  every node made once }
-procedure VecBuild(A: TArrayValue; const M: TArrayMembers; Count: Integer);
+{ the members From to From + Count - 1 of the vector of A that are bound
+  to its owner, to its context owner }
+procedure VecCount(A: TArrayValue; From, Count: Integer; out OwnerCount, ContextCount: Integer);
+var
+  TailOff, I, Lo, Hi: Integer;
+begin
+  OwnerCount := 0;
+  ContextCount := 0;
+  TailOff := VecTailOffset(A.FSize);
+  Lo := From;
+  Hi := From + Count;
+  if Lo < TailOff then
+  begin
+    if Hi < TailOff then
+      VecCountRange(VecOf(A.FRoot), A.FShift, 0, Lo, Hi, OwnerCount, ContextCount)
+    else
+      VecCountRange(VecOf(A.FRoot), A.FShift, 0, Lo, TailOff, OwnerCount, ContextCount);
+    Lo := TailOff;
+  end;
+  if A.FTailBindings <> nil then
+    for I := Lo to Hi - 1 do
+      CountBinding(A.FTailBindings[I - TailOff], 1, OwnerCount, ContextCount);
+end;
+
+{ A gets the vector of the members M[0 .. Count - 1] (more than fit a
+  flat array), bound as Bindings says (nil: none is), every node made
+  once }
+procedure VecBuild(A: TArrayValue; const M: TArrayMembers; const Bindings: TMemberBindings; Count: Integer);
 var
   TailOff, Leaves, I, K, Groups: Integer;
   Level, Parents: TValueRefs;
@@ -1713,6 +1850,8 @@ var
 begin
   TailOff := VecTailOffset(Count);
   A.FTail := Copy(M, TailOff, Count - TailOff);
+  if Bindings <> nil then
+    A.FTailBindings := Copy(Bindings, TailOff, Count - TailOff);
   A.FSize := Count;
   A.FOffset := 0;
   A.FCount := Count;
@@ -1725,6 +1864,9 @@ begin
     N := TVecNode.Create;
     Level[I] := N;
     N.Members := Copy(M, 32 * I, 32);
+    if Bindings <> nil then
+      N.Bindings := Copy(Bindings, 32 * I, 32);
+    VecSums(N);
   end;
   if Leaves = 0 then
   begin
@@ -1745,6 +1887,7 @@ begin
       if K > 32 then
         K := 32;
       N.Children := Copy(Level, 32 * I, K);
+      VecSums(N);
     end;
     if Groups = 1 then
     begin
@@ -1754,6 +1897,142 @@ begin
     Level := Parents;
     Inc(A.FShift, 5);
   end;
+end;
+
+{ the full tail of R (32 members; R.FSize counts them) made the last leaf
+  of the trie; the tail is empty then }
+procedure VecPushTail(R: TArrayValue);
+var
+  Leaf, Root: TVecNode;
+  LeafRef, RootRef: ILandrixXmlXPathValue;
+begin
+  LeafRef := TVecNode.Create;
+  Leaf := TVecNode(LeafRef.Instance);
+  Leaf.Members := R.FTail;
+  Leaf.Bindings := R.FTailBindings;
+  VecSums(Leaf);
+  if (R.FSize shr 5) > (1 shl R.FShift) then
+  begin
+    Root := TVecNode.Create;
+    RootRef := Root;
+    SetLength(Root.Children, 2);
+    Root.Children[0] := R.FRoot;
+    Root.Children[1] := VecPath(R.FShift, Leaf);
+    VecSums(Root);
+    Inc(R.FShift, 5);
+  end
+  else
+    RootRef := VecPushLeaf(R.FSize, R.FShift, VecOf(R.FRoot), Leaf);
+  R.FRoot := RootRef;
+  R.FTail := nil;
+  R.FTailBindings := nil;
+end;
+
+{ the vector of R with its member U (a member of the vector) replaced by
+  M, bound as Binding says }
+procedure VecPut(R: TArrayValue; U: Integer; const M: TLandrixXmlXPathSequence; Binding: Integer);
+var
+  TailOff: Integer;
+  Root: ILandrixXmlXPathValue;
+begin
+  TailOff := VecTailOffset(R.FSize);
+  if U >= TailOff then
+  begin
+    R.FTail := Copy(R.FTail, 0, Length(R.FTail));
+    R.FTailBindings := Copy(R.FTailBindings, 0, Length(R.FTailBindings));
+    CountCopies(Integer(Length(R.FTail)));
+    R.FTail[U - TailOff] := M;
+    SetBinding(R.FTailBindings, Integer(Length(R.FTail)), U - TailOff, Binding);
+  end
+  else
+  begin
+    Root := VecAssoc(R.FShift, VecOf(R.FRoot), U, M, Binding);
+    R.FRoot := Root;
+  end;
+end;
+
+{ the vector of R with M added at its end, bound as Binding says }
+procedure VecPush(R: TArrayValue; const M: TLandrixXmlXPathSequence; Binding: Integer);
+var
+  TailLength: Integer;
+begin
+  TailLength := R.FSize - VecTailOffset(R.FSize);
+  if TailLength = 32 then
+  begin
+    VecPushTail(R);
+    TailLength := 0;
+  end;
+  R.FTail := Copy(R.FTail, 0, TailLength);
+  CountCopies(TailLength);
+  SetLength(R.FTail, TailLength + 1);
+  R.FTail[TailLength] := M;
+  if R.FTailBindings <> nil then
+  begin
+    R.FTailBindings := Copy(R.FTailBindings, 0, TailLength);
+    SetLength(R.FTailBindings, TailLength + 1);
+    R.FTailBindings[TailLength] := 0;
+  end;
+  SetBinding(R.FTailBindings, TailLength + 1, TailLength, Binding);
+  Inc(R.FSize);
+end;
+
+{ the members M[0 .. Count - 1], bound as Bindings says (nil: none is),
+  added at the end of the vector of R, which ends with the vector and
+  belongs to the caller alone: the tail is copied once and filled in
+  place, each full tail becomes a leaf (a constant amount of work per
+  member) }
+procedure VecPushMany(R: TArrayValue; const M: TArrayMembers; const Bindings: TMemberBindings; Count: Integer);
+var
+  TailLength, I, J: Integer;
+  Tail: TArrayMembers;
+  TailBindings: TMemberBindings;
+begin
+  TailLength := R.FSize - VecTailOffset(R.FSize);
+  Tail := Copy(R.FTail, 0, TailLength);
+  SetLength(Tail, 32);
+  TailBindings := nil;
+  if R.FTailBindings <> nil then
+  begin
+    TailBindings := Copy(R.FTailBindings, 0, TailLength);
+    SetLength(TailBindings, 32);
+    for J := TailLength to 31 do
+      TailBindings[J] := 0;
+  end;
+  CountCopies(TailLength);
+  for I := 0 to Count - 1 do
+  begin
+    if TailLength = 32 then
+    begin
+      R.FTail := Tail;
+      R.FTailBindings := TailBindings;
+      VecPushTail(R);
+      Tail := nil;
+      SetLength(Tail, 32);
+      TailBindings := nil;
+      TailLength := 0;
+    end;
+    Tail[TailLength] := M[I];
+    if BindingAt(Bindings, I) <> 0 then
+    begin
+      if TailBindings = nil then
+      begin
+        SetLength(TailBindings, 32);
+        for J := 0 to 31 do
+          TailBindings[J] := 0;
+      end;
+      TailBindings[TailLength] := Bindings[I];
+      CountBinding(Bindings[I], 1, R.FOwnerCount, R.FContextCount);
+    end;
+    Inc(TailLength);
+    Inc(R.FSize);
+    Inc(R.FCount);
+  end;
+  CountCopies(Count);
+  SetLength(Tail, TailLength);
+  if TailBindings <> nil then
+    SetLength(TailBindings, TailLength);
+  R.FTail := Tail;
+  R.FTailBindings := TailBindings;
 end;
 
 { --- arrays ------------------------------------------------------------------ }
@@ -1768,7 +2047,8 @@ begin
   Result := FRoot = nil;
 end;
 
-{ the member Index (in range), sharing its items }
+{ the member Index (in range), sharing its items (of a flat array a copy
+  of them) }
 function ArrayMember(A: TArrayValue; Index: Integer): TLandrixXmlXPathSequence;
 var
   First, U, TailOff: Integer;
@@ -1789,52 +2069,148 @@ begin
   if U >= TailOff then
     Result := A.FTail[U - TailOff]
   else
-    Result := VecGet(VecOf(A.FRoot), A.FShift, U);
+    Result := VecLeaf(VecOf(A.FRoot), A.FShift, U).Members[U and 31];
+end;
+
+{ what the member Index (in range) is bound to: kept with the members of
+  a vector; a member of a flat array (at most ArrayFlatItems items for
+  all) read }
+function MemberBinding(A: TArrayValue; Index: Integer): Integer;
+var
+  U, TailOff: Integer;
+begin
+  if A.FRoot = nil then
+  begin
+    Result := SequenceBinding(ArrayMember(A, Index));
+    Exit;
+  end;
+  U := A.FOffset + Index;
+  TailOff := VecTailOffset(A.FSize);
+  if U >= TailOff then
+    Result := BindingAt(A.FTailBindings, U - TailOff)
+  else
+    Result := BindingAt(VecLeaf(VecOf(A.FRoot), A.FShift, U).Bindings, U and 31);
+end;
+
+{ the members Start to Start + Count - 1 of A put into M from At on
+  (shared; of a flat array copies of their items), and if Bindings is
+  not nil what they are bound to into Bindings from At on (MemberBinding) }
+procedure GetMembers(A: TArrayValue; Start, Count: Integer; var M: TArrayMembers; var Bindings: TMemberBindings;
+  At: Integer);
+var
+  I, U, TailOff: Integer;
+  Leaf: TVecNode;
+begin
+  if A.FRoot = nil then
+  begin
+    for I := 0 to Count - 1 do
+    begin
+      M[At + I] := ArrayMember(A, Start + I);
+      if Bindings <> nil then
+        Bindings[At + I] := SequenceBinding(M[At + I]);
+    end;
+    Exit;
+  end;
+  CountCopies(Count);
+  TailOff := VecTailOffset(A.FSize);
+  Leaf := nil;
+  for I := 0 to Count - 1 do
+  begin
+    U := A.FOffset + Start + I;
+    if U >= TailOff then
+    begin
+      M[At + I] := A.FTail[U - TailOff];
+      if Bindings <> nil then
+        Bindings[At + I] := BindingAt(A.FTailBindings, U - TailOff);
+    end
+    else
+    begin
+      if (Leaf = nil) or ((U and 31) = 0) then
+        Leaf := VecLeaf(VecOf(A.FRoot), A.FShift, U);
+      M[At + I] := Leaf.Members[U and 31];
+      if Bindings <> nil then
+        Bindings[At + I] := BindingAt(Leaf.Bindings, U and 31);
+    end;
+  end;
 end;
 
 { all members of A (shared) }
 procedure ArrayMembersOf(A: TArrayValue; out M: TArrayMembers);
 var
-  I: Integer;
+  NoBindings: TMemberBindings;
 begin
   M := nil;
+  NoBindings := nil;
   SetLength(M, A.FCount);
-  if A.FRoot = nil then
+  GetMembers(A, 0, A.FCount, M, NoBindings, 0);
+end;
+
+{ the members of A and, if A is bound, what each is bound to (nil
+  otherwise) }
+procedure ArrayMembersAndBindings(A: TArrayValue; out M: TArrayMembers; out Bindings: TMemberBindings);
+begin
+  M := nil;
+  Bindings := nil;
+  SetLength(M, A.FCount);
+  if (A.FOwner <> nil) or (A.FContextOwner <> nil) then
+    SetLength(Bindings, A.FCount);
+  GetMembers(A, 0, A.FCount, M, Bindings, 0);
+end;
+
+{ True if the members M[0 .. Count - 1] make a flat array: at most
+  ArrayFlatMax members with at most ArrayFlatItems items together (so
+  that a change of a flat array copies little) }
+function FitsFlat(const M: TArrayMembers; Count: Integer): Boolean;
+var
+  I, N: Integer;
+begin
+  Result := False;
+  if Count > ArrayFlatMax then
+    Exit;
+  N := 0;
+  for I := 0 to Count - 1 do
   begin
-    for I := 0 to A.FCount - 1 do
-      M[I] := ArrayMember(A, I);
-  end
-  else
-    VecMembers(A, M);
+    if M[I].Count > ArrayFlatItems - N then
+      Exit;
+    Inc(N, M[I].Count);
+  end;
+  Result := True;
 end;
 
 { An array of the members M[0 .. Count - 1], flat or a vector. Their
   items are never appended to in place (each member is a copy of exact
   length, so an append makes a new array of items); members may share
-  them with each other (TArrayBuilder.AddAgain). Bindings: what each
-  member is bound to (SequenceBinding), nil to read the members }
+  them with each other and with other arrays. Bindings: what each member
+  is bound to (SequenceBinding), nil to read the members if the array
+  is bound (Owner or ContextOwner) }
 function ArrayOfBoundMembers(const M: TArrayMembers; const Bindings: TMemberBindings; Count: Integer;
   const Owner, ContextOwner: IInterface): TLandrixXmlXPathItem;
 var
   A: TArrayValue;
   Item: TLandrixXmlXPathItem;
   I, J, N: Integer;
+  B: TMemberBindings;
 begin
   A := TArrayValue.Create;
   Item := ArrayItemOf(A);
   A.FOwner := Owner;
   A.FContextOwner := ContextOwner;
+  B := nil;
   if (Owner <> nil) or (ContextOwner <> nil) then
   begin
+    B := Bindings;
+    if B = nil then
+    begin
+      SetLength(B, Count);
+      for I := 0 to Count - 1 do
+        B[I] := SequenceBinding(M[I]);
+    end;
     for I := 0 to Count - 1 do
-      if Bindings <> nil then
-        CountBinding(Bindings[I], 1, A.FOwnerCount, A.FContextCount)
-      else
-        CountBinding(SequenceBinding(M[I]), 1, A.FOwnerCount, A.FContextCount);
+      CountBinding(B[I], 1, A.FOwnerCount, A.FContextCount);
     DropUnbound(A.FOwner, A.FContextOwner, A.FOwnerCount, A.FContextCount);
   end;
   CountCopies(Count);
-  if Count <= ArrayFlatMax then
+  if FitsFlat(M, Count) then
   begin
     A.FCount := Count;
     SetLength(A.FEnds, Count);
@@ -1852,7 +2228,7 @@ begin
     end;
   end
   else
-    VecBuild(A, M, Count);
+    VecBuild(A, M, B, Count);
   Result := Item;
 end;
 
@@ -1881,16 +2257,22 @@ begin
   Result := ArrayOfMembers(M, Integer(Length(M)), Owner, ContextOwner);
 end;
 
-procedure CheckArrayIndex(A: TArrayValue; Index, Limit: Integer);
+{ an array of more than MaxInt members: a limit error (FOER0000) }
+procedure ArrayTooLarge;
+begin
+  raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'an array of more than ' + IntToStr(MaxInt) +
+    ' members', 0, 0);
+end;
+
+procedure CheckArrayIndex(Index: Integer; Limit: Int64);
 begin
   if (Index < 0) or (Index >= Limit) then
-    Fail('FOAY0001', 'array index ' + IntToStr(Int64(Index) + 1) + ' out of bounds (1 to ' + IntToStr(A.FCount) +
-      ')');
+    Fail('FOAY0001', 'array index ' + IntToStr(Int64(Index) + 1) + ' out of bounds (1 to ' + IntToStr(Limit) + ')');
 end;
 
 function TArrayValue.Get(Index: Integer): TLandrixXmlXPathSequence;
 begin
-  CheckArrayIndex(Self, Index, FCount);
+  CheckArrayIndex(Index, FCount);
   { a member of a flat array is a copy already }
   if FRoot = nil then
     Result := ArrayMember(Self, Index)
@@ -1906,6 +2288,7 @@ begin
   Result.FRoot := A.FRoot;
   Result.FShift := A.FShift;
   Result.FTail := A.FTail;
+  Result.FTailBindings := A.FTailBindings;
   Result.FSize := A.FSize;
   Result.FOffset := A.FOffset;
   Result.FCount := A.FCount;
@@ -1915,105 +2298,124 @@ begin
   Result.FContextCount := A.FContextCount;
 end;
 
-{ the vector of R with its member U (a member of the vector) replaced }
-procedure VecPut(R: TArrayValue; U: Integer; const M: TLandrixXmlXPathSequence);
-var
-  TailOff: Integer;
-  Root: ILandrixXmlXPathValue;
-begin
-  TailOff := VecTailOffset(R.FSize);
-  if U >= TailOff then
-  begin
-    R.FTail := Copy(R.FTail, 0, Length(R.FTail));
-    CountCopies(Integer(Length(R.FTail)));
-    R.FTail[U - TailOff] := M;
-  end
-  else
-  begin
-    Root := VecAssoc(R.FShift, VecOf(R.FRoot), U, M);
-    R.FRoot := Root;
-  end;
-end;
-
-{ the vector of R with M added at its end }
-procedure VecPush(R: TArrayValue; const M: TLandrixXmlXPathSequence);
-var
-  TailLength: Integer;
-  Leaf, Root: TVecNode;
-  LeafRef, RootRef: ILandrixXmlXPathValue;
-begin
-  TailLength := R.FSize - VecTailOffset(R.FSize);
-  if TailLength < 32 then
-  begin
-    R.FTail := Copy(R.FTail, 0, TailLength);
-    CountCopies(TailLength);
-    SetLength(R.FTail, TailLength + 1);
-    R.FTail[TailLength] := M;
-  end
-  else
-  begin
-    { the full tail becomes a leaf of the trie }
-    LeafRef := TVecNode.Create;
-    Leaf := TVecNode(LeafRef.Instance);
-    Leaf.Members := R.FTail;
-    if (R.FSize shr 5) > (1 shl R.FShift) then
-    begin
-      Root := TVecNode.Create;
-      RootRef := Root;
-      SetLength(Root.Children, 2);
-      Root.Children[0] := R.FRoot;
-      Root.Children[1] := VecPath(R.FShift, Leaf);
-      Inc(R.FShift, 5);
-    end
-    else
-      RootRef := VecPushLeaf(R.FSize, R.FShift, VecOf(R.FRoot), Leaf);
-    R.FRoot := RootRef;
-    R.FTail := nil;
-    SetLength(R.FTail, 1);
-    R.FTail[0] := M;
-  end;
-  Inc(R.FSize);
-end;
-
-{ A with the member M (owned) added at its end, Owner and ContextOwner
-  the owners of the result }
-function ArrayAppend(A: TArrayValue; const M: TLandrixXmlXPathSequence; const Owner, ContextOwner: IInterface):
-  TLandrixXmlXPathItem;
+{ the members Start to Start + Count - 1 of the large array A as a view
+  of its vector, bound only as far as those members are (their counts
+  read from the vector) }
+function ArrayView(A: TArrayValue; Start, Count: Integer): TLandrixXmlXPathItem;
 var
   R: TArrayValue;
-  Item: TLandrixXmlXPathItem;
-  Members: TArrayMembers;
 begin
+  R := ArrayLike(A, Result);
+  R.FOffset := A.FOffset + Start;
+  R.FCount := Count;
+  if (A.FOwner <> nil) or (A.FContextOwner <> nil) then
+  begin
+    VecCount(A, R.FOffset, Count, R.FOwnerCount, R.FContextCount);
+    DropUnbound(R.FOwner, R.FContextOwner, R.FOwnerCount, R.FContextCount);
+  end;
+end;
+
+{ A with the member M (owned) added at its end, bound as Binding says;
+  Owner and ContextOwner the owners of the result (A's merged with
+  those of M) }
+function ArrayAppend(A: TArrayValue; const M: TLandrixXmlXPathSequence; Binding: Integer;
+  const Owner, ContextOwner: IInterface): TLandrixXmlXPathItem;
+var
+  R: TArrayValue;
+  Item, Own: TLandrixXmlXPathItem;
+  Members: TArrayMembers;
+  Bindings: TMemberBindings;
+begin
+  if A.FCount = MaxInt then
+    ArrayTooLarge;
+  if (A.FRoot <> nil) and (A.FSize = MaxInt) and (A.FOffset + A.FCount = A.FSize) then
+  begin
+    { a view at the end of a vector that cannot grow: its members first
+      put into a vector of their own }
+    Members := nil;
+    Bindings := nil;
+    SetLength(Members, A.FCount);
+    if (A.FOwner <> nil) or (A.FContextOwner <> nil) then
+      SetLength(Bindings, A.FCount);
+    GetMembers(A, 0, A.FCount, Members, Bindings, 0);
+    Own := ArrayOfBoundMembers(Members, Bindings, A.FCount, A.FOwner, A.FContextOwner);
+    A := ItemArray(Own);
+  end;
   if A.FRoot = nil then
   begin
-    ArrayMembersOf(A, Members);
+    Members := nil;
+    Bindings := nil;
     SetLength(Members, A.FCount + 1);
+    if (Owner <> nil) or (ContextOwner <> nil) then
+      SetLength(Bindings, A.FCount + 1);
+    GetMembers(A, 0, A.FCount, Members, Bindings, 0);
     Members[A.FCount] := M;
-    Result := ArrayOfMembers(Members, A.FCount + 1, Owner, ContextOwner);
+    if Bindings <> nil then
+      Bindings[A.FCount] := Binding;
+    Result := ArrayOfBoundMembers(Members, Bindings, A.FCount + 1, Owner, ContextOwner);
     Exit;
   end;
   R := ArrayLike(A, Item);
   R.FOwner := Owner;
   R.FContextOwner := ContextOwner;
-  CountBinding(SequenceBinding(M), 1, R.FOwnerCount, R.FContextCount);
+  CountBinding(Binding, 1, R.FOwnerCount, R.FContextCount);
   if A.FOffset + A.FCount = A.FSize then
-    VecPush(R, M)
+    VecPush(R, M, Binding)
   else
     { a view that ends before its vector: the member after it replaced }
-    VecPut(R, A.FOffset + A.FCount, M);
+    VecPut(R, A.FOffset + A.FCount, M, Binding);
   Inc(R.FCount);
   Result := Item;
+end;
+
+{ the owners no member of the new array A is bound to any more cleared }
+procedure DropArrayOwners(const Item: TLandrixXmlXPathItem);
+var
+  A: TArrayValue;
+begin
+  A := ItemArray(Item);
+  DropUnbound(A.FOwner, A.FContextOwner, A.FOwnerCount, A.FContextCount);
+end;
+
+{ the new array Item copied (the members shared) when it uses less than
+  a quarter of its vector or is small, as SubArray decides for a part:
+  so that a series of changes that shrinks an array does not keep the
+  whole vector alive }
+procedure CompactArray(var Item: TLandrixXmlXPathItem);
+var
+  A: TArrayValue;
+begin
+  A := ItemArray(Item);
+  if (A.FRoot <> nil) and ((A.FCount <= ArrayFlatMax) or (Int64(4) * A.FCount < A.FSize)) then
+    Item := A.SubArray(0, A.FCount);
+end;
+
+{ the members of A from Start on appended one by one to the new array
+  Item (owners Owner and ContextOwner; Item is replaced) }
+procedure AppendRest(var Item: TLandrixXmlXPathItem; A: TArrayValue; Start: Integer;
+  const Owner, ContextOwner: IInterface);
+var
+  I: Integer;
+begin
+  for I := Start to A.FCount - 1 do
+    Item := ArrayAppend(ItemArray(Item), ArrayMember(A, I), MemberBinding(A, I), Owner, ContextOwner);
 end;
 
 function TArrayValue.Append(const Member: TLandrixXmlXPathSequence; Evaluator: TLandrixXmlXPathEvaluator):
   TLandrixXmlXPathItem;
 var
   Owner, ContextOwner: IInterface;
+  Own: TLandrixXmlXPathSequence;
+  Binding: Integer;
 begin
   Owner := FOwner;
   ContextOwner := FContextOwner;
   MergeOwners(Member, Evaluator, Owner, ContextOwner);
-  Result := ArrayAppend(Self, OwnSequence(Member), Owner, ContextOwner);
+  Own := OwnSequence(Member);
+  Binding := 0;
+  if (Owner <> nil) or (ContextOwner <> nil) then
+    Binding := SequenceBinding(Own);
+  Result := ArrayAppend(Self, Own, Binding, Owner, ContextOwner);
 end;
 
 function TArrayValue.Put(Index: Integer; const Member: TLandrixXmlXPathSequence;
@@ -2023,25 +2425,31 @@ var
   Item: TLandrixXmlXPathItem;
   M: TArrayMembers;
   Owner, ContextOwner: IInterface;
-  OwnerCount, ContextCount: Integer;
+  OwnerCount, ContextCount, Binding: Integer;
+  Own: TLandrixXmlXPathSequence;
 begin
-  CheckArrayIndex(Self, Index, FCount);
-  { the owners without the member replaced, then with the new one }
+  CheckArrayIndex(Index, FCount);
+  { the owners without the member replaced (its binding kept with it in a
+    vector), then with the new one }
   Owner := FOwner;
   ContextOwner := FContextOwner;
   OwnerCount := FOwnerCount;
   ContextCount := FContextCount;
   if (Owner <> nil) or (ContextOwner <> nil) then
   begin
-    CountBinding(SequenceBinding(ArrayMember(Self, Index)), -1, OwnerCount, ContextCount);
+    CountBinding(MemberBinding(Self, Index), -1, OwnerCount, ContextCount);
     DropUnbound(Owner, ContextOwner, OwnerCount, ContextCount);
   end;
   MergeOwners(Member, Evaluator, Owner, ContextOwner);
-  CountBinding(SequenceBinding(Member), 1, OwnerCount, ContextCount);
+  Own := OwnSequence(Member);
+  Binding := 0;
+  if (Owner <> nil) or (ContextOwner <> nil) then
+    Binding := SequenceBinding(Own);
+  CountBinding(Binding, 1, OwnerCount, ContextCount);
   if FRoot = nil then
   begin
     ArrayMembersOf(Self, M);
-    M[Index] := OwnSequence(Member);
+    M[Index] := Own;
     Result := ArrayOfMembers(M, FCount, Owner, ContextOwner);
     Exit;
   end;
@@ -2050,16 +2458,14 @@ begin
   R.FContextOwner := ContextOwner;
   R.FOwnerCount := OwnerCount;
   R.FContextCount := ContextCount;
-  VecPut(R, FOffset + Index, OwnSequence(Member));
+  VecPut(R, FOffset + Index, Own, Binding);
   Result := Item;
 end;
 
 function TArrayValue.SubArray(Start, Count: Integer): TLandrixXmlXPathItem;
 var
-  R: TArrayValue;
-  Item: TLandrixXmlXPathItem;
   M: TArrayMembers;
-  I: Integer;
+  B: TMemberBindings;
 begin
   if (Start < 0) or (Start > FCount) then
     Fail('FOAY0001', 'array index ' + IntToStr(Int64(Start) + 1) + ' out of bounds (1 to ' +
@@ -2069,41 +2475,35 @@ begin
   if Count > FCount - Start then
     Fail('FOAY0001', 'array index ' + IntToStr(Int64(Start) + Count) + ' out of bounds (1 to ' + IntToStr(FCount) +
       ')');
-  { a small part, or one of less than a quarter of the vector, is copied;
-    otherwise the vector is shared }
+  { a small part, or one of less than a quarter of the vector, is copied
+    (the members shared); otherwise the vector is shared }
   if (FRoot = nil) or (Count <= ArrayFlatMax) or (Int64(4) * Count < FSize) then
   begin
     M := nil;
+    B := nil;
     SetLength(M, Count);
-    for I := 0 to Count - 1 do
-      M[I] := ArrayMember(Self, Start + I);
-    Result := ArrayOfMembers(M, Count, FOwner, FContextOwner);
+    if (FOwner <> nil) or (FContextOwner <> nil) then
+      SetLength(B, Count);
+    GetMembers(Self, Start, Count, M, B, 0);
+    Result := ArrayOfBoundMembers(M, B, Count, FOwner, FContextOwner);
     Exit;
   end;
-  R := ArrayLike(Self, Item);
-  R.FOffset := FOffset + Start;
-  R.FCount := Count;
-  { the owners of the members in the view only (counted for a bound
-    array) }
-  if (FOwner <> nil) or (FContextOwner <> nil) then
-  begin
-    R.FOwnerCount := 0;
-    R.FContextCount := 0;
-    for I := 0 to Count - 1 do
-      CountBinding(SequenceBinding(ArrayMember(Self, Start + I)), 1, R.FOwnerCount, R.FContextCount);
-    DropUnbound(R.FOwner, R.FContextOwner, R.FOwnerCount, R.FContextCount);
-  end;
-  Result := Item;
+  Result := ArrayView(Self, Start, Count);
 end;
 
 function TArrayValue.InsertBefore(Index: Integer; const Member: TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
 var
   M: TArrayMembers;
+  B: TMemberBindings;
   Owner, ContextOwner: IInterface;
-  I: Integer;
+  Own: TLandrixXmlXPathSequence;
+  Binding: Integer;
+  Item: TLandrixXmlXPathItem;
 begin
-  CheckArrayIndex(Self, Index, FCount + 1);
+  CheckArrayIndex(Index, Int64(FCount) + 1);
+  if FCount = MaxInt then
+    ArrayTooLarge;
   if Index = FCount then
   begin
     Result := Append(Member, Evaluator);
@@ -2112,74 +2512,204 @@ begin
   Owner := FOwner;
   ContextOwner := FContextOwner;
   MergeOwners(Member, Evaluator, Owner, ContextOwner);
-  ArrayMembersOf(Self, M);
+  Own := OwnSequence(Member);
+  Binding := 0;
+  if (Owner <> nil) or (ContextOwner <> nil) then
+    Binding := SequenceBinding(Own);
+  if (FRoot <> nil) and (FCount - Index <= ArrayFlatMax) then
+  begin
+    { near the end: the members before Index shared, the member and the
+      few after it appended }
+    Item := ArrayView(Self, 0, Index);
+    Item := ArrayAppend(ItemArray(Item), Own, Binding, Owner, ContextOwner);
+    AppendRest(Item, Self, Index, Owner, ContextOwner);
+    DropArrayOwners(Item);
+    CompactArray(Item);
+    Result := Item;
+    Exit;
+  end;
+  { otherwise every member once (the vector has no room in the middle) }
+  M := nil;
+  B := nil;
   SetLength(M, FCount + 1);
-  for I := FCount downto Index + 1 do
-    M[I] := M[I - 1];
-  M[Index] := OwnSequence(Member);
-  Result := ArrayOfMembers(M, FCount + 1, Owner, ContextOwner);
+  if (Owner <> nil) or (ContextOwner <> nil) then
+    SetLength(B, FCount + 1);
+  GetMembers(Self, 0, Index, M, B, 0);
+  M[Index] := Own;
+  if B <> nil then
+    B[Index] := Binding;
+  GetMembers(Self, Index, FCount - Index, M, B, Index + 1);
+  Result := ArrayOfBoundMembers(M, B, FCount + 1, Owner, ContextOwner);
 end;
 
-function TArrayValue.Remove(Index: Integer): TLandrixXmlXPathItem;
+function TArrayValue.RemoveAt(const Indexes: TArrayPositions; Count: Integer): TLandrixXmlXPathItem;
 var
   M: TArrayMembers;
-  I: Integer;
-begin
-  CheckArrayIndex(Self, Index, FCount);
-  if Index = FCount - 1 then
-    Result := SubArray(0, FCount - 1)
-  else if Index = 0 then
-    Result := SubArray(1, FCount - 1)
-  else
-  begin
-    ArrayMembersOf(Self, M);
-    for I := Index to FCount - 2 do
-      M[I] := M[I + 1];
-    Result := ArrayOfMembers(M, FCount - 1, FOwner, FContextOwner);
-  end;
-end;
-
-function TArrayValue.Join(const Other: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
-var
-  B: TArrayValue;
-  M, N: TArrayMembers;
-  Owner, ContextOwner: IInterface;
-  I: Integer;
+  B, Kept: TMemberBindings;
+  I, J, N: Integer;
   Item: TLandrixXmlXPathItem;
 begin
-  if Other.Kind <> xikArray then
-    Fail('XPTY0004', 'only an array can be joined to an array, not ' + KindName(Other.Kind));
-  B := ItemArray(Other);
-  { an empty array adds no owner }
-  if B.FCount = 0 then
+  if Count = 0 then
   begin
     Result := ArrayItemOf(Self);
     Exit;
   end;
-  if FCount = 0 then
+  { a part at the start or the end: the rest as a part }
+  if Indexes[Count - 1] = Count - 1 then
   begin
-    Result := Other;
+    Result := SubArray(Count, FCount - Count);
     Exit;
   end;
-  Owner := FOwner;
-  ContextOwner := FContextOwner;
-  MergeOwner(Owner, ContextOwner, B.FOwner, B.FContextOwner);
-  { a large array gets the few members of the other one appended }
-  if (FRoot <> nil) and (FOffset + FCount = FSize) and (B.FCount < FCount) then
+  if Indexes[0] = FCount - Count then
   begin
-    Item := ArrayItemOf(Self);
-    ArrayMembersOf(B, N);
-    for I := 0 to B.FCount - 1 do
-      Item := ArrayAppend(ItemArray(Item), N[I], Owner, ContextOwner);
+    Result := SubArray(0, FCount - Count);
+    Exit;
+  end;
+  if (FRoot <> nil) and (FCount - Indexes[0] <= 2 * ArrayFlatMax) then
+  begin
+    { near the end: the members before the first removed one shared, the
+      few others kept appended }
+    Item := ArrayView(Self, 0, Indexes[0]);
+    J := 0;
+    for I := Indexes[0] to FCount - 1 do
+      if (J < Count) and (Indexes[J] = I) then
+        Inc(J)
+      else
+        Item := ArrayAppend(ItemArray(Item), ArrayMember(Self, I), MemberBinding(Self, I), FOwner, FContextOwner);
+    DropArrayOwners(Item);
+    CompactArray(Item);
     Result := Item;
     Exit;
   end;
-  ArrayMembersOf(Self, M);
-  ArrayMembersOf(B, N);
-  SetLength(M, FCount + B.FCount);
-  for I := 0 to B.FCount - 1 do
-    M[FCount + I] := N[I];
-  Result := ArrayOfMembers(M, FCount + B.FCount, Owner, ContextOwner);
+  { otherwise every member kept once }
+  M := nil;
+  B := nil;
+  Kept := nil;
+  SetLength(M, FCount);
+  if (FOwner <> nil) or (FContextOwner <> nil) then
+  begin
+    SetLength(B, FCount);
+    SetLength(Kept, FCount - Count);
+  end;
+  GetMembers(Self, 0, FCount, M, B, 0);
+  J := 0;
+  N := 0;
+  for I := 0 to FCount - 1 do
+    if (J < Count) and (Indexes[J] = I) then
+      Inc(J)
+    else
+    begin
+      M[N] := M[I];
+      if Kept <> nil then
+        Kept[N] := B[I];
+      Inc(N);
+    end;
+  Result := ArrayOfBoundMembers(M, Kept, N, FOwner, FContextOwner);
+end;
+
+function TArrayValue.Reverse: TLandrixXmlXPathItem;
+var
+  M, R: TArrayMembers;
+  B, RB: TMemberBindings;
+  I: Integer;
+begin
+  ArrayMembersAndBindings(Self, M, B);
+  R := nil;
+  RB := nil;
+  SetLength(R, FCount);
+  if B <> nil then
+    SetLength(RB, FCount);
+  for I := 0 to FCount - 1 do
+  begin
+    R[I] := M[FCount - 1 - I];
+    if B <> nil then
+      RB[I] := B[FCount - 1 - I];
+  end;
+  Result := ArrayOfBoundMembers(R, RB, FCount, FOwner, FContextOwner);
+end;
+
+{ The members of the arrays of Arrays one after the other (array:join).
+  The first array that is not empty is kept when the others add at most
+  ArrayFlatMax members or its vector ends where it ends (their members
+  appended, a constant amount of work each); otherwise every member is
+  put into a new array once. }
+function JoinArrays(const Arrays: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+var
+  I, First, N: Integer;
+  Total: Int64;
+  Owner, ContextOwner: IInterface;
+  A, R: TArrayValue;
+  Item: TLandrixXmlXPathItem;
+  M: TArrayMembers;
+  B: TMemberBindings;
+  At: Integer;
+begin
+  First := -1;
+  N := 0;
+  Total := 0;
+  Owner := nil;
+  ContextOwner := nil;
+  for I := 0 to Arrays.Count - 1 do
+  begin
+    A := ItemArray(Arrays.Items[I]);
+    { an empty array adds no owner }
+    if A.FCount = 0 then
+      Continue;
+    if First < 0 then
+      First := I;
+    Inc(N);
+    Inc(Total, A.FCount);
+    MergeOwner(Owner, ContextOwner, A.FOwner, A.FContextOwner);
+  end;
+  if Total > MaxInt then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'array:join(): more than ' + IntToStr(MaxInt) +
+      ' members', 0, 0);
+  if N = 0 then
+  begin
+    Result := TArrayValue.Empty;
+    Exit;
+  end;
+  if N = 1 then
+  begin
+    Result := Arrays.Items[First];
+    Exit;
+  end;
+  A := ItemArray(Arrays.Items[First]);
+  if (A.FRoot <> nil) and (A.FOffset + A.FCount = A.FSize) and (Int64(A.FOffset) + Total <= MaxInt) then
+  begin
+    R := ArrayLike(A, Item);
+    R.FOwner := Owner;
+    R.FContextOwner := ContextOwner;
+    for I := First + 1 to Arrays.Count - 1 do
+      if ItemArray(Arrays.Items[I]).FCount > 0 then
+      begin
+        ArrayMembersAndBindings(ItemArray(Arrays.Items[I]), M, B);
+        VecPushMany(R, M, B, Integer(Length(M)));
+      end;
+    Result := Item;
+    Exit;
+  end;
+  if Total - A.FCount <= ArrayFlatMax then
+  begin
+    Item := Arrays.Items[First];
+    for I := First + 1 to Arrays.Count - 1 do
+      AppendRest(Item, ItemArray(Arrays.Items[I]), 0, Owner, ContextOwner);
+    Result := Item;
+    Exit;
+  end;
+  M := nil;
+  B := nil;
+  SetLength(M, Total);
+  if (Owner <> nil) or (ContextOwner <> nil) then
+    SetLength(B, Total);
+  At := 0;
+  for I := First to Arrays.Count - 1 do
+  begin
+    A := ItemArray(Arrays.Items[I]);
+    GetMembers(A, 0, A.FCount, M, B, At);
+    Inc(At, A.FCount);
+  end;
+  Result := ArrayOfBoundMembers(M, B, Integer(Total), Owner, ContextOwner);
 end;
 
 { --- array builder -------------------------------------------------------- }
@@ -2190,16 +2720,43 @@ begin
   FEvaluator := Evaluator;
 end;
 
+procedure TArrayBuilder.Grow;
+var
+  Size: Int64;
+begin
+  if FCount = Length(FMembers) then
+  begin
+    { twice the size, at most MaxInt members }
+    if FCount = MaxInt then
+      ArrayTooLarge;
+    Size := Int64(2) * FCount + 4;
+    if Size > MaxInt then
+      Size := MaxInt;
+    SetLength(FMembers, Integer(Size));
+    SetLength(FBindings, Length(FMembers));
+  end;
+end;
+
 procedure TArrayBuilder.Add(const Member: TLandrixXmlXPathSequence);
 begin
   MergeOwners(Member, FEvaluator, FOwner, FContextOwner);
-  if FCount = Length(FMembers) then
-  begin
-    SetLength(FMembers, 2 * FCount + 4);
-    SetLength(FBindings, Length(FMembers));
-  end;
+  Grow;
   FMembers[FCount] := OwnSequence(Member);
   FBindings[FCount] := SequenceBinding(FMembers[FCount]);
+  Inc(FCount);
+end;
+
+procedure TArrayBuilder.AddMember(const Member: TLandrixXmlXPathSequence; Binding: Integer;
+  const Owner, ContextOwner: IInterface);
+begin
+  if (Binding and 1) <> 0 then
+    MergeOwner(FOwner, FContextOwner, Owner, nil);
+  if (Binding and 2) <> 0 then
+    MergeOwner(FOwner, FContextOwner, nil, ContextOwner);
+  CountCopies(1);
+  Grow;
+  FMembers[FCount] := Member;
+  FBindings[FCount] := Binding;
   Inc(FCount);
 end;
 
@@ -2209,11 +2766,7 @@ var
 begin
   CountCopies(1);
   M := FMembers[Index];
-  if FCount = Length(FMembers) then
-  begin
-    SetLength(FMembers, 2 * FCount + 4);
-    SetLength(FBindings, Length(FMembers));
-  end;
+  Grow;
   FMembers[FCount] := M;
   FBindings[FCount] := FBindings[Index];
   Inc(FCount);
@@ -2259,42 +2812,159 @@ begin
 end;
 
 type
-  { an array being flattened: the member being read and the next item }
+  { map:find: the containers searched so far (their payloads, an open
+    addressing table, nil for a free slot) and the members of the result
+    each gave (Starts to Stops) }
+  TFindPointers = array of Pointer;
+  TFindIntegers = array of Integer;
+  { map:find: the values of the containers being searched }
+  TFindFrames = array of TArrayMembers;
+  TFindMemo = record
+    Keys: TFindPointers;
+    Starts, Stops: TFindIntegers;
+    Count: Integer;
+  end;
+  PFindMemo = ^TFindMemo;
+
+{ a table of a memo that cannot grow further (2^30 slots): a limit error
+  (FOER0000) }
+procedure MemoTooLarge;
+begin
+  raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'more than ' + IntToStr(1 shl 29) +
+    ' values remembered', 0, 0);
+end;
+
+function MemoSlot(const Memo: TFindMemo; Key: Pointer): Integer;
+var
+  H: Cardinal;
+  Mask: Integer;
+begin
+  H := 0;
+  Move(Key, H, SizeOf(Cardinal));
+  Mask := Integer(Length(Memo.Keys) - 1);
+  Result := Integer(LandrixXmlHashFinish(H) and Cardinal(Mask));
+  while (Memo.Keys[Result] <> nil) and (Memo.Keys[Result] <> Key) do
+    Result := (Result + 1) and Mask;
+end;
+
+procedure MemoPut(var Memo: TFindMemo; Key: Pointer; Start, Stop: Integer);
+var
+  OldKeys: TFindPointers;
+  OldStarts, OldStops: TFindIntegers;
+  I, Slot: Integer;
+begin
+  OldKeys := nil;
+  OldStarts := nil;
+  OldStops := nil;
+  if Int64(2) * (Int64(Memo.Count) + 1) > Length(Memo.Keys) then
+  begin
+    if Length(Memo.Keys) >= 1 shl 30 then
+      MemoTooLarge;
+    OldKeys := Memo.Keys;
+    OldStarts := Memo.Starts;
+    OldStops := Memo.Stops;
+    Memo.Keys := nil;
+    Memo.Starts := nil;
+    Memo.Stops := nil;
+    { a power of two (the slot is the hash and the size - 1) }
+    if OldKeys = nil then
+      SetLength(Memo.Keys, 64)
+    else
+      SetLength(Memo.Keys, 2 * Length(OldKeys));
+    SetLength(Memo.Starts, Length(Memo.Keys));
+    SetLength(Memo.Stops, Length(Memo.Keys));
+    for I := 0 to Integer(Length(OldKeys) - 1) do
+      if OldKeys[I] <> nil then
+      begin
+        Slot := MemoSlot(Memo, OldKeys[I]);
+        Memo.Keys[Slot] := OldKeys[I];
+        Memo.Starts[Slot] := OldStarts[I];
+        Memo.Stops[Slot] := OldStops[I];
+      end;
+  end;
+  Slot := MemoSlot(Memo, Key);
+  if Memo.Keys[Slot] = nil then
+    Inc(Memo.Count);
+  Memo.Keys[Slot] := Key;
+  Memo.Starts[Slot] := Start;
+  Memo.Stops[Slot] := Stop;
+end;
+
+type
+  { an array being flattened: the member being read, the next item and
+    where its items start in the output }
   TFlattenFrame = record
     A: TArrayValue;
     Index: Integer;
     Member: TLandrixXmlXPathSequence;
     Next: Integer;
+    Start: Integer;
   end;
 
+{ Without recursion: a stack of the arrays being read. An array met again
+  (one shared within the call, by its payload; Memo, made at the first
+  array) gives the items it gave the first time, copied, without being
+  read again (none for one that gave none), so the work is bounded by the
+  distinct arrays and the size of the result, also for [$a, $a] nested
+  many times. The ranges of Memo refer to Output: one Output per Memo.
+  Atomized: each item atomized as it is reached (AtomizeItem), so an item
+  that cannot be atomized stops the call before later members are read. }
 procedure TLandrixXmlXPathEvaluator.AppendFlattened(var Output: TLandrixXmlXPathSequence;
-  const Item: TLandrixXmlXPathItem);
+  const Item: TLandrixXmlXPathItem; var Memo: Pointer; Atomized: Boolean);
 var
   Stack: array of TFlattenFrame;
-  Top: Integer;
-  It: TLandrixXmlXPathItem;
+  M: PFindMemo;
+  Top, J, Slot: Integer;
+  It, Copied: TLandrixXmlXPathItem;
+  Again: Boolean;
 begin
   if Item.Kind <> xikArray then
   begin
-    LandrixXmlXPathAppend(Output, Item);
+    if Atomized then
+      AtomizeItem(Item, Output)
+    else
+      LandrixXmlXPathAppend(Output, Item);
     Exit;
   end;
-  { the outer array answers for the ones it holds (a bound one makes it
-    bound) }
+  { the array answers for the ones it holds (a bound one makes it bound) }
   CheckContainer(Item);
+  if Memo = nil then
+  begin
+    New(M);
+    M^.Keys := nil;
+    M^.Starts := nil;
+    M^.Stops := nil;
+    M^.Count := 0;
+    Memo := M;
+  end;
+  M := PFindMemo(Memo);
   Stack := nil;
   SetLength(Stack, 8);
-  Top := 0;
-  Stack[0].A := ItemArray(Item);
-  Stack[0].Index := -1;
-  Stack[0].Member := LandrixXmlXPathEmpty;
-  Stack[0].Next := 0;
-  while Top >= 0 do
-    if Stack[Top].Next < Stack[Top].Member.Count then
+  Top := -1;
+  It := Item;
+  while True do
+  begin
+    if It.Kind = xikArray then
     begin
-      It := Stack[Top].Member.Items[Stack[Top].Next];
-      Inc(Stack[Top].Next);
-      if It.Kind = xikArray then
+      { an array: its items again if it was flattened before, else read
+        from its first member }
+      Again := False;
+      if M^.Count > 0 then
+      begin
+        Slot := MemoSlot(M^, Pointer(ItemArray(It)));
+        if M^.Keys[Slot] = Pointer(ItemArray(It)) then
+        begin
+          Again := True;
+          CountCopies(M^.Stops[Slot] - M^.Starts[Slot] + 1);
+          for J := M^.Starts[Slot] to M^.Stops[Slot] - 1 do
+          begin
+            { a copy: appending may move the items }
+            Copied := Output.Items[J];
+            LandrixXmlXPathAppend(Output, Copied);
+          end;
+        end;
+      end;
+      if not Again then
       begin
         Inc(Top);
         if Top = Length(Stack) then
@@ -2303,28 +2973,55 @@ begin
         Stack[Top].Index := -1;
         Stack[Top].Member := LandrixXmlXPathEmpty;
         Stack[Top].Next := 0;
-      end
-      else
-        LandrixXmlXPathAppend(Output, It);
-    end
-    else
-    begin
-      Inc(Stack[Top].Index);
-      if Stack[Top].Index >= Stack[Top].A.FCount then
-      begin
-        Stack[Top].Member := LandrixXmlXPathEmpty;
-        Dec(Top);
-      end
-      else
-      begin
-        Stack[Top].Member := ArrayMember(Stack[Top].A, Stack[Top].Index);
-        Stack[Top].Next := 0;
+        Stack[Top].Start := Output.Count;
       end;
-    end;
+    end
+    else if Atomized then
+      AtomizeItem(It, Output)
+    else
+      LandrixXmlXPathAppend(Output, It);
+    { the next item: of the member being read, else of the next member,
+      else the array is done (remembered) and its parent goes on }
+    while Top >= 0 do
+      if Stack[Top].Next < Stack[Top].Member.Count then
+      begin
+        It := Stack[Top].Member.Items[Stack[Top].Next];
+        Inc(Stack[Top].Next);
+        Break;
+      end
+      else
+      begin
+        Inc(Stack[Top].Index);
+        if Stack[Top].Index >= Stack[Top].A.FCount then
+        begin
+          MemoPut(M^, Pointer(Stack[Top].A), Stack[Top].Start, Output.Count);
+          Stack[Top].Member := LandrixXmlXPathEmpty;
+          Stack[Top].A := nil;
+          Dec(Top);
+        end
+        else
+        begin
+          CountCopies(1);
+          Stack[Top].Member := ArrayMember(Stack[Top].A, Stack[Top].Index);
+          Stack[Top].Next := 0;
+        end;
+      end;
+    if Top < 0 then
+      Break;
+  end;
+end;
+
+{ the memo of AppendFlattened released }
+procedure FreeFlattenMemo(var Memo: Pointer);
+begin
+  if Memo <> nil then
+    Dispose(PFindMemo(Memo));
+  Memo := nil;
 end;
 
 function TLandrixXmlXPathEvaluator.FlattenArrays(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
+  Memo: Pointer;
   I: Integer;
   HasArray: Boolean;
 begin
@@ -2341,8 +3038,13 @@ begin
     Exit;
   end;
   Result := LandrixXmlXPathEmpty;
-  for I := 0 to S.Count - 1 do
-    AppendFlattened(Result, S.Items[I]);
+  Memo := nil;
+  try
+    for I := 0 to S.Count - 1 do
+      AppendFlattened(Result, S.Items[I], Memo, False);
+  finally
+    FreeFlattenMemo(Memo);
+  end;
 end;
 
 { A map called with a key: the value of the key (the argument atomized,
@@ -2662,74 +3364,6 @@ begin
   end;
 end;
 
-type
-  { map:find: the containers searched so far (their payloads, an open
-    addressing table, nil for a free slot) and the members of the result
-    each gave (Starts to Stops) }
-  TFindPointers = array of Pointer;
-  TFindIntegers = array of Integer;
-  { map:find: the values of the containers being searched }
-  TFindFrames = array of TArrayMembers;
-  TFindMemo = record
-    Keys: TFindPointers;
-    Starts, Stops: TFindIntegers;
-    Count: Integer;
-  end;
-
-function MemoSlot(const Memo: TFindMemo; Key: Pointer): Integer;
-var
-  H: Cardinal;
-  Mask: Integer;
-begin
-  H := 0;
-  Move(Key, H, SizeOf(Cardinal));
-  Mask := Integer(Length(Memo.Keys)) - 1;
-  Result := Integer(LandrixXmlHashFinish(H) and Cardinal(Mask));
-  while (Memo.Keys[Result] <> nil) and (Memo.Keys[Result] <> Key) do
-    Result := (Result + 1) and Mask;
-end;
-
-procedure MemoPut(var Memo: TFindMemo; Key: Pointer; Start, Stop: Integer);
-var
-  OldKeys: TFindPointers;
-  OldStarts, OldStops: TFindIntegers;
-  I, Slot: Integer;
-begin
-  OldKeys := nil;
-  OldStarts := nil;
-  OldStops := nil;
-  if 2 * (Memo.Count + 1) > Length(Memo.Keys) then
-  begin
-    OldKeys := Memo.Keys;
-    OldStarts := Memo.Starts;
-    OldStops := Memo.Stops;
-    Memo.Keys := nil;
-    Memo.Starts := nil;
-    Memo.Stops := nil;
-    { a power of two (the slot is the hash and the size - 1) }
-    if OldKeys = nil then
-      SetLength(Memo.Keys, 64)
-    else
-      SetLength(Memo.Keys, 2 * Length(OldKeys));
-    SetLength(Memo.Starts, Length(Memo.Keys));
-    SetLength(Memo.Stops, Length(Memo.Keys));
-    for I := 0 to Integer(Length(OldKeys)) - 1 do
-      if OldKeys[I] <> nil then
-      begin
-        Slot := MemoSlot(Memo, OldKeys[I]);
-        Memo.Keys[Slot] := OldKeys[I];
-        Memo.Starts[Slot] := OldStarts[I];
-        Memo.Stops[Slot] := OldStops[I];
-      end;
-  end;
-  Slot := MemoSlot(Memo, Key);
-  if Memo.Keys[Slot] = nil then
-    Inc(Memo.Count);
-  Memo.Keys[Slot] := Key;
-  Memo.Starts[Slot] := Start;
-  Memo.Stops[Slot] := Stop;
-end;
-
 { map:find (F&O 3.1 section 17.1.7): an array of the values of the key in
   every map within Input, at any depth (in the values of maps and the
   members of arrays): Input in order, of a map the value of the key
@@ -2937,6 +3571,291 @@ begin
   end;
 end;
 
+{ --- the functions of the array namespace --------------------------------- }
+
+{ the xs:integer Item as a position of an array from 1 to Limit, numbered from 0
+  (FOAY0001 outside, also beyond Int64) }
+function ArrayPosition(const Item: TLandrixXmlXPathItem; Limit: Int64): Integer;
+var
+  V: Int64;
+begin
+  if not LandrixXmlDecimalTryToInt64(ItemDecimal(Item), V) or (V < 1) or (V > Limit) then
+    Fail('FOAY0001', 'array index ' + LandrixXmlUtf8ToString(LandrixXmlFormatDecimal(ItemDecimal(Item))) +
+      ' out of bounds (1 to ' + IntToStr(Limit) + ')');
+  Result := Integer(V - 1);
+end;
+
+{ P[0 .. Count - 1] in ascending order without repetitions (a merge sort
+  from the bottom up, without recursion); Count becomes their number }
+procedure SortPositions(var P: TArrayPositions; var Count: Integer);
+var
+  Work, Swap: TArrayPositions;
+  Width, Lo, Mid, Hi, L, R, K, I, N: Integer;
+begin
+  Work := nil;
+  Swap := nil;
+  SetLength(Work, Count);
+  Width := 1;
+  while Width < Count do
+  begin
+    Lo := 0;
+    while Lo < Count do
+    begin
+      { clamped before the sum could pass MaxInt }
+      if Width >= Count - Lo then
+        Mid := Count
+      else
+        Mid := Lo + Width;
+      if Width >= Count - Mid then
+        Hi := Count
+      else
+        Hi := Mid + Width;
+      L := Lo;
+      R := Mid;
+      K := Lo;
+      while (L < Mid) and (R < Hi) do
+      begin
+        if P[R] < P[L] then
+        begin
+          Work[K] := P[R];
+          Inc(R);
+        end
+        else
+        begin
+          Work[K] := P[L];
+          Inc(L);
+        end;
+        Inc(K);
+      end;
+      while L < Mid do
+      begin
+        Work[K] := P[L];
+        Inc(L);
+        Inc(K);
+      end;
+      while R < Hi do
+      begin
+        Work[K] := P[R];
+        Inc(R);
+        Inc(K);
+      end;
+      Lo := Hi;
+    end;
+    Swap := P;
+    P := Work;
+    Work := Swap;
+    if Width > Count div 2 then
+      Width := Count
+    else
+      Width := Width * 2;
+  end;
+  N := 0;
+  for I := 0 to Count - 1 do
+    if (N = 0) or (P[I] <> P[N - 1]) then
+    begin
+      P[N] := P[I];
+      Inc(N);
+    end;
+  Count := N;
+end;
+
+{ The functions of the array namespace (F&O 3.1 section 17.3), the
+  arguments converted to their declared types; arrays read by this
+  evaluator only (FOER0000), made with it (nodes and function items in
+  new members bind the result to it). Members are shared, not copied,
+  where they go into the result unchanged; callbacks get a copy. }
+function TLandrixXmlXPathEvaluator.CallArrayFunction(Id: TLandrixXmlXPathFunctionId;
+  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  A, A2: TArrayValue;
+  M, M2: TArrayMembers;
+  Bindings: TMemberBindings;
+  Positions: TArrayPositions;
+  CallArgs, Keys: TLandrixXmlXPathSequences;
+  Order: TLandrixXmlXPathIntArray;
+  Builder: TArrayBuilder;
+  R, Acc, Key: TLandrixXmlXPathSequence;
+  I, Start, Count, N: Integer;
+  Length64: Int64;
+begin
+  Result := LandrixXmlXPathEmpty;
+  Order := nil;
+  if Id = xfnArrayJoin then
+  begin
+    for I := 0 to Args[0].Count - 1 do
+      CheckContainer(Args[0].Items[I]);
+    Result := SingleSeq(JoinArrays(Args[0]));
+    Exit;
+  end;
+  if Id = xfnArrayFlatten then
+  begin
+    { the arrays at any depth, without recursion (FlattenArrays) }
+    Result := FlattenArrays(Args[0]);
+    Exit;
+  end;
+  CheckContainer(Args[0].Items[0]);
+  A := ItemArray(Args[0].Items[0]);
+  case Id of
+    xfnArraySize:
+      Result := SingleSeq(IntegerItemOf(A.Count));
+    xfnArrayGet:
+      Result := A.Get(ArrayPosition(Args[1].Items[0], A.Count));
+    xfnArrayPut:
+      Result := SingleSeq(A.Put(ArrayPosition(Args[1].Items[0], A.Count), Args[2], Self));
+    xfnArrayAppend:
+      Result := SingleSeq(A.Append(Args[1], Self));
+    xfnArraySubarray:
+      begin
+        { the start from 1 to the size + 1; the length not negative
+          (FOAY0002) and not past the end (FOAY0001), as the start }
+        Start := ArrayPosition(Args[1].Items[0], Int64(A.Count) + 1);
+        Count := A.Count - Start;
+        if Length(Args) > 2 then
+        begin
+          if LandrixXmlDecimalSign(ItemDecimal(Args[2].Items[0])) < 0 then
+            Fail('FOAY0002', 'array:subarray(): the length ' +
+              LandrixXmlUtf8ToString(LandrixXmlFormatDecimal(ItemDecimal(Args[2].Items[0]))) + ' is negative');
+          if not LandrixXmlDecimalTryToInt64(ItemDecimal(Args[2].Items[0]), Length64) or
+            (Length64 > Int64(A.Count) - Start) then
+            Fail('FOAY0001', 'array:subarray(): the length ' +
+              LandrixXmlUtf8ToString(LandrixXmlFormatDecimal(ItemDecimal(Args[2].Items[0]))) +
+              ' goes past the end of the array (size ' + IntToStr(A.Count) + ')');
+          Count := Integer(Length64);
+        end;
+        Result := SingleSeq(A.SubArray(Start, Count));
+      end;
+    xfnArrayRemove:
+      begin
+        Positions := nil;
+        SetLength(Positions, Args[1].Count);
+        for I := 0 to Args[1].Count - 1 do
+          Positions[I] := ArrayPosition(Args[1].Items[I], A.Count);
+        N := Args[1].Count;
+        SortPositions(Positions, N);
+        Result := SingleSeq(A.RemoveAt(Positions, N));
+      end;
+    xfnArrayInsertBefore:
+      Result := SingleSeq(A.InsertBefore(ArrayPosition(Args[1].Items[0], Int64(A.Count) + 1), Args[2], Self));
+    xfnArrayHead:
+      begin
+        if A.Count = 0 then
+          Fail('FOAY0001', 'array:head(): the array is empty');
+        Result := A.Get(0);
+      end;
+    xfnArrayTail:
+      begin
+        if A.Count = 0 then
+          Fail('FOAY0001', 'array:tail(): the array is empty');
+        Result := SingleSeq(A.SubArray(1, A.Count - 1));
+      end;
+    xfnArrayReverse:
+      Result := SingleSeq(A.Reverse);
+    xfnArrayFoldLeft, xfnArrayFoldRight:
+      begin
+        { the callback on each member in order (from the end for
+          fold-right), in a loop }
+        ArrayMembersOf(A, M);
+        CallArgs := nil;
+        SetLength(CallArgs, 2);
+        Acc := Args[1];
+        for I := 0 to A.Count - 1 do
+        begin
+          if Id = xfnArrayFoldLeft then
+          begin
+            CallArgs[0] := Acc;
+            CallArgs[1] := OwnSequence(M[I]);
+          end
+          else
+          begin
+            CallArgs[0] := OwnSequence(M[A.Count - 1 - I]);
+            CallArgs[1] := Acc;
+          end;
+          Acc := CallFunctionItem(Args[2].Items[0], CallArgs);
+        end;
+        Result := Acc;
+      end;
+  else
+    { the functions that make an array of members or of the results of a
+      callback }
+    if Id = xfnArrayForEachPair then
+    begin
+      { only the members of both arrays up to the end of the shorter one }
+      CheckContainer(Args[1].Items[0]);
+      A2 := ItemArray(Args[1].Items[0]);
+      N := A.Count;
+      if A2.Count < N then
+        N := A2.Count;
+      M := nil;
+      M2 := nil;
+      Bindings := nil;
+      SetLength(M, N);
+      SetLength(M2, N);
+      GetMembers(A, 0, N, M, Bindings, 0);
+      GetMembers(A2, 0, N, M2, Bindings, 0);
+    end
+    else
+      ArrayMembersAndBindings(A, M, Bindings);
+    Builder := TArrayBuilder.Create(Self);
+    try
+      CallArgs := nil;
+      case Id of
+        xfnArrayForEach:
+          begin
+            SetLength(CallArgs, 1);
+            for I := 0 to A.Count - 1 do
+            begin
+              CallArgs[0] := OwnSequence(M[I]);
+              Builder.Add(CallFunctionItem(Args[1].Items[0], CallArgs));
+            end;
+          end;
+        xfnArrayFilter:
+          begin
+            SetLength(CallArgs, 1);
+            for I := 0 to A.Count - 1 do
+            begin
+              CallArgs[0] := OwnSequence(M[I]);
+              R := CallFunctionItem(Args[1].Items[0], CallArgs);
+              { the callback's result type is xs:boolean (coerced) }
+              if (R.Count <> 1) or (R.Items[0].Kind <> xikBoolean) then
+                Fail('XPTY0004', 'array:filter(): the function must return one xs:boolean');
+              if ItemBoolean(R.Items[0]) then
+                Builder.AddMember(M[I], BindingAt(Bindings, I), A.Owner, A.ContextOwner);
+            end;
+          end;
+        xfnArrayForEachPair:
+          begin
+            { up to the end of the shorter array (N) }
+            SetLength(CallArgs, 2);
+            for I := 0 to N - 1 do
+            begin
+              CallArgs[0] := OwnSequence(M[I]);
+              CallArgs[1] := OwnSequence(M2[I]);
+              Builder.Add(CallFunctionItem(Args[2].Items[0], CallArgs));
+            end;
+          end;
+      else
+        { array:sort: the members in the order of their keys (as fn:sort,
+          the code point collation only), the members shared }
+        if Length(Args) > 1 then
+          CheckSortCollation(Args[1], 'array:sort()');
+        Key := LandrixXmlXPathEmpty;
+        if Length(Args) > 2 then
+          Key := Args[2];
+        Keys := nil;
+        SetLength(Keys, A.Count);
+        for I := 0 to A.Count - 1 do
+          Keys[I] := SortKey(OwnSequence(M[I]), Key);
+        Order := SortOrder(Keys);
+        for I := 0 to A.Count - 1 do
+          Builder.AddMember(M[Order[I]], BindingAt(Bindings, Order[I]), A.Owner, A.ContextOwner);
+      end;
+      Result := SingleSeq(Builder.Freeze);
+    finally
+      Builder.Free;
+    end;
+  end;
+end;
+
 type
   { a pair being compared by fn:deep-equal: sequences X and Y item by
     item; maps: Keys and Values (of one map, in its order) looked up in
@@ -2951,6 +3870,12 @@ type
   end;
 
 { --- checks of the storage, for the tests ---------------------------------- }
+
+{ What the tests cannot see through XPath: the form of a map or array
+  (flat, trie, vector, view), keys whose hashes collide (forced in this
+  thread), and the work of the functions of the map and array
+  namespaces (CopiedCount). Everything else about maps and arrays is
+  tested through XPath (tests/LandrixXmlTestXPathMaps.pas). }
 
 type
   { the failures of LandrixXmlXPathContainerSelfCheck }
@@ -3008,375 +3933,9 @@ begin
     Result := -1;
 end;
 
-{ the first item of the member Index of A as an integer }
-function CheckMember(const A: TLandrixXmlXPathItem; Index: Integer): Int64;
-var
-  V: TLandrixXmlXPathSequence;
-begin
-  V := ItemArray(A).Get(Index);
-  if V.Count > 0 then
-    Result := V.Items[0].Bits
-  else
-    Result := -1;
-end;
-
-{ the members of A, each in parentheses }
-function CheckMembers(const A: TLandrixXmlXPathItem): string;
-var
-  I, J: Integer;
-  V: TLandrixXmlXPathSequence;
-begin
-  Result := '';
-  for I := 0 to ItemArray(A).Count - 1 do
-  begin
-    V := ItemArray(A).Get(I);
-    Result := Result + '(';
-    for J := 0 to V.Count - 1 do
-    begin
-      if J > 0 then
-        Result := Result + ' ';
-      Result := Result + IntToStr(V.Items[J].Bits);
-    end;
-    Result := Result + ')';
-  end;
-end;
-
-function CheckMembersUpto(N: Integer): string;
-var
-  I: Integer;
-begin
-  Result := '';
-  for I := 1 to N do
-    Result := Result + '(' + IntToStr(I) + ')';
-end;
-
-{ the XPath error code of Index on A, '' if it is in range }
-function CheckGetError(const A: TLandrixXmlXPathItem; Index: Integer): string;
-begin
-  Result := '';
-  try
-    ItemArray(A).Get(Index);
-  except
-    on E: ELandrixXmlXPathError do
-      Result := E.XPathCode;
-  end;
-end;
-
-function CheckSubError(const A: TLandrixXmlXPathItem; Start, Count: Integer): string;
-begin
-  Result := '';
-  try
-    ItemArray(A).SubArray(Start, Count);
-  except
-    on E: ELandrixXmlXPathError do
-      Result := E.XPathCode;
-  end;
-end;
-
 function CheckOne(Value: Int64): TLandrixXmlXPathSequence;
 begin
   Result := SingleSeq(IntegerItemOf(Value));
-end;
-
-procedure CheckMaps(C: TSelfCheck);
-var
-  M, Old, Small, R, Key: TLandrixXmlXPathItem;
-  Keys: TLandrixXmlXPathItems;
-  Values: TArrayMembers;
-  I, Size: Integer;
-begin
-  M := TMapValue.Empty;
-  C.Expect((ItemMap(M).Count = 0) and ItemMap(M).IsFlat, 'map: the empty map');
-  for I := 1 to 16 do
-    M := ItemMap(M).Put(IntegerItemOf(I), CheckOne(Int64(10) * I), nil);
-  C.Expect(ItemMap(M).IsFlat and (ItemMap(M).Count = 16), 'map: 16 entries are flat');
-  C.Expect(CheckKeys(M) = CheckUpto(16), 'map: the order of the flat map');
-  Small := M;
-  M := ItemMap(M).Put(IntegerItemOf(17), CheckOne(170), nil);
-  C.Expect(not ItemMap(M).IsFlat and (ItemMap(M).Count = 17), 'map: 17 entries are a trie');
-  C.Expect(ItemMap(Small).IsFlat and (ItemMap(Small).Count = 16) and not ItemMap(Small).Contains(IntegerItemOf(17)),
-    'map: the map before is unchanged');
-  C.Expect(CheckKeys(M) = CheckUpto(17), 'map: the order of the trie');
-  for I := 1 to 17 do
-    C.Expect(CheckValue(M, IntegerItemOf(I)) = Int64(10) * I, 'map: the value of key ' + IntToStr(I));
-  C.Expect(not ItemMap(M).Contains(IntegerItemOf(18)), 'map: no key 18');
-  { replacing keeps the place; the key becomes the new one }
-  Old := M;
-  Key := IntegerItemOf(3);
-  Key.Kind := xikLong;
-  M := ItemMap(M).Put(Key, CheckOne(-3), nil);
-  C.Expect(ItemMap(M).Count = 17, 'map: replaced, not added');
-  C.Expect(CheckKeys(M) = CheckUpto(17), 'map: a replaced key keeps its place');
-  C.Expect(CheckValue(M, IntegerItemOf(3)) = -3, 'map: the new value');
-  C.Expect(CheckValue(Old, IntegerItemOf(3)) = 30, 'map: the map before keeps its value');
-  ItemMap(M).GetEntries(Keys, Values);
-  C.Expect(Keys[2].Kind = xikLong, 'map: the new key is kept');
-  R := ItemMap(Small).Put(Key, CheckOne(-3), nil);
-  C.Expect(CheckKeys(R) = CheckUpto(16), 'map: a replaced key keeps its place (flat)');
-  { removed: flat again at 16, the order kept; put again: at the end }
-  M := ItemMap(M).Remove(IntegerItemOf(5));
-  C.Expect(ItemMap(M).IsFlat and (ItemMap(M).Count = 16), 'map: 16 entries after a removal are flat');
-  C.Expect(CheckKeys(M) = '1 2 3 4 6 7 8 9 10 11 12 13 14 15 16 17', 'map: the order after a removal');
-  C.Expect(CheckValue(M, IntegerItemOf(3)) = -3, 'map: the value after the switch');
-  M := ItemMap(M).Put(IntegerItemOf(5), CheckOne(50), nil);
-  C.Expect(not ItemMap(M).IsFlat, 'map: a trie again');
-  C.Expect(CheckKeys(M) = '1 2 3 4 6 7 8 9 10 11 12 13 14 15 16 17 5', 'map: removed and put again: at the end');
-  R := ItemMap(M).Remove(IntegerItemOf(99));
-  C.Expect(R.Payload = M.Payload, 'map: removing a missing key gives the same map');
-  R := ItemMap(Small).Remove(IntegerItemOf(1));
-  R := ItemMap(R).Put(IntegerItemOf(1), CheckOne(1), nil);
-  C.Expect(CheckKeys(R) = '2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 1', 'map: removed and put again (flat)');
-  { from a trie of 200 down to the empty map }
-  M := TMapValue.Empty;
-  for I := 1 to 200 do
-    M := ItemMap(M).Put(IntegerItemOf(I), CheckOne(I), nil);
-  for I := 200 downto 1 do
-  begin
-    M := ItemMap(M).Remove(IntegerItemOf(I));
-    Size := ItemMap(M).Count;
-    C.Expect(Size = I - 1, 'map: the count after removing ' + IntToStr(I));
-    if (Size = 16) or (Size = 17) or (Size = 100) then
-      C.Expect(CheckKeys(M) = CheckUpto(Size), 'map: the keys after the removals to ' + IntToStr(Size));
-    C.Expect(ItemMap(M).IsFlat = (Size <= 16), 'map: flat at ' + IntToStr(Size));
-  end;
-end;
-
-procedure CheckLargeMap(C: TSelfCheck);
-const
-  N = 100000;
-var
-  M: TLandrixXmlXPathItem;
-  Copied: Int64;
-  I: Integer;
-  Ok: Boolean;
-  Keys: TLandrixXmlXPathItems;
-  Values: TArrayMembers;
-begin
-  Copied := CopiedCount;
-  M := TMapValue.Empty;
-  for I := 0 to N - 1 do
-    M := ItemMap(M).Put(IntegerItemOf(I), CheckOne(Int64(I) + 1), nil);
-  Copied := CopiedCount - Copied;
-  C.Expect(ItemMap(M).Count = N, 'large map: 100,000 keys by Put');
-  C.Expect(Copied < Int64(N) * 200, 'large map: the copies of 100,000 Put: ' + IntToStr(Copied));
-  Ok := True;
-  for I := 0 to N - 1 do
-    if CheckValue(M, IntegerItemOf(I)) <> Int64(I) + 1 then
-      Ok := False;
-  C.Expect(Ok, 'large map: every key');
-  C.Expect(not ItemMap(M).Contains(IntegerItemOf(N)), 'large map: a missing key');
-  ItemMap(M).GetEntries(Keys, Values);
-  Ok := Length(Keys) = N;
-  for I := 0 to Integer(Length(Keys)) - 1 do
-    if Keys[I].Bits <> I then
-      Ok := False;
-  C.Expect(Ok, 'large map: the insertion order');
-  { string keys }
-  M := TMapValue.Empty;
-  for I := 0 to 999 do
-    M := ItemMap(M).Put(StringItem(xikString, 'k' + LandrixXmlStringToUtf8(IntToStr(I))), CheckOne(I), nil);
-  C.Expect(ItemMap(M).Count = 1000, 'large map: 1,000 string keys');
-  C.Expect(CheckValue(M, StringItem(xikUntypedAtomic, 'k517')) = 517, 'large map: a string key');
-end;
-
-procedure CheckMapBuilder(C: TSelfCheck);
-var
-  B: TMapBuilder;
-  M: TLandrixXmlXPathItem;
-  V: TLandrixXmlXPathSequence;
-  I: Integer;
-  Key: TLandrixXmlXPathItem;
-begin
-  B := TMapBuilder.Create(nil);
-  try
-    for I := 1 to 40 do
-      C.Expect(B.Add(IntegerItemOf(I), CheckOne(I), False), 'builder: a new key ' + IntToStr(I));
-    Key := IntegerItemOf(3);
-    Key.Kind := xikShort;
-    C.Expect(not B.Add(Key, CheckOne(-3), False), 'builder: a key that is there');
-    C.Expect(B.Get(IntegerItemOf(3), V) and (V.Items[0].Bits = 3), 'builder: not replaced');
-    C.Expect(not B.Add(IntegerItemOf(4), CheckOne(-4), True), 'builder: a key that is there, replaced');
-    C.Expect(B.Get(IntegerItemOf(4), V) and (V.Items[0].Bits = -4), 'builder: replaced');
-    C.Expect(B.Count = 40, 'builder: the count');
-    M := B.Freeze;
-    C.Expect(B.Count = 0, 'builder: empty after Freeze');
-    C.Expect((ItemMap(M).Count = 40) and not ItemMap(M).IsFlat, 'builder: 40 entries are a trie');
-    C.Expect(CheckKeys(M) = CheckUpto(40), 'builder: the order');
-    C.Expect(CheckValue(M, IntegerItemOf(4)) = -4, 'builder: the replaced value');
-    C.Expect(B.Add(IntegerItemOf(1), CheckOne(1), False), 'builder: used again');
-    M := B.Freeze;
-    C.Expect(ItemMap(M).IsFlat and (ItemMap(M).Count = 1), 'builder: a small map');
-  finally
-    B.Free;
-  end;
-end;
-
-procedure CheckArrays(C: TSelfCheck);
-var
-  A, B, D, Flat: TLandrixXmlXPathItem;
-  Two: TLandrixXmlXPathSequence;
-  I: Integer;
-begin
-  Two := CheckOne(2);
-  LandrixXmlXPathAppend(Two, IntegerItemOf(3));
-  A := TArrayValue.Make([CheckOne(1), LandrixXmlXPathEmpty, Two], nil);
-  C.Expect(CheckMembers(A) = '(1)()(2 3)', 'array: the members');
-  C.Expect(CheckGetError(A, 3) = 'FOAY0001', 'array: past the end');
-  C.Expect(CheckGetError(A, -1) = 'FOAY0001', 'array: before the start');
-  { flat up to 32 members, a vector above }
-  A := TArrayValue.Empty;
-  for I := 1 to 32 do
-    A := ItemArray(A).Append(CheckOne(I), nil);
-  C.Expect(ItemArray(A).IsFlat, 'array: 32 members are flat');
-  Flat := A;
-  A := ItemArray(A).Append(CheckOne(33), nil);
-  C.Expect(not ItemArray(A).IsFlat, 'array: 33 members are a vector');
-  C.Expect(CheckMembers(A) = CheckMembersUpto(33), 'array: the members of the vector');
-  C.Expect(CheckMembers(Flat) = CheckMembersUpto(32), 'array: the array before is unchanged');
-  B := ItemArray(A).Put(0, Two, nil);
-  C.Expect(Copy(CheckMembers(B), 1, 8) = '(2 3)(2)', 'array: Put on the vector');
-  C.Expect(Copy(CheckMembers(A), 1, 6) = '(1)(2)', 'array: Put leaves the array before');
-  B := ItemArray(A).InsertBefore(1, CheckOne(0), nil);
-  C.Expect((Copy(CheckMembers(B), 1, 9) = '(1)(0)(2)') and (ItemArray(B).Count = 34), 'array: InsertBefore');
-  B := ItemArray(A).InsertBefore(33, CheckOne(34), nil);
-  C.Expect(CheckMembers(B) = CheckMembersUpto(34), 'array: InsertBefore at the end');
-  B := ItemArray(A).Remove(32);
-  C.Expect(CheckMembers(B) = CheckMembersUpto(32), 'array: Remove of the last member');
-  B := ItemArray(A).Remove(1);
-  C.Expect((Copy(CheckMembers(B), 1, 9) = '(1)(3)(4)') and (ItemArray(B).Count = 32), 'array: Remove in the middle');
-  B := ItemArray(A).Join(TArrayValue.Make([CheckOne(34)], nil));
-  C.Expect(CheckMembers(B) = CheckMembersUpto(34), 'array: Join of a small array');
-  B := ItemArray(TArrayValue.Make([CheckOne(0)], nil)).Join(A);
-  C.Expect(CheckMembers(B) = '(0)' + CheckMembersUpto(33), 'array: Join to a small array');
-  B := ItemArray(A).Join(TArrayValue.Empty);
-  C.Expect(B.Payload = A.Payload, 'array: Join of the empty array');
-  { subarrays }
-  A := TArrayValue.Empty;
-  for I := 0 to 199 do
-    A := ItemArray(A).Append(CheckOne(I), nil);
-  B := ItemArray(A).SubArray(50, 100);
-  C.Expect((ItemArray(B).Count = 100) and not ItemArray(B).IsFlat, 'subarray: a large part shares the vector');
-  C.Expect((CheckMember(B, 0) = 50) and (CheckMember(B, 99) = 149), 'subarray: the members of the view');
-  C.Expect(CheckGetError(B, 100) = 'FOAY0001', 'subarray: past the end of the view');
-  D := ItemArray(B).Append(CheckOne(1000), nil);
-  C.Expect(CheckMember(D, 100) = 1000, 'subarray: appended to the view');
-  C.Expect(CheckMember(A, 150) = 150, 'subarray: the array under the view is unchanged');
-  C.Expect(ItemArray(B).Count = 100, 'subarray: the view is unchanged');
-  D := ItemArray(B).SubArray(10, 20);
-  C.Expect(ItemArray(D).IsFlat and (CheckMember(D, 0) = 60), 'subarray: a small part of a view is copied');
-  D := ItemArray(A).SubArray(0, 40);
-  C.Expect((ItemArray(D).Count = 40) and (CheckMember(D, 39) = 39), 'subarray: a part of less than a quarter');
-  D := ItemArray(A).SubArray(200, 0);
-  C.Expect(ItemArray(D).Count = 0, 'subarray: an empty part at the end');
-  C.Expect(CheckSubError(A, 201, 0) = 'FOAY0001', 'subarray: a start past the end');
-  C.Expect(CheckSubError(A, 0, -1) = 'FOAY0002', 'subarray: a negative length');
-  C.Expect(CheckSubError(A, 150, 51) = 'FOAY0001', 'subarray: a part past the end');
-  D := ItemArray(B).Remove(0);
-  C.Expect(CheckMember(D, 0) = 51, 'subarray: Remove of the first member of a view');
-  D := ItemArray(B).Put(5, CheckOne(1005), nil);
-  C.Expect((CheckMember(D, 5) = 1005) and (CheckMember(A, 55) = 55), 'subarray: Put on a view');
-end;
-
-procedure CheckLargeArray(C: TSelfCheck);
-const
-  N = 100000;
-var
-  A: TLandrixXmlXPathItem;
-  B: TArrayBuilder;
-  Copied: Int64;
-  I: Integer;
-  Ok: Boolean;
-begin
-  Copied := CopiedCount;
-  A := TArrayValue.Empty;
-  for I := 0 to N - 1 do
-    A := ItemArray(A).Append(CheckOne(I), nil);
-  Copied := CopiedCount - Copied;
-  C.Expect(ItemArray(A).Count = N, 'large array: 100,000 members by Append');
-  C.Expect(Copied < Int64(N) * 64, 'large array: the copies of 100,000 Append: ' + IntToStr(Copied));
-  Ok := True;
-  for I := 0 to N - 1 do
-    if CheckMember(A, I) <> I then
-      Ok := False;
-  C.Expect(Ok, 'large array: every member');
-  A := ItemArray(A).Put(54321, CheckOne(-1), nil);
-  C.Expect((CheckMember(A, 54321) = -1) and (CheckMember(A, 54322) = 54322), 'large array: Put');
-  B := TArrayBuilder.Create(nil);
-  try
-    for I := 0 to N - 1 do
-      B.Add(CheckOne(I));
-    A := B.Freeze;
-  finally
-    B.Free;
-  end;
-  C.Expect((ItemArray(A).Count = N) and (CheckMember(A, N - 1) = N - 1), 'large array: by the builder');
-end;
-
-{ an empty array bound to Owner and ContextOwner (as one holding nodes
-  of an evaluator would be) }
-function CheckBoundItem(const Owner, ContextOwner: IInterface): TLandrixXmlXPathItem;
-var
-  A: TArrayValue;
-begin
-  A := TArrayValue.Create;
-  Result := ArrayItemOf(A);
-  A.FOwner := Owner;
-  A.FContextOwner := ContextOwner;
-end;
-
-function CheckBound(const Item: TLandrixXmlXPathItem): Boolean;
-begin
-  if Item.Kind = xikMap then
-    Result := (ItemMap(Item).FOwner <> nil) or (ItemMap(Item).FContextOwner <> nil)
-  else
-    Result := (ItemArray(Item).FOwner <> nil) or (ItemArray(Item).FContextOwner <> nil);
-end;
-
-{ the owners follow the entries and members that are there }
-procedure CheckOwners(C: TSelfCheck);
-var
-  Owner, Other: IInterface;
-  Bound, OtherBound, M, A, B: TLandrixXmlXPathItem;
-  I: Integer;
-begin
-  Owner := TInterfacedObject.Create;
-  Other := TInterfacedObject.Create;
-  Bound := CheckBoundItem(Owner, Owner);
-  OtherBound := CheckBoundItem(Other, nil);
-  M := TMapValue.Empty;
-  M := ItemMap(M).Put(IntegerItemOf(1), SingleSeq(Bound), nil);
-  M := ItemMap(M).Put(IntegerItemOf(2), CheckOne(2), nil);
-  C.Expect(CheckBound(M), 'owners: a map with a bound value');
-  C.Expect(not CheckBound(ItemMap(M).Remove(IntegerItemOf(1))), 'owners: the bound value removed');
-  C.Expect(CheckBound(ItemMap(M).Remove(IntegerItemOf(2))), 'owners: another value removed');
-  C.Expect(not CheckBound(ItemMap(M).Put(IntegerItemOf(1), CheckOne(1), nil)), 'owners: the bound value replaced');
-  C.Expect(ItemMap(ItemMap(M).Put(IntegerItemOf(1), SingleSeq(OtherBound), nil)).FOwner = Other,
-    'owners: the bound value replaced by one of another owner');
-  { the trie }
-  for I := 3 to 40 do
-    M := ItemMap(M).Put(IntegerItemOf(I), CheckOne(I), nil);
-  C.Expect(CheckBound(M) and not CheckBound(ItemMap(M).Remove(IntegerItemOf(1))),
-    'owners: the bound value removed from a trie');
-  { arrays: flat, vector, views }
-  A := TArrayValue.Make([SingleSeq(Bound), CheckOne(2)], nil);
-  C.Expect(CheckBound(A) and not CheckBound(ItemArray(A).Remove(0)), 'owners: the bound member removed');
-  C.Expect(not CheckBound(ItemArray(A).SubArray(1, 1)), 'owners: a part without the bound member');
-  C.Expect(not CheckBound(ItemArray(A).Put(0, CheckOne(1), nil)), 'owners: the bound member replaced');
-  A := TArrayValue.Empty;
-  A := ItemArray(A).Append(SingleSeq(Bound), nil);
-  for I := 1 to 199 do
-    A := ItemArray(A).Append(CheckOne(I), nil);
-  C.Expect(CheckBound(A) and not ItemArray(A).IsFlat, 'owners: a bound vector');
-  B := ItemArray(A).SubArray(1, 150);
-  C.Expect(not ItemArray(B).IsFlat and not CheckBound(B), 'owners: a view without the bound member');
-  C.Expect(CheckBound(ItemArray(A).SubArray(0, 150)), 'owners: a view with the bound member');
-  C.Expect(not CheckBound(ItemArray(A).Put(0, CheckOne(0), nil)), 'owners: the bound member of a vector replaced');
-  C.Expect(CheckBound(ItemArray(B).Append(SingleSeq(Bound), nil)), 'owners: a bound member appended to a view');
-  { an empty array of another owner adds none }
-  B := ItemArray(A).Join(CheckBoundItem(Other, Other));
-  C.Expect(B.Payload = A.Payload, 'owners: an empty array of another owner joined');
-  C.Expect(CheckSubError(A, 1, MaxInt) = 'FOAY0001', 'subarray: a length past the end (overflow)');
-  C.Expect(CheckSubError(A, MaxInt, 1) = 'FOAY0001', 'subarray: a start past the end (overflow)');
 end;
 
 { maps whose keys share their hash (in this thread only: all bits of
@@ -3447,84 +4006,277 @@ begin
   end;
 end;
 
-{ the work of the functions of the map namespace through XPath stays
-  linear: CopiedCount (entries and items copied, values read) of each
-  expression below a bound far under what a copy per step would give }
-procedure CheckXPathWork(C: TSelfCheck);
-var
-  Tree: TLandrixXmlXPathTree;
-  Context: TLandrixXmlXPathStaticContext;
-  Evaluator: TLandrixXmlXPathEvaluator;
+{ a tree, a static context of the Saxon profile with the prefixes map
+  and array and the variable $a, an evaluator }
+type
+  TCheckXPath = class
+  public
+    C: TSelfCheck;
+    Tree: TLandrixXmlXPathTree;
+    Context: TLandrixXmlXPathStaticContext;
+    Evaluator: TLandrixXmlXPathEvaluator;
+    SlotA: Integer;
+    constructor Create(Check: TSelfCheck);
+    destructor Destroy; override;
+    { the value of Expr ('' and a failure on an error) }
+    function Value(const Expr: string): TLandrixXmlXPathSequence;
+    { the one map or array Expr gives (an empty array on an error) }
+    function Container(const Expr: string): TLandrixXmlXPathItem;
+    { Expr gives Want and copies at most Limit (CopiedCount) }
+    procedure Run(const Expr, Want: string; Limit: Int64);
+  end;
 
-  procedure Run(const Expr, Want: string; Limit: Int64);
-  var
-    X: TLandrixXmlXPathExpression;
-    Copied: Int64;
-    Got: string;
-  begin
-    Copied := CopiedCount;
+constructor TCheckXPath.Create(Check: TSelfCheck);
+begin
+  inherited Create;
+  C := Check;
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Tree.LoadFromUtf8('<r/>');
+  Context.Profile := xppSaxon;
+  Context.AddNamespace('map', 'http://www.w3.org/2005/xpath-functions/map');
+  Context.AddNamespace('array', 'http://www.w3.org/2005/xpath-functions/array');
+  SlotA := Context.DeclareVariable('a');
+  Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+  Evaluator.SetGlobalCount(Context.VariableCount);
+end;
+
+destructor TCheckXPath.Destroy;
+begin
+  Evaluator.Free;
+  Context.Free;
+  Tree.Free;
+  inherited Destroy;
+end;
+
+function TCheckXPath.Value(const Expr: string): TLandrixXmlXPathSequence;
+var
+  X: TLandrixXmlXPathExpression;
+begin
+  Result := LandrixXmlXPathEmpty;
+  try
+    X := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Expr), Context);
     try
-      X := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Expr), Context);
-      try
-        Got := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
-      finally
-        X.Free;
-      end;
-    except
-      on E: Exception do
-        Got := 'error ' + E.Message;
+      Result := Evaluator.EvaluateSequence(X, 0);
+    finally
+      X.Free;
     end;
-    Copied := CopiedCount - Copied;
-    C.Expect(Got = Want, 'work: ' + Expr + ' gives ' + Got);
-    C.Expect(Copied <= Limit, 'work: ' + Expr + ' copies ' + IntToStr(Copied));
+  except
+    on E: Exception do
+      C.Expect(False, Expr + ': ' + E.Message);
+  end;
+end;
+
+function TCheckXPath.Container(const Expr: string): TLandrixXmlXPathItem;
+var
+  S: TLandrixXmlXPathSequence;
+begin
+  S := Value(Expr);
+  if (S.Count = 1) and (S.Items[0].Kind in [xikMap, xikArray]) then
+    Result := S.Items[0]
+  else
+  begin
+    C.Expect(False, Expr + ': no map or array');
+    Result := TArrayValue.Empty;
+  end;
+end;
+
+procedure TCheckXPath.Run(const Expr, Want: string; Limit: Int64);
+var
+  X: TLandrixXmlXPathExpression;
+  Copied: Int64;
+  Got: string;
+begin
+  Copied := CopiedCount;
+  try
+    X := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Expr), Context);
+    try
+      Got := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+    finally
+      X.Free;
+    end;
+  except
+    on E: Exception do
+      Got := 'error ' + E.Message;
+  end;
+  Copied := CopiedCount - Copied;
+  { "error CODE": an error whose message names the code }
+  C.Expect((Got = Want) or ((Copy(Want, 1, 6) = 'error ') and (Copy(Got, 1, 6) = 'error ') and
+    (Pos(Copy(Want, 7, MaxInt), Got) > 0)), 'work: ' + Expr + ' gives ' + Got);
+  C.Expect(Copied <= Limit, 'work: ' + Expr + ' copies ' + IntToStr(Copied));
+end;
+
+{ the form of maps and arrays made through XPath: a map flat up to 16
+  entries, a trie above and flat again below; an array flat up to 32
+  members of up to 64 items together, a vector above, a large part of a
+  vector a view of it, a small one copied }
+procedure CheckForms(C: TSelfCheck);
+var
+  X: TCheckXPath;
+  M: TLandrixXmlXPathItem;
+
+  function MapFlat(const Expr: string): Boolean;
+  begin
+    M := X.Container(Expr);
+    Result := (M.Kind = xikMap) and ItemMap(M).IsFlat;
+  end;
+
+  function ArrayFlat(const Expr: string): Boolean;
+  begin
+    M := X.Container(Expr);
+    Result := (M.Kind = xikArray) and ItemArray(M).IsFlat;
+  end;
+
+  function IsView(const Expr: string): Boolean;
+  begin
+    M := X.Container(Expr);
+    Result := (M.Kind = xikArray) and not ItemArray(M).IsFlat and
+      ((ItemArray(M).FOffset > 0) or (ItemArray(M).FCount < ItemArray(M).FSize));
   end;
 
 begin
-  Tree := TLandrixXmlXPathTree.Create;
-  Context := TLandrixXmlXPathStaticContext.Create;
-  Evaluator := nil;
+  X := TCheckXPath.Create(C);
   try
-    Tree.LoadFromUtf8('<r/>');
-    Context.Profile := xppSaxon;
-    Context.AddNamespace('map', 'http://www.w3.org/2005/xpath-functions/map');
-    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
-    Evaluator.SetGlobalCount(Context.VariableCount);
+    X.Evaluator.BindValue(X.SlotA, SingleSeq(X.Container('map:merge((1 to 17) ! map{.: .})')));
+    C.Expect(MapFlat('map:remove($a, 17)'), 'forms: 16 entries are flat');
+    C.Expect(not MapFlat('$a'), 'forms: 17 entries are a trie');
+    C.Expect(MapFlat('map:remove($a, 5)'), 'forms: a trie of 16 entries after a removal is flat');
+    C.Expect(not MapFlat('map:put(map:remove($a, 5), 5, 5)'), 'forms: a trie again');
+    C.Expect(MapFlat('fold-left(1 to 16, map{}, function($m, $i) { map:put($m, $i, $i) })'), 'forms: 16 puts');
+    C.Expect(not MapFlat('fold-left(1 to 17, map{}, function($m, $i) { map:put($m, $i, $i) })'), 'forms: 17 puts');
+    C.Expect(ArrayFlat('array{1 to 32}'), 'forms: 32 members are flat');
+    C.Expect(not ArrayFlat('array{1 to 33}'), 'forms: 33 members are a vector');
+    C.Expect(not ArrayFlat('array:append(array{1 to 32}, 33)'), 'forms: 32 members and one appended');
+    C.Expect(ArrayFlat('[1 to 64]'), 'forms: 64 items are flat');
+    C.Expect(not ArrayFlat('[1 to 65]'), 'forms: 65 items are a vector');
+    C.Expect(not ArrayFlat('array:append([1 to 60], 1 to 5)'), 'forms: 65 items after an append');
+    C.Expect(ArrayFlat('array:remove(array{1 to 33}, 1)'), 'forms: 32 members after a removal are flat');
+    X.Evaluator.BindValue(X.SlotA, SingleSeq(X.Container('array{1 to 1000}')));
+    C.Expect(IsView('array:subarray($a, 2, 900)'), 'forms: a large part is a view');
+    C.Expect(IsView('array:tail($a)'), 'forms: the tail is a view');
+    C.Expect(IsView('array:remove($a, 1000)'), 'forms: without the last member: a view');
+    C.Expect(IsView('array:remove($a, 999 to 1000)'), 'forms: without the last members: a view');
+    C.Expect(IsView('array:tail(array:tail($a))'), 'forms: a view of a view');
+    C.Expect(not IsView('array:subarray($a, 2, 200)'), 'forms: a part of less than a quarter is copied');
+    C.Expect(ArrayFlat('array:subarray($a, 2, 20)'), 'forms: a small part is copied');
+    C.Expect(not IsView('array:join(($a, [1]))'), 'forms: an array joined to the vector');
+    C.Expect(IsView('array:insert-before(array:subarray($a, 1, 900), 900, 0)'),
+      'forms: inserted near the end of a view: the start shared');
+    C.Expect(IsView('array:remove($a, 999)'), 'forms: without the member before the last: the start shared');
+    M := X.Container('fold-left(1 to 800, $a, function($a, $i) { array:remove($a, array:size($a) - 1) })');
+    C.Expect((M.Kind = xikArray) and (ItemArray(M).FCount = 200) and (ItemArray(M).FSize < 4 * 200),
+      'forms: removals before the last member that shrink the array copy it');
+    C.Expect(ArrayFlat('fold-left(1 to 990, $a, function($a, $i) { array:remove($a, array:size($a) - 1) })'),
+      'forms: down to 10 members by removals before the last member: flat');
+    X.Evaluator.BindValue(X.SlotA, LandrixXmlXPathEmpty);
+    { the last position of an array of MaxInt members (subarray and
+      insert-before take the size + 1) }
+    C.Expect(ArrayPosition(X.Value('2147483648').Items[0], Int64(MaxInt) + 1) = MaxInt,
+      'positions: the size + 1 of an array of MaxInt members');
+    C.Expect(ArrayPosition(X.Value('2147483647').Items[0], MaxInt) = MaxInt - 1,
+      'positions: the last member of an array of MaxInt members');
+  finally
+    X.Free;
+  end;
+end;
+
+{ the work of the functions of the map and array namespaces through
+  XPath stays linear: CopiedCount (entries, members and items copied,
+  values read, counts of bound members read) of each expression below
+  a bound far under what a copy per step would give }
+procedure CheckXPathWork(C: TSelfCheck);
+var
+  X: TCheckXPath;
+begin
+  X := TCheckXPath.Create(C);
+  try
     { 100,000 map:put, map:merge of 100,000 maps, then 100,000 map:remove }
-    Run('map:size(fold-left(1 to 100000, map{}, function($m, $i) { map:put($m, $i, $i) }))', '100000',
+    X.Run('map:size(fold-left(1 to 100000, map{}, function($m, $i) { map:put($m, $i, $i) }))', '100000',
       Int64(100000) * 200);
-    Run('map:size(fold-left(1 to 100000, map:merge((1 to 100000) ! map{.:.}), ' +
+    X.Run('map:size(fold-left(1 to 100000, map:merge((1 to 100000) ! map{.:.}), ' +
       'function($m, $i) { map:remove($m, $i) }))', '0', Int64(100000) * 300);
     { combined into one key 100,000 times (a copy or a read of the value
       each time: 5 * 10^9) }
-    Run('count(map:merge((1 to 100000) ! map{1:.}, map{''duplicates'':''combine''})?1)', '100000',
+    X.Run('count(map:merge((1 to 100000) ! map{1:.}, map{''duplicates'':''combine''})?1)', '100000',
       Int64(100000) * 20);
     { use-first: the values not taken are not copied (10^6) }
-    Run('let $m := map{''k'': 1 to 1000} return count(map:merge((1 to 1000) ! $m)?k)', '1000', 100000);
+    X.Run('let $m := map{''k'': 1 to 1000} return count(map:merge((1 to 1000) ! $m)?k)', '1000', 100000);
     { a large first map and 3,000 small ones: the values of one key
       collected and put in once (4.5 * 10^6) }
-    Run('let $big := map:merge((1 to 100000) ! map{.:.}) return count(map:merge(($big, (1 to 3000) ! map{7:.}), ' +
+    X.Run('let $big := map:merge((1 to 100000) ! map{.:.}) return count(map:merge(($big, (1 to 3000) ! map{7:.}), ' +
       'map{''duplicates'':''combine''})(7))', '3001', 1000000);
     { map:find in a value shared 2^30 times (each part searched once) }
-    Run('count(map:find(fold-left(1 to 30, map{}, function($a, $i) { [$a, $a] }), ''k'')?*)', '0', 10000);
-    Run('count(map:find(fold-left(1 to 16, map{''k'': 1}, function($a, $i) { [$a, $a] }), ''k'')?*)', '65536',
+    X.Run('count(map:find(fold-left(1 to 30, map{}, function($a, $i) { [$a, $a] }), ''k'')?*)', '0', 10000);
+    X.Run('count(map:find(fold-left(1 to 16, map{''k'': 1}, function($a, $i) { [$a, $a] }), ''k'')?*)', '65536',
       200000);
     { map:find reads every item of the values once (counted as work: here
       the 200 * 1,000 items of the pads, which it does not copy), and a
       member it gives again is shared with its binding (a copy each time,
       or a read of it in the result: 10^6) }
-    Run('let $m := fold-left(1 to 200, map{''pad'': 1 to 1000}, function($m, $i) { map:put($m, ''next'', $m) }) ' +
+    X.Run('let $m := fold-left(1 to 200, map{''pad'': 1 to 1000}, function($m, $i) { map:put($m, ''next'', $m) }) ' +
       'return count(map:find($m, ''none'')?*)', '0', 250000);
-    Run('let $m := map{''k'': 1 to 1000} return map:find((1 to 1000) ! $m, ''k'')(1000)[1000]', '1000', 20000);
-    Run('let $m := map{''k'': (1 to 1000, /r)} return count(map:find((1 to 1000) ! $m, ''k'')(1000))', '1001',
+    X.Run('let $m := map{''k'': 1 to 1000} return map:find((1 to 1000) ! $m, ''k'')(1000)[1000]', '1000', 20000);
+    X.Run('let $m := map{''k'': (1 to 1000, /r)} return count(map:find((1 to 1000) ! $m, ''k'')(1000))', '1001',
       20000);
     { a flat array read where it is, its items as one value (made, its
       binding read and searched: 3 * 10^5; a copy of its member: 10^5
       more) }
-    Run('count(map:find([1 to 100000], ''k'')?*)', '0', 350000);
+    X.Run('count(map:find([1 to 100000], ''k'')?*)', '0', 350000);
+    { arrays: 100,000 appends (a copy of the whole array each time: 5 *
+      10^9), puts, tails, removals and insertions at the end, joins of a
+      large and a small array }
+    X.Run('array:size(fold-left(1 to 100000, [], function($a, $i) { array:append($a, $i) }))', '100000',
+      Int64(100000) * 40);
+    X.Run('let $a := array{1 to 100000} return array:get(fold-left(1 to 100000, $a, ' +
+      'function($a, $i) { array:put($a, $i, -$i) }), 54321)', '-54321', Int64(100000) * 200);
+    X.Run('array:size(fold-left(1 to 99999, array{1 to 100000}, function($a, $i) { array:tail($a) }))', '1',
+      Int64(100000) * 10);
+    X.Run('array:size(fold-left(1 to 99999, array{1 to 100000}, ' +
+      'function($a, $i) { array:remove($a, array:size($a)) }))', '1', Int64(100000) * 10);
+    X.Run('array:size(fold-left(1 to 100000, [0], function($a, $i) { array:insert-before($a, array:size($a), $i) }))',
+      '100001', Int64(100000) * 400);
+    X.Run('array:size(fold-left(1 to 100000, [], function($a, $i) { array:join(($a, [$i, $i])) }))', '200000',
+      Int64(100000) * 100);
+    { the parts of an array bound to the evaluator (a node in every
+      1,000th member): the bound members of a view counted from the
+      counts of the vector, not member by member (75,000 * 50,000) }
+    X.Run('let $r := /r, $a := array{(1 to 100000) ! (if (. mod 1000 = 0) then $r else .)} return ' +
+      'array:size(fold-left(1 to 50000, $a, function($a, $i) { array:tail($a) }))', '50000', Int64(50000) * 400);
+    X.Run('let $r := /r, $a := array{(1 to 100000) ! (if (. mod 1000 = 0) then $r else .)} return ' +
+      'array:size(fold-left(1 to 50000, $a, function($a, $i) { array:put($a, $i, $i) }))', '100000',
+      Int64(50000) * 300);
+    { a member of 100,000 items of a bound array, replaced 10,000 times:
+      what it is bound to is kept with it, not read again each time }
+    X.Run('let $a := [1 to 100000, /r] return sum((1 to 10000) ! array:size(array:put($a, 1, .)))', '20000',
+      Int64(100000) * 5);
+    { filter, sort and reverse share the members; for-each and the folds
+      copy each member once for the callback }
+    X.Run('array:size(array:filter(array{1 to 100000}, function($m) { $m mod 2 = 0 }))', '50000',
+      Int64(100000) * 10);
+    X.Run('array:get(array:sort(array{(1 to 100000) ! (-.)}), 1)', '-100000', Int64(100000) * 20);
+    X.Run('array:get(array:reverse(array{1 to 100000}), 1)', '100000', Int64(100000) * 10);
+    X.Run('array:fold-left(array{1 to 100000}, 0, function($a, $m) { $a + $m })', '5000050000',
+      Int64(100000) * 10);
+    X.Run('array:size(array:join((1 to 1000) ! array{1 to 100}))', '100000', Int64(100000) * 20);
+    { array:flatten and atomization read an array shared within their
+      argument once (2^40 visits of the empty array otherwise) }
+    X.Run('count(array:flatten(fold-left(1 to 40, [], function($a, $i) { [$a, $a] })))', '0', 10000);
+    X.Run('count(data(fold-left(1 to 40, [], function($a, $i) { [$a, $a] })))', '0', 10000);
+    X.Run('count(array:flatten(fold-left(1 to 16, [1], function($a, $i) { [$a, $a] })))', '65536', 300000);
+    X.Run('array:size(array:sort(array{(1 to 100) ! fold-left(1 to 40, [], function($a, $i) { [$a, $a] })}))',
+      '100', 100000);
+    { array:for-each-pair reads the members of both arrays only up to the
+      end of the shorter one }
+    X.Evaluator.BindValue(X.SlotA, SingleSeq(X.Container('array{1 to 100000}')));
+    X.Run('array:size(array:for-each-pair([1], $a, function($x, $y) { $x }))', '1', 1000);
+    X.Run('array:size(array:for-each-pair($a, [], function($x, $y) { $x }))', '0', 1000);
+    { atomization stops at a map before the members after it are read }
+    X.Run('count(data([map{}, $a]))', 'error FOTY0013', 1000);
+    X.Run('count(data([[map{}], $a, $a]))', 'error FOTY0013', 1000);
+    X.Run('count(data((map{}, $a)))', 'error FOTY0013', 1000);
+    X.Evaluator.BindValue(X.SlotA, LandrixXmlXPathEmpty);
   finally
-    Evaluator.Free;
-    Context.Free;
-    Tree.Free;
+    X.Free;
   end;
 end;
 
@@ -3534,12 +4286,7 @@ var
 begin
   C := TSelfCheck.Create;
   try
-    CheckMaps(C);
-    CheckLargeMap(C);
-    CheckMapBuilder(C);
-    CheckArrays(C);
-    CheckLargeArray(C);
-    CheckOwners(C);
+    CheckForms(C);
     CheckCollisions(C);
     CheckXPathWork(C);
     Result := C.Failures;

@@ -19,7 +19,7 @@
   and the overlay tools/xpath-signatures-overlay.txt. }
 
 const
-  SignatureCount = 270;
+  SignatureCount = 291;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -560,10 +560,52 @@ const
     (Id: xfnMapRemove; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 361;
       ResultType: 'map(*)'; Properties: []),
     (Id: xfnMapForEach; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 363;
-      ResultType: 'item()*'; Properties: [xfpNondeterministicOrder, xfpHigherOrder])
+      ResultType: 'item()*'; Properties: [xfpNondeterministicOrder, xfpHigherOrder]),
+    (Id: xfnArraySize; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 365;
+      ResultType: 'xs:integer'; Properties: []),
+    (Id: xfnArrayGet; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 366;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnArrayPut; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 368;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayAppend; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 371;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArraySubarray; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 373;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArraySubarray; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 375;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayRemove; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 378;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayInsertBefore; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 380;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayHead; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 383;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnArrayTail; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 384;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayReverse; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 385;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayJoin; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 386;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayFlatten; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 387;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnArrayForEach; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 388;
+      ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayFilter; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 390;
+      ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayFoldLeft; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 392;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayFoldRight; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 395;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayForEachPair; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 398;
+      ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnArraySort; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 401;
+      ResultType: 'array(*)'; Properties: [xfpContextDependent]),
+    (Id: xfnArraySort; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 402;
+      ResultType: 'array(*)'; Properties: [xfpContextDependent]),
+    (Id: xfnArraySort; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 404;
+      ResultType: 'array(*)'; Properties: [xfpContextDependent, xfpHigherOrder])
   );
 
-  SignatureParamCount = 365;
+  SignatureParamCount = 407;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -929,7 +971,49 @@ const
     (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
     (Name: 'keys'; SequenceType: 'xs:anyAtomicType*'; ContextDefault: False),
     (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
-    (Name: 'action'; SequenceType: 'function(xs:anyAtomicType, item()*) as item()*'; ContextDefault: False)
+    (Name: 'action'; SequenceType: 'function(xs:anyAtomicType, item()*) as item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'position'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'position'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'member'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'appendage'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'start'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'start'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'length'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'positions'; SequenceType: 'xs:integer*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'position'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'member'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'arrays'; SequenceType: 'array(*)*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'action'; SequenceType: 'function(item()*) as item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'function'; SequenceType: 'function(item()*) as xs:boolean'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'zero'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'function'; SequenceType: 'function(item()*, item()*) as item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'zero'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'function'; SequenceType: 'function(item()*, item()*) as item()*'; ContextDefault: False),
+    (Name: 'array1'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array2'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'function'; SequenceType: 'function(item()*, item()*) as item()*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'function(item()*) as xs:anyAtomicType*'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -942,5 +1026,6 @@ const
     165, 166, 167, 169, 171, 172, 173, 174, 175, 176, 181, 182, 183, 184, 186, 188, 190, 191, 192,
     193, 195, 196, 197, 199, 203, 205, 207, 209, 211, 213, 215, 216, 217, 219, 221, 222, 223, 225,
     227, 229, 230, 231, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
-    248, 249, 250, 251, 252, 253, 254, 255, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269
+    248, 249, 250, 251, 252, 253, 254, 255, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269,
+    270, 271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288
   );

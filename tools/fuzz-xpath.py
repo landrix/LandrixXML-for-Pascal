@@ -321,7 +321,7 @@ class Gen:
         return "boolean(%s)" % self.gen(self.pick(["str", "num", "int"]), d)
 
     def g_seq(self, d):
-        c = self.r.randrange(19)
+        c = self.r.randrange(20)
         if c == 0:
             return "(%s, %s)" % (self.gen(self.pick(["num", "int", "str"]), d), self.gen(self.pick(["seq", "int"]), d))
         if c == 1:
@@ -391,6 +391,29 @@ class Gen:
                 "%sfor-each(map { %s : %s }, function($k, $v) { ($v, $k) })" % (m, k, a),
                 "%sentry(%s, %s)?*" % (m, k, a),
                 "%ssize(%sput(map { 'a' : %s, 1 : 2 }, %s, %s))" % (m, m, a, key, b)])
+        if c == 19:
+            # the functions of the array namespace (the members in order)
+            m = "Q{http://www.w3.org/2005/xpath-functions/array}"
+            a, b = self.gen("seq", d), self.gen(self.pick(["seq", "str", "int"]), d)
+            arr = self.pick(["[%s, %s]" % (a, b), "array { %s }" % a, "[[%s], %s]" % (a, b)])
+            p = self.pick(["1", "2", "3", "0", "-1", "count(//a)"])
+            return self.pick([
+                "%sget(%s, %s)" % (m, arr, p),
+                "%sput(%s, %s, %s)?*" % (m, arr, p, b),
+                "%sappend(%s, %s)?*" % (m, arr, b),
+                "%ssubarray(%s, %s, %s)?*" % (m, arr, p, self.pick(["0", "1", "2", "-1"])),
+                "%sremove(%s, (%s, %s))?*" % (m, arr, p, self.pick(["1", "2", "3"])),
+                "%sinsert-before(%s, %s, %s)?*" % (m, arr, p, b),
+                "%shead(%s)" % (m, arr), "%stail(%s)?*" % (m, arr), "%sreverse(%s)?*" % (m, arr),
+                "%sjoin((%s, [%s], []))?*" % (m, arr, b), "%sflatten((%s, [%s]))" % (m, arr, b),
+                "%ssize(%s)" % (m, arr),
+                "%sfor-each(%s, function($x) { count($x) })?*" % (m, arr),
+                "%sfilter(%s, function($x) { exists($x) })?*" % (m, arr),
+                "%sfold-left(%s, (), function($a, $x) { ($x, $a) })" % (m, arr),
+                "%sfold-right(%s, (), function($x, $a) { ($a, $x) })" % (m, arr),
+                "%sfor-each-pair(%s, %s, function($x, $y) { count(($x, $y)) })?*" % (m, arr, arr),
+                "%ssort(%s)?*" % (m, arr),
+                "%ssort(%s, (), function($x) { string-join($x ! string(.)) })?*" % (m, arr)])
         if c == 15:
             return self.pick(["fold-left(%s, (), function($a, $b) { ($b, $a) })",
                               "fold-right(%s, (), function($a, $b) { ($b, $a) })",
@@ -621,6 +644,20 @@ def self_test():
         (known_category(rule, "([1 idiv 0] instance of array(*))", ["error FOAR0001"], ["xs:integer 1"],
                         seen.get), None),
         (known_category(rule, "([1 idiv 0] instance of array(*))", ["error FOAR0001"], ["xs:boolean true"]), None),
+    ]
+    # the known entry for Saxon's arithmetic on atomized arrays: only its
+    # generated arithmetic form with the result 4, not any expression with
+    # an empty member or another result
+    known = load_known()
+    arith = ("tokenize(string(((Q{http://www.w3.org/2005/xpath-functions/array}fold-right([[()], 2], (), "
+             "function($x, $a) { ($a, $x) }) ! . * 2))[1]), 'a')")
+    checks += [
+        (known_category(known, arith, ["xs:string 4"], []), "saxon-arith-atomized-array"),
+        (known_category(known, "Q{http://www.w3.org/2005/xpath-functions/array}head([()])", ["xs:integer 1"], []),
+         None),
+        (known_category(known, arith, ["xs:string 999"], []), None),
+        (known_category(known, "if (false()) then (" + arith + ") else ()", ["xs:integer 4"], []), None),
+        (known_category(known, "(if (false()) then [()] else (() ! . * 2))", ["xs:integer 7"], []), None),
     ]
     for k, (got, want) in enumerate(checks):
         if got != want:

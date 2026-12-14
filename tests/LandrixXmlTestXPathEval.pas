@@ -293,9 +293,10 @@ procedure TestSaxonCases;
 var
   SR: TSearchRec;
   Names: TStringList;
-  I, Checked, CheckedMaps: Integer;
+  I, Checked, CheckedMaps, CheckedArrays: Integer;
 begin
   CheckedMaps := 0;
+  CheckedArrays := 0;
   Names := TStringList.Create;
   try
     if FindFirst(DataFolder('') + '*', faDirectory, SR) = 0 then
@@ -316,6 +317,8 @@ begin
         Checked := RunFolder(Names[I])
       else if Names[I] = 'maps' then
         CheckedMaps := RunFolder(Names[I])
+      else if Names[I] = 'arrays' then
+        CheckedArrays := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -324,6 +327,8 @@ begin
       'partial-application-focus)');
     CheckEquals(12, CheckedMaps, 'maps: the cases of ours.txt checked (marks map-key-zone, ' +
       'array-function-subtype, map-merge-option-code)');
+    CheckEquals(6, CheckedArrays, 'arrays: the cases of ours.txt checked (marks sort-key-function, ' +
+      'arith-atomized-array)');
   finally
     Names.Free;
   end;
