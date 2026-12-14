@@ -13,8 +13,13 @@ must all hold (the tokens of one spec value are alternatives): spec
 XP20 or XP20+ (profile saxon: XP20+, XP30+, XP31 or XP31+), no optional
 feature (profile saxon: higherOrderFunctions), XML 1.0 (fifth edition), XSD 1.0, the normalization forms NFC,
 NFD, NFKC and NFKD (not FULLY-NORMALIZED).
-Environments with schemas, typed sources, collections, collations, a
-static base URI, decimal formats or resources are not provided.
+Text resources (unparsed-text, json-doc) are registered with the helper
+under their URI, with the encoding the catalog gives them; so is a file
+that a case names in a string literal as the first argument of one of
+these functions (a URI relative to the test set, its static base URI;
+a file within the suite). Environments
+with schemas, typed sources, collections, collations, a static base URI
+or decimal formats are not provided.
 
 Assertions: values are checked here from the typed lines the helper
 writes (type and string value per item), so that the engine does not
@@ -198,6 +203,8 @@ class Environment:
         self.source = None
         self.vars = []
         self.docs = []
+        # text resources (unparsed-text, json-doc): (uri, encoding or "-", path)
+        self.resources = []
         self.ns = []
         self.params = []
         for ch in el:
@@ -226,6 +233,12 @@ class Environment:
                     self.params.append((ch.get("name"), ch.get("select")))
             elif tag == "namespace":
                 self.ns.append((ch.get("prefix"), ch.get("uri")))
+            elif tag == "resource":
+                if not ch.get("uri") or not ch.get("file"):
+                    self.problem = "resource without uri or file"
+                else:
+                    self.resources.append((ch.get("uri"), ch.get("encoding") or "-",
+                                           os.path.join(base, ch.get("file"))))
             elif tag == "description" or tag == "created" or tag == "modified":
                 pass
             else:
@@ -249,6 +262,8 @@ class Case:
         # assert-xml the expected XML (text inline, bytes from a file)
         self.idx = {}
         self.serialize = False
+        # text resources named relative to the test set: (uri, "-", path)
+        self.resources = []
         # an exception while planning the case: a harness error, not run
         self.harness = None
         self.outcome = None
@@ -284,6 +299,13 @@ def plan_assertion(case, el, base):
     elif tag in ("assert-eq", "assert-deep-eq", "assert-permutation"):
         case.values.append(el.text or "")
         case.idx[id(el)] = len(case.values)
+
+
+# the first argument of unparsed-text and the others as a string literal
+# of a relative URI (no scheme, query or fragment), resolved against the
+# test set's folder; the file must lie within the suite
+TEXT_LITERAL = re.compile(r"(?:unparsed-text(?:-lines|-available)?|json-doc)\(\s*"
+                          r"(?:'([^':?#]+)'|\"([^\":?#]+)\")")
 
 
 def load_cases(filt):
@@ -332,6 +354,12 @@ def load_cases(filt):
                 case.excluded = "test in a file"
                 continue
             case.expr = test.text or ""
+            for m in TEXT_LITERAL.finditer(case.expr):
+                uri = m.group(1) or m.group(2)
+                res = os.path.normcase(os.path.realpath(os.path.join(base, uri)))
+                root = os.path.normcase(os.path.realpath(SUITE))
+                if res.startswith(root + os.sep) and os.path.isfile(res):
+                    case.resources.append((uri, "-", res))
             case.result = list(tc.find(NS + "result"))[0]
             try:
                 plan_assertion(case, case.result, base)
@@ -375,10 +403,14 @@ def job_text(cases, profile):
                 lines.append("var %s %s" % (esc(n, True), esc(p)))
             for u, p in env.docs:
                 lines.append("doc %s %s" % (esc(u, True), esc(p)))
+            for u, e, p in env.resources:
+                lines.append("resource %s %s %s" % (esc(u, True), esc(e, True), esc(p)))
             for prefix, uri in env.ns:
                 lines.append("ns %s %s" % (esc(prefix, True), esc(uri)))
             for n, s in env.params:
                 lines.append("param %s %s" % (esc(n, True), esc(s)))
+        for u, e, p in c.resources:
+            lines.append("resource %s %s %s" % (esc(u, True), esc(e, True), esc(p)))
         lines.append("expr " + esc(c.expr))
         for x in c.checks:
             lines.append("check " + esc(x))

@@ -267,6 +267,9 @@ type
     FDocUris: TStringList;
     FDocNodes: array of Integer;
     FTrue, FFalse: TLandrixXmlXPathExpression;
+    { json-doc(): parse-json(.) and parse-json(?1, ?2), compiled at the
+      first call }
+    FJsonExprs: array[0..1] of TLandrixXmlXPathExpression;
     { xsl:number value: round(number(.)) as an integer, -1 for NaN }
     FRoundExpr: TLandrixXmlXPathExpression;
     { number(.), to compare numeric keys }
@@ -363,7 +366,7 @@ type
       const NameArg, ArityArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function FormatNumber(const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function UnparsedText(Kind: Integer; const Base: TLandrixXmlUtf8;
-      const HrefArg, EncodingArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+      const HrefArg, OtherArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function StrippedCopy(Tree: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
     procedure DoForEachGroup(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
@@ -1648,7 +1651,11 @@ const
     'function(xs:string?) as xs:string?',
     'function(xs:string?, xs:string) as xs:string?',
     'function(xs:string?) as xs:boolean',
-    'function(xs:string?, xs:string) as xs:boolean');
+    'function(xs:string?, xs:string) as xs:boolean',
+    'function(xs:string?) as xs:string*',
+    'function(xs:string?, xs:string) as xs:string*',
+    'function(xs:string?) as item()?',
+    'function(xs:string?, map(*)) as item()?');
 
 var
   { the two tables parsed once, when the unit is initialized (read only
@@ -1847,6 +1854,8 @@ begin
   FKeyIndexes.Free;
   FBaseExprs.Free;
   FFalse.Free;
+  FJsonExprs[0].Free;
+  FJsonExprs[1].Free;
   FParamExprs.Free;
   FFunctions.Free;
   FDefs.Free;
@@ -2073,7 +2082,8 @@ begin
   begin
     { the arguments one by one: with an open array FPC 3.2.2 -Cr hints
       that it is assigned but never used }
-    if (Kind = XfnUnparsedText2) or (Kind = XfnUnparsedTextAvailable2) then
+    if (Kind = XfnUnparsedText2) or (Kind = XfnUnparsedTextAvailable2) or (Kind = XfnUnparsedTextLines2) or
+      (Kind = XfnJsonDoc2) then
       Result := UnparsedText(Kind, Base, Args[0], Args[1])
     else
       Result := UnparsedText(Kind, Base, Args[0], Args[0]);
@@ -2240,12 +2250,19 @@ begin
   if Def.Tag >= XfnFixedCount then
   begin
     { doc, doc-available, unparsed-text and the others: string
-      arguments, except the sequence of document() }
+      arguments, except the sequence of document() and the options of
+      json-doc(); the URI of the text functions stays empty if it is }
     case (Def.Tag - XfnFixedCount) mod XfnPerModule of
       XfnDocument, XfnDocument2:
         { the URIs stay a sequence; the base node: the first }
         for I := 1 to Integer(High(A)) do
           A[I] := FirstOf(A[I]);
+      XfnUnparsedText1 .. XfnJsonDoc2:
+        for I := 0 to Integer(High(A)) do
+          if (I = 1) and ((Def.Tag - XfnFixedCount) mod XfnPerModule = XfnJsonDoc2) then
+            A[1] := FirstOf(A[1])
+          else if (I > 0) or (A[0].Count > 0) then
+            A[I] := FirstStringSeq(A[I]);
     else
       for I := 0 to Integer(High(A)) do
         A[I] := FirstStringSeq(A[I]);
@@ -5359,21 +5376,6 @@ begin
     Alphabetic));
 end;
 
-{ whether Href can name a text resource: no fragment, no query, none of
-  the ASCII characters a URI may not hold, a backslash included (Saxon:
-  FOUT1170) }
-function UriTextOk(const Href: TLandrixXmlUtf8): Boolean;
-var
-  I: Integer;
-begin
-  Result := False;
-  for I := 1 to Length(Href) do
-    if (Href[I] < '!') or (Href[I] in ['#', '?', '"', '<', '>', '|', '{', '}', '^', '`', '\']) then
-      Exit;
-  Result := True;
-end;
-
-{ the rest of Content as bytes; frees Content }
 { The rest of Content, then Content freed. Read in blocks until Read
   gives 0, without Size or Seek (a resolver stream may read forward
   only); a negative Read is an error; more than MaxInt bytes raise
@@ -5391,7 +5393,8 @@ begin
       if Len = Size then
       begin
         if Size = MaxInt then
-          raise ELandrixXmlError.CreateCode(xecLimit, 'unparsed-text(): the resource is too large');
+          raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'unparsed-text(): the resource is too large',
+            '', 0, 0);
         if Size > MaxInt div 2 then
           Size := MaxInt
         else
@@ -5409,185 +5412,95 @@ begin
   end;
 end;
 
-{ appends the code point C to Text in UTF-8; False if it is none }
-function AddCodePoint(var Text: TLandrixXmlUtf8; C: Cardinal): Boolean;
+{ the lines of Text (separated by CR LF, CR or LF; a separator at the
+  end ends the last line), as unparsed-text-lines() gives them }
+function TextLines(const Text: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
 var
-  Buf: array[0..3] of AnsiChar;
-  K: Integer;
-begin
-  K := LandrixXmlEncodeUtf8(C, @Buf[0]);
-  Result := K > 0;
-  if Result then
-    Text := Text + LandrixXmlBufToUtf8(@Buf[0], K);
-end;
-
-{ appends the UTF-16 of Raw from byte I on (little or big endian) to Text;
-  False for a byte sequence that is no UTF-16 }
-function DecodeUtf16(const Raw: TLandrixXmlUtf8; I: Integer; Little: Boolean;
-  var Text: TLandrixXmlUtf8): Boolean;
-var
-  W, W2: Cardinal;
-begin
-  Result := False;
-  while I + 1 <= Length(Raw) do
-  begin
-    if Little then
-      W := Ord(Raw[I]) or (Ord(Raw[I + 1]) shl 8)
-    else
-      W := (Ord(Raw[I]) shl 8) or Ord(Raw[I + 1]);
-    Inc(I, 2);
-    if (W >= $D800) and (W < $DC00) then
-    begin
-      if I + 1 > Length(Raw) then
-        Exit;
-      if Little then
-        W2 := Ord(Raw[I]) or (Ord(Raw[I + 1]) shl 8)
-      else
-        W2 := (Ord(Raw[I]) shl 8) or Ord(Raw[I + 1]);
-      Inc(I, 2);
-      if (W2 < $DC00) or (W2 > $DFFF) then
-        Exit;
-      W := $10000 + ((W - $D800) shl 10) + (W2 - $DC00);
-    end
-    else if (W >= $DC00) and (W <= $DFFF) then
-      Exit;
-    if not AddCodePoint(Text, W) then
-      Exit;
-  end;
-  Result := I > Length(Raw);
-end;
-
-{ unparsed-text() and unparsed-text-available(): a text resource through
-  the resolver (xrkText), relative to the module; UTF-8, UTF-16 and
-  ISO-8859-1. Without an encoding a byte order mark decides (else UTF-8)
-  and bytes not in it are FOUT1200; with one given (as Saxon) they are
-  FOUT1190. FOUT1190 for characters that are no XML characters }
-function TRun.UnparsedText(Kind: Integer; const Base: TLandrixXmlUtf8;
-  const HrefArg, EncodingArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-var
-  Href, Encoding, Uri, Raw, Text: TLandrixXmlUtf8;
-  Available, Given: Boolean;
-  Content: TStream;
-  N, I: Integer;
-  Code: Cardinal;
-  Error: string;
-  Enc: string;
+  I, Start, Len: Integer;
+  L: Int64;
 begin
   Result := LandrixXmlXPathEmpty;
-  Available := Kind >= XfnUnparsedTextAvailable1;
+  { byte indexes plus one must not overflow }
+  L := Length(Text);
+  if L >= MaxInt then
+    raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'unparsed-text-lines(): a text of 2 GB or more', '',
+      0, 0);
+  Len := Integer(L);
+  I := 1;
+  Start := 1;
+  while I <= Len do
+    if (Text[I] = #13) or (Text[I] = #10) then
+    begin
+      LandrixXmlXPathAppend(Result, LandrixXmlXPathStringItem(Copy(Text, Start, I - Start)).Items[0]);
+      if (Text[I] = #13) and (I < Len) and (Text[I + 1] = #10) then
+        Inc(I);
+      Inc(I);
+      Start := I;
+    end
+    else
+      Inc(I);
+  if Start <= Len then
+    LandrixXmlXPathAppend(Result, LandrixXmlXPathStringItem(Copy(Text, Start, Len - Start + 1)).Items[0]);
+end;
+
+{ unparsed-text(), unparsed-text-lines(), unparsed-text-available() and
+  json-doc(): a text resource through the resolver (xrkText), relative to
+  the module, decoded as the XPath evaluator decodes its text resources
+  (LandrixXmlXPathDecodeText); json-doc() then parses it as parse-json()
+  does }
+function TRun.UnparsedText(Kind: Integer; const Base: TLandrixXmlUtf8;
+  const HrefArg, OtherArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Href, Encoding, Uri, Raw, Text: TLandrixXmlUtf8;
+  Available, Given, Json: Boolean;
+  Content: TStream;
+  Error, Name: string;
+  Ctx: TLandrixXmlXPathStaticContext;
+  Pair: TLandrixXmlXPathItem;
+begin
+  Result := LandrixXmlXPathEmpty;
+  Available := (Kind = XfnUnparsedTextAvailable1) or (Kind = XfnUnparsedTextAvailable2);
+  Json := (Kind = XfnJsonDoc1) or (Kind = XfnJsonDoc2);
+  if Json then
+    Name := 'json-doc()'
+  else if (Kind = XfnUnparsedTextLines1) or (Kind = XfnUnparsedTextLines2) then
+    Name := 'unparsed-text-lines()'
+  else if Available then
+    Name := 'unparsed-text-available()'
+  else
+    Name := 'unparsed-text()';
   { the encoding is one string (also when the URI is empty) }
-  Given := (Kind = XfnUnparsedText2) or (Kind = XfnUnparsedTextAvailable2);
+  Given := (Kind = XfnUnparsedText2) or (Kind = XfnUnparsedTextAvailable2) or (Kind = XfnUnparsedTextLines2);
   Encoding := '';
   if Given then
-    Encoding := FEvaluator.ItemString(FEvaluator.ConvertSequence(EncodingArg, FStringType, 'unparsed-text()').Items[0]);
+    Encoding := FEvaluator.ItemString(FEvaluator.ConvertSequence(OtherArg, FStringType, Name).Items[0]);
   if HrefArg.Count = 0 then
   begin
     if Available then
       Result := FEvaluator.EvaluateInFocus(FFalse, NoFocus);
     Exit;
   end;
-  Href := FEvaluator.ItemString(FEvaluator.ConvertSequence(HrefArg, FStringType, 'unparsed-text()').Items[0]);
-  { the names Saxon (Java) takes, not trimmed }
-  Enc := LowerCase(LandrixXmlUtf8ToString(Encoding));
-  if Given and (Enc <> 'utf-8') and (Enc <> 'utf8') and (Enc <> 'utf-16') and (Enc <> 'utf16') and
-    (Enc <> 'utf-16le') and (Enc <> 'utf-16be') and (Enc <> 'iso-8859-1') and (Enc <> 'latin1') and
-    (Enc <> 'iso8859-1') then
-  begin
-    { not available in another encoding (it is not supported) }
-    if Available then
-    begin
-      Result := FEvaluator.EvaluateInFocus(FFalse, NoFocus);
-      Exit;
-    end;
-    raise ELandrixXmlError.CreateCode(xecUnsupported, 'XSLT: unparsed-text() in the encoding ' +
-      LandrixXmlUtf8ToString(Encoding) + ' is not supported');
-  end;
+  Href := FEvaluator.ItemString(FEvaluator.ConvertSequence(HrefArg, FStringType, Name).Items[0]);
   Error := '';
   Raw := '';
   Content := nil;
-  { a fragment, a query or a character not allowed in a URI: no resource
-    (Saxon) }
-  if not UriTextOk(Href) or not OpenResource(xrkText, Base, Href, Uri, Content) then
+  { a fragment or a character not allowed in a URI: no resource; nor one
+    whose stream fails (limit errors pass) }
+  if not LandrixXmlXPathTextUriOk(Href) or not OpenResource(xrkText, Base, Href, Uri, Content) then
     Error := 'FOUT1170'
   else
-    Raw := ReadAndFree(Content);
+    try
+      Raw := ReadAndFree(Content);
+    except
+      on EStreamError do
+        Error := 'FOUT1170';
+      on EInOutError do
+        Error := 'FOUT1170';
+    end;
   Text := '';
   if Error = '' then
-  begin
-    { without an encoding: a byte order mark, else UTF-8; an encoding
-      given is used as it is (a byte order mark only for UTF-16 without
-      an order), a leading U+FEFF is dropped afterwards (Saxon) }
-    I := 1;
-    if not Given and (Length(Raw) >= 3) and (Raw[1] = #$EF) and (Raw[2] = #$BB) and (Raw[3] = #$BF) then
-    begin
-      Enc := 'utf-8';
-      I := 4;
-    end
-    else if (not Given or (Enc = 'utf-16') or (Enc = 'utf16')) and (Length(Raw) >= 2) and
-      (Raw[1] = #$FF) and (Raw[2] = #$FE) then
-    begin
-      Enc := 'utf-16le';
-      I := 3;
-    end
-    else if (not Given or (Enc = 'utf-16') or (Enc = 'utf16')) and (Length(Raw) >= 2) and
-      (Raw[1] = #$FE) and (Raw[2] = #$FF) then
-    begin
-      Enc := 'utf-16be';
-      I := 3;
-    end
-    else if not Given then
-      Enc := 'utf-8';
-    if Enc = 'utf-16le' then
-    begin
-      if not DecodeUtf16(Raw, I, True, Text) then
-        Error := 'FOUT1200';
-    end
-    else if (Enc = 'utf-16') or (Enc = 'utf16') or (Enc = 'utf-16be') then
-    begin
-      if not DecodeUtf16(Raw, I, False, Text) then
-        Error := 'FOUT1200';
-    end
-    else if (Enc = 'utf-8') or (Enc = 'utf8') then
-    begin
-      Text := Copy(Raw, I, MaxInt);
-      I := 1;
-      while (Error = '') and (I <= Length(Text)) do
-      begin
-        N := LandrixXmlDecodeUtf8(PAnsiChar(Text) + I - 1, Length(Text) - I + 1, Code);
-        if N = 0 then
-          Error := 'FOUT1200'
-        else
-          Inc(I, N);
-      end;
-    end
-    else
-      { ISO-8859-1: each byte is its code point }
-      while I <= Length(Raw) do
-      begin
-        AddCodePoint(Text, Ord(Raw[I]));
-        Inc(I);
-      end;
-    if Given and (Error = '') and (Length(Text) >= 3) and (Text[1] = #$EF) and (Text[2] = #$BB) and
-      (Text[3] = #$BF) then
-      Delete(Text, 1, 3);
-    { bytes not in an encoding given: FOUT1190 (Saxon) }
-    if Given and (Error = 'FOUT1200') then
-      Error := 'FOUT1190';
-    { XML characters only }
-    I := 1;
-    while (Error = '') and (I <= Length(Text)) do
-    begin
-      N := LandrixXmlDecodeUtf8(PAnsiChar(Text) + I - 1, Length(Text) - I + 1, Code);
-      if N = 0 then
-      begin
-        Error := 'FOUT1200';
-        Break;
-      end;
-      if (Code < 32) and (Code <> 9) and (Code <> 10) and (Code <> 13) or (Code = $FFFE) or (Code = $FFFF) then
-        Error := 'FOUT1190';
-      Inc(I, N);
-    end;
-  end;
+    Error := LandrixXmlXPathDecodeText(Raw, Encoding, Given, Json, Text, Available);
+  Raw := '';
   if Available then
   begin
     if Error <> '' then
@@ -5596,11 +5509,38 @@ begin
       Result := FEvaluator.EvaluateInFocus(FTrue, NoFocus);
   end
   else if Error = 'FOUT1170' then
-    raise ELandrixXmlXPathError.CreateXPath('FOUT1170', 'unparsed-text(): ' + LandrixXmlUtf8ToString(Href) +
+    raise ELandrixXmlXPathError.CreateXPath('FOUT1170', Name + ': ' + LandrixXmlUtf8ToString(Href) +
       ' is not available')
+  else if Error = 'FOUT1200' then
+    raise ELandrixXmlXPathError.CreateXPath(Error, Name + ': ' + LandrixXmlUtf8ToString(Href) +
+      ' is not text in the encoding found')
   else if Error <> '' then
-    raise ELandrixXmlXPathError.CreateXPath(Error, 'unparsed-text(): ' + LandrixXmlUtf8ToString(Href) +
+    raise ELandrixXmlXPathError.CreateXPath(Error, Name + ': ' + LandrixXmlUtf8ToString(Href) +
       ' is not text of XML characters in its encoding')
+  else if Json then
+  begin
+    { parse-json() of the Saxon profile on the text (and the options) }
+    if FJsonExprs[0] = nil then
+    begin
+      Ctx := TLandrixXmlXPathStaticContext.Create;
+      try
+        Ctx.Profile := xppSaxon;
+        FJsonExprs[0] := TLandrixXmlXPathExpression.Create('parse-json(.)', Ctx);
+        FJsonExprs[1] := TLandrixXmlXPathExpression.Create('parse-json(?1, ?2)', Ctx);
+      finally
+        Ctx.Free;
+      end;
+    end;
+    if Kind = XfnJsonDoc1 then
+      Result := FEvaluator.EvaluateInFocus(FJsonExprs[0], ItemFocus(LandrixXmlXPathStringItem(Text).Items[0], 1, 1))
+    else
+    begin
+      Pair := LandrixXmlXPathMakeArray([LandrixXmlXPathStringItem(Text), OtherArg], FEvaluator);
+      Result := FEvaluator.EvaluateInFocus(FJsonExprs[1], ItemFocus(Pair, 1, 1));
+    end;
+  end
+  else if (Kind = XfnUnparsedTextLines1) or (Kind = XfnUnparsedTextLines2) then
+    Result := TextLines(Text)
   else
     Result := LandrixXmlXPathStringItem(Text);
 end;

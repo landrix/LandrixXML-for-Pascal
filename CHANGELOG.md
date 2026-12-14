@@ -83,9 +83,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   takes linear time; an insertion or removal in the middle and most
   joins rebuild the member references (README).
   In the Saxon profile 19,761 of 20,768 QT3 cases pass (was 19,553).
+- JSON input and text resources in the `xppSaxon` profile (also XSLT
+  and Schematron): `parse-json` (one or two arguments; the options
+  `liberal`, `duplicates` with `use-first`, `use-last` or `reject`
+  (FOJS0003), `escape` and `fallback`, a wrong value FOJS0005 or
+  XPTY0004; FOJS0001 with the character position), read by one
+  tokenizer without recursion, so a nesting of 100,000 levels and texts
+  of any length take linear time; `json-doc`, `unparsed-text`,
+  `unparsed-text-lines` and `unparsed-text-available` with one or two
+  arguments, with their signatures for named function references,
+  `function-lookup` and `function-available`. The evaluator reads no
+  file and no network: `TLandrixXmlXPathEvaluator.AddTextResource(Uri,
+  Bytes, Encoding)` gives a URI its bytes (the URI as written, the last
+  call wins, Encoding the encoding the resource is known to have); any
+  other URI raises FOUT1170. The bytes are decoded as F&O 3.1 section
+  14.6.1 says (UTF-8, UTF-16, UTF-32, ISO-8859-1 and their aliases;
+  another encoding FOUT1190); a query is part of the URI, a fragment or
+  an invalid URI raises FOUT1170. In XSLT these functions read through the resolver, relative
+  to the stylesheet module, and decode as the evaluator does;
+  `unparsed-text-lines` and `json-doc` are new there. Three places follow F&O 3.1
+  instead of Saxon (README list "XSLT: the specification, not Saxon",
+  marks `json-escape-supplementary`, `json-doc-encoding`,
+  `unparsed-text-zero-bytes`). The QT3 runner registers the text
+  resources of the test catalog and the files of a test set's folder a
+  case names.
+  In the Saxon profile 20,094 of 20,896 QT3 cases pass (was 19,761 of
+  20,768; the cases with text resources are applicable now).
 
 ### Changed
 
+- XSLT `unparsed-text()` and `unparsed-text-available()` decode as the
+  XPath evaluator does: UTF-32 is read too, and an encoding they do not
+  support raises FOUT1190 as F&O 3.1 says (it raised an unsupported
+  error); `unparsed-text-available()` is false for it, as before.
+  A URI with a query is passed to the resolver (the catalog may have
+  it; the default resolver reads no file for it), an invalid percent
+  escape raises FOUT1170, and a resolver stream that fails to read gives
+  FOUT1170 (false for `unparsed-text-available()`).
 - XSLT `document()`: a map, an array or another function item in the
   first argument raises FOTY0014 when it is reached (the string value of
   the item), as Saxon; it was FOTY0013 for function items.

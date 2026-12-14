@@ -1,0 +1,766 @@
+# parse-json('1')
+xs:double 1
+# parse-json('-0')
+xs:double -0
+# parse-json('1e400')
+xs:double INF
+# parse-json('-1e400')
+xs:double -INF
+# parse-json('1e-400')
+xs:double 0
+# parse-json('123456789012345678901234567890')
+xs:double 1.2345678901234568E29
+# parse-json('0.1')
+xs:double 0.1
+# parse-json('[1E1, 1e01, -1e-01, 1.5e+2]')?*
+xs:double 10
+xs:double 10
+xs:double -0.1
+xs:double 150
+# parse-json('"x"')
+xs:string x
+# parse-json('true')
+xs:boolean true
+# parse-json('false')
+xs:boolean false
+# parse-json('null')
+# count(parse-json('null'))
+xs:integer 0
+# parse-json(())
+# parse-json((), map{'duplicates':'x'})
+# parse-json('[]') instance of array(*)
+xs:boolean true
+# array:size(parse-json('[]'))
+xs:integer 0
+# parse-json('{}') instance of map(*)
+xs:boolean true
+# map:size(parse-json('{}'))
+xs:integer 0
+# parse-json('[1,true,null,"x",[2],{"a":3}]')?*
+xs:double 1
+xs:boolean true
+xs:string x
+array
+map
+# array:size(parse-json('[1,true,null,"x",[2],{"a":3}]'))
+xs:integer 6
+# parse-json('[null]')?1
+# parse-json('{"a":{"b":[1,{"c":"d"}]}}')?a?b?2?c
+xs:string d
+# deep-equal(parse-json('{"a":[1,"x",true,null],"b":{}}'), map{'a':[1e0,'x',true(),()],'b':map{}})
+xs:boolean true
+# sort(map:keys(parse-json('{"b":1,"a":2,"c":3}')))
+xs:string a
+xs:string b
+xs:string c
+# parse-json(' [ 1 , 2 ] ')?2
+xs:double 2
+# parse-json('' || codepoints-to-string(9) || '' || codepoints-to-string(10) || '' || codepoints-to-string(13) || ' 1 ' || codepoints-to-string(9) || '' || codepoints-to-string(10) || '' || codepoints-to-string(13) || '')
+xs:double 1
+# parse-json('' || codepoints-to-string(65279) || '[1]')?1
+xs:double 1
+# parse-json('' || codepoints-to-string(65279) || '' || codepoints-to-string(65279) || '[1]')
+error FOJS0001
+# parse-json(' ' || codepoints-to-string(65279) || '[1]')
+error FOJS0001
+# parse-json('' || codepoints-to-string(160) || '1')
+error FOJS0001
+# parse-json('')
+error FOJS0001
+# parse-json(' ')
+error FOJS0001
+# parse-json('[1] [2]')
+error FOJS0001
+# parse-json('[1]x')
+error FOJS0001
+# parse-json('[1')
+error FOJS0001
+# parse-json('[1,')
+error FOJS0001
+# parse-json('{"a"')
+error FOJS0001
+# parse-json('{"a":')
+error FOJS0001
+# parse-json('{"a":1')
+error FOJS0001
+# parse-json('{"a" 1}')
+error FOJS0001
+# parse-json('{1:2}')
+error FOJS0001
+# parse-json('"abc')
+error FOJS0001
+# parse-json('NaN')
+error FOJS0001
+# parse-json('Infinity')
+error FOJS0001
+# parse-json('0x10')
+error FOJS0001
+# parse-json('FALSE')
+error FOJS0001
+# parse-json('nul')
+error FOJS0001
+# parse-json('''a''')
+error FOJS0001
+# parse-json('[01]')
+error FOJS0001
+# parse-json('[1.]')
+error FOJS0001
+# parse-json('[.5]')
+error FOJS0001
+# parse-json('[+1]')
+error FOJS0001
+# parse-json('[1e]')
+error FOJS0001
+# parse-json('[1e+]')
+error FOJS0001
+# parse-json('[-]')
+error FOJS0001
+# parse-json('[1,]')
+error FOJS0001
+# parse-json('{"a":1,}')
+error FOJS0001
+# parse-json('["a' || codepoints-to-string(9) || 'b"]')
+error FOJS0001
+# parse-json('["a' || codepoints-to-string(10) || 'b"]')
+error FOJS0001
+# parse-json('["\x"]')
+error FOJS0001
+# parse-json('["\u12"]')
+error FOJS0001
+# parse-json('["\u12G4"]')
+error FOJS0001
+# parse-json('"\u00e9\u00E9"')
+xs:string éé
+# parse-json('"\ud834\udd1e"')
+xs:string 𝄞
+# string-to-codepoints(parse-json('"\ud834\udd1e"'))
+xs:integer 119070
+# string-to-codepoints(parse-json('"\b\f\n\r\t\"\\\/"'))
+xs:integer 65533
+xs:integer 65533
+xs:integer 10
+xs:integer 13
+xs:integer 9
+xs:integer 34
+xs:integer 92
+xs:integer 47
+# string-to-codepoints(parse-json('"\u0000"'))
+xs:integer 65533
+# string-to-codepoints(parse-json('"\ud834"'))
+xs:integer 65533
+# string-to-codepoints(parse-json('"\udd1e\ud834"'))
+xs:integer 65533
+xs:integer 65533
+# string-to-codepoints(parse-json('"\uffff"'))
+xs:integer 65533
+# string-to-codepoints(parse-json('"a' || codepoints-to-string(127) || 'b' || codepoints-to-string(133) || 'c"'))
+xs:integer 97
+xs:integer 127
+xs:integer 98
+xs:integer 133
+xs:integer 99
+# parse-json('{"a":1,"a":2}')
+map
+# parse-json('{"a":1,"a":2}')?a
+xs:double 1
+# parse-json('{"a":1,"a":2}', map{'duplicates':'use-first'})?a
+xs:double 1
+# parse-json('{"a":1,"a":2}', map{'duplicates':'use-last'})?a
+xs:double 2
+# parse-json('{"a":1,"a":2}', map{'duplicates':'reject'})
+error FOJS0003
+# parse-json('{"a":1,"b":2}', map{'duplicates':'reject'})?b
+xs:double 2
+# parse-json('{"a":1,"a" 2}', map{'duplicates':'reject'})
+error FOJS0001
+# parse-json('{"a":1,"a":x}', map{'duplicates':'reject'})
+error FOJS0003
+# parse-json('{"a":1,"a":', map{'duplicates':'reject'})
+error FOJS0003
+# parse-json('{"a":1,"a":[1,x]}', map{'duplicates':'use-last'})
+error FOJS0001
+# parse-json('{"a":1,"\u0061":2}', map{'duplicates':'reject'})
+error FOJS0003
+# parse-json('{"a":{"x":1},"a":2}')?a?x
+xs:double 1
+# parse-json('{"a":1,"a":2}', map{'duplicates':'use-any'})
+error FOJS0005
+# parse-json('{"a":1,"a":2}', map{'duplicates':'combine'})
+error FOJS0005
+# parse-json('{"a":1,"a":2}', map{'duplicates':1})
+error XPTY0004
+# parse-json('[1]', map{'liberal':true()})?1
+xs:double 1
+# parse-json('[1]', map{'liberal':1})
+error XPTY0004
+# parse-json('[1]', map{'liberal':'true'})
+error XPTY0004
+# parse-json('[1]', map{'liberal':xs:untypedAtomic('true')})?1
+xs:double 1
+# parse-json('[1]', map{'liberal':(true(), false())})
+error XPTY0004
+# parse-json('[1]', map{'liberal':()})
+error XPTY0004
+# parse-json('[1]', map{xs:untypedAtomic('liberal'):1})
+error XPTY0004
+# parse-json('[1]', map{1:2, 'validate':true(), 'spec':'x'})?1
+xs:double 1
+# parse-json('[1]', ())
+error XPTY0004
+# parse-json('[1]', [1])
+error XPTY0004
+# parse-json('[1]', map{'escape':'true'})
+error XPTY0004
+# parse-json('[1]', map{'escape':true(), 'fallback':function($s){$s}})
+error FOJS0005
+# parse-json('[1]', map{'escape':false(), 'fallback':function($s){$s}})?1
+xs:double 1
+# parse-json('[1]', map{'fallback':1})
+error XPTY0004
+# parse-json('[1]', map{'fallback':function($a, $b){$a}})
+error XPTY0004
+# parse-json('[1', map{'duplicates':'x'})
+error FOJS0005
+# parse-json('[1', map{'liberal':1})
+error XPTY0004
+# parse-json('[1]', map{'duplicates':'x', 'liberal':1})
+error FOJS0005
+# parse-json('[1,]', map{'liberal':true()})?*
+xs:double 1
+# parse-json('{"a":1,}', map{'liberal':true()})?a
+xs:double 1
+# parse-json('[,]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[,1]', map{'liberal':true()})
+error FOJS0001
+# parse-json('{,}', map{'liberal':true()})
+error FOJS0001
+# parse-json('[1,,2]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[01, 00.5, 0001e1, +3, .3, 3., -.3, +.3e1, 1.e1]', map{'liberal':true()})?*
+xs:double 1
+xs:double 0.5
+xs:double 10
+xs:double 3
+xs:double 0.3
+xs:double 3
+xs:double -0.3
+xs:double 3
+xs:double 10
+# parse-json('[.]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[+]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[.e1]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[--1]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[1e5.5]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[1e]', map{'liberal':true()})
+error FOJS0001
+# parse-json('["\x\a\q\''\U"]', map{'liberal':true()})?1
+xs:string xaq'U
+# parse-json('["\u"]', map{'liberal':true()})
+error FOJS0001
+# parse-json('["a' || codepoints-to-string(9) || 'b"]', map{'liberal':true()})
+error FOJS0001
+# parse-json('{x:1}', map{'liberal':true()})?x
+xs:double 1
+# parse-json('{abc:1, ab1:2, _a:3, a_b:4, a-b:5, a.b:6, é:7, x :8}', map{'liberal':true()}) => map:keys() => sort()
+xs:string _a
+xs:string a-b
+xs:string a.b
+xs:string a_b
+xs:string ab1
+xs:string abc
+xs:string x
+xs:string é
+# parse-json('{$a:1}', map{'liberal':true()})
+error FOJS0001
+# parse-json('{3a:4}', map{'liberal':true()})
+error FOJS0001
+# parse-json('{null:1}', map{'liberal':true()})
+error FOJS0001
+# parse-json('{true:1}', map{'liberal':true()})
+error FOJS0001
+# parse-json('{false:1}', map{'liberal':true()})
+error FOJS0001
+# parse-json('{a b:4}', map{'liberal':true()})
+error FOJS0001
+# parse-json('[x]', map{'liberal':true()})
+error FOJS0001
+# parse-json('{"a":x}', map{'liberal':true()})
+error FOJS0001
+# parse-json('[NaN]', map{'liberal':true()})
+error FOJS0001
+# parse-json('[''a'']', map{'liberal':true()})
+error FOJS0001
+# parse-json('"\u0041\b\f\n\r\t\"\\\/é"', map{'escape':true()})
+xs:string A\x5Cb\x5Cf\x5Cn\x5Cr\x5Ct"\x5C\x5C/é
+# parse-json('"\ud834\udd1e\ud834"', map{'escape':true()})
+xs:string \x5CuD834\x5CuDD1E\x5CuD834
+# parse-json('"' || codepoints-to-string(119070) || '"', map{'escape':true()})
+xs:string \x5CuD834\x5CuDD1E
+# parse-json('"\u007f\u0080\u009f\u00a0\u005C\u0000\uffff\ufffe"', map{'escape':true()})
+xs:string \x5Cu007F\x5Cu0080\x5Cu009F \x5C\x5C\x5Cu0000\x5CuFFFF\x5CuFFFE
+# parse-json('"a' || codepoints-to-string(127) || 'b' || codepoints-to-string(133) || 'c"', map{'escape':true()})
+xs:string a\x5Cu007Fb\x5Cu0085c
+# parse-json('{"\n":1}', map{'escape':true()}) => map:keys()
+xs:string \x5Cn
+# string-length(parse-json('"\\\\"', map{'escape':true()}))
+xs:integer 4
+# parse-json('"\b\uffff\ud834x\udd1e"', map{'fallback':function($s){'<' || $s || '>'}})
+xs:string <\x5Cu0008><\x5CuFFFF><\x5CuD834>x<\x5CuDD1E>
+# parse-json('"\ud834\udd1e"', map{'fallback':function($s){'<' || $s || '>'}})
+xs:string 𝄞
+# parse-json('"a' || codepoints-to-string(127) || 'b"', map{'fallback':function($s){'<' || $s || '>'}})
+xs:string ab
+# parse-json('{"\u0000":1,"\u0001":2}') => map:keys() => string-to-codepoints()
+xs:integer 65533
+# parse-json('{"\u0000":1,"\u0001":2}')?*
+xs:double 1
+# parse-json('{"\u0000":1,"\u0001":2}', map{'duplicates':'reject'})
+error FOJS0003
+# parse-json('"\b"', map{'fallback':function($s){xs:untypedAtomic('u')}})
+xs:string u
+# parse-json('"\b"', map{'fallback':function($s){xs:anyURI('u')}})
+xs:string u
+# parse-json('"\b"', map{'fallback':function($s){()}})
+error XPTY0004
+# parse-json('"\b"', map{'fallback':function($s){1}})
+error XPTY0004
+# parse-json('"\b"', map{'fallback':map{'\u0008':'m'}})
+xs:string m
+# parse-json('"\b"', map{'fallback':['a']})
+error XPTY0004
+# parse-json('"\b"', map{'fallback':error#1})
+error XPTY0004
+# parse-json('{"\b":""}', map{'fallback':function($s){error(QName('', 'USER9999'))}})
+error USER9999
+# parse-json('"\b"', map{'fallback':string-length#1})
+error XPTY0004
+# parse-json(1)
+error XPTY0004
+# parse-json(('[1]', '[2]'))
+error XPTY0004
+# parse-json(xs:untypedAtomic('[3]'))?1
+xs:double 3
+# json-doc('u8.json')?a?*
+xs:double 1
+xs:string é
+# json-doc('u8bom.json')?1
+xs:double 1
+# json-doc('u16le.json')?*
+error FOUT1200
+# json-doc('u16be.json')?*
+error FOUT1200
+# json-doc('u16lebom.json')?*
+error FOUT1200
+# json-doc('u16bebom.json')?*
+error FOUT1200
+# json-doc('u32le.json')?*
+error FOUT1200
+# json-doc('u32be.json')?*
+error FOJS0001
+# json-doc('u32lebom.json')?*
+error FOUT1200
+# json-doc('u32bebom.json')?*
+error FOUT1200
+# string-to-codepoints(json-doc('ctl.json')?1)
+error FOJS0001
+# json-doc('ctl.json', map{'escape':true()})?1
+error FOJS0001
+# json-doc('ctl2.json', map{'fallback':function($s){'<' || $s || '>'}})?1
+error FOJS0001
+# json-doc('tab.json')
+error FOJS0001
+# json-doc('ffff.json', map{'fallback':function($s){'<' || $s || '>'}})?1
+xs:string a<\x5CuFFFF>b
+# json-doc('ffff.json', map{'escape':true()})?1
+xs:string a\x5CuFFFFb
+# json-doc('ctlkey.json') => map:keys() => string-to-codepoints()
+error FOJS0001
+# json-doc('bad8.json')
+error FOUT1200
+# json-doc('lat1.json')
+error FOUT1200
+# json-doc('num.json')
+xs:double 1
+# json-doc('empty.json')
+error FOJS0001
+# json-doc('ws.json')
+error FOJS0001
+# json-doc('outside.json')
+error FOJS0001
+# json-doc('nope.json')
+error FOUT1170
+# json-doc('u8.json#x')
+error FOUT1170
+# json-doc('u8.json?x')
+error FOUT1170
+# json-doc('u8.json', map{'duplicates':'x'})
+error FOJS0005
+# json-doc('nope.json', map{'duplicates':'x'})
+error FOUT1170
+# json-doc('u8.json', map{'liberal':true()})?a?2
+xs:string é
+# json-doc(())
+# json-doc((), map{'duplicates':'x'})
+# json-doc(1)
+error XPTY0004
+# json-doc('u8.txt')
+error FOJS0001
+# unparsed-text('u8.txt')
+xs:string hello\x0D\x0Awérld\x0A\x0Aend\x0A
+# string-to-codepoints(unparsed-text('u8.txt'))
+xs:integer 104
+xs:integer 101
+xs:integer 108
+xs:integer 108
+xs:integer 111
+xs:integer 13
+xs:integer 10
+xs:integer 119
+xs:integer 233
+xs:integer 114
+xs:integer 108
+xs:integer 100
+xs:integer 10
+xs:integer 10
+xs:integer 101
+xs:integer 110
+xs:integer 100
+xs:integer 10
+# unparsed-text-lines('u8.txt')
+xs:string hello
+xs:string wérld
+xs:string 
+xs:string end
+# count(unparsed-text-lines('u8.txt'))
+xs:integer 4
+# unparsed-text-lines('u8cr.txt')
+xs:string a
+xs:string b
+xs:string 
+# count(unparsed-text-lines('u8cr.txt'))
+xs:integer 3
+# unparsed-text-lines('empty.txt')
+# unparsed-text('empty.txt')
+xs:string 
+# unparsed-text('u16.txt')
+xs:string hi\x0A
+# unparsed-text('u16nobom.txt', 'utf-16le')
+xs:string hi
+# unparsed-text('u16nobom.txt', 'UTF-16LE')
+xs:string hi
+# string-to-codepoints(unparsed-text('u16nobom.txt', 'utf-16'))
+xs:integer 26624
+xs:integer 26880
+# string-to-codepoints(unparsed-text('u16nobom.txt', 'utf-16be'))
+xs:integer 26624
+xs:integer 26880
+# unparsed-text('u16.txt', 'utf-16')
+xs:string hi\x0A
+# unparsed-text('u16.txt', 'utf-16le')
+xs:string hi\x0A
+# unparsed-text('u16.txt', 'utf-8')
+error FOUT1190
+# unparsed-text('u16bomodd.txt')
+error FOUT1200
+# unparsed-text('u16lone.txt')
+error FOUT1200
+# unparsed-text('u32.txt', 'utf-32')
+error FOUT1190
+# unparsed-text('u32.txt', 'UTF-32LE')
+xs:string [3]
+# unparsed-text('u8.txt', 'utf-32')
+error FOUT1190
+# unparsed-text('ctl.txt')
+error FOUT1190
+# unparsed-text('ffff.txt')
+error FOUT1190
+# unparsed-text('bad8.txt')
+error FOUT1200
+# unparsed-text('bad8.txt', 'utf-8')
+error FOUT1190
+# unparsed-text('surr.txt')
+error FOUT1200
+# unparsed-text('over.txt')
+error FOUT1200
+# unparsed-text('lat1.txt')
+error FOUT1200
+# unparsed-text('lat1.txt', 'iso-8859-1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'ISO-8859-1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'latin1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'foo')
+error FOUT1190
+# unparsed-text('lat1.txt', ' utf-8')
+error FOUT1190
+# unparsed-text('lat1.txt', '')
+error FOUT1190
+# unparsed-text('lat1.txt', '123')
+error FOUT1190
+# unparsed-text('u8.txt', 'UTF8')
+xs:string hello\x0D\x0Awérld\x0A\x0Aend\x0A
+# unparsed-text('bom8.txt')
+xs:string x
+# unparsed-text('bom8.txt', 'utf-8')
+xs:string x
+# string-length(unparsed-text('bom8x2.txt'))
+xs:integer 2
+# string-length(unparsed-text('bom8x2.txt', 'utf-8'))
+xs:integer 2
+# unparsed-text('zero.txt')
+error FOUT1200
+# unparsed-text('n3.txt')
+error FOUT1190
+# unparsed-text('n8.txt')
+xs:string h
+# unparsed-text('nope.txt')
+error FOUT1170
+# unparsed-text('nope.txt', 'foo')
+error FOUT1170
+# unparsed-text('u8.txt#f')
+error FOUT1170
+# unparsed-text('%gg')
+error FOUT1170
+# unparsed-text('a b.txt')
+error FOUT1170
+# unparsed-text('u8.txt', ())
+error XPTY0004
+# unparsed-text('u8.txt', 1)
+error XPTY0004
+# unparsed-text((), 'foo')
+# unparsed-text(())
+# unparsed-text(1)
+error XPTY0004
+# unparsed-text-available(())
+xs:boolean false
+# unparsed-text-available('u8.txt')
+xs:boolean true
+# unparsed-text-available('u8.txt', 'foo')
+xs:boolean false
+# unparsed-text-available('u8.txt', 'utf-8')
+xs:boolean true
+# unparsed-text-available('bad8.txt')
+xs:boolean false
+# unparsed-text-available('ctl.txt')
+xs:boolean false
+# unparsed-text-available('nope.txt')
+xs:boolean false
+# unparsed-text-available('u8.txt#f')
+xs:boolean false
+# unparsed-text-available('u8.txt', ())
+error XPTY0004
+# unparsed-text-available(1)
+error XPTY0004
+# unparsed-text-lines(())
+# unparsed-text-lines('bad8.txt')
+error FOUT1200
+# unparsed-text-lines('u16.txt', 'utf-16')
+xs:string hi
+# unparsed-text-lines('nope.txt')
+error FOUT1170
+# json-doc('bsctl.json')
+error FOJS0001
+# json-doc('bsctl.json', map{'liberal':true()})
+error FOJS0001
+# json-doc('bsffff.json')
+error FOJS0001
+# string-to-codepoints(json-doc('bsffff.json', map{'liberal':true()})?1)
+xs:integer 65533
+# json-doc('bsffff.json', map{'liberal':true(), 'escape':true()})?1
+xs:string \x5CuFFFF
+# json-doc('bsffff.json', map{'liberal':true(), 'fallback':function($s){'<' || $s || '>'}})?1
+xs:string <\x5CuFFFF>
+# json-doc('bsffffkey.json', map{'liberal':true(), 'fallback':function($s){'<' || $s || '>'}}) => map:keys()
+xs:string a<\x5CuFFFF>
+# json-doc('ffffout.json')
+error FOJS0001
+# json-doc('ffffkey.json', map{'fallback':function($s){'<' || $s || '>'}}) => map:keys() => sort()
+xs:string <\x5CuFFFF>
+xs:string x
+# json-doc('ffffkey.json', map{'escape':true()}) => map:keys() => sort()
+xs:string \x5CuFFFF
+xs:string x
+# string-to-codepoints(json-doc('ffffkey.json') => map:keys() => sort() => string-join())
+xs:integer 120
+xs:integer 65533
+# json-doc('barekey.json', map{'liberal':true(), 'escape':true()}) => map:keys()
+error FOJS0001
+# json-doc('barekey.json', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# json-doc('barekeyffff.json', map{'liberal':true(), 'fallback':function($s){'<' || $s || '>'}}) => map:keys()
+error FOJS0001
+# json-doc('barekeyffff.json', map{'liberal':true(), 'escape':true()}) => map:keys()
+error FOJS0001
+# json-doc('dupbare.json', map{'liberal':true(), 'escape':true(), 'duplicates':'reject'})
+error FOJS0001
+# json-doc('dupbare.json', map{'liberal':true(), 'escape':true()}) => map:keys()
+error FOJS0001
+# json-doc('u16cjkle.json')
+error FOJS0001
+# json-doc('u16cjkbe.json')
+error FOJS0001
+# json-doc('ctlout.json')
+error FOJS0001
+# json-doc('ctlesc.json', map{'escape':true()})
+error FOJS0001
+# json-doc('ctlesc.json', map{'liberal':true()})
+error FOJS0001
+# parse-json('[01]')
+error FOJS0001
+# parse-json('[-01]')
+error FOJS0001
+# parse-json('{' || codepoints-to-string(133) || 'a:1}', map{'liberal':true(), 'escape':true()}) => map:keys()
+error FOJS0001
+# parse-json('{"' || codepoints-to-string(133) || '":1}', map{'escape':true()}) => map:keys()
+xs:string \x5Cu0085
+# parse-json('{a' || codepoints-to-string(183) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string a·b
+# parse-json('{' || codepoints-to-string(183) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string ·b
+# parse-json('{a' || codepoints-to-string(768) || ':1}', map{'liberal':true()}) => map:keys()
+xs:string à
+# parse-json('{' || codepoints-to-string(768) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string ̀b
+# parse-json('{a' || codepoints-to-string(1633) || ':1}', map{'liberal':true()}) => map:keys()
+xs:string a١
+# parse-json('{' || codepoints-to-string(20013) || ':1}', map{'liberal':true()}) => map:keys()
+xs:string 中
+# parse-json('{' || codepoints-to-string(215) || ':1}', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# parse-json('{a' || codepoints-to-string(215) || ':1}', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# parse-json('{' || codepoints-to-string(170) || ':1}', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# parse-json('{' || codepoints-to-string(119070) || ':1}', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# parse-json('{' || codepoints-to-string(66560) || ':1}', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# parse-json('{a' || codepoints-to-string(8255) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string a‿b
+# parse-json('{' || codepoints-to-string(8544) || ':1}', map{'liberal':true()}) => map:keys()
+xs:string Ⅰ
+# parse-json('{' || codepoints-to-string(12354) || ':1}', map{'liberal':true()}) => map:keys()
+xs:string あ
+# parse-json('{a' || codepoints-to-string(8204) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string a‌b
+# parse-json('{' || codepoints-to-string(8204) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string ‌b
+# parse-json('{a' || codepoints-to-string(65279) || 'b:1}', map{'liberal':true()}) => map:keys()
+xs:string a﻿b
+# parse-json('{' || codepoints-to-string(233) || ':1}', map{'liberal':true()}) => map:keys()
+xs:string é
+# parse-json('{a' || codepoints-to-string(133) || ':1}', map{'liberal':true()}) => map:keys()
+error FOJS0001
+# unparsed-text('lat1.txt', 'iso-ir-100')
+xs:string aéb
+# unparsed-text('lat1.txt', 'ISO_8859-1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'l1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'IBM819')
+xs:string aéb
+# unparsed-text('lat1.txt', 'cp819')
+xs:string aéb
+# unparsed-text('lat1.txt', 'csISOLatin1')
+xs:string aéb
+# unparsed-text('lat1.txt', '819')
+xs:string aéb
+# unparsed-text('lat1.txt', 'IBM-819')
+xs:string aéb
+# unparsed-text('lat1.txt', 'ISO8859_1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'ISO_8859-1:1987')
+xs:string aéb
+# unparsed-text('lat1.txt', 'ISO_8859_1')
+xs:string aéb
+# unparsed-text('lat1.txt', '8859_1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'ISO8859-1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'iso8859-1')
+xs:string aéb
+# unparsed-text('lat1.txt', 'latin-1')
+error FOUT1190
+# unparsed-text('u8.txt', 'utf8')
+xs:string hello\x0D\x0Awérld\x0A\x0Aend\x0A
+# unparsed-text('u8.txt', 'unicode-1-1-utf-8')
+xs:string hello\x0D\x0Awérld\x0A\x0Aend\x0A
+# unparsed-text('u8.txt', 'utf_8')
+error FOUT1190
+# unparsed-text('u16be.json', 'UTF_16')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'utf16')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'UnicodeBig')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'UTF_16BE')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'ISO-10646-UCS-2')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'X-UTF-16BE')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'UnicodeBigUnmarked')
+xs:string [1,"é"]
+# unparsed-text('u16be.json', 'unicode')
+xs:string [1,"é"]
+# unparsed-text('u16le.json', 'UTF_16LE')
+xs:string [1,"é"]
+# unparsed-text('u16le.json', 'X-UTF-16LE')
+xs:string [1,"é"]
+# unparsed-text('u16le.json', 'UnicodeLittleUnmarked')
+xs:string [1,"é"]
+# unparsed-text('u32be.json', 'UTF_32')
+xs:string [3]
+# unparsed-text('u32be.json', 'UTF32')
+xs:string [3]
+# unparsed-text('u32be.json', 'utf32')
+xs:string [3]
+# unparsed-text('u32be.json', 'UTF_32BE')
+xs:string [3]
+# unparsed-text('u32be.json', 'X-UTF-32BE')
+xs:string [3]
+# unparsed-text('u32le.json', 'UTF_32LE')
+xs:string [3,"😀"]
+# unparsed-text('u32le.json', 'X-UTF-32LE')
+xs:string [3,"😀"]
+# unparsed-text('u32le.json', 'utf-32le')
+xs:string [3,"😀"]
+# unparsed-text('u32.txt', 'utf32')
+error FOUT1190
+# unparsed-text('u8.json?v=2')
+error FOUT1170
+# unparsed-text-available('u8.json?v=2')
+xs:boolean false
+# unparsed-text('%41.txt')
+error FOUT1170
+# unparsed-text('%4')
+error FOUT1170
+# unparsed-text('a b.txt')
+error FOUT1170
+# unparsed-text-available('a b.txt')
+xs:boolean false
+# unparsed-text('a[b].txt')
+error FOUT1170
+# unparsed-text('a%b.txt')
+error FOUT1170
+# unparsed-text('1:bad')
+error FOUT1170
+# unparsed-text-available('1:bad')
+xs:boolean false
+# unparsed-text('nxbad.txt')
+error FOUT1200
+# unparsed-text('badnx.txt')
+error FOUT1200
+# unparsed-text('ctlbad.txt')
+error FOUT1200
+# unparsed-text-available('nxbad.txt')
+xs:boolean false
+# unparsed-text('nxbad.txt', 'utf-8')
+error FOUT1190

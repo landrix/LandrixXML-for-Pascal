@@ -82,8 +82,8 @@ const
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
     document#2, static-base-uri#0, resolve-uri#1, unparsed-text#1/#2,
-    unparsed-text-available#1/#2 }
-  XfnPerModule = 10;
+    unparsed-text-available#1/#2, unparsed-text-lines#1/#2, json-doc#1/#2 }
+  XfnPerModule = 14;
   XfnDoc = 0;
   XfnDocAvailable = 1;
   XfnDocument = 2;
@@ -94,6 +94,10 @@ const
   XfnUnparsedText2 = 7;
   XfnUnparsedTextAvailable1 = 8;
   XfnUnparsedTextAvailable2 = 9;
+  XfnUnparsedTextLines1 = 10;
+  XfnUnparsedTextLines2 = 11;
+  XfnJsonDoc1 = 12;
+  XfnJsonDoc2 = 13;
 
 { Whether the compiler translates the XSLT element with this local name
   (element-available(): instructions and declarations; false for those
@@ -5504,12 +5508,13 @@ function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCo
 const
   { the XSLT functions of the fixed and per-module part of the table, for
     use-when (name and arity) }
-  Fixed: array[0..28] of string = ('current/0', 'format-dateTime/2', 'format-dateTime/5', 'format-date/2',
+  Fixed: array[0..32] of string = ('current/0', 'format-dateTime/2', 'format-dateTime/5', 'format-date/2',
     'format-date/5', 'format-time/2', 'format-time/5', 'current-group/0', 'current-grouping-key/0',
     'generate-id/0', 'generate-id/1', 'key/2', 'key/3', 'format-number/2', 'format-number/3',
     'system-property/1', 'function-available/1', 'function-available/2', 'element-available/1',
     'regex-group/1', 'doc/1', 'doc-available/1', 'document/1', 'static-base-uri/0', 'resolve-uri/1',
-    'unparsed-text/1', 'unparsed-text/2', 'unparsed-text-available/1', 'unparsed-text-available/2');
+    'unparsed-text/1', 'unparsed-text/2', 'unparsed-text-available/1', 'unparsed-text-available/2',
+    'unparsed-text-lines/1', 'unparsed-text-lines/2', 'json-doc/1', 'json-doc/2');
 var
   I, P: Integer;
   Name: string;
@@ -7198,6 +7203,10 @@ begin
     Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text', 2, [], K);
     Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text-available', 1, [], K);
     Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text-available', 2, [], K);
+    Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text-lines', 1, [], K);
+    Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text-lines', 2, [], K);
+    Add(LandrixXmlXPathFunctionNamespace, 'json-doc', 1, [], K);
+    Add(LandrixXmlXPathFunctionNamespace, 'json-doc', 2, [], K);
   end;
   { the stylesheet functions, in every module }
   FC.UserFunctionBase := F;

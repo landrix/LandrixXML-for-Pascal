@@ -1,0 +1,416 @@
+ns map http://www.w3.org/2005/xpath-functions/map
+ns array http://www.w3.org/2005/xpath-functions/array
+resource u8.json
+resource u8bom.json
+resource u16le.json
+resource u16be.json
+resource u16lebom.json
+resource u16bebom.json
+resource u32le.json
+resource u32be.json
+resource u32lebom.json
+resource u32bebom.json
+resource ctl.json
+resource ctl2.json
+resource tab.json
+resource ffff.json
+resource ctlkey.json
+resource bad8.json
+resource lat1.json
+resource num.json
+resource empty.json
+resource ws.json
+resource outside.json
+resource u8.txt
+resource u8cr.txt
+resource empty.txt
+resource u16.txt
+resource u16nobom.txt
+resource u16bomodd.txt
+resource u16lone.txt
+resource u32.txt
+resource ctl.txt
+resource ffff.txt
+resource bad8.txt
+resource lat1.txt
+resource bom8.txt
+resource bom8x2.txt
+resource zero.txt
+resource n3.txt
+resource n8.txt
+resource surr.txt
+resource over.txt
+resource bsctl.json
+resource bsffff.json
+resource bsffffkey.json
+resource ffffout.json
+resource ffffkey.json
+resource barekey.json
+resource barekeyffff.json
+resource dupbare.json
+resource u16cjkle.json
+resource u16cjkbe.json
+resource ctlout.json
+resource ctlesc.json
+resource a b.txt
+resource a[b].txt
+resource a%b.txt
+resource nxbad.txt
+resource badnx.txt
+resource ctlbad.txt
+expr parse-json('1')
+expr parse-json('-0')
+expr parse-json('1e400')
+expr parse-json('-1e400')
+expr parse-json('1e-400')
+expr parse-json('123456789012345678901234567890')
+expr parse-json('0.1')
+expr parse-json('[1E1, 1e01, -1e-01, 1.5e+2]')?*
+expr parse-json('"x"')
+expr parse-json('true')
+expr parse-json('false')
+expr parse-json('null')
+expr count(parse-json('null'))
+expr parse-json(())
+expr parse-json((), map{'duplicates':'x'})
+expr parse-json('[]') instance of array(*)
+expr array:size(parse-json('[]'))
+expr parse-json('{}') instance of map(*)
+expr map:size(parse-json('{}'))
+expr parse-json('[1,true,null,"x",[2],{"a":3}]')?*
+expr array:size(parse-json('[1,true,null,"x",[2],{"a":3}]'))
+expr parse-json('[null]')?1
+expr parse-json('{"a":{"b":[1,{"c":"d"}]}}')?a?b?2?c
+expr deep-equal(parse-json('{"a":[1,"x",true,null],"b":{}}'), map{'a':[1e0,'x',true(),()],'b':map{}})
+expr sort(map:keys(parse-json('{"b":1,"a":2,"c":3}')))
+expr parse-json(' [ 1 , 2 ] ')?2
+expr parse-json('' || codepoints-to-string(9) || '' || codepoints-to-string(10) || '' || codepoints-to-string(13) || ' 1 ' || codepoints-to-string(9) || '' || codepoints-to-string(10) || '' || codepoints-to-string(13) || '')
+expr parse-json('' || codepoints-to-string(65279) || '[1]')?1
+expr parse-json('' || codepoints-to-string(65279) || '' || codepoints-to-string(65279) || '[1]')
+expr parse-json(' ' || codepoints-to-string(65279) || '[1]')
+expr parse-json('' || codepoints-to-string(160) || '1')
+expr parse-json('')
+expr parse-json(' ')
+expr parse-json('[1] [2]')
+expr parse-json('[1]x')
+expr parse-json('[1')
+expr parse-json('[1,')
+expr parse-json('{"a"')
+expr parse-json('{"a":')
+expr parse-json('{"a":1')
+expr parse-json('{"a" 1}')
+expr parse-json('{1:2}')
+expr parse-json('"abc')
+expr parse-json('NaN')
+expr parse-json('Infinity')
+expr parse-json('0x10')
+expr parse-json('FALSE')
+expr parse-json('nul')
+expr parse-json('''a''')
+expr parse-json('[01]')
+expr parse-json('[1.]')
+expr parse-json('[.5]')
+expr parse-json('[+1]')
+expr parse-json('[1e]')
+expr parse-json('[1e+]')
+expr parse-json('[-]')
+expr parse-json('[1,]')
+expr parse-json('{"a":1,}')
+expr parse-json('["a' || codepoints-to-string(9) || 'b"]')
+expr parse-json('["a' || codepoints-to-string(10) || 'b"]')
+expr parse-json('["\x"]')
+expr parse-json('["\u12"]')
+expr parse-json('["\u12G4"]')
+expr parse-json('"\u00e9\u00E9"')
+expr parse-json('"\ud834\udd1e"')
+expr string-to-codepoints(parse-json('"\ud834\udd1e"'))
+expr string-to-codepoints(parse-json('"\b\f\n\r\t\"\\\/"'))
+expr string-to-codepoints(parse-json('"\u0000"'))
+expr string-to-codepoints(parse-json('"\ud834"'))
+expr string-to-codepoints(parse-json('"\udd1e\ud834"'))
+expr string-to-codepoints(parse-json('"\uffff"'))
+expr string-to-codepoints(parse-json('"a' || codepoints-to-string(127) || 'b' || codepoints-to-string(133) || 'c"'))
+expr parse-json('{"a":1,"a":2}')
+expr parse-json('{"a":1,"a":2}')?a
+expr parse-json('{"a":1,"a":2}', map{'duplicates':'use-first'})?a
+expr parse-json('{"a":1,"a":2}', map{'duplicates':'use-last'})?a
+expr parse-json('{"a":1,"a":2}', map{'duplicates':'reject'})
+expr parse-json('{"a":1,"b":2}', map{'duplicates':'reject'})?b
+expr parse-json('{"a":1,"a" 2}', map{'duplicates':'reject'})
+expr parse-json('{"a":1,"a":x}', map{'duplicates':'reject'})
+expr parse-json('{"a":1,"a":', map{'duplicates':'reject'})
+expr parse-json('{"a":1,"a":[1,x]}', map{'duplicates':'use-last'})
+expr parse-json('{"a":1,"\u0061":2}', map{'duplicates':'reject'})
+expr parse-json('{"a":{"x":1},"a":2}')?a?x
+expr parse-json('{"a":1,"a":2}', map{'duplicates':'use-any'})
+expr parse-json('{"a":1,"a":2}', map{'duplicates':'combine'})
+expr parse-json('{"a":1,"a":2}', map{'duplicates':1})
+expr parse-json('[1]', map{'liberal':true()})?1
+expr parse-json('[1]', map{'liberal':1})
+expr parse-json('[1]', map{'liberal':'true'})
+expr parse-json('[1]', map{'liberal':xs:untypedAtomic('true')})?1
+expr parse-json('[1]', map{'liberal':(true(), false())})
+expr parse-json('[1]', map{'liberal':()})
+expr parse-json('[1]', map{xs:untypedAtomic('liberal'):1})
+expr parse-json('[1]', map{1:2, 'validate':true(), 'spec':'x'})?1
+expr parse-json('[1]', ())
+expr parse-json('[1]', [1])
+expr parse-json('[1]', map{'escape':'true'})
+expr parse-json('[1]', map{'escape':true(), 'fallback':function($s){$s}})
+expr parse-json('[1]', map{'escape':false(), 'fallback':function($s){$s}})?1
+expr parse-json('[1]', map{'fallback':1})
+expr parse-json('[1]', map{'fallback':function($a, $b){$a}})
+expr parse-json('[1', map{'duplicates':'x'})
+expr parse-json('[1', map{'liberal':1})
+expr parse-json('[1]', map{'duplicates':'x', 'liberal':1})
+expr parse-json('[1,]', map{'liberal':true()})?*
+expr parse-json('{"a":1,}', map{'liberal':true()})?a
+expr parse-json('[,]', map{'liberal':true()})
+expr parse-json('[,1]', map{'liberal':true()})
+expr parse-json('{,}', map{'liberal':true()})
+expr parse-json('[1,,2]', map{'liberal':true()})
+expr parse-json('[01, 00.5, 0001e1, +3, .3, 3., -.3, +.3e1, 1.e1]', map{'liberal':true()})?*
+expr parse-json('[.]', map{'liberal':true()})
+expr parse-json('[+]', map{'liberal':true()})
+expr parse-json('[.e1]', map{'liberal':true()})
+expr parse-json('[--1]', map{'liberal':true()})
+expr parse-json('[1e5.5]', map{'liberal':true()})
+expr parse-json('[1e]', map{'liberal':true()})
+expr parse-json('["\x\a\q\''\U"]', map{'liberal':true()})?1
+expr parse-json('["\u"]', map{'liberal':true()})
+expr parse-json('["a' || codepoints-to-string(9) || 'b"]', map{'liberal':true()})
+expr parse-json('{x:1}', map{'liberal':true()})?x
+expr parse-json('{abc:1, ab1:2, _a:3, a_b:4, a-b:5, a.b:6, é:7, x :8}', map{'liberal':true()}) => map:keys() => sort()
+expr parse-json('{$a:1}', map{'liberal':true()})
+expr parse-json('{3a:4}', map{'liberal':true()})
+expr parse-json('{null:1}', map{'liberal':true()})
+expr parse-json('{true:1}', map{'liberal':true()})
+expr parse-json('{false:1}', map{'liberal':true()})
+expr parse-json('{a b:4}', map{'liberal':true()})
+expr parse-json('[x]', map{'liberal':true()})
+expr parse-json('{"a":x}', map{'liberal':true()})
+expr parse-json('[NaN]', map{'liberal':true()})
+expr parse-json('[''a'']', map{'liberal':true()})
+expr parse-json('"\u0041\b\f\n\r\t\"\\\/é"', map{'escape':true()})
+expr parse-json('"\ud834\udd1e\ud834"', map{'escape':true()})
+expr parse-json('"' || codepoints-to-string(119070) || '"', map{'escape':true()})
+expr parse-json('"\u007f\u0080\u009f\u00a0\u005C\u0000\uffff\ufffe"', map{'escape':true()})
+expr parse-json('"a' || codepoints-to-string(127) || 'b' || codepoints-to-string(133) || 'c"', map{'escape':true()})
+expr parse-json('{"\n":1}', map{'escape':true()}) => map:keys()
+expr string-length(parse-json('"\\\\"', map{'escape':true()}))
+expr parse-json('"\b\uffff\ud834x\udd1e"', map{'fallback':function($s){'<' || $s || '>'}})
+expr parse-json('"\ud834\udd1e"', map{'fallback':function($s){'<' || $s || '>'}})
+expr parse-json('"a' || codepoints-to-string(127) || 'b"', map{'fallback':function($s){'<' || $s || '>'}})
+expr parse-json('{"\u0000":1,"\u0001":2}') => map:keys() => string-to-codepoints()
+expr parse-json('{"\u0000":1,"\u0001":2}')?*
+expr parse-json('{"\u0000":1,"\u0001":2}', map{'duplicates':'reject'})
+expr parse-json('"\b"', map{'fallback':function($s){xs:untypedAtomic('u')}})
+expr parse-json('"\b"', map{'fallback':function($s){xs:anyURI('u')}})
+expr parse-json('"\b"', map{'fallback':function($s){()}})
+expr parse-json('"\b"', map{'fallback':function($s){1}})
+expr parse-json('"\b"', map{'fallback':map{'\u0008':'m'}})
+expr parse-json('"\b"', map{'fallback':['a']})
+expr parse-json('"\b"', map{'fallback':error#1})
+expr parse-json('{"\b":""}', map{'fallback':function($s){error(QName('', 'USER9999'))}})
+expr parse-json('"\b"', map{'fallback':string-length#1})
+expr parse-json(1)
+expr parse-json(('[1]', '[2]'))
+expr parse-json(xs:untypedAtomic('[3]'))?1
+expr json-doc('u8.json')?a?*
+expr json-doc('u8bom.json')?1
+expr json-doc('u16le.json')?*
+expr json-doc('u16be.json')?*
+expr json-doc('u16lebom.json')?*
+expr json-doc('u16bebom.json')?*
+expr json-doc('u32le.json')?*
+expr json-doc('u32be.json')?*
+expr json-doc('u32lebom.json')?*
+expr json-doc('u32bebom.json')?*
+expr string-to-codepoints(json-doc('ctl.json')?1)
+expr json-doc('ctl.json', map{'escape':true()})?1
+expr json-doc('ctl2.json', map{'fallback':function($s){'<' || $s || '>'}})?1
+expr json-doc('tab.json')
+expr json-doc('ffff.json', map{'fallback':function($s){'<' || $s || '>'}})?1
+expr json-doc('ffff.json', map{'escape':true()})?1
+expr json-doc('ctlkey.json') => map:keys() => string-to-codepoints()
+expr json-doc('bad8.json')
+expr json-doc('lat1.json')
+expr json-doc('num.json')
+expr json-doc('empty.json')
+expr json-doc('ws.json')
+expr json-doc('outside.json')
+expr json-doc('nope.json')
+expr json-doc('u8.json#x')
+expr json-doc('u8.json?x')
+expr json-doc('u8.json', map{'duplicates':'x'})
+expr json-doc('nope.json', map{'duplicates':'x'})
+expr json-doc('u8.json', map{'liberal':true()})?a?2
+expr json-doc(())
+expr json-doc((), map{'duplicates':'x'})
+expr json-doc(1)
+expr json-doc('u8.txt')
+expr unparsed-text('u8.txt')
+expr string-to-codepoints(unparsed-text('u8.txt'))
+expr unparsed-text-lines('u8.txt')
+expr count(unparsed-text-lines('u8.txt'))
+expr unparsed-text-lines('u8cr.txt')
+expr count(unparsed-text-lines('u8cr.txt'))
+expr unparsed-text-lines('empty.txt')
+expr unparsed-text('empty.txt')
+expr unparsed-text('u16.txt')
+expr unparsed-text('u16nobom.txt', 'utf-16le')
+expr unparsed-text('u16nobom.txt', 'UTF-16LE')
+expr string-to-codepoints(unparsed-text('u16nobom.txt', 'utf-16'))
+expr string-to-codepoints(unparsed-text('u16nobom.txt', 'utf-16be'))
+expr unparsed-text('u16.txt', 'utf-16')
+expr unparsed-text('u16.txt', 'utf-16le')
+expr unparsed-text('u16.txt', 'utf-8')
+expr unparsed-text('u16bomodd.txt')
+expr unparsed-text('u16lone.txt')
+expr unparsed-text('u32.txt', 'utf-32')
+expr unparsed-text('u32.txt', 'UTF-32LE')
+expr unparsed-text('u8.txt', 'utf-32')
+expr unparsed-text('ctl.txt')
+expr unparsed-text('ffff.txt')
+expr unparsed-text('bad8.txt')
+expr unparsed-text('bad8.txt', 'utf-8')
+expr unparsed-text('surr.txt')
+expr unparsed-text('over.txt')
+expr unparsed-text('lat1.txt')
+expr unparsed-text('lat1.txt', 'iso-8859-1')
+expr unparsed-text('lat1.txt', 'ISO-8859-1')
+expr unparsed-text('lat1.txt', 'latin1')
+expr unparsed-text('lat1.txt', 'foo')
+expr unparsed-text('lat1.txt', ' utf-8')
+expr unparsed-text('lat1.txt', '')
+expr unparsed-text('lat1.txt', '123')
+expr unparsed-text('u8.txt', 'UTF8')
+expr unparsed-text('bom8.txt')
+expr unparsed-text('bom8.txt', 'utf-8')
+expr string-length(unparsed-text('bom8x2.txt'))
+expr string-length(unparsed-text('bom8x2.txt', 'utf-8'))
+expr unparsed-text('zero.txt')
+expr unparsed-text('n3.txt')
+expr unparsed-text('n8.txt')
+expr unparsed-text('nope.txt')
+expr unparsed-text('nope.txt', 'foo')
+expr unparsed-text('u8.txt#f')
+expr unparsed-text('%gg')
+expr unparsed-text('a b.txt')
+expr unparsed-text('u8.txt', ())
+expr unparsed-text('u8.txt', 1)
+expr unparsed-text((), 'foo')
+expr unparsed-text(())
+expr unparsed-text(1)
+expr unparsed-text-available(())
+expr unparsed-text-available('u8.txt')
+expr unparsed-text-available('u8.txt', 'foo')
+expr unparsed-text-available('u8.txt', 'utf-8')
+expr unparsed-text-available('bad8.txt')
+expr unparsed-text-available('ctl.txt')
+expr unparsed-text-available('nope.txt')
+expr unparsed-text-available('u8.txt#f')
+expr unparsed-text-available('u8.txt', ())
+expr unparsed-text-available(1)
+expr unparsed-text-lines(())
+expr unparsed-text-lines('bad8.txt')
+expr unparsed-text-lines('u16.txt', 'utf-16')
+expr unparsed-text-lines('nope.txt')
+expr json-doc('bsctl.json')
+expr json-doc('bsctl.json', map{'liberal':true()})
+expr json-doc('bsffff.json')
+expr string-to-codepoints(json-doc('bsffff.json', map{'liberal':true()})?1)
+expr json-doc('bsffff.json', map{'liberal':true(), 'escape':true()})?1
+expr json-doc('bsffff.json', map{'liberal':true(), 'fallback':function($s){'<' || $s || '>'}})?1
+expr json-doc('bsffffkey.json', map{'liberal':true(), 'fallback':function($s){'<' || $s || '>'}}) => map:keys()
+expr json-doc('ffffout.json')
+expr json-doc('ffffkey.json', map{'fallback':function($s){'<' || $s || '>'}}) => map:keys() => sort()
+expr json-doc('ffffkey.json', map{'escape':true()}) => map:keys() => sort()
+expr string-to-codepoints(json-doc('ffffkey.json') => map:keys() => sort() => string-join())
+expr json-doc('barekey.json', map{'liberal':true(), 'escape':true()}) => map:keys()
+expr json-doc('barekey.json', map{'liberal':true()}) => map:keys()
+expr json-doc('barekeyffff.json', map{'liberal':true(), 'fallback':function($s){'<' || $s || '>'}}) => map:keys()
+expr json-doc('barekeyffff.json', map{'liberal':true(), 'escape':true()}) => map:keys()
+expr json-doc('dupbare.json', map{'liberal':true(), 'escape':true(), 'duplicates':'reject'})
+expr json-doc('dupbare.json', map{'liberal':true(), 'escape':true()}) => map:keys()
+expr json-doc('u16cjkle.json')
+expr json-doc('u16cjkbe.json')
+expr json-doc('ctlout.json')
+expr json-doc('ctlesc.json', map{'escape':true()})
+expr json-doc('ctlesc.json', map{'liberal':true()})
+expr parse-json('[01]')
+expr parse-json('[-01]')
+expr parse-json('{' || codepoints-to-string(133) || 'a:1}', map{'liberal':true(), 'escape':true()}) => map:keys()
+expr parse-json('{"' || codepoints-to-string(133) || '":1}', map{'escape':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(183) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(183) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(768) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(768) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(1633) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(20013) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(215) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(215) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(170) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(119070) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(66560) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(8255) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(8544) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(12354) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(8204) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(8204) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(65279) || 'b:1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{' || codepoints-to-string(233) || ':1}', map{'liberal':true()}) => map:keys()
+expr parse-json('{a' || codepoints-to-string(133) || ':1}', map{'liberal':true()}) => map:keys()
+expr unparsed-text('lat1.txt', 'iso-ir-100')
+expr unparsed-text('lat1.txt', 'ISO_8859-1')
+expr unparsed-text('lat1.txt', 'l1')
+expr unparsed-text('lat1.txt', 'IBM819')
+expr unparsed-text('lat1.txt', 'cp819')
+expr unparsed-text('lat1.txt', 'csISOLatin1')
+expr unparsed-text('lat1.txt', '819')
+expr unparsed-text('lat1.txt', 'IBM-819')
+expr unparsed-text('lat1.txt', 'ISO8859_1')
+expr unparsed-text('lat1.txt', 'ISO_8859-1:1987')
+expr unparsed-text('lat1.txt', 'ISO_8859_1')
+expr unparsed-text('lat1.txt', '8859_1')
+expr unparsed-text('lat1.txt', 'ISO8859-1')
+expr unparsed-text('lat1.txt', 'iso8859-1')
+expr unparsed-text('lat1.txt', 'latin-1')
+expr unparsed-text('u8.txt', 'utf8')
+expr unparsed-text('u8.txt', 'unicode-1-1-utf-8')
+expr unparsed-text('u8.txt', 'utf_8')
+expr unparsed-text('u16be.json', 'UTF_16')
+expr unparsed-text('u16be.json', 'utf16')
+expr unparsed-text('u16be.json', 'UnicodeBig')
+expr unparsed-text('u16be.json', 'UTF_16BE')
+expr unparsed-text('u16be.json', 'ISO-10646-UCS-2')
+expr unparsed-text('u16be.json', 'X-UTF-16BE')
+expr unparsed-text('u16be.json', 'UnicodeBigUnmarked')
+expr unparsed-text('u16be.json', 'unicode')
+expr unparsed-text('u16le.json', 'UTF_16LE')
+expr unparsed-text('u16le.json', 'X-UTF-16LE')
+expr unparsed-text('u16le.json', 'UnicodeLittleUnmarked')
+expr unparsed-text('u32be.json', 'UTF_32')
+expr unparsed-text('u32be.json', 'UTF32')
+expr unparsed-text('u32be.json', 'utf32')
+expr unparsed-text('u32be.json', 'UTF_32BE')
+expr unparsed-text('u32be.json', 'X-UTF-32BE')
+expr unparsed-text('u32le.json', 'UTF_32LE')
+expr unparsed-text('u32le.json', 'X-UTF-32LE')
+expr unparsed-text('u32le.json', 'utf-32le')
+expr unparsed-text('u32.txt', 'utf32')
+expr unparsed-text('u8.json?v=2')
+expr unparsed-text-available('u8.json?v=2')
+expr unparsed-text('%41.txt')
+expr unparsed-text('%4')
+expr unparsed-text('a b.txt')
+expr unparsed-text-available('a b.txt')
+expr unparsed-text('a[b].txt')
+expr unparsed-text('a%b.txt')
+expr unparsed-text('1:bad')
+expr unparsed-text-available('1:bad')
+expr unparsed-text('nxbad.txt')
+expr unparsed-text('badnx.txt')
+expr unparsed-text('ctlbad.txt')
+expr unparsed-text-available('nxbad.txt')
+expr unparsed-text('nxbad.txt', 'utf-8')

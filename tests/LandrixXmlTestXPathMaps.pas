@@ -10,7 +10,9 @@
   (forms, hash collisions, work), the functions of the map and array
   namespaces, their release, the guards where
   values are needed (atomization, string value, effective boolean value,
-  deep-equal, serialization, calls) and the binding to an evaluator. }
+  deep-equal, serialization, calls) and the binding to an evaluator;
+  JSON input (parse-json without recursion, large texts) and the catalog
+  of text resources (AddTextResource, LandrixXmlXPathDecodeText). }
 
 unit LandrixXmlTestXPathMaps;
 
@@ -1096,6 +1098,215 @@ begin
   end;
 end;
 
+{ the bytes Codes }
+function Raw(const Codes: array of Integer): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  Result := '';
+  SetLength(Result, Length(Codes));
+  for I := 0 to Integer(High(Codes)) do
+    Result[I + 1] := AnsiChar(Codes[I]);
+end;
+
+{ S N times }
+function Repeat8(const S: TLandrixXmlUtf8; N: Integer): TLandrixXmlUtf8;
+var
+  I, K: Integer;
+begin
+  Result := '';
+  SetLength(Result, Length(S) * N);
+  K := 0;
+  for I := 1 to N do
+  begin
+    Move(PAnsiChar(S)^, PAnsiChar(Result)[K], Length(S));
+    Inc(K, Length(S));
+  end;
+end;
+
+{ parse-json without recursion: 100,000 levels of arrays and objects,
+  read, atomized and released; an unclosed nesting is FOJS0001 }
+procedure TestJsonNesting;
+const
+  N = 100000;
+var
+  F: TFixture;
+  S: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  F := TFixture.Create;
+  try
+    S := '';
+    SetLength(S, 2 * N + 1);
+    for I := 1 to N do
+    begin
+      S[I] := '[';
+      S[N + 1 + I] := ']';
+    end;
+    S[N + 1] := '7';
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(S));
+    CheckEqualsStr('7', F.Text('data(parse-json($a))', nil), 'arrays of 100,000 levels');
+    CheckEqualsStr('1', F.Text('array:size(parse-json($a))', nil), 'the outer array');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(Copy(S, 1, N + 1)));
+    CheckEqualsStr('error FOJS0001', F.Text('parse-json($a)', nil), 'unclosed arrays');
+    S := Repeat8(U('{"a":'), N) + U('1') + Repeat8(U('}'), N);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(S));
+    CheckEqualsStr('a', F.Text('parse-json($a)?a?a?a?a?a?a?a?a?a?a => map:keys()', nil), 'objects of 100,000 levels');
+    CheckEqualsStr('error FOJS0001', F.Text('parse-json($a || '']'')', nil), 'a wrong close after them');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    Check(True, 'released');
+  finally
+    F.Free;
+  end;
+end;
+
+{ large JSON texts: 200,000 members, 100,000 keys (with use-last and
+  reject), long strings with escapes }
+procedure TestJsonLarge;
+const
+  N = 100000;
+var
+  F: TFixture;
+  S, E: TLandrixXmlUtf8;
+  I, K: Integer;
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(U('[') + Repeat8(U('1,'), 2 * N - 1) + U('2]')));
+    CheckEqualsStr('200000', F.Text('array:size(parse-json($a))', nil), '200,000 members');
+    CheckEqualsStr('200001', F.Text('sum(parse-json($a)?*)', nil), 'their sum');
+    { "k1":1,"k2":2,... in one buffer }
+    S := '';
+    SetLength(S, 20 * N);
+    K := 0;
+    for I := 1 to N do
+    begin
+      E := U('"k' + IntToStr(I) + '":' + IntToStr(I) + ',');
+      Move(PAnsiChar(E)^, PAnsiChar(S)[K], Length(E));
+      Inc(K, Length(E));
+    end;
+    SetLength(S, K);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(U('{') + S + U('"k1":0}')));
+    CheckEqualsStr('100000', F.Text('map:size(parse-json($a))', nil), '100,000 keys');
+    CheckEqualsStr('1', F.Text('parse-json($a)?k1', nil), 'use-first');
+    CheckEqualsStr('0', F.Text('parse-json($a, map{''duplicates'':''use-last''})?k1', nil), 'use-last');
+    CheckEqualsStr('error FOJS0003', F.Text('parse-json($a, map{''duplicates'':''reject''})', nil), 'reject');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(U('"') + Repeat8(U('a\n\u00e9'), N) + U('"')));
+    CheckEqualsStr(IntToStr(3 * N), F.Text('string-length(parse-json($a))', nil), 'a long string');
+    CheckEqualsStr(IntToStr(4 * N), F.Text('string-length(parse-json($a, map{''escape'':true()}))', nil),
+      'a long string, escaped');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+{ "character N " of the FOJS0001 message of Expr, '' for none }
+function JsonErrorAt(F: TFixture; const Expr: string): string;
+var
+  K: Integer;
+begin
+  Result := '';
+  try
+    F.Value(Expr);
+  except
+    on E: ELandrixXmlXPathError do
+      if E.XPathCode = 'FOJS0001' then
+      begin
+        K := Pos('character ', E.Message);
+        if K > 0 then
+        begin
+          Result := Copy(E.Message, K, MaxInt);
+          K := Pos(' of ', Result);
+          if K > 0 then
+            Result := Copy(Result, 1, K);
+        end;
+      end;
+  end;
+end;
+
+{ the catalog of text resources: the URI as written, the last call
+  wins, the encoding of the resource, no file access }
+procedure TestTextResources;
+var
+  F: TFixture;
+  T: TLandrixXmlUtf8;
+  Code: string;
+begin
+  F := TFixture.Create;
+  try
+    CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''r.txt'')', nil), 'empty catalog');
+    CheckEqualsStr('false', F.Text('unparsed-text-available(''r.txt'')', nil), 'not available');
+    F.Evaluator.AddTextResource(U('r.txt'), U('one'));
+    CheckEqualsStr('one', F.Text('unparsed-text(''r.txt'')', nil), 'the resource');
+    CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''./r.txt'')', nil), 'the URI as written');
+    F.Evaluator.AddTextResource(U('r.txt'), U('two'));
+    CheckEqualsStr('two', F.Text('unparsed-text(''r.txt'')', nil), 'the last call wins');
+    F.Evaluator.AddTextResource(U('l.txt'), Raw([97, $E9, 98]), U('iso-8859-1'));
+    CheckEqualsStr('3', F.Text('string-length(unparsed-text(''l.txt''))', nil), 'the encoding of the resource');
+    CheckEqualsStr('3', F.Text('string-length(unparsed-text(''l.txt'', ''utf-8''))', nil),
+      'it wins over the argument');
+    CheckEqualsStr('error FOUT1190', F.Text('unparsed-text(''l.txt'', ''x'')', nil), 'a bad argument still fails');
+    F.Evaluator.AddTextResource(U('l.txt'), Raw([97, $E9, 98]));
+    CheckEqualsStr('error FOUT1200', F.Text('unparsed-text(''l.txt'')', nil), 'without it: not UTF-8');
+    F.Evaluator.AddTextResource(U('l.txt'), Raw([97, $E9, 98]), U('nonsense'));
+    CheckEqualsStr('error FOUT1190', F.Text('unparsed-text(''l.txt'')', nil), 'an unknown resource encoding');
+    F.Evaluator.AddTextResource(U('w.txt'), Raw([104, 0, 105, 0]), U('UTF-16LE'));
+    CheckEqualsStr('hi', F.Text('unparsed-text(''w.txt'')', nil), 'UTF-16LE without byte order mark');
+    F.Evaluator.AddTextResource(U('j.json'), U('{"a":[1,2]}'));
+    CheckEqualsStr('2', F.Text('json-doc(''j.json'')?a?2', nil), 'json-doc');
+    CheckEqualsStr('1', F.Text('count(unparsed-text-lines(''j.json''))', nil), 'one line');
+    CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''file:///etc/hostname'')', nil), 'no file access');
+    { a query is part of the URI; a fragment or an invalid URI is no
+      resource, also when the catalog has it }
+    F.Evaluator.AddTextResource(U('q.json?v=2'), U('[5]'));
+    CheckEqualsStr('5', F.Text('json-doc(''q.json?v=2'')?1', nil), 'a URI with a query');
+    CheckEqualsStr('true', F.Text('unparsed-text-available(''q.json?v=2'')', nil), 'available with a query');
+    F.Evaluator.AddTextResource(U('%41.txt'), U('A'));
+    CheckEqualsStr('A', F.Text('unparsed-text(''%41.txt'')', nil), 'a percent escape');
+    F.Evaluator.AddTextResource(U('%gg'), U('x'));
+    CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''%gg'')', nil), 'an invalid percent escape');
+    CheckEqualsStr('false', F.Text('unparsed-text-available(''%gg'')', nil), 'not available');
+    F.Evaluator.AddTextResource(U('f.txt#x'), U('x'));
+    CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''f.txt#x'')', nil), 'a fragment');
+    { the position of a JSON syntax error, in characters }
+    CheckEqualsStr('character 3 ', JsonErrorAt(F, 'parse-json(''[01]'')'), 'at the digit after a leading zero');
+    CheckEqualsStr('character 6 ', JsonErrorAt(F, 'parse-json(''["'' || codepoints-to-string(233) || ''",x]'')'),
+      'characters, not bytes');
+    { a value of the resource is not kept across a change of it }
+    F.Evaluator.AddTextResource(U('r.txt'), U('three'));
+    CheckEqualsStr('three', F.Text('unparsed-text(''r.txt'')', nil), 'the new value');
+    { the decoding routine of the XSLT units }
+    Code := LandrixXmlXPathDecodeText(Raw([$FE, $FF, 0, 120]), '', False, False, T);
+    CheckEqualsStr('', Code, 'UTF-16BE with byte order mark');
+    CheckEqualsStr('x', LandrixXmlUtf8ToString(T), 'its text');
+    Code := LandrixXmlXPathDecodeText(Raw([97, 1]), '', False, True, T);
+    CheckEqualsStr('', Code, 'json: a control character');
+    CheckEqualsStr('a' + Chr(1), LandrixXmlUtf8ToString(T), 'as it is, for the parser');
+    Code := LandrixXmlXPathDecodeText(Raw([0, 91, 0, 49, 0, 93]), '', False, True, T);
+    CheckEqualsStr('', Code, 'json: UTF-16BE by its zero bytes');
+    CheckEqualsStr('[1]', LandrixXmlUtf8ToString(T), 'its text');
+    Code := LandrixXmlXPathDecodeText(Raw([97, $E9, 98]), U('latin1'), True, False, T, True);
+    CheckEqualsStr('', Code, 'check only: no error');
+    CheckEqualsStr('', LandrixXmlUtf8ToString(T), 'check only: no text');
+    Code := LandrixXmlXPathDecodeText(Raw([97, 1]), '', False, False, T, True);
+    CheckEqualsStr('FOUT1190', Code, 'check only: no XML character');
+    Code := LandrixXmlXPathDecodeText(Raw([97, 1]), '', False, False, T);
+    CheckEqualsStr('FOUT1190', Code, 'text: no XML character');
+    Code := LandrixXmlXPathDecodeText(U('a'), U('ebcdic'), True, False, T);
+    CheckEqualsStr('FOUT1190', Code, 'an unknown encoding');
+    { a name with a non-ASCII character (U+FF0D) is no name of UTF-8 }
+    Code := LandrixXmlXPathDecodeText(U('a'), Raw([117, 116, 102, $EF, $BC, $8D, 56]), True, False, T);
+    CheckEqualsStr('FOUT1190', Code, 'a non-ASCII encoding name');
+    Check(LandrixXmlXPathTextUriOk(U('a%20b?x=1')), 'a URI with an escape and a query');
+    Check(not LandrixXmlXPathTextUriOk(U('a b')), 'a space');
+    Check(not LandrixXmlXPathTextUriOk(U('1:bad')), 'an invalid scheme');
+    Check(not LandrixXmlXPathTextUriOk(U('a[b]')), 'brackets in a path');
+  finally
+    F.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPathMaps.SameKey', TestSameKey);
@@ -1113,6 +1324,9 @@ begin
   RegisterTest('XPathMaps.LargeArrays', TestLargeArrays);
   RegisterTest('XPathMaps.ArrayOwners', TestArrayOwners);
   RegisterTest('XPathMaps.Compatibility', TestCompatibility);
+  RegisterTest('XPathMaps.JsonNesting', TestJsonNesting);
+  RegisterTest('XPathMaps.JsonLarge', TestJsonLarge);
+  RegisterTest('XPathMaps.TextResources', TestTextResources);
 end;
 
 end.

@@ -14,6 +14,8 @@
     source FILE        the context item is the document node of FILE
     var NAME FILE      $NAME is the document node of FILE
     doc URI FILE       document(URI) returns FILE
+    resource URI ENC FILE  the text resource URI has the bytes of FILE
+                       (ENC its encoding, - for none)
     ns PREFIX URI
     profile saxon      the Saxon profile (else XPath 2.0)
     serialize          write the content of the nodes in the values
@@ -129,6 +131,22 @@ begin
     end;
   end;
   SetLength(Result, N);
+end;
+
+{ the bytes of a file }
+function FileBytes(const FileName: string): TLandrixXmlUtf8;
+var
+  F: TFileStream;
+begin
+  F := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
+  try
+    Result := '';
+    SetLength(Result, Integer(F.Size));
+    if Length(Result) > 0 then
+      F.ReadBuffer(PAnsiChar(Result)^, Length(Result));
+  finally
+    F.Free;
+  end;
 end;
 
 function FileLines(const FileName: string): TLandrixXmlUtf8Array;
@@ -270,6 +288,9 @@ type
     VarFiles: array of string;
     DocUris: TLandrixXmlUtf8Array;
     DocFiles: array of string;
+    ResourceUris: TLandrixXmlUtf8Array;
+    ResourceEncodings: TLandrixXmlUtf8Array;
+    ResourceFiles: array of string;
     NsPrefixes: TLandrixXmlUtf8Array;
     NsUris: TLandrixXmlUtf8Array;
     ParamNames: TLandrixXmlUtf8Array;
@@ -875,6 +896,8 @@ begin
       R.Evaluator := TLandrixXmlXPathEvaluator.Create(R.Main);
       for I := 0 to Integer(R.Trees.Count) - 1 do
         R.Evaluator.AddDocument(R.TreeUris[I], TLandrixXmlXPathTree(R.Trees[I]));
+      for I := 0 to Integer(Length(C.ResourceUris)) - 1 do
+        R.Evaluator.AddTextResource(C.ResourceUris[I], FileBytes(C.ResourceFiles[I]), C.ResourceEncodings[I]);
       R.Evaluator.SetGlobalCount(R.Context.VariableCount);
       for I := 0 to Integer(Length(C.VarNames)) - 1 do
         R.Evaluator.BindValue(R.Context.DeclareVariable(C.VarNames[I]), LandrixXmlXPathNodeItem(Slots[I]));
@@ -970,6 +993,18 @@ begin
         Add(C.DocUris, Unesc(Name));
         SetLength(C.DocFiles, Length(C.DocFiles) + 1);
         C.DocFiles[High(C.DocFiles)] := LandrixXmlUtf8ToString(Unesc(Rest));
+      end
+      else if Head = 'resource' then
+      begin
+        Rest := Split(Rest, Name);
+        Add(C.ResourceUris, Unesc(Name));
+        Rest := Split(Rest, Name);
+        if Name = '-' then
+          Add(C.ResourceEncodings, '')
+        else
+          Add(C.ResourceEncodings, Unesc(Name));
+        SetLength(C.ResourceFiles, Length(C.ResourceFiles) + 1);
+        C.ResourceFiles[High(C.ResourceFiles)] := LandrixXmlUtf8ToString(Unesc(Rest));
       end
       else if Head = 'ns' then
       begin

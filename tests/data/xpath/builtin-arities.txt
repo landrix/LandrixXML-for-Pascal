@@ -449,3 +449,13 @@ array:for-each-pair	xpath20	-
 array:for-each-pair	saxon	3
 array:sort	xpath20	-
 array:sort	saxon	1 2 3
+unparsed-text	xpath20	-
+unparsed-text	saxon	1 2
+unparsed-text-lines	xpath20	-
+unparsed-text-lines	saxon	1 2
+unparsed-text-available	xpath20	-
+unparsed-text-available	saxon	1 2
+parse-json	xpath20	-
+parse-json	saxon	1 2
+json-doc	xpath20	-
+json-doc	saxon	1 2

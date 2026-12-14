@@ -453,7 +453,10 @@ stylesheet (the static base URI of the instructions below it, of the
 extension instruction is known: their `xsl:fallback` runs, without one
 `XTDE1450` when evaluated); `key()`, `generate-id()`, `regex-group()`,
 `current-group()`, `current-grouping-key()`, `format-number()`,
-`unparsed-text()` (UTF-8, UTF-16, ISO-8859-1), `function-available()`,
+`unparsed-text()`, `unparsed-text-lines()`, `unparsed-text-available()`
+and `json-doc()` (UTF-8, UTF-16, UTF-32, ISO-8859-1; another encoding
+raises FOUT1190; decoded as the XPath evaluator decodes its text
+resources), `function-available()`,
 `element-available()` (true for what this subset translates),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
@@ -592,11 +595,12 @@ serializer within `LandrixXmlDefaultMaxStackBytes` (4 MB where that is
 
 Without a resolver of its own (`TLandrixXmlXsltResolver`), a stylesheet
 reads any `file:` URI it names, with `xsl:include`, `xsl:import`,
-`doc()`, `document()` and `unparsed-text()`, as XSLT processors do. For
+`doc()`, `document()`, `unparsed-text()` and `json-doc()` (and the other
+text functions), as XSLT processors do. For
 a stylesheet you do not trust, pass a resolver that only returns what it
 may read, both to `LoadFromFile`/`LoadFromStream`/`LoadFromUtf8`
 (`xsl:include`, `xsl:import`) and to `TLandrixXmlXsltTransformer.Resolver`
-(`doc()`, `document()`, `unparsed-text()`). A `file:`
+(`doc()`, `document()`, `unparsed-text()`, `json-doc()`). A `file:`
 URI with a host other than `localhost` (`file://server/share/x.xsl`) is
 not read: it would be a network path. For stylesheets on a network share,
 let your resolver map such URIs.
@@ -619,7 +623,7 @@ parameters, attributes, comments, processing instructions,
 ### XSLT: the specification, not Saxon
 
 Where Saxon departs from XSLT 2.0, the XSLT units follow Saxon, except
-in the cases below, which follow the specification (the last seven are
+in the cases below, which follow the specification (the last ten are
 cases of the XPath evaluator, also outside XSLT). The code of each
 case carries the comment `Saxon difference: name` with the name given
 at the end of the entry; `tools/check-forbidden.py` fails on an entry
@@ -728,6 +732,22 @@ without such a comment and on a comment without an entry.
   (`format-number#2(xs:untypedAtomic('+INF'), '0')`) and for an inline
   function's parameter (cases in `tests/data/xpath/hof/ours.txt`) (mark
   `untyped-numeric-argument`).
+- `parse-json` and `json-doc` with the option `escape` escape only the
+  special characters F&O 3.1 names (controls, U+007F to U+009F, the
+  backslash, characters that are no XML characters), so a character
+  above U+FFFF stays as it is; Saxon writes each one as an escaped
+  surrogate pair (cases in `tests/data/xpath/json/ours.txt`) (mark
+  `json-escape-supplementary`).
+- `json-doc` reads UTF-16 and UTF-32 with a byte order mark, and without
+  one by the zero bytes of the first characters (RFC 4627 section 3);
+  Saxon reads UTF-8 only and raises FOUT1200 or FOJS0001 (cases in
+  `tests/data/xpath/json/ours.txt`) (mark `json-doc-encoding`).
+- `unparsed-text` without a byte order mark, an encoding of the resource
+  or an encoding argument reads UTF-8 and does not guess another
+  encoding from zero bytes: a zero byte raises FOUT1190 (no XML
+  character); Saxon guesses (`"h"` and a zero byte read as UTF-16, other
+  zero bytes FOUT1200) (cases in `tests/data/xpath/json/ours.txt`) (mark
+  `unparsed-text-zero-bytes`).
 
 ## Limitations
 
@@ -1065,8 +1085,9 @@ Differences from Xerces, also on purpose:
   use. Both profiles have a QT3 baseline; the differences are tested in
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
-  XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 20,768
-  applicable cases 19,553 pass today. The XPath 3.0 parts it has so far:
+  XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
+  resources of the catalog are registered); of 20,896 applicable cases
+  20,094 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1449,6 +1470,54 @@ Differences from Xerces, also on purpose:
   (`xs:QName('...')` or `QName('...', '...')`, resolved as the call
   resolves it) of a rule function or of a built-in other than
   `document()` and `function-lookup()`.
+  Text resources and JSON (F&O 3.1 sections 14.6 and 17.5, `xppSaxon`
+  only): `unparsed-text`, `unparsed-text-lines` (lines end at CR LF, CR
+  or LF; one at the end ends the last line) and `unparsed-text-available`
+  with one or two arguments, `parse-json` and `json-doc` with one or two.
+  The evaluator never reads a file or the network: a text resource comes
+  from its catalog, filled by
+  `AddTextResource(Uri, Bytes, Encoding = '')` with the raw bytes under
+  the URI as the expression writes it (no base URI is applied; the last
+  call for a URI wins; Encoding is the encoding the resource is known to
+  have, such as the charset of a media type). A URI that is not in the
+  catalog, or has a fragment, a space or a control character or is no
+  valid URI (as `resolve-uri` takes it), raises FOUT1170, as in XSLT; a
+  query is part of the URI. The decoding (F&O 3.1 section 14.6.1): the encoding of
+  the resource, else the encoding argument (which is also checked when
+  the resource has one), else a byte order mark (UTF-8, UTF-16; for
+  `json-doc` also UTF-32 and, without one, the zero bytes of the first
+  characters), else UTF-8. Encodings: UTF-8, UTF-16, UTF-16LE, UTF-16BE,
+  UTF-32, UTF-32LE, UTF-32BE and ISO-8859-1 and the aliases Saxon takes
+  for them (such as `utf8`, `utf16`, `utf32`, `latin1`, `iso8859-1`,
+  `l1`, `ISO_8859_1`, `UnicodeBigUnmarked`; the list is in
+  `TextEncodingByName`, cases in `tests/data/xpath/json/c.txt`; case
+  ignored, not trimmed); any other name raises FOUT1190, as do bytes
+  that are not in an encoding given and a character that is no XML
+  character; bytes that are not in the encoding found raise FOUT1200.
+  `json-doc` leaves a character that is no XML character to the parser:
+  U+0000 to U+001F raise FOJS0001 (also after a backslash), U+FFFE and
+  U+FFFF in a string are handled as their escapes. `unparsed-text-available` is true
+  exactly where `unparsed-text` returns a string. `parse-json` reads RFC
+  7159 JSON with one tokenizer without recursion (a nesting of 100,000
+  levels is read like any other; the work is linear in the text): an
+  object becomes a map, an array an array, a number an `xs:double`
+  (beyond its range INF or 0), `true`/`false` an `xs:boolean`, `null`
+  the empty sequence; one byte order mark at the start is skipped; an
+  error raises FOJS0001 with the character position. The options:
+  `liberal` (a trailing comma, numbers with leading zeros, a `+`, a
+  missing integer or fraction part, unknown escapes as the character,
+  unquoted keys of ASCII letters, digits, `_`, `-` and `.` that start
+  with a letter or `_`, and of characters of XML names below U+10000
+  anywhere), `duplicates` (`use-first`, the default, `use-last` or
+  `reject`: FOJS0003), `escape` (special characters written as JSON
+  escapes) and `fallback` (a function called with the six-character
+  escape of a character that is no XML character, U+FFFD replaces it
+  without one); other keys are ignored, a wrong value raises FOJS0005
+  (`escape` with `fallback`, an unknown `duplicates`) or XPTY0004 (a
+  wrong type). `json-doc` reads the resource as `unparsed-text` does and
+  parses it as `parse-json` (with the differences from Saxon listed in
+  [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon)).
+  `json-to-xml` and `xml-to-json` are not supported yet.
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of

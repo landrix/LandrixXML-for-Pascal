@@ -75,6 +75,13 @@
   evaluator, and the memory of an evaluator calling it again and again
   grows with every call.
 
+  Text resources (profile xppSaxon): AddTextResource gives
+  fn:unparsed-text, fn:unparsed-text-lines, fn:unparsed-text-available
+  and fn:json-doc the bytes of a URI as the expression writes it; the
+  evaluator never reads a file or the network. The decoding, the JSON
+  tokenizer and parser (fn:parse-json, without recursion) are in
+  LandrixXmlXPathJson.inc.
+
   EvaluatePattern evaluates a path as the nodes an XSLT match pattern
   matches: a dynamic error in a predicate of one of its steps means that
   the item does not match (XSLT 3.0, 5.5.4), so the other items are kept.
@@ -311,6 +318,15 @@ type
     FDocBases: TLandrixXmlXPathIntArray;
     FDocNamed: array of Boolean;
     FDocCount: Integer;
+    { AddTextResource: the URIs, bytes and encodings (the first
+      FTextCount entries, one per URI; the arrays grow by doubling) and
+      their index by URI (open addressing: entry + 1, 0 for a free slot;
+      a power of two, at most half full) }
+    FTextUris: TLandrixXmlUtf8Array;
+    FTextBytes: TLandrixXmlUtf8Array;
+    FTextEncodings: TLandrixXmlUtf8Array;
+    FTextCount: Integer;
+    FTextSlots: array of Integer;
     FGlobalCount: Integer;
     FGlobals: TLandrixXmlXPathSlots;
     FFrame: TLandrixXmlXPathSlots;
@@ -415,6 +431,7 @@ type
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     function GetCurrentDateTime: TLandrixXmlXsdDateTime;
     procedure ResetDynamicContext;
+    procedure ForgetValues;
     function ClockItem(Kind: TLandrixXmlXPathItemKind): TLandrixXmlXPathItem;
     procedure CutAfterFailure(var S: TLandrixXmlXPathSequence; FailAt: Integer; All, Final: Boolean);
     procedure AddFailed(Node: Integer);
@@ -639,6 +656,16 @@ type
       their declared types (LandrixXmlXPathMaps.inc) }
     function CallArrayFunction(Id: TLandrixXmlXPathFunctionId;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { text resources and JSON (LandrixXmlXPathJson.inc) }
+    function TextResource(const Uri: TLandrixXmlUtf8): Integer;
+    function ReadText(const Href, Encoding: TLandrixXmlUtf8; HasEncoding, Json, CheckOnly: Boolean;
+      out Text: TLandrixXmlUtf8): string;
+    function CallTextFunction(Id: TLandrixXmlXPathFunctionId;
+      const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function ParseJson(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
+      const Name: string): TLandrixXmlXPathSequence;
+    { a sequence type of the Saxon profile, parsed once per evaluator }
+    function ParsedType(const Text: string): TLandrixXmlXPathSequenceType;
     { AsXPath20: the profile of the definition the type belongs to (the
       function, the variable), not that of the caller }
     function ConvertTo(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
@@ -751,6 +778,20 @@ type
       which has a document node; not owned, it must live as long as the
       evaluator and its results }
     procedure AddDocument(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
+    { The text resource that fn:unparsed-text(Uri), fn:unparsed-text-lines,
+      fn:unparsed-text-available and fn:json-doc read (profile xppSaxon):
+      Bytes as they are stored (a byte string, not converted), Encoding
+      its encoding from outside (as a charset of a media type; '' for
+      none). The URI is compared as written in the expression (no base
+      URI); adding one again replaces it (the last one counts). The bytes
+      are decoded on each call as F&O 3.1 section 14.6.1 says: Encoding,
+      else the encoding argument, else a byte order mark, else UTF-8
+      (json-doc: UTF-16 and UTF-32 are told from the first bytes too).
+      Encodings: UTF-8, UTF-16 (LE, BE), UTF-32 (LE, BE) and ISO-8859-1,
+      others are FOUT1190. Nothing else is read: no files, no network
+      (a URI that was not added is FOUT1170). Kept values and evaluated
+      variables are forgotten (they may have read the resource). }
+    procedure AddTextResource(const Uri, Bytes: TLandrixXmlUtf8; const Encoding: TLandrixXmlUtf8 = '');
     { A tree without URI (a temporary tree of XSLT, with or without a
       document node; for the XSLT units, not part of the documented API
       yet); returns the number of its node 0. The node numbers given so
@@ -842,6 +883,30 @@ function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: I
   function#arity for an anonymous one; map(*) or array(*) for a map or
   an array); for the XSLT units, not part of the documented API yet. }
 function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+{ The bytes of a text resource decoded as fn:unparsed-text (Json False)
+  or fn:json-doc (Json True) decode them; for the XSLT units, not part of
+  the documented API yet. Given: Encoding is the encoding (a name of
+  UTF-8, UTF-16, UTF-16LE, UTF-16BE, UTF-32, UTF-32LE, UTF-32BE or
+  ISO-8859-1 or one of their aliases, case ignored; any other is FOUT1190;
+  UTF-16 and UTF-32 take the order from a byte order mark, else big
+  endian; a leading U+FEFF is dropped afterwards); otherwise a byte
+  order mark of UTF-8 or UTF-16 (json-doc: of UTF-32 too, and the zero
+  bytes of UTF-32 and UTF-16 without one) decides, else UTF-8. Returns
+  '' with the text in Text, or the error code: FOUT1190 for bytes that
+  are not in an encoding given, FOUT1200 for bytes that are not in the
+  encoding found, FOUT1190 for a character that is no XML character
+  (json-doc: such characters stay in the text, for fn:parse-json, which
+  rejects U+0000 to U+001F and handles U+FFFE and U+FFFF as their
+  escapes). CheckOnly: only the error code, Text stays ''. A limit error
+  (FOER0000) for 2 GB of bytes or text or more. }
+function LandrixXmlXPathDecodeText(const Bytes, Encoding: TLandrixXmlUtf8; Given, Json: Boolean;
+  out Text: TLandrixXmlUtf8; CheckOnly: Boolean = False): string;
+{ Whether Href can name a text resource (fn:unparsed-text and the
+  others, F&O 3.1 section 14.6.1; FOUT1170 otherwise): no fragment, no
+  space or control character, a valid URI as fn:resolve-uri takes it (a
+  query is part of it); for the XSLT units, not part of the documented
+  API yet. }
+function LandrixXmlXPathTextUriOk(const Href: TLandrixXmlUtf8): Boolean;
 { Maps and arrays of XPath 3.1, for the XSLT and Schematron units, the
   QT3 helper and the tests; not part of the documented API yet. The
   sequence S with every array replaced by its members, flattened
@@ -1716,6 +1781,8 @@ end;
 
 {$I LandrixXmlXPathMaps.inc}
 
+{$I LandrixXmlXPathJson.inc}
+
 { The tree of Node in the numbering of TLandrixXmlXPathEvaluator.AddDocument
   and the number its nodes start from (the bases of the first Count trees
   ascend). }
@@ -1852,7 +1919,9 @@ const
     context): what they do is not known, as for a dynamic call }
   CallbackFunctions = [xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort,
     xfnFunctionLookup, xfnMapForEach, xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight,
-    xfnArrayForEachPair, xfnArraySort];
+    xfnArrayForEachPair, xfnArraySort,
+    { the option fallback }
+    xfnParseJson, xfnJsonDoc];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
@@ -1979,7 +2048,8 @@ const
   NotNumeric = [xfnNot, xfnTrue, xfnFalse, xfnBoolean, xfnExists, xfnEmpty, xfnContains, xfnStartsWith,
     xfnEndsWith, xfnMatches, xfnString, xfnNormalizeSpace, xfnConcat, xfnUpperCase, xfnLowerCase, xfnName,
     xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost, xfnAnalyzeString,
-    xfnParseXml, xfnParseXmlFragment, xfnSerialize];
+    xfnParseXml, xfnParseXmlFragment, xfnSerialize, xfnUnparsedText, xfnUnparsedTextLines,
+    xfnUnparsedTextAvailable];
 
   function UsesPosition(I: Integer): Boolean;
   var
@@ -2229,11 +2299,18 @@ end;
 { The kept values and the evaluated variables depend on the dynamic
   context: forget them (variables bound lazily are evaluated again). }
 procedure TLandrixXmlXPathEvaluator.ResetDynamicContext;
+begin
+  FContextIdentity := TInterfacedObject.Create;
+  ForgetValues;
+end;
+
+{ The kept values and the evaluated variables are forgotten (variables
+  bound lazily are evaluated again); the dynamic context stays. }
+procedure TLandrixXmlXPathEvaluator.ForgetValues;
 var
   I, J: Integer;
 begin
   DropCachedValues;
-  FContextIdentity := TInterfacedObject.Create;
   for I := 0 to Integer(Length(FGlobals)) - 1 do
     if (FGlobals[I].Expression <> nil) and (FGlobals[I].State in [xssValue, xssError]) then
     begin
@@ -2912,6 +2989,36 @@ begin
   end;
   E.FSignatures.AddObject(Key, Holder);
   Result := Holder.Signature;
+end;
+
+function TLandrixXmlXPathEvaluator.ParsedType(const Text: string): TLandrixXmlXPathSequenceType;
+var
+  Key: string;
+  I: Integer;
+  Holder: TBuiltinSignature;
+begin
+  Key := 'type ' + Text;
+  if FSignatures = nil then
+  begin
+    FSignatures := TStringList.Create;
+    FSignatures.Sorted := True;
+    FSignatureContext := TLandrixXmlXPathStaticContext.Create;
+    FSignatureContext.Profile := xppSaxon;
+  end;
+  I := FSignatures.IndexOf(Key);
+  if I < 0 then
+  begin
+    Holder := TBuiltinSignature.Create;
+    try
+      Holder.Signature.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
+        FSignatureContext);
+      I := FSignatures.AddObject(Key, Holder);
+    except
+      Holder.Free;
+      raise;
+    end;
+  end;
+  Result := TBuiltinSignature(FSignatures.Objects[I]).Signature.ResultType;
 end;
 
 { The parameter and result types of a user function definition (item()*
@@ -4998,7 +5105,9 @@ const
     xfnMapSize, xfnMapKeys, xfnMapGet, xfnMapFind, xfnMapForEach,
     { the size and members of an array, arrays (which atomize to their
       members), results of callbacks }
-    xfnArraySize .. xfnArraySort];
+    xfnArraySize .. xfnArraySort,
+    { a JSON number, an array of them }
+    xfnParseJson, xfnJsonDoc];
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers;
     filter and sort keep some of them) }

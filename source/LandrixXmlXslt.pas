@@ -65,7 +65,8 @@ type
     URI and run) and a stream the caller frees, or False if there is no
     such resource. The default resolves Href against BaseUri, then looks
     the URI up in the catalog (AddFile, AddUtf8), then reads a file: URI
-    from disk; other schemes give False. Not owned by the stylesheet or
+    from disk (for unparsed-text() and the other text functions not one
+    with a query); other schemes give False. Not owned by the stylesheet or
     the transformer; read-only while they use it. }
   TLandrixXmlXsltResolver = class
   private
@@ -464,6 +465,9 @@ begin
       Result := True;
       Exit;
     end;
+  { a query names no file of a text resource (the catalog may have one) }
+  if (Kind = xrkText) and (Pos8('?', Uri) > 0) then
+    Exit;
   FileName := LandrixXmlXsltUriToFileName(Uri);
   if (FileName = '') or not FileExists(FileName) then
     Exit;

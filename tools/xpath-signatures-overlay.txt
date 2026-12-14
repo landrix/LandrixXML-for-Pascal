@@ -99,6 +99,11 @@ saxon	array:fold-left
 saxon	array:fold-right
 saxon	array:for-each-pair
 saxon	array:sort
+saxon	fn:unparsed-text
+saxon	fn:unparsed-text-lines
+saxon	fn:unparsed-text-available
+saxon	fn:parse-json
+saxon	fn:json-doc
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-

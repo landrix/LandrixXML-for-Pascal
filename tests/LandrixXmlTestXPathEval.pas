@@ -194,6 +194,10 @@ begin
       { XPath 1.0 compatibility mode for the cases that follow }
       else if Head = 'compat' then
         Context.XPath10Compatible := Rest = 'on'
+      { a text resource: the URI FILE has the bytes of the file FILE of
+        the folder (the oracle resolves FILE against the folder) }
+      else if Head = 'resource' then
+        Evaluator.AddTextResource(Rest, FileBytes(Folder + LandrixXmlUtf8ToString(Rest)))
       else if Head = 'expr' then
       begin
         Inc(Count);
@@ -293,10 +297,11 @@ procedure TestSaxonCases;
 var
   SR: TSearchRec;
   Names: TStringList;
-  I, Checked, CheckedMaps, CheckedArrays: Integer;
+  I, Checked, CheckedMaps, CheckedArrays, CheckedJson: Integer;
 begin
   CheckedMaps := 0;
   CheckedArrays := 0;
+  CheckedJson := 0;
   Names := TStringList.Create;
   try
     if FindFirst(DataFolder('') + '*', faDirectory, SR) = 0 then
@@ -319,6 +324,8 @@ begin
         CheckedMaps := RunFolder(Names[I])
       else if Names[I] = 'arrays' then
         CheckedArrays := RunFolder(Names[I])
+      else if Names[I] = 'json' then
+        CheckedJson := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -329,6 +336,8 @@ begin
       'array-function-subtype, map-merge-option-code)');
     CheckEquals(6, CheckedArrays, 'arrays: the cases of ours.txt checked (marks sort-key-function, ' +
       'arith-atomized-array)');
+    CheckEquals(14, CheckedJson, 'json: the cases of ours.txt checked (marks json-escape-supplementary, ' +
+      'json-doc-encoding, unparsed-text-zero-bytes)');
   finally
     Names.Free;
   end;

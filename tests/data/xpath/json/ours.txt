@@ -1,0 +1,47 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+;
+; Saxon difference: json-escape-supplementary. With escape true parse-json
+; escapes only the special characters (controls, U+007F to U+009F, the
+; backslash, characters that are no XML characters); Saxon writes every
+; character above U+FFFF as an escaped surrogate pair.
+# parse-json('"\ud834\udd1e\ud834"', map{'escape':true()})
+xs:string 𝄞\x5CuD834
+# parse-json('"' || codepoints-to-string(119070) || '"', map{'escape':true()})
+xs:string 𝄞
+;
+; Saxon difference: json-doc-encoding. json-doc reads UTF-16 and UTF-32
+; with a byte order mark, and without one by the zero bytes of the first
+; characters (RFC 4627; 00 xx and xx 00 for UTF-16); Saxon reads UTF-8 only.
+# json-doc('u16le.json')?*
+xs:double 1
+xs:string é
+# json-doc('u16be.json')?*
+xs:double 1
+xs:string é
+# json-doc('u16lebom.json')?*
+xs:double 2
+# json-doc('u16bebom.json')?*
+xs:double 2
+# json-doc('u32le.json')?*
+xs:double 3
+xs:string 😀
+# json-doc('u32be.json')?*
+xs:double 3
+# json-doc('u32lebom.json')?*
+xs:double 4
+# json-doc('u32bebom.json')?*
+xs:double 4
+# json-doc('u16cjkle.json')
+xs:string 中
+# json-doc('u16cjkbe.json')
+xs:string 中
+;
+; Saxon difference: unparsed-text-zero-bytes. Without a byte order mark,
+; an encoding of the resource or an encoding argument the text is UTF-8
+; (no guess from zero bytes): a zero byte is no XML character (FOUT1190);
+; Saxon guesses an encoding from them.
+# unparsed-text('zero.txt')
+error FOUT1190
+# unparsed-text('n8.txt')
+error FOUT1190

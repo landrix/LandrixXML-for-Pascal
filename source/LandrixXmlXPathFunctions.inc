@@ -4038,6 +4038,24 @@ begin
           MapArgs[I] := SigArg(I);
         Result := CallArrayFunction(Id, MapArgs);
       end;
+    xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnJsonDoc:
+      begin
+        MapArgs := nil;
+        SetLength(MapArgs, ArgCount);
+        for I := 0 to ArgCount - 1 do
+          MapArgs[I] := SigArg(I);
+        Result := CallTextFunction(Id, MapArgs);
+      end;
+    xfnParseJson:
+      begin
+        A := SigArg(0);
+        if ArgCount > 1 then
+          B := SigArg(1)
+        else
+          B := LandrixXmlXPathEmpty;
+        if A.Count > 0 then
+          Result := ParseJson(A.Items[0].Text, B, Name);
+      end;
     xfnFunctionName, xfnFunctionArity:
       begin
         { XPath 1.0 compatibility mode: the first item (a static call) }

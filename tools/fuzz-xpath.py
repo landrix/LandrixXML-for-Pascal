@@ -349,6 +349,20 @@ class Gen:
             return "index-of(%s, %s)" % (self.gen("seq", d), self.gen(self.pick(["int", "str"]), d))
         if c == 11:
             return "(if (%s) then %s else %s)" % (self.gen("bool", d), self.gen("seq", d), self.gen("seq", d))
+        if c == 12:
+            # parse-json on texts built from generated values (lookups by
+            # key only: the order of map entries is not Saxon's)
+            a, b = self.gen("seq", d), self.gen(self.pick(["str", "int", "num"]), d)
+            opts = self.pick(["", ", map { 'liberal' : true() }", ", map { 'escape' : true() }",
+                              ", map { 'duplicates' : '%s' }" % self.pick(["use-first", "use-last", "reject"]),
+                              ", map { 'fallback' : function($s) { upper-case($s) } }"])
+            return self.pick([
+                "parse-json('[' || string-join((%s) ! ('\"' || string(.) || '\"'), ',') || ']'%s)?*" % (a, opts),
+                "parse-json('[' || string-join((%s) ! string(.), ',') || ']'%s)?*" % (a, opts),
+                "parse-json('{\"a\":' || (%s) || ',\"a\":[' || string-join((%s) ! string(.), ',') || ']}'%s)?a"
+                % (self.gen(self.pick(["int", "num"]), d), a, opts),
+                "parse-json(%s%s)" % (b, opts),
+                "parse-json(string(%s)%s)" % (b, opts)])
         if c == 13:
             # the higher-order functions with inline callbacks
             return "%s(%s, function($x) { %s })" % (self.pick(["for-each", "filter"]), self.gen("seq", d),

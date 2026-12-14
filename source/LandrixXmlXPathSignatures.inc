@@ -19,7 +19,7 @@
   and the overlay tools/xpath-signatures-overlay.txt. }
 
 const
-  SignatureCount = 291;
+  SignatureCount = 301;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -602,10 +602,30 @@ const
     (Id: xfnArraySort; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 402;
       ResultType: 'array(*)'; Properties: [xfpContextDependent]),
     (Id: xfnArraySort; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 404;
-      ResultType: 'array(*)'; Properties: [xfpContextDependent, xfpHigherOrder])
+      ResultType: 'array(*)'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnUnparsedText; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 407;
+      ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
+    (Id: xfnUnparsedText; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 408;
+      ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
+    (Id: xfnUnparsedTextLines; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 410;
+      ResultType: 'xs:string*'; Properties: [xfpContextDependent]),
+    (Id: xfnUnparsedTextLines; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 411;
+      ResultType: 'xs:string*'; Properties: [xfpContextDependent]),
+    (Id: xfnUnparsedTextAvailable; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 413;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnUnparsedTextAvailable; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 414;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnParseJson; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 416;
+      ResultType: 'item()?'; Properties: []),
+    (Id: xfnParseJson; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 417;
+      ResultType: 'item()?'; Properties: []),
+    (Id: xfnJsonDoc; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 419; ResultType: 'item()?';
+      Properties: [xfpContextDependent]),
+    (Id: xfnJsonDoc; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 420; ResultType: 'item()?';
+      Properties: [xfpContextDependent])
   );
 
-  SignatureParamCount = 407;
+  SignatureParamCount = 422;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1013,7 +1033,22 @@ const
     (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
-    (Name: 'key'; SequenceType: 'function(item()*) as xs:anyAtomicType*'; ContextDefault: False)
+    (Name: 'key'; SequenceType: 'function(item()*) as xs:anyAtomicType*'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'encoding'; SequenceType: 'xs:string'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'encoding'; SequenceType: 'xs:string'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'encoding'; SequenceType: 'xs:string'; ContextDefault: False),
+    (Name: 'json-text'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'json-text'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'href'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1027,5 +1062,6 @@ const
     193, 195, 196, 197, 199, 203, 205, 207, 209, 211, 213, 215, 216, 217, 219, 221, 222, 223, 225,
     227, 229, 230, 231, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
     248, 249, 250, 251, 252, 253, 254, 255, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269,
-    270, 271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288
+    270, 271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 291,
+    293, 295, 297, 299
   );

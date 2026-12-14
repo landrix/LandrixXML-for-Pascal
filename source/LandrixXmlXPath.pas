@@ -312,7 +312,9 @@ type
     { XPath 3.1: the array namespace }
     xfnArraySize, xfnArrayGet, xfnArrayPut, xfnArrayAppend, xfnArraySubarray, xfnArrayRemove,
     xfnArrayInsertBefore, xfnArrayHead, xfnArrayTail, xfnArrayReverse, xfnArrayJoin, xfnArrayFlatten,
-    xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight, xfnArrayForEachPair, xfnArraySort
+    xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight, xfnArrayForEachPair, xfnArraySort,
+    { XPath 3.0 and 3.1: text resources and JSON }
+    xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnParseJson, xfnJsonDoc
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -852,7 +854,12 @@ const
     (Name: 'fold-left'; Xs: False),
     (Name: 'fold-right'; Xs: False),
     (Name: 'for-each-pair'; Xs: False),
-    (Name: 'sort'; Xs: False)
+    (Name: 'sort'; Xs: False),
+    (Name: 'unparsed-text'; Xs: False),
+    (Name: 'unparsed-text-lines'; Xs: False),
+    (Name: 'unparsed-text-available'; Xs: False),
+    (Name: 'parse-json'; Xs: False),
+    (Name: 'json-doc'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }

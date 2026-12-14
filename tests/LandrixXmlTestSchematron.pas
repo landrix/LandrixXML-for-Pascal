@@ -307,6 +307,38 @@ begin
   end;
 end;
 
+{ The text and JSON functions in a rule: no text resources (FOUT1170,
+  not available), JSON parsed from a string. }
+procedure TestTextFunctions;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+  S: string;
+  I: Integer;
+begin
+  Rules := SmallRules('<pattern id="A"><rule context="/p:r" id="" line="1">' +
+    '<assert id="A1" flag="fatal" role="" test="unparsed-text-available(''x.txt'')" line="2"><text>a</text></assert>' +
+    '<report id="A2" flag="fatal" role="" test="parse-json(''{&quot;a&quot;:[1,2]}'')?a?2 = 2" line="3">' +
+    '<text>j</text></report>' +
+    '<assert id="A3" flag="fatal" role="" test="unparsed-text(''x.txt'')" line="4"><text>u</text></assert>' +
+    '</rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p"/>'));
+    Check(not V.ValidateTree(Tree), 'not valid');
+    S := '';
+    for I := 0 to V.ResultCount - 1 do
+      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' / ';
+    CheckEqualsStr('A1  / A2  / A3 FOUT1170 / ', S, 'results');
+  finally
+    Tree.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 { MaxResults: at most this many results, then the validation stops,
   Truncated is set and the document counts as invalid; 0 = no limit. }
 procedure TestMaxResults;
@@ -1410,6 +1442,7 @@ begin
   RegisterTest('Schematron.XRechnungCii', TestXRechnungCii);
   RegisterTest('Schematron.Document', TestDocument);
   RegisterTest('Schematron.SmallRules', TestSmallRules);
+  RegisterTest('Schematron.TextFunctions', TestTextFunctions);
   RegisterTest('Schematron.DateContext', TestDateContext);
   RegisterTest('Schematron.ReviewEdges', TestReviewEdges);
   RegisterTest('Schematron.FunctionItems', TestFunctionItems);

@@ -1491,6 +1491,41 @@ const
 { The output of the template body Body on <s/> (a stylesheet at
   file:///s/t.xsl, documents a.xml and b.xml beside it, gone.xml an alias
   of a file that is not there), or the error code. }
+type
+  { a stream whose Read fails (-1, it is empty) }
+  TFailingReadStream = class(TMemoryStream)
+  public
+    function Read(var Buffer; Count: Longint): Longint; override;
+  end;
+
+  { the resolver of the review cases: broken.txt is a stream that fails }
+  TReviewResolver = class(TLandrixXmlXsltResolver)
+  public
+    function Resolve(Kind: TLandrixXmlXsltResourceKind; const BaseUri, Href: TLandrixXmlUtf8;
+      out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean; override;
+  end;
+
+function TFailingReadStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  { empty: -1 instead of 0 }
+  Result := inherited Read(Buffer, Count);
+  if Result = 0 then
+    Result := -1;
+end;
+
+function TReviewResolver.Resolve(Kind: TLandrixXmlXsltResourceKind; const BaseUri, Href: TLandrixXmlUtf8;
+  out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
+begin
+  if LandrixXmlUtf8ToString(Href) = 'broken.txt' then
+  begin
+    Uri := Href;
+    Content := TFailingReadStream.Create;
+    Result := True;
+  end
+  else
+    Result := inherited Resolve(Kind, BaseUri, Href, Uri, Content);
+end;
+
 function RunReviewSheet(const Body: string): string;
 var
   Sheet: TLandrixXmlXsltStylesheet;
@@ -1500,7 +1535,7 @@ var
 begin
   Sheet := TLandrixXmlXsltStylesheet.Create;
   Source := TLandrixXmlXPathTree.Create;
-  Resolver := TLandrixXmlXsltResolver.Create;
+  Resolver := TReviewResolver.Create;
   T := nil;
   try
     try
@@ -1509,6 +1544,8 @@ begin
       Resolver.AddUtf8(U('file:///s/a.xml'), U('<a/>'));
       Resolver.AddUtf8(U('file:///s/b.xml'), U('<b/>'));
       Resolver.AddFile(U('file:///s/gone.xml'), DataFolder + 'no-such-file.xml');
+      Resolver.AddUtf8(U('file:///s/q.txt?v=2'), U('query'));
+      Resolver.AddUtf8(U('file:///s/%gg'), U('x'));
       Source.LoadFromUtf8(U('<s/>'));
       T := TLandrixXmlXsltTransformer.Create(Sheet);
       T.Resolver := Resolver;
@@ -1774,6 +1811,16 @@ begin
   CheckEqualsStr('<r>false</r>', RunReviewSheet(
     '<xsl:value-of select="unparsed-text-available(''gone.xml'')"/>'),
     'unparsed-text-available() of a file that cannot be opened');
+  { a stream that fails: not available; a query is part of the URI; an
+    invalid percent escape is no URI }
+  CheckEqualsStr('<r>false</r>', RunReviewSheet('<xsl:value-of select="unparsed-text-available(''broken.txt'')"/>'),
+    'unparsed-text-available() of a stream that fails');
+  CheckEqualsStr('FOUT1170', RunReviewSheet('<xsl:value-of select="unparsed-text(''broken.txt'')"/>'),
+    'unparsed-text() of a stream that fails');
+  CheckEqualsStr('<r>query true</r>', RunReviewSheet('<xsl:value-of select="unparsed-text(''q.txt?v=2''), ' +
+    'unparsed-text-available(''q.txt?v=2'')"/>'), 'a URI with a query from the catalog');
+  CheckEqualsStr('FOUT1170', RunReviewSheet('<xsl:value-of select="unparsed-text(''%gg'')"/>'),
+    'an invalid percent escape');
   CheckEqualsStr('<r>a</r>', RunReviewSheet('<xsl:variable name="t"><xsl:text>a.xml</xsl:text>' +
     '</xsl:variable><xsl:value-of select="name(document($t/text())/*)"/>'),
     'document() of a text node in a temporary tree');
