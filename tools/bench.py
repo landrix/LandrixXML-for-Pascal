@@ -3,7 +3,7 @@
 this machine.
 
   python tools/bench.py [--build build/fpc322-win64] [--repeat 3]
-                        [--only perf,xpath,regex,hof,xslt,kosit] [--update]
+                        [--only perf,xpath,regex,hof,maps,xslt,kosit] [--update]
 
 Scenarios (each run --repeat times, the fastest run counts):
 
@@ -19,6 +19,10 @@ Scenarios (each run --repeat times, the fastest run counts):
   hof    inline functions called in loops, made in a loop, as a predicate,
          the higher-order functions (for-each, filter, fold-left, sort)
          and applied to themselves (profile saxon), QT3 helper
+  maps   maps of 100,000 entries built by map:put in fold-left and by
+         map:merge (also with combined duplicates, into 1,000 keys and
+         into one), read by key, emptied by map:remove and listed by
+         map:keys (profile saxon), QT3 helper
   xslt   a generated stylesheet (keys, grouping, sorting, numbering,
          recursion, formatting) on the same document with the helper of
          the cross-check (tests/LandrixXmlXsltRun.dpr)
@@ -57,7 +61,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "bench")
 SLOWER = 1.20
 FLOOR = 0.05
-SCENARIOS = ("perf", "xpath", "regex", "hof", "xslt", "kosit")
+SCENARIOS = ("perf", "xpath", "regex", "hof", "maps", "xslt", "kosit")
 
 
 def esc(s):
@@ -132,6 +136,19 @@ HOF = [
     "count(sort(//item, (), function($e) { string($e/@group) }))",
 ]
 
+MAP_NS = "http://www.w3.org/2005/xpath-functions/map"
+MAPS = [
+    "map:size(fold-left(1 to 100000, map{}, function($m, $i) { map:put($m, $i, $i * 2) }))",
+    "map:size(map:merge(for $i in 1 to 100000 return map{$i: $i}))",
+    "map:size(map:merge(for $i in 1 to 100000 return map{$i mod 1000: $i}, map{'duplicates': 'combine'}))",
+    "count(map:merge(for $i in 1 to 100000 return map{1: $i}, map{'duplicates': 'combine'})?1)",
+    "let $m := map:merge(for $i in 1 to 100000 return map{'k' || $i: $i}) "
+    "return sum(for $i in 1 to 100000 return $m('k' || $i))",
+    "let $m := map:merge(for $i in 1 to 100000 return map{$i: $i}) "
+    "return map:size(fold-left(1 to 100000, $m, function($a, $i) { map:remove($a, $i) }))",
+    "let $m := map:merge(for $i in 1 to 100000 return map{$i: $i}) return sum(map:keys($m))",
+]
+
 STYLESHEET = """<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
     xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">
   <xsl:output indent="yes"/>
@@ -173,7 +190,8 @@ STYLESHEET = """<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/
 def workload(scenario, size):
     """A fingerprint of what a scenario measures: stored times of another
     workload are not compared."""
-    text = {"perf": str(size), "xpath": repr(XPATH), "regex": repr(REGEX), "hof": repr(HOF), "xslt": STYLESHEET,
+    text = {"perf": str(size), "xpath": repr(XPATH), "regex": repr(REGEX), "hof": repr(HOF), "maps": repr(MAPS),
+            "xslt": STYLESHEET,
             "kosit": ""}[scenario] + "|" + repr(ITEMS)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -206,7 +224,7 @@ def run_perf(build, size):
     return times
 
 
-def run_qt3(build, name, exprs, doc):
+def run_qt3(build, name, exprs, doc, ns=None):
     exe = helper(build, "LandrixXmlQt3")
     if not exe:
         return None
@@ -214,7 +232,10 @@ def run_qt3(build, name, exprs, doc):
     res = os.path.join(WORK, name + "-results.txt")
     lines = []
     for i, e in enumerate(exprs):
-        lines += ["case c%d" % i, "source " + esc(doc), "profile saxon", "expr " + esc(e), "run"]
+        lines += ["case c%d" % i, "source " + esc(doc), "profile saxon"]
+        if ns:
+            lines += ["ns %s %s" % n for n in ns]
+        lines += ["expr " + esc(e), "run"]
     with open(job, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     if os.path.exists(res):
@@ -319,6 +340,8 @@ def main():
                     got = run_qt3(build, "regex", REGEX, doc)
                 elif s == "hof":
                     got = run_qt3(build, "hof", HOF, doc)
+                elif s == "maps":
+                    got = run_qt3(build, "maps", MAPS, doc, [("map", MAP_NS)])
                 elif s == "xslt":
                     got = run_xslt(build, doc)
                 else:

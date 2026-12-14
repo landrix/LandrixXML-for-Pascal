@@ -321,7 +321,7 @@ class Gen:
         return "boolean(%s)" % self.gen(self.pick(["str", "num", "int"]), d)
 
     def g_seq(self, d):
-        c = self.r.randrange(18)
+        c = self.r.randrange(19)
         if c == 0:
             return "(%s, %s)" % (self.gen(self.pick(["num", "int", "str"]), d), self.gen(self.pick(["seq", "int"]), d))
         if c == 1:
@@ -374,6 +374,23 @@ class Gen:
                               "map { 1 : %s, 'b' : %s }(%s)" % (a, b, self.pick(["1", "1.0", "'1'", "'b'"])),
                               "map { %s : %s }?(%s)" % (k, a, self.gen(self.pick(["int", "str", "num"]), d)),
                               "(%s) ! map { 'k' : . }?k" % a])
+        if c == 18:
+            # the functions of the map namespace (keys sorted, and walks
+            # only over one entry: the order of more is not Saxon's)
+            m = "Q{http://www.w3.org/2005/xpath-functions/map}"
+            a, b = self.gen("seq", d), self.gen(self.pick(["seq", "str", "num"]), d)
+            k = self.pick(["'a'", "1", "2.0", "xs:double(1)", "'1'", "xs:untypedAtomic('a')"])
+            key = self.gen(self.pick(["int", "str", "num"]), d)
+            return self.pick([
+                "%sget(map { %s : %s, 'b' : %s }, %s)" % (m, k, a, b, key),
+                "%smerge((map { 'a' : %s }, map { 'a' : %s, 'b' : 1 }), map { 'duplicates' : '%s' })?a"
+                % (m, a, b, self.pick(["use-first", "use-last", "combine", "reject", "use-any"])),
+                "%sfind([map { 'a' : %s }, map { 'a' : %s }], 'a')?*" % (m, a, b),
+                "sort(%skeys(%sput(map { 'a' : %s }, %s, 1)) ! string())" % (m, m, a, key),
+                "%scontains(%sremove(map { 1 : %s, 'b' : 2 }, %s), %s)" % (m, m, a, key, k),
+                "%sfor-each(map { %s : %s }, function($k, $v) { ($v, $k) })" % (m, k, a),
+                "%sentry(%s, %s)?*" % (m, k, a),
+                "%ssize(%sput(map { 'a' : %s, 1 : 2 }, %s, %s))" % (m, m, a, key, b)])
         if c == 15:
             return self.pick(["fold-left(%s, (), function($a, $b) { ($b, $a) })",
                               "fold-right(%s, (), function($a, $b) { ($b, $a) })",

@@ -13,6 +13,10 @@ xs:integer 2
 xs:boolean false
 # exists(map{xs:date('2000-01-01Z'):1}?(xs:date('2000-01-01+01:00')))
 xs:boolean false
+# map:contains(map{xs:date('2000-01-01Z'):1}, xs:date('2000-01-01+01:00'))
+xs:boolean false
+# map:contains(map{xs:gYear('2000Z'):1}, xs:gYear('2000+01:00'))
+xs:boolean false
 ;
 ; Saxon difference: array-function-subtype. array(X) is within
 ; function(xs:integer) as X (XPath 3.1 section 2.5.6.2); Saxon says no
@@ -26,3 +30,11 @@ xs:boolean true
 xs:boolean true
 # function() as array(array(xs:integer)) {[]} instance of function() as array(function(xs:integer) as xs:integer)
 xs:boolean true
+;
+; Saxon difference: map-merge-option-code. A map or function item as the
+; value of the option duplicates of map:merge is atomized by the function
+; conversion rules (FOTY0013); Saxon reports XPTY0117.
+# map:merge(map{'a': 1}, map{'duplicates': map{}})
+error FOTY0013
+# map:merge(map{'a': 1}, map{'duplicates': abs#1})
+error FOTY0013

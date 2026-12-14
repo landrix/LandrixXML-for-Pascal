@@ -38,6 +38,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   map constructor takes the first item of its value, as Saxon (it was
   XPTY0004).
   In the Saxon profile 19,303 of 20,768 QT3 cases pass (was 19,258).
+- The functions of the map namespace (F&O 3.1 section 17.1,
+  `http://www.w3.org/2005/xpath-functions/map`) in the `xppSaxon`
+  profile (also XSLT and Schematron): `map:merge` (one or two arguments;
+  the option `duplicates` with `reject` (FOJS0003), `use-first`,
+  `use-last`, `use-any` and `combine`, another value FOJS0005; a map or
+  function item as the value raises FOTY0013, where Saxon reports
+  XPTY0117, README list "XSLT: the specification, not Saxon"),
+  `map:size`, `map:keys`, `map:contains`, `map:get`, `map:find` (through
+  nested maps and arrays), `map:put`, `map:remove` (a sequence of keys),
+  `map:entry` and `map:for-each`, with their signatures for named
+  function references, `function-lookup` and `function-available`. The
+  operations keep the map they work on: `map:put` and `map:remove` share
+  the unchanged entries, and `map:merge` of many maps builds the result
+  once, so building a map of 100,000 entries one `map:put` or one map at
+  a time takes linear time. The order of the entries (see maps above):
+  `map:put` of an existing key keeps its place, a new key comes last,
+  `map:merge` keeps the place where a key occurs first.
+  In the Saxon profile 19,553 of 20,768 QT3 cases pass (was 19,303).
 
 ### Changed
 

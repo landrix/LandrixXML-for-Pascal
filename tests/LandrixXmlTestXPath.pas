@@ -593,6 +593,11 @@ begin
           Uri := 'http://www.w3.org/2005/xpath-functions/math';
           Local := Copy(Name, 6, MaxInt);
         end
+        else if Copy(Name, 1, 4) = 'map:' then
+        begin
+          Uri := 'http://www.w3.org/2005/xpath-functions/map';
+          Local := Copy(Name, 5, MaxInt);
+        end
         else
         begin
           Uri := LandrixXmlUtf8ToString(LandrixXmlXPathFunctionNamespace);

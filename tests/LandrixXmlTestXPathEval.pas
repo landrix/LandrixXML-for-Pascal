@@ -322,8 +322,8 @@ begin
       ours.txt or c.txt would let a return to Saxon's result pass) }
     CheckEquals(2, Checked, 'partialapply: the cases of ours.txt checked (mark ' +
       'partial-application-focus)');
-    CheckEquals(8, CheckedMaps, 'maps: the cases of ours.txt checked (marks map-key-zone, ' +
-      'array-function-subtype)');
+    CheckEquals(12, CheckedMaps, 'maps: the cases of ours.txt checked (marks map-key-zone, ' +
+      'array-function-subtype, map-merge-option-code)');
   finally
     Names.Free;
   end;

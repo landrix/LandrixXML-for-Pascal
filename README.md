@@ -702,6 +702,10 @@ without such a comment and on a comment without an entry.
   `xs:gDay('---01Z')` and `xs:gDay('---01+01:00')` are two keys; Saxon
   compares their values without the time zone offset and finds one key
   (cases in `tests/data/xpath/maps/ours.txt`) (mark `map-key-zone`).
+- A map or function item as the value of the option `duplicates` of
+  `map:merge` is atomized by the function conversion rules and raises
+  FOTY0013; Saxon reports XPTY0117 (cases in
+  `tests/data/xpath/maps/ours.txt`) (mark `map-merge-option-code`).
 - `array(X)` is within `function(xs:integer) as X` (XPath 3.1 section
   2.5.6.2), so `function() as array(*) {[]}` is an instance of
   `function() as function(xs:integer) as item()*`; Saxon says no when
@@ -1052,7 +1056,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 20,768
-  applicable cases 19,303 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 19,553 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1351,6 +1355,29 @@ Differences from Xerces, also on purpose:
   array (the same value as several members or items) that matches is
   read once per type within one test, so nesting shared values does not
   multiply the work; one that does not match may be read again.
+  The functions of the map namespace (F&O 3.1 section 17.1, namespace
+  `http://www.w3.org/2005/xpath-functions/map`, bound to a prefix as
+  every namespace; XSLT and Schematron take the prefix of the document):
+  `map:merge` with the option `duplicates`, its value converted to one
+  `xs:string` by the function conversion rules (so atomized: a map or
+  function item raises FOTY0013, see the list below; anything but one
+  string XPTY0004): `reject` raises FOJS0003, `use-first` and `use-any`
+  keep the first value, `use-last` the last one, `combine` joins the
+  values in order, another string raises FOJS0005 (also when no key
+  repeats); other options are ignored;
+  `map:size`, `map:keys`, `map:contains`, `map:get`, `map:find` (every
+  value of the key in maps and arrays nested in the argument, at any
+  depth, as an array: of a map the value of the key first, then what
+  its values hold; a value shared within the argument is searched
+  once), `map:put`, `map:remove` (every key of a
+  sequence), `map:entry` and `map:for-each`. A map is never changed:
+  `map:put` and `map:remove` give a new map that shares the unchanged
+  entries with the old one, and `map:merge` of many maps builds its
+  result once, so a map of 100,000 entries built by `map:put` in
+  `fold-left` or by `map:merge` takes linear time. In this library's
+  order of entries `map:put` of an existing key keeps its place, a new
+  key comes last, and `map:merge` keeps the place where a key occurs
+  first.
   The higher-order functions (F&O 3.1 section 16.2) convert their
   arguments to the declared types, so a callback goes through function
   coercion (`for-each`: `function(item()) as item()*`; `filter`:

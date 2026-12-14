@@ -393,3 +393,23 @@ sort	xpath20	-
 sort	saxon	1 2 3
 function-lookup	xpath20	-
 function-lookup	saxon	2
+map:merge	xpath20	-
+map:merge	saxon	1 2
+map:size	xpath20	-
+map:size	saxon	1
+map:keys	xpath20	-
+map:keys	saxon	1
+map:contains	xpath20	-
+map:contains	saxon	2
+map:get	xpath20	-
+map:get	saxon	2
+map:find	xpath20	-
+map:find	saxon	2
+map:put	xpath20	-
+map:put	saxon	3
+map:entry	xpath20	-
+map:entry	saxon	2
+map:remove	xpath20	-
+map:remove	saxon	2
+map:for-each	xpath20	-
+map:for-each	saxon	2

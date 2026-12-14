@@ -305,7 +305,10 @@ type
     { XPath 3.0: function items }
     xfnFunctionName, xfnFunctionArity,
     { XPath 3.0: the higher-order functions (fn:sort with one argument too) }
-    xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort, xfnFunctionLookup
+    xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort, xfnFunctionLookup,
+    { XPath 3.1: the map namespace }
+    xfnMapMerge, xfnMapSize, xfnMapKeys, xfnMapContains, xfnMapGet, xfnMapFind, xfnMapPut, xfnMapEntry,
+    xfnMapRemove, xfnMapForEach
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -590,6 +593,7 @@ var
 
 const
   MathNamespace = 'http://www.w3.org/2005/xpath-functions/math';
+  MapNamespace = 'http://www.w3.org/2005/xpath-functions/map';
 
 type
   TFunctionInfo = record
@@ -815,7 +819,17 @@ const
     (Name: 'fold-right'; Xs: False),
     (Name: 'for-each-pair'; Xs: False),
     (Name: 'sort'; Xs: False),
-    (Name: 'function-lookup'; Xs: False)
+    (Name: 'function-lookup'; Xs: False),
+    (Name: 'merge'; Xs: False),
+    (Name: 'size'; Xs: False),
+    (Name: 'keys'; Xs: False),
+    (Name: 'contains'; Xs: False),
+    (Name: 'get'; Xs: False),
+    (Name: 'find'; Xs: False),
+    (Name: 'put'; Xs: False),
+    (Name: 'entry'; Xs: False),
+    (Name: 'remove'; Xs: False),
+    (Name: 'for-each'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -833,18 +847,22 @@ begin
     Result := 'xs:' + Functions[Id].Name
   else if Id in [xfnMathPi .. xfnMathAtan2] then
     Result := 'math:' + Functions[Id].Name
+  else if Id in [xfnMapMerge .. xfnMapForEach] then
+    Result := 'map:' + Functions[Id].Name
   else
     Result := Functions[Id].Name;
 end;
 
 { the namespace of a built-in function: xs for the constructors, the
-  math namespace or fn }
+  math or the map namespace, or fn }
 function FunctionUri(Id: TLandrixXmlXPathFunctionId): TLandrixXmlUtf8;
 begin
   if Functions[Id].Xs then
     Result := LandrixXmlXPathSchemaNamespace
   else if Id in [xfnMathPi .. xfnMathAtan2] then
     Result := MathNamespace
+  else if Id in [xfnMapMerge .. xfnMapForEach] then
+    Result := MapNamespace
   else
     Result := LandrixXmlXPathFunctionNamespace;
 end;
@@ -3515,6 +3533,8 @@ begin
       end
       else if Id in [xfnMathPi .. xfnMathAtan2] then
         Node.Text := 'math'
+      else if Id in [xfnMapMerge .. xfnMapForEach] then
+        Node.Text := 'map'
       else
         Node.Text := 'fn';
       { the focus is taken when the reference is evaluated; one that

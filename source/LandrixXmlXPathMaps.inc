@@ -5,8 +5,9 @@
   or https://opensource.org/licenses/MIT for the full license text.
 
   Part of LandrixXmlXPathEval: the maps and arrays of XPath 3.1 (their
-  payloads, op:same-key and its hash, the release of nested values) and
-  the evaluator's reading of them (flattening, calls). Included in the
+  payloads, op:same-key and its hash, the release of nested values), the
+  evaluator's reading of them (flattening, calls) and the functions of
+  the map namespace. Included in the
   implementation section after the operations on atomic values. }
 
 const
@@ -51,9 +52,15 @@ type
     Hash: Cardinal;
     Ordinal: Int64;
     Value: TLandrixXmlXPathSequence;
+    { what Value is bound to (SequenceBinding), kept with it so that
+      replacing or removing the entry does not read the value again }
+    Binding: Integer;
   end;
   TMapEntries = array of TMapEntry;
+  PMapEntry = ^TMapEntry;
   TArrayMembers = TLandrixXmlXPathSequences;
+  { what members are bound to (SequenceBinding), one per member }
+  TMemberBindings = array of Integer;
 
   { The payload of a map (Kind xikMap). Up to MapFlatMax entries it is a
     flat array in insertion order, above a hash array mapped trie (32
@@ -79,6 +86,11 @@ type
     { True while the map is a flat array }
     function IsFlat: Boolean;
     function Get(const Key: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
+    { Get with the class, form and hash of the key (KeyForm, FormHash) }
+    function GetByForm(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal;
+      out Value: TLandrixXmlXPathSequence): Boolean;
+    { the entry of the key (nil for none), valid while the map lives }
+    function FindEntry(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal): PMapEntry;
     function Contains(const Key: TLandrixXmlXPathItem): Boolean;
     { a new map with Key bound to Value }
     function Put(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
@@ -157,6 +169,10 @@ type
     { adds an entry, True; if the key is there: False, and its value
       becomes Value if Replace (the entry keeps its place) }
     function Add(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence; Replace: Boolean): Boolean;
+    { adds an entry; if the key is there, its value becomes the old value
+      followed by Value and its key becomes Key (the entry keeps its
+      place); appending to one key many times takes linear time }
+    procedure Combine(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence);
     function Get(const Key: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
     function Freeze: TLandrixXmlXPathItem;
   end;
@@ -167,6 +183,8 @@ type
   private
     FEvaluator: TLandrixXmlXPathEvaluator;
     FMembers: TArrayMembers;
+    { what each member is bound to, read once when it is added }
+    FBindings: TMemberBindings;
     FCount: Integer;
     FOwner: IInterface;
     FContextOwner: IInterface;
@@ -174,6 +192,10 @@ type
     constructor Create(Evaluator: TLandrixXmlXPathEvaluator);
     property Count: Integer read FCount;
     procedure Add(const Member: TLandrixXmlXPathSequence);
+    { the member Index once more, its items shared, its owners and
+      binding taken over (relies on members never being appended to in
+      place: each is a copy of exact length, see ArrayOfBoundMembers) }
+    procedure AddAgain(Index: Integer);
     function Freeze: TLandrixXmlXPathItem;
   end;
 
@@ -212,7 +234,8 @@ type
   end;
 
 threadvar
-  { the entries and members copied by changes of maps and arrays }
+  { the entries and members copied by changes of maps and arrays, the
+    items of values copied or read (map entries, map:find) }
   CopiedCount: Int64;
 
 function THamtNode.Instance: TObject;
@@ -425,6 +448,7 @@ var
   Owner, ContextOwner: IInterface;
 begin
   Result := 0;
+  CountCopies(S.Count);
   for I := 0 to S.Count - 1 do
   begin
     case S.Items[I].Kind of
@@ -481,6 +505,7 @@ end;
 { a copy of S whose items array no other sequence shares }
 function OwnSequence(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 begin
+  CountCopies(S.Count);
   Result.Items := Copy(S.Items, 0, S.Count);
   Result.Count := S.Count;
 end;
@@ -624,23 +649,43 @@ begin
   end;
 end;
 
+threadvar
+  { the bits cleared from the hash of every key in this thread: none,
+    except while LandrixXmlXPathContainerSelfCheck makes keys collide in
+    its own thread }
+  CollisionClear: Cardinal;
+
 function FormHash(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8): Cardinal;
 begin
   Result := LandrixXmlHashBytes(@KeyClass, 1, LandrixXmlHashSalt);
   if Form <> '' then
     Result := LandrixXmlHashBytes(PAnsiChar(Form), Length(Form), Result);
-  Result := LandrixXmlHashFinish(Result);
+  Result := LandrixXmlHashFinish(Result) and not CollisionClear;
 end;
 
-{ an entry of Key and Value (a copy no other sequence shares) }
-procedure MakeEntry(out E: TMapEntry; const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
-  Ordinal: Int64);
+{ an entry of Key (of the class, form and hash given) and Value (a copy
+  no other sequence shares) }
+procedure MakeEntryOf(out E: TMapEntry; const Key: TLandrixXmlXPathItem; KeyClass: AnsiChar;
+  const Form: TLandrixXmlUtf8; Hash: Cardinal; const Value: TLandrixXmlXPathSequence; Ordinal: Int64);
 begin
-  KeyForm(Key, E.KeyClass, E.Form);
-  E.Hash := FormHash(E.KeyClass, E.Form);
+  E.KeyClass := KeyClass;
+  E.Form := Form;
+  E.Hash := Hash;
   E.Key := Key;
   E.Ordinal := Ordinal;
   E.Value := OwnSequence(Value);
+  E.Binding := SequenceBinding(E.Value);
+end;
+
+{ an entry of Key and Value }
+procedure MakeEntry(out E: TMapEntry; const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+  Ordinal: Int64);
+var
+  C: AnsiChar;
+  F: TLandrixXmlUtf8;
+begin
+  KeyForm(Key, C, F);
+  MakeEntryOf(E, Key, C, F, FormHash(C, F), Value, Ordinal);
 end;
 
 function SameEntryKey(const E: TMapEntry; KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal): Boolean;
@@ -757,14 +802,13 @@ begin
   end;
 end;
 
-{ the value of a key in the trie }
-function HamtFind(Node: THamtNode; KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal;
-  out Value: TLandrixXmlXPathSequence): Boolean;
+{ the entry of a key in the trie (nil for none) }
+function HamtFind(Node: THamtNode; KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal): PMapEntry;
 var
   Shift, I: Integer;
   Bit: Cardinal;
 begin
-  Result := False;
+  Result := nil;
   Shift := 0;
   while Node <> nil do
   begin
@@ -773,8 +817,7 @@ begin
       for I := 0 to Integer(Length(Node.Entries)) - 1 do
         if SameEntryKey(Node.Entries[I], KeyClass, Form, Hash) then
         begin
-          Value := Node.Entries[I].Value;
-          Result := True;
+          Result := @Node.Entries[I];
           Exit;
         end;
       Exit;
@@ -784,10 +827,7 @@ begin
     begin
       I := HamtIndex(Node.DataMap, Bit);
       if SameEntryKey(Node.Entries[I], KeyClass, Form, Hash) then
-      begin
-        Value := Node.Entries[I].Value;
-        Result := True;
-      end;
+        Result := @Node.Entries[I];
       Exit;
     end;
     if (Node.NodeMap and Bit) = 0 then
@@ -1146,21 +1186,37 @@ function TMapValue.Get(const Key: TLandrixXmlXPathItem; out Value: TLandrixXmlXP
 var
   C: AnsiChar;
   F: TLandrixXmlUtf8;
-  H: Cardinal;
-  I: Integer;
 begin
   KeyForm(Key, C, F);
-  H := FormHash(C, F);
-  Value := LandrixXmlXPathEmpty;
+  Result := GetByForm(C, F, FormHash(C, F), Value);
+end;
+
+function TMapValue.FindEntry(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal): PMapEntry;
+var
+  I: Integer;
+begin
+  Result := nil;
   if FRoot = nil then
   begin
-    I := FlatFind(FFlat, FCount, C, F, H);
-    Result := I >= 0;
-    if Result then
-      Value := FFlat[I].Value;
+    I := FlatFind(FFlat, FCount, KeyClass, Form, Hash);
+    if I >= 0 then
+      Result := @FFlat[I];
   end
   else
-    Result := HamtFind(HamtOf(FRoot), C, F, H, Value);
+    Result := HamtFind(HamtOf(FRoot), KeyClass, Form, Hash);
+end;
+
+function TMapValue.GetByForm(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal;
+  out Value: TLandrixXmlXPathSequence): Boolean;
+var
+  P: PMapEntry;
+begin
+  P := FindEntry(KeyClass, Form, Hash);
+  Result := P <> nil;
+  if Result then
+    Value := P^.Value
+  else
+    Value := LandrixXmlXPathEmpty;
 end;
 
 function TMapValue.Contains(const Key: TLandrixXmlXPathItem): Boolean;
@@ -1180,8 +1236,9 @@ var
   Added: Boolean;
   All: TMapEntries;
   Root: ILandrixXmlXPathValue;
-  Old: TLandrixXmlXPathSequence;
+  Old: PMapEntry;
 begin
+  MakeEntry(E, Key, Value, FNextOrdinal);
   M := TMapValue.Create;
   Item := MapItemOf(M);
   { the owners without the value replaced, then with the new one }
@@ -1189,14 +1246,17 @@ begin
   M.FContextOwner := FContextOwner;
   M.FOwnerCount := FOwnerCount;
   M.FContextCount := FContextCount;
-  if ((FOwner <> nil) or (FContextOwner <> nil)) and Get(Key, Old) then
+  if (FOwner <> nil) or (FContextOwner <> nil) then
   begin
-    CountBinding(SequenceBinding(Old), -1, M.FOwnerCount, M.FContextCount);
-    DropUnbound(M.FOwner, M.FContextOwner, M.FOwnerCount, M.FContextCount);
+    Old := FindEntry(E.KeyClass, E.Form, E.Hash);
+    if Old <> nil then
+    begin
+      CountBinding(Old^.Binding, -1, M.FOwnerCount, M.FContextCount);
+      DropUnbound(M.FOwner, M.FContextOwner, M.FOwnerCount, M.FContextCount);
+    end;
   end;
   MergeOwners(Value, Evaluator, M.FOwner, M.FContextOwner);
-  CountBinding(SequenceBinding(Value), 1, M.FOwnerCount, M.FContextCount);
-  MakeEntry(E, Key, Value, FNextOrdinal);
+  CountBinding(E.Binding, 1, M.FOwnerCount, M.FContextCount);
   M.FNextOrdinal := FNextOrdinal + 1;
   if FRoot = nil then
   begin
@@ -1249,14 +1309,18 @@ var
   Root: THamtNode;
   RootRef: ILandrixXmlXPathValue;
   Binding: Integer;
-  Old: TLandrixXmlXPathSequence;
+  Old: PMapEntry;
 begin
   KeyForm(Key, C, F);
   H := FormHash(C, F);
   { what the entry removed was bound to }
   Binding := 0;
-  if ((FOwner <> nil) or (FContextOwner <> nil)) and Get(Key, Old) then
-    Binding := SequenceBinding(Old);
+  if (FOwner <> nil) or (FContextOwner <> nil) then
+  begin
+    Old := FindEntry(C, F, H);
+    if Old <> nil then
+      Binding := Old^.Binding;
+  end;
   Item := MapItemOf(Self);
   if FRoot = nil then
   begin
@@ -1371,25 +1435,31 @@ function TMapBuilder.Add(const Key: TLandrixXmlXPathItem; const Value: TLandrixX
 var
   E: TMapEntry;
   I, Size, Mask, Slot: Integer;
+  C: AnsiChar;
+  F: TLandrixXmlUtf8;
+  H: Cardinal;
 begin
-  MakeEntry(E, Key, Value, FCount);
-  I := Find(E.KeyClass, E.Form, E.Hash);
+  { the key looked up first: a value not taken is not copied }
+  KeyForm(Key, C, F);
+  H := FormHash(C, F);
+  I := Find(C, F, H);
   if I >= 0 then
   begin
     Result := False;
     if Replace then
     begin
-      CountBinding(SequenceBinding(FEntries[I].Value), -1, FOwnerCount, FContextCount);
+      MakeEntryOf(E, Key, C, F, H, Value, FEntries[I].Ordinal);
+      CountBinding(FEntries[I].Binding, -1, FOwnerCount, FContextCount);
       DropUnbound(FOwner, FContextOwner, FOwnerCount, FContextCount);
       MergeOwners(Value, FEvaluator, FOwner, FContextOwner);
-      CountBinding(SequenceBinding(Value), 1, FOwnerCount, FContextCount);
-      E.Ordinal := FEntries[I].Ordinal;
+      CountBinding(E.Binding, 1, FOwnerCount, FContextCount);
       FEntries[I] := E;
     end;
     Exit;
   end;
+  MakeEntryOf(E, Key, C, F, H, Value, FCount);
   MergeOwners(Value, FEvaluator, FOwner, FContextOwner);
-  CountBinding(SequenceBinding(Value), 1, FOwnerCount, FContextCount);
+  CountBinding(E.Binding, 1, FOwnerCount, FContextCount);
   if FCount = Length(FEntries) then
     SetLength(FEntries, 2 * FCount + 4);
   FEntries[FCount] := E;
@@ -1423,6 +1493,38 @@ begin
   end;
 end;
 
+procedure TMapBuilder.Combine(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence);
+var
+  C: AnsiChar;
+  F: TLandrixXmlUtf8;
+  I, Binding: Integer;
+  S: TLandrixXmlXPathSequence;
+begin
+  KeyForm(Key, C, F);
+  I := Find(C, F, FormHash(C, F));
+  if I < 0 then
+  begin
+    Add(Key, Value, False);
+    Exit;
+  end;
+  MergeOwners(Value, FEvaluator, FOwner, FContextOwner);
+  { the binding of the combined value: that of the old one (kept with
+    it) and of Value, so appending many times reads each part once }
+  Binding := FEntries[I].Binding;
+  CountBinding(Binding, -1, FOwnerCount, FContextCount);
+  Binding := Binding or SequenceBinding(Value);
+  CountBinding(Binding, 1, FOwnerCount, FContextCount);
+  FEntries[I].Binding := Binding;
+  { the items of the entry are the builder's own (MakeEntry): taken out,
+    appended to (the array grows by doubling) and put back; Freeze cuts
+    the spare room }
+  S := FEntries[I].Value;
+  FEntries[I].Value := LandrixXmlXPathEmpty;
+  AppendAll(S, Value);
+  FEntries[I].Value := S;
+  FEntries[I].Key := Key;
+end;
+
 function TMapBuilder.Get(const Key: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
 var
   C: AnsiChar;
@@ -1442,6 +1544,7 @@ function TMapBuilder.Freeze: TLandrixXmlXPathItem;
 var
   M: TMapValue;
   Item: TLandrixXmlXPathItem;
+  I: Integer;
 begin
   M := TMapValue.Create;
   Item := MapItemOf(M);
@@ -1451,6 +1554,10 @@ begin
   M.FContextOwner := FContextOwner;
   M.FOwnerCount := FOwnerCount;
   M.FContextCount := FContextCount;
+  { a value no other sequence may append to (see Combine) }
+  for I := 0 to FCount - 1 do
+    if Integer(Length(FEntries[I].Value.Items)) <> FEntries[I].Value.Count then
+      SetLength(FEntries[I].Value.Items, FEntries[I].Value.Count);
   if FCount <= MapFlatMax then
   begin
     SetLength(FEntries, FCount);
@@ -1674,6 +1781,7 @@ begin
       First := A.FEnds[Index - 1];
     Result.Count := A.FEnds[Index] - First;
     Result.Items := Copy(A.FItems, First, Result.Count);
+    CountCopies(Result.Count);
     Exit;
   end;
   U := A.FOffset + Index;
@@ -1700,10 +1808,13 @@ begin
     VecMembers(A, M);
 end;
 
-{ An array of the members M[0 .. Count - 1] (their items owned: no
-  other sequence shares them), flat or a vector }
-function ArrayOfMembers(const M: TArrayMembers; Count: Integer; const Owner, ContextOwner: IInterface):
-  TLandrixXmlXPathItem;
+{ An array of the members M[0 .. Count - 1], flat or a vector. Their
+  items are never appended to in place (each member is a copy of exact
+  length, so an append makes a new array of items); members may share
+  them with each other (TArrayBuilder.AddAgain). Bindings: what each
+  member is bound to (SequenceBinding), nil to read the members }
+function ArrayOfBoundMembers(const M: TArrayMembers; const Bindings: TMemberBindings; Count: Integer;
+  const Owner, ContextOwner: IInterface): TLandrixXmlXPathItem;
 var
   A: TArrayValue;
   Item: TLandrixXmlXPathItem;
@@ -1716,7 +1827,10 @@ begin
   if (Owner <> nil) or (ContextOwner <> nil) then
   begin
     for I := 0 to Count - 1 do
-      CountBinding(SequenceBinding(M[I]), 1, A.FOwnerCount, A.FContextCount);
+      if Bindings <> nil then
+        CountBinding(Bindings[I], 1, A.FOwnerCount, A.FContextCount)
+      else
+        CountBinding(SequenceBinding(M[I]), 1, A.FOwnerCount, A.FContextCount);
     DropUnbound(A.FOwner, A.FContextOwner, A.FOwnerCount, A.FContextCount);
   end;
   CountCopies(Count);
@@ -1740,6 +1854,12 @@ begin
   else
     VecBuild(A, M, Count);
   Result := Item;
+end;
+
+function ArrayOfMembers(const M: TArrayMembers; Count: Integer; const Owner, ContextOwner: IInterface):
+  TLandrixXmlXPathItem;
+begin
+  Result := ArrayOfBoundMembers(M, nil, Count, Owner, ContextOwner);
 end;
 
 class function TArrayValue.Make(const Members: array of TLandrixXmlXPathSequence;
@@ -2074,15 +2194,36 @@ procedure TArrayBuilder.Add(const Member: TLandrixXmlXPathSequence);
 begin
   MergeOwners(Member, FEvaluator, FOwner, FContextOwner);
   if FCount = Length(FMembers) then
+  begin
     SetLength(FMembers, 2 * FCount + 4);
+    SetLength(FBindings, Length(FMembers));
+  end;
   FMembers[FCount] := OwnSequence(Member);
+  FBindings[FCount] := SequenceBinding(FMembers[FCount]);
+  Inc(FCount);
+end;
+
+procedure TArrayBuilder.AddAgain(Index: Integer);
+var
+  M: TLandrixXmlXPathSequence;
+begin
+  CountCopies(1);
+  M := FMembers[Index];
+  if FCount = Length(FMembers) then
+  begin
+    SetLength(FMembers, 2 * FCount + 4);
+    SetLength(FBindings, Length(FMembers));
+  end;
+  FMembers[FCount] := M;
+  FBindings[FCount] := FBindings[Index];
   Inc(FCount);
 end;
 
 function TArrayBuilder.Freeze: TLandrixXmlXPathItem;
 begin
-  Result := ArrayOfMembers(FMembers, FCount, FOwner, FContextOwner);
+  Result := ArrayOfBoundMembers(FMembers, FBindings, FCount, FOwner, FContextOwner);
   FMembers := nil;
+  FBindings := nil;
   FCount := 0;
   FOwner := nil;
   FContextOwner := nil;
@@ -2359,6 +2500,439 @@ begin
       ArrayMembersOf(ItemArray(Item), Values);
       for J := 0 to Integer(Length(Values)) - 1 do
         AppendAll(Output, Values[J]);
+    end;
+  end;
+end;
+
+{ --- the functions of the map namespace ----------------------------------- }
+
+type
+  { map:merge: what a key in more than one map gives (option duplicates;
+    use-any as use-first) }
+  TMergeDuplicates = (mdReject, mdUseFirst, mdUseLast, mdCombine);
+
+{ xs:string, exactly one: the type of the option duplicates }
+function OptionStringType: TLandrixXmlXPathSequenceType;
+begin
+  Result.Kind := xtkAtomic;
+  Result.AtomicType := xikString;
+  Result.KindTest := xktAnyNode;
+  Result.NamespaceUri := '';
+  Result.LocalName := '';
+  Result.ContentType := '';
+  Result.Nilled := False;
+  Result.ElementTest := False;
+  Result.Occurrence := xocOne;
+  Result.Declared := True;
+  Result.Parts := nil;
+end;
+
+{ map:merge (F&O 3.1 section 17.1.1): the maps in order, a key in more
+  than one map as the option duplicates says (its value converted to one
+  xs:string by the function conversion rules, XPTY0004 otherwise;
+  FOJS0005 for a value it does not know, also when no key repeats;
+  other options are ignored): reject FOJS0003, use-first and use-any the
+  first entry, use-last the last one, combine the values one after the
+  other. The entries keep the place of the first occurrence of their key;
+  use-last and combine take the key of the last occurrence (as map:put
+  in the definition of the function). A first map much larger than the
+  others gets the entries of the others put in (shared, not copied; the
+  values combined for a key are collected first and put in once);
+  otherwise the result is built once. A map or function item as the
+  value of duplicates is atomized (FOTY0013). Saxon difference:
+  map-merge-option-code (Saxon reports XPTY0117 there). }
+function TLandrixXmlXPathEvaluator.MergeMaps(const Maps, Options: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+var
+  Policy: TMergeDuplicates;
+  V, Old: TLandrixXmlXPathSequence;
+  Text: TLandrixXmlUtf8;
+  B, P: TMapBuilder;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  I, J: Integer;
+  Rest: Int64;
+  Exists: Boolean;
+  Cur: TLandrixXmlXPathItem;
+begin
+  Policy := mdUseFirst;
+  if Options.Count > 0 then
+  begin
+    CheckContainer(Options.Items[0]);
+    if ItemMap(Options.Items[0]).Get(StringItem(xikString, 'duplicates'), V) then
+    begin
+      { Saxon difference: map-merge-option-code (a map or function item
+        is atomized here, FOTY0013) }
+      V := ConvertTo(V, OptionStringType, 'map:merge()', False);
+      Text := V.Items[0].Text;
+      if Text = 'reject' then
+        Policy := mdReject
+      else if (Text = 'use-first') or (Text = 'use-any') then
+        Policy := mdUseFirst
+      else if Text = 'use-last' then
+        Policy := mdUseLast
+      else if Text = 'combine' then
+        Policy := mdCombine
+      else
+        Fail('FOJS0005', 'map:merge(): the option duplicates cannot be "' + LandrixXmlEscapeForMessage(Text, 60) +
+          '"');
+    end;
+  end;
+  for I := 0 to Maps.Count - 1 do
+    CheckContainer(Maps.Items[I]);
+  if Maps.Count = 0 then
+  begin
+    Result := TMapValue.Empty;
+    Exit;
+  end;
+  if Maps.Count = 1 then
+  begin
+    Result := Maps.Items[0];
+    Exit;
+  end;
+  { the entries after the first map, counted only as far as the choice
+    needs }
+  Rest := 0;
+  for I := 1 to Maps.Count - 1 do
+  begin
+    Inc(Rest, ItemMap(Maps.Items[I]).Count);
+    if Rest * 32 > ItemMap(Maps.Items[0]).Count then
+      Break;
+  end;
+  if Rest * 32 <= ItemMap(Maps.Items[0]).Count then
+  begin
+    { the first map persistent, the few other entries put in }
+    Cur := Maps.Items[0];
+    P := nil;
+    if Policy = mdCombine then
+      P := TMapBuilder.Create(Self);
+    try
+      for I := 1 to Maps.Count - 1 do
+      begin
+        ItemMap(Maps.Items[I]).GetEntries(Keys, Values);
+        for J := 0 to Integer(Length(Keys)) - 1 do
+          if P <> nil then
+          begin
+            { combined in the builder, starting from the value in the
+              first map }
+            if not P.Get(Keys[J], V) and ItemMap(Cur).Get(Keys[J], Old) then
+              P.Add(Keys[J], Old, False);
+            P.Combine(Keys[J], Values[J]);
+          end
+          else
+          begin
+            Exists := ItemMap(Cur).Get(Keys[J], Old);
+            if Exists and (Policy = mdReject) then
+              Fail('FOJS0003', 'map:merge(): the key "' + LandrixXmlEscapeForMessage(StringOf(Keys[J]), 60) +
+                '" is in more than one map');
+            if not Exists or (Policy = mdUseLast) then
+              Cur := ItemMap(Cur).Put(Keys[J], Values[J], Self);
+          end;
+      end;
+      if P <> nil then
+        for J := 0 to P.FCount - 1 do
+          Cur := ItemMap(Cur).Put(P.FEntries[J].Key, P.FEntries[J].Value, Self);
+    finally
+      P.Free;
+    end;
+    Result := Cur;
+    Exit;
+  end;
+  B := TMapBuilder.Create(Self);
+  try
+    for I := 0 to Maps.Count - 1 do
+    begin
+      ItemMap(Maps.Items[I]).GetEntries(Keys, Values);
+      for J := 0 to Integer(Length(Keys)) - 1 do
+        case Policy of
+          mdReject:
+            if not B.Add(Keys[J], Values[J], False) then
+              Fail('FOJS0003', 'map:merge(): the key "' + LandrixXmlEscapeForMessage(StringOf(Keys[J]), 60) +
+                '" is in more than one map');
+          mdUseFirst:
+            B.Add(Keys[J], Values[J], False);
+          mdUseLast:
+            B.Add(Keys[J], Values[J], True);
+        else
+          B.Combine(Keys[J], Values[J]);
+        end;
+    end;
+    Result := B.Freeze;
+  finally
+    B.Free;
+  end;
+end;
+
+type
+  { map:find: the containers searched so far (their payloads, an open
+    addressing table, nil for a free slot) and the members of the result
+    each gave (Starts to Stops) }
+  TFindPointers = array of Pointer;
+  TFindIntegers = array of Integer;
+  { map:find: the values of the containers being searched }
+  TFindFrames = array of TArrayMembers;
+  TFindMemo = record
+    Keys: TFindPointers;
+    Starts, Stops: TFindIntegers;
+    Count: Integer;
+  end;
+
+function MemoSlot(const Memo: TFindMemo; Key: Pointer): Integer;
+var
+  H: Cardinal;
+  Mask: Integer;
+begin
+  H := 0;
+  Move(Key, H, SizeOf(Cardinal));
+  Mask := Integer(Length(Memo.Keys)) - 1;
+  Result := Integer(LandrixXmlHashFinish(H) and Cardinal(Mask));
+  while (Memo.Keys[Result] <> nil) and (Memo.Keys[Result] <> Key) do
+    Result := (Result + 1) and Mask;
+end;
+
+procedure MemoPut(var Memo: TFindMemo; Key: Pointer; Start, Stop: Integer);
+var
+  OldKeys: TFindPointers;
+  OldStarts, OldStops: TFindIntegers;
+  I, Slot: Integer;
+begin
+  OldKeys := nil;
+  OldStarts := nil;
+  OldStops := nil;
+  if 2 * (Memo.Count + 1) > Length(Memo.Keys) then
+  begin
+    OldKeys := Memo.Keys;
+    OldStarts := Memo.Starts;
+    OldStops := Memo.Stops;
+    Memo.Keys := nil;
+    Memo.Starts := nil;
+    Memo.Stops := nil;
+    { a power of two (the slot is the hash and the size - 1) }
+    if OldKeys = nil then
+      SetLength(Memo.Keys, 64)
+    else
+      SetLength(Memo.Keys, 2 * Length(OldKeys));
+    SetLength(Memo.Starts, Length(Memo.Keys));
+    SetLength(Memo.Stops, Length(Memo.Keys));
+    for I := 0 to Integer(Length(OldKeys)) - 1 do
+      if OldKeys[I] <> nil then
+      begin
+        Slot := MemoSlot(Memo, OldKeys[I]);
+        Memo.Keys[Slot] := OldKeys[I];
+        Memo.Starts[Slot] := OldStarts[I];
+        Memo.Stops[Slot] := OldStops[I];
+      end;
+  end;
+  Slot := MemoSlot(Memo, Key);
+  if Memo.Keys[Slot] = nil then
+    Inc(Memo.Count);
+  Memo.Keys[Slot] := Key;
+  Memo.Starts[Slot] := Start;
+  Memo.Stops[Slot] := Stop;
+end;
+
+{ map:find (F&O 3.1 section 17.1.7): an array of the values of the key in
+  every map within Input, at any depth (in the values of maps and the
+  members of arrays): Input in order, of a map the value of the key
+  first, then what its values in their order hold (the order of the
+  definition of the function in the specification). Without recursion:
+  a stack of the values of the containers being searched, each read in
+  place (the value and the item reached; the items of a flat array as
+  one value). A container met again (a
+  value shared within Input) gives the members it gave the first time,
+  shared, without being searched again, so the work is bounded by the
+  distinct containers and the size of the result. }
+function TLandrixXmlXPathEvaluator.FindInMaps(const Input: TLandrixXmlXPathSequence;
+  const Key: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+var
+  B: TArrayBuilder;
+  Frames: TFindFrames;
+  ValueAt, ItemAt, Starts: TFindIntegers;
+  Containers: TFindPointers;
+  Memo: TFindMemo;
+  Top, I, Slot, Start: Integer;
+  It: TLandrixXmlXPathItem;
+  V: TLandrixXmlXPathSequence;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  KeyClass: AnsiChar;
+  Form: TLandrixXmlUtf8;
+  Hash: Cardinal;
+  Id: Pointer;
+begin
+  KeyForm(Key, KeyClass, Form);
+  Hash := FormHash(KeyClass, Form);
+  Frames := nil;
+  ValueAt := nil;
+  ItemAt := nil;
+  Starts := nil;
+  Containers := nil;
+  Memo.Keys := nil;
+  Memo.Starts := nil;
+  Memo.Stops := nil;
+  Memo.Count := 0;
+  SetLength(Frames, 8);
+  SetLength(ValueAt, 8);
+  SetLength(ItemAt, 8);
+  SetLength(Starts, 8);
+  SetLength(Containers, 8);
+  Top := 0;
+  SetLength(Frames[0], 1);
+  Frames[0][0] := Input;
+  ValueAt[0] := 0;
+  ItemAt[0] := 0;
+  Containers[0] := nil;
+  B := TArrayBuilder.Create(Self);
+  try
+    while Top >= 0 do
+    begin
+      if ValueAt[Top] >= Length(Frames[Top]) then
+      begin
+        { a container searched: what it gave remembered }
+        if Containers[Top] <> nil then
+          MemoPut(Memo, Containers[Top], Starts[Top], B.Count);
+        Frames[Top] := nil;
+        Dec(Top);
+        Continue;
+      end;
+      if ItemAt[Top] >= Frames[Top][ValueAt[Top]].Count then
+      begin
+        { a value read to its end: its items counted as work }
+        CountCopies(Frames[Top][ValueAt[Top]].Count);
+        Inc(ValueAt[Top]);
+        ItemAt[Top] := 0;
+        Continue;
+      end;
+      It := Frames[Top][ValueAt[Top]].Items[ItemAt[Top]];
+      Inc(ItemAt[Top]);
+      if not (It.Kind in [xikMap, xikArray]) then
+        Continue;
+      CheckContainer(It);
+      Id := Pointer(It.Payload);
+      if Memo.Count > 0 then
+      begin
+        Slot := MemoSlot(Memo, Id);
+        if Memo.Keys[Slot] = Id then
+        begin
+          for I := Memo.Starts[Slot] to Memo.Stops[Slot] - 1 do
+            B.AddAgain(I);
+          Continue;
+        end;
+      end;
+      Start := B.Count;
+      { what to search next: the values of the map, the members of the
+        array, read where they are }
+      if It.Kind = xikMap then
+      begin
+        if ItemMap(It).GetByForm(KeyClass, Form, Hash, V) then
+          B.Add(V);
+        ItemMap(It).GetEntries(Keys, Values);
+      end
+      else if (ItemArray(It).FRoot = nil) and (ItemArray(It).FCount > 0) then
+      begin
+        { the items of a flat array read where they are, as one value }
+        Values := nil;
+        SetLength(Values, 1);
+        Values[0].Items := ItemArray(It).FItems;
+        Values[0].Count := ItemArray(It).FEnds[ItemArray(It).FCount - 1];
+      end
+      else
+        ArrayMembersOf(ItemArray(It), Values);
+      CountCopies(Integer(Length(Values)));
+      if Length(Values) > 0 then
+      begin
+        Inc(Top);
+        if Top = Length(Frames) then
+        begin
+          SetLength(Frames, 2 * Top);
+          SetLength(ValueAt, 2 * Top);
+          SetLength(ItemAt, 2 * Top);
+          SetLength(Starts, 2 * Top);
+          SetLength(Containers, 2 * Top);
+        end;
+        Frames[Top] := Values;
+        ValueAt[Top] := 0;
+        ItemAt[Top] := 0;
+        Starts[Top] := Start;
+        Containers[Top] := Id;
+      end
+      else
+        MemoPut(Memo, Id, Start, B.Count);
+    end;
+    Result := B.Freeze;
+  finally
+    B.Free;
+  end;
+end;
+
+{ The functions of the map namespace (F&O 3.1 section 17.1), the
+  arguments converted to their declared types; maps read by this
+  evaluator only (FOER0000), made with it (nodes and function items
+  among the values bind the result to it). }
+function TLandrixXmlXPathEvaluator.CallMapFunction(Id: TLandrixXmlXPathFunctionId;
+  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  M: TMapValue;
+  Item, Next: TLandrixXmlXPathItem;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  CallArgs: array of TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  M := nil;
+  if not (Id in [xfnMapMerge, xfnMapFind, xfnMapEntry]) then
+  begin
+    CheckContainer(Args[0].Items[0]);
+    M := ItemMap(Args[0].Items[0]);
+  end;
+  case Id of
+    xfnMapMerge:
+      if Length(Args) > 1 then
+        Result := SingleSeq(MergeMaps(Args[0], Args[1]))
+      else
+        Result := SingleSeq(MergeMaps(Args[0], LandrixXmlXPathEmpty));
+    xfnMapSize:
+      Result := SingleSeq(IntegerItemOf(M.Count));
+    xfnMapKeys:
+      begin
+        M.GetEntries(Keys, Values);
+        Result.Items := Keys;
+        Result.Count := Integer(Length(Keys));
+      end;
+    xfnMapContains:
+      Result := SingleSeq(BooleanItem(M.Contains(Args[1].Items[0])));
+    xfnMapGet:
+      if M.Get(Args[1].Items[0], Result) then
+        Result := OwnSequence(Result);
+    xfnMapFind:
+      Result := SingleSeq(FindInMaps(Args[0], Args[1].Items[0]));
+    xfnMapPut:
+      Result := SingleSeq(M.Put(Args[1].Items[0], Args[2], Self));
+    xfnMapEntry:
+      begin
+        Item := TMapValue.Empty;
+        Result := SingleSeq(ItemMap(Item).Put(Args[0].Items[0], Args[1], Self));
+      end;
+    xfnMapRemove:
+      begin
+        Item := Args[0].Items[0];
+        for I := 0 to Args[1].Count - 1 do
+        begin
+          Next := ItemMap(Item).Remove(Args[1].Items[I]);
+          Item := Next;
+        end;
+        Result := SingleSeq(Item);
+      end;
+  else
+    { map:for-each: the coerced action on each entry in order }
+    CallArgs := nil;
+    SetLength(CallArgs, 2);
+    M.GetEntries(Keys, Values);
+    for I := 0 to Integer(Length(Keys)) - 1 do
+    begin
+      CallArgs[0] := SingleSeq(Keys[I]);
+      CallArgs[1] := OwnSequence(Values[I]);
+      AppendAll(Result, CallFunctionItem(Args[1].Items[0], CallArgs));
     end;
   end;
 end;
@@ -2805,6 +3379,155 @@ begin
   C.Expect(CheckSubError(A, MaxInt, 1) = 'FOAY0001', 'subarray: a start past the end (overflow)');
 end;
 
+{ maps whose keys share their hash (in this thread only: all bits of
+  the hash cleared, one hash for every key, then all but two, four
+  hashes), so that the trie has buckets of colliding keys: put,
+  replaced, looked up, removed down to a flat map, built }
+procedure CheckCollisions(C: TSelfCheck);
+var
+  M, Old: TLandrixXmlXPathItem;
+  B: TMapBuilder;
+  V: TLandrixXmlXPathSequence;
+  I, Round, Size: Integer;
+  Ok: Boolean;
+  What: string;
+  Saved: Cardinal;
+begin
+  Saved := CollisionClear;
+  try
+    for Round := 0 to 1 do
+    begin
+      if Round = 0 then
+        CollisionClear := $FFFFFFFF
+      else
+        CollisionClear := $FFFFFFFC;
+      What := 'collisions (round ' + IntToStr(Round) + '): ';
+      M := TMapValue.Empty;
+      for I := 1 to 40 do
+        M := ItemMap(M).Put(IntegerItemOf(I), CheckOne(I), nil);
+      C.Expect((ItemMap(M).Count = 40) and not ItemMap(M).IsFlat, What + '40 keys are a trie');
+      C.Expect(CheckKeys(M) = CheckUpto(40), What + 'the order');
+      Ok := True;
+      for I := 1 to 40 do
+        if CheckValue(M, IntegerItemOf(I)) <> I then
+          Ok := False;
+      C.Expect(Ok, What + 'every key');
+      C.Expect(not ItemMap(M).Contains(IntegerItemOf(41)), What + 'a missing key');
+      Old := M;
+      M := ItemMap(M).Put(IntegerItemOf(7), CheckOne(-7), nil);
+      C.Expect((ItemMap(M).Count = 40) and (CheckKeys(M) = CheckUpto(40)), What + 'a replaced key keeps its place');
+      C.Expect((CheckValue(M, IntegerItemOf(7)) = -7) and (CheckValue(Old, IntegerItemOf(7)) = 7),
+        What + 'the new value, the map before unchanged');
+      C.Expect(ItemMap(M).Remove(IntegerItemOf(99)).Payload = M.Payload, What + 'removing a missing key');
+      for I := 40 downto 1 do
+      begin
+        M := ItemMap(M).Remove(IntegerItemOf(I));
+        Size := ItemMap(M).Count;
+        C.Expect(Size = I - 1, What + 'the count after removing ' + IntToStr(I));
+        C.Expect(ItemMap(M).IsFlat = (Size <= 16), What + 'flat at ' + IntToStr(Size));
+        if (Size = 16) or (Size = 17) or (Size = 30) then
+          C.Expect(CheckKeys(M) = CheckUpto(Size), What + 'the keys after the removals to ' + IntToStr(Size));
+      end;
+      B := TMapBuilder.Create(nil);
+      try
+        for I := 1 to 40 do
+          B.Add(IntegerItemOf(I), CheckOne(I), False);
+        C.Expect(not B.Add(IntegerItemOf(5), CheckOne(-5), False), What + 'the builder finds a key');
+        B.Combine(IntegerItemOf(6), CheckOne(-6));
+        C.Expect(B.Get(IntegerItemOf(6), V) and (V.Count = 2), What + 'the builder combines');
+        M := B.Freeze;
+      finally
+        B.Free;
+      end;
+      C.Expect((CheckKeys(M) = CheckUpto(40)) and (CheckValue(M, IntegerItemOf(40)) = 40),
+        What + 'a map of the builder');
+    end;
+  finally
+    CollisionClear := Saved;
+  end;
+end;
+
+{ the work of the functions of the map namespace through XPath stays
+  linear: CopiedCount (entries and items copied, values read) of each
+  expression below a bound far under what a copy per step would give }
+procedure CheckXPathWork(C: TSelfCheck);
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+
+  procedure Run(const Expr, Want: string; Limit: Int64);
+  var
+    X: TLandrixXmlXPathExpression;
+    Copied: Int64;
+    Got: string;
+  begin
+    Copied := CopiedCount;
+    try
+      X := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Expr), Context);
+      try
+        Got := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+      finally
+        X.Free;
+      end;
+    except
+      on E: Exception do
+        Got := 'error ' + E.Message;
+    end;
+    Copied := CopiedCount - Copied;
+    C.Expect(Got = Want, 'work: ' + Expr + ' gives ' + Got);
+    C.Expect(Copied <= Limit, 'work: ' + Expr + ' copies ' + IntToStr(Copied));
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Evaluator := nil;
+  try
+    Tree.LoadFromUtf8('<r/>');
+    Context.Profile := xppSaxon;
+    Context.AddNamespace('map', 'http://www.w3.org/2005/xpath-functions/map');
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Evaluator.SetGlobalCount(Context.VariableCount);
+    { 100,000 map:put, map:merge of 100,000 maps, then 100,000 map:remove }
+    Run('map:size(fold-left(1 to 100000, map{}, function($m, $i) { map:put($m, $i, $i) }))', '100000',
+      Int64(100000) * 200);
+    Run('map:size(fold-left(1 to 100000, map:merge((1 to 100000) ! map{.:.}), ' +
+      'function($m, $i) { map:remove($m, $i) }))', '0', Int64(100000) * 300);
+    { combined into one key 100,000 times (a copy or a read of the value
+      each time: 5 * 10^9) }
+    Run('count(map:merge((1 to 100000) ! map{1:.}, map{''duplicates'':''combine''})?1)', '100000',
+      Int64(100000) * 20);
+    { use-first: the values not taken are not copied (10^6) }
+    Run('let $m := map{''k'': 1 to 1000} return count(map:merge((1 to 1000) ! $m)?k)', '1000', 100000);
+    { a large first map and 3,000 small ones: the values of one key
+      collected and put in once (4.5 * 10^6) }
+    Run('let $big := map:merge((1 to 100000) ! map{.:.}) return count(map:merge(($big, (1 to 3000) ! map{7:.}), ' +
+      'map{''duplicates'':''combine''})(7))', '3001', 1000000);
+    { map:find in a value shared 2^30 times (each part searched once) }
+    Run('count(map:find(fold-left(1 to 30, map{}, function($a, $i) { [$a, $a] }), ''k'')?*)', '0', 10000);
+    Run('count(map:find(fold-left(1 to 16, map{''k'': 1}, function($a, $i) { [$a, $a] }), ''k'')?*)', '65536',
+      200000);
+    { map:find reads every item of the values once (counted as work: here
+      the 200 * 1,000 items of the pads, which it does not copy), and a
+      member it gives again is shared with its binding (a copy each time,
+      or a read of it in the result: 10^6) }
+    Run('let $m := fold-left(1 to 200, map{''pad'': 1 to 1000}, function($m, $i) { map:put($m, ''next'', $m) }) ' +
+      'return count(map:find($m, ''none'')?*)', '0', 250000);
+    Run('let $m := map{''k'': 1 to 1000} return map:find((1 to 1000) ! $m, ''k'')(1000)[1000]', '1000', 20000);
+    Run('let $m := map{''k'': (1 to 1000, /r)} return count(map:find((1 to 1000) ! $m, ''k'')(1000))', '1001',
+      20000);
+    { a flat array read where it is, its items as one value (made, its
+      binding read and searched: 3 * 10^5; a copy of its member: 10^5
+      more) }
+    Run('count(map:find([1 to 100000], ''k'')?*)', '0', 350000);
+  finally
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 function LandrixXmlXPathContainerSelfCheck: string;
 var
   C: TSelfCheck;
@@ -2817,6 +3540,8 @@ begin
     CheckArrays(C);
     CheckLargeArray(C);
     CheckOwners(C);
+    CheckCollisions(C);
+    CheckXPathWork(C);
     Result := C.Failures;
   finally
     C.Free;

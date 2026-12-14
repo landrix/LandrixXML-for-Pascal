@@ -1163,3 +1163,563 @@ xs:boolean true
 error FOER0000
 # map{-'a':error()} instance of map(xs:string,item()*)
 error XPTY0004
+# map:size(map{})
+xs:integer 0
+# map:size(map{1:2, 'a':()})
+xs:integer 2
+# map:size(map:merge((1 to 100) ! map{.:.}))
+xs:integer 100
+# map:size(map{1:2}) instance of xs:integer
+xs:boolean true
+# sort(map:keys(map{3:1, 1:2, 2:3}))
+xs:integer 1
+xs:integer 2
+xs:integer 3
+# map:keys(map{})
+# map:keys(map{'a':1})
+xs:string a
+# map:keys(map{xs:untypedAtomic('a'):1}) instance of xs:untypedAtomic
+xs:boolean true
+# sort(map:keys(map:merge((1 to 40) ! map{.:.})))
+xs:integer 1
+xs:integer 2
+xs:integer 3
+xs:integer 4
+xs:integer 5
+xs:integer 6
+xs:integer 7
+xs:integer 8
+xs:integer 9
+xs:integer 10
+xs:integer 11
+xs:integer 12
+xs:integer 13
+xs:integer 14
+xs:integer 15
+xs:integer 16
+xs:integer 17
+xs:integer 18
+xs:integer 19
+xs:integer 20
+xs:integer 21
+xs:integer 22
+xs:integer 23
+xs:integer 24
+xs:integer 25
+xs:integer 26
+xs:integer 27
+xs:integer 28
+xs:integer 29
+xs:integer 30
+xs:integer 31
+xs:integer 32
+xs:integer 33
+xs:integer 34
+xs:integer 35
+xs:integer 36
+xs:integer 37
+xs:integer 38
+xs:integer 39
+xs:integer 40
+# map:contains(map{1:2}, 1.0)
+xs:boolean true
+# map:contains(map{1:2}, '1')
+xs:boolean false
+# map:contains(map{'1':2}, xs:untypedAtomic('1'))
+xs:boolean true
+# map:contains(map{xs:double('NaN'):2}, xs:float('NaN'))
+xs:boolean true
+# map:contains(map{1:1}, 1e0)
+xs:boolean true
+# map:contains(map{1:1}, xs:float(1))
+xs:boolean true
+# map:contains(map{0.1:1}, 0.1e0)
+xs:boolean false
+# map:contains(map{xs:float(0.1):1}, xs:double(xs:float(0.1)))
+xs:boolean true
+# map:contains(map{-0e0:1}, 0)
+xs:boolean true
+# map:contains(map{xs:untypedAtomic('a'):1}, 'a')
+xs:boolean true
+# map:contains(map{'a':1}, xs:anyURI('a'))
+xs:boolean true
+# map:contains(map{xs:dayTimeDuration('PT0S'):1}, xs:yearMonthDuration('P0M'))
+xs:boolean true
+# map:contains(map{xs:duration('P1D'):1}, xs:duration('PT24H'))
+xs:boolean true
+# map:contains(map{xs:dateTime('2000-01-01T00:00:00Z'):1}, xs:dateTime('2000-01-01T01:00:00+01:00'))
+xs:boolean true
+# map:contains(map{xs:dateTime('2000-01-01T00:00:00'):1}, xs:dateTime('2000-01-01T00:00:00Z'))
+xs:boolean false
+# map:contains(map{xs:time('12:00:00'):1}, xs:time('12:00:00Z'))
+xs:boolean false
+# map:contains(map{xs:time('23:00:00-05:00'):1}, xs:time('04:00:00Z'))
+xs:boolean true
+# map:contains(map{xs:date('2000-01-01Z'):1}, xs:date('2000-01-01+01:00'))
+xs:boolean true
+# map:contains(map{xs:gYear('2000Z'):1}, xs:gYear('2000+01:00'))
+xs:boolean true
+# map:contains(map{xs:date('2000-01-01'):1}, xs:date('2000-01-01Z'))
+xs:boolean false
+# map:contains(map{true():1}, 1)
+xs:boolean false
+# map:contains(map{xs:hexBinary('0F'):1}, xs:base64Binary('Dw=='))
+xs:boolean false
+# map:contains(map{xs:hexBinary('0F'):1}, xs:hexBinary('0f'))
+xs:boolean true
+# map:contains(map{QName('u','a:b'):1}, QName('u','c:b'))
+xs:boolean true
+# map:contains(map{1:2}, /r/a[1])
+xs:boolean false
+# map:contains(map{'1':2}, /r/a[1])
+xs:boolean true
+# map:contains(map{9007199254740993:1}, 9007199254740992e0)
+xs:boolean false
+# map:contains(map:merge((1 to 40) ! map{.:.}), 40.0)
+xs:boolean true
+# map:contains(map:merge((1 to 40) ! map{.:.}), 41)
+xs:boolean false
+# map:get(map{1:(2,3)}, 1e0)
+xs:integer 2
+xs:integer 3
+# map:get(map{1:(2,3)}, 5)
+# map:get(map{1:2}, ())
+error XPTY0004
+# map:get(map{1:2}, (1,2))
+error XPTY0004
+# map:get((), 1)
+error XPTY0004
+# map:get(map{1:2}, [1])
+xs:integer 2
+# map:get([1], 1)
+error XPTY0004
+# map:get(map{1:2}, map{})
+error FOTY0013
+# map:get(map{1:2}, abs#1)
+error FOTY0013
+# map:get(map{1:2}, /r/a[1])
+# map:get(map{1:2, '1':3}, /r/a[1])
+xs:integer 3
+# map:get(map:entry(xs:double('NaN'), 1), xs:double('NaN'))
+xs:integer 1
+# map:get(map:merge((1 to 40) ! map{.: . * 2}), 33)
+xs:integer 66
+# map:get(map{'a':/r/a[2]}, 'a')
+node /Q{}r[1]/Q{}a[2]
+# map:put(map{1:2}, 1.0, 5)(1)
+xs:integer 5
+# map:keys(map:put(map{1:2}, 1.0, 5)) instance of xs:integer
+xs:boolean false
+# map:size(map:put(map{1:2}, 1.0, 5))
+xs:integer 1
+# map:put(map{1:2}, (), 5)
+error XPTY0004
+# map:put(map{1:2}, 3, (4,5))(3)
+xs:integer 4
+xs:integer 5
+# map:put(map{1:2}, [3], 4)(3)
+xs:integer 4
+# map:put(map{1:2}, [3, 4], 4)
+error XPTY0004
+# map:put((), 1, 2)
+error XPTY0004
+# map:put(map{}, map{}, 1)
+error FOTY0013
+# map:put(map{1:2}, 3, map{})(3) instance of map(*)
+xs:boolean true
+# map:size(map:put(map{xs:double('NaN'):1}, xs:float('NaN'), 2))
+xs:integer 1
+# map:get(map:put(map{xs:double('NaN'):1}, xs:float('NaN'), 2), xs:double('NaN'))
+xs:integer 2
+# map:keys(map:put(map{xs:double('NaN'):1}, xs:float('NaN'), 2)) instance of xs:float
+xs:boolean true
+# map:keys(map:put(map{0:1}, -0e0, 2))
+xs:double -0
+# map:put(map:merge((1 to 40) ! map{.:.}), 40, 'x')(40)
+xs:string x
+# map:size(map:put(map:merge((1 to 40) ! map{.:.}), 41, 'x'))
+xs:integer 41
+# map:size(map:remove(map{1:2, 3:4}, 1))
+xs:integer 1
+# map:keys(map:remove(map{1:2, 3:4}, 1))
+xs:integer 3
+# map:size(map:remove(map{1:2, 3:4}, (1, 3, 9)))
+xs:integer 0
+# map:size(map:remove(map{1:2, 3:4}, ()))
+xs:integer 2
+# map:size(map:remove(map{1:2}, [1, 3]))
+xs:integer 0
+# map:remove(map{1:2}, map{})
+error FOTY0013
+# map:size(map:remove(map{xs:double('NaN'):1}, xs:float('NaN')))
+xs:integer 0
+# map:size(map:remove(map:merge((1 to 40) ! map{.:.}), 1 to 30))
+xs:integer 10
+# sort(map:keys(map:remove(map:merge((1 to 40) ! map{.:.}), 1 to 35)))
+xs:integer 36
+xs:integer 37
+xs:integer 38
+xs:integer 39
+xs:integer 40
+# map:remove((), 1)
+error XPTY0004
+# map:entry(1, 2)(1)
+xs:integer 2
+# map:entry((), 2)
+error XPTY0004
+# map:entry((1,2), 2)
+error XPTY0004
+# map:entry('a', ())('a')
+# map:size(map:entry('a', ()))
+xs:integer 1
+# map:entry([1], 2)(1)
+xs:integer 2
+# map:entry(map{}, 2)
+error FOTY0013
+# map:size(map:entry(xs:double('NaN'), 1))
+xs:integer 1
+# map:entry(1, (2, 3)) instance of map(xs:integer, xs:integer+)
+xs:boolean true
+# map:size(map:merge(()))
+xs:integer 0
+# map:size(map:merge((map{1:2}, map{3:4})))
+xs:integer 2
+# map:merge((map{1:2}, map{1:4}))(1)
+xs:integer 2
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'reject'})
+error FOJS0003
+# map:merge((map{1:2}, map{3:4}), map{'duplicates':'reject'})(3)
+xs:integer 4
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'use-first'})(1)
+xs:integer 2
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'use-last'})(1)
+xs:integer 4
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'use-any'})(1) = (2, 4)
+xs:boolean true
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'combine'})(1)
+xs:integer 2
+xs:integer 4
+# map:merge((map{1:2}, map{1:4}, map{1:(5,6)}), map{'duplicates':'combine'})(1)
+xs:integer 2
+xs:integer 4
+xs:integer 5
+xs:integer 6
+# map:merge((map{1:()}, map{1:3}, map{1:()}), map{'duplicates':'combine'})(1)
+xs:integer 3
+# count(map:merge((map{1:(1,2)}, map{1:[3]}), map{'duplicates':'combine'})(1))
+xs:integer 3
+# map:merge((map{1:2}, map{1:3}, map{1:4}), map{'duplicates':'use-last'})(1)
+xs:integer 4
+# map:merge((map{1:2}, map{1:3}, map{1:4}), map{'duplicates':'use-first'})(1)
+xs:integer 2
+# map:keys(map:merge((map{1:1}, map{1.0:2}), map{'duplicates':'use-last'})) instance of xs:integer
+xs:boolean false
+# map:keys(map:merge((map{1:1}, map{1.0:2}), map{'duplicates':'use-first'})) instance of xs:integer
+xs:boolean true
+# map:keys(map:merge((map{1:1}, map{1.0:2}), map{'duplicates':'combine'})) instance of xs:integer
+xs:boolean false
+# map:keys(map:merge((map{1:1}, map{1.0:2}))) instance of xs:integer
+xs:boolean true
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'bad'})
+error FOJS0005
+# map:merge((map{1:2}, map{3:4}), map{'duplicates':'bad'})
+error FOJS0005
+# map:merge((), map{'duplicates':'bad'})
+error FOJS0005
+# map:merge(map{1:2}, map{'duplicates':'bad'})
+error FOJS0005
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'REJECT'})
+error FOJS0005
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':' use-first '})
+error FOJS0005
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':1})
+error XPTY0004
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':('use-first','use-last')})
+error XPTY0004
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':()})
+error XPTY0004
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':xs:untypedAtomic('use-last')})(1)
+xs:integer 4
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':xs:anyURI('use-last')})(1)
+xs:integer 4
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':['use-last']})(1)
+xs:integer 4
+# map:merge((map{1:2}), map{'duplicates':[1]})
+error XPTY0004
+# map:merge((map{1:2}), map{'duplicates':/r/a[1]})
+error FOJS0005
+# map:merge((map{1:2}, map{1:4}), map{'other':'x'})(1)
+xs:integer 2
+# map:merge((map{1:2}, map{1:4}), map{QName('u','duplicates'):'x'})(1)
+xs:integer 2
+# map:merge((map{1:2}), map{xs:untypedAtomic('duplicates'):'bad'})
+error FOJS0005
+# map:merge((map{1:2}, map{1:4}), map{})(1)
+xs:integer 2
+# map:merge((map{1:2}, map{1:4}), map{'duplicates':'reject', 'x':1})
+error FOJS0003
+# map:merge(1)
+error XPTY0004
+# map:merge((map{1:2}, [1]))
+error XPTY0004
+# map:merge(map{}, 1)
+error XPTY0004
+# map:merge(map{}, ())
+error XPTY0004
+# map:merge(map{}, (map{}, map{}))
+error XPTY0004
+# map:merge(map{}, [])
+error XPTY0004
+# map:merge(map{1:2}) instance of map(xs:integer, xs:integer)
+xs:boolean true
+# map:size(map:merge(for $i in 1 to 100000 return map{$i:$i}))
+xs:integer 100000
+# map:size(map:merge((map:merge((1 to 1000) ! map{.:.}), map{1001:1}, map{5:-5})))
+xs:integer 1001
+# map:merge((map:merge((1 to 1000) ! map{.:.}), map{5:-5}), map{'duplicates':'use-last'})(5)
+xs:integer -5
+# map:merge((map:merge((1 to 1000) ! map{.:.}), map{5:-5}), map{'duplicates':'combine'})(5)
+xs:integer 5
+xs:integer -5
+# map:merge((map:merge((1 to 1000) ! map{.:.}), map{5:-5}), map{'duplicates':'reject'})
+error FOJS0003
+# map:merge((map:merge((1 to 1000) ! map{.:.}), map{5:-5}))(5)
+xs:integer 5
+# count(map:merge((1 to 1000) ! map{0:.}, map{'duplicates':'combine'})(0))
+xs:integer 1000
+# sum(map:merge((1 to 1000) ! map{0:.}, map{'duplicates':'combine'})(0))
+xs:integer 500500
+# sort(map:for-each(map{1:2, 3:4}, function($k, $v) { $k + $v }))
+xs:integer 3
+xs:integer 7
+# map:for-each(map{}, function($k, $v) { 1 })
+# map:for-each(map{1:2, 3:4}, function($k) { $k })
+error XPTY0004
+# map:for-each(map{1:2}, concat#2)
+xs:string 12
+# map:for-each(map{1:(2,3)}, concat#2)
+error XPTY0004
+# map:for-each(map{1:2}, function($k as xs:string, $v) { $k })
+error XPTY0004
+# map:for-each(map{'1':2}, function($k as xs:string, $v) { $k })
+xs:string 1
+# map:for-each(map{xs:untypedAtomic('1'):2}, function($k as xs:integer, $v) { $k })
+xs:integer 1
+# map:for-each(map{1:(2,3)}, function($k, $v) { count($v) })
+xs:integer 2
+# map:for-each(map{}, error#0)
+error XPTY0004
+# map:for-each(map{1:2}, map{1:3})
+error XPTY0004
+# map:for-each(map{1:2}, [5])
+error XPTY0004
+# map:for-each(map{}, 5)
+error XPTY0004
+# map:for-each((), function($k,$v){1})
+error XPTY0004
+# map:for-each((map{},map{}), function($k,$v){1})
+error XPTY0004
+# sum(map:for-each(map:merge((1 to 1000) ! map{.:.}), function($k, $v) { $k * $v }))
+xs:integer 333833500
+# map:for-each(map{'a':/r/a[1]}, function($k, $v) { $v })
+node /Q{}r[1]/Q{}a[1]
+# map:find((map{1:2}, [map{1:3}], map{2:map{1:4}}), 1)?*
+xs:integer 2
+xs:integer 3
+xs:integer 4
+# count(map:find(map{1:map{1:map{1:2}}}, 1)?*)
+xs:integer 3
+# map:find(map{1:map{1:map{1:2}}}, 1)?3
+xs:integer 2
+# map:find(map{1:map{1:map{1:2}}}, 1)?1?1?1
+xs:integer 2
+# count(map:find((1, 'a'), 1)?*)
+xs:integer 0
+# count(map:find((), 1)?*)
+xs:integer 0
+# map:find(map{1:2}, ())
+error XPTY0004
+# map:find(map{1:2}, (1, 2))
+error XPTY0004
+# map:find([[map{'a':1}]], 'a')?*
+xs:integer 1
+# count(map:find(map{1:2}, xs:untypedAtomic('1'))?*)
+xs:integer 0
+# map:find([map{1:2}, map{3:4}], 3)?*
+xs:integer 4
+# map:find([1, [2, map{'k':(3, map{'k':4})}]], 'k')?2
+xs:integer 4
+# count(map:find([1, [2, map{'k':(3, map{'k':4})}]], 'k')?1)
+xs:integer 2
+# map:find(map{'k': map{'k': 1}}, 'k')?2
+xs:integer 1
+# map:find(map{'k': [map{'k': 1}]}, 'k')?2
+xs:integer 1
+# count(map:find(abs#1, 1)?*)
+xs:integer 0
+# map:find((map{1:2}, abs#1), 1)?*
+xs:integer 2
+# count(map:find(/r, 1)?*)
+xs:integer 0
+# map:find(map{1:/r/a[2]}, 1)?*
+node /Q{}r[1]/Q{}a[2]
+# map:find(map{1:2}, [1])?*
+xs:integer 2
+# map:find(map{1:2}, map{})
+error FOTY0013
+# map:find(map{1:()}, 1)?1
+# count(map:find(map{1:()}, 1)?*)
+xs:integer 0
+# map:find(map{1:2}, 1) instance of array(xs:integer)
+xs:boolean true
+# map:get#2(map{1:5}, 1)
+xs:integer 5
+# function-lookup(QName('http://www.w3.org/2005/xpath-functions/map', 'get'), 2)(map{1:5}, 1)
+xs:integer 5
+# function-lookup(QName('http://www.w3.org/2005/xpath-functions/map', 'merge'), 1)((map{1:2}))(1)
+xs:integer 2
+# empty(function-lookup(QName('http://www.w3.org/2005/xpath-functions/map', 'merge'), 3))
+xs:boolean true
+# empty(function-lookup(QName('http://www.w3.org/2005/xpath-functions/map', 'get'), 1))
+xs:boolean true
+# function-name(map:get#2)
+xs:QName map:get
+# namespace-uri-from-QName(function-name(map:for-each#2))
+xs:anyURI http://www.w3.org/2005/xpath-functions/map
+# function-arity(map:merge#2)
+xs:integer 2
+# map:get#3
+error XPST0017
+# map:merge#0
+error XPST0017
+# map:merge#3
+error XPST0017
+# map:entry#1
+error XPST0017
+# map:size()
+error XPST0017
+# map:get(map{1:2})
+error XPST0017
+# map:keys()
+error XPST0017
+# map:size#1(map{1:2})
+xs:integer 1
+# map:keys#1(map{1:2})
+xs:integer 1
+# map:size(map:remove#2(map{1:2}, 1))
+xs:integer 0
+# map:entry#2(1,2)(1)
+xs:integer 2
+# map:merge#1((map{1:2}, map{3:4}))(3)
+xs:integer 4
+# map:merge#2((map{1:2}, map{1:4}), map{'duplicates':'use-last'})(1)
+xs:integer 4
+# map:for-each#2(map{1:2}, function($k,$v){$v})
+xs:integer 2
+# map:find#2(map{1:2}, 1)?1
+xs:integer 2
+# map:contains#2(map{1:2}, 1)
+xs:boolean true
+# map:put#3(map{1:2}, 1, 3)(1)
+xs:integer 3
+# map:get(?, 1)(map{1:2})
+xs:integer 2
+# map:size#1 instance of function(map(*)) as xs:integer
+xs:boolean true
+# map:size#1 instance of function(map(*)) as xs:long
+xs:boolean false
+# map:keys#1 instance of function(map(*)) as xs:anyAtomicType*
+xs:boolean true
+# map:keys#1 instance of function(map(*)) as xs:string*
+xs:boolean false
+# map:contains#2 instance of function(map(*), xs:anyAtomicType) as xs:boolean
+xs:boolean true
+# map:get#2 instance of function(map(*), xs:anyAtomicType) as item()*
+xs:boolean true
+# map:get#2 instance of function(map(*), xs:anyAtomicType?) as item()*
+xs:boolean false
+# map:put#3 instance of function(map(*), xs:anyAtomicType, item()*) as map(*)
+xs:boolean true
+# map:entry#2 instance of function(xs:anyAtomicType, item()*) as map(*)
+xs:boolean true
+# map:remove#2 instance of function(map(*), xs:anyAtomicType*) as map(*)
+xs:boolean true
+# map:remove#2 instance of function(map(*), xs:anyAtomicType+) as map(*)
+xs:boolean true
+# map:merge#1 instance of function(map(*)*) as map(*)
+xs:boolean true
+# map:merge#1 instance of function(map(xs:string, item()*)*) as map(*)
+xs:boolean true
+# map:merge#2 instance of function(map(*)*, map(*)) as map(*)
+xs:boolean true
+# map:merge#2 instance of function(map(*)*, map(*)?) as map(*)
+xs:boolean false
+# map:find#2 instance of function(item()*, xs:anyAtomicType) as array(*)
+xs:boolean true
+# map:find#2 instance of function(item()*, xs:anyAtomicType) as array(item()*)
+xs:boolean true
+# map:for-each#2 instance of function(map(*), function(xs:anyAtomicType, item()*) as item()*) as item()*
+xs:boolean true
+# map:for-each#2 instance of function(map(*), function(*)) as item()*
+xs:boolean false
+# fold-left(1 to 20, map{}, map:put(?, ?, 'x')) instance of map(xs:integer, xs:string)
+xs:boolean true
+# map:size(fold-left(1 to 1000, map{}, function($m, $i) { map:put($m, $i mod 100, $i) }))
+xs:integer 100
+# map:get(fold-left(1 to 1000, map{}, function($m, $i) { map:put($m, $i mod 100, $i) }), 7)
+xs:integer 907
+# map:size(fold-left(1 to 1000, map:merge((1 to 1000) ! map{.:.}), function($m, $i) { map:remove($m, $i) }))
+xs:integer 0
+# let $m := map:merge((1 to 20) ! map{.:.}) return deep-equal(map:remove(map:put($m, 21, 21), 21), $m)
+xs:boolean true
+# deep-equal(map:merge((map{1:2}, map{3:4})), map{3:4, 1:2})
+xs:boolean true
+# deep-equal(map:put(map{1:2}, 1, 3), map{1:3})
+xs:boolean true
+# map:keys(map{xs:time('23:00:00-05:00'):1, xs:time('04:00:00Z'):2})
+error XQDY0137
+# map:merge(map{'a': 1}, map{'duplicates': [map{}]})
+error FOTY0013
+# map:find(map{'k': map{'k': 'C'}}, 'k')?* ! (if (. instance of map(*)) then 'map' else .)
+xs:string map
+xs:string C
+# map:find([map{'k': [map{'k': 1}]}, map{'k': 2}], 'k')?* ! (if (. instance of array(*)) then 'array' else .)
+xs:string array
+xs:integer 1
+xs:integer 2
+# count(map:find(fold-left(1 to 16, map{'k': 1}, function($a, $i) { [$a, $a] }), 'k')?*)
+xs:integer 65536
+# count(map:find(fold-left(1 to 20, map{}, function($a, $i) { [$a, $a] }), 'k')?*)
+xs:integer 0
+# count(map:merge((1 to 1000) ! map{1: .}, map{'duplicates': 'combine'})?1)
+xs:integer 1000
+# let $big := map:merge((1 to 1000) ! map{.: .}) return map:merge(($big, (1 to 20) ! map{7: .}, map{2000: 0}), map{'duplicates': 'combine'})(7)
+xs:integer 7
+xs:integer 1
+xs:integer 2
+xs:integer 3
+xs:integer 4
+xs:integer 5
+xs:integer 6
+xs:integer 7
+xs:integer 8
+xs:integer 9
+xs:integer 10
+xs:integer 11
+xs:integer 12
+xs:integer 13
+xs:integer 14
+xs:integer 15
+xs:integer 16
+xs:integer 17
+xs:integer 18
+xs:integer 19
+xs:integer 20
+# let $big := map:merge((1 to 1000) ! map{.: .}) return map:size(map:merge(($big, (1 to 20) ! map{7: .}, map{2000: 0}), map{'duplicates': 'combine'}))
+xs:integer 1001
+# let $m := map{'k': 1 to 1000} return count(map:merge((1 to 1000) ! $m)?k)
+xs:integer 1000
+# map:merge(map{'a': 1}, map{'duplicates': map{}})
+error XPTY0117
+# map:merge(map{'a': 1}, map{'duplicates': abs#1})
+error XPTY0117

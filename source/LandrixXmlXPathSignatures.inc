@@ -19,7 +19,7 @@
   and the overlay tools/xpath-signatures-overlay.txt. }
 
 const
-  SignatureCount = 259;
+  SignatureCount = 270;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -538,10 +538,32 @@ const
     (Id: xfnSort; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 340; ResultType: 'item()*';
       Properties: [xfpContextDependent, xfpHigherOrder]),
     (Id: xfnFunctionLookup; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 343;
-      ResultType: 'function(*)?'; Properties: [xfpContextDependent, xfpFocusDependent, xfpHigherOrder])
+      ResultType: 'function(*)?'; Properties: [xfpContextDependent, xfpFocusDependent, xfpHigherOrder]),
+    (Id: xfnMapMerge; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 345; ResultType: 'map(*)';
+      Properties: []),
+    (Id: xfnMapMerge; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 346; ResultType: 'map(*)';
+      Properties: []),
+    (Id: xfnMapSize; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 348;
+      ResultType: 'xs:integer'; Properties: []),
+    (Id: xfnMapKeys; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 349;
+      ResultType: 'xs:anyAtomicType*'; Properties: [xfpNondeterministicOrder]),
+    (Id: xfnMapContains; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 350;
+      ResultType: 'xs:boolean'; Properties: []),
+    (Id: xfnMapGet; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 352; ResultType: 'item()*';
+      Properties: []),
+    (Id: xfnMapFind; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 354;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnMapPut; Profiles: [xppSaxon]; Arity: 3; Variadic: False; FirstParam: 356; ResultType: 'map(*)';
+      Properties: []),
+    (Id: xfnMapEntry; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 359; ResultType: 'map(*)';
+      Properties: []),
+    (Id: xfnMapRemove; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 361;
+      ResultType: 'map(*)'; Properties: []),
+    (Id: xfnMapForEach; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 363;
+      ResultType: 'item()*'; Properties: [xfpNondeterministicOrder, xfpHigherOrder])
   );
 
-  SignatureParamCount = 345;
+  SignatureParamCount = 365;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -887,7 +909,27 @@ const
     (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'key'; SequenceType: 'function(item()) as xs:anyAtomicType*'; ContextDefault: False),
     (Name: 'name'; SequenceType: 'xs:QName'; ContextDefault: False),
-    (Name: 'arity'; SequenceType: 'xs:integer'; ContextDefault: False)
+    (Name: 'arity'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'maps'; SequenceType: 'map(*)*'; ContextDefault: False),
+    (Name: 'maps'; SequenceType: 'map(*)*'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'keys'; SequenceType: 'xs:anyAtomicType*'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'action'; SequenceType: 'function(xs:anyAtomicType, item()*) as item()*'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -900,5 +942,5 @@ const
     165, 166, 167, 169, 171, 172, 173, 174, 175, 176, 181, 182, 183, 184, 186, 188, 190, 191, 192,
     193, 195, 196, 197, 199, 203, 205, 207, 209, 211, 213, 215, 216, 217, 219, 221, 222, 223, 225,
     227, 229, 230, 231, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
-    248, 249, 250, 251, 252, 253, 254, 255, 258
+    248, 249, 250, 251, 252, 253, 254, 255, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269
   );

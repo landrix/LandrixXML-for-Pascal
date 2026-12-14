@@ -6,7 +6,8 @@
 
   Tests for the maps and arrays of the XPath evaluator (XPath 3.1, profile
   xppSaxon): op:same-key and its hash, the storage of maps (flat and
-  trie) and arrays (flat and vector), their release, the guards where
+  trie) and arrays (flat and vector) through LandrixXmlXPathContainerSelfCheck
+  and the functions of the map namespace, their release, the guards where
   values are needed (atomization, string value, effective boolean value,
   deep-equal, serialization, calls) and the binding to an evaluator. }
 
@@ -36,7 +37,7 @@ end;
 
 type
   { a tree, a static context in the Saxon profile with the variables
-    $a, $b and $m, and an evaluator }
+    $a, $b and $m and the prefix map, and an evaluator }
   TFixture = class
   public
     Tree: TLandrixXmlXPathTree;
@@ -63,6 +64,7 @@ begin
   Tree.LoadFromUtf8(U('<r><a>1</a><b>2</b></r>'));
   Context := TLandrixXmlXPathStaticContext.Create;
   Context.Profile := xppSaxon;
+  Context.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
   SlotA := Context.DeclareVariable(U('a'));
   SlotB := Context.DeclareVariable(U('b'));
   SlotM := Context.DeclareVariable(U('m'));
@@ -293,11 +295,203 @@ begin
   end;
 end;
 
-{ the storage of maps and arrays (flat and trie, flat and vector,
-  insertion order, sharing, subarrays, the copies of 100,000 changes) }
+{ the integers From to N joined with spaces }
+function Upto(From, N: Integer): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := From to N do
+  begin
+    if I > From then
+      Result := Result + ' ';
+    Result := Result + IntToStr(I);
+  end;
+end;
+
+{ the storage of maps through the functions of the map namespace: the
+  switch between the flat form (up to 16 entries) and the trie, insertion
+  order (a replaced key keeps its place and becomes the new key, a key
+  removed and put again comes last), sharing (the map before a change is
+  unchanged) }
+procedure TestMapStorage;
+var
+  F: TFixture;
+  I, Size: Integer;
+  M: TLandrixXmlXPathItem;
+  Raised: string;
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('fold-left(1 to 16, map{}, function($m, $i) { map:put($m, $i, 10 * $i) })')));
+    CheckEqualsStr(Upto(1, 16), F.Text('map:keys($a)', nil), 'the order of 16 entries');
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('map:put($a, 17, 170)')));
+    CheckEqualsStr(Upto(1, 17), F.Text('map:keys($b)', nil), 'the order of 17 entries');
+    CheckEqualsStr('16 17', F.Text('map:size($a), map:size($b)', nil), 'the map before is unchanged');
+    CheckEqualsStr('false true', F.Text('map:contains($a, 17), map:contains($b, 17)', nil), 'the new key');
+    CheckEqualsStr('true', F.Text('every $i in 1 to 17 satisfies $b($i) eq 10 * $i', nil), 'the values of 17 entries');
+    CheckEqualsStr('', F.Text('$b(18)', nil), 'no key 18');
+    { replacing keeps the place; the key becomes the new one }
+    F.Evaluator.BindValue(F.SlotM, One(F.Item('map:put($b, xs:long(3), -3)')));
+    CheckEqualsStr(Upto(1, 17), F.Text('map:keys($m)', nil), 'a replaced key keeps its place');
+    CheckEqualsStr('17 -3 30', F.Text('map:size($m), $m(3), $b(3)', nil), 'replaced, not added');
+    CheckEqualsStr('true false', F.Text('map:keys($m)[3] instance of xs:long, map:keys($b)[3] instance of xs:long', nil),
+      'the new key is kept');
+    CheckEqualsStr(Upto(1, 16), F.Text('map:keys(map:put($a, xs:long(3), -3))', nil),
+      'a replaced key keeps its place (flat)');
+    { removed: 16 entries again in their order; put again: at the end }
+    CheckEqualsStr('1 2 3 4 6 7 8 9 10 11 12 13 14 15 16 17', F.Text('map:keys(map:remove($m, 5))', nil),
+      'the order after a removal');
+    CheckEqualsStr('-3', F.Text('map:remove($m, 5)(3)', nil), 'the value after the switch');
+    CheckEqualsStr('1 2 3 4 6 7 8 9 10 11 12 13 14 15 16 17 5', F.Text('map:keys(map:put(map:remove($m, 5), 5, 50))', nil),
+      'removed and put again: at the end');
+    CheckEqualsStr('17', F.Text('map:size(map:remove($m, 99))', nil), 'removing a missing key');
+    CheckEqualsStr('2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 1', F.Text('map:keys(map:put(map:remove($a, 1), 1, 1))', nil),
+      'removed and put again (flat)');
+    CheckEqualsStr('2 4 6', F.Text('map:keys(map:remove(map:merge((1 to 6) ! map{.: .}), (1, 3, 5, 7)))', nil),
+      'several keys removed');
+    { from a trie of 200 entries down to the empty map, one key at a time }
+    M := F.Item('map:merge((1 to 200) ! map{.: .})');
+    for I := 200 downto 1 do
+    begin
+      F.Evaluator.BindValue(F.SlotM, One(M));
+      M := F.Item('map:remove($m, ' + IntToStr(I) + ')');
+      F.Evaluator.BindValue(F.SlotM, One(M));
+      Size := StrToInt(F.Text('map:size($m)', nil));
+      CheckEquals(I - 1, Size, 'the size after removing ' + IntToStr(I));
+      if (Size = 16) or (Size = 17) or (Size = 100) then
+        CheckEqualsStr(Upto(1, Size), F.Text('map:keys($m)', nil), 'the keys after the removals to ' + IntToStr(Size));
+    end;
+    { the same key in another type }
+    CheckEqualsStr('1', F.Text('map:size(map:put(map{1: 1}, 1.0, 2))', nil), 'put with 1.0 on 1');
+    CheckEqualsStr('true', F.Text('map:keys(map:put(map{1: 1}, 1.0, 2)) instance of xs:decimal', nil), 'the key 1.0');
+    CheckEqualsStr('1', F.Text('map:size(map:put(map{xs:double(''NaN''): 1}, xs:float(''NaN''), 2))', nil),
+      'NaN is the same key as NaN');
+    Raised := F.Text('map:put(map{}, map{}, 1)', nil);
+    CheckEqualsStr('error FOTY0013', Raised, 'a map is no key');
+  finally
+    F.Free;
+  end;
+end;
+
+{ map:merge: duplicates and order; the builder (many maps) and the
+  persistent first map (few entries put into a large one) agree }
+procedure TestMapMerge;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    CheckEqualsStr('3 1 2 4', F.Text('map:keys(map:merge((map{3: 1, 1: 2}, map{2: 3, 3: 4, 4: 5})))', nil),
+      'the order of first occurrence');
+    CheckEqualsStr('1 2 3 5', F.Text('let $m := map:merge((map{3: 1, 1: 2}, map{2: 3, 3: 4, 4: 5})) return ' +
+      'map:keys($m) ! $m(.)', nil), 'use-first by default');
+    CheckEqualsStr('3 1 2 4 / 4 2 3 5', F.Text('let $m := map:merge((map{3: 1, 1: 2}, map{2: 3, 3: 4, 4: 5}), ' +
+      'map{''duplicates'': ''use-last''}) return (map:keys($m), ''/'', map:keys($m) ! $m(.))', nil), 'use-last');
+    CheckEqualsStr('1 4 2 3 5', F.Text('let $m := map:merge((map{3: 1, 1: 2}, map{2: 3, 3: 4, 4: 5}), ' +
+      'map{''duplicates'': ''combine''}) return map:keys($m) ! $m(.)', nil), 'combine');
+    CheckEqualsStr('true', F.Text('map:keys(map:merge((map{1: 1}, map{1.0: 2}), map{''duplicates'': ''combine''})) ' +
+      'instance of xs:decimal', nil), 'combine takes the last key');
+    CheckEqualsStr('error FOJS0003', F.Text('map:merge((map{1: 1}, map{1.0: 2}), map{''duplicates'': ''reject''})',
+      nil), 'reject');
+    CheckEqualsStr('error FOJS0005', F.Text('map:merge((), map{''duplicates'': ''first''})', nil),
+      'an unknown policy without maps');
+    { a large first map and a few more entries: put into it }
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('map:merge((1 to 1000) ! map{.: .})')));
+    CheckEqualsStr('1002 -5 1001 1002', F.Text('let $m := map:merge(($a, map{1001: 1001, 5: -5}, map{1002: 1002}), ' +
+      'map{''duplicates'': ''use-last''}) return (map:size($m), $m(5), map:keys($m)[position() ge 1001])', nil),
+      'use-last into a large map');
+    CheckEqualsStr('5 -5 / 5 1001', F.Text('let $m := map:merge(($a, map{1001: 1001, 5: -5}), ' +
+      'map{''duplicates'': ''combine''}) return ($m(5), ''/'', map:keys($m)[5], map:keys($m)[last()])', nil),
+      'combine into a large map');
+    CheckEqualsStr('5', F.Text('map:merge(($a, map{5: -5}))(5)', nil), 'use-first into a large map');
+    CheckEqualsStr('error FOJS0003', F.Text('map:merge(($a, map{5: -5}), map{''duplicates'': ''reject''})', nil),
+      'reject into a large map');
+    CheckEqualsStr('1000', F.Text('map:size(map:merge(($a, map{})))', nil), 'an empty map into a large map');
+    CheckEqualsStr('1', F.Text('map:size(map:merge(map{1: 2}, map{''x'': 1}))', nil), 'one map');
+  finally
+    F.Free;
+  end;
+end;
+
 procedure TestStorage;
 begin
   CheckEqualsStr('', LandrixXmlXPathContainerSelfCheck, 'the checks of the storage');
+end;
+
+{ map:find through 100,000 levels of maps and arrays: no recursion }
+procedure TestMapFindDeep;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('fold-left(1 to 100000, map{0: 1}, function($m, $i) { ' +
+      'if ($i mod 2 = 0) then map:entry(1, $m) else map{1: [$m]} })')));
+    CheckEqualsStr('1', F.Text('map:find($a, 0)?*', nil), 'the innermost value');
+    CheckEqualsStr('100000', F.Text('count(map:find($a, 1)?*)', nil), 'a value on every level');
+    CheckEqualsStr('true', F.Text('deep-equal($a, $a)', nil), 'deep-equal of the nesting');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    Check(True, 'released');
+    { the order: of a map the value of the key first, then what its
+      values hold, in the order of the map (F&O 3.1 section 17.1.7) }
+    CheckEqualsStr('C C B', F.Text('map:find(map{''k'': map{''k'': ''C''}, ''branch'': map{''k'': ''B''}}, ''k'')?* ! ' +
+      '(if (. instance of map(*)) then ?k else .)', nil), 'the order of map:find');
+    { a value shared 2^30 times: each part searched once }
+    CheckEqualsStr('0', F.Text('count(map:find(fold-left(1 to 30, map{}, function($a, $i) { [$a, $a] }), ''k'')?*)',
+      nil), 'a shared value without the key');
+    CheckEqualsStr('1024 1024', F.Text('let $f := map:find(fold-left(1 to 10, [map{''k'': 1}, map{''k'': 2}], ' +
+      'function($a, $i) { [$a, $a] }), ''k'') return (count($f?*[. = 1]), count($f?*[. = 2]))', nil),
+      'a shared value with the key');
+    CheckEqualsStr('1 2 1 2', F.Text('map:find([[map{''k'': 1}, map{''k'': 2}], [map{''k'': 1}, map{''k'': 2}]], ''k'')?*',
+      nil), 'equal values, not shared');
+  finally
+    F.Free;
+  end;
+end;
+
+{ large maps through the functions of the map namespace: 100,000 puts,
+  merges, removals, a combined key; the arrays of the constructors (the
+  work they take is counted in LandrixXmlXPathContainerSelfCheck) }
+procedure TestLargeMaps;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('fold-left(0 to 99999, map{}, function($m, $i) { map:put($m, $i, $i + 1) })')));
+    CheckEqualsStr('100000', F.Text('map:size($a)', nil), '100,000 keys by map:put');
+    CheckEqualsStr('true', F.Text('every $i in 0 to 99999 satisfies $a($i) eq $i + 1', nil), 'every key');
+    CheckEqualsStr('false', F.Text('map:contains($a, 100000)', nil), 'a missing key');
+    CheckEqualsStr('true', F.Text('deep-equal(map:keys($a), 0 to 99999)', nil), 'the insertion order');
+    CheckEqualsStr('0', F.Text('map:size(map:remove($a, 0 to 99999))', nil), 'every key removed');
+    CheckEqualsStr('true', F.Text('let $m := map:remove($a, (0 to 99999)[. mod 2 = 0]) return ' +
+      'map:size($m) = 50000 and deep-equal(map:keys($m), (0 to 99999)[. mod 2 = 1])', nil), 'half of the keys removed');
+    { a key that hashes like another one is likely among 300,000 keys (the
+      buckets of the trie): every key found, the order kept }
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('map:merge((1 to 300000) ! map{.: -.})')));
+    CheckEqualsStr('true', F.Text('every $i in 1 to 300000 satisfies $b($i) eq -$i', nil), '300,000 keys by map:merge');
+    CheckEqualsStr('true', F.Text('deep-equal(map:keys($b), 1 to 300000)', nil), 'the order of 300,000 keys');
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+    CheckEqualsStr('20000 20000', F.Text('let $m := fold-left(1 to 20000, map{}, function($m, $i) { ' +
+      'map:merge(($m, map{$i: $i})) }) return (map:size($m), map:keys($m)[last()])', nil), 'merged one at a time');
+    CheckEqualsStr('100000 1 100000', F.Text('let $v := map:merge((1 to 100000) ! map{0: .}, ' +
+      'map{''duplicates'': ''combine''})(0) return (count($v), $v[1], $v[last()])', nil), 'one key combined 100,000 times');
+    CheckEqualsStr('5000 517', F.Text('let $s := map:merge((1 to 5000) ! map{''k'' || .: .}) return ' +
+      '(map:size($s), $s(''k517''))', nil), 'string keys');
+    CheckEqualsStr('5000', F.Text('map:merge((1 to 5000) ! map{''k'' || .: .})(xs:untypedAtomic(''k5000''))', nil),
+      'an untyped key');
+    { arrays of the constructors: flat up to 32 members, a vector above }
+    CheckEqualsStr(Upto(1, 32) + ' / ' + Upto(1, 33), F.Text('array{1 to 32}?*, ''/'', array{1 to 33}?*', nil),
+      'the members of 32 and 33');
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('array{0 to 99999}')));
+    CheckEqualsStr('true 54321', F.Text('(every $i in 1 to 100000 satisfies $b($i) eq $i - 1), $b(54322)', nil),
+      'every member of 100,000');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
 end;
 
 { nested 100,000 levels: built, read and released without recursion }
@@ -616,6 +810,23 @@ begin
       'a captured array of another evaluator');
     CheckEqualsStr('error FOER0000', F.Text('let $f := function() { count($a), implicit-timezone() } return function-arity($f)',
       Second), 'a captured array of another evaluator and a body of this one');
+    { the functions of the map namespace bind what they make only to
+      what it holds }
+    Second.BindValue(F.SlotA, One(F.Item('map:remove(map{1: /r/a, 2: 2}, 1)')));
+    CheckEqualsStr('2', F.Text('$a(2)', Second), 'a node removed: free');
+    Second.BindValue(F.SlotA, One(F.Item('map:put(map{1: /r/a, 2: 2}, 1, 5)')));
+    CheckEqualsStr('5', F.Text('$a(1)', Second), 'a node replaced: free');
+    Second.BindValue(F.SlotA, One(F.Item('map:merge((map{1: /r/a}, map{1: 3}), map{''duplicates'': ''use-last''})')));
+    CheckEqualsStr('3', F.Text('$a(1)', Second), 'a node merged away: free');
+    Second.BindValue(F.SlotA, One(F.Item('map:entry(1, /r/a)')));
+    CheckEqualsStr('error FOER0000', F.Text('$a(1)', Second), 'map:entry with a node: bound');
+    Second.BindValue(F.SlotA, One(F.Item('map:find(map{1: map{1: /r/a}}, 1)')));
+    CheckEqualsStr('error FOER0000', F.Text('$a(2)', Second), 'map:find with a node: bound');
+    CheckEqualsStr('error FOER0000', F.Text('map:size($m)', Second), 'map:size in another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('map:merge($m)', Second), 'map:merge in another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('map:merge(map{}, $m)', Second), 'options of another evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('map:find([$m], 1)', Second), 'map:find in another evaluator');
+    CheckEqualsStr('1', F.Text('map:size($m)', nil), 'map:size in its evaluator');
     { the dynamic context changes }
     F.Evaluator.ImplicitTimeZone := 60;
     CheckEqualsStr('error FOER0000', F.Text('$m(1)', nil), 'a captured focus after a new time zone');
@@ -657,6 +868,10 @@ begin
   RegisterTest('XPathMaps.SameKey', TestSameKey);
   RegisterTest('XPathMaps.Reading', TestReading);
   RegisterTest('XPathMaps.Storage', TestStorage);
+  RegisterTest('XPathMaps.MapStorage', TestMapStorage);
+  RegisterTest('XPathMaps.MapMerge', TestMapMerge);
+  RegisterTest('XPathMaps.MapFindDeep', TestMapFindDeep);
+  RegisterTest('XPathMaps.LargeMaps', TestLargeMaps);
   RegisterTest('XPathMaps.DeepNesting', TestDeepNesting);
   RegisterTest('XPathMaps.SharedMatch', TestSharedMatch);
   RegisterTest('XPathMaps.Guards', TestGuards);

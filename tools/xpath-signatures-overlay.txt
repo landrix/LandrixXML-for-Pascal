@@ -71,6 +71,16 @@ saxon	fn:fold-right
 saxon	fn:for-each-pair
 saxon	fn:sort
 saxon	fn:function-lookup
+saxon	map:merge
+saxon	map:size
+saxon	map:keys
+saxon	map:contains
+saxon	map:get
+saxon	map:find
+saxon	map:put
+saxon	map:entry
+saxon	map:remove
+saxon	map:for-each
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-

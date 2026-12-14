@@ -608,7 +608,8 @@ var
       Exit;
     if Uri = LandrixXmlXPathFunctionNamespace then
       Result := (Local <> 'document') and (Local <> 'function-lookup')
-    else if (Uri = LandrixXmlXPathSchemaNamespace) or (Uri = 'http://www.w3.org/2005/xpath-functions/math') then
+    else if (Uri = LandrixXmlXPathSchemaNamespace) or (Uri = 'http://www.w3.org/2005/xpath-functions/math') or
+      (Uri = 'http://www.w3.org/2005/xpath-functions/map') then
       Result := True
     else
       for J := 0 to Integer(Length(FFunctionKeys)) - 1 do

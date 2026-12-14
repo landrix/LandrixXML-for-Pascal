@@ -2338,6 +2338,7 @@ var
   Name: string;
   T2: TLandrixXmlXPathItemKind;
   OwnTree: TLandrixXmlXPathTree;
+  MapArgs: array of TLandrixXmlXPathSequence;
 
   function Arg(K: Integer): TLandrixXmlXPathSequence;
   begin
@@ -3992,6 +3993,14 @@ begin
         A := SigArg(0);
         B := SigArg(1);
         Result := LookupFunctionItem(A.Items[0], B.Items[0], Context, Position, Size, ContextItem);
+      end;
+    xfnMapMerge .. xfnMapForEach:
+      begin
+        MapArgs := nil;
+        SetLength(MapArgs, ArgCount);
+        for I := 0 to ArgCount - 1 do
+          MapArgs[I] := SigArg(I);
+        Result := CallMapFunction(Id, MapArgs);
       end;
     xfnFunctionName, xfnFunctionArity:
       begin

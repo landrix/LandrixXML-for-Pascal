@@ -621,6 +621,13 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalLookup(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    { the functions of the map namespace, the arguments converted to
+      their declared types (LandrixXmlXPathMaps.inc) }
+    function CallMapFunction(Id: TLandrixXmlXPathFunctionId;
+      const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function MergeMaps(const Maps, Options: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+    function FindInMaps(const Input: TLandrixXmlXPathSequence; const Key: TLandrixXmlXPathItem):
+      TLandrixXmlXPathItem;
     { AsXPath20: the profile of the definition the type belongs to (the
       function, the variable), not that of the caller }
     function ConvertTo(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
@@ -850,8 +857,9 @@ function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
 { Checks of the storage of maps and arrays for the tests (the switch
-  between their forms, order, sharing, subarrays, the work of many
-  changes): '' if all pass, else the failures, one per line. }
+  between their forms, order, sharing, subarrays, colliding keys, the
+  work of many changes, also through the functions of the map
+  namespace): '' if all pass, else the failures, one per line. }
 function LandrixXmlXPathContainerSelfCheck: string;
 { The default of MaxStackBytes (TLandrixXmlXPathEvaluator and
   TLandrixXmlXsltTransformer): on Windows 3/4 of the stack size of the
@@ -1832,7 +1840,7 @@ const
   { the built-ins that call function items (or make them from the static
     context): what they do is not known, as for a dynamic call }
   CallbackFunctions = [xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort,
-    xfnFunctionLookup];
+    xfnFunctionLookup, xfnMapForEach];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
@@ -4916,7 +4924,10 @@ begin
       { insert-before: the items of the first and the third argument }
       else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) = xfnInsertBefore then
         Result := (Length(Nodes[Index].Children) = 3) and (MayReturnContext(Nodes, Nodes[Index].Children[0]) or
-          MayReturnContext(Nodes, Nodes[Index].Children[2]));
+          MayReturnContext(Nodes, Nodes[Index].Children[2]))
+      { a value of a map, a result of a callback }
+      else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnMapGet, xfnMapForEach] then
+        Result := True;
     xakVariable:
       { a let binding of "." }
       Result := True;
@@ -4957,7 +4968,10 @@ const
     xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2,
     xfnXsNumeric, xfnFunctionArity,
     { the results of a callback; function-lookup as a dynamic call }
-    xfnForEach, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnFunctionLookup];
+    xfnForEach, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnFunctionLookup,
+    { the size, the keys and values of a map; map:find gives an array,
+      which atomizes to its members }
+    xfnMapSize, xfnMapKeys, xfnMapGet, xfnMapFind, xfnMapForEach];
   { the items of the first argument (distinct-values and data atomize
     them: untyped values, numbers only if the argument has numbers;
     filter and sort keep some of them) }
