@@ -238,3 +238,345 @@ expr [11,22]('1')
 expr [11,22](?)((1,2))
 expr map{1:11,2:22}(?)((1,2))
 compat off
+expr map{} instance of map(*)
+expr map{} instance of map(xs:string, xs:integer)
+expr map{'a':1} instance of map(xs:string, xs:integer)
+expr map{'a':1} instance of map(xs:integer, xs:integer)
+expr map{'a':1} instance of map(xs:anyAtomicType, item()*)
+expr map{'a':(1,2)} instance of map(xs:string, xs:integer)
+expr map{'a':(1,2)} instance of map(xs:string, xs:integer+)
+expr map{'a':()} instance of map(xs:string, xs:integer?)
+expr map{'a':1} instance of map(xs:string, xs:double)
+expr map{'a':xs:untypedAtomic('1')} instance of map(xs:string, xs:double)
+expr map{xs:untypedAtomic('a'):1} instance of map(xs:string, item())
+expr map{'a':1} instance of function(xs:anyAtomicType) as item()*
+expr map{'a':1} instance of function(xs:string) as item()*
+expr map{'a':1} instance of function(xs:anyAtomicType) as xs:integer
+expr map{'a':1} instance of function(xs:anyAtomicType) as xs:integer?
+expr map{'a':1} instance of function(item()) as item()*
+expr map{'a':1} instance of function(xs:anyAtomicType?) as item()*
+expr map{'a':1} instance of function(xs:anyAtomicType) as xs:integer*
+expr map{} instance of function(xs:anyAtomicType) as empty-sequence()
+expr map{} instance of function(xs:string) as empty-sequence()
+expr map{} instance of function(xs:anyAtomicType) as xs:string
+expr [] instance of array(*)
+expr [] instance of array(xs:string)
+expr [1,2] instance of array(xs:integer)
+expr [1,'a'] instance of array(xs:integer)
+expr [(1,2)] instance of array(xs:integer)
+expr [(1,2)] instance of array(xs:integer+)
+expr [1] instance of array(xs:double)
+expr [1] instance of function(xs:integer) as item()*
+expr [1] instance of function(xs:integer) as xs:integer
+expr [1] instance of function(xs:anyAtomicType) as item()*
+expr [1] instance of function(xs:decimal) as item()*
+expr [1] instance of function(item()) as item()*
+expr [1] instance of function(xs:integer) as xs:integer*
+expr [1] instance of function(xs:integer?) as item()*
+expr [] instance of function(xs:integer) as xs:string
+expr [] instance of function(xs:integer) as empty-sequence()
+expr [[1],[2]] instance of array(array(xs:integer))
+expr [[1],['a']] instance of array(array(xs:integer))
+expr [[1],[2]] instance of array(array(*)+)
+expr [map{}] instance of array(map(*))
+expr map{'a':[1]} instance of map(xs:string,array(*))
+expr map{'a':[1]} instance of map(xs:string,map(*))
+expr map{1:1} instance of map(xs:decimal, item())
+expr map{1:1} instance of map(xs:double, item())
+expr map{1:1} instance of map(xs:numeric, item())
+expr map{1:1} instance of map(xs:untypedAtomic, item())
+expr [1] instance of map(*)
+expr map{} instance of array(*)
+expr map{} instance of function(*)
+expr [] instance of function(*)
+expr abs#1 instance of map(*)
+expr abs#1 instance of array(*)
+expr 1 instance of map(*)
+expr map{}?* instance of map(*)?
+expr (map{'a':1} instance of map(*))?a
+expr map{'x':5} instance of map(*)?
+expr map (*)
+expr map{} instance of map (*)
+expr map{} instance of map((:c:)*)
+expr map{} instance of map(xs:string,map(*))*
+expr [[]] instance of array(array(*)+)
+expr [] instance of (array(*))
+expr map{} instance of (map(xs:string,(item())))
+expr [] instance of array((xs:integer))
+expr function($m as map(xs:anyAtomicType, xs:double)) {$m?a}(map{'a':1})
+expr function($m as map(xs:anyAtomicType, xs:double)) {$m?a}(map{'a':1e0})
+expr function($m as map(xs:anyAtomicType, xs:double)) {$m?a}(map{'a':xs:untypedAtomic('1')})
+expr function($m as map(xs:string, item())) {$m?a}(map{xs:untypedAtomic('a'):1})
+expr function($m as map(xs:string, item())) {$m?a}(map{xs:anyURI('a'):1})
+expr function($a as array(xs:double)) {$a(1)}([1])
+expr function($a as array(xs:string)) {$a(1)}([xs:anyURI('u')])
+expr function($a as array(xs:string)) {$a(1)}([xs:untypedAtomic('u')])
+expr function($a as array(xs:integer)) {$a(1)}([1])
+expr function($a as array(xs:integer)*) {count($a)}(([1],[2]))
+expr function($a as array(xs:integer)) {$a(1)}(map{1:1})
+expr function($a as map(*)) {1}([1])
+expr function($a as array(*)) {1}(abs#1)
+expr function($a as array(*)) {1}(1)
+expr function($f as function(xs:string) as xs:integer) {$f('a')}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer) {$f('b')}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer) {$f instance of map(*)}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer?) {$f instance of map(*)}(map{'a':1})
+expr function($f as function(xs:anyAtomicType) as item()*) {$f instance of map(*)}(map{'a':1})
+expr function($f as function(xs:integer) as item()*) {$f instance of array(*)}([1])
+expr function($f as function(xs:string) as item()*) {$f instance of array(*)}([1])
+expr function($f as function(xs:string) as item()*) {$f('a')}([1])
+expr function($f as function(xs:string) as item()*) {1}([1])
+expr function($f as function(xs:integer) as xs:string) {$f(1)}([1])
+expr function($f as function(xs:integer) as xs:string) {1}([1])
+expr function($f as function(xs:integer) as xs:double) {$f(1)}([1])
+expr function($f as function(xs:integer) as xs:double) {$f(1) instance of xs:double}([1])
+expr function($f as function(xs:anyAtomicType) as xs:double?) {$f('a') instance of xs:double}(map{'a':1})
+expr function($f as function(xs:anyAtomicType) as xs:double?) {$f('a') instance of xs:double}(map{'a':xs:untypedAtomic('3')})
+expr function($f as function(xs:untypedAtomic) as item()*) {$f(xs:untypedAtomic('1'))}([5])
+expr function($f as function(xs:decimal) as item()*) {$f(1)}([5])
+expr function($f as function(xs:decimal) as item()*) {$f(1.0)}([5])
+expr function($f as function(xs:string, xs:string) as item()*) {1}(map{})
+expr function($f as function() as item()*) {1}([])
+expr function($f as function(xs:string) as xs:integer) {function-name($f)}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer) {function-arity($f)}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer) {$f instance of function(xs:string) as xs:integer}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer) {$f?a}(map{'a':1})
+expr function($f as function(xs:anyAtomicType) as item()*) {$f?a}(map{'a':1})
+expr function($f as function(xs:string) as xs:integer) {$f instance of function(xs:anyAtomicType) as item()*}(map{'a':1})
+expr map{'a':1} treat as map(xs:string, xs:integer)
+expr map{'a':1} treat as map(xs:string, xs:string)
+expr [1] treat as array(xs:string)
+expr [1] treat as function(xs:integer) as xs:integer
+expr map{'a':1} treat as function(xs:string) as xs:integer
+expr function($m as map(xs:string, xs:integer)) {1} instance of function(map(*)) as item()*
+expr function($m as map(*)) {1} instance of function(map(xs:string, xs:integer)) as item()*
+expr function($m as map(xs:anyAtomicType, item()*)) {1} instance of function(map(*)) as item()*
+expr function($m as array(item()*)) {1} instance of function(array(*)) as item()*
+expr function($m as map(xs:anyAtomicType, item()*)) {1} instance of function(function(*)) as item()*
+expr function($m as function(*)) {1} instance of function(map(xs:string, xs:integer)) as item()*
+expr function($m as function(xs:anyAtomicType) as item()*) {1} instance of function(map(xs:string, xs:integer)) as item()*
+expr function($m as function(xs:anyAtomicType) as xs:integer?) {1} instance of function(map(xs:string, xs:integer)) as item()*
+expr function($m as function(xs:anyAtomicType) as xs:integer) {1} instance of function(map(xs:string, xs:integer)) as item()*
+expr function($m as function(xs:string) as xs:integer?) {1} instance of function(map(xs:string, xs:integer)) as item()*
+expr function($m as function(xs:integer) as xs:integer) {1} instance of function(array(xs:integer)) as item()*
+expr function($m as function(xs:positiveInteger) as xs:integer) {1} instance of function(array(xs:integer)) as item()*
+expr function($m as function(xs:integer) as xs:integer) {1} instance of function(array(xs:positiveInteger)) as item()*
+expr function($m as function(xs:integer) as xs:integer+) {1} instance of function(array(xs:integer)) as item()*
+expr function($m as function(xs:integer?) as xs:integer) {1} instance of function(array(xs:integer)) as item()*
+expr function($m as array(xs:integer)) {1} instance of function(array(xs:decimal)) as item()*
+expr function($m as array(xs:decimal)) {1} instance of function(array(xs:integer)) as item()*
+expr function($m as map(xs:decimal, xs:integer)) {1} instance of function(map(xs:integer, xs:integer)) as item()*
+expr function($m as map(xs:integer, xs:integer)) {1} instance of function(map(xs:decimal, xs:integer)) as item()*
+expr function($m as map(xs:anyAtomicType, xs:integer)) {1} instance of function(array(xs:integer)) as item()*
+expr function() as map(xs:string, xs:integer) {map{}} instance of function() as map(*)
+expr function() as map(xs:string, xs:integer) {map{}} instance of function() as function(xs:anyAtomicType) as xs:integer?
+expr function() as map(xs:string, xs:integer) {map{}} instance of function() as function(xs:anyAtomicType) as xs:integer
+expr function() as map(xs:string, xs:integer) {map{}} instance of function() as function(xs:string) as xs:integer*
+expr function() as map(*) {map{}} instance of function() as function(xs:string) as item()*
+expr function() as map(*) {map{}} instance of function() as function(xs:string) as item()
+expr function() as array(xs:integer) {[]} instance of function() as function(xs:integer) as xs:integer
+expr function() as array(*) {[]} instance of function() as function(xs:integer) as item()*
+expr function() as array(*) {[]} instance of function() as function(*)
+expr function() as array(*) {[]} instance of function() as map(*)
+expr [1] instance of function(xs:positiveInteger) as item()*
+expr [1] instance of function(xs:numeric) as item()*
+expr map{} instance of function(xs:numeric) as item()*
+expr map{} instance of function(xs:untypedAtomic) as item()*
+expr function() as array(*) {[]} instance of function() as function(xs:positiveInteger) as item()*
+expr function() as array(*) {[]} instance of function() as function(xs:long) as item()*
+expr function() as array(xs:integer) {[]} instance of function() as function(xs:long) as xs:integer
+expr function() as map(*) {map{}} instance of function() as function(xs:anyAtomicType) as item()*
+expr function() as map(xs:string,xs:integer) {map{}} instance of function() as function(xs:anyAtomicType) as xs:integer?
+expr function() as map(*) {map{}} instance of function() as function(xs:integer) as item()*
+expr function() as array(xs:integer) {[]} instance of function() as array(xs:decimal)
+expr function() as array(xs:integer) {[]} instance of function() as array(*)
+expr function() as array(*) {[]} instance of function() as array(item()*)
+expr function() as array(item()*) {[]} instance of function() as array(*)
+expr function() as map(*) {map{}} instance of function() as map(xs:anyAtomicType, item()*)
+expr function() as map(xs:anyAtomicType, item()*) {map{}} instance of function() as map(*)
+expr function() as map(xs:integer, xs:integer) {map{}} instance of function() as map(xs:decimal, xs:decimal)
+expr function() as map(xs:integer, xs:integer) {map{}} instance of function() as map(xs:decimal, xs:string)
+expr function() as map(xs:integer, xs:integer) {map{}} instance of function() as map(xs:decimal, xs:integer?)
+expr function() as map(xs:integer, xs:integer?) {map{}} instance of function() as map(xs:decimal, xs:integer)
+expr function() as map(xs:integer, xs:integer) {map{}} instance of function() as function(*)
+expr function() as array(array(xs:integer)) {[]} instance of function() as array(function(xs:integer) as xs:integer)
+expr function() as array(array(xs:integer)) {[]} instance of function() as array(function(xs:positiveInteger) as xs:integer)
+expr function() as array(map(xs:string,xs:integer)) {[]} instance of function() as array(function(xs:anyAtomicType) as xs:integer?)
+expr function() as function(xs:integer) as xs:integer {[1]} instance of function() as array(*)
+expr function() as function(*) {[1]} instance of function() as array(*)
+expr [1] instance of function(xs:long) as item()*
+expr [1] instance of function(xs:integer) as item()
+expr [[1]] instance of function(xs:integer) as function(xs:integer) as item()*
+expr [[1]] instance of function(xs:integer) as array(xs:integer)
+expr map{'a':map{'b':1}} instance of function(xs:string) as function(xs:string) as xs:integer?
+expr map{'a':map{'b':1}} instance of function(xs:string) as map(xs:string, xs:integer)?
+expr map{'a':map{'b':1}} instance of map(xs:string, function(xs:string) as xs:integer?)
+expr map{'a':map{'b':1}} instance of map(xs:string, function(xs:string) as xs:integer)
+expr map{'a':[1]} instance of map(xs:string, function(xs:integer) as xs:integer)
+expr map{'a':abs#1} instance of map(xs:string, function(xs:integer) as xs:integer)
+expr map{'a':abs#1} instance of map(xs:string, function(xs:numeric?) as xs:numeric?)
+expr [abs#1] instance of array(function(xs:numeric?) as xs:numeric?)
+expr [1] instance of array(item())
+expr [()] instance of array(item())
+expr [()] instance of array(item()?)
+expr [()] instance of array(empty-sequence())
+expr [] instance of array(empty-sequence())
+expr map{1:()} instance of map(xs:integer, empty-sequence())
+expr [/r/a[1]] instance of array(element(a))
+expr [/r/a[1]] instance of array(element(b))
+expr map{'a':/r/a} instance of map(xs:string, element()+)
+expr map{'a':/r/a} instance of map(xs:string, element())
+expr map{xs:QName('a'):1} instance of map(xs:QName, xs:integer)
+expr map{1.5:1} instance of map(xs:integer, xs:integer)
+expr map{xs:int(1):1} instance of map(xs:integer, xs:integer)
+expr map{1:1} instance of map(xs:int, xs:integer)
+expr map{1:1} instance of map(xs:NOTATION, xs:integer)
+expr map{} instance of map(xs:NOTATION, xs:integer)
+expr map{} instance of map(xs:untypedAtomic, xs:integer)
+expr map{} instance of map(item(), xs:integer)
+expr map{} instance of map(xs:integer?, xs:integer)
+expr map{} instance of map(xs:integer, xs:integer, xs:integer)
+expr map{} instance of map(xs:integer)
+expr map{} instance of map(xs:IDREFS, xs:integer)
+expr map{} instance of map(xs:numeric, xs:integer)
+expr map{} instance of map(foo, xs:integer)
+expr map{} instance of map(xs:foo, xs:integer)
+expr map{} instance of array()
+expr map{} instance of map()
+expr [] instance of array(*, *)
+expr [] instance of array(xs:integer, xs:integer)
+expr map{'a':map{}} instance of map(xs:string,map(*))
+expr map{'a':map{}} instance of map(xs:string,map(*))+
+expr [[1],[]] instance of array(array(*)+)
+expr [[1],[]] instance of array (array (*) +)
+expr [[1]] instance of array((:x:)array((:y:)xs:integer(:z:))(:w:))
+expr map{1:'a'} instance of map((:k:)xs:integer(:a:),(:b:)xs:string(:v:))
+expr map{} instance of map(*)+
+expr (map{}, map{}) instance of map(*)+
+expr (map{}, map{}) instance of map(*)*
+expr (map{}, map{}) instance of map(*)?
+expr () instance of map(*)?
+expr () instance of array(xs:string)*
+expr (map{'a':1} instance of map(*)?, 1)
+expr map{'a':1} instance of map(*)?a
+expr map{'a':1} instance of map(*)? ?a
+expr map{'a':1}!(. instance of map(*)?)
+expr (map{'a':map{'b':2}} treat as map(xs:string,map(*)))?a?b
+expr map{'a':[1]} instance of map(xs:string,array(xs:integer))?
+expr function($m as map(xs:string, array(xs:integer))) as array(xs:integer) {$m?a}(map{'a':[1,2]})(2)
+expr function($m as map(xs:string, array(xs:integer))) as array(xs:integer) {$m?b}(map{'a':[1,2]})
+expr function($m as map(xs:string, array(xs:integer))) as array(xs:integer)? {$m?b}(map{'a':[1,2]})
+expr function($m as map(xs:string, array(xs:integer))) as array(xs:string) {$m?a}(map{'a':[1,2]})
+expr function($m as map(xs:string, array(xs:integer))) as array(xs:string) {$m?a}(map{'a':['1',2]})
+expr function($a as array(xs:integer)) {$a}([xs:untypedAtomic('1')])
+expr function($a as array(xs:untypedAtomic)) {$a(1)}([xs:untypedAtomic('1')])
+expr function($a as array(xs:integer)) {1} instance of function(array(xs:integer)) as xs:integer
+expr function($a as array(xs:integer)) as item() {1} instance of function(array(xs:integer)) as xs:integer
+expr (function($f as function(map(*)) as array(*)) {$f(map{})})(function($m) {[$m]})
+expr (function($f as function(map(*)) as array(*)) {$f(map{})})(function($m) {$m})
+expr (function($f as function(map(*)) as array(*)) {$f(map{})})(function($m as map(xs:string,xs:integer)) {[$m]})
+expr (function($f as function(map(xs:string,xs:integer)) as array(*)) {$f(map{'a':1})})(function($m as map(*)) {[$m]})
+expr (function($f as function(map(xs:string,xs:integer)) as array(*)) {$f(map{'a':'x'})})(function($m as map(*)) {[$m]})
+expr let $m := map{'a':1} return ($m treat as function(xs:string) as xs:integer?)('a')
+expr let $a := [1,2] return ($a treat as function(xs:integer) as xs:integer)(2)
+expr for-each(([1],['x']), function($a as array(xs:integer)) {1})
+expr filter((map{'a':1}, map{'a':'b'}), function($m) {$m instance of map(xs:string, xs:integer)})
+expr count(filter((map{'a':1}, map{'a':'b'}, [1], map{}), function($m) {$m instance of map(xs:string, xs:integer)}))
+expr map{'a':1} instance of map(xs:string, xs:integer) and [1] instance of array(xs:integer)
+expr map{'a':1} instance of map(xs:string, xs:integer)?
+expr [1] instance of array(xs:integer)?
+expr function($m as map(xs:string, xs:integer)?) {$m?a}(())
+expr function($m as map(xs:string, xs:integer)) {$m?a}(())
+expr function($m as map(xs:string, xs:integer)*) {count($m)}((map{'a':1}, map{'b':'x'}))
+expr fold-left(1 to 100000, [], function($a, $i) {[$a]}) instance of array(array(*))
+expr fold-left(1 to 100000, [], function($a, $i) {[$a]}) instance of array(array(xs:integer))
+expr fold-left(1 to 100000, [], function($a, $i) {[$a]}) instance of array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(*))))))))))))))))))))))))))))))))))))))))))))))))))
+expr fold-left(1 to 100, [1], function($a, $i) {[$a]}) instance of array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(xs:integer)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+expr fold-left(1 to 100, [1], function($a, $i) {[$a]}) instance of array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(xs:integer))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+expr fold-left(1 to 100000, map{}, function($m, $i) {map{'a':$m}}) instance of map(xs:string, map(xs:string, map(*)))
+expr fold-left(1 to 100000, map{}, function($m, $i) {map{'a':$m}}) instance of map(xs:string, map(xs:integer, map(*)))
+expr map{1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 8:8, 9:9, 10:10, 11:11, 12:12, 13:13, 14:14, 15:15, 16:16, 17:17, 18:18, 19:19, 20:20, 21:21, 22:22, 23:23, 24:24, 25:25, 26:26, 27:27, 28:28, 29:29, 30:30, 31:31, 32:32, 33:33, 34:34, 35:35, 36:36, 37:37, 38:38, 39:39, 40:40} instance of map(xs:integer, xs:integer)
+expr map{1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 8:8, 9:9, 10:10, 11:11, 12:12, 13:13, 14:14, 15:15, 16:16, 17:17, 18:18, 19:19, 20:20, 21:21, 22:22, 23:23, 24:24, 25:25, 26:26, 27:27, 28:28, 29:29, 30:30, 31:31, 32:32, 33:33, 34:34, 35:35, 36:36, 37:37, 38:38, 39:39, 40:'x'} instance of map(xs:integer, xs:integer)
+expr map{1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 8:8, 9:9, 10:10, 11:11, 12:12, 13:13, 14:14, 15:15, 16:16, 17:17, 18:18, 19:19, 20:20, 21:21, 22:22, 23:23, 24:24, 25:25, 26:26, 27:27, 28:28, 29:29, 30:30, 31:31, 32:32, 33:33, 34:34, 35:35, 36:36, 37:37, 38:38, 39:39, 40:'x'} instance of map(xs:integer, xs:anyAtomicType)
+expr map{1:1, 2:2, 3:3, 4:4, 5:5, 6:6, 7:7, 8:8, 9:9, 10:10, 11:11, 12:12, 13:13, 14:14, 15:15, 16:16, 17:17, 18:18, 19:19, 20:20, 21:21, 22:22, 23:23, 24:24, 25:25, 26:26, 27:27, 28:28, 29:29, 30:30, 31:31, 32:32, 33:33, 34:34, 35:35, 36:36, 37:37, 38:38, 39:39, 40:40} instance of function(xs:anyAtomicType) as xs:integer?
+expr array{1 to 2000} instance of array(xs:integer)
+expr array{1 to 2000, 'x'} instance of array(xs:integer)
+expr array{1 to 2000} instance of function(xs:integer) as xs:decimal
+expr [error()] instance of array(xs:integer)
+expr map{'a':error()} instance of map(xs:string, item())
+expr (map{'a':1}, [error()]) instance of map(*)+
+expr fold-left(1 to 18, [1], function($a, $i) {[$a, $a]}) instance of array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(xs:integer)))))))))))))))))))
+expr fold-left(1 to 18, [1], function($a, $i) {[$a, $a]}) instance of array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(xs:string)))))))))))))))))))
+expr fold-left(1 to 18, map{'a':1}, function($m, $i) {map{'a':$m, 'b':$m}}) instance of map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, map(xs:string, xs:integer)))))))))))))))))))
+expr count((fold-left(1 to 18, [1], function($a, $i) {[$a, $a]}) treat as array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(xs:integer))))))))))))))))))))?1?2?1)
+expr function($d as array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(array(xs:integer)))))))))))))))))))) {1}(fold-left(1 to 18, [1], function($a, $i) {[$a, $a]}))
+expr fold-left(1 to 18, [1], function($a, $i) {[$a, $a]}) instance of function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as function(xs:integer) as xs:integer
+expr map{(1,2):0} instance of map(*)
+expr map{():0} instance of map(*)
+expr map{(1 to 3):0} instance of map(*)
+expr map{('a','b')[2]:0} instance of map(*)
+expr map{abs#1:0} instance of map(*)
+expr map{map{}:0} instance of map(*)
+expr map{(1, 2):0} instance of function(*)
+expr [(1,2)] instance of array(*)
+expr map{'a':1, (1,2):0} instance of item()
+expr if (false()) then map{(1,2):0} else 1
+expr map{/r/map:0} instance of map(*)
+expr map{/:0} instance of map(*)
+expr map{(/r/a)[1]:0} instance of map(*)
+expr map{xs:untypedAtomic('a'):0} instance of map(*)
+expr map{1 to 2:0} instance of map(*)
+expr map{(1, 'a', 2.5):0} instance of map(*)
+expr map{'x':error()} instance of map(xs:anyAtomicType,item()+)
+expr [error()] instance of array(item()+)
+expr function($f as function(xs:string) as xs:integer?) {$f(1)}(map{'b':1})
+expr function($f as function(xs:string) as item()*) {$f('1')}([5])
+expr function($f as function(xs:string) as xs:integer?) {$f(1)}(map{1:1})
+expr function($f as function(xs:integer) as item()*) {$f('1')}([5])
+expr [map{(1,2):0}] instance of array(*)
+expr map{'a': map{(1,2):0}} instance of map(*)
+expr [[map{():0}]] instance of array(*)
+expr map{abs#1:0} instance of array(*)
+expr map{function($x){$x}:0} instance of map(*)
+expr map{abs(?):0} instance of map(*)
+expr map{(1,'a'):0} instance of map(*)
+expr map{1 to 1:0} instance of map(*)
+expr map{3 to 1:0} instance of map(*)
+expr map{(1,()):0} instance of map(*)
+expr map{((),()):0} instance of map(*)
+expr map{'x':error()} instance of map(xs:integer,item()*)
+expr map{1.5:error()} instance of map(xs:integer,item()*)
+expr map{1:error(), 'a':2} instance of map(xs:string,item()*)
+expr map{'x':error()} instance of map(xs:anyURI,item()*)
+expr map{'x':1} instance of map(xs:string,item()*)
+expr function($f as function(xs:string) as xs:integer?) {$f(1)}(map{'b':1})
+expr function($f as function(xs:string) as item()*) {$f('1')}([5])
+expr map{(1,(2,3)):0} instance of map(*)
+expr map{(1,(2)):0} instance of map(*)
+expr map{((),(1)):0} instance of map(*)
+expr map{(1,((),())):0} instance of map(*)
+expr array{1,map{():0}} instance of array(*)
+expr array{map{():0}} instance of array(*)
+expr (map{():0}) instance of map(*)
+expr [(1, map{():0})] instance of array(*)
+expr map{-1 to 1:0} instance of map(*)
+expr map{-1 to -1:0} instance of map(*)
+expr map{1 to -1:0} instance of map(*)
+expr map{+1 to 2:0} instance of map(*)
+expr map{true():error()} instance of map(xs:string,item()*)
+expr map{-1:error()} instance of map(xs:string,item()*)
+expr map{'a':1,'a':2}
+expr map{(1,(2,3)):0}
+expr map{-1 to 1:0}
+expr (for $i in 1 to 1000 return [1,2,3]) instance of array(xs:integer)+
+expr let $a := [1,2] return (for $i in 1 to 1000 return $a) instance of array(xs:integer)+
+expr let $a := [1,'x'] return (for $i in 1 to 1000 return $a) instance of array(xs:integer)+
+expr map{(abs#1, 1):0} instance of map(*)
+expr map{(1, abs#1):0} instance of map(*)
+expr [map{abs#1:0}] instance of array(*)
+expr map{1:map{(1,2):0}} instance of map(*)
+expr map{map{(1,2):0}:1} instance of map(*)
+expr [[(), map{(1 to 2):0}]] instance of array(*)
+expr map{-0 to 0:0} instance of map(*)
+expr map{-1e0:error()} instance of map(xs:decimal,item()*)
+expr map{-'a':error()} instance of map(xs:string,item()*)

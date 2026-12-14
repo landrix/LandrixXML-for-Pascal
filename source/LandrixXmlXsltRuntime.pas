@@ -3492,8 +3492,11 @@ begin
             V := FEvaluator.ConvertSequence(V, P.AsType, '$' + LandrixXmlUtf8ToString(P.VarName));
           except
             on E: ELandrixXmlXPathError do
-              raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
-                System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
+              if E.Code = xecLimit then
+                raise
+              else
+                raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
+                  System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
           end;
         FEvaluator.BindValue(P.Slot, V);
         Found := True;
@@ -3584,7 +3587,7 @@ begin
           V := FEvaluator.ConvertSequence(V, P.AsType, '$' + LandrixXmlUtf8ToString(P.VarName));
         except
           on E: ELandrixXmlXPathError do
-            raise ELandrixXmlXsltError.CreateXslt(xecXslt, E.XPathCode,
+            raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), E.XPathCode,
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
         end;
       FEvaluator.BindValue(P.Slot, V);
@@ -3601,8 +3604,11 @@ begin
         Result := FEvaluator.ConvertSequence(Result, T.AsType, 'function ' + LandrixXmlUtf8ToString(T.Name));
       except
         on E: ELandrixXmlXPathError do
-          raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0780'),
-            System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
+          if E.Code = xecLimit then
+            raise
+          else
+            raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0780'),
+              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
       end;
   finally
     FEvaluator.PopFrame;
@@ -4761,8 +4767,11 @@ begin
         Values[I] := FEvaluator.ConvertSequence(Values[I], P.Target.AsType, '$' + LandrixXmlUtf8ToString(P.Name));
       except
         on E: ELandrixXmlXPathError do
-          raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
-            System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), Instr.Module, Instr.Line, Instr.Column);
+          if E.Code = xecLimit then
+            raise
+          else
+            raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
+              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), Instr.Module, Instr.Line, Instr.Column);
       end;
     FEvaluator.BindValue(P.Target.Slot, Values[I]);
   end;
@@ -6396,8 +6405,11 @@ begin
               V := FEvaluator.ConvertSequence(V, G.AsType, '$' + LandrixXmlUtf8ToString(G.Name));
             except
               on E: ELandrixXmlXPathError do
-                raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
-                  System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
+                if E.Code = xecLimit then
+                  raise
+                else
+                  raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
+                    System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
             end;
           FEvaluator.BindValue(G.Slot, V);
         end;

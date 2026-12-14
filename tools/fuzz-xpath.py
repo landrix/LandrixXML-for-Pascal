@@ -35,7 +35,9 @@ the expression is not compared). tests/data/xpath/fuzz-known.txt lists
 known differences: "CATEGORY REGEX", optionally a tab and a regex for the
 results "OURS || SAXON", "=same items" (the same items in another order)
 or "=types A B" (the same items, but some of type A here and B in Saxon
-with the same value). Every difference goes to build/fuzz-xpath/findings.txt (class or
+with the same value) or "=operand error" (for "(E instance of T)": an
+error here where Saxon gives a boolean, and E alone raises the same error
+here). Every difference goes to build/fuzz-xpath/findings.txt (class or
 known category, expression, both results). The run fails (exit code 1) on
 a crash or a value difference not in the list, when more than 1 % of the
 expressions are ours-error or saxon-internal, when fewer than 97 % are
@@ -266,7 +268,7 @@ class Gen:
         return "string((%s)[1])" % self.gen("seq", d)
 
     def g_bool(self, d):
-        c = self.r.randrange(14)
+        c = self.r.randrange(15)
         if c == 0:
             k = self.pick(["num", "int", "str"])
             return "(%s %s %s)" % (self.gen(k, d), self.pick(["=", "!=", "<", "<=", ">", ">="]), self.gen(k, d))
@@ -304,6 +306,18 @@ class Gen:
         if c == 12:
             return "((%s)[1] %s (%s)[1])" % (self.gen("nodes", d), self.pick(["is", "<<", ">>"]),
                                          self.gen("nodes", d))
+        if c == 14:
+            # maps and arrays against map, array and function tests
+            a, b = self.gen("seq", d), self.gen(self.pick(["seq", "str", "int", "num"]), d)
+            v = self.pick(["[%s, %s]" % (a, b), "array { %s }" % a, "[[%s], [%s]]" % (a, b),
+                           "map { 'a' : %s, 1 : %s }" % (a, b), "map { 'a' : map { 'b' : %s } }" % a])
+            return "(%s instance of %s)" % (v, self.pick([
+                "map(*)", "array(*)", "function(*)", "array(xs:integer)", "array(xs:anyAtomicType*)",
+                "array(xs:string?)", "array(array(xs:integer+))", "array(item())", "map(xs:string, item()*)",
+                "map(xs:anyAtomicType, xs:integer*)", "map(xs:string, map(xs:string, xs:integer))",
+                "map(xs:numeric, item())", "function(xs:anyAtomicType) as item()*",
+                "function(xs:integer) as xs:anyAtomicType*", "function(xs:string) as xs:integer?",
+                "function(xs:long) as item()", "function(xs:integer) as array(*)"]))
         return "boolean(%s)" % self.gen(self.pick(["str", "num", "int"]), d)
 
     def g_seq(self, d):
@@ -577,6 +591,20 @@ def self_test():
         (compare(norm_ours(["count 1", esc('array(*) array[(function(*) "-" 1)]')]),
                  norm_saxon(['array(*) array[(function(*) - 1)]'])), "crash"),
     ]
+    # "=operand error": only when the operand alone raises the same error
+    rule = [("c", re.compile(r"^\(\["), OPERAND_ERROR)]
+    seen = {"[1 idiv 0]": ["error FOAR0001"], "[1, 2]": ["array(*) array[]"]}
+    checks += [
+        (known_category(rule, "([1 idiv 0] instance of array(*))", ["error FOAR0001"], ["xs:boolean true"],
+                        seen.get), "c"),
+        (known_category(rule, "([1, 2] instance of array(xs:integer))", ["error XPTY0004"], ["xs:boolean true"],
+                        seen.get), None),
+        (known_category(rule, "([1 idiv 0] instance of array(*))", ["error XPTY0004"], ["xs:boolean true"],
+                        seen.get), None),
+        (known_category(rule, "([1 idiv 0] instance of array(*))", ["error FOAR0001"], ["xs:integer 1"],
+                        seen.get), None),
+        (known_category(rule, "([1 idiv 0] instance of array(*))", ["error FOAR0001"], ["xs:boolean true"]), None),
+    ]
     for k, (got, want) in enumerate(checks):
         if got != want:
             bad += 1
@@ -609,6 +637,8 @@ def load_known():
                         rr = SAME_ITEMS
                     elif parts[1].startswith("=types "):
                         rr = tuple(parts[1].split(" ")[1:3])
+                    elif parts[1] == "=operand error":
+                        rr = OPERAND_ERROR
                     else:
                         rr = re.compile(parts[1])
                 known.append((cat, re.compile(parts[0]), rr))
@@ -616,6 +646,18 @@ def load_known():
 
 
 SAME_ITEMS = "same items"
+OPERAND_ERROR = "operand error"
+
+
+def operand_error(expr, ours, saxon, confirm):
+    """For "(E instance of T)": an error here, a boolean in Saxon, and the
+    same error here for E alone (confirm(E): our normalized result)."""
+    if not (expr.startswith("(") and expr.endswith(")")) or " instance of " not in expr:
+        return False
+    if len(ours) != 1 or not ours[0].startswith("error ") or len(saxon) != 1 or             saxon[0] not in ("xs:boolean true", "xs:boolean false"):
+        return False
+    operand = expr[1:expr.rindex(" instance of ")]
+    return confirm(operand) == ours
 
 
 def same_but_types(ours, saxon, a, b):
@@ -634,14 +676,17 @@ def same_but_types(ours, saxon, a, b):
     return swapped
 
 
-def known_category(known, expr, ours, saxon):
+def known_category(known, expr, ours, saxon, confirm=None):
     both = " | ".join(ours) + " || " + " | ".join(saxon)
     for cat, rx, rr in known:
         if not rx.search(expr):
             continue
         if rr is None:
             return cat
-        if rr == SAME_ITEMS:
+        if rr == OPERAND_ERROR:
+            if confirm is not None and operand_error(expr, ours, saxon, confirm):
+                return cat
+        elif rr == SAME_ITEMS:
             if sorted(ours) == sorted(saxon):
                 return cat
         elif isinstance(rr, tuple):
@@ -734,6 +779,15 @@ def main():
         bad_exit += [c for c in codes if c != 0]
         ours = [norm_ours(r or ["crash"]) for r in raw]
         sax = run_saxon(args, classes, part, doc)
+        cache = {}
+
+        def confirm(operand):
+            """our result for the operand of an instance-of test alone"""
+            if operand not in cache:
+                r, c = run_ours(args.exe, [operand], doc)
+                cache[operand] = norm_ours(r[0] or ["crash"]) if c == [0] else ["crash"]
+            return cache[operand]
+
         for e, o, s in zip(part, ours, sax):
             kind = compare(o, s)
             if kind == "equal":
@@ -741,7 +795,7 @@ def main():
                 continue
             cat = None
             if kind not in ("crash", "saxon-internal"):
-                cat = known_category(known, e, o, s)
+                cat = known_category(known, e, o, s, confirm)
             if cat:
                 explained.setdefault(cat, []).append((e, o, s))
             else:

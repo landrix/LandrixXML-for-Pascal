@@ -1189,6 +1189,74 @@ begin
   end;
 end;
 
+{ MaxDepth met while a value is matched against a nested map or array
+  type of a declaration: the limit (FOER0000, xecLimit), not the type
+  error of the declaration }
+procedure TestMatchLimit;
+const
+  Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+    ' xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">' +
+    '<xsl:output omit-xml-declaration="yes"/>';
+  Typed = 'array(array(xs:integer))';
+  Sheets: array[0..4] of string = (
+    { a template parameter }
+    '<xsl:template match="/"><r><xsl:call-template name="t"><xsl:with-param name="p" select="[[1]]"/>' +
+    '</xsl:call-template></r></xsl:template><xsl:template name="t"><xsl:param name="p" as="' + Typed +
+    '"/><xsl:value-of select="$p(1)(1)"/></xsl:template>',
+    { a local variable }
+    '<xsl:template match="/"><xsl:variable name="v" as="' + Typed + '" select="[[1]]"/>' +
+    '<r><xsl:value-of select="$v(1)(1)"/></r></xsl:template>',
+    { a global parameter }
+    '<xsl:param name="g" as="' + Typed + '" select="[[1]]"/>' +
+    '<xsl:template match="/"><r><xsl:value-of select="$g(1)(1)"/></r></xsl:template>',
+    { a function result }
+    '<xsl:function name="f:r" as="' + Typed + '"><xsl:sequence select="[[1]]"/></xsl:function>' +
+    '<xsl:template match="/"><r><xsl:value-of select="f:r()(1)(1)"/></r></xsl:template>',
+    { a template result }
+    '<xsl:template match="/"><xsl:variable name="v"><xsl:call-template name="t"/></xsl:variable>' +
+    '<r><xsl:value-of select="$v"/></r></xsl:template><xsl:template name="t" as="' + Typed + '">' +
+    '<xsl:sequence select="[[1]]"/></xsl:template>');
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  I: Integer;
+
+  function Run: string;
+  begin
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := IntToStr(Ord(E.Code)) + ' ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Source := TLandrixXmlXPathTree.Create;
+  try
+    Source.LoadFromUtf8(U('<doc/>'));
+    for I := Low(Sheets) to High(Sheets) do
+    begin
+      Sheet := TLandrixXmlXsltStylesheet.Create;
+      T := nil;
+      try
+        Sheet.LoadFromUtf8(U(Head + Sheets[I] + '</xsl:stylesheet>'), U('urn:test'));
+        T := TLandrixXmlXsltTransformer.Create(Sheet);
+        CheckEqualsStr('<r>1</r>', Run, 'sheet ' + IntToStr(I) + ' within MaxDepth');
+        T.MaxDepth := 1;
+        CheckEqualsStr(IntToStr(Ord(xecLimit)) + ' FOER0000', Run,
+          'sheet ' + IntToStr(I) + ': MaxDepth while matching');
+      finally
+        T.Free;
+        Sheet.Free;
+      end;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
 { The default stack budget (3/4 of the program's stack on Windows) against
   every kind of recursion, with MaxDepth and MaxTemplateDepth out of the
   way: each stops with FOER0000 (xecLimit) instead of overflowing the
@@ -1980,6 +2048,7 @@ end;
 procedure Register;
 begin
   RegisterTest('Xslt.FileUris', TestFileUris);
+  RegisterTest('Xslt.MatchLimit', TestMatchLimit);
   RegisterTest('Xslt.InitialMode', TestInitialMode);
   RegisterTest('Xslt.NestedPattern', TestNestedPattern);
   RegisterTest('Xslt.KeysOutsideCodePage', TestKeysOutsideCodePage);

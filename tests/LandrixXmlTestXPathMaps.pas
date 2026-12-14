@@ -342,6 +342,66 @@ begin
   end;
 end;
 
+{ a value shared by both members of an array on each of 60 levels (2^60
+  paths) against a type 61 levels deep: each value is read once per
+  type, else the test would never end; a map the same way }
+procedure TestSharedMatch;
+const
+  Levels = 60;
+var
+  F: TFixture;
+  A, M: TLandrixXmlXPathItem;
+  ArrayType, MapType, BadType: string;
+  I: Integer;
+  Lazy: TLandrixXmlXPathExpression;
+begin
+  F := TFixture.Create;
+  try
+    A := LandrixXmlXPathMakeArray([One(F.Int(1))], nil);
+    M := LandrixXmlXPathMakeMap([F.Int(0)], [One(F.Int(1))], nil);
+    ArrayType := 'xs:integer';
+    BadType := 'xs:string';
+    MapType := 'xs:integer';
+    for I := 1 to Levels do
+    begin
+      A := LandrixXmlXPathMakeArray([One(A), One(A)], nil);
+      M := LandrixXmlXPathMakeMap([F.Int(1), F.Int(2)], [One(M), One(M)], nil);
+      ArrayType := 'array(' + ArrayType + ')';
+      BadType := 'array(' + BadType + ')';
+      MapType := 'map(xs:integer, ' + MapType + ')';
+    end;
+    ArrayType := 'array(' + ArrayType + ')';
+    BadType := 'array(' + BadType + ')';
+    MapType := 'map(xs:integer, ' + MapType + ')';
+    F.Evaluator.BindValue(F.SlotA, One(A));
+    F.Evaluator.BindValue(F.SlotM, One(M));
+    CheckEqualsStr('true', F.Text('$a instance of ' + ArrayType, nil), 'a shared array');
+    CheckEqualsStr('false', F.Text('$a instance of ' + BadType, nil), 'a shared array of another type');
+    CheckEqualsStr('true', F.Text('$m instance of ' + MapType, nil), 'a shared map');
+    CheckEqualsStr('true', F.Text('count(($a, $a, $m) treat as item()+) = 3 and ' +
+      'exists(function($x as ' + ArrayType + ') { $x }($a))', nil), 'a shared array as an argument');
+    { the limit: a level per call towards MaxDepth }
+    F.Evaluator.MaxDepth := 10;
+    CheckEqualsStr('error FOER0000', F.Text('$a instance of ' + ArrayType, nil), 'beyond MaxDepth');
+    { a lazy variable whose type check reached MaxDepth keeps no error:
+      read within a larger MaxDepth, it is checked again }
+    Lazy := TLandrixXmlXPathExpression.Create(U('[[1]]'), F.Context);
+    try
+      F.Evaluator.BindLazyAs(F.SlotB, Lazy, 0, LandrixXmlXPathParseSequenceType(U('array(array(xs:integer))'),
+        F.Context));
+      F.Evaluator.MaxDepth := 1;
+      CheckEqualsStr('error FOER0000', F.Text('$b?1?1', nil), 'a lazy variable checked beyond MaxDepth');
+      F.Evaluator.MaxDepth := 2;
+      CheckEqualsStr('1', F.Text('$b?1?1', nil), 'the same variable within a larger MaxDepth');
+      F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+    finally
+      Lazy.Free;
+    end;
+  finally
+    F.Free;
+  end;
+end;
+
 { maps and arrays in expressions: the guards }
 procedure TestGuards;
 var
@@ -374,8 +434,9 @@ begin
     CheckEqualsStr('1 1', F.Text('function-arity($m), function-arity($a)', nil), 'the arity');
     CheckEqualsStr('false false', F.Text('$m instance of function(item(), item()) as item()*, ' +
       '$a instance of function() as item()*', nil), 'instance of a function test of another arity');
-    CheckEqualsStr('unsupported', F.Text('$m instance of function(item()) as item()*', nil),
-      'instance of a function test of arity 1 (with the types of maps)');
+    CheckEqualsStr('false true true', F.Text('$m instance of function(item()) as item()*, ' +
+      '$m instance of function(xs:string) as xs:integer?, $a instance of function(xs:integer) as xs:integer', nil),
+      'instance of a function test of arity 1');
     CheckEqualsStr('0 0', F.Text('count(function-name($m)), count(function-name($a))', nil), 'no name');
     CheckEqualsStr('2', F.Text('$m(1)', nil), 'a map called');
     CheckEqualsStr('2', F.Text('$m(1.0)', nil), 'a map called with the same key');
@@ -533,6 +594,16 @@ begin
     CheckEqualsStr('error FOER0000', F.Text('$m(1)', Second), 'a map called in another evaluator');
     CheckEqualsStr('error FOER0000', F.Text('deep-equal($a, $a)', Second), 'deep-equal in another evaluator');
     CheckEqualsStr('1', F.Text('$b(1)', Second), 'atomic values only: free');
+    { typed tests read the content (map(*), array(*) do not) }
+    CheckEqualsStr('true', F.Text('$a instance of array(element(a))', nil), 'a typed test in its evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('$a instance of array(element(a))', Second),
+      'a typed test in another evaluator');
+    CheckEqualsStr('true', F.Text('$a instance of array(*)', Second), 'array(*) in another evaluator');
+    CheckEqualsStr('false', F.Text('$b instance of array(xs:integer)', Second), 'atomic values typed: free');
+    CheckEqualsStr('1', F.Text('function($g as function(xs:integer) as item()?) {1}($m)', nil),
+      'a map as a function test in its evaluator');
+    CheckEqualsStr('error FOER0000', F.Text('function($g as function(xs:integer) as item()?) {1}($m)', Second),
+      'a map as a function test in another evaluator');
     { the routines that read them check the evaluator }
     CheckEqualsStr('FOER0000', ReadError(Second, A), 'the members read with another evaluator');
     CheckEqualsStr('FOER0000', ReadError(Second, M), 'the entries read with another evaluator');
@@ -587,6 +658,7 @@ begin
   RegisterTest('XPathMaps.Reading', TestReading);
   RegisterTest('XPathMaps.Storage', TestStorage);
   RegisterTest('XPathMaps.DeepNesting', TestDeepNesting);
+  RegisterTest('XPathMaps.SharedMatch', TestSharedMatch);
   RegisterTest('XPathMaps.Guards', TestGuards);
   RegisterTest('XPathMaps.Owners', TestOwners);
   RegisterTest('XPathMaps.Compatibility', TestCompatibility);

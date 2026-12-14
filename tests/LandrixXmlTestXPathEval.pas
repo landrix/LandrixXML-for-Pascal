@@ -322,7 +322,8 @@ begin
       ours.txt or c.txt would let a return to Saxon's result pass) }
     CheckEquals(2, Checked, 'partialapply: the cases of ours.txt checked (mark ' +
       'partial-application-focus)');
-    CheckEquals(4, CheckedMaps, 'maps: the cases of ours.txt checked (mark map-key-zone)');
+    CheckEquals(8, CheckedMaps, 'maps: the cases of ours.txt checked (marks map-key-zone, ' +
+      'array-function-subtype)');
   finally
     Names.Free;
   end;
@@ -3739,14 +3740,13 @@ begin
     CheckEqualsStr('0 0', CallIn(First, Empty), 'a focus-dependent host function gets no focus');
     CheckEqualsStr('', ErrorIn('/r/a ! function($n) { local-name($n) }(.)'), 'the focus as an argument');
     { a typed function parameter coerces the argument; a function test of
-      other parameter types; not supported yet: a test with map types
-      the rules of maps decide }
+      other parameter types; one with map types }
     CheckEqualsStr('5', ValueOf(U('function($a as function() as xs:integer) { $a() }(function() {5})')),
       'a typed function parameter');
     CheckEqualsStr('false',
       ValueOf(U('function($a as xs:integer) {$a} instance of function(xs:decimal) as item()*')),
       'a function test of other parameter types');
-    CheckEqualsStr('unsupported', ValueOf(U('function($a as map(xs:string, item()*)) {1} instance of ' +
+    CheckEqualsStr('true', ValueOf(U('function($a as map(xs:string, item()*)) {1} instance of ' +
       'function(map(xs:string, item()*)) as item()*')), 'a function test with typed map tests');
     { decided from the declared types }
     UseCall('$f instance of function(xs:integer) as xs:integer');

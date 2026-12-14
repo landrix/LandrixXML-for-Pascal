@@ -3,7 +3,9 @@
 # regular expression for the results ("OURS || SAXON", items separated by
 # " | "), "=same items" (the same items in another order) or "=types A B"
 # (the same items, but some of type A here and B in Saxon with the same
-# value), one per line;
+# value) or "=operand error" (for "(E instance of T)": an error here where
+# Saxon gives a boolean, and E alone raises the same error here), one per
+# line;
 # a value or error code difference of an expression the regular expression
 # finds (and whose results match) is counted under CATEGORY instead of as
 # a finding, and listed under it in build/fuzz-xpath/findings.txt. Every
@@ -42,3 +44,9 @@ saxon-order-after-parent /\.\.\)*/	=same items
 # substring() with a fractional start: '' (substring('ax', 2.2)) or a Java
 # exception (substring('10', 0.1)) in Saxon; and an infinite length
 # (substring('abc', 2, xs:double('INF'))), also a Java exception there.
+# The evaluator evaluates the map or array constructor of an instance-of
+# test (generated as "(CONSTRUCTOR instance of TYPE)"), so an error in its
+# content is raised, where Saxon gives a boolean; XPath 3.1 section 2.3.4
+# allows both. Only when the constructor alone raises the same error here
+# ("=operand error"), so an error of the type check itself is still found
+evaluator-constructor-instance-of ^\((?:\[|array \{ |map \{ ')	=operand error

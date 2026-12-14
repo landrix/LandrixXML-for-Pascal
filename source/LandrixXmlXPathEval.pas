@@ -331,6 +331,15 @@ type
     FDepth: Integer;
     FMaxDepth: Integer;
     FMaxStackBytes: Integer;
+    { the maps and arrays (payloads) found to match a map, array or
+      function type (its parts) within one outermost match of a sequence
+      or of maps and arrays (FMatchLevel > 0, Inc(FMatchLevel)): an open
+      addressing table, nil for a free slot, so a value shared by many
+      members or items is read once per type }
+    FMatchValues: array of Pointer;
+    FMatchTypes: array of Pointer;
+    FMatchCount: Integer;
+    FMatchLevel: Integer;
     { the stack address at the outermost user function call }
     FStackBase: Pointer;
     { evaluations running within each other (host functions may start
@@ -427,6 +436,11 @@ type
     function TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
     function NodeMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
     function SequenceMatches(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType): Boolean;
+    { the table of FMatchValues (ContainerMatches) }
+    function MatchFound(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    procedure MatchAdd(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType);
+    procedure MatchClear;
+    procedure MatchLeave;
     function RootOf(Node: Integer): Integer;
     { RootOf for "/": XPDY0050 if the root is no document node }
     function DocumentRootOf(Node: Integer): Integer;
@@ -595,9 +609,10 @@ type
       array; FOER0000 for an array bound to another evaluator }
     function FlattenArrays(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { the call of a map (its value for the key) or an array (its member
-      at the position) as a function item }
+      at the position) as a function item; Compatible: in XPath 1.0
+      compatibility mode (the first item of the argument) }
     function CallContainer(const Item: TLandrixXmlXPathItem;
-      const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+      const Args: array of TLandrixXmlXPathSequence; Compatible: Boolean): TLandrixXmlXPathSequence;
     { the constructors of maps and arrays and the lookup operator ?
       (XPath 3.1) }
     procedure EvalMapConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -948,9 +963,6 @@ type
     constructor Create(const AUri, APrefix, ALocal: TLandrixXmlUtf8);
     function Instance: TObject;
   end;
-
-  { stUnknown: a map or array type takes part, whose rules come later }
-  TSubtype = (stNo, stYes, stUnknown);
 
   { The signature of a function item: the parameter types and the result
     type (no "as": item()*). }
@@ -2471,16 +2483,6 @@ begin
   Result := T = xikAnyAtomic;
 end;
 
-function SubtypeAnd(A, B: TSubtype): TSubtype;
-begin
-  if (A = stNo) or (B = stNo) then
-    Result := stNo
-  else if (A = stUnknown) or (B = stUnknown) then
-    Result := stUnknown
-  else
-    Result := stYes;
-end;
-
 { item()* with "as" }
 function AnySequenceType: TLandrixXmlXPathSequenceType;
 begin
@@ -2609,52 +2611,135 @@ begin
     end;
 end;
 
-function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype; forward;
+function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean; forward;
 
 { The function test A within the function test B: B is function(*), or
   both have the same number of parameters, each parameter type of B
   within A's (contravariant) and A's result type within B's. }
-function FunctionTestSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype;
+function FunctionTestSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 var
   I, N: Integer;
 begin
+  Result := True;
   if B.Parts = nil then
-  begin
-    Result := stYes;
     Exit;
-  end;
   N := LandrixXmlXPathTypePartCount(B);
-  if (A.Parts = nil) or (LandrixXmlXPathTypePartCount(A) <> N) then
-  begin
-    Result := stNo;
-    Exit;
-  end;
-  Result := SequenceSubtype(LandrixXmlXPathTypePart(A, N - 1), LandrixXmlXPathTypePart(B, N - 1));
+  Result := (A.Parts <> nil) and (LandrixXmlXPathTypePartCount(A) = N) and
+    SequenceSubtype(LandrixXmlXPathTypePart(A, N - 1), LandrixXmlXPathTypePart(B, N - 1));
   I := 0;
-  while (Result <> stNo) and (I < N - 1) do
+  while Result and (I < N - 1) do
   begin
-    Result := SubtypeAnd(Result, SequenceSubtype(LandrixXmlXPathTypePart(B, I), LandrixXmlXPathTypePart(A, I)));
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(B, I), LandrixXmlXPathTypePart(A, I));
     Inc(I);
   end;
 end;
 
-{ The item type A within the item type B (the occurrences aside). }
-function ItemTypeSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype;
+{ the atomic type Kind, exactly one }
+function SingleAtomicType(Kind: TLandrixXmlXPathItemKind): TLandrixXmlXPathSequenceType;
 begin
-  Result := stNo;
+  Result := AnySequenceType;
+  Result.Kind := xtkAtomic;
+  Result.AtomicType := Kind;
+  Result.Occurrence := xocOne;
+end;
+
+{ T? (T or the empty sequence) }
+function OptionalType(const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequenceType;
+begin
+  Result := T;
+  if not T.Declared or (T.Kind = xtkEmpty) then
+    Exit;
+  case T.Occurrence of
+    xocOne: Result.Occurrence := xocOptional;
+    xocOneOrMore: Result.Occurrence := xocMany;
+  else
+    { ? and * already take it }
+  end;
+end;
+
+{ The value type of a map test, the member type of an array test:
+  item()* for map(*) and array(*). }
+function ContainerContentType(const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequenceType;
+begin
+  if T.Parts = nil then
+    Result := AnySequenceType
+  else
+    Result := LandrixXmlXPathTypePart(T, LandrixXmlXPathTypePartCount(T) - 1);
+end;
+
+{ The key type of a map test: xs:anyAtomicType for map(*) }
+function MapKeyKind(const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathItemKind;
+begin
+  if T.Parts = nil then
+    Result := xikAnyAtomic
+  else
+    Result := LandrixXmlXPathTypePart(T, 0).AtomicType;
+end;
+
+{ item()* (any number of any items) }
+function IsAnySequence(const T: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := not T.Declared or (T.Kind = xtkAnyItem) and (T.Occurrence = xocMany);
+end;
+
+{ The parameter type of the function test T (one parameter) takes the
+  keys of a map (xs:anyAtomicType) or the positions of an array
+  (xs:integer): a map of map(K, V) is a function(xs:anyAtomicType) as V?,
+  an array of array(X) a function(xs:integer) as X (XPath 3.1 sections
+  2.5.5.8, 2.5.5.9). }
+function ContainerParamWithin(ContainerKind: TLandrixXmlXPathTypeKind; const T: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  if ContainerKind = xtkMap then
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, 0), SingleAtomicType(xikAnyAtomic))
+  else
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, 0), SingleAtomicType(xikInteger));
+end;
+
+{ The map or array test A within the item type B (not item()): XPath 3.1
+  section 2.5.6.2, map(*) taken as map(xs:anyAtomicType, item()*) and
+  array(*) as array(item()*) (as Saxon: they match the same values).
+  Within function tests through the function signatures
+  function(xs:anyAtomicType) as V? and function(xs:integer) as X, the
+  parameter rule included: array(X) is within function(xs:integer) as X.
+  Saxon difference: array-function-subtype. }
+function ContainerTestSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := False;
+  if B.Kind = xtkFunction then
+  begin
+    if B.Parts = nil then
+      Result := True
+    else if LandrixXmlXPathTypePartCount(B) = 2 then
+    begin
+      Result := ContainerParamWithin(A.Kind, B);
+      if Result and (A.Kind = xtkMap) then
+        Result := SequenceSubtype(OptionalType(ContainerContentType(A)), LandrixXmlXPathTypePart(B, 1))
+      else if Result then
+        Result := SequenceSubtype(ContainerContentType(A), LandrixXmlXPathTypePart(B, 1));
+    end;
+  end
+  else if B.Kind = A.Kind then
+  begin
+    if B.Parts = nil then
+      Result := True
+    else if A.Kind = xtkMap then
+      Result := AtomicSubtype(MapKeyKind(A), LandrixXmlXPathTypePart(B, 0).AtomicType) and
+        SequenceSubtype(ContainerContentType(A), LandrixXmlXPathTypePart(B, 1))
+    else
+      Result := SequenceSubtype(ContainerContentType(A), LandrixXmlXPathTypePart(B, 0));
+  end;
+end;
+
+{ The item type A within the item type B (the occurrences aside). }
+function ItemTypeSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := False;
   if B.Kind = xtkAnyItem then
-    Result := stYes
+    Result := True
   else if A.Kind = xtkAnyItem then
     { item() is within no other item type }
   else if A.Kind in [xtkMap, xtkArray] then
-  begin
-    { a map or an array is a function: within function(*); the rest is
-      for the rules of maps and arrays }
-    if (B.Kind = xtkFunction) and (B.Parts = nil) or (B.Kind = A.Kind) and (B.Parts = nil) then
-      Result := stYes
-    else if (B.Kind = xtkFunction) or (B.Kind = A.Kind) then
-      Result := stUnknown;
-  end
+    Result := ContainerTestSubtype(A, B)
   else if B.Kind in [xtkMap, xtkArray] then
     { no function test, atomic type or kind test is within a map or
       array test }
@@ -2662,19 +2747,14 @@ begin
     { an atomic type, a kind test and a function test are disjoint }
   else
     case A.Kind of
-      xtkAtomic:
-        if AtomicSubtype(A.AtomicType, B.AtomicType) then
-          Result := stYes;
-      xtkNode:
-        if NodeTestSubtype(A, B) then
-          Result := stYes;
-      xtkFunction:
-        Result := FunctionTestSubtype(A, B);
+      xtkAtomic: Result := AtomicSubtype(A.AtomicType, B.AtomicType);
+      xtkNode: Result := NodeTestSubtype(A, B);
+      xtkFunction: Result := FunctionTestSubtype(A, B);
     end;
 end;
 
 { subtype(A, B) of two sequence types (no "as": item()*). }
-function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): TSubtype;
+function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 const
   Within: array[TLandrixXmlXPathOccurrence, TLandrixXmlXPathOccurrence] of Boolean = (
     { xocOne in: One, Optional, Many, OneOrMore }
@@ -2687,39 +2767,29 @@ const
     (False, False, True, True));
 begin
   if not B.Declared or (B.Kind = xtkAnyItem) and (B.Occurrence = xocMany) then
-    Result := stYes
+    Result := True
   else if not A.Declared then
-    Result := stNo
+    Result := False
   else if A.Kind = xtkEmpty then
-  begin
-    if (B.Kind = xtkEmpty) or (B.Occurrence in [xocOptional, xocMany]) then
-      Result := stYes
-    else
-      Result := stNo;
-  end
+    Result := (B.Kind = xtkEmpty) or (B.Occurrence in [xocOptional, xocMany])
   else if (B.Kind = xtkEmpty) or not Within[A.Occurrence, B.Occurrence] then
-    Result := stNo
+    Result := False
   else
     Result := ItemTypeSubtype(A, B);
 end;
 
 { The signature S within the function test T (T.Parts set): the same
   number of parameters, each of T's within S's, S's result within T's. }
-function SignatureSubtype(const S: TFunctionSignature; const T: TLandrixXmlXPathSequenceType): TSubtype;
+function SignatureSubtype(const S: TFunctionSignature; const T: TLandrixXmlXPathSequenceType): Boolean;
 var
   I, N: Integer;
 begin
   N := LandrixXmlXPathTypePartCount(T) - 1;
-  if Integer(Length(S.Params)) <> N then
-  begin
-    Result := stNo;
-    Exit;
-  end;
-  Result := SequenceSubtype(S.ResultType, LandrixXmlXPathTypePart(T, N));
+  Result := (Integer(Length(S.Params)) = N) and SequenceSubtype(S.ResultType, LandrixXmlXPathTypePart(T, N));
   I := 0;
-  while (Result <> stNo) and (I < N) do
+  while Result and (I < N) do
   begin
-    Result := SubtypeAnd(Result, SequenceSubtype(LandrixXmlXPathTypePart(T, I), S.Params[I]));
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, I), S.Params[I]);
     Inc(I);
   end;
 end;
@@ -2883,82 +2953,284 @@ begin
   end;
 end;
 
-{ A function item within the function test T: function(*) takes every
-  one, a typed test one of the same arity whose signature is within it. }
-function FunctionItemSubtype(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
-  const T: TLandrixXmlXPathSequenceType): TSubtype;
+{ --- the matches found within one outermost match of maps and arrays --- }
+
+{ a hash of the pair (the low bytes of both addresses, read without a
+  pointer cast) }
+function MatchHash(V, T: Pointer; Mask: Integer): Integer;
 var
-  F: TFunctionValue;
+  A, B: Cardinal;
 begin
-  Result := stNo;
-  if not (Item.Kind in LandrixXmlXPathFunctionItemKinds) then
-    Exit;
-  if T.Parts = nil then
-  begin
-    Result := stYes;
-    Exit;
-  end;
-  { a map or array (arity 1) against a typed function test: of another
-    arity no instance; of arity 1 decided with the types of maps and
-    arrays }
-  if Item.Kind <> xikFunction then
-  begin
-    if LandrixXmlXPathTypePartCount(T) = 2 then
-      Result := stUnknown;
-    Exit;
-  end;
-  F := ItemFunction(Item);
-  if F.Arity <> LandrixXmlXPathTypePartCount(T) - 1 then
-    Exit;
-  Result := SignatureSubtype(ItemSignature(E, F), T);
+  A := 0;
+  B := 0;
+  Move(V, A, SizeOf(Cardinal));
+  Move(T, B, SizeOf(Cardinal));
+  Result := Integer(((A shr 4) xor (B shr 3) xor (A shr 13)) and Cardinal(Mask));
 end;
 
-{ instance of: a subtype test that involves a map or array type, or a
-  map or array against a typed function test, is not decided yet
-  (FOER0000, unsupported) }
+function TLandrixXmlXPathEvaluator.MatchFound(const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  I, Mask: Integer;
+  V, P: Pointer;
+begin
+  Result := False;
+  if FMatchCount = 0 then
+    Exit;
+  V := Pointer(Item.Payload);
+  P := Pointer(T.Parts);
+  Mask := Integer(Length(FMatchValues)) - 1;
+  I := MatchHash(V, P, Mask);
+  while FMatchValues[I] <> nil do
+  begin
+    if (FMatchValues[I] = V) and (FMatchTypes[I] = P) then
+    begin
+      Result := True;
+      Exit;
+    end;
+    I := (I + 1) and Mask;
+  end;
+end;
+
+procedure TLandrixXmlXPathEvaluator.MatchAdd(const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType);
+var
+  OldValues, OldTypes: array of Pointer;
+  I, J, Mask: Integer;
+begin
+  if 2 * (FMatchCount + 1) > Length(FMatchValues) then
+  begin
+    { grown to twice the size, the pairs put in again }
+    { copied one by one: the fields have their own array types }
+    OldValues := nil;
+    OldTypes := nil;
+    SetLength(OldValues, Length(FMatchValues));
+    SetLength(OldTypes, Length(FMatchValues));
+    for I := 0 to Integer(Length(FMatchValues)) - 1 do
+    begin
+      OldValues[I] := FMatchValues[I];
+      OldTypes[I] := FMatchTypes[I];
+    end;
+    FMatchValues := nil;
+    FMatchTypes := nil;
+    if Length(OldValues) = 0 then
+      I := 64
+    else
+      I := 2 * Integer(Length(OldValues));
+    try
+      SetLength(FMatchValues, I);
+      SetLength(FMatchTypes, I);
+    except
+      { both tables empty again, nothing remembered }
+      MatchClear;
+      raise;
+    end;
+    Mask := I - 1;
+    for I := 0 to Integer(Length(OldValues)) - 1 do
+      if OldValues[I] <> nil then
+      begin
+        J := MatchHash(OldValues[I], OldTypes[I], Mask);
+        while FMatchValues[J] <> nil do
+          J := (J + 1) and Mask;
+        FMatchValues[J] := OldValues[I];
+        FMatchTypes[J] := OldTypes[I];
+      end;
+  end;
+  Mask := Integer(Length(FMatchValues)) - 1;
+  J := MatchHash(Pointer(Item.Payload), Pointer(T.Parts), Mask);
+  while FMatchValues[J] <> nil do
+    J := (J + 1) and Mask;
+  FMatchValues[J] := Pointer(Item.Payload);
+  FMatchTypes[J] := Pointer(T.Parts);
+  Inc(FMatchCount);
+end;
+
+procedure TLandrixXmlXPathEvaluator.MatchClear;
+begin
+  FMatchValues := nil;
+  FMatchTypes := nil;
+  FMatchCount := 0;
+end;
+
+{ the end of a match that began with Inc(FMatchLevel): the table
+  emptied after the outermost one }
+procedure TLandrixXmlXPathEvaluator.MatchLeave;
+begin
+  Dec(FMatchLevel);
+  if FMatchLevel = 0 then
+    MatchClear;
+end;
+
+{ the type kind of a map or array item }
+function ContainerTypeKind(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathTypeKind;
+begin
+  if Item.Kind = xikMap then
+    Result := xtkMap
+  else
+    Result := xtkArray;
+end;
+
+{ The map or array Item matches the map or array test T, or the typed
+  function test T of one parameter (XPath 3.1 sections 2.5.5.7 to
+  2.5.5.9): map(K, V) every key of K, every value of V; array(X) every
+  member of X; function(P) as R through the signature of Item,
+  function(xs:anyAtomicType) as V? of a map, function(xs:integer) as X
+  of an array (P within xs:anyAtomicType or xs:integer, and the empty
+  sequence and every value of a map within R, every member of an array).
+  Nothing is converted. The values are read to the depth of T only (one
+  level per nested map or array test), each level counted as a call
+  towards MaxDepth and MaxStackBytes, so a deeply nested type stops
+  cleanly. }
+function ContainerMatches(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  KeyKind: TLandrixXmlXPathItemKind;
+  ValueType: TLandrixXmlXPathSequenceType;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  AnyKey, AnyValue, Nested: Boolean;
+  I: Integer;
+begin
+  if T.Kind = xtkFunction then
+  begin
+    Result := Item.Kind in [xikMap, xikArray];
+    if not Result or (T.Parts = nil) then
+      Exit;
+    Result := (LandrixXmlXPathTypePartCount(T) = 2) and ContainerParamWithin(ContainerTypeKind(Item), T);
+    if not Result then
+      Exit;
+    ValueType := LandrixXmlXPathTypePart(T, 1);
+    { the empty sequence of a key that the map does not have }
+    if Item.Kind = xikMap then
+      Result := E.SequenceMatches(LandrixXmlXPathEmpty, ValueType);
+    KeyKind := xikAnyAtomic;
+  end
+  else
+  begin
+    if T.Kind = xtkMap then
+      Result := Item.Kind = xikMap
+    else
+      Result := Item.Kind = xikArray;
+    if not Result or (T.Parts = nil) then
+      Exit;
+    ValueType := ContainerContentType(T);
+    if T.Kind = xtkMap then
+      KeyKind := LandrixXmlXPathTypePart(T, 0).AtomicType
+    else
+      KeyKind := xikAnyAtomic;
+  end;
+  AnyKey := KeyKind = xikAnyAtomic;
+  AnyValue := IsAnySequence(ValueType);
+  { Result is False here for a map whose missing keys do not match a
+    function test's result type: decided without its content }
+  if not Result or AnyKey and AnyValue then
+    Exit;
+  E.CheckContainer(Item);
+  if E.MatchFound(Item, T) then
+    Exit;
+  { remembered only within an outer match (a sequence or a map or
+    array): the outermost item alone is never looked up again }
+  Nested := E.FMatchLevel > 0;
+  Keys := nil;
+  Values := nil;
+  if Item.Kind = xikMap then
+    ItemMap(Item).GetEntries(Keys, Values)
+  else
+    ArrayMembersOf(ItemArray(Item), Values);
+  { each level a call towards MaxDepth (a limit, xecLimit, so that a
+    declaration does not report it as its type error) and the stack
+    budget }
+  if E.FDepth >= E.FMaxDepth then
+    raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'maps and arrays matched against ' +
+      'types nested deeper than ' + IntToStr(E.FMaxDepth), 0, 0);
+  E.EnterUser(@Keys);
+  Inc(E.FDepth);
+  Inc(E.FMatchLevel);
+  try
+    I := 0;
+    while Result and (I < Integer(Length(Values))) do
+    begin
+      if not AnyKey then
+        Result := AtomicKindMatches(Keys[I].Kind, KeyKind);
+      if Result and not AnyValue then
+        Result := E.SequenceMatches(Values[I], ValueType);
+      Inc(I);
+    end;
+    if Result and Nested then
+      E.MatchAdd(Item, T);
+  finally
+    Dec(E.FDepth);
+    E.MatchLeave;
+  end;
+end;
+
+{ A function item, map or array matches the function test T: function(*)
+  every one, a typed test a function item of the same arity whose
+  signature is within it, a map or array by ContainerMatches. }
 function FunctionItemMatches(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
   const T: TLandrixXmlXPathSequenceType): Boolean;
 var
-  R: TSubtype;
+  F: TFunctionValue;
 begin
-  R := FunctionItemSubtype(E, Item, T);
-  if R = stUnknown then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a test against the function type ' +
-      LandrixXmlXPathSequenceTypeName(T) + ' with map or array types is not supported yet', 0, 0);
-  Result := R = stYes;
+  Result := Item.Kind in LandrixXmlXPathFunctionItemKinds;
+  if not Result or (T.Parts = nil) then
+    Exit;
+  if Item.Kind <> xikFunction then
+  begin
+    Result := ContainerMatches(E, Item, T);
+    Exit;
+  end;
+  F := ItemFunction(Item);
+  Result := (F.Arity = LandrixXmlXPathTypePartCount(T) - 1) and SignatureSubtype(ItemSignature(E, F), T);
 end;
 
-{ Function coercion (XPath 3.1 section 3.1.5.3): a function item of the
-  arity of the typed function test T whose signature is not within T (as
-  Saxon, one that is stays as it is) becomes a coerced function: T's
-  signature, the name and arity of the original, which it calls with the
-  arguments converted to T's parameter types, its result converted to
-  T's result type (the errors at the call). A function item coerced to
-  the same type again stays as it is. }
+{ Function coercion (XPath 3.1 section 3.1.5.3): a function item, map or
+  array of the arity of the typed function test T that does not match T
+  becomes a coerced function (as Saxon, one that matches stays as it is,
+  a map or array too: the specification wraps every one): T's signature,
+  the name and arity of the original, which it calls with the arguments
+  converted to T's parameter types, its result converted to T's result
+  type (the errors at the call). A function item coerced to the same
+  type again stays as it is. }
 function CoerceFunction(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
   const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathItem;
 var
   F, W: TFunctionValue;
 begin
   Result := Item;
-  if FunctionItemSubtype(E, Item, T) = stYes then
+  if FunctionItemMatches(E, Item, T) then
     Exit;
-  F := ItemFunction(Item);
   W := TFunctionValue.Create;
   InitItem(Result, xikFunction);
   Result.Payload := W;
   W.Kind := fkCoerced;
+  W.Target := Item;
+  W.CoercedType := T;
+  W.CoercedType.Occurrence := xocOne;
+  W.FocusNode := -1;
+  W.FocusItem := LandrixXmlXPathEmpty;
+  if Item.Kind = xikMap then
+  begin
+    { anonymous, bound as the map }
+    W.Arity := 1;
+    W.Owner := ItemMap(Item).Owner;
+    W.ContextOwner := ItemMap(Item).ContextOwner;
+    Exit;
+  end;
+  if Item.Kind = xikArray then
+  begin
+    W.Arity := 1;
+    W.Owner := ItemArray(Item).Owner;
+    W.ContextOwner := ItemArray(Item).ContextOwner;
+    Exit;
+  end;
+  F := ItemFunction(Item);
   W.Arity := F.Arity;
   W.NamespaceUri := F.NamespaceUri;
   W.Prefix := F.Prefix;
   W.LocalName := F.LocalName;
-  W.Target := Item;
-  W.CoercedType := T;
-  W.CoercedType.Occurrence := xocOne;
   W.Owner := F.Owner;
   W.ContextOwner := F.ContextOwner;
-  W.FocusNode := -1;
-  W.FocusItem := LandrixXmlXPathEmpty;
 end;
 
 { The call of a coerced function: the arguments converted to the
@@ -2979,7 +3251,12 @@ begin
     SetLength(Values, Length(Args));
     for I := 0 to Integer(Length(Args)) - 1 do
       Values[I] := E.ConvertTo(Args[I], LandrixXmlXPathTypePart(F.CoercedType, I), FunctionItemName(F), False);
-    Result := E.CallFunctionItem(F.Target, Values);
+    { a map or array called without the XPath 1.0 conversion: the key or
+      position one atomic value }
+    if F.Target.Kind <> xikFunction then
+      Result := E.CallContainer(F.Target, Values, False)
+    else
+      Result := E.CallFunctionItem(F.Target, Values);
     Result := E.ConvertTo(Result, LandrixXmlXPathTypePart(F.CoercedType, F.Arity), FunctionItemName(F), False);
   finally
     Dec(E.FDepth);
@@ -3024,19 +3301,6 @@ begin
   end;
 end;
 
-{ An item within map(*) or array(*); a typed map or array test on a map
-  or array is not decided yet (FOER0000, unsupported) }
-function ContainerMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
-begin
-  if T.Kind = xtkMap then
-    Result := Item.Kind = xikMap
-  else
-    Result := Item.Kind = xikArray;
-  if Result and (T.Parts <> nil) then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a test against the type ' +
-      LandrixXmlXPathSequenceTypeName(T) + ' is not supported yet', 0, 0);
-end;
-
 { SequenceType matching: instance of, treat as. }
 function TLandrixXmlXPathEvaluator.SequenceMatches(const S: TLandrixXmlXPathSequence;
   const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -3046,6 +3310,18 @@ begin
   if T.Kind = xtkEmpty then
   begin
     Result := S.Count = 0;
+    Exit;
+  end;
+  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray]) then
+  begin
+    { the items one match: a map or array that several items share is
+      read once }
+    Inc(FMatchLevel);
+    try
+      Result := SequenceMatches(S, T);
+    finally
+      MatchLeave;
+    end;
     Exit;
   end;
   case T.Occurrence of
@@ -3063,7 +3339,7 @@ begin
       xtkAtomic: Result := not (S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds) and
         AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
       xtkFunction: Result := FunctionItemMatches(Self, S.Items[I], T);
-      xtkMap, xtkArray: Result := ContainerMatches(S.Items[I], T);
+      xtkMap, xtkArray: Result := ContainerMatches(Self, S.Items[I], T);
     else
       { item() }
     end;
@@ -3427,6 +3703,13 @@ begin
             on E: ELandrixXmlXPathError do
             begin
               P := SlotRef(Slot);
+              if IsLimitStop(E) then
+              begin
+                { a limit of the type check (maps and arrays nested
+                  deeper than MaxDepth): checked again next time }
+                P^.State := xssLazy;
+                raise;
+              end;
               P^.State := xssError;
               P^.ErrorCode := E.XPathCode;
               P^.ErrorMessage := E.Message;
@@ -7262,7 +7545,7 @@ var
 begin
   if Item.Kind <> xikFunction then
   begin
-    Result := CallContainer(Item, Args);
+    Result := CallContainer(Item, Args, Xp10);
     Exit;
   end;
   F := ItemFunction(Item);

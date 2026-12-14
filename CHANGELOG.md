@@ -21,6 +21,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   zones compare on the time line (op:same-key), where Saxon ignores the
   offset (README list "XSLT: the specification, not Saxon").
   In the Saxon profile 19,258 of 20,768 QT3 cases pass (was 18,998).
+- Typed map and array tests in the `xppSaxon` profile (also XSLT `as`
+  attributes): `map(K, V)` and `array(T)` in `instance of`, `treat as`
+  and declared types match by their keys, values and members, nothing
+  converted (no promotion or cast inside). A value that does not match
+  makes `instance of` false, `treat as` XPDY0050, and a declared
+  parameter, variable or result XPTY0004 or the XSLT type error of the
+  declaration; maps and arrays match typed
+  function tests through their signatures `function(xs:anyAtomicType)
+  as V?` and `function(xs:integer) as X`, and function coercion wraps
+  one that does not match (it stays a map or array when it matches, as
+  Saxon). The subtype rules of maps and arrays compare declared types.
+  These tests raised an unsupported error (FOER0000) before. One place
+  follows XPath 3.1 instead of Saxon (README list, mark
+  `array-function-subtype`). In XPath 1.0 compatibility mode a key of a
+  map constructor takes the first item of its value, as Saxon (it was
+  XPTY0004).
+  In the Saxon profile 19,303 of 20,768 QT3 cases pass (was 19,258).
 
 ### Changed
 

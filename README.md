@@ -702,6 +702,11 @@ without such a comment and on a comment without an entry.
   `xs:gDay('---01Z')` and `xs:gDay('---01+01:00')` are two keys; Saxon
   compares their values without the time zone offset and finds one key
   (cases in `tests/data/xpath/maps/ours.txt`) (mark `map-key-zone`).
+- `array(X)` is within `function(xs:integer) as X` (XPath 3.1 section
+  2.5.6.2), so `function() as array(*) {[]}` is an instance of
+  `function() as function(xs:integer) as item()*`; Saxon says no when
+  the parameter type is `xs:integer` itself and yes for `xs:long` (cases
+  in `tests/data/xpath/maps/ours.txt`) (mark `array-function-subtype`).
 - An `xs:untypedAtomic` for a parameter of type `xs:numeric` is cast
   to `xs:double` (XPath 3.1 section 3.1.5.2), so `"+INF"` gives INF in
   every call; Saxon does so where a static call binds the argument
@@ -1047,7 +1052,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out); of 20,768
-  applicable cases 19,258 pass today. The XPath 3.0 parts it has so far:
+  applicable cases 19,303 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1114,12 +1119,9 @@ Differences from Xerces, also on purpose:
   if it cannot be); in a declared type an untyped value becomes an
   xs:double. Sequence types of XPath 3.1: `function(*)`,
   `function(T, ...) as R`, `map(*)`, `map(K, V)`, `array(*)`,
-  `array(T)` and parenthesized item types: every map is an instance of
-  `map(*)`, every array of `array(*)`; a test against a typed map or
-  array type (`map(xs:string, xs:integer)`, `array(xs:integer)`) on a
-  map or array raises an unsupported error (FOER0000) for now (the parts
-  of a parsed type: `LandrixXmlXPathTypePartCount`,
-  `LandrixXmlXPathTypePart`).
+  `array(T)` and parenthesized item types (the parts of a parsed type:
+  `LandrixXmlXPathTypePartCount`, `LandrixXmlXPathTypePart`); how maps
+  and arrays match them is described with maps and arrays below.
   Function items of XPath 3.0, so far named function references
   (`abs#1`, `fn:concat#3`, `Q{uri}local#2`, `xs:integer#1`, a user
   function of the static context), inline functions
@@ -1258,11 +1260,9 @@ Differences from Xerces, also on purpose:
   function item of another arity raises XPTY0004, in XSLT also where
   the declaration has a code of its own (XTTE0570, XTTE0590, XTTE0600,
   XTTE0505, XTTE0780), as Saxon. A wrapper belongs to the evaluator the
-  original belongs to. `instance of` with a typed function test whose
-  decision depends on a map or array type (a function item tested
-  against `function(map(*)) as item()*`) raises an unsupported error
-  (FOER0000) for now, as the typed map and array tests above; function
-  coercion to such a type wraps the item as it does for any other type.
+  original belongs to. Map and array types in the parameters and
+  results of function types are compared by the rules of maps and
+  arrays below.
   Partial function application (XPath 3.1 section 3.1.5.4): a static
   or dynamic call with the placeholder `?` for some arguments
   (`substring(?, 2, ?)`, `$f(1, ?)`, `f:add(?, 10)` of an XSLT
@@ -1314,7 +1314,43 @@ Differences from Xerces, also on purpose:
   map or array can also be partially applied (`[7](?)`, a function of
   one argument). In XPath 1.0 compatibility mode a dynamic call of a map
   or array takes the first item of its argument, as Saxon
-  (`[11, 22]((1, 2))` is 11).
+  (`[11, 22]((1, 2))` is 11), and so does a key of a map constructor
+  (`map{(1, 2): 0}?1` is 0); a map or array wrapped by function
+  coercion takes exactly one item there too (XPTY0004, as Saxon).
+  Sequence types with maps and arrays (XPath 3.1 sections 2.5.5.7 to
+  2.5.5.9, in `instance of`, `treat as` and every declared type): a map
+  is an instance of `map(*)`, of `map(K, V)` when every key is an
+  instance of `K` and every value of `V` (the empty map of every map
+  type), and of a function test `function(P) as R` when `P` is within
+  `xs:anyAtomicType` and the empty sequence and every value match `R`
+  (its signature is `function(xs:anyAtomicType) as V?`); an array is an
+  instance of `array(*)`, of `array(X)` when every member matches `X`,
+  and of `function(P) as R` when `P` is within `xs:integer` and every
+  member matches `R`. Nothing is converted on the way: a declared
+  `map(xs:string, xs:double)` does not promote an `xs:integer` value
+  nor cast an `xs:untypedAtomic` one (XPTY0004, as Saxon). A map or
+  array for a typed function test of one parameter that it does not
+  match is wrapped by function coercion (its calls convert the key and
+  the result; the wrapper is no map or array any more); one that matches
+  stays the map or array it is, as Saxon (XPath 3.1 wraps every one).
+  The subtype rules of section 2.5.6.2 compare declared types:
+  `map(K1, V1)` within `map(K2, V2)` when `K1` is within `K2` and `V1`
+  within `V2`, `array(X)` within `array(Y)` when `X` is within `Y`,
+  every `map(K, V)` within `map(*)`, every `array(X)` within `array(*)`,
+  both within `function(*)` and through their signatures within
+  function tests; `map(*)` counts as `map(xs:anyAtomicType,
+  item()*)` and `array(*)` as `array(item()*)` both ways, as Saxon
+  (section 2.5.6.2 has no rule for that). The check reads values only as deep as the
+  type goes (`array(array(*))` looks at two levels of an array nested
+  100,000 times), and each level counts against `MaxDepth` and the stack
+  budget, so a type nested deeper than `MaxDepth` stops cleanly
+  (FOER0000). `instance of` and `treat as` evaluate their operand, a
+  map or array constructor too, so an error in it is raised
+  (`[error()] instance of array(*)` is FOER0000; XPath 3.1 section 2.3.4
+  would also allow deciding from the constructor alone). A shared map or
+  array (the same value as several members or items) that matches is
+  read once per type within one test, so nesting shared values does not
+  multiply the work; one that does not match may be read again.
   The higher-order functions (F&O 3.1 section 16.2) convert their
   arguments to the declared types, so a callback goes through function
   coercion (`for-each`: `function(item()) as item()*`; `filter`:

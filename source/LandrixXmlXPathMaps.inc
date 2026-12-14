@@ -2210,7 +2210,7 @@ end;
   position: the member there (one atomic value, an untypedAtomic cast
   to xs:integer, an xs:integer from 1; FOAY0001 outside). }
 function TLandrixXmlXPathEvaluator.CallContainer(const Item: TLandrixXmlXPathItem;
-  const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+  const Args: array of TLandrixXmlXPathSequence; Compatible: Boolean): TLandrixXmlXPathSequence;
 var
   A: TLandrixXmlXPathSequence;
   K: TLandrixXmlXPathItem;
@@ -2226,7 +2226,7 @@ begin
   CheckContainer(Item);
   { XPath 1.0 compatibility mode: the first item of the argument, then
     atomized (an array there may still give more values), as Saxon }
-  if Xp10 and (Args[0].Count > 1) then
+  if Compatible and (Args[0].Count > 1) then
     A := Atomize(SingleSeq(Args[0].Items[0]))
   else
     A := Atomize(Args[0]);
@@ -2252,7 +2252,8 @@ begin
 end;
 
 { A map constructor: each key atomized to one atomic value (XPTY0004
-  otherwise), the value as it is; a key twice is XQDY0137 (both
+  otherwise; in XPath 1.0 compatibility mode the first item of the
+  key), the value as it is; a key twice is XQDY0137 (both
   compared as op:same-key). Built without copies. }
 procedure TLandrixXmlXPathEvaluator.EvalMapConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
@@ -2266,7 +2267,12 @@ begin
     I := 0;
     while I + 1 < Integer(Length(FNodes[Index].Children)) do
     begin
-      K := Atomize(Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem));
+      K := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem);
+      { XPath 1.0 compatibility mode: the first item, then atomized (as a
+        call of a map, CallContainer) }
+      if Xp10 and (K.Count > 1) then
+        K := SingleSeq(K.Items[0]);
+      K := Atomize(K);
       if K.Count <> 1 then
         Fail('XPTY0004', 'a key of a map constructor must be one atomic value, not ' + IntToStr(K.Count) +
           ' items');
@@ -2340,7 +2346,7 @@ begin
     if FNodes[Index].Op = 0 then
     begin
       for J := 0 to Keys.Count - 1 do
-        AppendAll(Output, CallContainer(Item, [SingleSeq(Keys.Items[J])]));
+        AppendAll(Output, CallContainer(Item, [SingleSeq(Keys.Items[J])], Xp10));
     end
     else if Item.Kind = xikMap then
     begin

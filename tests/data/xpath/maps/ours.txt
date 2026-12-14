@@ -13,3 +13,16 @@ xs:integer 2
 xs:boolean false
 # exists(map{xs:date('2000-01-01Z'):1}?(xs:date('2000-01-01+01:00')))
 xs:boolean false
+;
+; Saxon difference: array-function-subtype. array(X) is within
+; function(xs:integer) as X (XPath 3.1 section 2.5.6.2); Saxon says no
+; when the parameter type is xs:integer itself (yes for xs:long or
+; xs:positiveInteger, and for array values in instance of).
+# function($m as function(xs:integer) as xs:integer) {1} instance of function(array(xs:integer)) as item()*
+xs:boolean true
+# function() as array(xs:integer) {[]} instance of function() as function(xs:integer) as xs:integer
+xs:boolean true
+# function() as array(*) {[]} instance of function() as function(xs:integer) as item()*
+xs:boolean true
+# function() as array(array(xs:integer)) {[]} instance of function() as array(function(xs:integer) as xs:integer)
+xs:boolean true

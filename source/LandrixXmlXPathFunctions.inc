@@ -52,43 +52,55 @@ begin
     else if (T.Occurrence = xocOptional) and (S.Count > 1) then
       Fail('XPTY0004', FunctionName + ': at most one item was expected, got ' + IntToStr(S.Count));
     Result := S;
-    for I := 0 to S.Count - 1 do
-      if not (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
-        Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
-          LandrixXmlXPathSequenceTypeName(T))
-      else if (T.Parts <> nil) and (S.Items[I].Kind <> xikFunction) and
-        (LandrixXmlXPathTypePartCount(T) <> 2) then
-        raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': ' +
-          KindName(S.Items[I].Kind) + ' (a function of arity 1) does not match ' +
-          LandrixXmlXPathSequenceTypeName(T))
-      else if (T.Parts <> nil) and (S.Items[I].Kind <> xikFunction) then
-        { a map or array to a typed function test of arity 1: decided
-          with the types of maps and arrays }
-        raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', FunctionName + ': ' +
-          KindName(S.Items[I].Kind) + ' as ' + LandrixXmlXPathSequenceTypeName(T) + ' is not supported yet', 0, 0)
-      else if (T.Parts <> nil) and
-        (ItemFunction(S.Items[I]).Arity <> LandrixXmlXPathTypePartCount(T) - 1) then
-        raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': a function of arity ' +
-          IntToStr(ItemFunction(S.Items[I]).Arity) + ' does not match ' + LandrixXmlXPathSequenceTypeName(T))
-      else if T.Parts <> nil then
-      begin
-        Item := CoerceFunction(Self, S.Items[I], T);
-        if Item.Payload <> S.Items[I].Payload then
+    { the items one match (MatchLeave): a map or array that several
+      items share is read once }
+    if S.Count > 1 then
+      Inc(FMatchLevel);
+    try
+      for I := 0 to S.Count - 1 do
+        if not (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+          Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
+            LandrixXmlXPathSequenceTypeName(T))
+        else if (T.Parts <> nil) and (S.Items[I].Kind <> xikFunction) and
+          (LandrixXmlXPathTypePartCount(T) <> 2) then
+          raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': ' +
+            KindName(S.Items[I].Kind) + ' (a function of arity 1) does not match ' +
+            LandrixXmlXPathSequenceTypeName(T))
+        else if (T.Parts <> nil) and (S.Items[I].Kind = xikFunction) and
+          (ItemFunction(S.Items[I]).Arity <> LandrixXmlXPathTypePartCount(T) - 1) then
+          raise ELandrixXmlXPathCoercionError.CreateXPath('XPTY0004', FunctionName + ': a function of arity ' +
+            IntToStr(ItemFunction(S.Items[I]).Arity) + ' does not match ' + LandrixXmlXPathSequenceTypeName(T))
+        else if T.Parts <> nil then
         begin
-          if Pointer(Result.Items) = Pointer(S.Items) then
-            Result.Items := Copy(S.Items, 0, S.Count);
-          Result.Items[I] := Item;
+          Item := CoerceFunction(Self, S.Items[I], T);
+          if Item.Payload <> S.Items[I].Payload then
+          begin
+            if Pointer(Result.Items) = Pointer(S.Items) then
+              Result.Items := Copy(S.Items, 0, S.Count);
+            Result.Items[I] := Item;
+          end;
         end;
-      end;
+    finally
+      if S.Count > 1 then
+        MatchLeave;
+    end;
   end
   else if T.Kind in [xtkMap, xtkArray] then
   begin
-    { map(*) and array(*) take maps and arrays as they are; the typed
-      tests come with the types of maps and arrays }
-    for I := 0 to S.Count - 1 do
-      if not ContainerMatches(S.Items[I], T) then
-        Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
-          LandrixXmlXPathSequenceTypeName(T));
+    { a map or array that matches, nothing converted: no atomization or
+      promotion of keys, values or members (XPath 3.1 section 3.1.5.2);
+      the items one match, as above }
+    if S.Count > 1 then
+      Inc(FMatchLevel);
+    try
+      for I := 0 to S.Count - 1 do
+        if not ContainerMatches(Self, S.Items[I], T) then
+          Fail('XPTY0004', FunctionName + ': ' + KindName(S.Items[I].Kind) + ' does not match ' +
+            LandrixXmlXPathSequenceTypeName(T));
+    finally
+      if S.Count > 1 then
+        MatchLeave;
+    end;
     Result := S;
   end
   else
