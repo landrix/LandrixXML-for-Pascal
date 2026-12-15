@@ -7208,7 +7208,10 @@ begin
     Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text-lines', 1, [], K);
     Add(LandrixXmlXPathFunctionNamespace, 'unparsed-text-lines', 2, [], K);
     Add(LandrixXmlXPathFunctionNamespace, 'json-doc', 1, [], K);
-    Add(LandrixXmlXPathFunctionNamespace, 'json-doc', 2, [], K);
+    { the options may hold a fallback function, which may give another
+      value at every call: as the built-in json-doc, no value kept and no
+      key index (a fallback that makes nodes is found anyway) }
+    Add(LandrixXmlXPathFunctionNamespace, 'json-doc', 2, [xffVolatile], K);
   end;
   { the stylesheet functions, in every module }
   FC.UserFunctionBase := F;

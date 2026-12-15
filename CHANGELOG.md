@@ -154,9 +154,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   return has the static base URI of the expression (the module's, or
   the one `xml:base` gives) as its base URI, as F&O 3.1 says; it had
   none.
-- `parse-xml()` and `parse-xml-fragment()` make a new document at every
-  call; the evaluator could keep the document of a call with a constant
-  argument and return it again (also in a later evaluation).
 - A tree that `parse-xml`, `parse-xml-fragment`, `analyze-string` or
   `json-to-xml` makes and the evaluator can no longer number (too many
   nodes) raises FOER0000 with `xecLimit`; it lost `xecLimit`.
@@ -182,6 +179,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   FOTY0013, also as simple content), compares them in `deep-equal`, calls
   them as functions of one argument and flattens arrays in serialization
   and in XSLT and Schematron content (a map raises SENR0001 or XTDE0450).
+
+### Fixed
+
+- Every call that makes nodes makes new ones, as in Saxon: the
+  evaluator kept the value of a part of an expression that depends on
+  neither the focus nor a local variable and returned the same nodes
+  again (also in a later evaluation of the expression), and it evaluated
+  the value of a step `a[@id = value]` once for all children. This hit
+  `parse-xml()`, `parse-xml-fragment()`, `analyze-string()` and
+  `json-to-xml()` with constant arguments (`(., .) ! parse-xml('<x/>')`
+  gave the same document twice), and user functions that make nodes: an
+  `xsl:function` with a literal result element, a temporary tree or one
+  of those calls, a Schematron function, a host function, a function
+  item. A call of a built-in function that is nondeterministic in its
+  signature is never kept; a part whose evaluation made a new tree (any
+  tree the evaluator numbers) or called a user function flagged
+  `xffVolatile` (also through a function item in a variable) is not
+  kept. Such a key value, and one the index cannot answer (a number),
+  is used for the first child only and evaluated as usual for the
+  others, once per child as without the index (it was evaluated once
+  more and thrown away); the next evaluation of the step tries the
+  index again (a variable or document read for the first time makes a
+  tree only once). A variable still keeps its value (`let $d :=
+  parse-xml('<x/>') return $d is $d` is true).
 
 ## Releases
 

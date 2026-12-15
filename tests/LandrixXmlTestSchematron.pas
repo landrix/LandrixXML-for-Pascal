@@ -1436,6 +1436,46 @@ begin
   end;
 end;
 
+{ Node identity: a rule function that makes a document (json-to-xml,
+  directly or through another function) makes a new one at every call,
+  also at the same place in a test; a variable keeps its value. }
+procedure TestNodeIdentity;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+  S: string;
+  I: Integer;
+begin
+  Rules := SmallRules(
+    '<function name="p:j" as="" line="1"><result value="json-to-xml(''1'')"/></function>' +
+    '<function name="p:k" as="" line="2"><variable name="d" as="" value="p:j()"/><result value="$d"/></function>' +
+    '<let name="g" value="p:k()" line="3"/>' +
+    '<pattern id="A"><rule context="p:a" id="" line="4">' +
+    '<report id="A1" flag="" role="" test="p:j() is p:j() or p:k() is p:k()" line="5"><text>j</text></report>' +
+    '<report id="A2" flag="" role="" test="let $d := (., .) ! p:j() return $d[1] is $d[2]" line="6">' +
+    '<text>j twice</text></report>' +
+    '<report id="A3" flag="" role="" test="let $d := (., .) ! p:k() return $d[1] is $d[2]" line="7">' +
+    '<text>k twice</text></report>' +
+    '<assert id="A4" flag="" role="" test="$g is $g and (let $d := p:k() return $d is $d)" line="8">' +
+    '<text>variables</text></assert>' +
+    '</rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p"><p:a/><p:a/></p:r>'));
+    Check(V.ValidateTree(Tree), 'valid');
+    S := '';
+    for I := 0 to V.ResultCount - 1 do
+      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' / ';
+    CheckEqualsStr('', S, 'no results');
+  finally
+    Tree.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Schematron.EN16931Ubl', TestEn16931Ubl);
@@ -1461,6 +1501,7 @@ begin
   RegisterTest('Schematron.Collapse', TestCollapse);
   RegisterTest('Schematron.Threads', TestThreads);
   RegisterTest('Schematron.MaxResults', TestMaxResults);
+  RegisterTest('Schematron.NodeIdentity', TestNodeIdentity);
 end;
 
 end.

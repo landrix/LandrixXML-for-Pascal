@@ -241,9 +241,11 @@ type
     AllowEmpty: Boolean;
     { instance of, treat as; a step with the node test xntKindTest }
     SequenceType: TLandrixXmlXPathSequenceType;
-    { the call of a user function: its flags in the static context; a
-      named function reference: those of the user function, xffFocus for
-      a focus-dependent built-in, xffVolatile for another context-dependent
+    { the call of a user function: its flags in the static context; the
+      call of a built-in: xffVolatile for a nondeterministic form (F&O 3.1
+      section 1.7.4: a new node at every call); a named function
+      reference: those of the user function, xffFocus for a
+      focus-dependent built-in, xffVolatile for another context-dependent
       one }
     FunctionFlags: TLandrixXmlXPathFunctionFlags;
     { a named function reference: the number of arguments; an inline
@@ -3491,7 +3493,7 @@ var
   Name, Uri, Local: TLandrixXmlUtf8;
   Id: TLandrixXmlXPathFunctionId;
   Found: Boolean;
-  Args, User, I, Ref: Integer;
+  Args, User, I, Ref, Row: Integer;
   Children: array of Integer;
 begin
   { AName may be the current token's text, which Next replaces; the
@@ -3536,9 +3538,14 @@ begin
       (Uri = FunctionUri(Id)) then
     begin
       Found := True;
-      if FindRow(Id, Args, FContext.Profile) < 0 then
+      Row := FindRow(Id, Args, FContext.Profile);
+      if Row < 0 then
         ErrorCode('XPST0017', 'wrong number of arguments for ' + LandrixXmlXPathFunctionName(Id) + '()', Position);
       FNodes[Result].Op := Ord(Id);
+      { a nondeterministic form (a new node at every call): the evaluator
+        keeps no value of the call (a reference to it is no call) }
+      if xfpNondeterministic in Signatures[Row].Properties then
+        FNodes[Result].FunctionFlags := [xffVolatile];
       if Functions[Id].Xs then
         FNodes[Result].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
       if Id = xfnFunctionLookup then

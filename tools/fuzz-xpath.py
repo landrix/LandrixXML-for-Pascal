@@ -306,6 +306,15 @@ class Gen:
         if c == 12:
             return "((%s)[1] %s (%s)[1])" % (self.gen("nodes", d), self.pick(["is", "<<", ">>"]),
                                          self.gen("nodes", d))
+        if c == 13:
+            # node identity: every call of a node-making function makes new
+            # nodes, also at the same place; a variable keeps its value
+            made = self.pick(["parse-xml('<x/>')", "parse-xml-fragment('x')", "json-to-xml('1')",
+                              "analyze-string(%s, 'a')" % self.gen("str", d)])
+            return self.pick(["(let $d := (., .) ! %s return $d[1] is $d[2])" % made,
+                              "(%s is %s)" % (made, made),
+                              "(let $f := function() { %s } return $f() is $f())" % made,
+                              "(let $d := %s return $d is $d)" % made])
         if c == 14:
             # maps and arrays against map, array and function tests
             a, b = self.gen("seq", d), self.gen(self.pick(["seq", "str", "int", "num"]), d)

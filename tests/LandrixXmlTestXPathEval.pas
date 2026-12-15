@@ -3021,6 +3021,7 @@ type
     NestedExpr: TLandrixXmlXPathExpression;
     NameExpr: TLandrixXmlXPathExpression;
     InterExpr: TLandrixXmlXPathExpression;
+    ParseExpr: TLandrixXmlXPathExpression;
     NewTree: TLandrixXmlXPathTree;
     function Call(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
@@ -3031,7 +3032,9 @@ type
   name of the context node (from the focus); 4: h:double(1); 5: the
   local name of the focus, evaluated in the focus passed on; 6: an
   intersection (not allowed in a pattern); 7: the root of a tree added
-  with AddTree during the call }
+  with AddTree during the call; 8: ParseExpr (a new document at every
+  call); 9: the string "d2"; 10: ParseExpr evaluated, then "d" and
+  Calls + 1; 11: the argument }
 function THostFunctions.Call(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
@@ -3054,6 +3057,14 @@ begin
     4: Result := Evaluator.EvaluateSequence(NestedExpr, -1);
     5: Result := Evaluator.EvaluateInFocus(NameExpr, Focus);
     6: Result := Evaluator.EvaluateSequence(InterExpr, 0);
+    8: Result := Evaluator.EvaluateSequence(ParseExpr, -1);
+    9: Result := LandrixXmlXPathStringItem(U('d2'));
+    10:
+      begin
+        Evaluator.EvaluateSequence(ParseExpr, -1);
+        Result := LandrixXmlXPathStringItem(U('d' + IntToStr(Calls + 1)));
+      end;
+    11: Result := Args[0];
     7:
       begin
         NewTree := TLandrixXmlXPathTree.Create;
@@ -4763,6 +4774,312 @@ begin
   end;
 end;
 
+{ Node identity: every call that makes nodes makes new ones (as Saxon),
+  also when the evaluator keeps the values of context-free parts or
+  indexes a step "a[@id = value]": a nondeterministic built-in (its
+  signature, xfpNondeterministic) is never kept; a user function or a
+  host function without flags that makes a tree is found when it is
+  evaluated (no value kept; a key value that made one is that of the
+  first child, the others evaluate it as usual). A variable keeps its
+  value; a call that makes no tree is still kept, a plain key still
+  indexed (also one that made a tree once, through a lazy variable). The
+  repeated calls have a node as context item: the evaluator keeps values
+  only there. }
+procedure TestNodeIdentity;
+const
+  Creators: array[0..3] of string = ('parse-xml(''<x/>'')', 'parse-xml-fragment(''x'')', 'json-to-xml(''1'')',
+    'analyze-string(''a'', ''a'')');
+  Wrappers: array[0..3] of string = ('f:doc()', 'f:frag()', 'f:json()', 'f:ind()');
+var
+  Tree: TLandrixXmlXPathTree;
+  Context, FnContext, SigContext: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Host: THostFunctions;
+  Functions, Bodies: TList;
+  Expr: TLandrixXmlXPathExpression;
+  Def: TLandrixXmlXPathFunctionDef;
+  S1, S2: TLandrixXmlXPathSequence;
+  Sig: TLandrixXmlXPathSignature;
+  P: TLandrixXmlXPathProfile;
+  Counts: array[0..4] of Integer;
+  I, J, K: Integer;
+  Text: string;
+  Compiled: Boolean;
+
+  procedure DeclareBody(const Name, Body: string);
+  var
+    Def: TLandrixXmlXPathFunctionDef;
+  begin
+    Context.DeclareFunction(U('urn:f'), U(Name), 0);
+    FnContext.DeclareFunction(U('urn:f'), U(Name), 0);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Functions.Add(Def);
+    Def.Body := TLandrixXmlXPathExpression.Create(U(Body), FnContext);
+    Bodies.Add(Def.Body);
+    Def.FrameSize := FnContext.VariableCount;
+    Def.Name := 'f:' + Name;
+  end;
+
+  procedure DeclareHost(const Name: string; Tag, Arity: Integer; Flags: TLandrixXmlXPathFunctionFlags);
+  var
+    Def: TLandrixXmlXPathFunctionDef;
+  begin
+    Context.SetFunctionFlags(Context.DeclareFunction(U('urn:h'), U(Name), Arity), Flags);
+    FnContext.SetFunctionFlags(FnContext.DeclareFunction(U('urn:h'), U(Name), Arity), Flags);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Functions.Add(Def);
+    Def.Host := Host.Call;
+    Def.Tag := Tag;
+    Def.Name := 'h:' + Name;
+  end;
+
+  function Run(const S: string): string;
+  var
+    X: TLandrixXmlXPathExpression;
+  begin
+    X := TLandrixXmlXPathExpression.Create(U(S), Context);
+    try
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+    finally
+      X.Free;
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  FnContext := TLandrixXmlXPathStaticContext.Create;
+  SigContext := TLandrixXmlXPathStaticContext.Create;
+  Host := THostFunctions.Create;
+  Functions := TList.Create;
+  Bodies := TList.Create;
+  Evaluator := nil;
+  Expr := nil;
+  try
+    { the evaluator's functions are declared in the same order in both
+      contexts }
+    Context.Profile := xppSaxon;
+    FnContext.Profile := xppSaxon;
+    Context.AddNamespace(U('f'), U('urn:f'));
+    Context.AddNamespace(U('h'), U('urn:h'));
+    FnContext.AddNamespace(U('f'), U('urn:f'));
+    FnContext.AddNamespace(U('h'), U('urn:h'));
+    Text := '<r>';
+    for I := 1 to 20 do
+      Text := Text + '<a id="d2"/>';
+    for I := 1 to 20 do
+      Text := Text + '<b k="' + IntToStr(I) + '"/>';
+    Tree.LoadFromUtf8(U(Text + '</r>'));
+    Host.ParseExpr := TLandrixXmlXPathExpression.Create(U('parse-xml(''<x/>'')'), FnContext);
+    DeclareBody('doc', 'parse-xml(''<x/>'')');
+    DeclareBody('frag', 'parse-xml-fragment(''x'')');
+    DeclareBody('json', 'json-to-xml(''1'')');
+    DeclareBody('ind', 'f:doc()');
+    DeclareHost('parse', 8, 0, []);
+    DeclareHost('id', 9, 0, []);
+    DeclareHost('mkid', 10, 0, []);
+    DeclareBody('mkid', 'h:mkid()');
+    DeclareHost('echo', 11, 1, []);
+    DeclareHost('counter', 1, 0, [xffVolatile]);
+    { f:apply($fn): $fn() }
+    Context.DeclareFunction(U('urn:f'), U('apply'), 1);
+    FnContext.DeclareFunction(U('urn:f'), U('apply'), 1);
+    Def := TLandrixXmlXPathFunctionDef.Create;
+    Functions.Add(Def);
+    SetLength(Def.ParamSlots, 1);
+    Def.ParamSlots[0] := FnContext.DeclareVariable(U('fn'));
+    SetLength(Def.ParamTypes, 1);
+    Def.ParamTypes[0].Declared := False;
+    Def.Body := TLandrixXmlXPathExpression.Create(U('$fn()'), FnContext);
+    Bodies.Add(Def.Body);
+    Def.FrameSize := FnContext.VariableCount;
+    Def.Name := 'f:apply';
+
+    { the calls the parser marks are exactly the nondeterministic forms of
+      the signature table: fn:error (no value to keep), analyze-string,
+      parse-xml, parse-xml-fragment, json-to-xml }
+    SigContext.AddNamespace(U('math'), U('http://www.w3.org/2005/xpath-functions/math'));
+    SigContext.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
+    SigContext.AddNamespace(U('array'), U('http://www.w3.org/2005/xpath-functions/array'));
+    for I := 0 to 4 do
+      Counts[I] := 0;
+    for I := 0 to LandrixXmlXPathSignatureCount - 1 do
+    begin
+      Sig := LandrixXmlXPathSignatureAt(I);
+      if xfpNondeterministic in Sig.Properties then
+        case Sig.Id of
+          xfnError: Inc(Counts[0]);
+          xfnAnalyzeString: Inc(Counts[1]);
+          xfnParseXml: Inc(Counts[2]);
+          xfnParseXmlFragment: Inc(Counts[3]);
+          xfnJsonToXml: Inc(Counts[4]);
+        else
+          Fail('another nondeterministic function: ' + LandrixXmlXPathFunctionName(Sig.Id));
+        end;
+      for P := Low(TLandrixXmlXPathProfile) to High(TLandrixXmlXPathProfile) do
+        if P in Sig.Profiles then
+        begin
+          SigContext.Profile := P;
+          Text := LandrixXmlXPathFunctionName(Sig.Id) + '(';
+          for J := 1 to Sig.Arity do
+          begin
+            if J > 1 then
+              Text := Text + ', ';
+            Text := Text + '()';
+          end;
+          Text := Text + ')';
+          Compiled := True;
+          try
+            Expr := TLandrixXmlXPathExpression.Create(U(Text), SigContext);
+          except
+            on ELandrixXmlXPathError do
+              Compiled := False;
+          end;
+          if Compiled then
+          begin
+            { a constructor function may compile to a cast }
+            K := Expr.Root;
+            if Expr.Nodes[K].Kind = xakFunction then
+              Check((xffVolatile in Expr.Nodes[K].FunctionFlags) = (xfpNondeterministic in Sig.Properties),
+                'the flag of the call ' + Text)
+            else
+              Check(not (xfpNondeterministic in Sig.Properties), Text + ' is a call');
+            Expr.Free;
+            Expr := nil;
+          end
+          else
+            Check(not (xfpNondeterministic in Sig.Properties), Text + ' compiles');
+        end;
+    end;
+    for I := 0 to 4 do
+      Check(Counts[I] > 0, 'nondeterministic forms ' + IntToStr(I));
+    { a reference is no call: it makes no node }
+    SigContext.Profile := xppSaxon;
+    Expr := TLandrixXmlXPathExpression.Create(U('parse-xml#1'), SigContext);
+    Check(not (xffVolatile in Expr.Nodes[Expr.Root].FunctionFlags), 'a reference to parse-xml');
+    Expr.Free;
+    Expr := nil;
+
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Evaluator.Functions := Functions;
+    { a nondeterministic built-in called twice at the same place, directly
+      and through a user function without flags (also one that calls
+      another) and a host function }
+    for I := 0 to 3 do
+    begin
+      CheckEqualsStr('false', Run('let $d := (., .) ! ' + Creators[I] + ' return $d[1] is $d[2]'),
+        Creators[I] + ' twice');
+      CheckEqualsStr('false', Run('let $d := (., .) ! ' + Wrappers[I] + ' return $d[1] is $d[2]'),
+        Wrappers[I] + ' twice');
+      CheckEqualsStr('false', Run('let $f := function() { ' + Wrappers[I] + ' } return $f() is $f()'),
+        Wrappers[I] + ' in an inline function');
+    end;
+    Host.Calls := 0;
+    CheckEqualsStr('false', Run('let $d := (., .) ! h:parse() return $d[1] is $d[2]'), 'a host function');
+    CheckEquals(2, Host.Calls, 'the host function called twice');
+    { the same compiled expression evaluated twice, no ClearCache between }
+    for I := 0 to 1 do
+    begin
+      if I = 0 then
+        Expr := TLandrixXmlXPathExpression.Create(U(Creators[0]), Context)
+      else
+        Expr := TLandrixXmlXPathExpression.Create(U(Wrappers[0]), Context);
+      S1 := Evaluator.EvaluateSequence(Expr, 0);
+      S2 := Evaluator.EvaluateSequence(Expr, 0);
+      Check((S1.Count = 1) and (S2.Count = 1) and (S1.Items[0].Node <> S2.Items[0].Node),
+        'two evaluations of ' + LandrixXmlUtf8ToString(Expr.Text));
+      Expr.Free;
+      Expr := nil;
+    end;
+    { a variable keeps its value }
+    CheckEqualsStr('true', Run('let $d := parse-xml(''<x/>'') return $d is $d'), 'a let binding');
+    CheckEqualsStr('true', Run('let $d := f:ind() return $d is $d'), 'a let binding of a user function');
+    { a call that makes no tree is still kept }
+    Host.Calls := 0;
+    Expr := TLandrixXmlXPathExpression.Create(U('h:id()'), Context);
+    CheckEqualsUtf8(U('d2'), Evaluator.EvaluateString(Expr, 0), 'a host function without flags');
+    CheckEqualsUtf8(U('d2'), Evaluator.EvaluateString(Expr, 0), 'again');
+    CheckEquals(1, Host.Calls, 'its value kept');
+    Expr.Free;
+    Expr := nil;
+
+    { the index of a step "a[@id = value]" (20 children, from 16 on):
+      h:mkid makes a tree and returns "d" and the number of its calls
+      plus one, "d2" at the first call, which every child has: a value
+      evaluated once for all children would select all 20; evaluated
+      per child, once each, only the first matches }
+    Host.Calls := 0;
+    Expr := TLandrixXmlXPathExpression.Create(U('count(/r/a[@id = h:mkid()])'), Context);
+    CheckEqualsUtf8(U('1'), Evaluator.EvaluateString(Expr, 0), 'a host function as key');
+    CheckEquals(20, Host.Calls, 'the host function once per child');
+    Host.Calls := 0;
+    CheckEqualsUtf8(U('1'), Evaluator.EvaluateString(Expr, 0), 'the same step again');
+    CheckEquals(20, Host.Calls, 'again once per child');
+    Expr.Free;
+    Expr := nil;
+    Host.Calls := 0;
+    CheckEqualsStr('1', Run('count(/r/a[@id = f:mkid()])'), 'a user function as key');
+    CheckEquals(20, Host.Calls, 'the user function once per child');
+    Host.Calls := 0;
+    CheckEqualsStr('1', Run('count(/r/a[@id = f:mkid() and true()])'), 'not indexed');
+    CheckEquals(20, Host.Calls, 'not indexed: once per child');
+    { a function item whose body calls a volatile function, applied by a
+      user function without flags: once per child }
+    Host.Calls := 0;
+    CheckEqualsStr('20', Run('count(/r/b[@k = f:apply(function() { h:counter() })])'),
+      'a volatile call in an inline function');
+    CheckEquals(20, Host.Calls, 'the inline function once per child');
+    { the same function item through a variable (seen only when it is
+      called) }
+    Host.Calls := 0;
+    CheckEqualsStr('20', Run('let $fn := function() { h:counter() } return count(/r/b[@k = f:apply($fn)])'),
+      'a volatile function item in a variable');
+    CheckEquals(20, Host.Calls, 'the variable''s function once per child');
+    { the volatile function itself as a function item: the call through
+      the item is the event }
+    Host.Calls := 0;
+    CheckEqualsStr('20', Run('let $fn := h:counter#0 return count(/r/b[@k = f:apply($fn)])'),
+      'a volatile function reference');
+    CheckEquals(20, Host.Calls, 'the function reference once per child');
+    Host.Calls := 0;
+    CheckEqualsStr('20', Run('let $fn := function-lookup(QName(''urn:h'', ''counter''), 0) ' +
+      'return count(/r/b[@k = f:apply($fn)])'), 'a volatile function from function-lookup');
+    CheckEquals(20, Host.Calls, 'the function from function-lookup once per child');
+    { a key the index cannot answer (a number): evaluated once per child,
+      the first evaluation for the first child }
+    Host.Calls := 0;
+    CheckEqualsStr('1', Run('for $i in 1 return count(/r/b[@k = h:echo($i)])'), 'a numeric key');
+    CheckEquals(20, Host.Calls, 'a numeric key once per child');
+    { a key that makes no tree is indexed: evaluated once per step (h:echo
+      of a local variable is kept by nothing else) }
+    Host.Calls := 0;
+    CheckEqualsStr('20 0', Run('string-join(for $i in (''d2'', ''d3'') return ' +
+      'string(count(/r/a[@id = h:echo($i)])), '' '')'), 'a plain key');
+    CheckEquals(2, Host.Calls, 'indexed');
+    { one that made a tree once (a lazy variable read first there): the
+      first step as without the index, the next one indexed }
+    Host.Calls := 0;
+    CheckEqualsStr('20 0', Run('let $p := parse-xml(''<p>d</p>'')/p return string-join(for $i in (2, 3) return ' +
+      'string(count(/r/a[@id = h:echo(concat($p, $i))])), '' '')'), 'a key that made a tree once');
+    CheckEquals(21, Host.Calls, 'indexed from the second step on');
+  finally
+    Expr.Free;
+    Evaluator.Free;
+    for I := 0 to Integer(Functions.Count) - 1 do
+      TObject(Functions[I]).Free;
+    Functions.Free;
+    for I := 0 to Integer(Bodies.Count) - 1 do
+      TObject(Bodies[I]).Free;
+    Bodies.Free;
+    Host.ParseExpr.Free;
+    Host.Free;
+    SigContext.Free;
+    FnContext.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPathEval.SaxonCases', TestSaxonCases);
@@ -4807,6 +5124,7 @@ begin
   RegisterTest('XPathEval.FormatIntegerUnsupported', TestFormatIntegerUnsupported);
   RegisterTest('XPathEval.MathCorrectlyRounded', TestMathCorrectlyRounded);
   RegisterTest('XPathEval.DefaultElementNamespace', TestDefaultElementNamespace);
+  RegisterTest('XPathEval.NodeIdentity', TestNodeIdentity);
 end;
 
 end.

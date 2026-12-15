@@ -392,6 +392,14 @@ type
     FCache: TObject;
     { the node being computed for its entry, so that Eval does not look again }
     FBypass: Integer;
+    { counts the events after which another evaluation may give another
+      value: a tree AddDocument or AddTree numbered (parse-xml, a
+      temporary tree of XSLT, a host function's tree) and a call of a
+      user function flagged xffVolatile (also through a function item,
+      which the static analysis cannot see). A value whose evaluation had
+      one is not kept, a key value that had one is that of the first
+      child only (see KeyedStep). Int64: it does not wrap around. }
+    FVolatileEvents: Int64;
     { the indexes of the steps "name[@attribute = value]" (TKeyIndex, owned
       by FKeyIndexes, found by FKeyTable); forgotten with the node numbers }
     FKeyIndexes: TObjectList;
@@ -450,6 +458,7 @@ type
     procedure LeaveExpression(SavedExpr: TLandrixXmlXPathCode; SavedBase: Integer);
     procedure ComputeBases;
     procedure AppendTree(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree; Named: Boolean);
+    procedure VolatileEvent;
     function TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
     function NodeMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
     function SequenceMatches(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -1009,8 +1018,15 @@ type
     function Find(const Value: TLandrixXmlUtf8; Add: Boolean): Integer;
   end;
 
-  { xdRoot: the root of the context node's tree ("/a") }
-  TDependency = (xdFocus, xdOther, xdRoot);
+  { xdFocus: the focus; xdOther: the rest of the dynamic context (a local
+    variable, current()), the same for every child of an indexed step;
+    xdRoot: the root of the context node's tree ("/a"); xdVolatile:
+    another evaluation may give another value (a nondeterministic
+    built-in, which makes a new node at every call, a dynamic call, a
+    built-in that calls function items, a user function flagged
+    xffVolatile; a call through a function item is found when it is
+    evaluated, see FVolatileEvents) }
+  TDependency = (xdFocus, xdOther, xdRoot, xdVolatile);
   TDependencies = set of TDependency;
 
   { the payloads of items (ILandrixXmlXPathValue), never changed after
@@ -1124,6 +1140,9 @@ type
     { the focus taken when the reference was evaluated (a focus-dependent
       built-in, a host function) }
     HasFocus: Boolean;
+    { fkUser: the reference was flagged xffVolatile (a call is a
+      volatile event, see FVolatileEvents) }
+    Volatile: Boolean;
     FocusNode: Integer;
     FocusPosition: Integer;
     FocusSize: Integer;
@@ -1924,14 +1943,14 @@ const
     xfnArrayForEachPair, xfnArraySort,
     { the option fallback }
     xfnParseJson, xfnJsonDoc, xfnJsonToXml];
-  { the built-ins that make a new document at every call }
-  DocumentFunctions = [xfnJsonToXml, xfnParseXml, xfnParseXmlFragment];
   { the built-ins that use the static base URI }
-  BaseFunctions = DocumentFunctions + [xfnStaticBaseUri, xfnResolveUri];
+  BaseFunctions = [xfnJsonToXml, xfnParseXml, xfnParseXmlFragment, xfnStaticBaseUri, xfnResolveUri];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
-  root of the context's tree, Rooted those that depend on that root. }
+  root of the context's tree, Rooted those that depend on that root. A
+  call that makes new nodes without being marked (a user function, a
+  host function) is found when it is evaluated (see FVolatileEvents). }
 function Dependencies(const Nodes: TLandrixXmlXPathAstNodes; Index, GlobalCount, FirstLocalSlot: Integer;
   var Free, Rooted: array of Boolean): TDependencies;
 var
@@ -1942,7 +1961,7 @@ var
   { predicates and later steps have a focus (and a root) of their own }
   procedure Inner(Child: Integer);
   begin
-    Deps := Deps + Dependencies(Nodes, Child, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdOther];
+    Deps := Deps + Dependencies(Nodes, Child, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdOther, xdVolatile];
   end;
 
 begin
@@ -1992,7 +2011,9 @@ begin
       begin
         { making the item reads the captured variables; the body has no
           focus and variables of its own: its nodes are analysed for
-          themselves, its dependencies are not the item's }
+          themselves, its dependencies are not the item's (a call of it
+          that is volatile is found when it is evaluated, see
+          FVolatileEvents) }
         for I := 0 to Integer(High(Nodes[Index].Children)) - 1 do
           Deps := Deps + Dependencies(Nodes, Nodes[Index].Children[I], GlobalCount, FirstLocalSlot, Free, Rooted);
         Dependencies(Nodes, Nodes[Index].Children[Integer(High(Nodes[Index].Children))], GlobalCount,
@@ -2006,13 +2027,14 @@ begin
       Deps := Deps + Dependencies(Nodes, Nodes[Index].Children[I], GlobalCount, FirstLocalSlot, Free, Rooted);
     for I := 0 to Integer(High(Nodes[Index].Predicates)) do
       Inner(Nodes[Index].Predicates[I]);
-    { a user function the caller implements may read more }
-    if (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op < 0) then
+    { a user function the caller implements may read more; a built-in
+      call is xffVolatile if it is nondeterministic (the parser marks it) }
+    if Nodes[Index].Kind = xakFunction then
     begin
-      if xffFocus in Nodes[Index].FunctionFlags then
+      if (Nodes[Index].Op < 0) and (xffFocus in Nodes[Index].FunctionFlags) then
         Include(Deps, xdFocus);
       if xffVolatile in Nodes[Index].FunctionFlags then
-        Include(Deps, xdOther);
+        Include(Deps, xdVolatile);
     end;
     if (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op >= 0) then
     begin
@@ -2024,10 +2046,7 @@ begin
       else if Id = xfnCurrent then
         Include(Deps, xdOther);
       if Id in CallbackFunctions then
-        Include(Deps, xdOther);
-      { a new document at every call }
-      if Id in DocumentFunctions then
-        Include(Deps, xdOther);
+        Include(Deps, xdVolatile);
       { function-lookup takes the focus for a focus-dependent function }
       if Id = xfnFunctionLookup then
         Include(Deps, xdFocus);
@@ -2041,9 +2060,11 @@ begin
         Include(Deps, xdFocus);
       if Nodes[Index].Op < 0 then
         Include(Deps, xdOther);
+      if (Nodes[Index].Op < 0) and (xffVolatile in Nodes[Index].FunctionFlags) then
+        Include(Deps, xdVolatile);
     end;
     if Nodes[Index].Kind = xakDynamicCall then
-      Include(Deps, xdOther);
+      Include(Deps, xdVolatile);
   end;
   Free[Index] := Deps - [xdRoot] = [];
   Rooted[Index] := xdRoot in Deps;
@@ -2122,31 +2143,6 @@ begin
     MarkOutermost(Nodes, Nodes[Index].Predicates[I], Free[Index], Free, Flags);
 end;
 
-{ True if Index calls a user function flagged xffVolatile, makes a
-  dynamic call, calls a built-in that calls function items or one that
-  makes a new document (anywhere below it). }
-function CallsVolatile(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
-var
-  J: Integer;
-begin
-  Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and (Nodes[Index].Op < 0) and
-    (xffVolatile in Nodes[Index].FunctionFlags) or (Nodes[Index].Kind = xakDynamicCall) or
-    (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op >= 0) and
-    (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in CallbackFunctions + DocumentFunctions);
-  J := 0;
-  while not Result and (J < Length(Nodes[Index].Children)) do
-  begin
-    Result := CallsVolatile(Nodes, Nodes[Index].Children[J]);
-    Inc(J);
-  end;
-  J := 0;
-  while not Result and (J < Length(Nodes[Index].Predicates)) do
-  begin
-    Result := CallsVolatile(Nodes, Nodes[Index].Predicates[J]);
-    Inc(J);
-  end;
-end;
-
 { A step "name[@attribute = value][...]" on the child axis whose value
   depends neither on the focus nor on the root of its tree (a string
   literal, a variable, a path from document()): Attribute and Value
@@ -2172,8 +2168,7 @@ begin
     B := Nodes[P].Children[1 - Side];
     if (Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xntName) and
       (Length(Nodes[A].Predicates) = 0) and not (Nodes[B].Kind in [xakInteger, xakDecimal, xakDouble]) and
-      (Dependencies(Nodes, B, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdFocus, xdRoot] = []) and
-      not CallsVolatile(Nodes, B) then
+      (Dependencies(Nodes, B, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdFocus, xdRoot, xdVolatile] = []) then
     begin
       Attribute := A;
       Value := B;
@@ -2437,6 +2432,13 @@ begin
   FDocBases[FDocCount] := Integer(Next);
   FDocNamed[FDocCount] := Named;
   Inc(FDocCount);
+  VolatileEvent;
+end;
+
+{ A tree numbered or a volatile function called (see FVolatileEvents) }
+procedure TLandrixXmlXPathEvaluator.VolatileEvent;
+begin
+  Inc(FVolatileEvents);
 end;
 
 procedure TLandrixXmlXPathEvaluator.AddDocument(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
@@ -3502,6 +3504,7 @@ function TLandrixXmlXPathEvaluator.CachedEval(Index: Integer; Context: Integer; 
   const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
   C: TExpressionCache;
+  Events: Int64;
 begin
   C := TExpressionCache(FCache);
   FBypass := Index;
@@ -3517,7 +3520,13 @@ begin
     Result := C.Values[Index];
     Exit;
   end;
+  Events := FVolatileEvents;
   Result := Eval(Index, Context, Position, Size, ContextItem);
+  { a value that made new nodes (a user function, a host function, a
+    document loaded on first use) or called a volatile function is not
+    kept: another evaluation may give another one }
+  if FVolatileEvents <> Events then
+    Exit;
   { no spare capacity: whoever appends to the value gets a copy }
   if Length(Result.Items) > Result.Count then
     SetLength(Result.Items, Result.Count);
@@ -5631,22 +5640,30 @@ end;
   attribute equals one of the values, if they are all strings or
   untypedAtomic (attributes are untypedAtomic; a general comparison of an
   untypedAtomic with a string compares the code points). Returns False
-  (and the step is evaluated as usual) for other values, unknown names
-  and parents with few such children. The value does not depend on the
-  focus, so it is evaluated once instead of once per child; it is only
-  evaluated for a parent with at least MinKeyedChildren children of that
-  name (the usual evaluation evaluates it for each of them), so an error
-  in it is raised exactly when the usual evaluation raises it too. }
+  (and the step is evaluated as usual) for unknown names and parents
+  with few such children. The value does not depend on the focus, so it
+  is evaluated once instead of once per child; it is only evaluated for
+  a parent with at least MinKeyedChildren children of that name (the
+  usual evaluation evaluates it for each of them), so an error in it is
+  raised exactly when the usual evaluation raises it too. A value whose
+  evaluation made a tree or called a volatile function (a function that
+  makes nodes, or a variable or document that made one when it was first
+  read), and a value the index cannot answer (not string-like, or
+  xs:anyURI), is that of the first child only: the predicate is
+  evaluated as usual for the others (once per child as without the
+  index); the next call tries the index again. }
 function TLandrixXmlXPathEvaluator.KeyedStep(Index, Node: Integer; var Output: TLandrixXmlXPathSequence): Boolean;
 var
   C: TExpressionCache;
   T: TLandrixXmlXPathTree;
   X: TKeyIndex;
-  Keys: TLandrixXmlXPathSequence;
+  Raw, Keys, Value, Others: TLandrixXmlXPathSequence;
   Item: TLandrixXmlXPathItem;
-  Base, ChildName, AttributeName, I, J, K, Found: Integer;
+  Base, ChildName, AttributeName, I, J, K, Found, P: Integer;
+  Events: Int64;
   Hit: array of Integer;
   Rest: array of Integer;
+  Match, FirstOnly: Boolean;
 begin
   Result := False;
   Hit := nil;
@@ -5660,12 +5677,93 @@ begin
     Exit;
   if not TKeyIndex(FindKeyIndex(Node, ChildName, AttributeName)).Indexed then
     Exit;
-  Keys := Atomize(Eval(C.KeyValue[Index], Node, 1, 1, LandrixXmlXPathEmpty));
-  { an xs:anyURI key casts the attribute value (white space collapsed),
-    which the index of the raw values cannot answer }
-  for I := 0 to Keys.Count - 1 do
-    if not IsStringLike(Keys.Items[I].Kind) or (Keys.Items[I].Kind = xikAnyUri) then
-      Exit;
+  Events := FVolatileEvents;
+  Raw := Eval(C.KeyValue[Index], Node, 1, 1, LandrixXmlXPathEmpty);
+  FirstOnly := FVolatileEvents <> Events;
+  { atomized once; XPath 1.0 compares the values themselves (a boolean
+    or a number converts the other side) }
+  if not FirstOnly or not Xp10 then
+  begin
+    Keys := Atomize(Raw);
+    if not Xp10 then
+      Raw := LandrixXmlXPathEmpty;
+    { an xs:anyURI key casts the attribute value (white space
+      collapsed), which the index of the raw values cannot answer;
+      another type compares otherwise }
+    if not FirstOnly then
+      for I := 0 to Keys.Count - 1 do
+        if not IsStringLike(Keys.Items[I].Kind) or (Keys.Items[I].Kind = xikAnyUri) then
+        begin
+          FirstOnly := True;
+          Break;
+        end;
+  end;
+  if FirstOnly then
+  begin
+    { a value that made new nodes or called a volatile function, or one
+      the index cannot answer: it is the first child's (evaluated once,
+      as without the index); the first predicate as EvalGeneralCompare
+      evaluates it, then as usual for the other children with that
+      name }
+    P := FNodes[Index].Predicates[0];
+    Output := LandrixXmlXPathEmpty;
+    Others := LandrixXmlXPathEmpty;
+    InitItem(Item, xikNode);
+    K := -1;
+    I := T.FirstChild(Node - Base);
+    while I >= 0 do
+    begin
+      if (T.Kind[I] = xnkElement) and (T.ExpandedName[I] = ChildName) then
+      begin
+        Item.Node := I + Base;
+        if K < 0 then
+          K := Item.Node
+        else
+          LandrixXmlXPathAppend(Others, Item);
+      end;
+      I := T.NextSibling[I];
+    end;
+    Value := Eval(C.KeyAttribute[Index], K, 1, 1, LandrixXmlXPathEmpty);
+    if Xp10 then
+    begin
+      { Raw is compared: the atomized copy is not kept meanwhile }
+      Keys := LandrixXmlXPathEmpty;
+      if FNodes[P].Children[0] = C.KeyAttribute[Index] then
+        Match := GeneralCompare10(Value, Raw, xpcEq)
+      else
+        Match := GeneralCompare10(Raw, Value, xpcEq);
+    end
+    else if FNodes[P].Children[0] = C.KeyAttribute[Index] then
+      Match := GeneralCompare(Atomize(Value), Keys, xpcEq, Xp20, FImplicitTimeZone, FExpr)
+    else
+      Match := GeneralCompare(Keys, Atomize(Value), xpcEq, Xp20, FImplicitTimeZone, FExpr);
+    { the other children evaluate the value again: not kept meanwhile }
+    Raw := LandrixXmlXPathEmpty;
+    Keys := LandrixXmlXPathEmpty;
+    Value := LandrixXmlXPathEmpty;
+    if Match then
+    begin
+      Item.Node := K;
+      LandrixXmlXPathAppend(Output, Item);
+    end;
+    if Others.Count > 0 then
+    begin
+      SetLength(Rest, 1);
+      Rest[0] := P;
+      Others := ApplyPredicates(Rest, Others, MaxInt);
+      for I := 0 to Others.Count - 1 do
+        LandrixXmlXPathAppend(Output, Others.Items[I]);
+    end;
+    if Length(FNodes[Index].Predicates) > 1 then
+    begin
+      SetLength(Rest, Length(FNodes[Index].Predicates) - 1);
+      for I := 0 to Integer(High(Rest)) do
+        Rest[I] := FNodes[Index].Predicates[I + 1];
+      Output := ApplyPredicates(Rest, Output, MaxInt);
+    end;
+    Result := True;
+    Exit;
+  end;
   { the evaluation of the value may have started the indexes again }
   X := TKeyIndex(FindKeyIndex(Node, ChildName, AttributeName));
   SetLength(Hit, Keys.Count);
@@ -6605,6 +6703,9 @@ begin
   SetLength(Args, Length(N^.Children));
   for I := 0 to Integer(Length(Args)) - 1 do
     Args[I] := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem);
+  { another call may give another value (see FVolatileEvents) }
+  if xffVolatile in FNodes[Index].FunctionFlags then
+    VolatileEvent;
   if Assigned(Def.Host) then
     Result := CallHost(Def, Args, Context, Position, Size, ContextItem, False)
   else
@@ -7343,6 +7444,7 @@ begin
       Fail('XPST0017', 'user function ' + IntToStr(-1 - N^.Op) + ' is not defined');
     F.Kind := fkUser;
     F.DefIndex := -1 - N^.Op;
+    F.Volatile := xffVolatile in N^.FunctionFlags;
     Def := TLandrixXmlXPathFunctionDef(FFunctions[F.DefIndex]);
     { an entry the caller cleared: as a missing definition }
     if Def = nil then
@@ -7764,6 +7866,8 @@ begin
     if (Def = nil) or (Def.Serial <> F.DefSerial) then
       Fail('FOER0000', 'the function item ' + FunctionItemName(F) +
         ' refers to a user function the evaluator no longer has');
+    if F.Volatile then
+      VolatileEvent;
     if not Assigned(Def.Host) then
     begin
       if (Integer(Length(Def.ParamSlots)) <> F.Arity) or (Integer(Length(Def.ParamTypes)) <> F.Arity) then

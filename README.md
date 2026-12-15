@@ -1153,9 +1153,11 @@ Differences from Xerces, also on purpose:
   argument and `sort` (see the function items below); `data` without an
   argument (the context item). Of XPath 3.0 also
   `analyze-string`, its groups nested as Saxon nests them (a group
-  captured by an earlier repetition stands next to the later one); a
-  call makes a new tree (a call that does not depend on the focus may be
-  evaluated once per expression) that the evaluator keeps until it is freed
+  captured by an earlier repetition stands next to the later one); every
+  call makes a new tree, as in Saxon (also a call with constant arguments,
+  and a user function, a host function or a function item that makes
+  nodes: the evaluator keeps no value of a part of an expression whose
+  evaluation made a tree), that the evaluator keeps until it is freed
   (`TreeOfNode` gives the tree of a result node): a result must not
   outlive the evaluator, and an evaluator that calls it for every row of
   a long run keeps all those trees. The same holds for `parse-xml` and
