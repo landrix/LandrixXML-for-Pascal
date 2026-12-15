@@ -104,6 +104,8 @@ saxon	fn:unparsed-text-lines
 saxon	fn:unparsed-text-available
 saxon	fn:parse-json
 saxon	fn:json-doc
+saxon	fn:json-to-xml
+saxon	fn:xml-to-json
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-

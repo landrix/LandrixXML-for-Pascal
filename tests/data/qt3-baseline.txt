@@ -2021,8 +2021,13 @@ fn-doc-available/fn-doc-available-6 pass
 fn-doc-available/fn-doc-available-7 pass
 fn-doc-available/fn-doc-available-8 pass
 fn-doc/K2-SeqDocFunc-1 pass
+fn-doc/K2-SeqDocFunc-10 pass
+fn-doc/K2-SeqDocFunc-11 pass
 fn-doc/K2-SeqDocFunc-14 pass
 fn-doc/K2-SeqDocFunc-3 pass
+fn-doc/K2-SeqDocFunc-4 pass
+fn-doc/K2-SeqDocFunc-5 pass
+fn-doc/K2-SeqDocFunc-6 pass
 fn-doc/K2-SeqDocFunc-7 pass
 fn-doc/K2-SeqDocFunc-8 pass
 fn-doc/K2-SeqDocFunc-9 pass
@@ -4840,6 +4845,7 @@ fn-static-base-uri/K-StaticBaseURIFunc-1 pass
 fn-static-base-uri/K-StaticBaseURIFunc-2 pass
 fn-static-base-uri/K-StaticBaseURIFunc-3 pass
 fn-static-base-uri/fn-static-base-1 pass
+fn-static-base-uri/fn-static-base-15 pass
 fn-string-join/K-StringJoinFunc-1 pass
 fn-string-join/K-StringJoinFunc-2 pass
 fn-string-join/K-StringJoinFunc-3 pass

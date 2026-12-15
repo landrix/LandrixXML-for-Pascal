@@ -314,7 +314,8 @@ type
     xfnArrayInsertBefore, xfnArrayHead, xfnArrayTail, xfnArrayReverse, xfnArrayJoin, xfnArrayFlatten,
     xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight, xfnArrayForEachPair, xfnArraySort,
     { XPath 3.0 and 3.1: text resources and JSON }
-    xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnParseJson, xfnJsonDoc
+    xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnParseJson, xfnJsonDoc,
+    xfnJsonToXml, xfnXmlToJson
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -378,6 +379,7 @@ type
     FProfile: TLandrixXmlXPathProfile;
     FXPath10Compatible: Boolean;
     FDefaultElementNamespace: TLandrixXmlUtf8;
+    FBaseUri: TLandrixXmlUtf8;
     FPrefixes: TLandrixXmlUtf8Array;
     FUris: TLandrixXmlUtf8Array;
     FVariables: TLandrixXmlUtf8Array;
@@ -427,6 +429,15 @@ type
       affected, nor is a string cast to xs:QName (as in Saxon). }
     property DefaultElementNamespace: TLandrixXmlUtf8 read FDefaultElementNamespace
       write FDefaultElementNamespace;
+    { The static base URI ('' unless set: there is none), an absolute
+      URI (not checked: with a relative one, resolve-uri of a relative
+      reference raises FORG0002): the value of fn:static-base-uri(),
+      the base of fn:resolve-uri with one argument (FONS0005 without
+      one), and the base URI of the
+      documents fn:parse-xml, fn:parse-xml-fragment and fn:json-to-xml
+      make. Every expression keeps the base URI it was compiled with (a
+      function item too, wherever it is called). }
+    property BaseUri: TLandrixXmlUtf8 read FBaseUri write FBaseUri;
   end;
 
   { Undocumented, for the evaluator: the compiled form of an expression,
@@ -450,6 +461,7 @@ type
     { the user functions of the static context, kept if the expression
       uses fn:function-lookup }
     FUserFunctions: TLandrixXmlXPathUserFunctions;
+    FBaseUri: TLandrixXmlUtf8;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
     function GetNodeCount: Integer;
     { called once, after an interface holds the object: a failed compile
@@ -460,10 +472,11 @@ type
       argument K the value of local slot K (FirstLocalSlot 0, SlotCount
       Arity), compiled for Profile without XPath 1.0 compatibility: the
       evaluator calls a function item of a built-in function through it.
-      The namespaces and the default element namespace are those of
-      Namespaces (nil: xml, xs and fn). Ref holds the result. }
+      The namespaces, the default element namespace and the user
+      functions are those of Namespaces (shared with it; nil: xml, xs and
+      fn), the static base URI is BaseUri. Ref holds the result. }
     class function CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer; Profile: TLandrixXmlXPathProfile;
-      Namespaces: TLandrixXmlXPathCode; out Ref: IInterface): TLandrixXmlXPathCode;
+      Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8; out Ref: IInterface): TLandrixXmlXPathCode;
     { The namespaces of the static context when the expression was compiled
       (xml, xs and fn included); a cast to xs:QName resolves its prefix
       with them. False if Prefix is not bound. }
@@ -501,6 +514,8 @@ type
     property XPath10Compatible: Boolean read FXPath10Compatible;
     { the static context's default element/type namespace when compiled }
     property DefaultElementNamespace: TLandrixXmlUtf8 read FDefaultElementNamespace;
+    { the static context's static base URI when compiled }
+    property BaseUri: TLandrixXmlUtf8 read FBaseUri;
   end;
 
   { A compiled expression; immutable, usable from several threads. The
@@ -859,7 +874,9 @@ const
     (Name: 'unparsed-text-lines'; Xs: False),
     (Name: 'unparsed-text-available'; Xs: False),
     (Name: 'parse-json'; Xs: False),
-    (Name: 'json-doc'; Xs: False)
+    (Name: 'json-doc'; Xs: False),
+    (Name: 'json-to-xml'; Xs: False),
+    (Name: 'xml-to-json'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -3538,7 +3555,7 @@ const
   StaticContextFunctions = [xfnXsQName, xfnDefaultCollation, xfnStaticBaseUri, xfnCompare, xfnContains,
     xfnContainsToken, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnResolveUri,
     xfnFormatNumber, xfnFormatInteger, xfnFormatDate, xfnFormatTime, xfnFormatDateTime, xfnParseXml,
-    xfnParseXmlFragment];
+    xfnParseXmlFragment, xfnJsonToXml];
 
 { The reference to the built-in function Uri:Local#Arity of Profile:
   Op, AtomicType, Text (the prefix function-name gives it) and
@@ -3985,6 +4002,7 @@ begin
     FProfile := P.FContext.Profile;
     FXPath10Compatible := P.FContext.XPath10Compatible;
     FDefaultElementNamespace := P.FContext.DefaultElementNamespace;
+    FBaseUri := P.FContext.BaseUri;
     { a copy: the static context may change or go after compiling }
     FNsPrefixes := Copy(P.FContext.FPrefixes, 0, Length(P.FContext.FPrefixes));
     FNsUris := Copy(P.FContext.FUris, 0, Length(P.FContext.FUris));
@@ -3996,7 +4014,8 @@ begin
 end;
 
 class function TLandrixXmlXPathCode.CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
-  Profile: TLandrixXmlXPathProfile; Namespaces: TLandrixXmlXPathCode; out Ref: IInterface): TLandrixXmlXPathCode;
+  Profile: TLandrixXmlXPathProfile; Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8;
+  out Ref: IInterface): TLandrixXmlXPathCode;
 var
   I: Integer;
   Defaults: TLandrixXmlXPathStaticContext;
@@ -4036,6 +4055,7 @@ begin
   { no serial: the evaluator keeps no values for it (IsCall) }
   C.FSerial := 0;
   C.FIsCall := True;
+  C.FBaseUri := BaseUri;
   SetLength(C.FNodes, Arity + 1);
   InitNode(0, xakFunction);
   C.FNodes[0].Op := Ord(Id);
@@ -4055,10 +4075,11 @@ begin
   C.FXPath10Compatible := False;
   if Namespaces <> nil then
   begin
+    { shared: neither changes them }
     C.FDefaultElementNamespace := Namespaces.FDefaultElementNamespace;
-    C.FNsPrefixes := Copy(Namespaces.FNsPrefixes, 0, Length(Namespaces.FNsPrefixes));
-    C.FNsUris := Copy(Namespaces.FNsUris, 0, Length(Namespaces.FNsUris));
-    C.FUserFunctions := Copy(Namespaces.FUserFunctions, 0, Length(Namespaces.FUserFunctions));
+    C.FNsPrefixes := Namespaces.FNsPrefixes;
+    C.FNsUris := Namespaces.FNsUris;
+    C.FUserFunctions := Namespaces.FUserFunctions;
   end
   else
   begin

@@ -356,13 +356,25 @@ class Gen:
             opts = self.pick(["", ", map { 'liberal' : true() }", ", map { 'escape' : true() }",
                               ", map { 'duplicates' : '%s' }" % self.pick(["use-first", "use-last", "reject"]),
                               ", map { 'fallback' : function($s) { upper-case($s) } }"])
+            xopts = self.pick(["", ", map { 'liberal' : true() }",
+                               ", map { 'duplicates' : '%s' }" % self.pick(["use-first", "retain", "reject"]),
+                               ", map { 'fallback' : function($s) { upper-case($s) } }"])
             return self.pick([
                 "parse-json('[' || string-join((%s) ! ('\"' || string(.) || '\"'), ',') || ']'%s)?*" % (a, opts),
                 "parse-json('[' || string-join((%s) ! string(.), ',') || ']'%s)?*" % (a, opts),
                 "parse-json('{\"a\":' || (%s) || ',\"a\":[' || string-join((%s) ! string(.), ',') || ']}'%s)?a"
                 % (self.gen(self.pick(["int", "num"]), d), a, opts),
                 "parse-json(%s%s)" % (b, opts),
-                "parse-json(string(%s)%s)" % (b, opts)])
+                "parse-json(string(%s)%s)" % (b, opts),
+                # json-to-xml and back (no escape: a character above U+FFFF
+                # is a known difference, json-escape-supplementary)
+                "xml-to-json(json-to-xml('[' || string-join((%s) ! ('\"' || string(.) || '\"'), ',') || ']'%s))"
+                % (a, xopts),
+                "json-to-xml('{\"a\":' || (%s) || ',\"a\":[' || string-join((%s) ! string(.), ',') || ']}'%s)"
+                "//*!(local-name() || '=' || @key || '=' || string())"
+                % (self.gen(self.pick(["int", "num"]), d), a, xopts),
+                "xml-to-json(json-to-xml(string(%s)%s), map { 'indent' : %s })"
+                % (b, xopts, self.pick(["true()", "false()"]))])
         if c == 13:
             # the higher-order functions with inline callbacks
             return "%s(%s, function($x) { %s })" % (self.pick(["for-each", "filter"]), self.gen("seq", d),

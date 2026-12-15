@@ -109,9 +109,57 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   case names.
   In the Saxon profile 20,094 of 20,896 QT3 cases pass (was 19,761 of
   20,768; the cases with text resources are applicable now).
+- `json-to-xml` and `xml-to-json` in the `xppSaxon` profile (also XSLT
+  and Schematron), each with one or two arguments, with their
+  signatures for named function references, `function-lookup` and
+  `function-available`. `json-to-xml` reads JSON with the `parse-json`
+  tokenizer and options (`duplicates` `retain`, `reject` or
+  `use-first`; `validate` true raises FOJS0004) into the XML
+  representation of F&O 3.1 section 17.4.2; `xml-to-json` writes it
+  back (the option `indent`), FOJS0006 for input that is not valid
+  against the schema of F&O 3.1 section C.2, FOJS0007 for a bad escape.
+  Neither recurses: a nesting of 100,000 levels and 100,000 keys take
+  linear time. Four places follow F&O 3.1 instead of Saxon (README
+  list "XSLT: the specification, not Saxon", marks
+  `xml-to-json-node-kind`, `xml-to-json-schema`,
+  `xml-to-json-key-escapes`, `json-to-xml-signature`;
+  `json-escape-supplementary` now covers
+  `json-to-xml` too; the schema constraint `unique-key-2` is in
+  `xml-to-json-schema`). With `duplicates` `use-first` the value of a
+  later duplicate key is only checked for its syntax, the `fallback`
+  function is not called for it (in `parse-json` and `json-doc` too;
+  an object value keeps its own key there, mark
+  `json-use-first-nested`). The document `json-to-xml` returns has the
+  static base URI of the expression as its base URI (also in
+  `use-when`). In
+  XPath 1.0 compatibility mode an empty node selection is the string
+  "" for it (FOJS0001), as for `parse-xml`.
+  In the Saxon profile 20,253 of 20,950 QT3 cases pass (was 20,094).
+- `TLandrixXmlXPathStaticContext.BaseUri`: the static base URI (default
+  '': none), bound when an expression is compiled and kept by its
+  function items wherever they are called. `static-base-uri()` returns
+  it, `resolve-uri` with one argument resolves against it (FONS0005
+  without one), and the documents of `parse-xml`, `parse-xml-fragment`
+  and `json-to-xml` have it as their base URI. The value is not checked
+  (with a relative one, `resolve-uri` of a relative reference raises
+  FORG0002). The XSLT units
+  set it for every expression (the module's URI with `xml:base` applied). The QT3 runner
+  gives each case the static base URI of its environment (else the URI
+  of its test set file): 6 more cases pass in the XPath 2.0 profile
+  (15,132 of 15,157).
 
 ### Changed
 
+- XSLT `parse-xml()` and `parse-xml-fragment()`: the document they
+  return has the static base URI of the expression (the module's, or
+  the one `xml:base` gives) as its base URI, as F&O 3.1 says; it had
+  none.
+- `parse-xml()` and `parse-xml-fragment()` make a new document at every
+  call; the evaluator could keep the document of a call with a constant
+  argument and return it again (also in a later evaluation).
+- A tree that `parse-xml`, `parse-xml-fragment`, `analyze-string` or
+  `json-to-xml` makes and the evaluator can no longer number (too many
+  nodes) raises FOER0000 with `xecLimit`; it lost `xecLimit`.
 - XSLT `unparsed-text()` and `unparsed-text-available()` decode as the
   XPath evaluator does: UTF-32 is read too, and an encoding they do not
   support raises FOUT1190 as F&O 3.1 says (it raised an unsupported

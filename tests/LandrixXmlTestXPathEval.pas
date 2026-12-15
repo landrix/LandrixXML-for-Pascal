@@ -336,8 +336,9 @@ begin
       'array-function-subtype, map-merge-option-code)');
     CheckEquals(6, CheckedArrays, 'arrays: the cases of ours.txt checked (marks sort-key-function, ' +
       'arith-atomized-array)');
-    CheckEquals(14, CheckedJson, 'json: the cases of ours.txt checked (marks json-escape-supplementary, ' +
-      'json-doc-encoding, unparsed-text-zero-bytes)');
+    CheckEquals(44, CheckedJson, 'json: the cases of ours.txt checked (marks json-escape-supplementary, ' +
+      'json-doc-encoding, unparsed-text-zero-bytes, xml-to-json-node-kind, xml-to-json-schema, ' +
+      'xml-to-json-key-escapes, json-use-first-nested, json-to-xml-signature)');
   finally
     Names.Free;
   end;

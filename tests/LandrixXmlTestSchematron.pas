@@ -308,7 +308,7 @@ begin
 end;
 
 { The text and JSON functions in a rule: no text resources (FOUT1170,
-  not available), JSON parsed from a string. }
+  not available), JSON parsed from a string, its XML representation. }
 procedure TestTextFunctions;
 var
   Rules: TLandrixXmlSchematronRules;
@@ -322,6 +322,8 @@ begin
     '<report id="A2" flag="fatal" role="" test="parse-json(''{&quot;a&quot;:[1,2]}'')?a?2 = 2" line="3">' +
     '<text>j</text></report>' +
     '<assert id="A3" flag="fatal" role="" test="unparsed-text(''x.txt'')" line="4"><text>u</text></assert>' +
+    '<report id="A4" flag="fatal" role="" test="xml-to-json(json-to-xml(''{&quot;a&quot;:[1]}'')//*[@key = ' +
+    '''a'']) = ''[1]''" line="5"><text>x</text></report>' +
     '</rule></pattern>');
   V := TLandrixXmlSchematronValidator.Create(Rules);
   Tree := TLandrixXmlXPathTree.Create;
@@ -331,7 +333,7 @@ begin
     S := '';
     for I := 0 to V.ResultCount - 1 do
       S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' / ';
-    CheckEqualsStr('A1  / A2  / A3 FOUT1170 / ', S, 'results');
+    CheckEqualsStr('A1  / A2  / A3 FOUT1170 / A4  / ', S, 'results');
   finally
     Tree.Free;
     V.Free;

@@ -7,9 +7,11 @@
   Part of LandrixXmlXPathEval: text resources (the catalog of
   AddTextResource, fn:unparsed-text, fn:unparsed-text-lines,
   fn:unparsed-text-available and the decoding they share with the XSLT
-  units) and JSON input (fn:parse-json, fn:json-doc: one tokenizer and
-  parser without recursion). Included in the implementation section
-  after LandrixXmlXPathMaps.inc. }
+  units), JSON input (fn:parse-json, fn:json-doc: one tokenizer and
+  parser without recursion) and the XML representation of JSON
+  (fn:json-to-xml through the same parser, fn:xml-to-json: one walk
+  without recursion). Included in the implementation section after
+  LandrixXmlXPathMaps.inc. }
 
 type
   { the encodings of text resources }
@@ -21,8 +23,9 @@ type
     Len: Integer;
   end;
 
-  { the option duplicates of parse-json and json-doc }
-  TJsonDuplicates = (jdReject, jdUseFirst, jdUseLast);
+  { the option duplicates of parse-json and json-doc (jdRetain: of
+    json-to-xml only, jdUseLast: of the others only) }
+  TJsonDuplicates = (jdReject, jdUseFirst, jdUseLast, jdRetain);
 
   TJsonOptions = record
     Liberal: Boolean;
@@ -98,6 +101,11 @@ begin
   E[4] := HexUpper[(C shr 4) and 15];
   E[5] := HexUpper[C and 15];
   BufAdd(B, @E[0], 6);
+end;
+
+procedure BufChar(var B: TTextBuffer; C: AnsiChar);
+begin
+  BufAdd(B, @C, 1);
 end;
 
 function BufText(const B: TTextBuffer): TLandrixXmlUtf8;
@@ -586,9 +594,9 @@ begin
     if Code <> '' then
       FailText(Code, Name, Href);
     if High(Args) >= 1 then
-      Result := ParseJson(Text, Args[1], Name)
+      Result := ParseJson(Text, Args[1], Name, False)
     else
-      Result := ParseJson(Text, LandrixXmlXPathEmpty, Name);
+      Result := ParseJson(Text, LandrixXmlXPathEmpty, Name, False);
     Exit;
   end;
   Encoding := '';
@@ -629,16 +637,30 @@ end;
   true() the special characters (U+0000 to U+001F, U+007F to U+009F, the
   backslash and the characters that are no XML characters) are written
   as escapes (\b \f \n \r \t \\, else \uXXXX). Duplicate keys are
-  compared as the strings come out.
+  compared as the strings come out; with use-first the value of a later
+  duplicate is read for its syntax only (the fallback function is not
+  called for it).
   liberal true() accepts what Saxon accepts beyond RFC 7159: a comma
   before the closing bracket or brace, numbers with a sign "+", leading
   zeros and an empty integer or fraction part ("01", "+1", ".5", "1.",
   not "."), an escape of any other character as the character itself,
   and unquoted keys (a letter, "_" or a non-ASCII character of an XML
   name below U+10000, then also digits, "-" and "."; not true, false and
-  null). }
+  null).
+  ToXml (fn:json-to-xml, F&O 3.1 section 17.5.3): the same text as a new
+  document in the XML representation of JSON (section 17.4.2; elements
+  map, array, string, number, boolean and null in the namespace
+  http://www.w3.org/2005/xpath-functions, declared as the default
+  namespace of the outermost one; numbers as written in the text;
+  attributes escaped-key, key and escaped in this order, escaped-key and
+  escaped "true" where escape true() leaves a backslash in the key or
+  the string; the base URI of the document is the static base URI of
+  the expression). The
+  elements are built while the text is read; a duplicate key is found
+  when the key is read: reject raises FOJS0003, use-first skips the
+  entry, retain (the default) keeps it. }
 function TLandrixXmlXPathEvaluator.ParseJson(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
-  const Name: string): TLandrixXmlXPathSequence;
+  const Name: string; ToXml: Boolean): TLandrixXmlXPathSequence;
 var
   O: TJsonOptions;
   S: PAnsiChar;
@@ -650,6 +672,11 @@ var
   Value: TLandrixXmlXPathSequence;
   Have, Done: Boolean;
   C: AnsiChar;
+  { ToXml: the document built; Skip > 0 while the value of a duplicate
+    key is skipped (use-first): the depth of its map; such a value is
+    read for its syntax only (no element, no fallback call) }
+  Tree: TLandrixXmlXPathTree;
+  Skip: Integer;
 
   procedure SyntaxError(const What: string);
   var
@@ -726,7 +753,7 @@ var
     end
     else if LandrixXmlIsXmlChar(Code) then
       BufCodePoint(Buf, Code)
-    else if O.HasFallback then
+    else if O.HasFallback and (Skip = 0) then
     begin
       E.Data := '';
       E.Len := 0;
@@ -901,8 +928,55 @@ var
     if (P >= Len) or (S[P] <> ':') then
       SyntaxError('":" expected');
     Inc(P);
-    if (O.Duplicates = jdReject) and TMapBuilder(Builders[Depth - 1]).Get(Keys[Depth - 1], Old) then
-      DuplicateKey;
+    if ToXml then
+    begin
+      { the keys of the map so far (none kept for retain) }
+      if (Builders[Depth - 1] <> nil) and
+        not TMapBuilder(Builders[Depth - 1]).Add(Keys[Depth - 1], LandrixXmlXPathEmpty, False) then
+        if O.Duplicates = jdReject then
+          DuplicateKey
+        else if Skip = 0 then
+          Skip := Depth;
+    end
+    else if (O.Duplicates <> jdUseLast) and TMapBuilder(Builders[Depth - 1]).Get(Keys[Depth - 1], Old) then
+      if O.Duplicates = jdReject then
+        DuplicateKey
+      { use-first: the value is read for its syntax only; the object
+        keeps its own key (Saxon difference: json-use-first-nested) }
+      else if (O.Duplicates = jdUseFirst) and (Skip = 0) then
+        Skip := Depth;
+  end;
+
+  { ToXml: the start of the element of the next value, with the key it
+    has in the innermost map (nothing while a value is skipped) }
+  procedure StartElement(const Local: TLandrixXmlUtf8);
+  var
+    K: TLandrixXmlUtf8;
+  begin
+    if Skip > 0 then
+      Exit;
+    Tree.BuildStartElement(LandrixXmlXPathFunctionNamespace, '', Local);
+    if Depth = 0 then
+      Tree.BuildNamespace('', LandrixXmlXPathFunctionNamespace)
+    else if Kinds[Depth - 1] = 2 then
+    begin
+      K := Keys[Depth - 1].Text;
+      if O.Escape and ContainsByte(K, '\') then
+        Tree.BuildAttribute('', '', 'escaped-key', 'true');
+      Tree.BuildAttribute('', '', 'key', K);
+    end;
+  end;
+
+  { ToXml: the element of a string, number, boolean or null }
+  procedure ScalarElement(const Local, Content: TLandrixXmlUtf8);
+  begin
+    if Skip > 0 then
+      Exit;
+    StartElement(Local);
+    if O.Escape and (Local = 'string') and ContainsByte(Content, '\') then
+      Tree.BuildAttribute('', '', 'escaped', 'true');
+    Tree.BuildText(Content);
+    Tree.BuildEndElement;
   end;
 
   procedure Push(Kind: Byte);
@@ -919,18 +993,38 @@ var
       SetLength(Keys, Integer(Size));
     end;
     Kinds[Depth] := Kind;
-    if Kind = 1 then
+    if ToXml then
+    begin
+      { the keys of a map, for reject and use-first }
+      if (Kind = 2) and (O.Duplicates <> jdRetain) then
+        Builders[Depth] := TMapBuilder.Create(Self)
+      else
+        Builders[Depth] := nil;
+    end
+    else if Kind = 1 then
       Builders[Depth] := TArrayBuilder.Create(Self)
     else
       Builders[Depth] := TMapBuilder.Create(Self);
     Inc(Depth);
   end;
 
-  { the innermost container closed: its value }
+  { the innermost container closed: its value (ToXml: its end tag, the
+    value is not used) }
   function Pop: TLandrixXmlXPathSequence;
   var
     Item: TLandrixXmlXPathItem;
   begin
+    if ToXml then
+    begin
+      Builders[Depth - 1].Free;
+      Builders[Depth - 1] := nil;
+      Keys[Depth - 1].Text := '';
+      Dec(Depth);
+      if Skip = 0 then
+        Tree.BuildEndElement;
+      Result := LandrixXmlXPathEmpty;
+      Exit;
+    end;
     if Kinds[Depth - 1] = 1 then
       Item := TArrayBuilder(Builders[Depth - 1]).Freeze
     else
@@ -945,6 +1039,15 @@ var
   { Value into the innermost container }
   procedure AddValue;
   begin
+    { the value of a skipped entry ends (not added); ToXml: the element
+      is there }
+    if Skip = Depth then
+    begin
+      Skip := 0;
+      Exit;
+    end;
+    if ToXml then
+      Exit;
     if Kinds[Depth - 1] = 1 then
       TArrayBuilder(Builders[Depth - 1]).Add(Value)
     else if not TMapBuilder(Builders[Depth - 1]).Add(Keys[Depth - 1], Value, O.Duplicates = jdUseLast) and
@@ -982,6 +1085,7 @@ var
   var
     Start, IntStart, IntDigits, FracDigits, ExpStart: Integer;
     D: TLandrixXmlDouble;
+    NumberText: TLandrixXmlUtf8;
   begin
     Start := P;
     if (S[P] = '-') or (O.Liberal and (S[P] = '+')) then
@@ -1024,17 +1128,25 @@ var
       if P = ExpStart then
         SyntaxError('an invalid number');
     end;
-    { the value as a cast from xs:string gives it }
-    if not LandrixXmlDoubleTryParse(Copy(Text, Start + 1, P - Start), D) then
+    { the value as a cast from xs:string gives it (ToXml: the number as
+      written) }
+    NumberText := Copy(Text, Start + 1, P - Start);
+    if not LandrixXmlDoubleTryParse(NumberText, D) then
       SyntaxError('an invalid number');
-    Value := SingleSeq(DoubleItem(D));
+    if ToXml then
+      ScalarElement('number', NumberText)
+    else
+      Value := SingleSeq(DoubleItem(D));
   end;
 
   { The options of parse-json and json-doc (F&O 3.1 section 17.5.1): a
     value converted to its type by the function conversion rules
     (XPTY0004), duplicates first (FOJS0005 for a value it does not know),
     then liberal, escape and fallback; fallback with escape true() is
-    FOJS0005. Other keys are ignored. }
+    FOJS0005. Other keys are ignored. ToXml (json-to-xml, section
+    17.5.3): duplicates retain by default, retain instead of use-last,
+    then validate: true() is FOJS0004 (no schema-aware processing; also
+    with duplicates retain, as Saxon). }
   procedure ReadJsonOptions;
   var
     M: TMapValue;
@@ -1043,7 +1155,10 @@ var
   begin
     O.Liberal := False;
     O.Escape := False;
-    O.Duplicates := jdUseFirst;
+    if ToXml then
+      O.Duplicates := jdRetain
+    else
+      O.Duplicates := jdUseFirst;
     O.HasFallback := False;
     InitItem(O.Fallback, xikFunction);
     if Options.Count = 0 then
@@ -1058,8 +1173,10 @@ var
         O.Duplicates := jdReject
       else if Value = 'use-first' then
         O.Duplicates := jdUseFirst
-      else if Value = 'use-last' then
+      else if (Value = 'use-last') and not ToXml then
         O.Duplicates := jdUseLast
+      else if (Value = 'retain') and ToXml then
+        O.Duplicates := jdRetain
       else
         Fail('FOJS0005', Name + ': the option duplicates cannot be "' +
           LandrixXmlEscapeForMessage(Value, 60) + '"');
@@ -1076,6 +1193,10 @@ var
     end;
     if O.Escape and O.HasFallback then
       Fail('FOJS0005', Name + ': the option fallback cannot be given with escape true()');
+    if ToXml and M.Get(StringItem(xikString, 'validate'), V) and
+      ItemBoolean(ConvertTo(V, OptionBooleanType, Name, False).Items[0]) then
+      Fail('FOJS0004', Name + ': the option validate true() needs schema-aware processing, which this ' +
+        'processor does not have');
   end;
 
 begin
@@ -1094,116 +1215,723 @@ begin
   Buf.Data := '';
   Buf.Len := 0;
   Done := False;
+  Skip := 0;
+  Tree := nil;
   try
-    repeat
-      { a value }
-      SkipSpace;
-      if P >= Len then
-        SyntaxError('a value expected');
-      C := S[P];
-      Have := True;
-      case C of
-        '{':
-          begin
-            Push(2);
-            Inc(P);
-            SkipSpace;
-            if (P < Len) and (S[P] = '}') then
-            begin
-              Inc(P);
-              Value := Pop;
-            end
-            else
-            begin
-              ReadKey;
-              Have := False;
-            end;
-          end;
-        '[':
-          begin
-            Push(1);
-            Inc(P);
-            SkipSpace;
-            if (P < Len) and (S[P] = ']') then
-            begin
-              Inc(P);
-              Value := Pop;
-            end
-            else
-              Have := False;
-          end;
-        '"':
-          Value := SingleSeq(StringItem(xikString, ReadString));
-        't':
-          begin
-            Keyword('true');
-            Value := BooleanSeq(True);
-          end;
-        'f':
-          begin
-            Keyword('false');
-            Value := BooleanSeq(False);
-          end;
-        'n':
-          begin
-            Keyword('null');
-            Value := LandrixXmlXPathEmpty;
-          end;
-        '-', '0' .. '9':
-          ReadNumber;
-        '+', '.':
-          if O.Liberal then
-            ReadNumber
-          else
-            SyntaxError('a value expected');
-      else
-        SyntaxError('a value expected');
-      end;
-      { the value into its container, as long as containers close }
-      while Have do
+    try
+      if ToXml then
       begin
-        if Depth = 0 then
-        begin
-          Result := Value;
-          Done := True;
-          Break;
-        end;
-        AddValue;
+        Tree := TLandrixXmlXPathTree.Create;
+        Tree.BeginBuild(True);
+      end;
+      repeat
+        { a value }
         SkipSpace;
         if P >= Len then
-          ExpectClose;
+          SyntaxError('a value expected');
         C := S[P];
-        if C = ',' then
+        Have := True;
+        case C of
+          '{':
+            begin
+              if ToXml then
+                StartElement('map');
+              Push(2);
+              Inc(P);
+              SkipSpace;
+              if (P < Len) and (S[P] = '}') then
+              begin
+                Inc(P);
+                Value := Pop;
+              end
+              else
+              begin
+                ReadKey;
+                Have := False;
+              end;
+            end;
+          '[':
+            begin
+              if ToXml then
+                StartElement('array');
+              Push(1);
+              Inc(P);
+              SkipSpace;
+              if (P < Len) and (S[P] = ']') then
+              begin
+                Inc(P);
+                Value := Pop;
+              end
+              else
+                Have := False;
+            end;
+          '"':
+            if ToXml then
+              ScalarElement('string', ReadString)
+            else
+              Value := SingleSeq(StringItem(xikString, ReadString));
+          't':
+            begin
+              Keyword('true');
+              if ToXml then
+                ScalarElement('boolean', 'true')
+              else
+                Value := BooleanSeq(True);
+            end;
+          'f':
+            begin
+              Keyword('false');
+              if ToXml then
+                ScalarElement('boolean', 'false')
+              else
+                Value := BooleanSeq(False);
+            end;
+          'n':
+            begin
+              Keyword('null');
+              if ToXml then
+                ScalarElement('null', '');
+              Value := LandrixXmlXPathEmpty;
+            end;
+          '-', '0' .. '9':
+            ReadNumber;
+          '+', '.':
+            if O.Liberal then
+              ReadNumber
+            else
+              SyntaxError('a value expected');
+        else
+          SyntaxError('a value expected');
+        end;
+        { the value into its container, as long as containers close }
+        while Have do
         begin
-          Inc(P);
+          if Depth = 0 then
+          begin
+            Result := Value;
+            Done := True;
+            Break;
+          end;
+          AddValue;
           SkipSpace;
-          { liberal: a comma before the end }
-          if O.Liberal and (P < Len) and (S[P] = CloseOf(Kinds[Depth - 1])) then
+          if P >= Len then
+            ExpectClose;
+          C := S[P];
+          if C = ',' then
+          begin
+            Inc(P);
+            SkipSpace;
+            { liberal: a comma before the end }
+            if O.Liberal and (P < Len) and (S[P] = CloseOf(Kinds[Depth - 1])) then
+            begin
+              Inc(P);
+              Value := Pop;
+            end
+            else
+            begin
+              if Kinds[Depth - 1] = 2 then
+                ReadKey;
+              Have := False;
+            end;
+          end
+          else if C = CloseOf(Kinds[Depth - 1]) then
           begin
             Inc(P);
             Value := Pop;
           end
           else
-          begin
-            if Kinds[Depth - 1] = 2 then
-              ReadKey;
-            Have := False;
-          end;
-        end
-        else if C = CloseOf(Kinds[Depth - 1]) then
+            ExpectClose;
+        end;
+      until Done;
+      SkipSpace;
+      if P < Len then
+        SyntaxError('more after the JSON value');
+      if ToXml then
+        Tree.EndBuild;
+    finally
+      for I := 0 to Depth - 1 do
+        Builders[I].Free;
+    end;
+  except
+    Tree.Free;
+    raise;
+  end;
+  { the new document, kept by the evaluator, with the static base URI of
+    the expression; a document-node()? as the signature of F&O 3.1
+    declares it (Saxon difference: json-to-xml-signature) }
+  if ToXml then
+  begin
+    Tree.BaseUri := FExpr.BaseUri;
+    Result := LandrixXmlXPathNodeItem(KeepTree(Tree));
+  end;
+end;
+
+{ --- xml-to-json ------------------------------------------------------------ }
+
+{ The value of an attribute escaped or escaped-key: an xs:boolean, XML
+  white space around it ignored; False if it is none }
+function JsonFlag(const S: TLandrixXmlUtf8; out Value: Boolean): Boolean;
+var
+  First, Last: Integer;
+  T: TLandrixXmlUtf8;
+begin
+  First := 1;
+  Last := TextLen(S);
+  while (First <= Last) and (S[First] in [' ', #9, #10, #13]) do
+    Inc(First);
+  while (Last >= First) and (S[Last] in [' ', #9, #10, #13]) do
+    Dec(Last);
+  T := Copy(S, First, Last - First + 1);
+  Result := True;
+  Value := (T = 'true') or (T = '1');
+  if not Value and (T <> 'false') and (T <> '0') then
+    Result := False;
+end;
+
+{ True if S holds XML white space only }
+function JsonSpaceOnly(const S: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to TextLen(S) do
+    if not (S[I] in [' ', #9, #10, #13]) then
+      Exit;
+  Result := True;
+end;
+
+{ The length of a valid escape at S[P] (a backslash, P from 0, Len
+  bytes): 2, 6 for \uXXXX, 0 if it is none (F&O 3.1 section 17.5.4) }
+function JsonEscapeLength(S: PAnsiChar; P, Len: Integer): Integer;
+var
+  K: Integer;
+begin
+  Result := 0;
+  if Len - P < 2 then
+    Exit;
+  case S[P + 1] of
+    '"', '\', '/', 'b', 'f', 'n', 'r', 't':
+      Result := 2;
+    'u':
+      begin
+        if Len - P < 6 then
+          Exit;
+        for K := P + 2 to P + 5 do
+          if not (S[K] in ['0' .. '9', 'a' .. 'f', 'A' .. 'F']) then
+            Exit;
+        Result := 6;
+      end;
+  end;
+end;
+
+{ The four hexadecimal digits at S[P] }
+function JsonHex4(S: PAnsiChar; P: Integer): Cardinal;
+var
+  K: Integer;
+begin
+  Result := 0;
+  for K := P to P + 3 do
+    case S[K] of
+      '0' .. '9':
+        Result := Result * 16 + Cardinal(Ord(S[K]) - Ord('0'));
+      'a' .. 'f':
+        Result := Result * 16 + Cardinal(Ord(S[K]) - Ord('a') + 10);
+    else
+      Result := Result * 16 + Cardinal(Ord(S[K]) - Ord('A') + 10);
+    end;
+end;
+
+{ Text as a JSON string with its quotes (F&O 3.1 section 17.5.4):
+  Escaped (escaped="true", escaped-key="true"): the escapes in it are
+  kept as they are, a backslash that starts none is FOJS0007; otherwise
+  a backslash is written as \\. Quotation mark, backspace, form feed,
+  newline, carriage return and tab are written as \" \b \f \n \r \t, the
+  other characters U+0001 to U+001F and U+007F to U+009F as \uXXXX, the
+  solidus as \/ (as Saxon and the test suite; F&O 3.1 names it for
+  escaped strings only); every other character as it is. }
+procedure JsonString(var B: TTextBuffer; const Text: TLandrixXmlUtf8; Escaped: Boolean; const Name: string);
+var
+  S: PAnsiChar;
+  Len, P, Start, N: Integer;
+  C: AnsiChar;
+
+  procedure Two(Second: AnsiChar);
+  var
+    E: array[0..1] of AnsiChar;
+  begin
+    BufAdd(B, S + Start, P - Start);
+    E[0] := '\';
+    E[1] := Second;
+    BufAdd(B, @E[0], 2);
+  end;
+
+begin
+  S := PAnsiChar(Text);
+  Len := TextLen(Text);
+  BufChar(B, '"');
+  P := 0;
+  Start := 0;
+  while P < Len do
+  begin
+    C := S[P];
+    case C of
+      '\':
+        if Escaped then
         begin
-          Inc(P);
-          Value := Pop;
+          N := JsonEscapeLength(S, P, Len);
+          if N = 0 then
+            Fail('FOJS0007', Name + ': "' + LandrixXmlEscapeForMessage(Text, 60) +
+              '" has a backslash that starts no JSON escape');
+          Inc(P, N);
+          Continue;
         end
         else
-          ExpectClose;
+          Two('\');
+      '"':
+        Two('"');
+      '/':
+        Two('/');
+      #8:
+        Two('b');
+      #12:
+        Two('f');
+      #10:
+        Two('n');
+      #13:
+        Two('r');
+      #9:
+        Two('t');
+      #1 .. #7, #11, #14 .. #31, #$7F:
+        begin
+          BufAdd(B, S + Start, P - Start);
+          BufEscapeU(B, Cardinal(Ord(C)));
+        end;
+      #$C2:
+        if (P + 1 < Len) and (Ord(S[P + 1]) >= $80) and (Ord(S[P + 1]) <= $9F) then
+        begin
+          BufAdd(B, S + Start, P - Start);
+          BufEscapeU(B, Cardinal(Ord(S[P + 1])));
+          Inc(P, 2);
+          Start := P;
+          Continue;
+        end
+        else
+        begin
+          Inc(P);
+          Continue;
+        end;
+    else
+      begin
+        Inc(P);
+        Continue;
       end;
-    until Done;
-    SkipSpace;
-    if P < Len then
-      SyntaxError('more after the JSON value');
-  finally
-    for I := 0 to Depth - 1 do
-      Builders[I].Free;
+    end;
+    Inc(P);
+    Start := P;
   end;
+  BufAdd(B, S + Start, P - Start);
+  BufChar(B, '"');
+end;
+
+{ The key Text with its escapes replaced by their characters (an unpaired
+  surrogate as its three bytes, which no XML text holds); FOJS0007 for a
+  backslash that starts no escape }
+function JsonUnescape(const Text: TLandrixXmlUtf8; const Name: string): TLandrixXmlUtf8;
+var
+  B: TTextBuffer;
+  S: PAnsiChar;
+  Len, P, Start, N: Integer;
+  Code, Low: Cardinal;
+  E: array[0..2] of AnsiChar;
+begin
+  B.Data := '';
+  B.Len := 0;
+  S := PAnsiChar(Text);
+  Len := TextLen(Text);
+  P := 0;
+  Start := 0;
+  while P < Len do
+  begin
+    if S[P] <> '\' then
+    begin
+      Inc(P);
+      Continue;
+    end;
+    BufAdd(B, S + Start, P - Start);
+    N := JsonEscapeLength(S, P, Len);
+    if N = 0 then
+      Fail('FOJS0007', Name + ': the key "' + LandrixXmlEscapeForMessage(Text, 60) +
+        '" has a backslash that starts no JSON escape');
+    if N = 2 then
+    begin
+      case S[P + 1] of
+        'b': Code := 8;
+        'f': Code := 12;
+        'n': Code := 10;
+        'r': Code := 13;
+        't': Code := 9;
+      else
+        Code := Cardinal(Ord(S[P + 1]));
+      end;
+      BufCodePoint(B, Code);
+    end
+    else
+    begin
+      Code := JsonHex4(S, P + 2);
+      if (Code >= $D800) and (Code <= $DBFF) and (S[P + 6] = '\') and
+        (JsonEscapeLength(S, P + 6, Len) = 6) and (S[P + 7] = 'u') then
+      begin
+        Low := JsonHex4(S, P + 8);
+        if (Low >= $DC00) and (Low <= $DFFF) then
+        begin
+          Code := $10000 + ((Code - $D800) shl 10) + (Low - $DC00);
+          Inc(P, 6);
+        end;
+      end;
+      if (Code >= $D800) and (Code <= $DFFF) then
+      begin
+        E[0] := AnsiChar($E0 or (Code shr 12));
+        E[1] := AnsiChar($80 or ((Code shr 6) and $3F));
+        E[2] := AnsiChar($80 or (Code and $3F));
+        BufAdd(B, @E[0], 3);
+      end
+      else
+        BufCodePoint(B, Code);
+    end;
+    Inc(P, N);
+    Start := P;
+  end;
+  BufAdd(B, S + Start, P - Start);
+  Result := BufText(B);
+end;
+
+{ fn:xml-to-json (F&O 3.1 section 17.5.4): Node (a document node with
+  one element child and no text child, or an element) in the XML
+  representation of JSON as JSON text. The nodes are read once in
+  document order, without recursion; the first rule broken raises its
+  error (FOJS0006, FOJS0007 for an escape): elements in the namespace
+  http://www.w3.org/2005/xpath-functions only, as the schema of section
+  C.2 allows them (attributes in other namespaces are ignored; key and
+  escaped-key on the outermost element too, their values unchecked;
+  escaped on string only; white space, comments and processing
+  instructions between the children of map and array; no text in null);
+  numbers as xs:double gives them back (INF and NaN are FOJS0006); two
+  children of a map with the same key (escaped-key="true": with its
+  escapes replaced) are FOJS0006, and so are two children of a map in a
+  map with the same key attribute (the constraint unique-key-2 of the
+  schema). indent true() writes white space as
+  Saxon does: each map and array on a new line indented by its depth,
+  members after the first on new lines, " : " after keys. }
+function TLandrixXmlXPathEvaluator.XmlToJson(Node: Integer; const Options: TLandrixXmlXPathSequence;
+  const Name: string): TLandrixXmlXPathSequence;
+var
+  Indent: Boolean;
+  Tree: TLandrixXmlXPathTree;
+  Base, Root, E, I, Depth, K: Integer;
+  Output, Value: TTextBuffer;
+  M: TMapValue;
+  V: TLandrixXmlXPathSequence;
+  { per open map or array: the last node of its subtree, 1 for an array
+    or 2 for a map, whether a member was written, the normalized keys of
+    a map, the key attributes of a map in a map (nil for others) }
+  Ends: array of Integer;
+  Kinds: array of Byte;
+  Started: array of Boolean;
+  KeySets: array of TObject;
+  RawSets: array of TObject;
+
+  procedure Invalid(const What: string);
+  begin
+    Fail('FOJS0006', Name + ': ' + What + ' (not the XML representation of JSON)');
+  end;
+
+  function NodeName(N: Integer): string;
+  begin
+    Result := LandrixXmlUtf8ToString(Tree.NameUtf8(N));
+  end;
+
+  procedure Spaces(N: Integer);
+  begin
+    BufReserve(Output, N);
+    FillChar(PAnsiChar(Output.Data)[Output.Len], N, ' ');
+    Inc(Output.Len, N);
+  end;
+
+  { the end of the innermost map or array }
+  procedure Close;
+  begin
+    if Indent then
+      BufChar(Output, ' ');
+    if Kinds[Depth - 1] = 1 then
+      BufChar(Output, ']')
+    else
+      BufChar(Output, '}');
+    KeySets[Depth - 1].Free;
+    KeySets[Depth - 1] := nil;
+    RawSets[Depth - 1].Free;
+    RawSets[Depth - 1] := nil;
+    Dec(Depth);
+  end;
+
+  { N a map (Kind 2) or an array (1); InMap: N is a child of a map }
+  procedure Open(N: Integer; Kind: Byte; InMap: Boolean);
+  var
+    Size: Int64;
+  begin
+    if Depth = Length(Kinds) then
+    begin
+      Size := Int64(2) * Depth + 16;
+      if Size > MaxInt then
+        Size := MaxInt;
+      SetLength(Ends, Integer(Size));
+      SetLength(Kinds, Integer(Size));
+      SetLength(Started, Integer(Size));
+      SetLength(KeySets, Integer(Size));
+      SetLength(RawSets, Integer(Size));
+    end;
+    Ends[Depth] := Tree.SubtreeEnd[N];
+    Kinds[Depth] := Kind;
+    Started[Depth] := False;
+    KeySets[Depth] := nil;
+    RawSets[Depth] := nil;
+    { counted before the sets are made: the finally part frees them }
+    Inc(Depth);
+    if Kind = 2 then
+      KeySets[Depth - 1] := TMapBuilder.Create(Self);
+    if (Kind = 2) and InMap then
+      RawSets[Depth - 1] := TMapBuilder.Create(Self);
+    if Indent then
+    begin
+      BufChar(Output, #10);
+      Spaces(Depth);
+    end;
+    if Kind = 1 then
+      BufChar(Output, '[')
+    else
+      BufChar(Output, '{');
+    if Indent then
+      BufChar(Output, ' ');
+  end;
+
+  { the element N: its name and attributes checked, the separator and
+    key written; its value written, or its map or array opened; returns
+    the next node to read }
+  function Element(N: Integer): Integer;
+  var
+    A, C, Parent: Integer;
+    Local, Key, KeyForm: TLandrixXmlUtf8;
+    HasKey, HasEscapedKey, EscapedKey, Escaped, Flag: Boolean;
+    D: TLandrixXmlDouble;
+  begin
+    if Depth = 0 then
+      Parent := 0
+    else
+      Parent := Kinds[Depth - 1];
+    Local := Tree.LocalNameUtf8(N);
+    if (Tree.NamespaceUriUtf8(N) <> LandrixXmlXPathFunctionNamespace) or ((Local <> 'map') and
+      (Local <> 'array') and (Local <> 'string') and (Local <> 'number') and (Local <> 'boolean') and
+      (Local <> 'null')) then
+      Invalid('the element ' + NodeName(N));
+    { the attributes in no namespace and in that of the elements }
+    HasKey := False;
+    HasEscapedKey := False;
+    EscapedKey := False;
+    Escaped := False;
+    Key := '';
+    for A := N + 1 to N + Tree.AttributeCount[N] do
+      if (Tree.NamespaceUriUtf8(A) = '') and (Tree.LocalNameUtf8(A) = 'key') then
+      begin
+        HasKey := True;
+        Key := Tree.ValueUtf8(A);
+      end
+      else if (Tree.NamespaceUriUtf8(A) = '') and (Tree.LocalNameUtf8(A) = 'escaped-key') then
+      begin
+        HasEscapedKey := True;
+        Flag := JsonFlag(Tree.ValueUtf8(A), EscapedKey);
+        if not Flag and (Parent = 2) then
+          Invalid('the attribute escaped-key of ' + NodeName(N) + ' is no xs:boolean');
+      end
+      { escaped on string only, also on the outermost element (Saxon
+        difference: xml-to-json-schema) }
+      else if (Tree.NamespaceUriUtf8(A) = '') and (Tree.LocalNameUtf8(A) = 'escaped') and (Local = 'string') then
+      begin
+        if not JsonFlag(Tree.ValueUtf8(A), Escaped) then
+          Invalid('the attribute escaped of ' + NodeName(N) + ' is no xs:boolean');
+      end
+      else if (Tree.NamespaceUriUtf8(A) = '') or (Tree.NamespaceUriUtf8(A) = LandrixXmlXPathFunctionNamespace) then
+        Invalid('the attribute ' + NodeName(A) + ' of ' + NodeName(N));
+    if (Parent = 2) and not HasKey then
+      Invalid('the element ' + NodeName(N) + ' in a map has no key');
+    if (Parent = 1) and (HasKey or HasEscapedKey) then
+      Invalid('the element ' + NodeName(N) + ' in an array has a key');
+    { the separator, and the key (unique in its map) }
+    if Parent <> 0 then
+    begin
+      if Started[Depth - 1] then
+      begin
+        BufChar(Output, ',');
+        if Indent then
+        begin
+          BufChar(Output, #10);
+          Spaces(Depth + 1);
+        end;
+      end;
+      Started[Depth - 1] := True;
+    end;
+    { the normalized key: also an escaped key against one that is not
+      (Saxon difference: xml-to-json-key-escapes) }
+    if Parent = 2 then
+    begin
+      { below 2 GB before it is unescaped or hashed }
+      TextLen(Key);
+      if EscapedKey then
+        KeyForm := JsonUnescape(Key, Name)
+      else
+        KeyForm := Key;
+      if not TMapBuilder(KeySets[Depth - 1]).Add(StringItem(xikString, KeyForm), LandrixXmlXPathEmpty, False) then
+        Invalid('the key "' + LandrixXmlEscapeForMessage(Key, 60) + '" occurs twice in a map');
+      { a map in a map: the key attributes as they are, too (Saxon
+        difference: xml-to-json-schema) }
+      if (RawSets[Depth - 1] <> nil) and
+        not TMapBuilder(RawSets[Depth - 1]).Add(StringItem(xikString, Key), LandrixXmlXPathEmpty, False) then
+        Invalid('the key attribute "' + LandrixXmlEscapeForMessage(Key, 60) + '" occurs twice in a map in a map');
+      JsonString(Output, Key, EscapedKey, Name);
+      if Indent then
+        BufAdd(Output, ' : ', 3)
+      else
+        BufChar(Output, ':');
+    end;
+    Result := N + Tree.AttributeCount[N] + 1;
+    if Local = 'map' then
+      Open(N, 2, Parent = 2)
+    else if Local = 'array' then
+      Open(N, 1, Parent = 2)
+    else
+    begin
+      { the text of a string, number, boolean or null: no element in it,
+        no text in null, not even white space (Saxon difference:
+        xml-to-json-schema) }
+      Value.Len := 0;
+      C := Result;
+      while C <= Tree.SubtreeEnd[N] do
+      begin
+        case Tree.Kind[C] of
+          xnkElement:
+            Invalid('the element ' + NodeName(N) + ' has an element ' + NodeName(C));
+          xnkText:
+            if Local = 'null' then
+              Invalid('the element ' + NodeName(N) + ' has text')
+            else
+              BufAdd(Value, PAnsiChar(Tree.ValueUtf8(C)), TextLen(Tree.ValueUtf8(C)));
+        end;
+        Inc(C);
+      end;
+      Result := C;
+      { the text of one element below 2 GB (LandrixXmlDouble indexes it
+        with an Integer) }
+      if Value.Len >= MaxInt then
+        TextTooLarge;
+      if Local = 'string' then
+        JsonString(Output, BufText(Value), Escaped, Name)
+      else if Local = 'number' then
+      begin
+        if not LandrixXmlDoubleTryParse(BufText(Value), D) or LandrixXmlDoubleIsNaN(D) or
+          LandrixXmlDoubleIsInfinite(D) then
+          Invalid('the number "' + LandrixXmlEscapeForMessage(BufText(Value), 60) + '" is no finite xs:double');
+        Key := LandrixXmlDoubleFormat(D);
+        BufAdd(Output, PAnsiChar(Key), Integer(Length(Key)));
+      end
+      else if Local = 'boolean' then
+      begin
+        if not JsonFlag(BufText(Value), Flag) then
+          Invalid('the boolean "' + LandrixXmlEscapeForMessage(BufText(Value), 60) + '" is no xs:boolean');
+        if Flag then
+          BufAdd(Output, 'true', 4)
+        else
+          BufAdd(Output, 'false', 5);
+      end
+      else
+        BufAdd(Output, 'null', 4);
+    end;
+  end;
+
+begin
+  Result := LandrixXmlXPathEmpty;
+  Indent := False;
+  if Options.Count > 0 then
+  begin
+    CheckContainer(Options.Items[0]);
+    M := ItemMap(Options.Items[0]);
+    if M.Get(StringItem(xikString, 'indent'), V) then
+      Indent := ItemBoolean(ConvertTo(V, OptionBooleanType, Name, False).Items[0]);
+  end;
+  Tree := TreeOf(Node, Base);
+  Root := Node - Base;
+  { a document node with one element child and no text (Saxon
+    difference: xml-to-json-schema), or an element; no other node
+    (Saxon difference: xml-to-json-node-kind) }
+  E := -1;
+  if Tree.Kind[Root] = xnkDocument then
+  begin
+    I := Tree.FirstChild(Root);
+    while I >= 0 do
+    begin
+      if Tree.Kind[I] = xnkText then
+        Invalid('the document node has text');
+      if Tree.Kind[I] = xnkElement then
+      begin
+        if E >= 0 then
+          Invalid('the document node has more than one element');
+        E := I;
+      end;
+      I := Tree.NextSibling[I];
+    end;
+    if E < 0 then
+      Invalid('the document node has no element');
+  end
+  else if Tree.Kind[Root] = xnkElement then
+    E := Root
+  else
+    Fail('FOJS0006', Name + ': the node is no document node and no element');
+  Output.Data := '';
+  Output.Len := 0;
+  Value.Data := '';
+  Value.Len := 0;
+  Depth := 0;
+  Ends := nil;
+  Kinds := nil;
+  Started := nil;
+  KeySets := nil;
+  RawSets := nil;
+  try
+    I := E;
+    while I <= Tree.SubtreeEnd[E] do
+    begin
+      while (Depth > 0) and (I > Ends[Depth - 1]) do
+        Close;
+      case Tree.Kind[I] of
+        xnkElement:
+          I := Element(I);
+        xnkText:
+          begin
+            { in a map or an array (the text of the others is read with
+              them) }
+            if not JsonSpaceOnly(Tree.ValueUtf8(I)) then
+              Invalid('the element ' + NodeName(Tree.Parent[I]) + ' has text');
+            Inc(I);
+          end;
+      else
+        Inc(I);
+      end;
+    end;
+    while Depth > 0 do
+      Close;
+  finally
+    for K := 0 to Depth - 1 do
+    begin
+      KeySets[K].Free;
+      RawSets[K].Free;
+    end;
+  end;
+  Result := LandrixXmlXPathStringItem(BufText(Output));
 end;

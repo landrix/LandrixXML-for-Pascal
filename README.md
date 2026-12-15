@@ -732,12 +732,42 @@ without such a comment and on a comment without an entry.
   (`format-number#2(xs:untypedAtomic('+INF'), '0')`) and for an inline
   function's parameter (cases in `tests/data/xpath/hof/ours.txt`) (mark
   `untyped-numeric-argument`).
-- `parse-json` and `json-doc` with the option `escape` escape only the
-  special characters F&O 3.1 names (controls, U+007F to U+009F, the
-  backslash, characters that are no XML characters), so a character
-  above U+FFFF stays as it is; Saxon writes each one as an escaped
-  surrogate pair (cases in `tests/data/xpath/json/ours.txt`) (mark
-  `json-escape-supplementary`).
+- `parse-json`, `json-doc` and `json-to-xml` with the option `escape`
+  escape only the special characters F&O 3.1 names (controls, U+007F to
+  U+009F, the backslash, characters that are no XML characters), so a
+  character above U+FFFF stays as it is; Saxon writes each one as an
+  escaped surrogate pair (cases in `tests/data/xpath/json/ours.txt`)
+  (mark `json-escape-supplementary`).
+- `xml-to-json` takes a document node or an element and raises FOJS0006
+  for any other node (an attribute node too); Saxon returns an empty
+  string for a comment, a processing instruction and a text node (cases in
+  `tests/data/xpath/json/ours.txt`) (mark `xml-to-json-node-kind`).
+- `xml-to-json` raises FOJS0006 for every input that is not valid
+  against the schema of F&O 3.1 section C.2: `null` with white space in
+  it, a document node with a text child, the attribute `escaped` on an
+  outermost element other than `string`, two children of a map in a map
+  with the same `key` attribute (the constraint `unique-key-2`, also when
+  only their `escaped-key` differs); Saxon accepts these (cases in
+  `tests/data/xpath/json/ours.txt`) (mark `xml-to-json-schema`).
+- `xml-to-json` compares the keys of a map after the escapes of a key
+  with `escaped-key="true"` are replaced (the normalized key of F&O 3.1
+  section 17.5.4), also when only one of two keys is escaped: two that
+  are the same raise FOJS0006; Saxon accepts such a pair (cases in
+  `tests/data/xpath/json/ours.txt`) (mark `xml-to-json-key-escapes`).
+- `parse-json` and `json-doc` with `duplicates` `use-first` (the
+  default) keep the value of a key that holds an object whose own keys
+  repeat, also inside arrays; Saxon stores the value of that key under
+  the repeated key instead (`{"a":{"q":1,"q":2}}` gives
+  `map{"q":map{"q":1}}`, `{"a":[{"q":1,"q":2}]}` a map with the key
+  `q` alone). A later key of the first name then counts as new there
+  (`{"a":{"q":1,"q":2},"a":{"x":1}}` keeps both values, under `q` and
+  `a`), a later key of the repeated name as a duplicate
+  (`{"a":{"q":1,"q":2},"q":9}` gives `map{"q":map{"q":1}}`) (cases in
+  `tests/data/xpath/json/ours.txt`) (mark `json-use-first-nested`).
+- `json-to-xml#1` and `json-to-xml#2` as function items have the result
+  type `document-node()?` of F&O 3.1; in Saxon they are no instances of
+  `function(xs:string?) as document-node()?` (cases in
+  `tests/data/xpath/json/ours.txt`) (mark `json-to-xml-signature`).
 - `json-doc` reads UTF-16 and UTF-32 with a byte order mark, and without
   one by the zero bytes of the first characters (RFC 4627 section 3);
   Saxon reads UTF-8 only and raises FOUT1200 or FOJS0001 (cases in
@@ -1071,7 +1101,7 @@ Differences from Xerces, also on purpose:
   read back unchanged.
 - The [W3C XPath/XQuery test suite QT3](https://github.com/w3c/qt3tests)
   measures how much of XPath 2.0 the evaluator covers (`tools/run-qt3.py`,
-  pinned suite revision): of 15,149 applicable XPath 2.0 cases 15,125
+  pinned suite revision): of 15,157 applicable XPath 2.0 cases 15,132
   pass (99.8 %) and 9 more raise an error where one is expected, but
   with another code.
   The passing cases are a baseline: the CI fails if one of them stops
@@ -1086,8 +1116,8 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
-  resources of the catalog are registered); of 20,896 applicable cases
-  20,094 pass today. The XPath 3.0 parts it has so far:
+  resources of the catalog are registered); of 20,950 applicable cases
+  20,253 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1133,7 +1163,10 @@ Differences from Xerces, also on purpose:
   string is taken as characters whatever its declaration says, a
   reference to an entity of a DTD is an error (FODC0006; the reader does
   not expand them), an external DTD is not read (Saxon reads it), the
-  nesting limit of the reader holds (FOER0000), the result has no base URI (Saxon: the static base URI); a
+  nesting limit of the reader holds (FOER0000), the result has the
+  static base URI of the expression as its base URI (`BaseUri` of the
+  static context, see below; in XSLT the module's or the one `xml:base`
+  gives); a
   processing instruction `xml-stylesheet` at the start of a fragment is
   kept (Saxon drops it). `serialize` writes its argument as the XSLT
   output does (the same serializer, byte for byte as Saxon): the items
@@ -1517,7 +1550,28 @@ Differences from Xerces, also on purpose:
   wrong type). `json-doc` reads the resource as `unparsed-text` does and
   parses it as `parse-json` (with the differences from Saxon listed in
   [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon)).
-  `json-to-xml` and `xml-to-json` are not supported yet.
+  `json-to-xml` with one or two arguments reads JSON with the same
+  tokenizer and options (`duplicates` is `retain`, the default, `reject`
+  or `use-first`; `validate` true raises FOJS0004, as no schema is
+  imported) into a new document of the XML representation of F&O 3.1
+  section 17.4.2 (the default namespace on the outermost element; the
+  static base URI of the expression is the base URI of the document, as
+  for `parse-xml`). As with `parse-xml`, each result is a
+  new tree that the evaluator keeps until it is freed (`ClearCache` does
+  not free it): an evaluator reused for many calls keeps them all.
+  `xml-to-json` with one or two arguments (the option `indent`) writes a
+  document node or element of that representation as JSON: anything that
+  is not valid against its schema raises FOJS0006, an escape that is not
+  valid in a string or key marked as escaped FOJS0007; `/` is written as
+  `\/` in every string and key (as Saxon does; F&O 3.1 names it for
+  strings and keys marked as escaped only), the other special characters
+  as `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t` or `\uXXXX`, numbers as
+  `xs:double` in its canonical form; with `indent` the layout is the one
+  Saxon writes. Both walk without recursion, so a nesting of 100,000
+  levels and 100,000 keys take linear time; a tree that deep cannot be
+  serialized or copied in XSLT (the depth limit of the serializer and of
+  copying a tree in XSLT raises FOER0000), and indenting it would need
+  gigabytes of spaces.
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of
@@ -1529,6 +1583,19 @@ Differences from Xerces, also on purpose:
   namespace of XPath 2.0: unprefixed element names in name tests (not on
   the attribute axis), `element()` and atomic type names are in it (a
   string cast to `xs:QName` is not, as in Saxon).
+  `BaseUri` (default '': none) is the static base URI, an absolute URI
+  (not checked: with a relative one, `resolve-uri` of a relative
+  reference raises FORG0002):
+  `static-base-uri()` returns it (`()` without one), `resolve-uri` with
+  one argument resolves against it (FONS0005 without one), and the
+  documents of `parse-xml`, `parse-xml-fragment` and `json-to-xml` have
+  it as their base URI. It is bound when an expression is compiled: a
+  change applies to the expressions compiled afterwards, and a function
+  item keeps the one of the expression that made it (a reference, a
+  partial application, an inline function, an item `function-lookup`
+  returns), in whatever expression or evaluator it is called. The XSLT
+  units set it for each expression: the module's URI with the
+  `xml:base` attributes around it applied.
   `XPath10Compatible` (default `False`) switches on XPath 1.0
   compatibility mode, as XSLT uses it for stylesheets with a version below
   2.0: a function argument of a single-item type takes the first item, an

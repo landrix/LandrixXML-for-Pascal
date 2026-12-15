@@ -1416,9 +1416,16 @@ begin
   try
     Result := AddTree(Tree);
   except
-    { not numbered (too many nodes): not kept either (freed here) }
-    FOwnTrees.Delete(FOwnTrees.Count - 1);
-    raise;
+    { not numbered (too many nodes): not kept either (freed here); the
+      limit stays xecLimit through the evaluation }
+    on E: Exception do
+    begin
+      FOwnTrees.Delete(FOwnTrees.Count - 1);
+      if (E is ELandrixXmlError) and not (E is ELandrixXmlXPathError) and
+        (ELandrixXmlError(E).Code = xecLimit) then
+        raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', E.Message, 0, 0);
+      raise;
+    end;
   end;
 end;
 
@@ -1644,7 +1651,8 @@ begin
 end;
 
 { fn:parse-xml (Fragment False) and fn:parse-xml-fragment: a new
-  document, owned by the evaluator; returns its document node }
+  document, owned by the evaluator, with the static base URI of the
+  expression as its base URI; returns its document node }
 function TLandrixXmlXPathEvaluator.ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
 var
   Parsed, Tree: TLandrixXmlXPathTree;
@@ -1662,6 +1670,7 @@ begin
   finally
     Parsed.Free;
   end;
+  Tree.BaseUri := FExpr.BaseUri;
   Result := KeepTree(Tree);
 end;
 
@@ -3815,9 +3824,10 @@ begin
         Fail('FODC0002', Name + ': there is no default collection');
       end;
     xfnStaticBaseUri:
-      { no static base URI in the static context: () (Saxon gives the
+      { the static context's (BaseUri); without one () (Saxon gives the
         base URI of the stylesheet or query, not imitated) }
-      ;
+      if FExpr.BaseUri <> '' then
+        Result := SingleSeq(StringItem(xikAnyUri, FExpr.BaseUri));
     xfnBaseUri:
       begin
         I := NodeArg;
@@ -3868,8 +3878,8 @@ begin
         { RFC 3986 resolution (F&O 2.0 allows RFC 2396 or 3986); an
           absolute reference is returned unchanged; FORG0002 for an
           invalid reference or a base that is no absolute hierarchical URI
-          or has a fragment; without a base (there is no static base URI)
-          FONS0005 }
+          or has a fragment; without a base: the static base URI, FONS0005
+          if there is none }
         if ArgCount > 1 then
           T := ReqStrArg(1);
         if not OptStr(0, Item) then
@@ -3887,7 +3897,11 @@ begin
           Exit;
         end;
         if ArgCount < 2 then
-          Fail('FONS0005', Name + ': there is no static base URI');
+        begin
+          if FExpr.BaseUri = '' then
+            Fail('FONS0005', Name + ': there is no static base URI');
+          T := FExpr.BaseUri;
+        end;
         Found := AnyUriValid(T) and UriResolvable(T) and SplitUri(T).HasScheme and not SplitUri(T).HasFragment and
           (SplitUri(T).HasAuthority or (Copy(SplitUri(T).Path, 1, 1) = '/'));
         if not Found then
@@ -4046,7 +4060,31 @@ begin
           MapArgs[I] := SigArg(I);
         Result := CallTextFunction(Id, MapArgs);
       end;
-    xfnParseJson:
+    xfnParseJson, xfnJsonToXml:
+      begin
+        { json-to-xml in XPath 1.0 compatibility mode: '' for an empty
+          node selection, as parse-xml }
+        if (Id = xfnJsonToXml) and Xp10 then
+        begin
+          Found := OptStr(0, Item);
+          if Found and not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+        end
+        else
+        begin
+          A := SigArg(0);
+          Found := A.Count > 0;
+          if Found then
+            Item := A.Items[0];
+        end;
+        if ArgCount > 1 then
+          B := SigArg(1)
+        else
+          B := LandrixXmlXPathEmpty;
+        if Found then
+          Result := ParseJson(Item.Text, B, Name, Id = xfnJsonToXml);
+      end;
+    xfnXmlToJson:
       begin
         A := SigArg(0);
         if ArgCount > 1 then
@@ -4054,7 +4092,7 @@ begin
         else
           B := LandrixXmlXPathEmpty;
         if A.Count > 0 then
-          Result := ParseJson(A.Items[0].Text, B, Name);
+          Result := XmlToJson(A.Items[0].Node, B, Name);
       end;
     xfnFunctionName, xfnFunctionArity:
       begin

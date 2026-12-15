@@ -10,6 +10,11 @@ xs:string 𝄞\x5CuD834
 # parse-json('"' || codepoints-to-string(119070) || '"', map{'escape':true()})
 xs:string 𝄞
 ;
+; The same in json-to-xml (the XML representation keeps the character;
+; xml-to-json writes it as it is).
+# xml-to-json(json-to-xml('{"\u0007\\":"\b\f\uD834\uDD1E"}', map{'escape':true()}))
+xs:string {"\x5Cu0007\x5C\x5C":"\x5Cb\x5Cf𝄞"}
+;
 ; Saxon difference: json-doc-encoding. json-doc reads UTF-16 and UTF-32
 ; with a byte order mark, and without one by the zero bytes of the first
 ; characters (RFC 4627; 00 xx and xx 00 for UTF-16); Saxon reads UTF-8 only.
@@ -45,3 +50,96 @@ xs:string 中
 error FOUT1190
 # unparsed-text('n8.txt')
 error FOUT1190
+;
+; Saxon difference: xml-to-json-node-kind. xml-to-json takes a document
+; node or an element (FOJS0006 for other nodes); Saxon returns an empty
+; string for a comment, a processing instruction and a text node.
+# xml-to-json(parse-xml('<a><!--c--></a>')//comment())
+error FOJS0006
+# xml-to-json(parse-xml('<a><?p x?></a>')//processing-instruction())
+error FOJS0006
+# xml-to-json(parse-xml('<a>t</a>')//text())
+error FOJS0006
+;
+; Saxon difference: xml-to-json-schema. The input must be valid against
+; the schema of F&O 3.1 section C.2: null has empty content (no white
+; space either), a document node no text child, the attribute escaped
+; belongs to string only (also on the outermost element, where key and
+; escaped-key are allowed), the children of a map in a map have distinct
+; key attributes (unique-key-2), also when only the escaped-key
+; attributes differ; Saxon accepts these.
+# xml-to-json(parse-xml('<null xmlns="http://www.w3.org/2005/xpath-functions"> </null>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions"><null key="a"> </null></map>'))
+error FOJS0006
+# xml-to-json(parse-xml-fragment(' <null xmlns="http://www.w3.org/2005/xpath-functions"/>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions" escaped="true"><null key="a"/></map>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions" escaped="bad"><null key="a"/></map>'))
+error FOJS0006
+# xml-to-json(parse-xml('<number xmlns="http://www.w3.org/2005/xpath-functions" escaped="true">1</number>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions"><map key="m"><null key="\n"/><null key="\n" escaped-key="true"/></map></map>'))
+error FOJS0006
+;
+; Saxon difference: xml-to-json-key-escapes. Two keys of a map are the
+; same if they are after the escapes of a key with escaped-key="true"
+; are replaced (F&O 3.1 section 17.5.4, the normalized key), also when
+; only one of them has escaped-key="true" (FOJS0006); Saxon accepts
+; such a pair.
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions"><null key="\n" escaped-key="true"/><null key="&#10;"/></map>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions"><null key="\/" escaped-key="true"/><null key="/"/></map>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions"><null key="\\" escaped-key="true"/><null key="\"/></map>'))
+error FOJS0006
+# xml-to-json(parse-xml('<map xmlns="http://www.w3.org/2005/xpath-functions"><null key="&#9;" escaped-key="false"/><null key="\t" escaped-key="true"/></map>'))
+error FOJS0006
+;
+; Saxon difference: json-use-first-nested. parse-json and json-doc keep
+; the value of a key that holds an object whose own keys repeat
+; (use-first, also the default), also inside arrays; Saxon stores it
+; under the repeated key instead (json-to-xml does not do that).
+# let $m := parse-json('{"a":{"q":1,"q":2},"b":1}', map{'duplicates':'use-first'}) return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(q)
+xs:string b=1
+# let $m := parse-json('{"a":{"q":1,"r":3,"q":2,"s":4}}', map{'duplicates':'use-first'}) return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(q,r,s)
+# let $m := parse-json('{"a":{"b":{"q":1,"q":2}}}', map{'duplicates':'use-first'}) return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(b)
+# let $m := parse-json('{"a":{"q":1,"q":2},"a":{"x":1,"y":[2]},"b":1}', map{'duplicates':'use-first'}) return (sort(map:keys($m)), map:size($m?a))
+xs:string a
+xs:string b
+xs:integer 1
+# let $m := parse-json('{"a":{"q":1,"q":2}}') return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(q)
+# let $v := parse-json('{"a":[{"q":1,"q":2}]}') return (sort(map:keys($v)), for $m in $v?a?* return (if ($m instance of map(*)) then 'map(' || string-join(sort(map:keys($m)), ',') || ')' else string($m)))
+xs:string a
+xs:string map(q)
+# let $v := parse-json('{"a":[1,{"q":1,"q":2},3]}') return (sort(map:keys($v)), for $m in $v?a?* return (if ($m instance of map(*)) then 'map(' || string-join(sort(map:keys($m)), ',') || ')' else string($m)))
+xs:string a
+xs:string 1
+xs:string map(q)
+xs:string 3
+# let $m := parse-json('{"a":{"q":1,"q":2},"a":{"x":1}}') return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(q)
+# let $m := json-doc('dupnest.json') return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(q)
+# (parse-json('{"a":{"q":1,"q":2}}')?q?q, 'end')
+xs:string end
+# (json-doc('dupnest.json')?q?q, 'end')
+xs:string end
+# let $m := parse-json('{"a":{"q":1,"q":2},"q":9}') return for $k in sort(map:keys($m)) return $k || '=' || (if ($m($k) instance of map(*)) then 'map(' || string-join(sort(map:keys($m($k))), ',') || ')' else string-join($m($k) ! string(.), ','))
+xs:string a=map(q)
+xs:string q=9
+# (parse-json('{"a":{"q":1,"q":2},"q":9}')?q?q, 'end')
+error XPTY0004
+;
+; Saxon difference: json-to-xml-signature. json-to-xml#1 and #2 return
+; document-node()? as F&O 3.1 declares them; in Saxon they are no
+; instances of that function type.
+# json-to-xml#1 instance of function(xs:string?) as document-node()?
+xs:boolean true
+# json-to-xml#2 instance of function(xs:string?, map(*)) as document-node()?
+xs:boolean true

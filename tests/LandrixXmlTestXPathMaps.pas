@@ -1201,6 +1201,275 @@ begin
   end;
 end;
 
+{ json-to-xml and xml-to-json without recursion: 100,000 levels of
+  arrays and of maps turned into elements and back; the deep tree read
+  by the evaluator's walks (string value, descendants, paths, document
+  order, deep-equal; the serializer recurses and stops at its stack
+  budget) }
+procedure TestJsonXmlNesting;
+const
+  N = 100000;
+var
+  F: TFixture;
+  S: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  F := TFixture.Create;
+  try
+    S := '';
+    SetLength(S, 2 * N + 1);
+    for I := 1 to N do
+    begin
+      S[I] := '[';
+      S[N + 1 + I] := ']';
+    end;
+    S[N + 1] := '7';
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(S));
+    F.Evaluator.BindValue(F.SlotB, F.Value('json-to-xml($a)'));
+    CheckEqualsStr('100000 1', F.Text('count($b//*:array), count($b//*:number)', nil), 'arrays of 100,000 levels');
+    CheckEqualsStr('7 7', F.Text('string($b), data($b//*:number)', nil), 'their string value');
+    CheckEqualsStr('true', F.Text('xml-to-json($b) eq $a', nil), 'back to JSON');
+    CheckEqualsStr(IntToStr(N), F.Text('count($b//*:number/ancestor::*)', nil), 'the ancestors');
+    CheckEqualsStr('true', F.Text('$b/*:array << $b//*:number', nil), 'document order');
+    CheckEqualsStr('true', F.Text('deep-equal($b, json-to-xml($a))', nil), 'deep-equal');
+    { the serializer goes down the tree by recursion, within its stack
+      budget: a limit error, not a crash; 1,000 levels are written }
+    CheckEqualsStr('error FOER0000', F.Text('serialize($b)', nil), 'too deep to serialize');
+    CheckEqualsStr('true', F.Text('let $d := json-to-xml(string-join((1 to 1000) ! ''['') || ''1'' || ' +
+      'string-join((1 to 1000) ! '']'')) return starts-with(serialize($d), ''<array xmlns="'')', nil),
+      '1,000 levels serialized');
+    { fn:path builds its result by prepending each step (quadratic in
+      the depth, BACKLOG): the path of a node 1,000 levels down }
+    CheckEqualsStr('true', F.Text('ends-with(path(($b//*:array)[1000]), ''Q{http://www.w3.org/2005/' +
+      'xpath-functions}array[1]'')', nil), 'a path');
+    CheckEqualsStr('true', F.Text('let $n := codepoints-to-string(10), $d := json-to-xml(string-join((1 to 1000) ' +
+      '! ''['') || string-join((1 to 1000) ! '']'')) return starts-with(xml-to-json($d, map{''indent'':true()}), ' +
+      '$n || '' [ '' || $n || ''  [ '')', nil), '1,000 levels indented');
+    S := Repeat8(U('{"a":'), N) + U('1') + Repeat8(U('}'), N);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(S));
+    F.Evaluator.BindValue(F.SlotB, F.Value('json-to-xml($a, map{''duplicates'':''reject''})'));
+    CheckEqualsStr('100000 99999', F.Text('count($b//*:map), count($b//*:map[@key = ''a''])', nil),
+      'maps of 100,000 levels');
+    CheckEqualsStr('true', F.Text('xml-to-json($b) eq $a', nil), 'maps back to JSON');
+    CheckEqualsStr('error FOJS0001', F.Text('json-to-xml(substring($a, 2))', nil), 'unbalanced');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+{ json-to-xml and xml-to-json on 100,000 keys and members (the keys of
+  a map are kept in one hash table, not compared with each other) }
+procedure TestJsonXmlLarge;
+const
+  N = 100000;
+var
+  F: TFixture;
+  S, E: TLandrixXmlUtf8;
+  I, K: Integer;
+begin
+  F := TFixture.Create;
+  try
+    S := '';
+    SetLength(S, 20 * N);
+    K := 0;
+    for I := 1 to N do
+    begin
+      E := U('"k' + IntToStr(I) + '":' + IntToStr(I) + ',');
+      Move(PAnsiChar(E)^, PAnsiChar(S)[K], Length(E));
+      Inc(K, Length(E));
+    end;
+    SetLength(S, K);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(U('{') + S + U('"k1":0}')));
+    CheckEqualsStr(IntToStr(N + 1), F.Text('count(json-to-xml($a)/*/*)', nil), '100,000 keys and a duplicate');
+    CheckEqualsStr(IntToStr(N) + ' 1', F.Text('let $d := json-to-xml($a, map{''duplicates'':''use-first''}) ' +
+      'return (count($d/*/*), $d/*/*[@key = ''k1''])', nil), 'use-first');
+    CheckEqualsStr('error FOJS0003', F.Text('json-to-xml($a, map{''duplicates'':''reject''})', nil), 'reject');
+    CheckEqualsStr('error FOJS0006', F.Text('xml-to-json(json-to-xml($a))', nil), 'the duplicate in xml-to-json');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(U('{') + S + U('"k0":0}')));
+    CheckEqualsStr('true', F.Text('xml-to-json(json-to-xml($a, map{''duplicates'':''reject''})) eq ' +
+      'translate($a, '' '', '''')', nil), '100,000 keys back to JSON');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(U('[') + Repeat8(U('"a\n\u00e9",'), 2 * N) +
+      U('1]')));
+    CheckEqualsStr(IntToStr(2 * N + 1), F.Text('count(json-to-xml($a)/*/*)', nil), '200,001 members');
+    CheckEqualsStr('true', F.Text('xml-to-json(json-to-xml($a)) eq ' +
+      'replace($a, ''\\u00e9'', codepoints-to-string(233))', nil), 'members back to JSON');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+const
+  BaseA = 'http://a.example/d/';
+  BaseB = 'http://b.example/d/';
+
+{ the static base URI (TLandrixXmlXPathStaticContext.BaseUri) is bound
+  when an expression is compiled: static-base-uri(), resolve-uri#1 and
+  the documents of json-to-xml, parse-xml and parse-xml-fragment have
+  the one of the expression that calls them or refers to them, wherever
+  the item is called }
+procedure TestJsonXmlBaseUri;
+var
+  A, B: TFixture;
+  Ctx: TLandrixXmlXPathStaticContext;
+  X: TLandrixXmlXPathExpression;
+begin
+  A := nil;
+  B := nil;
+  Ctx := nil;
+  X := nil;
+  try
+    A := TFixture.Create;
+    B := TFixture.Create;
+    { no static base URI: () and documents without a base URI }
+    CheckEqualsStr('0 0 0 0', A.Text('string-join((count(static-base-uri()), count(base-uri(json-to-xml(''1''))), ' +
+      'count(base-uri(parse-xml(''<x/>''))), count(base-uri(parse-xml-fragment(''x'')))) ! string(.), '' '')', nil),
+      'no static base URI');
+    CheckEqualsStr('error FONS0005', A.Text('resolve-uri(''x'')', nil), 'resolve-uri#1 without a base');
+    CheckEqualsStr('error FONS0005', A.Text('resolve-uri#1(''x'')', nil), 'resolve-uri#1 item without a base');
+    A.Context.BaseUri := U(BaseA);
+    B.Context.BaseUri := U(BaseB);
+    CheckEqualsStr(BaseA + ' ' + BaseA + 'x ' + BaseA + ' ' + BaseA + ' ' + BaseA,
+      A.Text('string-join((static-base-uri(), resolve-uri(''x''), base-uri(json-to-xml(''1'')), ' +
+      'base-uri(parse-xml(''<x/>'')), base-uri(parse-xml-fragment(''x''))), '' '')', nil), 'static calls');
+    CheckEqualsStr('xs:anyURI', A.Text('if (static-base-uri() instance of xs:anyURI) then ''xs:anyURI'' else ''no''',
+      nil), 'static-base-uri() is an xs:anyURI');
+    CheckEqualsStr(BaseB, B.Text('base-uri(parse-xml(''<x/>''))', nil), 'the other static context');
+    { compiled under A, the property changed afterwards: the expression
+      keeps A; and evaluated in the evaluator of B }
+    X := TLandrixXmlXPathExpression.Create(U('string-join((static-base-uri(), base-uri(parse-xml(''<x/>''))), '' '')'),
+      A.Context);
+    A.Context.BaseUri := U(BaseB);
+    CheckEqualsStr(BaseA + ' ' + BaseA, LandrixXmlUtf8ToString(A.Evaluator.EvaluateString(X, 0)),
+      'the property changed after compiling');
+    CheckEqualsStr(BaseA + ' ' + BaseA, LandrixXmlUtf8ToString(B.Evaluator.EvaluateString(X, 0)),
+      'evaluated in another evaluator');
+    FreeAndNil(X);
+    A.Context.BaseUri := U(BaseA);
+    { the static context freed after compiling }
+    Ctx := TLandrixXmlXPathStaticContext.Create;
+    Ctx.Profile := xppSaxon;
+    Ctx.BaseUri := U(BaseB);
+    X := TLandrixXmlXPathExpression.Create(U('base-uri(json-to-xml(''1''))'), Ctx);
+    FreeAndNil(Ctx);
+    CheckEqualsStr(BaseB, LandrixXmlUtf8ToString(A.Evaluator.EvaluateString(X, 0)),
+      'the static context freed after compiling');
+    FreeAndNil(X);
+    { a relative static base URI is not checked: resolve-uri#1 raises
+      FORG0002 }
+    B.Context.BaseUri := U('rel/');
+    CheckEqualsStr('rel/ error FORG0002', B.Text('static-base-uri()', nil) + ' ' + B.Text('resolve-uri(''x'')', nil),
+      'a relative static base URI');
+    B.Context.BaseUri := U(BaseB);
+    { references, a partial application, a closure, a nested closure and
+      items in a map and an array made in A, called in B }
+    B.Evaluator.BindValue(B.SlotA, A.Value('(parse-xml#1, json-to-xml(?, map{}), parse-xml-fragment#1, ' +
+      'static-base-uri#0, resolve-uri#1)'));
+    CheckEqualsStr(BaseA + ' ' + BaseA + ' ' + BaseA + ' ' + BaseA + ' ' + BaseA + 'y',
+      B.Text('string-join((base-uri($a[1](''<x/>'')), base-uri($a[2](''1'')), base-uri($a[3](''x'')), $a[4](), ' +
+      '$a[5](''y'')), '' '')', nil), 'references and a partial application of A called in B');
+    B.Evaluator.BindValue(B.SlotA, A.Value('function($s) { parse-xml($s) }'));
+    B.Evaluator.BindValue(B.SlotB, A.Value('function() { function($s) { base-uri(json-to-xml($s)) } }'));
+    CheckEqualsStr(BaseA + ' ' + BaseA, B.Text('base-uri($a(''<x/>'')) || '' '' || $b()(''1'')', nil),
+      'a closure and a nested closure of A called in B');
+    B.Evaluator.BindValue(B.SlotA, A.Value('map{''p'': parse-xml#1}'));
+    B.Evaluator.BindValue(B.SlotB, A.Value('[json-to-xml#1]'));
+    CheckEqualsStr(BaseA + ' ' + BaseA, B.Text('base-uri($a?p(''<x/>'')) || '' '' || base-uri($b(1)(''1''))', nil),
+      'items in a map and an array');
+    { one compiled expression evaluated in A and in B (with a context
+      node: the expression cache): its inline functions have A }
+    X := TLandrixXmlXPathExpression.Create(U('function($n) { $n ! base-uri(parse-xml(''<x/>'')) }'), A.Context);
+    B.Evaluator.BindValue(B.SlotA, A.Evaluator.EvaluateSequence(X, 0));
+    B.Evaluator.BindValue(B.SlotB, B.Evaluator.EvaluateSequence(X, 0));
+    CheckEqualsStr(BaseA + ' ' + BaseA + ' ' + BaseA + ' ' + BaseA,
+      B.Text('string-join(($a(.), $b(.), $a(/r), $b(/r)) ! string(.), '' '')', nil),
+      'one expression of A evaluated in A and in B');
+    FreeAndNil(X);
+    B.Evaluator.BindValue(B.SlotA, LandrixXmlXPathEmpty);
+    B.Evaluator.BindValue(B.SlotB, LandrixXmlXPathEmpty);
+    { items of expressions under A and under B called alternately in one
+      evaluator, from an expression without a base: A B A B (the kept
+      trampoline of a function holds one base URI) }
+    A.Evaluator.BindValue(A.SlotA, A.Value('(parse-xml#1, static-base-uri#0, resolve-uri#1)'));
+    A.Context.BaseUri := U(BaseB);
+    A.Evaluator.BindValue(A.SlotB, A.Value('(parse-xml#1, static-base-uri#0, resolve-uri#1)'));
+    A.Context.BaseUri := '';
+    CheckEqualsStr(BaseA + ' ' + BaseB + ' ' + BaseA + ' ' + BaseB,
+      A.Text('string-join(($a[1], $b[1], $a[1], $b[1]) ! base-uri(.(''<x/>'')), '' '')', nil),
+      'two base URIs called alternately (parse-xml)');
+    CheckEqualsStr(BaseA + ' ' + BaseB + ' ' + BaseA + ' ' + BaseB,
+      A.Text('string-join(for $f in ($a[2], $b[2], $a[2], $b[2]) return $f(), '' '')', nil),
+      'two base URIs called alternately (static-base-uri)');
+    CheckEqualsStr(BaseA + 'z ' + BaseB + 'z ' + BaseA + 'z',
+      A.Text('string-join(for $f in ($a[3], $b[3], $a[3]) return $f(''z''), '' '')', nil),
+      'two base URIs called alternately (resolve-uri)');
+    CheckEqualsStr('0', A.Text('count(base-uri(parse-xml#1(''<x/>'')))', nil), 'a reference without a base');
+    { nested: the fallback of the json-to-xml item of A calls the one of
+      B }
+    A.Context.BaseUri := U(BaseA);
+    A.Evaluator.BindValue(A.SlotA, A.Value('json-to-xml#2'));
+    A.Context.BaseUri := U(BaseB);
+    A.Evaluator.BindValue(A.SlotB, A.Value('json-to-xml#2'));
+    CheckEqualsStr(BaseA + ' ' + BaseB, A.Text('let $d := $a(''"\uD800"'', map{''fallback'': function($s) { ' +
+      'string(base-uri($b(''1'', map{}))) }}) return base-uri($d) || '' '' || string($d)', nil),
+      'two base URIs nested');
+    A.Context.BaseUri := U(BaseA);
+    { function-lookup: the base URI of the lookup }
+    CheckEqualsStr(BaseA, A.Text('base-uri(function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ' +
+      '''parse-xml''), 1)(''<x/>''))', nil), 'function-lookup called directly');
+    CheckEqualsStr(BaseA, A.Text('let $f := function-lookup#2 return base-uri($f(QName(' +
+      '''http://www.w3.org/2005/xpath-functions'', ''parse-xml''), 1)(''<x/>''))', nil),
+      'function-lookup#2 called as an item');
+    B.Evaluator.BindValue(B.SlotA, A.Value('function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ' +
+      '''json-to-xml''), 1)'));
+    CheckEqualsStr(BaseA, B.Text('base-uri($a(''1''))', nil), 'an item function-lookup found in A called in B');
+    B.Evaluator.BindValue(B.SlotA, LandrixXmlXPathEmpty);
+    A.Evaluator.BindValue(A.SlotA, LandrixXmlXPathEmpty);
+    A.Evaluator.BindValue(A.SlotB, LandrixXmlXPathEmpty);
+  finally
+    X.Free;
+    Ctx.Free;
+    B.Free;
+    A.Free;
+  end;
+end;
+
+{ the error codes of json-to-xml and xml-to-json, and inputs the oracle
+  cases do not hold (an attribute node) }
+procedure TestJsonXmlErrors;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    CheckEqualsStr('error FOJS0001', F.Text('json-to-xml(''[1,]'')', nil), 'FOJS0001');
+    CheckEqualsStr('error FOJS0003', F.Text('json-to-xml(''{"a":1,"a":2}'', map{''duplicates'':''reject''})',
+      nil), 'FOJS0003');
+    CheckEqualsStr('error FOJS0004', F.Text('json-to-xml(''1'', map{''validate'':true()})', nil), 'FOJS0004');
+    CheckEqualsStr('error FOJS0005', F.Text('json-to-xml(''1'', map{''duplicates'':''use-last''})', nil),
+      'FOJS0005');
+    CheckEqualsStr('error FOJS0006', F.Text('xml-to-json(parse-xml(''<a/>''))', nil), 'FOJS0006');
+    CheckEqualsStr('error FOJS0007', F.Text('xml-to-json(parse-xml(''<string xmlns="http://www.w3.org/2005/' +
+      'xpath-functions" escaped="true">\x</string>''))', nil), 'FOJS0007');
+    CheckEqualsStr('error FOJS0006', F.Text('xml-to-json(parse-xml(''<a x="1"/>'')//@x)', nil),
+      'an attribute node');
+    CheckEqualsStr('error FOJS0006', F.Text('xml-to-json(/r/a/text())', nil), 'a text node of the document');
+    CheckEqualsStr('[1]', F.Text('xml-to-json(json-to-xml(''[1]'')/*)', nil), 'an element');
+    CheckEqualsStr('{"k":"\u0001\\"}', F.Text('xml-to-json(json-to-xml(''{"k":"\u0001\\"}'', ' +
+      'map{''escape'':true()}))', nil), 'the escapes kept');
+    CheckEqualsStr('error FOJS0006', F.Text('xml-to-json(json-to-xml(''{"\n":1,"\u000A":2}'', ' +
+      'map{''escape'':true()}))', nil), 'two keys escaped alike');
+    CheckEqualsStr('true true false true true', F.Text('(1 to 3) ! exists(function-lookup(' +
+      'QName(''http://www.w3.org/2005/xpath-functions'', ''json-to-xml''), .)), (1, 2) ! ' +
+      'exists(function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ''xml-to-json''), .))', nil),
+      'the arities');
+  finally
+    F.Free;
+  end;
+end;
+
 { "character N " of the FOJS0001 message of Expr, '' for none }
 function JsonErrorAt(F: TFixture; const Expr: string): string;
 var
@@ -1326,6 +1595,10 @@ begin
   RegisterTest('XPathMaps.Compatibility', TestCompatibility);
   RegisterTest('XPathMaps.JsonNesting', TestJsonNesting);
   RegisterTest('XPathMaps.JsonLarge', TestJsonLarge);
+  RegisterTest('XPathMaps.JsonXmlNesting', TestJsonXmlNesting);
+  RegisterTest('XPathMaps.JsonXmlLarge', TestJsonXmlLarge);
+  RegisterTest('XPathMaps.JsonXmlErrors', TestJsonXmlErrors);
+  RegisterTest('XPathMaps.JsonXmlBaseUri', TestJsonXmlBaseUri);
   RegisterTest('XPathMaps.TextResources', TestTextResources);
 end;
 

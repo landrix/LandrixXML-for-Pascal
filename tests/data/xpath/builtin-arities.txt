@@ -459,3 +459,7 @@ parse-json	xpath20	-
 parse-json	saxon	1 2
 json-doc	xpath20	-
 json-doc	saxon	1 2
+json-to-xml	xpath20	-
+json-to-xml	saxon	1 2
+xml-to-json	xpath20	-
+xml-to-json	saxon	1 2

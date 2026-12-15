@@ -663,6 +663,8 @@ type
     function CallTextFunction(Id: TLandrixXmlXPathFunctionId;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function ParseJson(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
+      const Name: string; ToXml: Boolean): TLandrixXmlXPathSequence;
+    function XmlToJson(Node: Integer; const Options: TLandrixXmlXPathSequence;
       const Name: string): TLandrixXmlXPathSequence;
     { a sequence type of the Saxon profile, parsed once per evaluator }
     function ParsedType(const Text: string): TLandrixXmlXPathSequenceType;
@@ -1921,7 +1923,11 @@ const
     xfnFunctionLookup, xfnMapForEach, xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight,
     xfnArrayForEachPair, xfnArraySort,
     { the option fallback }
-    xfnParseJson, xfnJsonDoc];
+    xfnParseJson, xfnJsonDoc, xfnJsonToXml];
+  { the built-ins that make a new document at every call }
+  DocumentFunctions = [xfnJsonToXml, xfnParseXml, xfnParseXmlFragment];
+  { the built-ins that use the static base URI }
+  BaseFunctions = DocumentFunctions + [xfnStaticBaseUri, xfnResolveUri];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
@@ -2019,6 +2025,9 @@ begin
         Include(Deps, xdOther);
       if Id in CallbackFunctions then
         Include(Deps, xdOther);
+      { a new document at every call }
+      if Id in DocumentFunctions then
+        Include(Deps, xdOther);
       { function-lookup takes the focus for a focus-dependent function }
       if Id = xfnFunctionLookup then
         Include(Deps, xdFocus);
@@ -2049,7 +2058,7 @@ const
     xfnEndsWith, xfnMatches, xfnString, xfnNormalizeSpace, xfnConcat, xfnUpperCase, xfnLowerCase, xfnName,
     xfnLocalName, xfnContainsToken, xfnHasChildren, xfnPath, xfnInnermost, xfnOutermost, xfnAnalyzeString,
     xfnParseXml, xfnParseXmlFragment, xfnSerialize, xfnUnparsedText, xfnUnparsedTextLines,
-    xfnUnparsedTextAvailable];
+    xfnUnparsedTextAvailable, xfnJsonToXml, xfnXmlToJson];
 
   function UsesPosition(I: Integer): Boolean;
   var
@@ -2114,8 +2123,8 @@ begin
 end;
 
 { True if Index calls a user function flagged xffVolatile, makes a
-  dynamic call or calls a built-in that calls function items (anywhere
-  below it). }
+  dynamic call, calls a built-in that calls function items or one that
+  makes a new document (anywhere below it). }
 function CallsVolatile(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
 var
   J: Integer;
@@ -2123,7 +2132,7 @@ begin
   Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and (Nodes[Index].Op < 0) and
     (xffVolatile in Nodes[Index].FunctionFlags) or (Nodes[Index].Kind = xakDynamicCall) or
     (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op >= 0) and
-    (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in CallbackFunctions);
+    (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in CallbackFunctions + DocumentFunctions);
   J := 0;
   while not Result and (J < Length(Nodes[Index].Children)) do
   begin
@@ -7656,25 +7665,40 @@ end;
   name($1, ..., $N), kept per evaluator (xs:QName#1 resolves a prefix
   with the namespaces of the expression that refers to it, and
   function-lookup#2 finds the user functions of its static context: not
-  kept) }
+  kept). A built-in that uses the static base URI gets the one of the
+  expression that refers to it: the trampoline kept for the function has
+  it, or a new one is made (and kept, one per function and arity). }
 function TLandrixXmlXPathEvaluator.CallCode(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   out Ref: IInterface): TLandrixXmlXPathCode;
 var
   K: Integer;
+  Base: TLandrixXmlUtf8;
 begin
+  { the static context of the reference: its namespaces, its functions
+    (function-lookup), its base URI }
   if (Id = xfnXsQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) then
   begin
-    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, Ref);
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, Ref);
     Exit;
   end;
+  Base := '';
+  if Id in BaseFunctions then
+    Base := FExpr.BaseUri;
   K := Ord(Id) * MaxCachedArity + Arity;
   if Length(FCallRefs) = 0 then
   begin
     SetLength(FCallRefs, (Ord(High(TLandrixXmlXPathFunctionId)) + 1) * MaxCachedArity);
     SetLength(FCallCodes, Length(FCallRefs));
   end;
-  if (FCallRefs[K] = nil) or (FCallCodes[K].Profile <> FExpr.Profile) then
-    FCallCodes[K] := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, FCallRefs[K]);
+  { an item made before keeps the trampoline it has (its CodeRef); both
+    entries are replaced once the new one is made }
+  if (FCallRefs[K] = nil) or (FCallCodes[K].Profile <> FExpr.Profile) or (FCallCodes[K].BaseUri <> Base) then
+  begin
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, Base, Ref);
+    FCallRefs[K] := Ref;
+    FCallCodes[K] := Result;
+    Exit;
+  end;
   Ref := FCallRefs[K];
   Result := FCallCodes[K];
 end;
@@ -7761,7 +7785,7 @@ begin
   { a built-in: the trampoline with the arguments in its local slots }
   Code := F.Code;
   if Code = nil then
-    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, CodeRef);
+    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, '', CodeRef);
   EnterUser(@SavedBase);
   SavedPattern := FPattern;
   SavedFinal := FFinal;

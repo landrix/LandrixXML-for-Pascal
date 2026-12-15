@@ -293,6 +293,8 @@ type
     ResourceFiles: array of string;
     NsPrefixes: TLandrixXmlUtf8Array;
     NsUris: TLandrixXmlUtf8Array;
+    { the static base URI ('' none) }
+    BaseUri: TLandrixXmlUtf8;
     ParamNames: TLandrixXmlUtf8Array;
     ParamExprs: TLandrixXmlUtf8Array;
     Expr: TLandrixXmlUtf8;
@@ -880,6 +882,7 @@ begin
         end;
       if C.Saxon then
         R.Context.Profile := xppSaxon;
+      R.Context.BaseUri := C.BaseUri;
       for I := 0 to Integer(Length(C.NsPrefixes)) - 1 do
         R.Context.AddNamespace(C.NsPrefixes[I], C.NsUris[I]);
       for I := 0 to Integer(Length(C.VarNames)) - 1 do
@@ -1012,6 +1015,8 @@ begin
         Add(C.NsPrefixes, Unesc(Name));
         Add(C.NsUris, Unesc(Rest));
       end
+      else if Head = 'base' then
+        C.BaseUri := Unesc(Rest)
       else if Head = 'param' then
       begin
         Rest := Split(Rest, Name);

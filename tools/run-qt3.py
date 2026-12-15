@@ -85,6 +85,7 @@ import hashlib
 import http.client
 import io
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -207,6 +208,8 @@ class Environment:
         self.resources = []
         self.ns = []
         self.params = []
+        # the static base URI: None if not given, "" for #UNDEFINED
+        self.base_uri = None
         for ch in el:
             tag = ch.tag.replace(NS, "")
             if tag == "source":
@@ -231,6 +234,9 @@ class Environment:
                     self.problem = "param without select"
                 else:
                     self.params.append((ch.get("name"), ch.get("select")))
+            elif tag == "static-base-uri":
+                uri = ch.get("uri", "")
+                self.base_uri = "" if uri == "#UNDEFINED" else uri
             elif tag == "namespace":
                 self.ns.append((ch.get("prefix"), ch.get("uri")))
             elif tag == "resource":
@@ -262,6 +268,9 @@ class Case:
         # assert-xml the expected XML (text inline, bytes from a file)
         self.idx = {}
         self.serialize = False
+        # the static base URI: the environment's, else the URI of the test
+        # set file
+        self.base_uri = ""
         # text resources named relative to the test set: (uri, "-", path)
         self.resources = []
         # an exception while planning the case: a harness error, not run
@@ -303,7 +312,9 @@ def plan_assertion(case, el, base):
 
 # the first argument of unparsed-text and the others as a string literal
 # of a relative URI (no scheme, query or fragment), resolved against the
-# test set's folder; the file must lie within the suite
+# test set's folder (the default static base URI); the file must lie
+# within the suite. The evaluator looks a resource up by the URI as the
+# expression writes it, so the file is registered under the literal.
 TEXT_LITERAL = re.compile(r"(?:unparsed-text(?:-lines|-available)?|json-doc)\(\s*"
                           r"(?:'([^':?#]+)'|\"([^\":?#]+)\")")
 
@@ -349,12 +360,21 @@ def load_cases(filt):
                 if case.env.problem:
                     case.excluded = case.env.problem
                     continue
+            case.base_uri = pathlib.Path(os.path.abspath(path)).as_uri()
+            if case.env is not None and case.env.base_uri is not None:
+                case.base_uri = case.env.base_uri
             test = tc.find(NS + "test")
             if test is None or test.get("file"):
                 case.excluded = "test in a file"
                 continue
             case.expr = test.text or ""
-            for m in TEXT_LITERAL.finditer(case.expr):
+            # only with the default base URI (the test set file): with
+            # #UNDEFINED a relative URI has nothing to be resolved against,
+            # with an explicit base the environment names its resources
+            literals = TEXT_LITERAL.finditer(case.expr)
+            if case.env is not None and case.env.base_uri is not None:
+                literals = []
+            for m in literals:
                 uri = m.group(1) or m.group(2)
                 res = os.path.normcase(os.path.realpath(os.path.join(base, uri)))
                 root = os.path.normcase(os.path.realpath(SUITE))
@@ -395,6 +415,8 @@ def job_text(cases, profile):
             lines.append("profile saxon")
         if c.serialize:
             lines.append("serialize")
+        if c.base_uri:
+            lines.append("base " + esc(c.base_uri))
         env = c.env
         if env:
             if env.source:

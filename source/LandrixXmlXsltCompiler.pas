@@ -2279,6 +2279,7 @@ begin
     Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     FUseWhenModule := M;
     FUseWhenBase := StaticBase(M, E);
+    Ctx.BaseUri := FUseWhenBase;
     try
       Expr := TLandrixXmlXPathExpression.Create(Text, Ctx);
       Focus.Node := -1;
@@ -2896,6 +2897,7 @@ begin
     Result.Profile := xppSaxon;
     Result.XPath10Compatible := Backwards(M, E);
     Result.DefaultElementNamespace := XPathDefaultNamespace(M, E);
+    Result.BaseUri := StaticBase(M, E);
     { the stylesheet's expressions see only the namespaces declared in
       it: XSLT predeclares neither xs nor fn (XSLT 2.0 5.4.1; Saxon
       XPST0081, namespace-6202) }
