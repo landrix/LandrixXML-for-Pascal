@@ -623,8 +623,9 @@ parameters, attributes, comments, processing instructions,
 ### XSLT: the specification, not Saxon
 
 Where Saxon departs from XSLT 2.0, the XSLT units follow Saxon, except
-in the cases below, which follow the specification (the last ten are
-cases of the XPath evaluator, also outside XSLT). The code of each
+in the cases below, which follow the specification (the entries from
+`partial-application-focus` on are cases of the XPath evaluator, also
+outside XSLT). The code of each
 case carries the comment `Saxon difference: name` with the name given
 at the end of the entry; `tools/check-forbidden.py` fails on an entry
 without such a comment and on a comment without an entry.
@@ -778,6 +779,65 @@ without such a comment and on a comment without an entry.
   character); Saxon guesses (`"h"` and a zero byte read as UTF-16, other
   zero bytes FOUT1200) (cases in `tests/data/xpath/json/ours.txt`) (mark
   `unparsed-text-zero-bytes`).
+- `serialize` with an options map uses the default of an option whose
+  value is the empty sequence (F&O 3.1 section 14.7.3); Saxon raises
+  XPTY0004 for `indent`, `use-character-maps`, `item-separator`,
+  `doctype-public` and `doctype-system` (cases in
+  `tests/data/xpath/serializejson/ours.txt`) (mark `serialize-map-empty`).
+- `serialize` with an options map raises SEPM0016 for a value of the
+  right type that the serialization rules do not allow (an unknown
+  `method` or `json-node-output-method`, also `json` and `adaptive` as
+  `json-node-output-method`, an `xs:QName` in no namespace, an
+  `encoding` with other characters than printable ASCII, a `media-type`
+  with a charset parameter, also after a comment, or malformed (an
+  unclosed comment or quoted string), a `doctype-public`
+  with a character that is no PubidChar of XML, a tab too, a `version`
+  that is no VersionNum of XML) and XPTY0004 for a key of
+  `use-character-maps` that is no `xs:string`; Saxon raises SXCH0004,
+  XPTY0004 for the `xs:QName`, SESU0007 for the encoding, SESU0013 for
+  the version, accepts `json` and `adaptive` as node methods (any value
+  unless the method is `json`), the media type, the public identifier
+  and an `xs:untypedAtomic` key (cases in
+  `tests/data/xpath/serializejson/ours.txt`) (mark `serialize-map-codes`).
+- `serialize` with an options map does not indent unless `indent` is
+  true, for every method (the default `no` of F&O 3.1); Saxon indents the
+  methods `html` and `xhtml` when the map has no `indent` (cases in
+  `tests/data/xpath/serializejson/ours.txt`) (mark `serialize-map-indent`).
+- `serialize` with an options map has `html-version` 5 by default (F&O
+  3.1 section 14.7.3): the `html` method writes HTML5 also with
+  `version` 4.0 (the requested HTML version is `html-version`,
+  Serialization 3.1 section 7.4.1), and the `xhtml` method asks for
+  XHTML5, which this library does not write (FOER0000, unsupported);
+  Saxon writes HTML 4 and XHTML 1 then (cases in
+  `tests/data/xpath/serializejson/ours.txt`) (mark
+  `serialize-map-html-version`).
+- The `json` output method raises SESU0007 for an encoding it does not
+  support (Serialization 3.1 section 9.1.3); Saxon accepts any encoding
+  there (cases in `tests/data/xpath/serializejson/ours.txt`) (mark
+  `json-encoding-check`).
+- `serialize` with an `output:serialization-parameters` element checks
+  it against the schema of Serialization 3.1 appendix B: a parameter
+  element other than `use-character-maps` must be empty (SEPM0017), as
+  must a `character-map`, and `use-character-maps` holds no text but
+  white space; `Q{ }` with only white space between the braces is no
+  namespace in `method` and `json-node-output-method`; an `encoding` is
+  a letter followed by letters, digits, `.`, `_` and `-` (SEPM0017);
+  white space inside `doctype-public` is collapsed (xs:token); the
+  parameter elements, `use-character-maps` and `character-map` take no
+  attribute in the serialization namespace, a `Q{...}` name holds no
+  `{` in its URI and a malformed `media-type` is an error (SEPM0017). Saxon
+  ignores the content, raises SXCH0004 or SEPM0017 for `Q{ }json` and
+  `Q{ }text`, SESU0007 for the encoding, keeps the white space and
+  accepts those attributes, a `{` in `cdata-section-elements` and the
+  media type (cases in
+  `tests/data/xpath/serialize/ours.txt` and
+  `tests/data/xpath/serializejson/ours.txt`) (mark
+  `serialize-params-schema`).
+- The `json` output method raises SERE0008 when a character map writes
+  a character the encoding does not have (Serialization 3.1 section 11,
+  character maps);
+  Saxon writes the character (cases in
+  `tests/data/xpath/serializejson/ours.txt`) (mark `json-mapped-encoding`).
 
 ## Limitations
 
@@ -787,6 +847,9 @@ without such a comment and on a comment without an entry.
 - **Encodings** other than the ones listed above are rejected with a clear
   error.
 - **XML 1.1** documents are read with XML 1.0 rules.
+- **XML 1.1 output** is not written by `serialize`: `version` 1.1 is
+  SESU0013
+  (Serialization 3.1 section 5.1.1).
 - **Nesting depth** is limited to 256 by default (`MaxDepth`).
 - **Nesting of XPath expressions** is limited to 3000 levels, or to
   256 KB of stack while parsing (about 125 levels of parentheses with
@@ -1117,7 +1180,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,253 pass today. The XPath 3.0 parts it has so far:
+  20,302 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1177,12 +1240,37 @@ Differences from Xerces, also on purpose:
   SENR0001), method `xml` without XML declaration unless the parameters
   say otherwise. The parameters are an `output:serialization-parameters`
   element (checked as Saxon checks it: SEPM0017, SEPM0018, SEPM0019,
-  XPTY0004), with the output properties the XSLT output supports plus
-  `item-separator` and `html-version` 5 (not with `xhtml`, which Saxon
-  then writes as XHTML5); the methods `json` and
-  `adaptive`, `suppress-indentation`, XML 1.1 and the other properties
-  of XSLT 3.0 raise an unsupported error, and so does a map as the
-  parameters (maps come later). Of XPath 3.1 the union type `xs:numeric` (xs:double,
+  XPTY0004, and against the schema of Serialization 3.1 appendix B,
+  see the list "XSLT: the specification, not Saxon"), with the output
+  properties the XSLT output supports plus `item-separator` and
+  `html-version` (the `html` method writes HTML5 only, another version
+  SESU0013, a `version` of 5 written in any decimal form; the `xhtml`
+  method writes XHTML 1 for an `html-version` below 5 and raises an
+  unsupported error for 5, XHTML5). The XML `version` of the `xml` and
+  `xhtml` methods is 1.0 (another one, 1.1 too, SESU0013; in the map
+  form a value that is no VersionNum of XML is SEPM0016). An
+  encoding is a name of the schema (element form, SEPM0017) or printable
+  ASCII (map, SEPM0016), one the method does not write SESU0007; UTF-16
+  only with the `json` method (an unsupported error with the others). In the
+  `xppSaxon` profile the parameters may
+  also be a map (F&O 3.1 section 14.7.3): each entry converted to the
+  type of its parameter (XPTY0004), a value the serialization rules do
+  not allow SEPM0016, the empty sequence the default, other keys
+  ignored, `indent` no and `html-version` 5 by default for every
+  method (so `xhtml` needs an `html-version` below 5 there); and the method
+  `json` (Serialization 3.1 section 9, also in the element form) writes
+  maps, arrays and atomic values without recursion (any depth), nodes by `json-node-output-method`, with
+  `indent`, `allow-duplicate-names`, a character map, the encodings
+  UTF-8, UTF-16, US-ASCII and ISO-8859-1 (other characters escaped) and
+  the normalization forms; doubles as Saxon writes them (`1.0E18` from
+  1e18 on, `0.0E0` for zero). `byte-order-mark` has no effect with the
+  `json` method, as in Saxon (`serialize` skips the encoding stage, F&O
+  3.1 section 14.7.3; the `xml` method writes U+FEFF, as Saxon; decided
+  2026-12-15). An `xs:untypedAtomic` value of `method` or
+  `json-node-output-method` is taken as a string, as in Saxon (decided
+  2026-12-15; XPath 3.1 section 3.1.5.2 asks for XPTY0117 because the
+  type is a union with `xs:QName`). The method `adaptive`, `suppress-indentation` and the
+  other properties of XSLT 3.0 raise an unsupported error. Of XPath 3.1 the union type `xs:numeric` (xs:double,
   xs:float, xs:decimal and the types derived from them) in sequence
   types, `cast as`, `castable as` and its constructor function: a
   number keeps its type, anything else is cast to xs:double (FORG0001

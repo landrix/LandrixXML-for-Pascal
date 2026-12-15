@@ -595,7 +595,15 @@ type
     function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
     function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
     function KeepTree(Tree: TLandrixXmlXPathTree): Integer;
-    function SerializeItems(const Values: TLandrixXmlXPathSequence; Params: Integer): TLandrixXmlUtf8;
+    function SerializeItems(const Values, Params: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+    { fn:serialize (LandrixXmlXPathFunctions.inc, the json method in
+      LandrixXmlXPathJson.inc); Props is a TXPathOutputProperties of the
+      internal unit LandrixXmlXPathSerialize }
+    procedure ReadSerializationMap(const Params: TLandrixXmlXPathItem; AProps: TObject);
+    function SerializeTreeText(Tree: TLandrixXmlXPathTree; Props: TObject): TLandrixXmlUtf8;
+    procedure CopyNodeInto(Tree: TLandrixXmlXPathTree; Node: Integer);
+    function SerializeNodeText(Node: Integer; const Method: TLandrixXmlUtf8): TLandrixXmlUtf8;
+    function SerializeJson(const Values: TLandrixXmlXPathSequence; AProps: TObject): TLandrixXmlUtf8;
     function StringOf(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }

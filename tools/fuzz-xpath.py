@@ -383,7 +383,12 @@ class Gen:
                 "//*!(local-name() || '=' || @key || '=' || string())"
                 % (self.gen(self.pick(["int", "num"]), d), a, xopts),
                 "xml-to-json(json-to-xml(string(%s)%s), map { 'indent' : %s })"
-                % (b, xopts, self.pick(["true()", "false()"]))])
+                % (b, xopts, self.pick(["true()", "false()"])),
+                # the json output method (a map of one entry: the order of
+                # map entries is not Saxon's)
+                "serialize(%s, map { 'method' : 'json', 'indent' : %s })"
+                % (self.pick(["[%s, %s]" % (a, b), "array { %s }" % a, "map { 'k' : %s }" % a,
+                              "map { 'k' : [%s] }" % b]), self.pick(["true()", "false()"]))])
         if c == 13:
             # the higher-order functions with inline callbacks
             return "%s(%s, function($x) { %s })" % (self.pick(["for-each", "filter"]), self.gen("seq", d),

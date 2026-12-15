@@ -1,0 +1,9 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+;
+; Saxon difference: serialize-params-schema. A serialization parameter
+; element other than use-character-maps has empty content in the schema of
+; Serialization 3.1 appendix B: an element or text in it is SEPM0017; Saxon
+; ignores the content.
+# serialize(/r/data, /r/o/p[@n='content']/*)
+error SEPM0017

@@ -17,10 +17,12 @@ type
   { the encodings of text resources }
   TTextEncoding = (teUnknown, teUtf8, teUtf16, teUtf16LE, teUtf16BE, teLatin1, teUtf32, teUtf32LE, teUtf32BE);
 
-  { UTF-8 text that grows by doubling: Data[1 .. Len] }
+  { UTF-8 text that grows by doubling: Data[1 .. Len], at most Limit
+    bytes (set by BufInit) }
   TTextBuffer = record
     Data: TLandrixXmlUtf8;
     Len: Integer;
+    Limit: Integer;
   end;
 
   { the option duplicates of parse-json and json-doc (jdRetain: of
@@ -37,6 +39,9 @@ type
 
 const
   HexUpper: array[0..15] of AnsiChar = '0123456789ABCDEF';
+  { the most bytes of serialized output (1 GB, the limit of the
+    serializer of LandrixXmlXPathSerialize) }
+  MaxBufOutput = MaxInt div 2;
 
 procedure TextTooLarge;
 begin
@@ -55,7 +60,18 @@ begin
   Result := Integer(L);
 end;
 
-{ room for N more bytes (twice the size, at most MaxInt bytes) }
+{ an empty buffer of at most Limit bytes: MaxInt for decoded and parsed
+  text, MaxBufOutput for serialized output }
+procedure BufInit(out B: TTextBuffer; Limit: Integer);
+begin
+  B.Data := '';
+  B.Len := 0;
+  B.Limit := Limit;
+end;
+
+{ room for N more bytes (twice the size, at most B.Limit), checked before
+  any allocation: a limit error, not a request the memory manager may
+  fail }
 procedure BufReserve(var B: TTextBuffer; N: Integer);
 var
   Need, Size: Int64;
@@ -63,13 +79,17 @@ begin
   Need := Int64(B.Len) + N;
   if Need <= Length(B.Data) then
     Exit;
-  if Need > MaxInt then
-    TextTooLarge;
+  if Need > B.Limit then
+  begin
+    if B.Limit = MaxInt then
+      TextTooLarge;
+    raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'an output of 1 GB or more', 0, 0);
+  end;
   Size := Int64(2) * Length(B.Data) + 64;
   if Size < Need then
     Size := Need;
-  if Size > MaxInt then
-    Size := MaxInt;
+  if Size > B.Limit then
+    Size := B.Limit;
   SetLength(B.Data, Integer(Size));
 end;
 
@@ -230,8 +250,7 @@ var
 begin
   Text := '';
   Result := '';
-  B.Data := '';
-  B.Len := 0;
+  BufInit(B, MaxInt);
   Counted := 0;
   Len := TextLen(Bytes);
   P := PAnsiChar(Bytes);
@@ -755,8 +774,7 @@ var
       BufCodePoint(Buf, Code)
     else if O.HasFallback and (Skip = 0) then
     begin
-      E.Data := '';
-      E.Len := 0;
+      BufInit(E, MaxInt);
       BufEscapeU(E, Code);
       Args := nil;
       SetLength(Args, 1);
@@ -1212,8 +1230,7 @@ begin
   Kinds := nil;
   Builders := nil;
   Keys := nil;
-  Buf.Data := '';
-  Buf.Len := 0;
+  BufInit(Buf, MaxInt);
   Done := False;
   Skip := 0;
   Tree := nil;
@@ -1544,8 +1561,7 @@ var
   Code, Low: Cardinal;
   E: array[0..2] of AnsiChar;
 begin
-  B.Data := '';
-  B.Len := 0;
+  BufInit(B, MaxInt);
   S := PAnsiChar(Text);
   Len := TextLen(Text);
   P := 0;
@@ -1893,10 +1909,8 @@ begin
     E := Root
   else
     Fail('FOJS0006', Name + ': the node is no document node and no element');
-  Output.Data := '';
-  Output.Len := 0;
-  Value.Data := '';
-  Value.Len := 0;
+  BufInit(Output, MaxInt);
+  BufInit(Value, MaxInt);
   Depth := 0;
   Ends := nil;
   Kinds := nil;
@@ -1934,4 +1948,636 @@ begin
     end;
   end;
   Result := LandrixXmlXPathStringItem(BufText(Output));
+end;
+
+{ --- the json output method ------------------------------------------------ }
+
+type
+  { an open map or array of the json output method: its members (Arr,
+    or the entries Keys and Values of a map), the next one (Index) and
+    whether it is written on one line }
+  TJsonFrame = record
+    IsMap: Boolean;
+    OneLiner: Boolean;
+    { the map or array (holds it while it is written) }
+    Holder: TLandrixXmlXPathItem;
+    Arr: TArrayValue;
+    Keys: TLandrixXmlXPathItems;
+    Values: TArrayMembers;
+    Index: Integer;
+    Count: Integer;
+  end;
+
+const
+  { indent yes: a map or array with at least two members is written on one
+    line when every member is one atomic value and the string values (of
+    the keys and values) are this long at most, counted as Saxon does
+    (see tests/data/xpath/serializejson) }
+  JsonOneLinerWidth = 80;
+
+{ N zeros }
+function JsonZeros(N: Integer): TLandrixXmlUtf8;
+begin
+  Result := '';
+  SetLength(Result, N);
+  if N > 0 then
+    FillChar(PAnsiChar(Result)^, N, '0');
+end;
+
+{ The highest code point of the output encoding Name of the json method
+  (white space around it allowed, case ignored): UTF-8, US-ASCII (ASCII)
+  and ISO-8859-1 (latin1), the encodings of the other methods (the
+  EncodingMaxChar of LandrixXmlXPathSerialize, which its interface does
+  not export), and UTF-16, which fn:serialize can take here because it
+  skips the encoding stage (every character can be written); 0 for
+  another one }
+function JsonEncodingMaxChar(const Name: TLandrixXmlUtf8): Cardinal;
+var
+  S: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  S := Trimmed(Name);
+  for I := 1 to Length(S) do
+    if S[I] in ['A' .. 'Z'] then
+      S[I] := AnsiChar(Ord(S[I]) + 32);
+  if (S = 'utf-8') or (S = 'utf8') or (S = 'utf-16') or (S = 'utf-16be') or (S = 'utf-16le') or
+    (S = 'utf16') then
+    Result := $10FFFF
+  else if (S = 'us-ascii') or (S = 'ascii') then
+    Result := $7F
+  else if (S = 'iso-8859-1') or (S = 'latin1') then
+    Result := $FF
+  else
+    Result := 0;
+end;
+
+{ A finite xs:double (or xs:float) as a JSON number, as Saxon writes it:
+  the digits of the XPath string value (LandrixXmlDoubleFormat), in plain
+  notation for 1E-18 <= |D| < 1E18 ("100000000000000000",
+  "0.00000015"), else as the string value ("1.0E18", "1.5E-19"); zero
+  "0.0E0", negative zero "-0" }
+function JsonDouble(const D: TLandrixXmlDouble): TLandrixXmlUtf8;
+var
+  S, Digits, Sign: TLandrixXmlUtf8;
+  E, I, Exp, Point: Integer;
+  NegExp: Boolean;
+begin
+  if LandrixXmlDoubleIsZero(D) and not LandrixXmlDoubleSignBit(D) then
+  begin
+    Result := '0.0E0';
+    Exit;
+  end;
+  S := LandrixXmlDoubleFormat(D);
+  E := 0;
+  for I := 1 to Length(S) do
+    if S[I] = 'E' then
+      E := I;
+  if E = 0 then
+  begin
+    { plain already: 1E-6 <= |D| < 1E6, or zero }
+    Result := S;
+    Exit;
+  end;
+  I := E + 1;
+  NegExp := S[I] = '-';
+  if NegExp then
+    Inc(I);
+  Exp := 0;
+  while I <= Length(S) do
+  begin
+    Exp := Exp * 10 + (Ord(S[I]) - Ord('0'));
+    Inc(I);
+  end;
+  if NegExp then
+    Exp := -Exp;
+  if (Exp >= 18) or (Exp <= -19) then
+  begin
+    Result := S;
+    Exit;
+  end;
+  { the mantissa D.DDD without the point and trailing zeros }
+  Sign := '';
+  I := 1;
+  if S[1] = '-' then
+  begin
+    Sign := '-';
+    I := 2;
+  end;
+  Digits := Copy(S, I, 1) + Copy(S, I + 2, E - I - 2);
+  while (Length(Digits) > 1) and (Digits[Length(Digits)] = '0') do
+    SetLength(Digits, Length(Digits) - 1);
+  { the digits before the point }
+  Point := Exp + 1;
+  if Point <= 0 then
+    Result := Sign + '0.' + JsonZeros(-Point) + Digits
+  else if Point >= Length(Digits) then
+    Result := Sign + Digits + JsonZeros(Point - Length(Digits))
+  else
+    Result := Sign + Copy(Digits, 1, Point) + '.' + Copy(Digits, Point + 1, MaxInt);
+end;
+
+{ fn:serialize with the method json (Serialization 3.1 section 9): Values
+  (no sequence normalization) as one JSON value: the empty sequence null,
+  more than one item SERE0023; a map an object (its keys as the strings
+  of their string values, in the order of the map; two with the same
+  string SERE0022 unless allow-duplicate-names), an array an array, a
+  node a string (the node serialized with json-node-output-method,
+  omit-xml-declaration yes and indent no), xs:boolean true or false,
+  numbers as numbers (xs:double and xs:float through JsonDouble, NaN and
+  infinity SERE0020), other atomic values the string of fn:string, a
+  function item SERE0021. Strings: a character of the character map
+  becomes its string as it is (SERE0008 for a character of it the
+  encoding does not have; Saxon difference: json-mapped-encoding, Saxon
+  writes it); the others normalized (normalization-form) and escaped:
+  \" \\ \/ \b \f \n \r \t, U+0001 to U+001F and U+007F to U+009F as \uXXXX
+  (upper case), a character the encoding does not have too (two escapes
+  for one above U+FFFF). indent yes writes white space as Saxon does: a
+  map or array on one line ("[ 1, 2 ]", a map likewise with "key":value,
+  an empty one "[  ]") if it has at most one member or JsonOneLinerWidth allows it,
+  else each member on a line of its own, indented by two spaces per
+  level ("key": value). No byte order mark (the encoding stage is skipped,
+  as Saxon). The containers are visited with an explicit stack, without
+  recursion; the output grows by doubling. }
+function TLandrixXmlXPathEvaluator.SerializeJson(const Values: TLandrixXmlXPathSequence;
+  AProps: TObject): TLandrixXmlUtf8;
+var
+  Props: TXPathOutputProperties;
+  Output: TTextBuffer;
+  Frames: array of TJsonFrame;
+  Top, I: Integer;
+  V: TLandrixXmlXPathSequence;
+  Indent, AllowDuplicates, Normalize: Boolean;
+  Form: TLandrixXmlNormalizationForm;
+  MaxChar: Cardinal;
+  NodeMethod, NF: TLandrixXmlUtf8;
+  { the character map: by code point (sorted), and for ASCII by index
+    (-1 none) }
+  MapChars: TXPathCardinalArray;
+  MapStrings: TLandrixXmlUtf8Array;
+  AsciiMap: array[0..127] of Integer;
+  HasMap: Boolean;
+
+  procedure Spaces(N: Integer);
+  begin
+    BufReserve(Output, N);
+    FillChar(PAnsiChar(Output.Data)[Output.Len], N, ' ');
+    Inc(Output.Len, N);
+  end;
+
+  procedure Put(const S: TLandrixXmlUtf8);
+  begin
+    BufAdd(Output, PAnsiChar(S), TextLen(S));
+  end;
+
+  { the index of C in the character map, -1 for none }
+  function Mapped(C: Cardinal): Integer;
+  var
+    Lo, Hi, Mid: Integer;
+  begin
+    if C < 128 then
+    begin
+      Result := AsciiMap[C];
+      Exit;
+    end;
+    Lo := 0;
+    Hi := Integer(Length(MapChars)) - 1;
+    while Lo <= Hi do
+    begin
+      Mid := Lo + (Hi - Lo) div 2;
+      if MapChars[Mid] = C then
+      begin
+        Result := Mid;
+        Exit;
+      end;
+      if MapChars[Mid] < C then
+        Lo := Mid + 1
+      else
+        Hi := Mid - 1;
+    end;
+    Result := -1;
+  end;
+
+  { \uXXXX for C (below U+10000) }
+  procedure EscapeUnit(C: Cardinal);
+  begin
+    BufEscapeU(Output, C);
+  end;
+
+  { P[0 .. Len - 1] (UTF-8, no mapped character) escaped }
+  procedure EscapeRun(P: PAnsiChar; Len: Integer);
+  var
+    J, Start, N: Integer;
+    C: Cardinal;
+    B: AnsiChar;
+  begin
+    J := 0;
+    Start := 0;
+    while J < Len do
+    begin
+      B := P[J];
+      if B < #$80 then
+      begin
+        if (B >= ' ') and (B <> '"') and (B <> '\') and (B <> '/') and (B <> #$7F) then
+        begin
+          Inc(J);
+          Continue;
+        end;
+        BufAdd(Output, P + Start, J - Start);
+        case B of
+          '"': BufAdd(Output, '\"', 2);
+          '\': BufAdd(Output, '\\', 2);
+          '/': BufAdd(Output, '\/', 2);
+          #8: BufAdd(Output, '\b', 2);
+          #9: BufAdd(Output, '\t', 2);
+          #10: BufAdd(Output, '\n', 2);
+          #12: BufAdd(Output, '\f', 2);
+          #13: BufAdd(Output, '\r', 2);
+        else
+          EscapeUnit(Ord(B));
+        end;
+        Inc(J);
+        Start := J;
+        Continue;
+      end;
+      N := LandrixXmlDecodeUtf8(P + J, Len - J, C);
+      if N = 0 then
+        N := 1
+      else if (C <= $9F) or (C > MaxChar) then
+      begin
+        BufAdd(Output, P + Start, J - Start);
+        if C > $FFFF then
+        begin
+          EscapeUnit($D800 + ((C - $10000) shr 10));
+          EscapeUnit($DC00 + ((C - $10000) and $3FF));
+        end
+        else
+          EscapeUnit(C);
+        Start := J + N;
+      end;
+      Inc(J, N);
+    end;
+    BufAdd(Output, P + Start, Len - Start);
+  end;
+
+  { S[Start + 1 .. Stop] (no mapped character) normalized and escaped }
+  procedure PutRun(const S: TLandrixXmlUtf8; Start, Stop: Integer);
+  var
+    T: TLandrixXmlUtf8;
+  begin
+    if Stop <= Start then
+      Exit;
+    if Normalize then
+    begin
+      T := LandrixXmlNormalizeUtf8(Copy(S, Start + 1, Stop - Start), Form);
+      EscapeRun(PAnsiChar(T), TextLen(T));
+    end
+    else
+      EscapeRun(PAnsiChar(S) + Start, Stop - Start);
+  end;
+
+  { the string of the mapped character with index M as it is }
+  procedure PutMappedString(M: Integer);
+  var
+    J, N: Integer;
+    C: Cardinal;
+    T: TLandrixXmlUtf8;
+  begin
+    T := MapStrings[M];
+    if MaxChar < $10FFFF then
+    begin
+      J := 0;
+      while J < Length(T) do
+      begin
+        N := LandrixXmlDecodeUtf8(PAnsiChar(T) + J, Length(T) - J, C);
+        if N = 0 then
+          N := 1
+        else if C > MaxChar then
+          Fail('SERE0008', 'serialize(): the character map writes a character the encoding does not have (x' +
+            IntToHex(C, 4) + ')');
+        Inc(J, N);
+      end;
+    end;
+    Put(T);
+  end;
+
+  { S as a JSON string }
+  procedure PutString(const S: TLandrixXmlUtf8);
+  var
+    J, N, Len, Start, M: Integer;
+    C: Cardinal;
+  begin
+    BufChar(Output, '"');
+    Len := TextLen(S);
+    if not HasMap then
+      PutRun(S, 0, Len)
+    else
+    begin
+      J := 0;
+      Start := 0;
+      while J < Len do
+      begin
+        N := LandrixXmlDecodeUtf8(PAnsiChar(S) + J, Len - J, C);
+        if N = 0 then
+        begin
+          N := 1;
+          C := $FFFD;
+        end;
+        M := Mapped(C);
+        if M >= 0 then
+        begin
+          PutRun(S, Start, J);
+          PutMappedString(M);
+          Start := J + N;
+        end;
+        Inc(J, N);
+      end;
+      PutRun(S, Start, Len);
+    end;
+    BufChar(Output, '"');
+  end;
+
+  { whether the members of the container in Frames[Top] go on one line }
+  function OneLiner: Boolean;
+  var
+    J: Integer;
+    Width: Int64;
+    M: TLandrixXmlXPathSequence;
+  begin
+    Result := True;
+    if not Indent or (Frames[Top].Count < 2) then
+      Exit;
+    Width := 0;
+    for J := 0 to Frames[Top].Count - 1 do
+    begin
+      if Frames[Top].IsMap then
+        M := Frames[Top].Values[J]
+      else
+        M := ArrayMember(Frames[Top].Arr, J);
+      if (M.Count <> 1) or (M.Items[0].Kind = xikNode) or (M.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+      begin
+        Result := False;
+        Exit;
+      end;
+      if Frames[Top].IsMap then
+        Width := Width + Int64(CodePointLength(ItemString(Frames[Top].Keys[J]))) +
+          Int64(CodePointLength(ItemString(M.Items[0]))) + 4
+      else
+        Width := Width + Int64(CodePointLength(ItemString(M.Items[0]))) + 1;
+      if Width > JsonOneLinerWidth then
+      begin
+        Result := False;
+        Exit;
+      end;
+    end;
+  end;
+
+  { the keys of the map in Frames[Top]: SERE0022 for two with the same
+    string value (only keys of different types can have one) }
+  procedure CheckKeys;
+  var
+    J: Integer;
+    Mixed: Boolean;
+    B: TMapBuilder;
+  begin
+    if AllowDuplicates or (Frames[Top].Count < 2) then
+      Exit;
+    Mixed := False;
+    for J := 0 to Frames[Top].Count - 1 do
+      if not IsStringLike(Frames[Top].Keys[J].Kind) then
+        Mixed := True;
+    if not Mixed then
+      Exit;
+    B := TMapBuilder.Create(Self);
+    try
+      for J := 0 to Frames[Top].Count - 1 do
+        if not B.Add(StringItem(xikString, ItemString(Frames[Top].Keys[J])), LandrixXmlXPathEmpty, False) then
+          Fail('SERE0022', 'serialize(): two keys of a map have the string value "' +
+            LandrixXmlEscapeForMessage(ItemString(Frames[Top].Keys[J]), 60) + '"');
+    finally
+      B.Free;
+    end;
+  end;
+
+  { a new frame for the map or array Item, its opening bracket written }
+  procedure Open(const Item: TLandrixXmlXPathItem);
+  var
+    Size: Int64;
+  begin
+    CheckContainer(Item);
+    if Top + 1 = Length(Frames) then
+    begin
+      Size := Int64(2) * Length(Frames) + 16;
+      if Size > MaxInt then
+        Size := MaxInt;
+      SetLength(Frames, Integer(Size));
+    end;
+    Inc(Top);
+    Frames[Top].IsMap := Item.Kind = xikMap;
+    Frames[Top].Holder := Item;
+    Frames[Top].Index := 0;
+    Frames[Top].Arr := nil;
+    Frames[Top].Keys := nil;
+    Frames[Top].Values := nil;
+    if Frames[Top].IsMap then
+    begin
+      ItemMap(Item).GetEntries(Frames[Top].Keys, Frames[Top].Values);
+      Frames[Top].Count := Integer(Length(Frames[Top].Keys));
+      CheckKeys;
+      BufChar(Output, '{');
+    end
+    else
+    begin
+      Frames[Top].Arr := ItemArray(Item);
+      Frames[Top].Count := Frames[Top].Arr.Count;
+      BufChar(Output, '[');
+    end;
+    Frames[Top].OneLiner := OneLiner;
+    if Indent and Frames[Top].OneLiner then
+      BufChar(Output, ' ');
+  end;
+
+  { a value: null, an atomic value, a node or a map or array opened }
+  procedure PutValue(const V: TLandrixXmlXPathSequence);
+  var
+    Item: TLandrixXmlXPathItem;
+  begin
+    if V.Count = 0 then
+    begin
+      Put('null');
+      Exit;
+    end;
+    if V.Count > 1 then
+      Fail('SERE0023', 'serialize(): the json method cannot write a sequence of ' + IntToStr(V.Count) + ' items');
+    Item := V.Items[0];
+    if (Item.Kind = xikMap) or (Item.Kind = xikArray) then
+      Open(Item)
+    else if Item.Kind in LandrixXmlXPathFunctionItemKinds then
+      Fail('SERE0021', 'serialize(): the json method cannot write a function item')
+    else if Item.Kind = xikNode then
+      PutString(SerializeNodeText(Item.Node, NodeMethod))
+    else if Item.Kind = xikBoolean then
+    begin
+      if ItemBoolean(Item) then
+        Put('true')
+      else
+        Put('false');
+    end
+    else if (Item.Kind = xikDouble) or (Item.Kind = xikFloat) then
+    begin
+      if LandrixXmlDoubleIsNaN(ItemDouble(Item)) or LandrixXmlDoubleIsInfinite(ItemDouble(Item)) then
+        Fail('SERE0020', 'serialize(): the json method cannot write ' + LandrixXmlUtf8ToString(ItemString(Item)));
+      Put(JsonDouble(ItemDouble(Item)));
+    end
+    else if IsNumeric(Item.Kind) then
+      Put(ItemString(Item))
+    else
+      PutString(ItemString(Item));
+  end;
+
+  { the parameters the method uses }
+  procedure Setup;
+  var
+    J, L, Width, Lo, Mid, Hi, A, B: Integer;
+    Order, Spare, Swap: array of Integer;
+  begin
+    Indent := Props.Value('indent', 'no') = 'yes';
+    AllowDuplicates := Props.Value('allow-duplicate-names', 'no') = 'yes';
+    NodeMethod := Props.Value('json-node-output-method', 'xml');
+    { an encoding the method does not write was rejected by SerializeItems }
+    MaxChar := JsonEncodingMaxChar(Props.Value('encoding', 'UTF-8'));
+    { normalization-form NFC, NFD, NFKC, NFKD or none (SESU0011 for
+      another one, as the other methods) }
+    NF := Trimmed(Props.Value('normalization-form', 'none'));
+    Normalize := NF <> 'none';
+    Form := xnfNfc;
+    if NF = 'NFD' then
+      Form := xnfNfd
+    else if NF = 'NFKC' then
+      Form := xnfNfkc
+    else if NF = 'NFKD' then
+      Form := xnfNfkd
+    else if Normalize and (NF <> 'NFC') then
+      Fail('SESU0011', 'serialize(): unknown normalization form ' + LandrixXmlUtf8ToString(NF));
+    { the character map sorted by code point: a bottom-up merge sort of
+      the indexes (O(n log n); the code points differ) }
+    for J := 0 to 127 do
+      AsciiMap[J] := -1;
+    L := Integer(Length(Props.MapChars));
+    HasMap := L > 0;
+    Order := nil;
+    Spare := nil;
+    Swap := nil;
+    SetLength(Order, L);
+    SetLength(Spare, L);
+    for J := 0 to L - 1 do
+      Order[J] := J;
+    Width := 1;
+    while Width < L do
+    begin
+      Lo := 0;
+      while Lo < L do
+      begin
+        Mid := Lo + Width;
+        if Mid > L then
+          Mid := L;
+        Hi := Mid + Width;
+        if Hi > L then
+          Hi := L;
+        A := Lo;
+        B := Mid;
+        for J := Lo to Hi - 1 do
+          if (A < Mid) and ((B >= Hi) or (Props.MapChars[Order[A]] <= Props.MapChars[Order[B]])) then
+          begin
+            Spare[J] := Order[A];
+            Inc(A);
+          end
+          else
+          begin
+            Spare[J] := Order[B];
+            Inc(B);
+          end;
+        Lo := Hi;
+      end;
+      Swap := Order;
+      Order := Spare;
+      Spare := Swap;
+      Width := Width * 2;
+    end;
+    SetLength(MapChars, L);
+    SetLength(MapStrings, L);
+    for J := 0 to L - 1 do
+    begin
+      MapChars[J] := Props.MapChars[Order[J]];
+      MapStrings[J] := Props.MapStrings[Order[J]];
+      if MapChars[J] < 128 then
+        AsciiMap[MapChars[J]] := J;
+    end;
+  end;
+
+begin
+  Props := TXPathOutputProperties(AProps);
+  Frames := nil;
+  MapChars := nil;
+  MapStrings := nil;
+  BufInit(Output, MaxBufOutput);
+  Top := -1;
+  Setup;
+  if Values.Count > 1 then
+    Fail('SERE0023', 'serialize(): the json method cannot write a sequence of ' + IntToStr(Values.Count) +
+      ' items');
+  PutValue(Values);
+  while Top >= 0 do
+  begin
+    I := Frames[Top].Index;
+    if I >= Frames[Top].Count then
+    begin
+      { the end of the innermost map or array }
+      if Indent then
+      begin
+        if Frames[Top].OneLiner then
+          BufChar(Output, ' ')
+        else
+        begin
+          BufChar(Output, #10);
+          Spaces(2 * Top);
+        end;
+      end;
+      if Frames[Top].IsMap then
+        BufChar(Output, '}')
+      else
+        BufChar(Output, ']');
+      Frames[Top].Keys := nil;
+      Frames[Top].Values := nil;
+      Frames[Top].Arr := nil;
+      InitItem(Frames[Top].Holder, xikNone);
+      Dec(Top);
+      Continue;
+    end;
+    if I > 0 then
+      BufChar(Output, ',');
+    if Indent then
+    begin
+      if not Frames[Top].OneLiner then
+      begin
+        BufChar(Output, #10);
+        Spaces(2 * (Top + 1));
+      end
+      else if I > 0 then
+        BufChar(Output, ' ');
+    end;
+    Frames[Top].Index := I + 1;
+    if Frames[Top].IsMap then
+    begin
+      PutString(ItemString(Frames[Top].Keys[I]));
+      BufChar(Output, ':');
+      if Indent and not Frames[Top].OneLiner then
+        BufChar(Output, ' ');
+      { a copy: opening a map or array may move Frames }
+      V := Frames[Top].Values[I];
+    end
+    else
+      V := ArrayMember(Frames[Top].Arr, I);
+    PutValue(V);
+  end;
+  Result := BufText(Output);
 end;

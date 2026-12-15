@@ -297,9 +297,11 @@ procedure TestSaxonCases;
 var
   SR: TSearchRec;
   Names: TStringList;
-  I, Checked, CheckedMaps, CheckedArrays, CheckedJson: Integer;
+  I, Checked, CheckedMaps, CheckedArrays, CheckedJson, CheckedSerialize, CheckedParams: Integer;
 begin
   CheckedMaps := 0;
+  CheckedSerialize := 0;
+  CheckedParams := 0;
   CheckedArrays := 0;
   CheckedJson := 0;
   Names := TStringList.Create;
@@ -326,6 +328,10 @@ begin
         CheckedArrays := RunFolder(Names[I])
       else if Names[I] = 'json' then
         CheckedJson := RunFolder(Names[I])
+      else if Names[I] = 'serializejson' then
+        CheckedSerialize := RunFolder(Names[I])
+      else if Names[I] = 'serialize' then
+        CheckedParams := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -339,6 +345,10 @@ begin
     CheckEquals(44, CheckedJson, 'json: the cases of ours.txt checked (marks json-escape-supplementary, ' +
       'json-doc-encoding, unparsed-text-zero-bytes, xml-to-json-node-kind, xml-to-json-schema, ' +
       'xml-to-json-key-escapes, json-use-first-nested, json-to-xml-signature)');
+    CheckEquals(67, CheckedSerialize, 'serializejson: the cases of ours.txt checked (marks ' +
+      'serialize-map-empty, serialize-map-codes, serialize-map-indent, json-mapped-encoding, ' +
+      'json-encoding-check, serialize-map-html-version, serialize-params-schema)');
+    CheckEquals(1, CheckedParams, 'serialize: the cases of ours.txt checked (mark serialize-params-schema)');
   finally
     Names.Free;
   end;

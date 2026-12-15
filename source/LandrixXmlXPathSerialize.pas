@@ -606,6 +606,11 @@ begin
     while (I <= Length(V)) and (V[I] = ' ') do
       Inc(I);
     Start := I;
+    { a namespace URI in braces may hold spaces: the name goes on after
+      the closing brace }
+    if (I <= Length(V)) and (V[I] = '{') then
+      while (I <= Length(V)) and (V[I] <> '}') do
+        Inc(I);
     while (I <= Length(V)) and (V[I] <> ' ') do
       Inc(I);
     if I > Start then

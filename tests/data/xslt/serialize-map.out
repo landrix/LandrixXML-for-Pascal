@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?><out><json>[1,2,3]</json><keys>{"a":[{"b":"c"}]}</keys><indented>[
+  1,
+  2.5,
+  1000,
+  true,
+  null
+]</indented><long>[
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "11",
+  "12",
+  "13",
+  "14",
+  "15",
+  "16",
+  "17",
+  "18",
+  "19",
+  "20",
+  "21",
+  "22",
+  "23",
+  "24",
+  "25",
+  "26",
+  "27",
+  "28",
+  "29",
+  "30"
+]</long><node>["&lt;item n=\"1\"&gt;a &amp;amp; b&lt;\/item&gt;","é\t"]</node><ascii>"\u00E9\u20AC"</ascii><mapped>["a+b","&lt;list&gt;&lt;item n=\"1\"&gt;a +amp; b&lt;\/item&gt;&lt;item n=\"2\"\/&gt;&lt;\/list&gt;"]</mapped><text>1|2</text><xml>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;list&gt;
+   &lt;item n="1"&gt;a &amp;amp; b&lt;/item&gt;
+   &lt;item n="2"/&gt;
+&lt;/list&gt;
+</xml><round-trip>true</round-trip></out>

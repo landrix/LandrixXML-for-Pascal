@@ -1,0 +1,227 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+;
+; Saxon difference: serialize-map-codes. An option of the map form of
+; fn:serialize with a value of the right type that the serialization
+; specification does not allow is SEPM0016 (F&O 3.1, fn:serialize, error
+; conditions); Saxon raises its own code SXCH0004, XPTY0004 for an
+; xs:QName in no namespace, and accepts json and adaptive as
+; json-node-output-method.
+# serialize(1, map{'method':'JSON'})
+error SEPM0016
+# serialize(1, map{'method':' json '})
+error SEPM0016
+# serialize(1, map{'method':'jsonx'})
+error SEPM0016
+# serialize(1, map{'method':QName('','json')})
+error SEPM0016
+# serialize(/r/a, map{'method':'json','json-node-output-method':'foo'})
+error SEPM0016
+# serialize(/r/a, map{'method':'json','json-node-output-method':'json'})
+error SEPM0016
+# serialize(1, map{'json-node-output-method':'json'})
+error SEPM0016
+# serialize(1, map{'json-node-output-method':'xml|xhtml'})
+error SEPM0016
+# serialize(1, map{'method':''})
+error SEPM0016
+;
+; Saxon difference: serialize-map-empty. An entry with the empty sequence
+; as its value means the default (F&O 3.1, fn:serialize: "The default value
+; is used when the map contains no entry for the parameter in question, and
+; also when an entry is present, with the empty sequence as its value");
+; Saxon raises XPTY0004 for indent and use-character-maps.
+# serialize(1, map{'indent':()})
+xs:string 1
+# serialize(1, map{'use-character-maps':()})
+xs:string 1
+# serialize(/r/a, map{'doctype-system':(), 'doctype-public':()})
+xs:string <a x="1">t</a>
+# serialize(1 to 4, map{'item-separator':()})
+xs:string 1 2 3 4
+;
+; serialize-map-codes again: use-character-maps has the required type
+; map(xs:string, xs:string)?, which an xs:untypedAtomic key does not match
+; (XPTY0004); Saxon accepts it.
+# serialize('x', map{'use-character-maps':map{xs:untypedAtomic('x'):'y'}})
+error XPTY0004
+;
+; Saxon difference: serialize-map-indent. The default of indent in the map
+; form is no for every method (F&O 3.1, fn:serialize, the table of
+; parameters); Saxon indents html and xhtml when the map has no indent entry
+; (xhtml: see serialize-map-html-version).
+# serialize(parse-xml('<html/>'), map{'html-version':5.0, 'method':'html'})
+xs:string <!DOCTYPE HTML><html></html>
+# serialize(/r/h/html, map{'method':'html'})
+xs:string <!DOCTYPE HTML><html><body><p>x</p><div><p>y</p></div></body></html>
+;
+; Saxon difference: json-mapped-encoding. A character map that writes a
+; character the encoding does not have is SERE0008 (Serialization 3.1,
+; section 11: "A serialization error [err:SERE0008] occurs if character
+; mapping causes the output of a string containing a character that cannot
+; be represented in the encoding"); Saxon writes the character.
+# serialize('a', map{'method':'json','encoding':'US-ASCII','use-character-maps':map{'a':'é'}})
+error SERE0008
+;
+; Saxon difference: serialize-map-html-version. html-version is 5 by default
+; in the map form (F&O 3.1, fn:serialize, the table of parameters), so the
+; xhtml method asks for XHTML5, which this serializer does not write
+; (unsupported, FOER0000); Saxon writes XHTML 1 then.
+# serialize(/r/h/html, map{'method':'xhtml', 'indent':false()})
+error FOER0000
+# serialize(/r/h/html, map{'method':'xhtml'})
+error FOER0000
+;
+; serialize-map-codes again: an encoding is a string of printable ASCII
+; characters (Serialization 3.1 section 3), so white space is SEPM0016;
+; Saxon accepts it with the json method.
+# serialize(codepoints-to-string((233,119070)), map{'method':'json','encoding':' utf-8 '})
+error SEPM0016
+;
+; serialize-map-codes again (values the rules of Serialization 3.1 section 3
+; do not allow, SEPM0016): an encoding with white space (Saxon: SESU0007, or
+; accepted with the json method), a media-type with a charset parameter ("the
+; charset parameter of the media type MUST NOT be specified explicitly"), a
+; doctype-public with a character that is no PubidChar, json-node-output-method
+; adaptive (Saxon accepts these).
+# serialize(1, map{'method':'json','encoding':' utf-8 '})
+error SEPM0016
+# serialize(1, map{'encoding':' utf-8 '})
+error SEPM0016
+# serialize(1, map{'encoding':'utf 8'})
+error SEPM0016
+# serialize(parse-xml('<html><head/></html>'), map{'method':'html','media-type':'text/html; charset=US-ASCII','indent':false()})
+error SEPM0016
+# serialize(parse-xml('<a/>'), map{'doctype-public':codepoints-to-string(9),'doctype-system':'a.dtd'})
+error SEPM0016
+# serialize(parse-xml('<a/>'), map{'doctype-public':'a{b','doctype-system':'a.dtd'})
+error SEPM0016
+# serialize(/r/a, map{'method':'json','json-node-output-method':'adaptive'})
+error SEPM0016
+# serialize(1, map{'json-node-output-method':'adaptive'})
+error SEPM0016
+;
+; Saxon difference: json-encoding-check. The json method raises SESU0007
+; for an encoding it does not support (Serialization 3.1 section 9.1.3);
+; Saxon accepts any encoding there.
+# serialize(1, map{'method':'json','encoding':'x-unknown'})
+error SESU0007
+;
+; serialize-map-html-version again: the html method writes HTML5, the
+; requested version (Serialization 3.1 section 7.4.1) being html-version, 5
+; by default in the map form, not version; Saxon writes HTML 4 for version
+; 4.0. And the xhtml method with html-version 5 (also given) is not
+; supported here.
+# serialize(parse-xml('<html/>'), map{'method':'html','version':'4.0','indent':false()})
+xs:string <!DOCTYPE HTML><html></html>
+# serialize(parse-xml('<html/>'), map{'method':'xhtml'})
+error FOER0000
+# serialize(parse-xml('<html/>'), map{'method':'xhtml','html-version':5})
+error FOER0000
+# serialize(parse-xml('<html/>'), map{'method':'xhtml','html-version':5,'indent':false()})
+error FOER0000
+# serialize(parse-xml('<html/>'), map{'method':'xhtml','indent':false()})
+error FOER0000
+;
+; Saxon difference: serialize-params-schema. The element form is checked
+; against the schema of Serialization 3.1 appendix B: a parameter element
+; other than use-character-maps is empty (SEPM0017), and Q{ } with white space
+; only is no namespace in method and json-node-output-method; Saxon ignores
+; the content and takes the white space as a namespace.
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:allow-duplicate-names value="yes"><x/></output:allow-duplicate-names></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:indent value="yes">t</output:indent></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:indent value="yes"> </output:indent></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize([1], parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="Q{ }json"/></output:serialization-parameters>')/*)
+xs:string [1]
+# serialize(parse-xml('<a/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="json"/><output:json-node-output-method value="Q{ }text"/></output:serialization-parameters>')/*)
+xs:string ""
+;
+; serialize-map-indent again (html-version 5.00 is 5).
+# serialize(parse-xml('<html/>'), map{'method':'html','html-version':5.00})
+xs:string <!DOCTYPE HTML><html></html>
+;
+; serialize-map-codes again: a charset parameter after a quoted string that
+; ends with an escaped backslash (RFC 2045 section 5.1); method names are
+; compared as they are (a fullwidth letter is no ASCII letter).
+# serialize(1, map{'media-type':'text/plain; note="a\\";charset=UTF-8"'})
+error SEPM0016
+# serialize(1, map{'method':'json'||codepoints-to-string(65354)})
+error SEPM0016
+# serialize(1, map{'method':codepoints-to-string(65354)||'son'})
+error SEPM0016
+;
+; serialize-params-schema again: encoding is an encoding-string-type (a letter,
+; then letters, digits, ".", "_", "-"; Saxon: SESU0007), doctype-public an
+; xs:token (inner white space collapsed; Saxon keeps it), use-character-maps
+; has element content and character-map is empty (Saxon ignores the content).
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:encoding value="9abc"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:encoding value=""/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:encoding value="utf/8"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<a/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:doctype-public value="A&#9;B"/><output:doctype-system value="a.dtd"/></output:serialization-parameters>')/*)
+xs:string \x0A<!DOCTYPE a\x0A  PUBLIC "A B" "a.dtd">\x0A<a/>
+# serialize(parse-xml('<a/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:doctype-public value="A  B "/><output:doctype-system value="a.dtd"/></output:serialization-parameters>')/*)
+xs:string \x0A<!DOCTYPE a\x0A  PUBLIC "A B" "a.dtd">\x0A<a/>
+# serialize('a', parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:use-character-maps><output:character-map character="a" map-string="b"><x/></output:character-map></output:use-character-maps></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize('a', parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:use-character-maps><output:character-map character="a" map-string="b">t</output:character-map></output:use-character-maps></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize('a', parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:use-character-maps>t<output:character-map character="a" map-string="b"/></output:use-character-maps></output:serialization-parameters>')/*)
+error SEPM0017
+;
+; serialize-map-codes again: version of the xml and xhtml methods matches
+; VersionNum of XML ("1." and digits; Serialization 3.1 section 5.1.1),
+; SEPM0016 otherwise; Saxon
+; raises SESU0013. A charset parameter after a MIME comment (RFC 2045
+; section 5.1 with RFC 822 section 3.4.3) is a charset parameter still;
+; Saxon accepts it.
+# serialize(1, map{'version':' 1.0 '})
+error SEPM0016
+# serialize(1, map{'version':'2.0'})
+error SEPM0016
+# serialize(1, map{'version':'1.'})
+error SEPM0016
+# serialize(1, map{'version':'2.0','method':'xhtml','html-version':4})
+error SEPM0016
+# serialize(1, map{'media-type':'text/plain;(c)charset=utf-8'})
+error SEPM0016
+;
+; serialize-params-schema again: a parameter element, use-character-maps
+; and character-map take attributes of other namespaces only (##other), not
+; of the serialization namespace, and a braced URI holds no "{"
+; (BracedURILiteral of XPath 3.1) in cdata-section-elements (SEPM0017);
+; Saxon accepts these.
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:indent value="yes" output:x="1"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:use-character-maps output:x="1"><output:character-map character="a" map-string="b"/></output:use-character-maps></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize('a', parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:use-character-maps><output:character-map character="a" map-string="b" output:x="1"/></output:use-character-maps></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(parse-xml('<r/>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:cdata-section-elements value="Q{a{b}r"/></output:serialization-parameters>')/*)
+error SEPM0017
+;
+; serialize-map-codes again: a media-type that is malformed (an unclosed
+; comment or quoted string, a "\" with nothing to escape, a ")" or "\"
+; outside them; RFC 2045 section 5.1) is SEPM0016; Saxon accepts it.
+# serialize(1, map{'media-type':'text/html (offen'})
+error SEPM0016
+# serialize(1, map{'media-type':'text/plain; a="x'})
+error SEPM0016
+# serialize(1, map{'media-type':'text/plain; a="x\'})
+error SEPM0016
+# serialize(1, map{'media-type':'text/plain (c\'})
+error SEPM0016
+# serialize(1, map{'media-type':'text/plain)'})
+error SEPM0016
+# serialize(1, map{'media-type':'text/pl\ain'})
+error SEPM0016
+;
+; serialize-params-schema again: such a media-type in the element form is
+; SEPM0017; Saxon accepts it.
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:media-type value="text/html (offen"/></output:serialization-parameters>')/*)
+error SEPM0017

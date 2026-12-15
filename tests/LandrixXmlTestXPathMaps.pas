@@ -1494,6 +1494,204 @@ begin
   end;
 end;
 
+{ the json output method of fn:serialize on 100,000 levels of arrays and
+  maps (no recursion), with and without indent: one member per level
+  keeps every level on one line }
+procedure TestSerializeJsonNesting;
+const
+  N = 100000;
+var
+  F: TFixture;
+  S: TLandrixXmlUtf8;
+begin
+  F := TFixture.Create;
+  try
+    S := Repeat8(U('['), N) + U('7') + Repeat8(U(']'), N);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(S));
+    F.Evaluator.BindValue(F.SlotB, F.Value('parse-json($a)'));
+    CheckEqualsStr('true', F.Text('serialize($b, map{''method'':''json''}) eq $a', nil),
+      'arrays of 100,000 levels');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(Repeat8(U('[ '), N) + U('7') +
+      Repeat8(U(' ]'), N)));
+    CheckEqualsStr('true', F.Text('serialize($b, map{''method'':''json'', ''indent'':true()}) eq $a', nil),
+      'arrays of 100,000 levels indented');
+    S := Repeat8(U('{"a":'), N) + U('1') + Repeat8(U('}'), N);
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(S));
+    F.Evaluator.BindValue(F.SlotB, F.Value('parse-json($a)'));
+    CheckEqualsStr('true', F.Text('serialize($b, map{''method'':''json''}) eq $a', nil),
+      'maps of 100,000 levels');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(Repeat8(U('{ "a":'), N) + U('1') +
+      Repeat8(U(' }'), N)));
+    CheckEqualsStr('true', F.Text('serialize($b, map{''method'':''json'', ''indent'':true()}) eq $a', nil),
+      'maps of 100,000 levels indented');
+    { two members per level: every level on its own lines (the double 0
+      of parse-json is written 0.0E0) }
+    CheckEqualsStr('true', F.Text('let $d := parse-json(string-join((1 to 1000) ! ''[0,'') || ''1'' || ' +
+      'string-join((1 to 1000) ! '']'')), $s := serialize($d, map{''method'':''json'', ''indent'':true()}) ' +
+      'return parse-json($s) => deep-equal($d) and contains($s, codepoints-to-string(10) || ' +
+      'string-join((1 to 999) ! ''  '') || ''[ 0.0E0, 1 ]'')', nil),
+      '1,000 levels of two members indented (the innermost on one line)');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+{ the json output method on 100,000 entries and members }
+procedure TestSerializeJsonLarge;
+var
+  F: TFixture;
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, F.Value('map:merge((1 to 100000) ! map{string(.): .})'));
+    F.Evaluator.BindValue(F.SlotB, F.Value('serialize($a, map{''method'':''json''})'));
+    CheckEqualsStr('true', F.Text('deep-equal(parse-json($b), $a)', nil), 'a map of 100,000 entries');
+    CheckEqualsStr('true', F.Text('let $s := serialize($a, map{''method'':''json'', ''indent'':true()}) ' +
+      'return deep-equal(parse-json($s), $a) and count(tokenize($s, codepoints-to-string(10))) = 100002',
+      nil), 'a map of 100,000 entries indented, one line each');
+    CheckEqualsStr('error SERE0022', F.Text('serialize(map:put($a, 100001, 1) => map:put(''100001'', 2), ' +
+      'map{''method'':''json''})', nil), 'two keys of the same string among 100,000');
+    { a character map of 50,000 entries in descending order (sorted once) }
+    CheckEqualsStr('"x500001y"', F.Text('let $m := map:merge(reverse(1 to 50000) ! map{codepoints-to-string(' +
+      '66000 + .): string(.)}) return serialize(''x'' || codepoints-to-string((116000, 66001)) || ''y'', ' +
+      'map{''method'':''json'', ''use-character-maps'':$m})', nil), 'a large character map: both ends');
+    CheckEqualsStr('true', F.Text('let $r := array{1 to 100000} return deep-equal(parse-json(' +
+      'serialize($r, map{''method'':''json''})), array{(1 to 100000) ! xs:double(.)})', nil),
+      'an array of 100,000 members');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+{ the error codes of fn:serialize with a map and of the json method }
+procedure TestSerializeErrors;
+const
+  Ser = 'xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"';
+var
+  F: TFixture;
+
+  procedure Code(const Want, Expr, Msg: string);
+  begin
+    CheckEqualsStr(Want, F.Text(Expr, nil), Msg);
+  end;
+
+begin
+  F := TFixture.Create;
+  try
+    Code('error SERE0020', 'serialize(xs:double(''NaN''), map{''method'':''json''})', 'NaN');
+    Code('error SERE0021', 'serialize([abs#1], map{''method'':''json''})', 'a function item');
+    Code('error SERE0022', 'serialize(map{1:1, ''1'':2}, map{''method'':''json''})', 'duplicate names');
+    Code('{"1":1,"1":2}', 'serialize(map{1:1, ''1'':2}, map{''method'':''json'', ' +
+      '''allow-duplicate-names'':true()})', 'duplicate names allowed');
+    Code('error SERE0023', 'serialize((1, 2), map{''method'':''json''})', 'two items');
+    Code('error SERE0023', 'serialize(map{''a'':(1, 2)}, map{''method'':''json''})', 'two items in a map');
+    Code('error SERE0008', 'serialize(''a'', map{''method'':''json'', ''encoding'':''US-ASCII'', ' +
+      '''use-character-maps'':map{''a'':codepoints-to-string(233)}})', 'a mapped character the encoding lacks');
+    Code('"\u00E9"', 'serialize(codepoints-to-string(233), map{''method'':''json'', ''encoding'':''US-ASCII''})',
+      'an unmapped one is escaped');
+    Code('error SENR0001', 'serialize(parse-xml(''<e x="1"/>'')/*/@x, map{''method'':''json''})', 'no attribute node');
+    Code('error SENR0001', 'serialize([parse-xml(''<e x="1"/>'')/*/@x], map{''method'':''json''})', 'an attribute in an array');
+    Code('error SESU0011', 'serialize(1, map{''method'':''json'', ''normalization-form'':''bogus''})',
+      'an unknown normalization form');
+    Code('error SEPM0016', 'serialize(1, map{''method'':''jsonx''})', 'an unknown method');
+    Code('error SEPM0016', 'serialize(1, map{''json-node-output-method'':''json''})',
+      'json as the node method');
+    Code('error SEPM0016', 'serialize(1, map{''normalization-form'':''a b''})', 'no NMTOKEN');
+    Code('error SEPM0016', 'serialize(1, map{''use-character-maps'':map{''ab'':''x''}})', 'a key of two characters');
+    Code('error SEPM0016', 'serialize(1, map{''method'':QName('''', ''json'')})', 'a method QName in no namespace');
+    Code('error XPTY0004', 'serialize(1, map{''indent'':''yes''})', 'indent is a boolean');
+    Code('error XPTY0004', 'serialize(1, map{''method'':1})', 'the method is a string');
+    Code('error XPTY0004', 'serialize(1, map{''use-character-maps'':map{1:''x''}})', 'a key is a string');
+    Code('error XPTY0004', 'serialize(1, 1)', 'neither element nor map');
+    Code('1', 'serialize(1, map{''indent'':(), ''bogus'':1, QName(''urn:x'', ''y''):1})',
+      'unknown keys and the empty sequence');
+    Code('error SEPM0016', 'serialize(1, map{''json-node-output-method'':''adaptive''})',
+      'adaptive as the node method');
+    Code('error SEPM0016', 'serialize(1, map{''encoding'':'' utf-8 ''})', 'an encoding with spaces');
+    Code('error SESU0007', 'serialize(1, map{''encoding'':''x-unknown''})', 'an unknown encoding');
+    Code('error SESU0007', 'serialize(1, map{''method'':''json'', ''encoding'':''x-unknown''})',
+      'an unknown encoding of the json method');
+    Code('unsupported', 'serialize(1, map{''encoding'':''UTF-16''})', 'UTF-16 with the xml method');
+    Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/plain;charset=utf-8''})',
+      'a media type with a charset');
+    Code('error SEPM0016', 'serialize(1, map{''doctype-public'':codepoints-to-string(9)})', 'a tab in a public id');
+    Code('error SESU0013', 'serialize(1, map{''method'':''html'', ''html-version'':4})', 'HTML 4');
+    Code('1', 'serialize(1, map{''method'':''json'', ''html-version'':4})', 'html-version is not for json');
+    Code('unsupported', 'serialize(1, map{''method'':''xhtml''})', 'XHTML5 (the default html-version)');
+    Code('<html></html>', 'serialize(parse-xml(''<html/>''), map{''method'':''xhtml'', ''html-version'':4})',
+      'XHTML 1 with html-version 4');
+    Code('error SESU0013', 'serialize(1, map{''version'':''1.2''})', 'XML 1.2');
+    Code('error SESU0013', 'serialize(1, map{''version'':''1.1''})', 'XML 1.1');
+    Code('error SEPM0016', 'serialize(1, map{''version'':'' 1.0 ''})', 'a version with spaces');
+    Code('error SEPM0016', 'serialize(1, map{''version'':''2.0''})', 'a version that is no VersionNum');
+    Code('error SESU0013', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:version value="1.1"/></output:serialization-parameters>'')/*)', 'the element form: XML 1.1');
+    Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/plain;(c)charset=utf-8''})',
+      'a charset after a comment');
+    Code('1', 'serialize(1, map{''media-type'':''text/plain; (a;charset=x (b\) c)) a=b''})',
+      'charset in a nested comment');
+    Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/html (open''})', 'an unclosed comment');
+    Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/plain; a="x''})', 'an unclosed quoted string');
+    Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/plain; a="x\''})', 'a backslash at the end');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:media-type value="text/html (open"/></output:serialization-parameters>'')/*)',
+      'the element form: an unclosed comment');
+    Code('<r><a>x</a><z xmlns="urn:x a b"><![CDATA[y]]></z></r>',
+      'serialize(parse-xml(''<r><a>x</a><z xmlns="urn:x a b">y</z></r>''), ' +
+      'map{''cdata-section-elements'':QName(''urn:x a b'', ''z'')})', 'cdata: spaces in the namespace URI');
+    Code('<r><a>x</a><z xmlns="urn:x a b"><![CDATA[y]]></z></r>',
+      'serialize(parse-xml(''<r><a>x</a><z xmlns="urn:x a b">y</z></r>''), parse-xml(''' +
+      '<output:serialization-parameters ' + Ser + ' xmlns:p="urn:x a b"><output:cdata-section-elements ' +
+      'value="p:z"/></output:serialization-parameters>'')/*)', 'the element form: the same');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:method value="Q{a{b}text"/></output:serialization-parameters>'')/*)',
+      'the element form: a brace in the namespace');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:indent value="yes" output:x="1"/></output:serialization-parameters>'')/*)',
+      'the element form: an attribute in the serialization namespace');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:use-character-maps><output:character-map character="a" map-string="b" output:x="1"/>' +
+      '</output:use-character-maps></output:serialization-parameters>'')/*)',
+      'the element form: such an attribute on a character map');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:html-version value="1.'' || string-join((1 to 1000001) ! ''1'') || ''"/>' +
+      '</output:serialization-parameters>'')/*)', 'the element form: html-version too long');
+    Code('error SEPM0016', 'serialize(1, map{''method'':''json'' || codepoints-to-string(65354)})',
+      'a method name with a fullwidth letter');
+    Code('1', 'serialize(1, map{''media-type'':''text/plain; a="x;charset=y"''})', 'charset in a quoted value');
+    Code('<!DOCTYPE HTML><html></html>', 'serialize(parse-xml(''<html/>''), parse-xml(''' +
+      '<output:serialization-parameters ' + Ser + '><output:method value="html"/><output:indent value="no"/>' +
+      '<output:version value="+5.0"/></output:serialization-parameters>'')/*)', 'the element form: version +5.0');
+    Code('unsupported', 'serialize(1, map{''suppress-indentation'':QName('''', ''a'')})',
+      'suppress-indentation');
+    Code('unsupported', 'serialize(1, map{''method'':''adaptive''})', 'the adaptive method');
+    Code('unsupported', 'serialize(1, map{''method'':QName(''urn:x'', ''m'')})', 'a vendor method');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:indent value="yes"><x/></output:indent></output:serialization-parameters>'')/*)',
+      'the element form: content in a parameter');
+    Code('[1]', 'serialize([1], parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:method value="Q{ }json"/></output:serialization-parameters>'')/*)',
+      'the element form: white space as no namespace');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:encoding value="a&#233;"/></output:serialization-parameters>'')/*)',
+      'the element form: an encoding that is not ASCII');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:allow-duplicate-names value="maybe"/></output:serialization-parameters>'')/*)',
+      'the element form: a boolean');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:json-node-output-method value="json"/></output:serialization-parameters>'')/*)',
+      'the element form: json as the node method');
+    Code('{"a":1}', 'serialize(map{''a'':1}, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:method value="json"/></output:serialization-parameters>'')/*)', 'the element form: json');
+  finally
+    F.Free;
+  end;
+end;
+
 { the catalog of text resources: the URI as written, the last call
   wins, the encoding of the resource, no file access }
 procedure TestTextResources;
@@ -1600,6 +1798,9 @@ begin
   RegisterTest('XPathMaps.JsonXmlErrors', TestJsonXmlErrors);
   RegisterTest('XPathMaps.JsonXmlBaseUri', TestJsonXmlBaseUri);
   RegisterTest('XPathMaps.TextResources', TestTextResources);
+  RegisterTest('XPathMaps.SerializeJsonNesting', TestSerializeJsonNesting);
+  RegisterTest('XPathMaps.SerializeJsonLarge', TestSerializeJsonLarge);
+  RegisterTest('XPathMaps.SerializeErrors', TestSerializeErrors);
 end;
 
 end.

@@ -135,6 +135,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   XPath 1.0 compatibility mode an empty node selection is the string
   "" for it (FOJS0001), as for `parse-xml`.
   In the Saxon profile 20,253 of 20,950 QT3 cases pass (was 20,094).
+- `serialize` with an options map and the `json` output method in the
+  `xppSaxon` profile (also XSLT and Schematron). Each entry of the map is
+  converted to the type of its parameter (XPTY0004), a value the
+  serialization rules do not allow is SEPM0016, the empty sequence
+  gives the default, unknown keys are ignored; the element form shares
+  the same parameters and now also takes `allow-duplicate-names`,
+  `json-node-output-method` and the method `json` (SEPM0017 for invalid
+  values). The `json` method writes maps, arrays, atomic values and
+  nodes (by `json-node-output-method`) without recursion (100,000 levels
+  of nesting and 100,000 entries are tested). `indent` puts short
+  containers on one line as Saxon does; SERE0020, SERE0021, SERE0022,
+  SERE0023, SENR0001, SESU0011 and SERE0008 as Serialization 3.1 says.
+  Doubles are written as Saxon writes them (`1.0E18`, `0.0E0`); the
+  encodings UTF-8, UTF-16, US-ASCII and ISO-8859-1. Both forms now check
+  an encoding (printable ASCII: SEPM0016 or SEPM0017; one the method does
+  not write: SESU0007, was FOER0000; UTF-16 with the other methods stays
+  unsupported) and a media type (no charset parameter, quoted values
+  respected, comments skipped, a malformed one rejected); an XML `version` other than 1.0 is
+  SESU0013 (was FOER0000; 1.1 too, XML 1.1 output is not written), in
+  the map form one that is no VersionNum SEPM0016; `html-version`
+  is 5 by default in the map form (the `html` method writes HTML5, a
+  requested HTML version other than 5 is SESU0013, was FOER0000; the
+  `xhtml` method with `html-version` 5 is not supported, in the element
+  form `html-version` below 5 now writes XHTML 1); the element form is
+  checked against the schema of Serialization 3.1 appendix B (a
+  parameter element and a `character-map` must be empty, `Q{ }json`
+  names the json method, an encoding is a name of the schema,
+  `doctype-public` is collapsed as xs:token, no attribute in the
+  serialization namespace). The output of the `json` method is limited
+  to 1 GB (beyond it a limit error, FOER0000).
+  Seven places follow the specifications instead of Saxon (README list
+  "XSLT: the specification, not Saxon", marks `serialize-map-empty`,
+  `serialize-map-codes`, `serialize-map-indent`,
+  `serialize-map-html-version`, `json-mapped-encoding`,
+  `json-encoding-check`, `serialize-params-schema`). The method
+  `adaptive` and `suppress-indentation` still raise an unsupported error
+  (FOER0000).
+  In the Saxon profile 20,302 of 20,950 QT3 cases pass (was 20,253).
 - `TLandrixXmlXPathStaticContext.BaseUri`: the static base URI (default
   '': none), bound when an expression is compiled and kept by its
   function items wherever they are called. `static-base-uri()` returns
@@ -182,6 +220,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `cdata-section-elements` with an element whose namespace URI holds a
+  space (XSLT `xsl:output` and `serialize`): the name was split at the
+  spaces, so the element itself got no CDATA section and an element in
+  no namespace named like a part of the URI got one.
 - Every call that makes nodes makes new ones, as in Saxon: the
   evaluator kept the value of a part of an expression that depends on
   neither the focus nor a local variable and returned the same nodes
