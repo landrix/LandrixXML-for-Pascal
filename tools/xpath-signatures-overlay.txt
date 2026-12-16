@@ -106,6 +106,7 @@ saxon	fn:parse-json
 saxon	fn:json-doc
 saxon	fn:json-to-xml
 saxon	fn:xml-to-json
+saxon	fn:random-number-generator
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-
@@ -131,6 +132,13 @@ props	array:sort#3	context-dependent;higher-order
 # format-number#2 uses the unnamed decimal format of the static context
 props	fn:distinct-values#2	nondeterministic-wrt-ordering;context-dependent
 props	fn:format-number#2	context-dependent
+
+# not a catalog error: random-number-generator() and an empty seed take
+# current-dateTime() as the seed here, and a seed without a time zone
+# takes the implicit one, so both forms read the dynamic context and their
+# references are bound like current-dateTime#0
+props	fn:random-number-generator#0	context-dependent;higher-order
+props	fn:random-number-generator#1	context-dependent;higher-order
 
 # the catalog gives error-object the context item as default; F&O 3.1
 # section 3.1.1 has no default

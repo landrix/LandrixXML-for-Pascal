@@ -1094,9 +1094,13 @@ type
     to a user function of the static context (one with a body or one the
     host implements), an inline function with the values it captured, or
     a function item coerced to a function type, or a partial application
-    of a function item; only the call and the signature look at the
-    kind. }
-  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced, fkPartial);
+    of a function item, or the function next or permute of a random
+    number generator; only the call and the signature look at the kind. }
+  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced, fkPartial, fkRandom);
+
+  { the state of a random number generator (xoshiro128**: four words, not
+    all zero) }
+  TRandomState = array[0..3] of Cardinal;
 
   TFunctionCaptures = array of TLandrixXmlXPathSequence;
 
@@ -1134,7 +1138,8 @@ type
     Placeholders: array of Integer;
     { fkUser: the declared types of the definition when the reference was
       made; fkPartial: the target's parameter types of the placeholders
-      and its result type }
+      and its result type; fkRandom: next () as map(xs:string, item()),
+      permute (item()*) as item()* }
     Signature: TFunctionSignature;
     { fkCoerced and fkPartial: the function item coerced or applied;
       fkCoerced: the function type (its signature) }
@@ -1157,6 +1162,8 @@ type
     FocusPosition: Integer;
     FocusSize: Integer;
     FocusItem: TLandrixXmlXPathSequence;
+    { fkRandom: the state next (arity 0) or permute (arity 1) starts from }
+    RandomState: TRandomState;
     destructor Destroy; override;
     function Instance: TObject;
   end;
@@ -7815,6 +7822,195 @@ begin
   Result := FCallCodes[K];
 end;
 
+{ --- fn:random-number-generator ------------------------------------------ }
+
+{ X rotated left by K bits (1 to 31), without overflow (Q+ and R+ safe) }
+function RotateLeft32(X: Cardinal; K: Integer): Cardinal;
+begin
+  Result := Cardinal(((Int64(X) shl K) and $FFFFFFFF) or Int64(X shr (32 - K)));
+end;
+
+{ The next output of the generator S, S moved on: xoshiro128** (Blackman
+  and Vigna), integer operations only, so that every compiler and target
+  gives the same numbers; the products are taken in Int64 and masked
+  (Q+ and R+ safe). }
+function RandomNext(var S: TRandomState): Cardinal;
+var
+  T: Cardinal;
+begin
+  Result := Cardinal((Int64(RotateLeft32(Cardinal((Int64(S[1]) * 5) and $FFFFFFFF), 7)) * 9) and $FFFFFFFF);
+  T := Cardinal((Int64(S[1]) shl 9) and $FFFFFFFF);
+  S[2] := S[2] xor S[0];
+  S[3] := S[3] xor S[1];
+  S[1] := S[1] xor S[2];
+  S[0] := S[0] xor S[3];
+  S[2] := S[2] xor T;
+  S[3] := RotateLeft32(S[3], 11);
+end;
+
+{ The state for the seed Seed: two hashes of its exact type and of its
+  value in the form of op:same-key (KeyForm: -0 as 0, one NaN, a QName by
+  its expanded name, a date or time as its point on the time line, the
+  canonical decimals and durations), a date or time without a time zone
+  given ImplicitZone first, as eq compares it; so identical seeds (F&O
+  3.1 section 1.7.4: the same type, equal by eq) give the same
+  generator. Some distinct seeds share a form (KeyForm takes an xs:time
+  modulo 24 hours, so 23:00:00-05:00 and 04:00:00Z are one seed): F&O
+  does not ask distinct seeds for distinct generators. Spread over the
+  four words (never all zero), and the first outputs dropped }
+function RandomSeed(const Seed: TLandrixXmlXPathItem; ImplicitZone: Integer): TRandomState;
+var
+  H1, H2: Cardinal;
+  I: Integer;
+  KeyClass: AnsiChar;
+  Form, TypeName, Text: TLandrixXmlUtf8;
+  D: TLandrixXmlXsdDateTime;
+  Value: TLandrixXmlXPathItem;
+begin
+  Value := Seed;
+  if Seed.Kind in [xikDate, xikDateTime, xikTime] + GregorianKinds then
+  begin
+    D := ItemDateTime(Seed);
+    if not D.HasTimeZone then
+    begin
+      D.HasTimeZone := True;
+      D.TimeZone := ImplicitZone;
+      Value := DateItem(Seed.Kind, D, DateText(D, Seed.Kind));
+    end;
+  end;
+  KeyForm(Value, KeyClass, Form);
+  TypeName := LandrixXmlStringToUtf8(KindName(Seed.Kind));
+  Text := ' ' + Form;
+  Text[1] := KeyClass;
+  H1 := LandrixXmlHashBytes(PAnsiChar(TypeName), Integer(Length(TypeName)), LandrixXmlHashSeed);
+  H1 := LandrixXmlHashBytes(PAnsiChar(Text), Integer(Length(Text)), LandrixXmlHashFinish(H1));
+  H2 := LandrixXmlHashBytes(PAnsiChar(TypeName), Integer(Length(TypeName)), Cardinal($5BD1E995));
+  H2 := LandrixXmlHashBytes(PAnsiChar(Text), Integer(Length(Text)), LandrixXmlHashFinish(H2));
+  Result[0] := LandrixXmlHashFinish(H1);
+  Result[1] := LandrixXmlHashFinish(H2);
+  Result[2] := LandrixXmlHashFinish(H1 xor Cardinal($9E3779B9));
+  Result[3] := LandrixXmlHashFinish(H2 xor Cardinal($7F4A7C15));
+  if (Result[0] or Result[1] or Result[2] or Result[3]) = 0 then
+    Result[0] := 1;
+  for I := 1 to 8 do
+    RandomNext(Result);
+end;
+
+{ An xs:double in [0, 1) from 53 bits of two outputs, its bit pattern
+  built from the integer (no floating point operation) }
+function RandomDouble(var S: TRandomState): TLandrixXmlDouble;
+var
+  Hi, Lo: Cardinal;
+  M: Int64;
+  P: Integer;
+begin
+  Hi := RandomNext(S) shr 5;
+  Lo := RandomNext(S) shr 6;
+  { M / 2^53 with M below 2^53 }
+  M := (Int64(Hi) shl 26) or Int64(Lo);
+  if M = 0 then
+  begin
+    Result := LandrixXmlDoubleZero(False);
+    Exit;
+  end;
+  { the highest bit P becomes the implicit one: exponent P - 53 }
+  P := 52;
+  while (M shr P) and 1 = 0 do
+    Dec(P);
+  Result := LandrixXmlDoubleFromBits(((Int64(P) + 970) shl 52) or
+    ((M shl (52 - P)) and Int64($000FFFFFFFFFFFFF)));
+end;
+
+{ A number from 0 to N - 1 (N from 1 to MaxInt), each equally likely:
+  outputs at or above the largest multiple of N below 2^32 are dropped }
+function RandomBelow(var S: TRandomState; N: Integer): Integer;
+var
+  Limit, R: Int64;
+begin
+  Limit := (Int64(4294967296) div N) * N;
+  repeat
+    R := RandomNext(S);
+  until R < Limit;
+  Result := Integer(R mod N);
+end;
+
+{ The function next or permute of a generator, from state S }
+function RandomFunction(E: TLandrixXmlXPathEvaluator; const S: TRandomState; Arity: Integer): TLandrixXmlXPathItem;
+var
+  F: TFunctionValue;
+begin
+  F := TFunctionValue.Create;
+  InitItem(Result, xikFunction);
+  Result.Payload := F;
+  F.Kind := fkRandom;
+  F.Arity := Arity;
+  F.RandomState := S;
+  F.FocusNode := -1;
+  F.FocusItem := LandrixXmlXPathEmpty;
+  F.Signature.Params := nil;
+  SetLength(F.Signature.Params, Arity);
+  if Arity = 0 then
+    F.Signature.ResultType := E.ParsedType('map(xs:string, item())')
+  else
+  begin
+    F.Signature.Params[0] := AnySequenceType;
+    F.Signature.ResultType := AnySequenceType;
+  end;
+end;
+
+{ The generator of state State (F&O 3.1 section 4.9.1): the map with
+  "number" (two outputs), "permute" (a state seeded from four more) and
+  "next" (the state after them). The values are bound to no evaluator; a
+  call of next or permute is a function of the state alone, so the same
+  seed gives the same numbers and permutations everywhere. }
+function RandomGenerator(E: TLandrixXmlXPathEvaluator; const State: TRandomState): TLandrixXmlXPathItem;
+var
+  S, P: TRandomState;
+  B: TMapBuilder;
+  Number: TLandrixXmlDouble;
+  I: Integer;
+begin
+  S := State;
+  Number := RandomDouble(S);
+  for I := 0 to 3 do
+    P[I] := LandrixXmlHashFinish(RandomNext(S) xor Cardinal(I + 1));
+  if (P[0] or P[1] or P[2] or P[3]) = 0 then
+    P[0] := 1;
+  B := TMapBuilder.Create(E);
+  try
+    B.Add(StringItem(xikString, 'number'), SingleSeq(DoubleItem(Number)), False);
+    B.Add(StringItem(xikString, 'next'), SingleSeq(RandomFunction(E, S, 0)), False);
+    B.Add(StringItem(xikString, 'permute'), SingleSeq(RandomFunction(E, P, 1)), False);
+    Result := B.Freeze;
+  finally
+    B.Free;
+  end;
+end;
+
+{ The function permute of a generator: Input shuffled (Fisher-Yates over a
+  copy, linear; the items themselves, so nodes keep their identity) }
+function RandomPermutation(const State: TRandomState; const Input: TLandrixXmlXPathSequence):
+  TLandrixXmlXPathSequence;
+var
+  S: TRandomState;
+  Swap: TLandrixXmlXPathItem;
+  I, J: Integer;
+begin
+  S := State;
+  Result.Items := Copy(Input.Items, 0, Input.Count);
+  Result.Count := Input.Count;
+  for I := Result.Count - 1 downto 1 do
+  begin
+    J := RandomBelow(S, I + 1);
+    if J <> I then
+    begin
+      Swap := Result.Items[I];
+      Result.Items[I] := Result.Items[J];
+      Result.Items[J] := Swap;
+    end;
+  end;
+end;
+
 { Calls a function item with arguments of the right number. One that
   depends on another evaluator raises FOER0000. The call counts towards
   MaxDepth and MaxStackBytes as a user function call. }
@@ -7862,6 +8058,21 @@ begin
   if F.Kind = fkPartial then
   begin
     Result := CallPartial(Self, F, Args);
+    Exit;
+  end;
+  if F.Kind = fkRandom then
+  begin
+    { counted as a call: MaxDepth and MaxStackBytes as for the others }
+    EnterUser(@SavedBase);
+    Inc(FDepth);
+    try
+      if F.Arity = 0 then
+        Result := SingleSeq(RandomGenerator(Self, F.RandomState))
+      else
+        Result := RandomPermutation(F.RandomState, Args[0]);
+    finally
+      Dec(FDepth);
+    end;
     Exit;
   end;
   if F.Kind = fkUser then

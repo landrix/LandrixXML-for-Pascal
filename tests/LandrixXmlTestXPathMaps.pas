@@ -12,7 +12,8 @@
   values are needed (atomization, string value, effective boolean value,
   deep-equal, serialization, calls) and the binding to an evaluator;
   JSON input (parse-json without recursion, large texts) and the catalog
-  of text resources (AddTextResource, LandrixXmlXPathDecodeText). }
+  of text resources (AddTextResource, LandrixXmlXPathDecodeText);
+  fn:random-number-generator. }
 
 unit LandrixXmlTestXPathMaps;
 
@@ -28,6 +29,8 @@ uses
   SysUtils,
   Classes,
   LandrixXmlBase,
+  LandrixXmlDecimal,
+  LandrixXmlXsdTypes,
   LandrixXmlXPathTree,
   LandrixXmlXPath,
   LandrixXmlXPathEval,
@@ -1891,6 +1894,241 @@ begin
   end;
 end;
 
+{ fn:random-number-generator: the numbers of a seed (the values of the
+  generator's own model, xoshiro128** on a hash of type and value:
+  the same on every compiler and target), the range, permute of 0, 1 and
+  100,000 items (nodes keep their identity), a chain of 100,000 calls of
+  next, the types, the seed without an argument (the instant of
+  current-dateTime()) and the binding of the generator's functions to no
+  evaluator }
+procedure TestRandom;
+const
+  N = 100000;
+  OneBits = Int64($3FF0000000000000);
+  HalfBits = Int64($3FE0000000000000);
+var
+  F: TFixture;
+  Second: TLandrixXmlXPathEvaluator;
+  NumberExpr, NextExpr: TLandrixXmlXPathExpression;
+  G, V: TLandrixXmlXPathSequence;
+  D: TLandrixXmlXsdDateTime;
+  I, Below: Integer;
+  Ok: Boolean;
+  Code: string;
+begin
+  F := TFixture.Create;
+  try
+    { the numbers and permutations of a few seeds }
+    CheckEqualsStr('true', F.Text('random-number-generator(1)?number eq 0.8916608828690182e0', nil),
+      'the number of seed 1');
+    CheckEqualsStr('true', F.Text('random-number-generator(1)?next()?number eq 0.689867330304781e0', nil),
+      'the next number');
+    CheckEqualsStr('1 7 2 5 6 3 8 4 10 9', F.Text('string-join(random-number-generator(1)?permute(1 to 10), '' '')',
+      nil), 'its permutation');
+    CheckEqualsStr('6 3 2 8 5 10 1 9 4 7',
+      F.Text('string-join(random-number-generator(1)?next()?permute(1 to 10), '' '')', nil), 'the next one');
+    CheckEqualsStr('true', F.Text('random-number-generator(''a'')?number eq 0.36942608269875765e0', nil),
+      'a string seed');
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:double(''NaN''))?number eq 0.15977799828127592e0', nil),
+      'NaN as the seed');
+    CheckEqualsStr('false', F.Text('random-number-generator(''a'')?number eq ' +
+      'random-number-generator(xs:untypedAtomic(''a''))?number', nil), 'the type counts');
+    CheckEqualsStr('false', F.Text('random-number-generator(1)?number eq random-number-generator(1.0)?number', nil),
+      'xs:integer and xs:decimal');
+    CheckEqualsStr('true', F.Text('deep-equal(random-number-generator(//a)?permute(1 to 20), ' +
+      'random-number-generator(xs:untypedAtomic(''1''))?permute(1 to 20))', nil), 'a node seed is atomized');
+    { identical seeds (the same type, the same value) give the same
+      generator: -0 and 0, QNames by their expanded names, dates and times
+      with a time zone on the time line, without one in the implicit
+      time zone }
+    CheckEqualsStr('true', F.Text('random-number-generator(-0.0e0)?number eq ' +
+      'random-number-generator(0.0e0)?number', nil), '-0 and 0');
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:float(''-0''))?number eq ' +
+      'random-number-generator(xs:float(''0''))?number', nil), 'xs:float -0 and 0');
+    CheckEqualsStr('true', F.Text('random-number-generator(QName(''urn:x'', ''p:x''))?number eq ' +
+      'random-number-generator(QName(''urn:x'', ''q:x''))?number', nil), 'two prefixes, one QName');
+    CheckEqualsStr('false', F.Text('random-number-generator(QName(''urn:x'', ''x''))?number eq ' +
+      'random-number-generator(QName(''urn:y'', ''x''))?number', nil), 'two namespaces');
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:dateTime(''2026-12-16T12:00:00Z''))?number eq ' +
+      'random-number-generator(xs:dateTime(''2026-12-16T13:00:00+01:00''))?number', nil), 'one instant');
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:dateTime(''2026-12-16T12:00:00''))?number eq ' +
+      'random-number-generator(xs:dateTime(''2026-12-16T12:00:00.000''))?number', nil), 'no time zone, one value');
+    { without a time zone: in the implicit one, as eq compares }
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:dateTime(''2026-12-16T12:00:00''))?number eq ' +
+      'random-number-generator(xs:dateTime(''2026-12-16T12:00:00Z''))?number', nil),
+      'without a time zone, in the implicit one (UTC)');
+    F.Evaluator.ImplicitTimeZone := 60;
+    CheckEqualsStr('true false', F.Text('string-join((' +
+      'random-number-generator(xs:time(''12:00:00''))?number eq random-number-generator(xs:time(''11:00:00Z''))?number, ' +
+      'random-number-generator(xs:time(''12:00:00''))?number eq random-number-generator(xs:time(''12:00:00Z''))?number' +
+      '), '' '')', nil), 'without a time zone, in the implicit one (+01:00)');
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:gDay(''---05''))?number eq ' +
+      'random-number-generator(xs:gDay(''---05+01:00''))?number', nil), 'a Gregorian type too');
+    F.Evaluator.ImplicitTimeZone := 0;
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:decimal(''1.50''))?number eq ' +
+      'random-number-generator(1.5)?number', nil), 'a decimal by its value');
+    CheckEqualsStr('true', F.Text('random-number-generator(xs:dayTimeDuration(''PT60M''))?number eq ' +
+      'random-number-generator(xs:dayTimeDuration(''PT1H''))?number', nil), 'a duration by its value');
+    CheckEqualsStr('false', F.Text('random-number-generator(xs:duration(''PT1H''))?number eq ' +
+      'random-number-generator(xs:dayTimeDuration(''PT1H''))?number', nil), 'but by its type too');
+    CheckEqualsStr('error XPTY0004', F.Text('random-number-generator((1, 2))', nil), 'two seeds');
+    CheckEqualsStr('error FOTY0013', F.Text('random-number-generator(map{})', nil), 'a map as the seed');
+    { the generator and its functions }
+    CheckEqualsStr('number next permute', F.Text('string-join(map:keys(random-number-generator(1)), '' '')', nil),
+      'the keys');
+    CheckEqualsStr('true true true', F.Text('let $g := random-number-generator(1) return string-join((' +
+      '$g instance of map(xs:string, item()), $g?next instance of function() as map(xs:string, item()), ' +
+      '$g?permute instance of function(item()*) as item()*), '' '')', nil), 'the types');
+    CheckEqualsStr('false', F.Text('random-number-generator(1)?next instance of function() as xs:string', nil),
+      'not another result type');
+    CheckEqualsStr('0 1 true', F.Text('let $g := random-number-generator(1) return string-join((' +
+      'function-arity($g?next), function-arity($g?permute), empty(function-name($g?permute))), '' '')', nil),
+      'arity, no name');
+    CheckEqualsStr('error XPTY0004', F.Text('random-number-generator(1)?next(1)', nil), 'next has no parameter');
+    CheckEqualsStr('error FOTY0013', F.Text('data(random-number-generator(1)?next)', nil),
+      'a function item is not atomized');
+    { permute: 0, 1 and 100,000 items, nodes by identity }
+    CheckEqualsStr('0', F.Text('count(random-number-generator(1)?permute(()))', nil), 'nothing to permute');
+    CheckEqualsStr('x', F.Text('random-number-generator(1)?permute(''x'')', nil), 'one item');
+    CheckEqualsStr('100000 true false', F.Text('let $p := random-number-generator(3)?permute(1 to 100000) ' +
+      'return string-join((count($p), deep-equal(sort($p), 1 to 100000), deep-equal($p, 1 to 100000)), '' '')', nil),
+      '100,000 items');
+    CheckEqualsStr('true', F.Text('let $g := random-number-generator(3) return ' +
+      'deep-equal($g?permute(1 to 100000), $g?permute(1 to 100000))', nil), 'the same permutation twice');
+    CheckEqualsStr('3 3', F.Text('let $p := random-number-generator(2)?permute((//a, //b, /r)) ' +
+      'return string-join((count($p | //*), count($p)), '' '')', nil), 'nodes keep their identity');
+    CheckEqualsStr('2', F.Text('count(random-number-generator(2)?permute(//a) intersect /r/a) + ' +
+      'count(random-number-generator(5)?permute(/r/*) except //a)', nil), 'node identity in set operations');
+    { a chain of 100,000 calls of next in one expression and step by step:
+      no recursion, no growth; every number in [0, 1) }
+    CheckEqualsStr('true', F.Text('fold-left(1 to 99999, random-number-generator(1), function($g, $i) ' +
+      '{ $g?next() })?number eq 0.1873320134934513e0', nil), 'the number after 99,999 steps');
+    NumberExpr := TLandrixXmlXPathExpression.Create(U('$a?number'), F.Context);
+    NextExpr := TLandrixXmlXPathExpression.Create(U('$a?next()'), F.Context);
+    try
+      G := F.Value('random-number-generator(''chain'')');
+      Ok := True;
+      Below := 0;
+      for I := 1 to N do
+      begin
+        F.Evaluator.BindValue(F.SlotA, G);
+        V := F.Evaluator.EvaluateSequence(NumberExpr, 0);
+        if (V.Count <> 1) or (V.Items[0].Kind <> xikDouble) or (V.Items[0].Bits < 0) or
+          (V.Items[0].Bits >= OneBits) then
+          Ok := False;
+        if (V.Count = 1) and (V.Items[0].Bits < HalfBits) then
+          Inc(Below);
+        G := F.Evaluator.EvaluateSequence(NextExpr, 0);
+      end;
+      Check(Ok, 'every number in [0, 1)');
+      Check((Below > 49000) and (Below < 51000), 'about half below 0.5: ' + IntToStr(Below));
+    finally
+      F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+      G := LandrixXmlXPathEmpty;
+      NextExpr.Free;
+      NumberExpr.Free;
+    end;
+    { without a seed: current-dateTime(), the same in the whole evaluation
+      and after it, another one after the clock is set }
+    D.Year := 2026;
+    D.Month := 12;
+    D.Day := 16;
+    D.Hour := 12;
+    D.Minute := 0;
+    D.Second := LandrixXmlDecimalZero;
+    D.HasTimeZone := True;
+    D.TimeZone := 0;
+    F.Evaluator.CurrentDateTime := D;
+    CheckEqualsStr('true', F.Text('random-number-generator()?number eq ' +
+      'random-number-generator(xs:dateTime(''2026-12-16T12:00:00Z''))?number', nil),
+      'the seed is current-dateTime()');
+    CheckEqualsStr('true true 1', F.Text('string-join((random-number-generator()?number eq ' +
+      'random-number-generator(())?number, deep-equal(random-number-generator()?permute(1 to 9), ' +
+      'random-number-generator(current-dateTime())?permute(1 to 9)), ' +
+      'count(distinct-values(for $i in 1 to 5 return random-number-generator()?number))), '' '')', nil),
+      'the same within the evaluation');
+    Code := F.Text('random-number-generator()?number', nil);
+    CheckEqualsStr(Code, F.Text('random-number-generator()?number', nil), 'and after it');
+    { the implicit time zone moves current-dateTime() to another offset,
+      not to another instant: the same seed }
+    F.Evaluator.ImplicitTimeZone := 60;
+    CheckEqualsStr(Code, F.Text('random-number-generator()?number', nil), 'another implicit time zone');
+    F.Evaluator.ImplicitTimeZone := 0;
+    D.Hour := 13;
+    F.Evaluator.CurrentDateTime := D;
+    CheckEqualsStr('false', F.Text('random-number-generator()?number eq ' + Code, nil),
+      'another clock, another seed');
+    CheckEqualsStr('true', F.Text('random-number-generator#0()?number eq ' +
+      'random-number-generator(current-dateTime())?number', nil), 'through a function item');
+    { in the evaluator that made them they work as the direct call }
+    CheckEqualsStr('true true true true true', F.Text('let $r := random-number-generator()?number return ' +
+      'string-join((random-number-generator#1(())?number eq $r, ' +
+      'function($s) { random-number-generator($s)?number }(()) eq $r, ' +
+      '(let $s := () return function() { random-number-generator($s) })()?number eq $r, ' +
+      'function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ''random-number-generator''), 1)(1)?number ' +
+      'eq random-number-generator(1)?number, ' +
+      'count(distinct-values(for $i in 1 to 5 return function() { random-number-generator(())?number }())) eq 1' +
+      '), '' '')', nil), 'references and inline functions in the same evaluator');
+    { the generator is bound to no evaluator }
+    Second := TLandrixXmlXPathEvaluator.Create(F.Tree);
+    try
+      Second.SetGlobalCount(F.Context.VariableCount);
+      Second.BindValue(F.SlotA, F.Value('random-number-generator(1)'));
+      CheckEqualsStr('true', F.Text('$a?next()?number eq 0.689867330304781e0', Second),
+        'next called in another evaluator');
+      CheckEqualsStr('1 7 2 5 6 3 8 4 10 9', F.Text('string-join($a?permute(1 to 10), '' '')', Second),
+        'permute called in another evaluator');
+      { both forms read the dynamic context (an empty seed the clock, a
+        seed without a time zone the implicit one): every reference and
+        every inline function with a call is bound to its evaluator as
+        current-dateTime#0 }
+      Second.BindValue(F.SlotA, F.Value('random-number-generator#0'));
+      CheckEqualsStr('error FOER0000', F.Text('$a()?number', Second), 'the reference #0 in another evaluator');
+      Second.BindValue(F.SlotA, F.Value('random-number-generator#1'));
+      CheckEqualsStr('error FOER0000', F.Text('$a(())?number', Second), 'the reference #1 in another evaluator');
+      CheckEqualsStr('error FOER0000', F.Text('$a(1)?number', Second), 'also with a seed');
+      Second.BindValue(F.SlotA, F.Value('function-lookup(QName(''http://www.w3.org/2005/xpath-functions'', ' +
+        '''random-number-generator''), 1)'));
+      CheckEqualsStr('error FOER0000', F.Text('$a(())?number', Second), 'a reference from function-lookup');
+      Second.BindValue(F.SlotA, F.Value('function() { random-number-generator()?number }'));
+      CheckEqualsStr('error FOER0000', F.Text('$a()', Second), 'an inline function with the call');
+      Second.BindValue(F.SlotA, F.Value('function() { random-number-generator(())?number }'));
+      CheckEqualsStr('error FOER0000', F.Text('$a()', Second), 'an inline function with an empty seed');
+      Second.BindValue(F.SlotA, F.Value('function($s) { random-number-generator($s)?number }'));
+      CheckEqualsStr('error FOER0000', F.Text('$a(())', Second), 'an inline function with the seed as parameter');
+      Second.BindValue(F.SlotA, F.Value('let $s := () return function() { random-number-generator($s) }'));
+      CheckEqualsStr('error FOER0000', F.Text('$a()?number', Second), 'a closure over an empty seed');
+      Second.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    finally
+      Second.Free;
+    end;
+    { a call of next or permute counts towards MaxDepth as other calls of
+      function items }
+    F.Evaluator.BindValue(F.SlotA, F.Value('random-number-generator(1)?permute'));
+    F.Evaluator.MaxDepth := 1;
+    CheckEqualsStr('error FOER0000', F.Text('function() { for-each(1, $a) }()', nil), 'permute beyond MaxDepth');
+    F.Evaluator.BindValue(F.SlotA, F.Value('random-number-generator(1)?next'));
+    CheckEqualsStr('error FOER0000', F.Text('function() { $a() }()', nil), 'next beyond MaxDepth');
+    F.Evaluator.MaxDepth := 2;
+    CheckEqualsStr('true', F.Text('function() { $a()?number eq 0.689867330304781e0 }()', nil), 'within MaxDepth');
+    F.Evaluator.MaxDepth := 500;
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    { only in the Saxon profile }
+    F.Context.Profile := xppXPath20;
+    Code := '';
+    try
+      TLandrixXmlXPathExpression.Create(U('random-number-generator(1)'), F.Context).Free;
+    except
+      on Err: ELandrixXmlXPathError do
+        Code := Err.XPathCode;
+    end;
+    CheckEqualsStr('XPST0017', Code, 'not in XPath 2.0');
+    F.Context.Profile := xppSaxon;
+  finally
+    F.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPathMaps.SameKey', TestSameKey);
@@ -1920,6 +2158,7 @@ begin
   RegisterTest('XPathMaps.SerializeErrors', TestSerializeErrors);
   RegisterTest('XPathMaps.SerializeAdaptive', TestSerializeAdaptive);
   RegisterTest('XPathMaps.SerializeSuppress', TestSerializeSuppress);
+  RegisterTest('XPathMaps.Random', TestRandom);
 end;
 
 end.

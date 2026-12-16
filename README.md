@@ -1226,7 +1226,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,339 pass today. The XPath 3.0 parts it has so far:
+  20,382 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1431,8 +1431,9 @@ Differences from Xerces, also on purpose:
   sequence. An inline function item stays valid after its expression
   and its evaluator are freed, unless it took nodes (from its
   variables) or its body refers to a user function or to
-  `implicit-timezone`, `current-dateTime`, `current-date` or
-  `current-time` (a call or a reference): then it belongs to
+  `implicit-timezone`, `current-dateTime`, `current-date`,
+  `current-time` or `random-number-generator` (a call or a reference):
+  then it belongs to
   the evaluator that made it, as a function reference does (FOER0000
   in another evaluator; with nodes also after `ClearCache` and the other
   changes of the dynamic context listed above). A function item among
@@ -1733,6 +1734,42 @@ Differences from Xerces, also on purpose:
   serialized or copied in XSLT (the depth limit of the serializer and of
   copying a tree in XSLT raises FOER0000), and indenting it would need
   gigabytes of spaces.
+  `random-number-generator` with no argument or a seed (any atomic
+  value; the empty sequence counts as none) returns the map of F&O 3.1
+  section 4.9.1: `number` (an `xs:double` from 0 up to 1, 53 random
+  bits), `next` (a function without arguments that returns the next
+  generator) and `permute` (a function that returns its argument
+  sequence in a random order, the items themselves, so nodes keep their
+  identity). The numbers come from `xoshiro128**` seeded with a hash of
+  the seed's exact type and its value, in integer arithmetic only: a
+  seed gives the same numbers and permutations on every compiler, target
+  and run (a seed without a time zone only with the same implicit time
+  zone), and identical seeds (F&O 3.1
+  section 1.7.4: the same type, equal by `eq`) give the same generator:
+  `-0e0` and `0e0`, two QNames with the same namespace URI and local
+  name but other prefixes, two dates or times with time zones at the
+  same instant (`12:00:00Z` and `13:00:00+01:00`); one without a time
+  zone is taken in the implicit time zone, as `eq` compares it (with
+  UTC, `12:00:00` and `12:00:00Z` are one seed). `1` and `1.0` are two seeds
+  (two types). Some distinct seeds share a generator, as F&O allows: an
+  `xs:time` counts by its time of day in UTC, so `23:00:00-05:00` and
+  `04:00:00Z` are one seed. F&O leaves the numbers to the implementation. Without a
+  seed the seed is the instant of `current-dateTime()`: it stays the
+  same for an evaluator until `CurrentDateTime` is set or cleared (or
+  `ImplicitTimeZone` is set while the clock has no time zone, such as
+  the system clock read by default), so every call in that time gives
+  the same generator, as F&O 3.1 asks within one execution; set
+  `CurrentDateTime` for repeatable numbers. As an empty seed reads the
+  clock and a seed without a time zone the implicit time zone, both
+  forms depend on the dynamic context: `random-number-generator#0` and
+  `#1` (also from `function-lookup`) and every inline function that
+  calls `random-number-generator` are bound to their evaluator as
+  `current-dateTime#0` is (FOER0000 in another one). `permute` takes
+  linear time (100,000 items are tested), and `next` makes the new
+  generator without keeping the old one (a chain of 100,000 steps is
+  tested); a call of `next` or `permute` counts towards `MaxDepth` and
+  `MaxStackBytes` as other calls of function items. The generator and
+  its functions belong to no evaluator. Not for cryptographic use.
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of

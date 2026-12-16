@@ -5330,6 +5330,29 @@ begin
         if A.Count > 0 then
           Result := XmlToJson(A.Items[0].Node, B, Name);
       end;
+    xfnRandomNumberGenerator:
+      begin
+        { without a seed (no argument, the empty sequence): the seed is
+          the instant of current-dateTime(), the same for the evaluator
+          until CurrentDateTime is set or cleared, or ImplicitTimeZone is
+          set while the clock has no time zone (F&O 3.1 section 4.9.1:
+          the same result within an execution scope, likely another one
+          in the next); a seed of any atomic type is taken by its type
+          and its value (see RandomSeed). Both forms read the dynamic
+          context: references and inline functions with a call are bound
+          to the evaluator (the parser marks them) }
+        Found := False;
+        if ArgCount > 0 then
+        begin
+          A := SigArg(0);
+          Found := A.Count > 0;
+          if Found then
+            Item := A.Items[0];
+        end;
+        if not Found then
+          Item := ClockItem(xikDateTime);
+        Result := SingleSeq(RandomGenerator(Self, RandomSeed(Item, FImplicitTimeZone)));
+      end;
     xfnFunctionName, xfnFunctionArity:
       begin
         { XPath 1.0 compatibility mode: the first item (a static call) }

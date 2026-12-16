@@ -22,7 +22,9 @@ tests/LandrixXmlQt3.dpr -NoRun -Define LANDRIXXML_CHECK_SIGNATURES: a
 built-in call whose arguments or result do not match its declared
 signature is then a crash). javac next to --java compiles the oracle
 into build/fuzz-xpath/classes. Only the Saxon profile: the oracle runs
-XPath 3.1.
+XPath 3.1. The generator never writes random-number-generator (its
+numbers are implementation-dependent, so they would differ by design);
+expression() checks that.
 
 Each difference gets a class: crash (the helper died, gave no result or
 raised another exception than an XPath error), value (both sides have a
@@ -497,7 +499,10 @@ class Gen:
 def expression(rnd):
     g = Gen(rnd)
     kind = rnd.choice(["num", "int", "str", "bool", "seq", "nodes", "num", "str", "bool"])
-    return g.gen(kind, rnd.choice([1, 2, 3, 3, 4]))
+    e = g.gen(kind, rnd.choice([1, 2, 3, 3, 4]))
+    # implementation-dependent numbers: never compared with Saxon
+    assert "random-number-generator" not in e, e
+    return e
 
 
 # --- running both sides -------------------------------------------------------

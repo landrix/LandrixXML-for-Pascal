@@ -463,3 +463,5 @@ json-to-xml	xpath20	-
 json-to-xml	saxon	1 2
 xml-to-json	xpath20	-
 xml-to-json	saxon	1 2
+random-number-generator	xpath20	-
+random-number-generator	saxon	0 1

@@ -19,7 +19,7 @@
   and the overlay tools/xpath-signatures-overlay.txt. }
 
 const
-  SignatureCount = 305;
+  SignatureCount = 307;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -630,10 +630,14 @@ const
     (Id: xfnXmlToJson; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 425;
       ResultType: 'xs:string?'; Properties: []),
     (Id: xfnXmlToJson; Profiles: [xppSaxon]; Arity: 2; Variadic: False; FirstParam: 426;
-      ResultType: 'xs:string?'; Properties: [])
+      ResultType: 'xs:string?'; Properties: []),
+    (Id: xfnRandomNumberGenerator; Profiles: [xppSaxon]; Arity: 0; Variadic: False; FirstParam: 428;
+      ResultType: 'map(xs:string, item())'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnRandomNumberGenerator; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 428;
+      ResultType: 'map(xs:string, item())'; Properties: [xfpContextDependent, xfpHigherOrder])
   );
 
-  SignatureParamCount = 428;
+  SignatureParamCount = 429;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1062,7 +1066,8 @@ const
     (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False),
     (Name: 'input'; SequenceType: 'node()?'; ContextDefault: False),
     (Name: 'input'; SequenceType: 'node()?'; ContextDefault: False),
-    (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False)
+    (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'seed'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1077,5 +1082,5 @@ const
     227, 229, 230, 231, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
     248, 249, 250, 251, 252, 253, 254, 255, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269,
     270, 271, 272, 273, 274, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 291,
-    293, 295, 297, 299, 301, 303
+    293, 295, 297, 299, 301, 303, 305
   );

@@ -317,7 +317,9 @@ type
     xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight, xfnArrayForEachPair, xfnArraySort,
     { XPath 3.0 and 3.1: text resources and JSON }
     xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnParseJson, xfnJsonDoc,
-    xfnJsonToXml, xfnXmlToJson
+    xfnJsonToXml, xfnXmlToJson,
+    { XPath 3.1: random numbers }
+    xfnRandomNumberGenerator
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -878,7 +880,8 @@ const
     (Name: 'parse-json'; Xs: False),
     (Name: 'json-doc'; Xs: False),
     (Name: 'json-to-xml'; Xs: False),
-    (Name: 'xml-to-json'; Xs: False)
+    (Name: 'xml-to-json'; Xs: False),
+    (Name: 'random-number-generator'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -3763,7 +3766,9 @@ begin
   { a body that calls or refers to a user function depends on the
     evaluator's function list (also one with fn:function-lookup, which
     may find one); one that reads the implicit time zone (also the one-
-    argument form of adjust-*-to-timezone) or the clock is
+    argument form of adjust-*-to-timezone) or the clock (also
+    random-number-generator in every form: an empty seed is the clock,
+    a seed without a time zone takes the implicit one) is
     bound to its evaluator too: another one may have another time zone
     or clock than the one the item was made in }
   for I := Result + 1 to FCount - 1 do
@@ -3771,6 +3776,7 @@ begin
       (FNodes[I].Op = Ord(xfnFunctionLookup)) or (FNodes[I].Op = Ord(xfnImplicitTimezone)) or
       (FNodes[I].Op = Ord(xfnCurrentDateTime)) or (FNodes[I].Op = Ord(xfnCurrentDate)) or
       (FNodes[I].Op = Ord(xfnCurrentTime)) or
+      (FNodes[I].Op = Ord(xfnRandomNumberGenerator)) or
       (((FNodes[I].Op = Ord(xfnAdjustDateTimeToTimezone)) or (FNodes[I].Op = Ord(xfnAdjustDateToTimezone)) or
       (FNodes[I].Op = Ord(xfnAdjustTimeToTimezone))) and
       (((FNodes[I].Kind = xakFunction) and (Length(FNodes[I].Children) = 1)) or

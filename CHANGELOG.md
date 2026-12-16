@@ -201,6 +201,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The QT3 runner declares the `map` and `array` prefixes for the
   assertions. In the Saxon profile 20,339 of 20,950 QT3 cases pass (was
   20,302).
+- `random-number-generator` with no argument or a seed (`xppSaxon`
+  profile, also XSLT): the map of F&O 3.1 section 4.9.1 with `number`,
+  `next` and `permute`. `xoshiro128**` in integer arithmetic, seeded with
+  a hash of the seed's exact type and value: the same numbers on every
+  compiler and target, and the same generator for identical seeds (`-0`
+  and `0`, QNames by expanded name, dates and times by their instant, a
+  value without a time zone in the implicit one, as `eq`); some
+  distinct `xs:time` seeds share one. Without a seed (or with the empty
+  sequence) the instant of `current-dateTime()` is the seed, the same
+  for an evaluator until `CurrentDateTime` is set or cleared (or
+  `ImplicitTimeZone` is set while the clock has no time zone). Both
+  forms read the dynamic context, so their references and inline
+  functions that call them are bound to their evaluator as
+  `current-dateTime#0`. `permute` is linear and
+  keeps node identity, a chain of `next` calls neither recurses nor
+  grows; both count towards `MaxDepth`. Was an unknown
+  function (XPST0017). In the Saxon profile 20,382 of 20,950 QT3 cases
+  pass (was 20,339; 40 of `fn-random-number-generator`, 3 of
+  `fn-function-lookup`).
 - `TLandrixXmlXPathStaticContext.BaseUri`: the static base URI (default
   '': none), bound when an expression is compiled and kept by its
   function items wherever they are called. `static-base-uri()` returns
