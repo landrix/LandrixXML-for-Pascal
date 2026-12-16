@@ -2076,6 +2076,70 @@ begin
     Result := Sign + Copy(Digits, 1, Point) + '.' + Copy(Digits, Point + 1, MaxInt);
 end;
 
+type
+  { a character map (use-character-maps) sorted by code point
+    (SortCharacterMap): the characters and their strings, those below 128
+    also by index in Ascii (-1 for none) }
+  TSortedCharacterMap = record
+    Chars: TXPathCardinalArray;
+    Strings: TLandrixXmlUtf8Array;
+    Ascii: array[0..127] of Integer;
+    HasMap: Boolean;
+  end;
+
+{ the character map of Prep }
+procedure CharacterMapOf(Prep: TXPathOutputPrepared; out Map: TSortedCharacterMap);
+var
+  J: Integer;
+begin
+  Map.Chars := Prep.MapChars;
+  Map.Strings := Prep.MapStrings;
+  for J := 0 to 127 do
+    Map.Ascii[J] := Prep.MapAscii[J];
+  Map.HasMap := Prep.HasMap;
+end;
+
+{ The character map of Props sorted by code point (TXPathOutputPrepared) }
+procedure SortCharacterMap(Props: TXPathOutputProperties; out Map: TSortedCharacterMap);
+var
+  Prep: TXPathOutputPrepared;
+begin
+  Prep := TXPathOutputPrepared.Create(Props);
+  try
+    CharacterMapOf(Prep, Map);
+  finally
+    Prep.Free;
+  end;
+end;
+
+{ the index of C in Map, -1 for none (a binary search) }
+function CharacterMapIndex(const Map: TSortedCharacterMap; C: Cardinal): Integer;
+var
+  Lo, Hi, Mid: Integer;
+begin
+  if C < 128 then
+  begin
+    Result := Map.Ascii[C];
+    Exit;
+  end;
+  Lo := 0;
+  Hi := Integer(Length(Map.Chars)) - 1;
+  while Lo <= Hi do
+  begin
+    Mid := Lo + (Hi - Lo) div 2;
+    if Map.Chars[Mid] = C then
+    begin
+      Result := Mid;
+      Exit;
+    end;
+    if Map.Chars[Mid] < C then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+  Result := -1;
+end;
+
 { fn:serialize with the method json (Serialization 3.1 section 9): Values
   (no sequence normalization) as one JSON value: the empty sequence null,
   more than one item SERE0023; a map an object (its keys as the strings
@@ -2110,12 +2174,8 @@ var
   Form: TLandrixXmlNormalizationForm;
   MaxChar: Cardinal;
   NodeMethod, NF: TLandrixXmlUtf8;
-  { the character map: by code point (sorted), and for ASCII by index
-    (-1 none) }
-  MapChars: TXPathCardinalArray;
-  MapStrings: TLandrixXmlUtf8Array;
-  AsciiMap: array[0..127] of Integer;
-  HasMap: Boolean;
+  { the character map }
+  CharMap: TSortedCharacterMap;
 
   procedure Spaces(N: Integer);
   begin
@@ -2127,34 +2187,6 @@ var
   procedure Put(const S: TLandrixXmlUtf8);
   begin
     BufAdd(Output, PAnsiChar(S), TextLen(S));
-  end;
-
-  { the index of C in the character map, -1 for none }
-  function Mapped(C: Cardinal): Integer;
-  var
-    Lo, Hi, Mid: Integer;
-  begin
-    if C < 128 then
-    begin
-      Result := AsciiMap[C];
-      Exit;
-    end;
-    Lo := 0;
-    Hi := Integer(Length(MapChars)) - 1;
-    while Lo <= Hi do
-    begin
-      Mid := Lo + (Hi - Lo) div 2;
-      if MapChars[Mid] = C then
-      begin
-        Result := Mid;
-        Exit;
-      end;
-      if MapChars[Mid] < C then
-        Lo := Mid + 1
-      else
-        Hi := Mid - 1;
-    end;
-    Result := -1;
   end;
 
   { \uXXXX for C (below U+10000) }
@@ -2242,7 +2274,7 @@ var
     C: Cardinal;
     T: TLandrixXmlUtf8;
   begin
-    T := MapStrings[M];
+    T := CharMap.Strings[M];
     if MaxChar < $10FFFF then
     begin
       J := 0;
@@ -2268,7 +2300,7 @@ var
   begin
     BufChar(Output, '"');
     Len := TextLen(S);
-    if not HasMap then
+    if not CharMap.HasMap then
       PutRun(S, 0, Len)
     else
     begin
@@ -2282,7 +2314,7 @@ var
           N := 1;
           C := $FFFD;
         end;
-        M := Mapped(C);
+        M := CharacterMapIndex(CharMap, C);
         if M >= 0 then
         begin
           PutRun(S, Start, J);
@@ -2436,9 +2468,6 @@ var
 
   { the parameters the method uses }
   procedure Setup;
-  var
-    J, L, Width, Lo, Mid, Hi, A, B: Integer;
-    Order, Spare, Swap: array of Integer;
   begin
     Indent := Props.Value('indent', 'no') = 'yes';
     AllowDuplicates := Props.Value('allow-duplicate-names', 'no') = 'yes';
@@ -2458,67 +2487,12 @@ var
       Form := xnfNfkd
     else if Normalize and (NF <> 'NFC') then
       Fail('SESU0011', 'serialize(): unknown normalization form ' + LandrixXmlUtf8ToString(NF));
-    { the character map sorted by code point: a bottom-up merge sort of
-      the indexes (O(n log n); the code points differ) }
-    for J := 0 to 127 do
-      AsciiMap[J] := -1;
-    L := Integer(Length(Props.MapChars));
-    HasMap := L > 0;
-    Order := nil;
-    Spare := nil;
-    Swap := nil;
-    SetLength(Order, L);
-    SetLength(Spare, L);
-    for J := 0 to L - 1 do
-      Order[J] := J;
-    Width := 1;
-    while Width < L do
-    begin
-      Lo := 0;
-      while Lo < L do
-      begin
-        Mid := Lo + Width;
-        if Mid > L then
-          Mid := L;
-        Hi := Mid + Width;
-        if Hi > L then
-          Hi := L;
-        A := Lo;
-        B := Mid;
-        for J := Lo to Hi - 1 do
-          if (A < Mid) and ((B >= Hi) or (Props.MapChars[Order[A]] <= Props.MapChars[Order[B]])) then
-          begin
-            Spare[J] := Order[A];
-            Inc(A);
-          end
-          else
-          begin
-            Spare[J] := Order[B];
-            Inc(B);
-          end;
-        Lo := Hi;
-      end;
-      Swap := Order;
-      Order := Spare;
-      Spare := Swap;
-      Width := Width * 2;
-    end;
-    SetLength(MapChars, L);
-    SetLength(MapStrings, L);
-    for J := 0 to L - 1 do
-    begin
-      MapChars[J] := Props.MapChars[Order[J]];
-      MapStrings[J] := Props.MapStrings[Order[J]];
-      if MapChars[J] < 128 then
-        AsciiMap[MapChars[J]] := J;
-    end;
+    SortCharacterMap(Props, CharMap);
   end;
 
 begin
   Props := TXPathOutputProperties(AProps);
   Frames := nil;
-  MapChars := nil;
-  MapStrings := nil;
   BufInit(Output, MaxBufOutput);
   Top := -1;
   Setup;

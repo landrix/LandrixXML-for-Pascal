@@ -298,10 +298,13 @@ var
   SR: TSearchRec;
   Names: TStringList;
   I, Checked, CheckedMaps, CheckedArrays, CheckedJson, CheckedSerialize, CheckedParams: Integer;
+  CheckedAdaptive, CheckedSuppress: Integer;
 begin
   CheckedMaps := 0;
   CheckedSerialize := 0;
   CheckedParams := 0;
+  CheckedAdaptive := 0;
+  CheckedSuppress := 0;
   CheckedArrays := 0;
   CheckedJson := 0;
   Names := TStringList.Create;
@@ -332,6 +335,10 @@ begin
         CheckedSerialize := RunFolder(Names[I])
       else if Names[I] = 'serialize' then
         CheckedParams := RunFolder(Names[I])
+      else if Names[I] = 'serializeadaptive' then
+        CheckedAdaptive := RunFolder(Names[I])
+      else if Names[I] = 'suppressindent' then
+        CheckedSuppress := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -349,6 +356,11 @@ begin
       'serialize-map-empty, serialize-map-codes, serialize-map-indent, json-mapped-encoding, ' +
       'json-encoding-check, serialize-map-html-version, serialize-params-schema)');
     CheckEquals(1, CheckedParams, 'serialize: the cases of ours.txt checked (mark serialize-params-schema)');
+    CheckEquals(16, CheckedAdaptive, 'serializeadaptive: the cases of ours.txt checked (marks ' +
+      'serialize-map-empty, adaptive-attribute, adaptive-normalization, adaptive-byte-order-mark, ' +
+      'serialize-item-separator-absent)');
+    CheckEquals(4, CheckedSuppress, 'suppressindent: the cases of ours.txt checked (marks ' +
+      'suppress-indentation-xhtml, suppress-indentation-comment)');
   finally
     Names.Free;
   end;

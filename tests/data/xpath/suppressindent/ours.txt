@@ -1,0 +1,22 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+;
+; Saxon difference: suppress-indentation-xhtml. For the xhtml method with
+; a requested HTML version other than 5.0, a name in suppress-indentation
+; matches an element only with the same expanded name, or both in no
+; namespace and equal without regard to case (Serialization 3.1 section
+; 6.1.4); Saxon also lets div in no namespace match the XHTML div.
+# serialize(parse-xml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div><div><p/></div></div></body></html>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'suppress-indentation':xs:QName('div')})
+xs:string <html xmlns="http://www.w3.org/1999/xhtml">\x0A   <body>\x0A      <div>\x0A         <div>\x0A            <p></p>\x0A         </div>\x0A      </div>\x0A   </body>\x0A</html>
+;
+; Saxon difference: suppress-indentation-comment. Whitespace characters
+; MUST NOT be added in the content of an element named in
+; suppress-indentation (Serialization 3.1 sections 6.1.4 and 7.4.3); Saxon
+; still starts a new indented line before a comment or processing
+; instruction that follows an element there (html and xhtml methods).
+# serialize(parse-xml('<html><body><div><p>a</p><?p x?><p>b</p></div></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><p>a</p><?p x><p>b</p></div>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div><p>a</p><!--c--><p>b</p></div></body></html>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'suppress-indentation':QName('http://www.w3.org/1999/xhtml','div')})
+xs:string <html xmlns="http://www.w3.org/1999/xhtml">\x0A   <body>\x0A      <div><p>a</p><!--c--><p>b</p></div>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><div><p>a</p><!--c--><p>b</p></div><p>c</p></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><p>a</p><!--c--><p>b</p></div>\x0A      <p>c</p>\x0A   </body>\x0A</html>

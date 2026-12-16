@@ -1798,11 +1798,12 @@ begin
   end;
 end;
 
-{ The Clark names of a cdata-section-elements value (QNames resolved with
-  the namespaces in scope of P, an unprefixed one in the default
-  namespace, or EQNames); SEPM0017 for one that is neither or whose
-  prefix is not declared }
-function CDataNames(Source: TLandrixXmlXPathTree; P: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+{ The Clark names of a cdata-section-elements or suppress-indentation
+  value (Param; QNames resolved with the namespaces in scope of P, an
+  unprefixed one in the default namespace, or EQNames); SEPM0017 for one
+  that is neither or whose prefix is not declared }
+function CDataNames(Source: TLandrixXmlXPathTree; P: Integer; const Value: TLandrixXmlUtf8;
+  const Param: string): TLandrixXmlUtf8;
 var
   I, Start, B: Integer;
   T, Prefix, Local, Uri: TLandrixXmlUtf8;
@@ -1827,16 +1828,16 @@ begin
       Uri := Copy(T, 3, B - 3);
       if (B > Length(T)) or HasOpenBrace(Uri) or not SplitQName(Copy(T, B + 1, MaxInt), Prefix, Local) or
         (Prefix <> '') then
-        FailParams('SEPM0017', 'cdata-section-elements: "' + LandrixXmlUtf8ToString(T) + '" is no EQName');
+        FailParams('SEPM0017', Param + ': "' + LandrixXmlUtf8ToString(T) + '" is no EQName');
     end
     else
     begin
       if not SplitQName(T, Prefix, Local) then
-        FailParams('SEPM0017', 'cdata-section-elements: "' + LandrixXmlUtf8ToString(T) + '" is no QName');
+        FailParams('SEPM0017', Param + ': "' + LandrixXmlUtf8ToString(T) + '" is no QName');
       if not Source.LookupNamespace(P, Prefix, Uri) then
       begin
         if Prefix <> '' then
-          FailParams('SEPM0017', 'cdata-section-elements: the prefix "' + LandrixXmlUtf8ToString(Prefix) +
+          FailParams('SEPM0017', Param + ': the prefix "' + LandrixXmlUtf8ToString(Prefix) +
             '" is not declared');
         Uri := '';
       end;
@@ -2166,9 +2167,9 @@ begin
       Props.SetValue(L, V);
     Exit;
   end;
-  if L = 'cdata-section-elements' then
+  if (L = 'cdata-section-elements') or (L = 'suppress-indentation') then
   begin
-    Props.AddCDataElements(CDataNames(Source, P, V));
+    Props.AddElementNames(L, CDataNames(Source, P, V, LandrixXmlUtf8ToString(L)));
     Exit;
   end;
   V := Trimmed(V);
@@ -2228,7 +2229,7 @@ begin
   if L = 'method' then
   begin
     V := MethodName(Source, P, V);
-    if V = 'json' then
+    if (V = 'json') or (V = 'adaptive') then
     begin
       Props.SetValue(L, V);
       Exit;
@@ -2246,9 +2247,8 @@ begin
     xosUnsupported:
       begin
         { an unprefixed method other than these is an error (a
-          namespaced one names a vendor method, adaptive is not
-          supported yet) }
-        if (L = 'method') and (V <> 'adaptive') and (Copy(V, 1, 2) <> 'Q{') then
+          namespaced one names a vendor method) }
+        if (L = 'method') and (Copy(V, 1, 2) <> 'Q{') then
           FailParams('SEPM0017', 'method="' + LandrixXmlUtf8ToString(V) + '" is not a valid value');
         raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): ' +
           LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '" is not supported', 0, 0);
@@ -2412,9 +2412,6 @@ var
       end;
     if not Found then
       Invalid(Name, S);
-    if S = 'adaptive' then
-      raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): the method ' +
-        'adaptive is not supported', 0, 0);
     Props.SetValue(LandrixXmlStringToUtf8(Name), S);
   end;
 
@@ -2477,6 +2474,9 @@ begin
     there }
   if Option('html-version', 'xs:decimal?') then
     Props.SetValue('html-version', LandrixXmlFormatDecimal(ItemDecimal(V.Items[0])));
+  { any string, '#absent' too (F&O 3.1 section 14.7.3 gives it no special
+    meaning in the map; Saxon difference: serialize-item-separator-absent,
+    Saxon takes '#absent' as no item-separator) }
   if Option('item-separator', 'xs:string?') then
     Props.SetValue('item-separator', V.Items[0].Text);
   MethodOption('json-node-output-method', 'xml|xhtml|html|text');
@@ -2502,8 +2502,7 @@ begin
       Props.SetValue('standalone', 'no');
   end;
   if Option('suppress-indentation', 'xs:QName*') then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): suppress-indentation "' +
-      LandrixXmlUtf8ToString(ClarkNames) + '" is not supported', 0, 0);
+    Props.AddElementNames('suppress-indentation', ClarkNames);
   if Option('use-character-maps', 'map(xs:string, xs:string)?') then
   begin
     { each key one character (SEPM0016), in the order of the map; the
@@ -2527,6 +2526,47 @@ begin
     Props.SetValue('version', V.Items[0].Text);
 end;
 
+{ The XML version and the encoding of Props for the output method Method
+  (xml for a node of the adaptive method). The XML version of the xml and
+  xhtml methods: 1.0 only; another one (1.1 too) is SESU0013
+  (Serialization 3.1 sections 5.1.1 and 6.1.1); in the map form
+  (FromMap) a value that is no VersionNum of XML ("1." and digits, no
+  white space) is SEPM0016 first (section 5.1.1: the value MUST match
+  VersionNum). The encoding: printable ASCII was checked; one the method
+  does not write is SESU0007 (Serialization 3.1 sections 5.1.3 and 9.1.3;
+  Saxon difference: json-encoding-check, Saxon accepts any encoding with
+  the json method); UTF-16, which every serializer must support, is not
+  supported here by the other methods (FOER0000) }
+procedure CheckOutputSettings(Props: TXPathOutputProperties; const Method: TLandrixXmlUtf8; FromMap: Boolean);
+var
+  S: TLandrixXmlUtf8;
+  Supported: Boolean;
+begin
+  if ((Method = 'xml') or (Method = 'xhtml')) and Props.Has('version') then
+  begin
+    S := Props.Value('version', '');
+    if FromMap and not IsVersionNum(S) then
+      Fail('SEPM0016', 'serialize(): version "' + LandrixXmlEscapeForMessage(S, 40) + '" is no XML version');
+    S := Trimmed(S);
+    if S <> '1.0' then
+      Fail('SESU0013', 'serialize(): XML version ' + LandrixXmlEscapeForMessage(S, 40) + ' is not supported');
+  end;
+  if Props.Has('encoding') then
+  begin
+    if Method = 'json' then
+      Supported := JsonEncodingMaxChar(Props.Value('encoding', '')) > 0
+    else
+      Supported := XPathOutputPropertyStatus('encoding', Trimmed(Props.Value('encoding', ''))) = xosSupported;
+    if not Supported and IsUtf16Name(Props.Value('encoding', '')) then
+      raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): the encoding ' +
+        LandrixXmlUtf8ToString(Props.Value('encoding', '')) + ' is not supported with the method ' +
+        LandrixXmlUtf8ToString(Method), 0, 0);
+    if not Supported then
+      Fail('SESU0007', 'serialize(): the encoding ' + LandrixXmlEscapeForMessage(Props.Value('encoding', ''), 60) +
+        ' is not supported');
+  end;
+end;
+
 { A limit (of a tree or the serializer) or an unsupported setting stays
   one, raised again as FOER0000 of fn:serialize; any other error is left
   to the caller (which raises it again) }
@@ -2538,7 +2578,8 @@ end;
 
 { Tree (a document) serialized with Props: XPathSerializeToString with
   the stack the evaluation has left }
-function TLandrixXmlXPathEvaluator.SerializeTreeText(Tree: TLandrixXmlXPathTree; Props: TObject): TLandrixXmlUtf8;
+function TLandrixXmlXPathEvaluator.SerializeTreeText(Tree: TLandrixXmlXPathTree; Props, Prepared: TObject):
+  TLandrixXmlUtf8;
 var
   Budget, Used: Integer;
 begin
@@ -2556,7 +2597,7 @@ begin
     if Budget < 1 then
       Budget := 1;
   end;
-  Result := XPathSerializeToString(Tree, TXPathOutputProperties(Props), Budget);
+  Result := XPathSerializeToString(Tree, TXPathOutputProperties(Props), Budget, TXPathOutputPrepared(Prepared));
 end;
 
 { The node Node copied into Tree (being built): a document node by its
@@ -2599,7 +2640,7 @@ begin
       Tree.BeginBuild(True);
       CopyNodeInto(Tree, Node);
       Tree.EndBuild;
-      Result := SerializeTreeText(Tree, Props);
+      Result := SerializeTreeText(Tree, Props, nil);
     except
       on E: ELandrixXmlError do
       begin
@@ -2611,6 +2652,528 @@ begin
     Tree.Free;
     Props.Free;
   end;
+end;
+
+{ An xs:double as the adaptive method writes it (Serialization 3.1
+  section 10: format-number with the picture
+  '0.0##########################e0'): the fewest significant digits, at
+  least two, of a decimal that reads back as D (of two such the one
+  nearer to D, on a tie the even one), one digit before the point, the
+  others after it without trailing zeros (at least one), "e" and the
+  exponent ("1.0e0", "1.5e-7", "-0.0e0", "1.0e23"); NaN, INF and -INF as
+  they are. Found from the exact decimal value of D by rounding it down
+  and up to 2, 3, ... digits (17 always suffice). }
+function AdaptiveDouble(const D: TLandrixXmlDouble): TLandrixXmlUtf8;
+var
+  S, Digits, Sign, Lower, Upper, Best, Rest: TLandrixXmlUtf8;
+  I, K, Exp, IntLen, Lead, UpperExp, BestExp: Integer;
+  LowOk, UpOk, TakeUpper: Boolean;
+
+  { Sign, the digits Ds (the first before the point) and the exponent X
+    as a double lexical form }
+  function Lexical(const Ds: TLandrixXmlUtf8; X: Integer): TLandrixXmlUtf8;
+  begin
+    Result := Sign + Copy(Ds, 1, 1) + '.' + Copy(Ds, 2, MaxInt) + 'e' + LandrixXmlStringToUtf8(IntToStr(X));
+  end;
+
+  function ReadsBack(const Ds: TLandrixXmlUtf8; X: Integer): Boolean;
+  begin
+    Result := LandrixXmlDoubleCompare(LandrixXmlDoubleParse(Lexical(Ds, X)), D) = 0;
+  end;
+
+begin
+  if LandrixXmlDoubleIsNaN(D) then
+  begin
+    Result := 'NaN';
+    Exit;
+  end;
+  if LandrixXmlDoubleIsInfinite(D) then
+  begin
+    if LandrixXmlDoubleSignBit(D) then
+      Result := '-INF'
+    else
+      Result := 'INF';
+    Exit;
+  end;
+  Sign := '';
+  if LandrixXmlDoubleSignBit(D) then
+    Sign := '-';
+  if LandrixXmlDoubleIsZero(D) then
+  begin
+    Result := Sign + '0.0e0';
+    Exit;
+  end;
+  { the exact value ("-0.00123", "99999999999999991611392") as its
+    significant digits and the exponent of the first one }
+  S := LandrixXmlFormatDecimal(LandrixXmlDoubleToDecimal(D));
+  I := 1;
+  if (S <> '') and (S[1] = '-') then
+    I := 2;
+  IntLen := 0;
+  while (I + IntLen <= Length(S)) and (S[I + IntLen] <> '.') do
+    Inc(IntLen);
+  Digits := Copy(S, I, IntLen) + Copy(S, I + IntLen + 1, MaxInt);
+  Lead := 1;
+  while (Lead < Length(Digits)) and (Digits[Lead] = '0') do
+    Inc(Lead);
+  Exp := IntLen - Lead;
+  Digits := Copy(Digits, Lead, MaxInt);
+  while (Length(Digits) > 1) and (Digits[Length(Digits)] = '0') do
+    SetLength(Digits, Length(Digits) - 1);
+  Best := Digits;
+  BestExp := Exp;
+  K := 2;
+  while K < Length(Digits) do
+  begin
+    { rounded down: the first K digits; up: one unit more in the last
+      (a carry over all nines gives one digit more and a higher exponent) }
+    Lower := Copy(Digits, 1, K);
+    Upper := Lower;
+    UpperExp := Exp;
+    I := K;
+    while (I >= 1) and (Upper[I] = '9') do
+    begin
+      Upper[I] := '0';
+      Dec(I);
+    end;
+    if I >= 1 then
+      Upper[I] := AnsiChar(Ord(Upper[I]) + 1)
+    else
+    begin
+      Upper := '1' + Upper;
+      Inc(UpperExp);
+    end;
+    LowOk := ReadsBack(Lower, Exp);
+    UpOk := ReadsBack(Upper, UpperExp);
+    if LowOk or UpOk then
+    begin
+      { both: the nearer one (the rest of the digits against one half of
+        the last unit; Digits has no trailing zero), on a tie the even one }
+      TakeUpper := UpOk;
+      if LowOk and UpOk then
+      begin
+        Rest := Copy(Digits, K + 1, MaxInt);
+        if Rest[1] <> '5' then
+          TakeUpper := Rest[1] > '5'
+        else if Length(Rest) > 1 then
+          TakeUpper := True
+        else
+          TakeUpper := (Ord(Lower[K]) - Ord('0')) mod 2 = 1;
+      end;
+      if TakeUpper then
+      begin
+        Best := Upper;
+        BestExp := UpperExp;
+      end
+      else
+      begin
+        Best := Lower;
+        BestExp := Exp;
+      end;
+      Break;
+    end;
+    Inc(K);
+  end;
+  while (Length(Best) > 1) and (Best[Length(Best)] = '0') do
+    SetLength(Best, Length(Best) - 1);
+  if Length(Best) = 1 then
+    Best := Best + '0';
+  Result := Lexical(Best, BestExp);
+end;
+
+{ the name of the primitive type of an atomic value of kind Kind that the
+  adaptive method writes as a constructor call (xs:float, the dates and
+  times, durations, binary types) }
+function AdaptivePrimitive(Kind: TLandrixXmlXPathItemKind): TLandrixXmlUtf8;
+begin
+  case Kind of
+    xikDuration, xikYearMonthDuration, xikDayTimeDuration:
+      Result := 'xs:duration';
+  else
+    Result := LandrixXmlStringToUtf8(LandrixXmlXPathAtomicTypeName(Kind));
+  end;
+end;
+
+type
+  { an open map or array of the adaptive method: its members (Arr, or the
+    entries Keys and Values of a map), the next one (Index), and the
+    member being written (Seq, its next item SeqIndex; InSeq while it is
+    written, Paren: in parentheses) }
+  TAdaptiveFrame = record
+    IsMap: Boolean;
+    Holder: TLandrixXmlXPathItem;
+    Arr: TArrayValue;
+    Keys: TLandrixXmlXPathItems;
+    Values: TArrayMembers;
+    Index: Integer;
+    Count: Integer;
+    Seq: TLandrixXmlXPathSequence;
+    SeqIndex: Integer;
+    InSeq: Boolean;
+    Paren: Boolean;
+  end;
+
+{ fn:serialize with the method adaptive (Serialization 3.1 section 10):
+  each item of Values (no sequence normalization), separated by
+  item-separator (a line feed if absent): a document, element, text,
+  comment or processing instruction node by the xml method (a tree of
+  its own, the parameters of Props but byte-order-mark; CheckOutputSettings
+  checks the version and the encoding then), an attribute name="value"
+  as the xml method writes it in a start tag (XPathSerializeAttribute:
+  escaped, normalized, the character map applied; Saxon difference:
+  adaptive-attribute, Saxon writes the value without the character map
+  and the normalization and characters the encoding lacks as they are),
+  xs:string, xs:untypedAtomic and xs:anyURI (also their subtypes) in
+  quotation marks, a quotation mark doubled, with the character map
+  applied inside the quotation marks (to the doubled ones too) and
+  normalized (normalization-form; Saxon difference:
+  adaptive-normalization, Saxon does not normalize them), characters the
+  encoding does not have as they are (the text method would raise
+  SERE0008; the section leaves such cases implementation-defined),
+  xs:boolean true() or false(), xs:integer and xs:decimal (also their
+  subtypes) by fn:string, xs:double by AdaptiveDouble, xs:QName as an
+  EQName (Q, the namespace URI in braces, the local name), any other
+  atomic value as xs:TYPE("VALUE") (TYPE the primitive type), an array as
+  [member,...] and a map as "map", then key:value,... in braces (in the
+  order of the map), a member or value that is not one item in
+  parentheses ("()", "(1,2)"), a function item as name#arity (the prefix
+  fn, math, map, array or xs for the namespaces of these functions, an
+  EQName for others) or (anonymous-function)#arity.
+  byte-order-mark yes with UTF-8: one byte order mark at the start (Saxon
+  difference: adaptive-byte-order-mark, Saxon writes one before each
+  node and none before other items). indent applies to the nodes only.
+  The maps and arrays are visited with an explicit stack, without
+  recursion; the output grows by doubling (1 GB at most). }
+function TLandrixXmlXPathEvaluator.SerializeAdaptive(const Values: TLandrixXmlXPathSequence; AProps: TObject;
+  FromMap: Boolean): TLandrixXmlUtf8;
+var
+  Props, NodeProps: TXPathOutputProperties;
+  { the character map and suppress-indentation, prepared once for all
+    nodes }
+  NodePrep: TXPathOutputPrepared;
+  Output: TTextBuffer;
+  Frames: array of TAdaptiveFrame;
+  Top, I: Integer;
+  Normalize, Checked: Boolean;
+  Form: TLandrixXmlNormalizationForm;
+  NF, Separator, Enc: TLandrixXmlUtf8;
+  CharMap: TSortedCharacterMap;
+
+  procedure Put(const S: TLandrixXmlUtf8);
+  begin
+    BufAdd(Output, PAnsiChar(S), TextLen(S));
+  end;
+
+  { S[Start + 1 .. Stop] (no mapped character) normalized }
+  procedure PutRun(const S: TLandrixXmlUtf8; Start, Stop: Integer);
+  var
+    T: TLandrixXmlUtf8;
+  begin
+    if Stop <= Start then
+      Exit;
+    if Normalize then
+    begin
+      T := LandrixXmlNormalizeUtf8(Copy(S, Start + 1, Stop - Start), Form);
+      Put(T);
+    end
+    else
+      BufAdd(Output, PAnsiChar(S) + Start, Stop - Start);
+  end;
+
+  { S in quotation marks, a quotation mark doubled; inside them the
+    characters of the character map replaced, the others normalized }
+  procedure PutQuoted(const S: TLandrixXmlUtf8);
+  var
+    J, N, Len, Start, M: Integer;
+    C: Cardinal;
+    Q: TLandrixXmlUtf8;
+  begin
+    BufChar(Output, '"');
+    Len := TextLen(S);
+    Start := 0;
+    J := 0;
+    while J < Len do
+    begin
+      if S[J + 1] < #$80 then
+      begin
+        N := 1;
+        C := Ord(S[J + 1]);
+      end
+      else
+      begin
+        N := LandrixXmlDecodeUtf8(PAnsiChar(S) + J, Len - J, C);
+        if N = 0 then
+        begin
+          N := 1;
+          C := $FFFD;
+        end;
+      end;
+      M := -1;
+      if CharMap.HasMap then
+        M := CharacterMapIndex(CharMap, C);
+      if (M >= 0) or (C = Ord('"')) then
+      begin
+        PutRun(S, Start, J);
+        Start := J + N;
+        if M >= 0 then
+          Q := CharMap.Strings[M]
+        else
+          Q := '"';
+        { a quotation mark doubled: written twice, mapped or not }
+        if C = Ord('"') then
+          Put(Q);
+        Put(Q);
+      end;
+      Inc(J, N);
+    end;
+    PutRun(S, Start, Len);
+    BufChar(Output, '"');
+  end;
+
+  { the checks of the xml method, once, before the first node }
+  procedure CheckNodes;
+  begin
+    if Checked then
+      Exit;
+    CheckOutputSettings(Props, 'xml', FromMap);
+    Checked := True;
+  end;
+
+  procedure PutNode(Node: Integer);
+  var
+    Source, Tree: TLandrixXmlXPathTree;
+    Base: Integer;
+  begin
+    CheckNodes;
+    Source := TreeOf(Node, Base);
+    if Source.Kind[Node - Base] = xnkAttribute then
+    begin
+      Put(XPathSerializeAttribute(Source.NameUtf8(Node - Base), Source.ValueUtf8(Node - Base), NodeProps,
+        NodePrep));
+      Exit;
+    end;
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      Tree.BeginBuild(True);
+      CopyNodeInto(Tree, Node);
+      Tree.EndBuild;
+      Put(SerializeTreeText(Tree, NodeProps, NodePrep));
+    finally
+      Tree.Free;
+    end;
+  end;
+
+  procedure PutFunction(const Item: TLandrixXmlXPathItem);
+  var
+    F: TFunctionValue;
+  begin
+    F := ItemFunction(Item);
+    if F.LocalName = '' then
+      Put('(anonymous-function)')
+    else if F.NamespaceUri = LandrixXmlXPathFunctionNamespace then
+      Put('fn:' + F.LocalName)
+    else if F.NamespaceUri = 'http://www.w3.org/2005/xpath-functions/math' then
+      Put('math:' + F.LocalName)
+    else if F.NamespaceUri = 'http://www.w3.org/2005/xpath-functions/map' then
+      Put('map:' + F.LocalName)
+    else if F.NamespaceUri = 'http://www.w3.org/2005/xpath-functions/array' then
+      Put('array:' + F.LocalName)
+    else if F.NamespaceUri = LandrixXmlXPathSchemaNamespace then
+      Put('xs:' + F.LocalName)
+    else
+      Put('Q{' + F.NamespaceUri + '}' + F.LocalName);
+    Put('#' + LandrixXmlStringToUtf8(IntToStr(F.Arity)));
+  end;
+
+  procedure PutAtomic(const Item: TLandrixXmlXPathItem);
+  var
+    Q: TQNameValue;
+  begin
+    if IsStringLike(Item.Kind) then
+      PutQuoted(Item.Text)
+    else if Item.Kind = xikBoolean then
+    begin
+      if ItemBoolean(Item) then
+        Put('true()')
+      else
+        Put('false()');
+    end
+    else if Item.Kind = xikDouble then
+      Put(AdaptiveDouble(ItemDouble(Item)))
+    else if IsNumeric(Item.Kind) and (Item.Kind <> xikFloat) then
+      Put(ItemString(Item))
+    else if Item.Kind = xikQName then
+    begin
+      Q := ItemQName(Item);
+      Put('Q{' + Q.NamespaceUri + '}' + Q.LocalName);
+    end
+    else
+      Put(AdaptivePrimitive(Item.Kind) + '("' + ItemString(Item) + '")');
+  end;
+
+  { a new frame for the map or array Item, its opening bracket written }
+  procedure Open(const Item: TLandrixXmlXPathItem);
+  var
+    Size: Int64;
+  begin
+    CheckContainer(Item);
+    if Top + 1 = Length(Frames) then
+    begin
+      Size := Int64(2) * Length(Frames) + 16;
+      if Size > MaxInt then
+        Size := MaxInt;
+      SetLength(Frames, Integer(Size));
+    end;
+    Inc(Top);
+    Frames[Top].IsMap := Item.Kind = xikMap;
+    Frames[Top].Holder := Item;
+    Frames[Top].Index := 0;
+    Frames[Top].InSeq := False;
+    Frames[Top].Arr := nil;
+    Frames[Top].Keys := nil;
+    Frames[Top].Values := nil;
+    Frames[Top].Seq := LandrixXmlXPathEmpty;
+    if Frames[Top].IsMap then
+    begin
+      ItemMap(Item).GetEntries(Frames[Top].Keys, Frames[Top].Values);
+      Frames[Top].Count := Integer(Length(Frames[Top].Keys));
+      Put('map{');
+    end
+    else
+    begin
+      Frames[Top].Arr := ItemArray(Item);
+      Frames[Top].Count := Frames[Top].Arr.Count;
+      BufChar(Output, '[');
+    end;
+  end;
+
+  { one item; a map or array is opened (its content follows) }
+  procedure PutItem(const Item: TLandrixXmlXPathItem);
+  begin
+    if (Item.Kind = xikMap) or (Item.Kind = xikArray) then
+      Open(Item)
+    else if Item.Kind = xikFunction then
+      PutFunction(Item)
+    else if Item.Kind = xikNode then
+      PutNode(Item.Node)
+    else
+      PutAtomic(Item);
+  end;
+
+  { the maps and arrays opened by PutItem, written to their ends }
+  procedure Drain;
+  var
+    J: Integer;
+    Item: TLandrixXmlXPathItem;
+  begin
+    while Top >= 0 do
+    begin
+      if Frames[Top].InSeq then
+      begin
+        J := Frames[Top].SeqIndex;
+        if J < Frames[Top].Seq.Count then
+        begin
+          if J > 0 then
+            BufChar(Output, ',');
+          Frames[Top].SeqIndex := J + 1;
+          { a copy: opening a map or array may move Frames }
+          Item := Frames[Top].Seq.Items[J];
+          PutItem(Item);
+          Continue;
+        end;
+        if Frames[Top].Paren then
+          BufChar(Output, ')');
+        Frames[Top].InSeq := False;
+        Frames[Top].Seq := LandrixXmlXPathEmpty;
+        Continue;
+      end;
+      J := Frames[Top].Index;
+      if J >= Frames[Top].Count then
+      begin
+        { the end of the innermost map or array }
+        if Frames[Top].IsMap then
+          BufChar(Output, '}')
+        else
+          BufChar(Output, ']');
+        Frames[Top].Keys := nil;
+        Frames[Top].Values := nil;
+        Frames[Top].Arr := nil;
+        InitItem(Frames[Top].Holder, xikNone);
+        Dec(Top);
+        Continue;
+      end;
+      if J > 0 then
+        BufChar(Output, ',');
+      Frames[Top].Index := J + 1;
+      if Frames[Top].IsMap then
+      begin
+        PutAtomic(Frames[Top].Keys[J]);
+        BufChar(Output, ':');
+        Frames[Top].Seq := Frames[Top].Values[J];
+      end
+      else
+        Frames[Top].Seq := ArrayMember(Frames[Top].Arr, J);
+      Frames[Top].SeqIndex := 0;
+      Frames[Top].InSeq := True;
+      Frames[Top].Paren := Frames[Top].Seq.Count <> 1;
+      if Frames[Top].Paren then
+        BufChar(Output, '(');
+    end;
+  end;
+
+begin
+  Props := TXPathOutputProperties(AProps);
+  Frames := nil;
+  Checked := False;
+  BufInit(Output, MaxBufOutput);
+  Top := -1;
+  { normalization-form: as the other methods (SESU0011 for an unknown
+    form, also without a node) }
+  NF := Trimmed(Props.Value('normalization-form', 'none'));
+  Normalize := NF <> 'none';
+  Form := xnfNfc;
+  if NF = 'NFD' then
+    Form := xnfNfd
+  else if NF = 'NFKC' then
+    Form := xnfNfkc
+  else if NF = 'NFKD' then
+    Form := xnfNfkd
+  else if Normalize and (NF <> 'NFC') then
+    Fail('SESU0011', 'serialize(): unknown normalization form ' + LandrixXmlUtf8ToString(NF));
+  if Props.Has('item-separator') then
+    Separator := Props.Value('item-separator', '')
+  else
+    Separator := #10;
+  { the byte order mark once, of UTF-8 only (as the other methods) }
+  Enc := Trimmed(Props.Value('encoding', 'UTF-8'));
+  for I := 1 to Length(Enc) do
+    if Enc[I] in ['A' .. 'Z'] then
+      Enc[I] := AnsiChar(Ord(Enc[I]) + 32);
+  if (Props.Value('byte-order-mark', 'no') = 'yes') and ((Enc = 'utf-8') or (Enc = 'utf8')) then
+  begin
+    BufChar(Output, AnsiChar($EF));
+    BufChar(Output, AnsiChar($BB));
+    BufChar(Output, AnsiChar($BF));
+  end;
+  NodePrep := nil;
+  NodeProps := Props.Clone;
+  try
+    NodeProps.SetValue('method', 'xml');
+    NodeProps.SetValue('byte-order-mark', 'no');
+    NodePrep := TXPathOutputPrepared.Create(NodeProps);
+    CharacterMapOf(NodePrep, CharMap);
+    for I := 0 to Values.Count - 1 do
+    begin
+      if I > 0 then
+        Put(Separator);
+      PutItem(Values.Items[I]);
+      Drain;
+    end;
+  finally
+    NodePrep.Free;
+    NodeProps.Free;
+  end;
+  Result := BufText(Output);
 end;
 
 { fn:serialize: Params is empty, an output:serialization-parameters
@@ -2627,7 +3190,7 @@ var
   Tree, Source: TLandrixXmlXPathTree;
   Separator: TLandrixXmlUtf8;
   Method, S: TLandrixXmlUtf8;
-  HasSeparator, PrevAtomic, Supported: Boolean;
+  HasSeparator, PrevAtomic: Boolean;
   I, Base, Version: Integer;
   Items: TLandrixXmlXPathSequence;
   D: TLandrixXmlDecimal;
@@ -2681,38 +3244,26 @@ begin
         Fail('SESU0013', 'serialize(): HTML version ' + LandrixXmlEscapeForMessage(S, 40) + ' is not supported (HTML5 only)');
       Props.SetValue('version', '5');
     end;
-    { the XML version of the xml and xhtml methods: 1.0 only; another
-      one (1.1 too) is SESU0013 (Serialization 3.1 sections 5.1.1 and
-      6.1.1); in the map form a value that is no VersionNum of XML ("1."
-      and digits, no white space) is SEPM0016 first (section 5.1.1: the
-      value MUST match VersionNum) }
-    if ((Method = 'xml') or (Method = 'xhtml')) and Props.Has('version') then
+    { the version and the encoding; of the adaptive method only when it
+      writes a node with the xml method (SerializeAdaptive) }
+    if Method <> 'adaptive' then
+      CheckOutputSettings(Props, Method, FromMap);
+    if Method = 'adaptive' then
     begin
-      S := Props.Value('version', '');
-      if FromMap and not IsVersionNum(S) then
-        Fail('SEPM0016', 'serialize(): version "' + LandrixXmlEscapeForMessage(S, 40) + '" is no XML version');
-      S := Trimmed(S);
-      if S <> '1.0' then
-        Fail('SESU0013', 'serialize(): XML version ' + LandrixXmlEscapeForMessage(S, 40) + ' is not supported');
-    end;
-    { the encoding: printable ASCII was checked; one the method does not
-      write is SESU0007 (Serialization 3.1 sections 5.1.3 and 9.1.3;
-      Saxon difference: json-encoding-check, Saxon accepts any encoding
-      with the json method); UTF-16, which every serializer must support,
-      is not supported here by the other methods (FOER0000) }
-    if Props.Has('encoding') then
-    begin
-      if Method = 'json' then
-        Supported := JsonEncodingMaxChar(Props.Value('encoding', '')) > 0
-      else
-        Supported := XPathOutputPropertyStatus('encoding', Trimmed(Props.Value('encoding', ''))) = xosSupported;
-      if not Supported and IsUtf16Name(Props.Value('encoding', '')) then
-        raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'serialize(): the encoding ' +
-          LandrixXmlUtf8ToString(Props.Value('encoding', '')) + ' is not supported with the method ' +
-          LandrixXmlUtf8ToString(Method), 0, 0);
-      if not Supported then
-        Fail('SESU0007', 'serialize(): the encoding ' + LandrixXmlEscapeForMessage(Props.Value('encoding', ''), 60) +
-          ' is not supported');
+      try
+        Result := SerializeAdaptive(Values, Props, FromMap);
+      except
+        on E: ELandrixXmlError do
+        begin
+          SerializeError(E);
+          raise;
+        end;
+        { a backstop as with the json method }
+        on EOutOfMemory do
+          raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000',
+            'serialize(): the adaptive output does not fit into memory', 0, 0);
+      end;
+      Exit;
     end;
     if Method = 'json' then
     begin
@@ -2763,7 +3314,7 @@ begin
         end;
       end;
       Tree.EndBuild;
-      Result := SerializeTreeText(Tree, Props);
+      Result := SerializeTreeText(Tree, Props, nil);
     except
       on E: ELandrixXmlError do
       begin

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<r xmlns="urn:q">
+   <a><x><y/></x></a>
+   <a xmlns="">
+      <x>
+         <y/>
+      </x>
+   </a>
+</r>

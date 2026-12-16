@@ -1,0 +1,88 @@
+# serialize(parse-xml('<r><a><b><c/></b><b/></a><x><a><b/></a></x><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a><b><c/></b><b/></a>\x0A   <x>\x0A      <a><b/></a>\x0A   </x>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r><a><b><c/></b><b/></a><x><a><b/></a></x><d/></r>'), map{'indent':true(),'suppress-indentation':(xs:QName('a'), xs:QName('x'))})
+xs:string <r>\x0A   <a><b><c/></b><b/></a>\x0A   <x><a><b/></a></x>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r><a>  <b>  <c/>  </b>  </a><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a>  <b>  <c/>  </b>  </a>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r><a><!--c--><?p x?><b/></a><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a><!--c--><?p x?><b/></a>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r><a><b/><!--c--><b/><?p x?></a><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a><b/><!--c--><b/><?p x?></a>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<html><body><div><p>a</p><?p x?><p>b</p></div></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><p>a</p>\x0A         <?p x><p>b</p></div>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div><p>a</p><!--c--><p>b</p></div></body></html>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'suppress-indentation':QName('http://www.w3.org/1999/xhtml','div')})
+xs:string <html xmlns="http://www.w3.org/1999/xhtml">\x0A   <body>\x0A      <div><p>a</p>\x0A         <!--c--><p>b</p></div>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<r><a><b xml:space="default"><c/></b></a><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a><b xml:space="default"><c/></b></a>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r xml:space="preserve"><a><b/></a><d><e/></d></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r xml:space="preserve"><a><b/></a><d><e/></d></r>\x0A
+# serialize(parse-xml('<r xmlns="urn:p"><a><b/></a><d/></r>'), map{'indent':true(),'suppress-indentation':QName('urn:p', 'a')})
+xs:string <r xmlns="urn:p">\x0A   <a><b/></a>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r xmlns="urn:p"><a><b/></a><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r xmlns="urn:p">\x0A   <a>\x0A      <b/>\x0A   </a>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r><A><b/></A><d/></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <A>\x0A      <b/>\x0A   </A>\x0A   <d/>\x0A</r>\x0A
+# serialize(parse-xml('<r><a><b/></a><d/></r>'), map{'indent':false(),'suppress-indentation':xs:QName('a')})
+xs:string <r><a><b/></a><d/></r>
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'indent':true(),'suppress-indentation':xs:QName('r')})
+xs:string <r><a><b/></a></r>\x0A
+# serialize(parse-xml('<r><a><b/></a><a><b/></a></r>'), map{'indent':true(),'suppress-indentation':xs:QName('b')})
+xs:string <r>\x0A   <a>\x0A      <b/>\x0A   </a>\x0A   <a>\x0A      <b/>\x0A   </a>\x0A</r>\x0A
+# serialize(parse-xml('<r><a x="1" yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy="1" zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz="2"><b q="1" yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy="1" zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz="2"/></a></r>'), map{'indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a x="1" yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy="1" zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz="2"><b q="1" yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy="1" zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz="2"/></a>\x0A</r>\x0A
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'indent':true(),'suppress-indentation':()})
+xs:string <r>\x0A   <a>\x0A      <b/>\x0A   </a>\x0A</r>\x0A
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'indent':true(),'suppress-indentation':'a'})
+error XPTY0004
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'indent':true(),'suppress-indentation':xs:untypedAtomic('a')})
+error XPTY0117
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'indent':true(),'suppress-indentation':(xs:QName('a'), 1)})
+error XPTY0004
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'method':'text','indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string 
+# serialize(map{'a':[1, 2]}, map{'method':'json','indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string { "a":[ 1, 2 ] }
+# serialize(parse-xml('<r><a><b/></a></r>'), map{'method':'adaptive','indent':true(),'suppress-indentation':xs:QName('a')})
+xs:string <r>\x0A   <a><b/></a>\x0A</r>\x0A
+# serialize(parse-xml('<html><body><div><div><p/></div></div><table><tr><td/></tr></table></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><div><p></p></div></div>\x0A      <table>\x0A         <tr>\x0A            <td></td>\x0A         </tr>\x0A      </table>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><DIV><div><p/></div></DIV><table><tr><td/></tr></table></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <DIV><div><p></p></div></DIV>\x0A      <table>\x0A         <tr>\x0A            <td></td>\x0A         </tr>\x0A      </table>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div><div><p/></div></div><table><tr><td/></tr></table></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('DIV')})
+xs:string <!DOCTYPE HTML>\x0A<html xmlns="http://www.w3.org/1999/xhtml">\x0A   <body>\x0A      <div><div><p></p></div></div>\x0A      <table>\x0A         <tr>\x0A            <td></td>\x0A         </tr>\x0A      </table>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><div><div><p/></div></div><table><tr><td/></tr></table></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':QName('http://www.w3.org/1999/xhtml', 'div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><div><p></p></div></div>\x0A      <table>\x0A         <tr>\x0A            <td></td>\x0A         </tr>\x0A      </table>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><div><p>a</p><!--c--><p>b</p></div><p>c</p></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><p>a</p>\x0A         <!--c--><p>b</p></div>\x0A      <p>c</p>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><div><pre><b/></pre><p>b</p></div><p>c</p></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><pre><b></b></pre><p>b</p></div>\x0A      <p>c</p>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><pre><div><p>a</p></div></pre><p>c</p></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('div')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <pre><div><p>a</p></div></pre>\x0A      <p>c</p>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><head><title>t</title></head><body><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p></body></html>'), map{'method':'html','indent':true(),'suppress-indentation':xs:QName('p')})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <head>\x0A      <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">\x0A      <title>t</title>\x0A   </head>\x0A   <body>\x0A      <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><head><title>t</title></head><body><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p></body></html>'), map{'method':'html','indent':true()})
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <head>\x0A      <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">\x0A      <title>t</title>\x0A   </head>\x0A   <body>\x0A      <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt\x0A         ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation\x0A         ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div><div><p/></div></div></body></html>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'suppress-indentation':xs:QName('div')})
+xs:string <html xmlns="http://www.w3.org/1999/xhtml">\x0A   <body>\x0A      <div><div><p></p></div></div>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html xmlns="http://www.w3.org/1999/xhtml"><body><div><div><p/></div></div></body></html>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'suppress-indentation':QName('http://www.w3.org/1999/xhtml', 'div')})
+xs:string <html xmlns="http://www.w3.org/1999/xhtml">\x0A   <body>\x0A      <div><div><p></p></div></div>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><DIV><div><p/></div></DIV><table/></body></html>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'suppress-indentation':xs:QName('div')})
+xs:string <html>\x0A   <body>\x0A      <DIV><div><p></p></div></DIV>\x0A      <table></table>\x0A   </body>\x0A</html>
+# serialize(/r/d, /r/p[@n='a']/*)
+xs:string <d xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q">\x0A   <a><b><c/></b><b/></a>\x0A   <x>\x0A      <a><b/></a>\x0A   </x>\x0A   <q:a>\x0A      <b/>\x0A   </q:a>\x0A   <q:x>\x0A      <b/>\x0A   </q:x>\x0A</d>\x0A
+# serialize(/r/d, /r/p[@n='prefixed']/*)
+xs:string <d xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q">\x0A   <a><b><c/></b><b/></a>\x0A   <x>\x0A      <a><b/></a>\x0A   </x>\x0A   <q:a><b/></q:a>\x0A   <q:x><b/></q:x>\x0A</d>\x0A
+# serialize(/r/d, /r/p[@n='default']/*)
+xs:string <d xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q">\x0A   <a>\x0A      <b>\x0A         <c/>\x0A      </b>\x0A      <b/>\x0A   </a>\x0A   <x>\x0A      <a>\x0A         <b/>\x0A      </a>\x0A   </x>\x0A   <q:a><b/></q:a>\x0A   <q:x>\x0A      <b/>\x0A   </q:x>\x0A</d>\x0A
+# serialize(/r/d, /r/p[@n='bad-prefix']/*)
+error SEPM0017
+# serialize(/r/d, /r/p[@n='bad-name']/*)
+error SEPM0017
+# serialize(/r/d, /r/p[@n='twice']/*)
+error SEPM0019
+# serialize(parse-xml('<html><body><div><div><p/></div></div><table><tr><td/></tr></table></body></html>'), /r/p[@n='html']/*)
+xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><div><p></p></div></div>\x0A      <table>\x0A         <tr>\x0A            <td></td>\x0A         </tr>\x0A      </table>\x0A   </body>\x0A</html>
+# serialize(parse-xml('<html><body><A><div><p/></div></A><div><div><p/></div></div></body></html>'), /r/p[@n='xhtml']/*)
+xs:string <html>\x0A   <body><A><div><p></p></div></A><div><div><p></p></div></div>\x0A   </body>\x0A</html>
+# serialize(/r/d, /r/p[@n='adaptive']/*)
+xs:string <d xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q">\x0A   <a><b><c/></b><b/></a>\x0A   <x>\x0A      <a><b/></a>\x0A   </x>\x0A   <q:a>\x0A      <b/>\x0A   </q:a>\x0A   <q:x>\x0A      <b/>\x0A   </q:x>\x0A</d>\x0A

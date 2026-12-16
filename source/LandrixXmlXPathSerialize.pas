@@ -63,9 +63,48 @@ type
     { adds Clark names (separated by spaces) to cdata-section-elements (the
       union of every definition) }
     procedure AddCDataElements(const Names: TLandrixXmlUtf8);
+    { adds Clark names (separated by spaces) to the property Name
+      (cdata-section-elements or suppress-indentation: the union of every
+      definition) }
+    procedure AddElementNames(const Name, Names: TLandrixXmlUtf8);
     function Value(const Name, Default: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function Has(const Name: TLandrixXmlUtf8): Boolean;
     function Clone: TXPathOutputProperties;
+  end;
+
+  { The parts of output properties a serializer looks up, made once for
+    many serializations with the same properties (the nodes of the
+    adaptive method; the properties must not change meanwhile): the
+    character map sorted by code point (MapIndex; MapFlags and
+    MapJavaLength tell about its strings, each computed when first asked
+    for); the names of suppress-indentation sorted, all of them as Clark
+    names (SupExact) and the local names (ASCII letters in lower case) of
+    those in no namespace (SupNoNs) and in the XHTML namespace
+    (SupXhtml); the names of cdata-section-elements sorted (CData, Clark
+    names). }
+  TXPathOutputPrepared = class
+  private
+    FMapFlags: TXPathIntegerArray;
+    FMapJava: TXPathIntegerArray;
+  public
+    MapChars: TXPathCardinalArray;
+    MapStrings: TLandrixXmlUtf8Array;
+    MapAscii: array[0..127] of Integer;
+    MapMin, MapMax: Cardinal;
+    HasMap: Boolean;
+    SupExact: TLandrixXmlUtf8Array;
+    SupNoNs: TLandrixXmlUtf8Array;
+    SupXhtml: TLandrixXmlUtf8Array;
+    HasSuppress: Boolean;
+    CData: TLandrixXmlUtf8Array;
+    constructor Create(Props: TXPathOutputProperties);
+    { the index of C in MapChars, -1 for none (a binary search) }
+    function MapIndex(C: Cardinal): Integer;
+    { MapStrings[K]: 1 it has a quotation mark, 2 an apostrophe, 4 it is
+      white space only (or empty) }
+    function MapFlags(K: Integer): Integer;
+    { the length of MapStrings[K] in UTF-16 code units }
+    function MapJavaLength(K: Integer): Integer;
   end;
 
   TXPathOutputStatus = (xosSupported, xosUnsupported, xosUnknown, xosInvalid);
@@ -75,8 +114,10 @@ type
   and no as in Saxon) is one this serializer does:
   unknown for a name XSLT 2.0 does not define, unsupported for one it does
   not do (other methods and encodings, doctype and so on, the XSLT 3.0
-  properties; use-character-maps as a value: the compiler composes the
-  maps into MapChars and MapStrings). }
+  properties but suppress-indentation; use-character-maps as a value: the
+  compiler composes the maps into MapChars and MapStrings). The values of
+  cdata-section-elements and suppress-indentation are Clark names
+  separated by spaces (not checked here). }
 function XPathOutputPropertyStatus(const Name, AValue: TLandrixXmlUtf8): TXPathOutputStatus;
 
 { Writes Tree (a document) to Stream; ForceUtf8: UTF-8 whatever the
@@ -87,9 +128,24 @@ procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperti
 { Tree (a document) serialized as a string (fn:serialize): written in the
   encoding Props names (characters it lacks as character references) and
   read back as characters, so the result is UTF-8 in any case.
-  StackBudget: the stack the serializer may use (0: its default). }
+  StackBudget: the stack the serializer may use (0: its default);
+  Prepared: made from Props (nil: made here). More than 1 GB of output
+  raises xecLimit. }
 function XPathSerializeToString(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
-  StackBudget: Integer): TLandrixXmlUtf8;
+  StackBudget: Integer; Prepared: TXPathOutputPrepared = nil): TLandrixXmlUtf8;
+
+{ An attribute (its name as written, the qualified name, and its value)
+  as the xml method writes it in a start tag, name="value": the value
+  escaped, normalized (normalization-form) and with the character map of
+  Props, a character the encoding does not have as a character reference;
+  read back as characters as XPathSerializeToString does (the adaptive
+  method of fn:serialize), after the checks the xml method makes of
+  Props (SEPM0009, SEPM0010). An encoding other than UTF-8, US-ASCII and
+  ISO-8859-1 raises xecUnsupported, an unknown normalization form
+  SESU0011, more than 1 GB of output xecLimit. Prepared: made from Props
+  (nil: made here). }
+function XPathSerializeAttribute(const Name, Value: TLandrixXmlUtf8; Props: TXPathOutputProperties;
+  Prepared: TXPathOutputPrepared = nil): TLandrixXmlUtf8;
 
 implementation
 
@@ -193,7 +249,7 @@ begin
     (Name = 'cdata-section-elements') or (Name = 'indent') or (Name = 'media-type') or
     (Name = 'byte-order-mark') or (Name = 'escape-uri-attributes') or (Name = 'include-content-type') or
     (Name = 'normalization-form') or (Name = 'undeclare-prefixes') or (Name = 'use-character-maps') or
-    (Name = 'name') then
+    (Name = 'name') or (Name = 'suppress-indentation') then
   begin
     if ((Name = 'indent') or (Name = 'omit-xml-declaration') or (Name = 'byte-order-mark') or
       (Name = 'escape-uri-attributes') or (Name = 'include-content-type') or (Name = 'undeclare-prefixes')) and
@@ -206,7 +262,7 @@ begin
       (EncodingMaxChar(Value) = 0) then
       Result := xosUnsupported;
   end
-  else if (Name = 'item-separator') or (Name = 'html-version') or (Name = 'suppress-indentation') or
+  else if (Name = 'item-separator') or (Name = 'html-version') or
     (Name = 'build-tree') or (Name = 'parameter-document') or (Name = 'json-node-output-method') or
     (Name = 'allow-duplicate-names') then
     Result := xosUnsupported
@@ -314,16 +370,21 @@ begin
 end;
 
 procedure TXPathOutputProperties.AddCDataElements(const Names: TLandrixXmlUtf8);
+begin
+  AddElementNames('cdata-section-elements', Names);
+end;
+
+procedure TXPathOutputProperties.AddElementNames(const Name, Names: TLandrixXmlUtf8);
 var
   Old: TLandrixXmlUtf8;
 begin
   if Names = '' then
     Exit;
-  Old := Value('cdata-section-elements', '');
+  Old := Value(Name, '');
   if Old = '' then
-    SetValue('cdata-section-elements', Names)
+    SetValue(Name, Names)
   else
-    SetValue('cdata-section-elements', Old + ' ' + Names);
+    SetValue(Name, Old + ' ' + Names);
 end;
 
 { --- serializer ------------------------------------------------------------ }
@@ -386,23 +447,27 @@ type
       or an error }
     FMaxChar: Cardinal;
     FEscape: Boolean;
-    { the character map: the characters (those below 80 also in
-      FAsciiMap, -1 for none), their strings; FInMap while a text is
-      mapped; FPlain: the text method (nothing escaped) }
-    FMapChars: TXPathCardinalArray;
-    FMapStrings: TLandrixXmlUtf8Array;
-    FAsciiMap: array[0..127] of Integer;
-    { the lowest and highest mapped character }
-    FMapMin, FMapMax: Cardinal;
+    { the character map and suppress-indentation, prepared (not owned);
+      FHasMap: there is a character map; FInMap while a text is mapped;
+      FPlain: the text method (nothing escaped) }
+    FPrep: TXPathOutputPrepared;
     FHasMap: Boolean;
     FInMap: Boolean;
     { the strings of a character map write a character the encoding
       lacks as a character reference (HTML), not SERE0008 }
     FMapRefs: Boolean;
     FPlain: Boolean;
-    { cdata-section-elements: the Clark names of the elements whose text
-      is written as CDATA sections }
-    FCData: TLandrixXmlUtf8Array;
+    { cdata-section-elements (the names in FPrep) apply (not html) }
+    FUseCData: Boolean;
+    { suppress-indentation (SetSuppress): there are names and the output
+      is indented; FSupMode: the matching rules of the method (0 xml, 1
+      xhtml, 2 html) }
+    FHasSuppress: Boolean;
+    FSupMode: Integer;
+    { the most bytes to write (0: no limit; xecLimit beyond it) and the
+      bytes written so far }
+    FLimit: Int64;
+    FWritten: Int64;
     { normalization-form (FNormalize: not none): applied to text, CDATA
       and attribute values, but not to what a character map writes }
     FNormalize: Boolean;
@@ -427,16 +492,18 @@ type
     procedure PutDocType(const Name: TLandrixXmlUtf8);
     procedure TopElement(I: Integer);
     procedure TopText(I: Integer; const V: TLandrixXmlUtf8);
-    procedure SetMap(Props: TXPathOutputProperties);
-    procedure SetCData(Props: TXPathOutputProperties);
+    procedure SetMap(Prep: TXPathOutputPrepared);
     function InCData(I: Integer): Boolean;
+    procedure SetSuppress(Mode: Integer);
+    function Suppressed(I: Integer): Boolean;
     procedure PutCData(const S: TLandrixXmlUtf8);
     function MappedAt(const S: TLandrixXmlUtf8; I: Integer; out N: Integer): Integer;
     procedure PutMapped(const S: TLandrixXmlUtf8; Attribute: Boolean);
     procedure PutUnmapped(const S: TLandrixXmlUtf8);
     procedure PutAttr(const Name, Value: TLandrixXmlUtf8);
-    function MappedValue(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
-    function MappedCount(const S: TLandrixXmlUtf8): Integer;
+    function MappedWhiteSpace(const S: TLandrixXmlUtf8): Boolean;
+    function MappedQuotes(const S: TLandrixXmlUtf8): Integer;
+    function MappedJavaLength(const S: TLandrixXmlUtf8): Int64;
     function HasMapped(const S: TLandrixXmlUtf8): Boolean;
     function InMapRange(const S: TLandrixXmlUtf8): Boolean;
     procedure Escape(const S: TLandrixXmlUtf8; Attribute: Boolean); virtual;
@@ -479,29 +546,20 @@ begin
   SetLength(FBuffer, 65536);
 end;
 
-procedure TSerializer.SetMap(Props: TXPathOutputProperties);
-var
-  I: Integer;
+procedure TSerializer.SetMap(Prep: TXPathOutputPrepared);
 begin
-  for I := 0 to 127 do
-    FAsciiMap[I] := -1;
-  FMapChars := Copy(Props.MapChars, 0, Length(Props.MapChars));
-  FMapStrings := Copy(Props.MapStrings, 0, Length(Props.MapStrings));
-  FMapMin := $FFFFFFFF;
-  FMapMax := 0;
-  for I := 0 to Integer(Length(FMapChars)) - 1 do
-  begin
-    if FMapChars[I] < 128 then
-      FAsciiMap[FMapChars[I]] := I;
-    if FMapChars[I] < FMapMin then
-      FMapMin := FMapChars[I];
-    if FMapChars[I] > FMapMax then
-      FMapMax := FMapChars[I];
-  end;
-  FHasMap := Length(FMapChars) > 0;
+  FPrep := Prep;
+  FHasMap := Prep.HasMap;
 end;
 
+const
+  XhtmlNamespace = 'http://www.w3.org/1999/xhtml';
+
 function IsWhiteSpace(const S: TLandrixXmlUtf8): Boolean; forward;
+function CompareBytes8(const A, B: TLandrixXmlUtf8): Integer; forward;
+procedure SortDeclarations(var Prefixes, Uris: TLandrixXmlUtf8Array); forward;
+function Lower8(const S: TLandrixXmlUtf8): TLandrixXmlUtf8; forward;
+function JavaLength(const S: TLandrixXmlUtf8): Integer; forward;
 
 procedure TSerializer.SetDocType(Props: TXPathOutputProperties; Xml: Boolean);
 begin
@@ -573,7 +631,7 @@ procedure TSerializer.TopText(I: Integer; const V: TLandrixXmlUtf8);
 begin
   { white space a character map makes text counts (Saxon) }
   if FWellFormed and (FTree.Parent[I] >= 0) and (FTree.Kind[FTree.Parent[I]] = xnkDocument) and
-    (not IsWhiteSpace(V) or FHasMap and not IsWhiteSpace(MappedValue(V))) then
+    (not IsWhiteSpace(V) or FHasMap and not MappedWhiteSpace(V)) then
     raise ELandrixXmlXPathError.CreateXPath('SEPM0004', 'with standalone or doctype-system the document ' +
       'must not have text at the top');
 end;
@@ -593,12 +651,12 @@ begin
     end;
 end;
 
-procedure TSerializer.SetCData(Props: TXPathOutputProperties);
+{ the Clark names of a property value (separated by spaces) }
+function SplitClarkNames(const V: TLandrixXmlUtf8): TLandrixXmlUtf8Array;
 var
-  V: TLandrixXmlUtf8;
   I, Start, N: Integer;
 begin
-  V := Props.Value('cdata-section-elements', '');
+  Result := nil;
   N := 0;
   I := 1;
   while I <= Length(V) do
@@ -615,21 +673,88 @@ begin
       Inc(I);
     if I > Start then
     begin
-      SetLength(FCData, N + 1);
-      FCData[N] := Copy(V, Start, I - Start);
+      { grown by doubling, cut to N at the end }
+      if N = Integer(Length(Result)) then
+        SetLength(Result, 2 * N + 4);
+      Result[N] := Copy(V, Start, I - Start);
       Inc(N);
     end;
   end;
+  SetLength(Result, N);
+end;
+
+{ whether the sorted List holds S (a binary search) }
+function FindName(const List: TLandrixXmlUtf8Array; const S: TLandrixXmlUtf8): Boolean;
+var
+  Lo, Hi, Mid, C: Integer;
+begin
+  Result := True;
+  Lo := 0;
+  Hi := Integer(Length(List)) - 1;
+  while Lo <= Hi do
+  begin
+    Mid := Lo + (Hi - Lo) div 2;
+    C := CompareBytes8(List[Mid], S);
+    if C = 0 then
+      Exit;
+    if C < 0 then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+  Result := False;
+end;
+
+{ suppress-indentation (Serialization 3.1 sections 5.1.4, 6.1.4 and
+  7.4.3; the names prepared in FPrep): Mode 0 (xml) an element matches a
+  name of the list if their expanded names are equal; 1 (xhtml) also if
+  both are in no namespace and their local names equal without regard to
+  case (of the ASCII letters); 2 (html, which writes HTML5 only) also if
+  one is in no namespace, the other in the XHTML namespace and their
+  local names equal without regard to case. Only with indent: it changes
+  nothing else. }
+procedure TSerializer.SetSuppress(Mode: Integer);
+begin
+  FSupMode := Mode;
+  FHasSuppress := FIndent and FPrep.HasSuppress;
+end;
+
+{ whether the element I is one of suppress-indentation (SetSuppress) }
+function TSerializer.Suppressed(I: Integer): Boolean;
+var
+  Uri, Local: TLandrixXmlUtf8;
+begin
+  Result := False;
+  if not FHasSuppress then
+    Exit;
+  Uri := FTree.NamespaceUriUtf8(I);
+  Local := FTree.LocalNameUtf8(I);
+  if Uri = '' then
+    Result := FindName(FPrep.SupExact, Local)
+  else
+    Result := FindName(FPrep.SupExact, '{' + Uri + '}' + Local);
+  if Result or (FSupMode = 0) then
+    Exit;
+  { without regard to case: an element in no namespace and a name in no
+    namespace (xhtml and html), or one of them in the XHTML namespace
+    (html: HTML5). An element and a name both in the XHTML namespace
+    match by their expanded names only, as for xml (the three cases of
+    Serialization 3.1 section 7.4.3 name no other) }
+  Local := Lower8(Local);
+  if Uri = '' then
+    Result := FindName(FPrep.SupNoNs, Local) or (FSupMode = 2) and FindName(FPrep.SupXhtml, Local)
+  else if (Uri = XhtmlNamespace) and (FSupMode = 2) then
+    Result := FindName(FPrep.SupNoNs, Local);
 end;
 
 { whether the text node I is a child of a cdata-section-elements element }
 function TSerializer.InCData(I: Integer): Boolean;
 var
-  P, K: Integer;
+  P: Integer;
   Name: TLandrixXmlUtf8;
 begin
   Result := False;
-  if Length(FCData) = 0 then
+  if not FUseCData or (Length(FPrep.CData) = 0) then
     Exit;
   P := FTree.Parent[I];
   if (P < 0) or (FTree.Kind[P] <> xnkElement) then
@@ -638,12 +763,7 @@ begin
     Name := FTree.LocalNameUtf8(P)
   else
     Name := '{' + FTree.NamespaceUriUtf8(P) + '}' + FTree.LocalNameUtf8(P);
-  for K := 0 to Integer(Length(FCData)) - 1 do
-    if FCData[K] = Name then
-    begin
-      Result := True;
-      Exit;
-    end;
+  Result := FindName(FPrep.CData, Name);
 end;
 
 { a text in CDATA sections, as Saxon writes it: nothing escaped or mapped;
@@ -711,13 +831,12 @@ end;
 function TSerializer.MappedAt(const S: TLandrixXmlUtf8; I: Integer; out N: Integer): Integer;
 var
   Code: Cardinal;
-  K: Integer;
 begin
   Result := -1;
   N := 1;
   if Ord(S[I]) < $80 then
   begin
-    Result := FAsciiMap[Ord(S[I])];
+    Result := FPrep.MapAscii[Ord(S[I])];
     Exit;
   end;
   N := LandrixXmlDecodeUtf8(PAnsiChar(S) + I - 1, Length(S) - I + 1, Code);
@@ -726,12 +845,7 @@ begin
     N := 1;
     Exit;
   end;
-  for K := 0 to Integer(Length(FMapChars)) - 1 do
-    if FMapChars[K] = Code then
-    begin
-      Result := K;
-      Exit;
-    end;
+  Result := FPrep.MapIndex(Code);
 end;
 
 { text or an attribute value with the character map: the parts between
@@ -757,7 +871,7 @@ begin
         Saved := FEscape;
         FEscape := FMapRefs;
         try
-          Put(FMapStrings[K]);
+          Put(FPrep.MapStrings[K]);
         finally
           FEscape := Saved;
         end;
@@ -809,7 +923,7 @@ begin
         Code := 0;
       end;
     end;
-    if (Code >= FMapMin) and (Code <= FMapMax) then
+    if (Code >= FPrep.MapMin) and (Code <= FPrep.MapMax) then
       Exit;
     Inc(I, N);
   end;
@@ -822,52 +936,32 @@ end;
   Saxon, which looks at that range first) }
 procedure TSerializer.PutAttr(const Name, Value: TLandrixXmlUtf8);
 var
-  Mapped, Delimiter: TLandrixXmlUtf8;
+  Delimiter: TLandrixXmlUtf8;
 begin
   Delimiter := '"';
-  if FHasMap and InMapRange(Value) then
-  begin
-    Mapped := MappedValue(Value);
-    if Pos8Byte('"', Mapped) and not Pos8Byte(#39, Mapped) then
-      Delimiter := #39;
-  end;
+  if FHasMap and InMapRange(Value) and (MappedQuotes(Value) = 1) then
+    Delimiter := #39;
   Put(Name + '=' + Delimiter);
   Escape(Value, True);
   Put(Delimiter);
 end;
 
-{ S with the strings of its mapped characters (S without a map) }
-function TSerializer.MappedValue(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
-var
-  I, N, K, Start, Len: Integer;
+{ the most bytes a serialization to a string writes (1 GB) }
+const
+  MaxSerialOutput = MaxInt div 2;
 
-  { appended with a doubling capacity (linear time also on Delphi 6) }
-  procedure Append(const X: TLandrixXmlUtf8);
-  var
-    Size: Integer;
-  begin
-    if X = '' then
-      Exit;
-    if Len + Length(X) > Length(Result) then
-    begin
-      Size := 2 * Length(Result) + 64;
-      if Size < Len + Length(X) then
-        Size := Len + Length(X);
-      SetLength(Result, Size);
-    end;
-    Move(PAnsiChar(X)^, Result[Len + 1], Length(X));
-    Inc(Len, Length(X));
-  end;
-
+procedure OutputTooLarge;
 begin
-  { the text between mapped characters normalized (normalization-form) }
-  if not FHasMap or not HasMapped(S) then
-  begin
-    Result := Norm(S);
-    Exit;
-  end;
-  Result := '';
-  Len := 0;
+  raise ELandrixXmlError.CreateCode(xecLimit, 'serialization: the result is larger than 1 GB');
+end;
+
+{ whether S with the strings of its mapped characters (the text between
+  them normalized) is white space only, without making it }
+function TSerializer.MappedWhiteSpace(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, N, K, Start: Integer;
+begin
+  Result := False;
   Start := 1;
   I := 1;
   while I <= Length(S) do
@@ -875,31 +969,75 @@ begin
     K := MappedAt(S, I, N);
     if K >= 0 then
     begin
-      Append(Norm(Copy(S, Start, I - Start)));
-      Append(FMapStrings[K]);
+      if not IsWhiteSpace(Norm(Copy(S, Start, I - Start))) or (FPrep.MapFlags(K) and 4 = 0) then
+        Exit;
       Start := I + N;
     end;
     Inc(I, N);
   end;
-  Append(Norm(Copy(S, Start, Length(S) - Start + 1)));
-  SetLength(Result, Len);
+  Result := IsWhiteSpace(Norm(Copy(S, Start, Length(S) - Start + 1)));
 end;
 
-{ the number of mapped characters in S }
-function TSerializer.MappedCount(const S: TLandrixXmlUtf8): Integer;
+{ whether S with the strings of its mapped characters (the text between
+  them normalized) has a quotation mark (1) and an apostrophe (2), without
+  making it }
+function TSerializer.MappedQuotes(const S: TLandrixXmlUtf8): Integer;
 var
-  I, N: Integer;
+  I, N, K, Start: Integer;
+
+  procedure Part(const X: TLandrixXmlUtf8);
+  begin
+    if Pos8Byte('"', X) then
+      Result := Result or 1;
+    if Pos8Byte(#39, X) then
+      Result := Result or 2;
+  end;
+
 begin
   Result := 0;
-  if not FHasMap then
-    Exit;
+  Start := 1;
   I := 1;
   while I <= Length(S) do
   begin
-    if MappedAt(S, I, N) >= 0 then
-      Inc(Result);
+    K := MappedAt(S, I, N);
+    if K >= 0 then
+    begin
+      Part(Norm(Copy(S, Start, I - Start)));
+      Result := Result or (FPrep.MapFlags(K) and 3);
+      Start := I + N;
+    end;
     Inc(I, N);
   end;
+  Part(Norm(Copy(S, Start, Length(S) - Start + 1)));
+end;
+
+{ the length of S with the strings of its mapped characters (the text
+  between them normalized) in UTF-16 code units plus two for each
+  mapped character (Saxon counts the markers around its strings), without
+  making it }
+function TSerializer.MappedJavaLength(const S: TLandrixXmlUtf8): Int64;
+var
+  I, N, K, Start: Integer;
+begin
+  if not FHasMap then
+  begin
+    Result := JavaLength(Norm(S));
+    Exit;
+  end;
+  Result := 0;
+  Start := 1;
+  I := 1;
+  while I <= Length(S) do
+  begin
+    K := MappedAt(S, I, N);
+    if K >= 0 then
+    begin
+      Inc(Result, Int64(JavaLength(Norm(Copy(S, Start, I - Start)))) + FPrep.MapJavaLength(K) + 2);
+      Start := I + N;
+    end;
+    Inc(I, N);
+  end;
+  Inc(Result, JavaLength(Norm(Copy(S, Start, Length(S) - Start + 1))));
 end;
 
 { an attribute value without the character map (a namespace URI, an
@@ -1000,6 +1138,12 @@ begin
   N := Length(S);
   if N = 0 then
     Exit;
+  if FLimit > 0 then
+  begin
+    Inc(FWritten, N);
+    if FWritten > FLimit then
+      OutputTooLarge;
+  end;
   if N > Length(FBuffer) - FLength then
   begin
     Flush;
@@ -1298,7 +1442,8 @@ end;
 procedure TSerializer.Element(I: Integer);
 var
   Prefixes, Uris: TLandrixXmlUtf8Array;
-  K, C, Len, AttrIndent: Integer;
+  K, C, AttrIndent: Integer;
+  Len: Int64;
   Wrap, First: Boolean;
   Name: TLandrixXmlUtf8;
 
@@ -1339,6 +1484,10 @@ begin
         if (FTree.NamespaceUriUtf8(K) = LandrixXmlNamespaceXml) and (FTree.LocalNameUtf8(K) = 'space') and
           (Trim8Ws(Norm(FTree.ValueUtf8(K))) = 'preserve') then
           FSuppressedAt := FLevel;
+    { an element of suppress-indentation: its content as with
+      xml:space="preserve" (also its own attributes on one line) }
+    if (FSuppressedAt < 0) and Suppressed(I) then
+      FSuppressedAt := FLevel;
     FSameLine := True;
     FAfterStart := True;
     FAfterEnd := False;
@@ -1347,19 +1496,18 @@ begin
       Len := 0;
       for K := 0 to Integer(Length(Prefixes)) - 1 do
         if Prefixes[K] = '' then
-          Inc(Len, 9 + JavaLength(Uris[K]))
+          Inc(Len, Int64(9) + JavaLength(Uris[K]))
         else
-          Inc(Len, JavaLength(Prefixes[K]) + 10 + JavaLength(Uris[K]));
+          Inc(Len, Int64(JavaLength(Prefixes[K])) + 10 + JavaLength(Uris[K]));
       for K := I + 1 to I + FTree.AttributeCount[I] do
       begin
         { the mapped value, and two for each mapped character (Saxon counts
           the markers around its strings) }
-        Inc(Len, JavaLength(FTree.LocalNameUtf8(K)) + JavaLength(MappedValue(FTree.ValueUtf8(K))) +
-          2 * MappedCount(FTree.ValueUtf8(K)) + 4);
+        Inc(Len, Int64(JavaLength(FTree.LocalNameUtf8(K))) + MappedJavaLength(FTree.ValueUtf8(K)) + 4);
         if FTree.PrefixUtf8(K) = '' then
           Inc(Len, 4)
         else
-          Inc(Len, JavaLength(FTree.PrefixUtf8(K)) + 5);
+          Inc(Len, Int64(JavaLength(FTree.PrefixUtf8(K))) + 5);
       end;
       Wrap := Len > 80;
       AttrIndent := 3 * (FLevel - 1) + 2 + JavaLength(Name);
@@ -1579,7 +1727,6 @@ const
     'object+datasrc select+datasrc span+datasrc table+datasrc textarea+datasrc script+for a+href a+name ' +
     'area+href link+href base+href img+longdesc frame+longdesc iframe+longdesc head+profile script+src ' +
     'input+src frame+src iframe+src img+src img+usemap input+usemap object+usemap ';
-  XhtmlNamespace = 'http://www.w3.org/1999/xhtml';
   { the elements of XHTML 1.0 with empty content: <br /> (method xhtml) }
   XhtmlEmpty = ' area base basefont br col frame hr img input isindex link meta param ';
 
@@ -1801,7 +1948,7 @@ begin
   end
   { a text with a mapped character, or a raw part, is not indented
     (Saxon) }
-  else if not FIndent or FInFormatted or FRaw or FHasMap and HasMapped(V) then
+  else if not FIndent or FInFormatted or (FSuppressedAt >= 0) or FRaw or FHasMap and HasMapped(V) then
   begin
     CloseTag;
     HtmlText(V, False);
@@ -2106,7 +2253,7 @@ begin
   Name := 'meta';
   if Prefix <> '' then
     Name := Prefix + ':meta';
-  if FIndent and not FInFormatted and not FAfterInline and (FHtmlLevel <> 0) then
+  if FIndent and not FInFormatted and (FSuppressedAt < 0) and not FAfterInline and (FHtmlLevel <> 0) then
     HtmlIndent;
   if FXhtml then
     XhtmlStartTag(Name, 'meta', -1)
@@ -2208,8 +2355,14 @@ begin
           Flags := 1;
         if InList(HtmlFormatted, Local) then
           Flags := Flags or 2;
+        { an element of suppress-indentation: no white space added in it
+          (FSuppressedAt, the level of the outermost one, as in a formatted
+          element) }
+        if FIndent and (FSuppressedAt < 0) and Suppressed(I) then
+          FSuppressedAt := FHtmlLevel;
         IsInline := Flags and 1 <> 0;
-        if FIndent and not IsInline and not FInFormatted and not FAfterInline and (FHtmlLevel <> 0) then
+        if FIndent and not IsInline and not FInFormatted and ((FSuppressedAt < 0) or (FSuppressedAt = FHtmlLevel)) and
+          not FAfterInline and (FHtmlLevel <> 0) then
           HtmlIndent;
         if FXhtml then
           XhtmlStartTag(Name, Exact, I)
@@ -2248,7 +2401,8 @@ begin
           Flags := FFlags[FHtmlLevel];
           IsInline := Flags and 1 <> 0;
           Formatted := Flags and 2 <> 0;
-          if FAfterEndElement and not IsInline and not FAfterInline and not FSameLine and not FInFormatted then
+          if FAfterEndElement and not IsInline and not FAfterInline and not FSameLine and not FInFormatted and
+            (FSuppressedAt < 0) then
           begin
             HtmlIndent;
             FAfterInline := False;
@@ -2265,6 +2419,8 @@ begin
         if FIndent then
         begin
           FInFormatted := FInFormatted and not Formatted;
+          if FHtmlLevel = FSuppressedAt then
+            FSuppressedAt := -1;
           FSameLine := False;
           FAfterEndElement := True;
         end;
@@ -2277,7 +2433,11 @@ begin
       end;
     xnkComment, xnkProcessingInstruction:
       begin
-        if FIndent and FAfterEndElement and (FHtmlLevel > 0) and (FFlags[FHtmlLevel - 1] and 1 = 0) then
+        { Saxon difference: suppress-indentation-comment, Saxon still
+          indents a comment or processing instruction after an element
+          inside a suppressed element }
+        if FIndent and FAfterEndElement and (FHtmlLevel > 0) and (FFlags[FHtmlLevel - 1] and 1 = 0) and
+          (FSuppressedAt < 0) then
           HtmlIndent;
         CloseTag;
         if FTree.Kind[I] = xnkComment then
@@ -2316,19 +2476,20 @@ end;
 
 { The text of all text nodes (method text), a character the encoding does
   not have SERE0008. }
-procedure WriteText(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
-  MaxChar: Cardinal; Normalize: Boolean; Form: TLandrixXmlNormalizationForm);
+procedure WriteText(Tree: TLandrixXmlXPathTree; Prep: TXPathOutputPrepared; Stream: TStream;
+  MaxChar: Cardinal; Normalize: Boolean; Form: TLandrixXmlNormalizationForm; Limit: Int64);
 var
   I: Integer;
   S: TSerializer;
 begin
   S := TSerializer.Create(Tree, Stream, False);
   try
+    S.FLimit := Limit;
     S.FMaxChar := MaxChar;
     S.FPlain := True;
     S.FNormalize := Normalize;
     S.FNormForm := Form;
-    S.SetMap(Props);
+    S.SetMap(Prep);
     for I := 0 to Tree.Count - 1 do
       if Tree.Kind[I] = xnkText then
       begin
@@ -2354,20 +2515,13 @@ begin
   Stream.WriteBuffer(PAnsiChar(@B[0])^, 3);
 end;
 
-{ XPathSerialize with a stack budget (0: the serializer's default) }
-procedure SerializeTree(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
-  ForceUtf8: Boolean; StackBudget: Integer);
+{ normalization-form: NFC, NFD, NFKC, NFKD or none (Saxon: SESU0011
+  for another one, fully-normalized too) }
+procedure ReadNormalization(Props: TXPathOutputProperties; out Normalize: Boolean;
+  out Form: TLandrixXmlNormalizationForm);
 var
-  Method, Encoding, DeclEncoding, NF: TLandrixXmlUtf8;
-  S: TSerializer;
-  H: THtmlSerializer;
-  E, C: Integer;
-  MaxChar: Cardinal;
-  Normalize, Bom: Boolean;
-  Form: TLandrixXmlNormalizationForm;
+  NF: TLandrixXmlUtf8;
 begin
-  { normalization-form: NFC, NFD, NFKC, NFKD or none (Saxon: SESU0011
-    for another one, fully-normalized too) }
   NF := Trim8Ws(Props.Value('normalization-form', 'none'));
   Normalize := NF <> 'none';
   Form := xnfNfc;
@@ -2379,6 +2533,214 @@ begin
     Form := xnfNfkd
   else if Normalize and (NF <> 'NFC') then
     raise ELandrixXmlXPathError.CreateXPath('SESU0011', 'unknown normalization form ' + LandrixXmlUtf8ToString(NF));
+end;
+
+{ the parameters of the xml and xhtml methods that conflict: SEPM0010
+  before SEPM0009 (Saxon) }
+procedure CheckXmlParameters(Props: TXPathOutputProperties);
+begin
+  if (Props.Value('undeclare-prefixes', 'no') = 'yes') and (Props.Value('version', '1.0') = '1.0') then
+    raise ELandrixXmlXPathError.CreateXPath('SEPM0010', 'undeclare-prefixes needs XML 1.1');
+  { SEPM0009: no XML declaration, but standalone, or a version other than
+    1.0 with doctype-system }
+  if (Props.Value('omit-xml-declaration', 'no') = 'yes') and
+    (Props.Has('standalone') and (Props.Value('standalone', '') <> 'omit') or
+    (Props.Value('version', '1.0') <> '1.0') and Props.Has('doctype-system')) then
+    raise ELandrixXmlXPathError.CreateXPath('SEPM0009', 'omit-xml-declaration conflicts with standalone or ' +
+      'the version');
+end;
+
+{ --- TXPathOutputPrepared ---------------------------------------------------- }
+
+constructor TXPathOutputPrepared.Create(Props: TXPathOutputProperties);
+var
+  J, L, Width, Lo, Mid, Hi, A, B, NoNs, Xhtml: Integer;
+  Order, Spare, Swap: array of Integer;
+  Names, Dummy: TLandrixXmlUtf8Array;
+  Uri, Local: TLandrixXmlUtf8;
+begin
+  inherited Create;
+  { the character map: a bottom-up merge sort of the indexes (O(n log n);
+    the code points differ) }
+  for J := 0 to 127 do
+    MapAscii[J] := -1;
+  L := Integer(Length(Props.MapChars));
+  HasMap := L > 0;
+  MapMin := $FFFFFFFF;
+  MapMax := 0;
+  Order := nil;
+  Spare := nil;
+  Swap := nil;
+  SetLength(Order, L);
+  SetLength(Spare, L);
+  for J := 0 to L - 1 do
+    Order[J] := J;
+  Width := 1;
+  while Width < L do
+  begin
+    Lo := 0;
+    while Lo < L do
+    begin
+      { clamped before the sum could pass MaxInt }
+      if Width >= L - Lo then
+        Mid := L
+      else
+        Mid := Lo + Width;
+      if Width >= L - Mid then
+        Hi := L
+      else
+        Hi := Mid + Width;
+      A := Lo;
+      B := Mid;
+      for J := Lo to Hi - 1 do
+        if (A < Mid) and ((B >= Hi) or (Props.MapChars[Order[A]] <= Props.MapChars[Order[B]])) then
+        begin
+          Spare[J] := Order[A];
+          Inc(A);
+        end
+        else
+        begin
+          Spare[J] := Order[B];
+          Inc(B);
+        end;
+      Lo := Hi;
+    end;
+    Swap := Order;
+    Order := Spare;
+    Spare := Swap;
+    if Width > L div 2 then
+      Width := L
+    else
+      Width := Width * 2;
+  end;
+  SetLength(MapChars, L);
+  SetLength(MapStrings, L);
+  SetLength(FMapFlags, L);
+  SetLength(FMapJava, L);
+  for J := 0 to L - 1 do
+  begin
+    MapChars[J] := Props.MapChars[Order[J]];
+    MapStrings[J] := Props.MapStrings[Order[J]];
+    { computed when first asked for (MapFlags, MapJavaLength) }
+    FMapFlags[J] := -1;
+    FMapJava[J] := -1;
+    if MapChars[J] < 128 then
+      MapAscii[MapChars[J]] := J;
+    if MapChars[J] < MapMin then
+      MapMin := MapChars[J];
+    if MapChars[J] > MapMax then
+      MapMax := MapChars[J];
+  end;
+  { suppress-indentation }
+  Names := SplitClarkNames(Props.Value('suppress-indentation', ''));
+  HasSuppress := Length(Names) > 0;
+  SupExact := Names;
+  SetLength(SupNoNs, Length(Names));
+  SetLength(SupXhtml, Length(Names));
+  NoNs := 0;
+  Xhtml := 0;
+  for J := 0 to Integer(Length(Names)) - 1 do
+  begin
+    Uri := '';
+    Local := Names[J];
+    if (Local <> '') and (Local[1] = '{') then
+    begin
+      B := 2;
+      while (B <= Length(Local)) and (Local[B] <> '}') do
+        Inc(B);
+      Uri := Copy(Local, 2, B - 2);
+      Local := Copy(Local, B + 1, MaxInt);
+    end;
+    if Uri = '' then
+    begin
+      SupNoNs[NoNs] := Lower8(Local);
+      Inc(NoNs);
+    end
+    else if Uri = XhtmlNamespace then
+    begin
+      SupXhtml[Xhtml] := Lower8(Local);
+      Inc(Xhtml);
+    end;
+  end;
+  SetLength(SupNoNs, NoNs);
+  SetLength(SupXhtml, Xhtml);
+  { sorted for FindName (SortDeclarations sorts a second array along) }
+  Dummy := nil;
+  SetLength(Dummy, Length(SupExact));
+  SortDeclarations(SupExact, Dummy);
+  SetLength(Dummy, Length(SupNoNs));
+  SortDeclarations(SupNoNs, Dummy);
+  SetLength(Dummy, Length(SupXhtml));
+  SortDeclarations(SupXhtml, Dummy);
+  { cdata-section-elements }
+  CData := SplitClarkNames(Props.Value('cdata-section-elements', ''));
+  SetLength(Dummy, Length(CData));
+  SortDeclarations(CData, Dummy);
+end;
+
+function TXPathOutputPrepared.MapFlags(K: Integer): Integer;
+begin
+  if FMapFlags[K] < 0 then
+  begin
+    Result := 0;
+    if Pos8Byte('"', MapStrings[K]) then
+      Result := 1;
+    if Pos8Byte(#39, MapStrings[K]) then
+      Result := Result or 2;
+    if IsWhiteSpace(MapStrings[K]) then
+      Result := Result or 4;
+    FMapFlags[K] := Result;
+  end;
+  Result := FMapFlags[K];
+end;
+
+function TXPathOutputPrepared.MapJavaLength(K: Integer): Integer;
+begin
+  if FMapJava[K] < 0 then
+    FMapJava[K] := JavaLength(MapStrings[K]);
+  Result := FMapJava[K];
+end;
+
+function TXPathOutputPrepared.MapIndex(C: Cardinal): Integer;
+var
+  Lo, Hi, Mid: Integer;
+begin
+  if C < 128 then
+  begin
+    Result := MapAscii[C];
+    Exit;
+  end;
+  Lo := 0;
+  Hi := Integer(Length(MapChars)) - 1;
+  while Lo <= Hi do
+  begin
+    Mid := Lo + (Hi - Lo) div 2;
+    if MapChars[Mid] = C then
+    begin
+      Result := Mid;
+      Exit;
+    end;
+    if MapChars[Mid] < C then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+  Result := -1;
+end;
+
+{ XPathSerialize with a stack budget (0: the serializer's default) }
+procedure SerializeTreeWith(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
+  ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64);
+var
+  Method, Encoding, DeclEncoding: TLandrixXmlUtf8;
+  S: TSerializer;
+  H: THtmlSerializer;
+  E, C: Integer;
+  MaxChar: Cardinal;
+  Normalize, Bom: Boolean;
+  Form: TLandrixXmlNormalizationForm;
+begin
+  ReadNormalization(Props, Normalize, Form);
   Method := Props.Value('method', '');
   if Method = '' then
   begin
@@ -2411,17 +2773,8 @@ begin
   DeclEncoding := Encoding;
   if Lower8(Encoding) = 'utf8' then
     DeclEncoding := 'UTF-8';
-  { SEPM0010 before SEPM0009 (Saxon), both for xml and xhtml }
-  if ((Method = 'xml') or (Method = 'xhtml')) and (Props.Value('undeclare-prefixes', 'no') = 'yes') and
-    (Props.Value('version', '1.0') = '1.0') then
-    raise ELandrixXmlXPathError.CreateXPath('SEPM0010', 'undeclare-prefixes needs XML 1.1');
-  { SEPM0009: no XML declaration, but standalone, or a version other than
-    1.0 with doctype-system }
-  if ((Method = 'xml') or (Method = 'xhtml')) and (Props.Value('omit-xml-declaration', 'no') = 'yes') and
-    (Props.Has('standalone') and (Props.Value('standalone', '') <> 'omit') or
-    (Props.Value('version', '1.0') <> '1.0') and Props.Has('doctype-system')) then
-    raise ELandrixXmlXPathError.CreateXPath('SEPM0009', 'omit-xml-declaration conflicts with standalone or ' +
-      'the version');
+  if (Method = 'xml') or (Method = 'xhtml') then
+    CheckXmlParameters(Props);
   if MaxChar = 0 then
     raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: the encoding ' +
       LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, US-ASCII and ISO-8859-1 only)');
@@ -2430,11 +2783,14 @@ begin
     are checked }
   Bom := (Props.Value('byte-order-mark', 'no') = 'yes') and
     (EncodingMaxChar(Trim8Ws(Props.Value('encoding', 'UTF-8'))) = $10FFFF);
+  { the byte order mark goes to the stream directly: counted here }
+  if Bom and (Limit > 0) then
+    Dec(Limit, 3);
   if Method = 'text' then
   begin
     if Bom then
       WriteUtf8Bom(Stream);
-    WriteText(Tree, Props, Stream, MaxChar, Normalize, Form);
+    WriteText(Tree, Prep, Stream, MaxChar, Normalize, Form, Limit);
     Exit;
   end;
   if (Method = 'html') or (Method = 'xhtml') then
@@ -2455,6 +2811,7 @@ begin
     try
       if StackBudget > 0 then
         H.FStackBudget := StackBudget;
+      H.FLimit := Limit;
       H.FXhtml := Method = 'xhtml';
       H.FMapRefs := not H.FXhtml;
       H.FInScript := -1000000;
@@ -2463,10 +2820,18 @@ begin
       H.FMediaType := Props.Value('media-type', 'text/html');
       H.FEncoding := Encoding;
       H.FMaxChar := MaxChar;
-      H.SetMap(Props);
+      H.SetMap(Prep);
       { cdata-section-elements: not for html }
       if H.FXhtml then
-        H.SetCData(Props);
+        H.FUseCData := True;
+      { xhtml: html-version 5 (XHTML5) is not supported, so the rules of
+        a requested version other than 5.0 (Saxon difference:
+        suppress-indentation-xhtml, Saxon also lets a name in no
+        namespace match an element in the XHTML namespace) }
+      if H.FXhtml then
+        H.SetSuppress(1)
+      else
+        H.SetSuppress(2);
       H.SetDocType(Props, H.FXhtml);
       H.FNormalize := Normalize;
       H.FNormForm := Form;
@@ -2498,9 +2863,11 @@ begin
   try
     if StackBudget > 0 then
       S.FStackBudget := StackBudget;
+    S.FLimit := Limit;
     S.FMaxChar := MaxChar;
-    S.SetMap(Props);
-    S.SetCData(Props);
+    S.SetMap(Prep);
+    S.FUseCData := True;
+    S.SetSuppress(0);
     S.SetDocType(Props, True);
     S.FNormalize := Normalize;
     S.FNormForm := Form;
@@ -2526,32 +2893,111 @@ begin
   end;
 end;
 
+{ SerializeTreeWith with Prep made from Props if nil }
+procedure SerializeTree(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
+  ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64);
+var
+  Own: TXPathOutputPrepared;
+begin
+  Own := nil;
+  try
+    if Prep = nil then
+    begin
+      Own := TXPathOutputPrepared.Create(Props);
+      Prep := Own;
+    end;
+    SerializeTreeWith(Tree, Props, Stream, ForceUtf8, StackBudget, Prep, Limit);
+  finally
+    Own.Free;
+  end;
+end;
+
 procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
   ForceUtf8: Boolean);
 begin
-  SerializeTree(Tree, Props, Stream, ForceUtf8, 0);
+  SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, 0);
 end;
 
+{ the output Bytes, written in the encoding of Props, as characters (UTF-8) }
+function OutputText(const Bytes: TLandrixXmlUtf8; Props: TXPathOutputProperties): TLandrixXmlUtf8; forward;
+
 function XPathSerializeToString(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
-  StackBudget: Integer): TLandrixXmlUtf8;
+  StackBudget: Integer; Prepared: TXPathOutputPrepared): TLandrixXmlUtf8;
 var
   M: TMemoryStream;
   Bytes: TLandrixXmlUtf8;
-  I, N: Integer;
-  B: Byte;
 begin
   Bytes := '';
   M := TMemoryStream.Create;
   try
-    SerializeTree(Tree, Props, M, False, StackBudget);
-    if M.Size > MaxInt div 2 then
-      raise ELandrixXmlError.CreateCode(xecLimit, 'serialization: the result is larger than 1 GB');
+    SerializeTree(Tree, Props, M, False, StackBudget, Prepared, MaxSerialOutput);
+    if M.Size > MaxSerialOutput then
+      OutputTooLarge;
     SetLength(Bytes, Integer(M.Size));
     if Length(Bytes) > 0 then
       Move(M.Memory^, Bytes[1], Length(Bytes));
   finally
     M.Free;
   end;
+  Result := OutputText(Bytes, Props);
+end;
+
+function XPathSerializeAttribute(const Name, Value: TLandrixXmlUtf8; Props: TXPathOutputProperties;
+  Prepared: TXPathOutputPrepared): TLandrixXmlUtf8;
+var
+  M: TMemoryStream;
+  S: TSerializer;
+  Own: TXPathOutputPrepared;
+  Bytes, Encoding: TLandrixXmlUtf8;
+  Normalize: Boolean;
+  Form: TLandrixXmlNormalizationForm;
+begin
+  Bytes := '';
+  { the checks a containing element would get from the xml method, in the
+    order of SerializeTreeWith }
+  ReadNormalization(Props, Normalize, Form);
+  CheckXmlParameters(Props);
+  Encoding := Trim8Ws(Props.Value('encoding', 'UTF-8'));
+  if EncodingMaxChar(Encoding) = 0 then
+    raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: the encoding ' +
+      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, US-ASCII and ISO-8859-1 only)');
+  Own := nil;
+  M := TMemoryStream.Create;
+  try
+    if Prepared = nil then
+    begin
+      Own := TXPathOutputPrepared.Create(Props);
+      Prepared := Own;
+    end;
+    S := TSerializer.Create(nil, M, False);
+    try
+      S.FLimit := MaxSerialOutput;
+      S.FNormalize := Normalize;
+      S.FNormForm := Form;
+      S.FMaxChar := EncodingMaxChar(Encoding);
+      S.SetMap(Prepared);
+      S.PutAttr(Name, Value);
+      S.Flush;
+    finally
+      S.Free;
+    end;
+    if M.Size > MaxSerialOutput then
+      OutputTooLarge;
+    SetLength(Bytes, Integer(M.Size));
+    if Length(Bytes) > 0 then
+      Move(M.Memory^, Bytes[1], Length(Bytes));
+  finally
+    M.Free;
+    Own.Free;
+  end;
+  Result := OutputText(Bytes, Props);
+end;
+
+function OutputText(const Bytes: TLandrixXmlUtf8; Props: TXPathOutputProperties): TLandrixXmlUtf8;
+var
+  I, N: Integer;
+  B: Byte;
+begin
   if EncodingMaxChar(Trim8Ws(Props.Value('encoding', 'UTF-8'))) <> $FF then
   begin
     { UTF-8, or US-ASCII (a subset of it) }
@@ -2563,6 +3009,9 @@ begin
   for I := 1 to Length(Bytes) do
     if Byte(Bytes[I]) >= $80 then
       Inc(N);
+  { two bytes in UTF-8 for each above 7F: the same limit as the output }
+  if Int64(Length(Bytes)) + N > MaxSerialOutput then
+    OutputTooLarge;
   SetLength(Result, Length(Bytes) + N);
   N := 0;
   for I := 1 to Length(Bytes) do

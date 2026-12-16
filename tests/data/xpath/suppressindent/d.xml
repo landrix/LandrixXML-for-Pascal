@@ -1,0 +1,12 @@
+<r xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q">
+  <p n="a"><output:serialization-parameters><output:indent value="yes"/><output:suppress-indentation value="a"/></output:serialization-parameters></p>
+  <p n="prefixed"><output:serialization-parameters xmlns:z="urn:q"><output:indent value="yes"/><output:suppress-indentation value=" z:a&#9;Q{urn:q}x a "/></output:serialization-parameters></p>
+  <p n="default"><output:serialization-parameters xmlns="urn:q"><output:indent value="yes"/><output:suppress-indentation value="a"/></output:serialization-parameters></p>
+  <p n="bad-prefix"><output:serialization-parameters><output:indent value="yes"/><output:suppress-indentation value="zz:a"/></output:serialization-parameters></p>
+  <p n="bad-name"><output:serialization-parameters><output:indent value="yes"/><output:suppress-indentation value="1a"/></output:serialization-parameters></p>
+  <p n="twice"><output:serialization-parameters><output:suppress-indentation value="a"/><output:suppress-indentation value="b"/></output:serialization-parameters></p>
+  <p n="html"><output:serialization-parameters><output:method value="html"/><output:indent value="yes"/><output:suppress-indentation value="DIV"/></output:serialization-parameters></p>
+  <p n="xhtml"><output:serialization-parameters><output:method value="xhtml"/><output:indent value="yes"/><output:suppress-indentation value="div A"/></output:serialization-parameters></p>
+  <p n="adaptive"><output:serialization-parameters><output:method value="adaptive"/><output:indent value="yes"/><output:suppress-indentation value="a"/></output:serialization-parameters></p>
+  <d><a><b><c/></b><b/></a><x><a><b/></a></x><q:a><b/></q:a><q:x><b/></q:x></d>
+</r>

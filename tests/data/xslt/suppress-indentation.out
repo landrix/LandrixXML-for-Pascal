@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<r xmlns:q="urn:q">
+   <a><x><y/></x><x/></a>
+   <q:b><x><y/></x></q:b>
+   <c xmlns="urn:z"><x><y/></x></c>
+   <c>
+      <x>
+         <y/>
+      </x>
+   </c>
+   <d xmlns="urn:q">
+      <b><x/></b>
+   </d>
+   <e>
+      <a><x/><!--c--><?p x?><x/></a>
+   </e>
+</r>

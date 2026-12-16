@@ -600,10 +600,12 @@ type
       LandrixXmlXPathJson.inc); Props is a TXPathOutputProperties of the
       internal unit LandrixXmlXPathSerialize }
     procedure ReadSerializationMap(const Params: TLandrixXmlXPathItem; AProps: TObject);
-    function SerializeTreeText(Tree: TLandrixXmlXPathTree; Props: TObject): TLandrixXmlUtf8;
+    function SerializeTreeText(Tree: TLandrixXmlXPathTree; Props, Prepared: TObject): TLandrixXmlUtf8;
     procedure CopyNodeInto(Tree: TLandrixXmlXPathTree; Node: Integer);
     function SerializeNodeText(Node: Integer; const Method: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function SerializeJson(const Values: TLandrixXmlXPathSequence; AProps: TObject): TLandrixXmlUtf8;
+    function SerializeAdaptive(const Values: TLandrixXmlXPathSequence; AProps: TObject;
+      FromMap: Boolean): TLandrixXmlUtf8;
     function StringOf(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }

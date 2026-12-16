@@ -1567,6 +1567,124 @@ begin
   end;
 end;
 
+{ the adaptive output method on 100,000 levels of arrays and maps (no
+  recursion), on long sequences and its error codes }
+procedure TestSerializeAdaptive;
+const
+  N = 100000;
+  Ser = 'xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"';
+  Ad = 'map{''method'':''adaptive''}';
+var
+  F: TFixture;
+
+  procedure Code(const Want, Expr, Msg: string);
+  begin
+    CheckEqualsStr(Want, F.Text(Expr, nil), Msg);
+  end;
+
+begin
+  F := TFixture.Create;
+  try
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(Repeat8(U('['), N) + U('7') + Repeat8(U(']'), N)));
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathStringItem(Repeat8(U('['), N) + U('7.0e0') +
+      Repeat8(U(']'), N)));
+    CheckEqualsStr('true', F.Text('serialize(parse-json($a), ' + Ad + ') eq $b', nil), 'arrays of 100,000 levels');
+    CheckEqualsStr('true', F.Text('serialize(parse-json($a), map{''method'':''adaptive'', ''indent'':true()}) ' +
+      'eq $b', nil), 'arrays of 100,000 levels: indent has no effect');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(Repeat8(U('{"a":'), N) + U('[1,"x"]') +
+      Repeat8(U('}'), N)));
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathStringItem(Repeat8(U('map{"a":'), N) + U('[1.0e0,"x"]') +
+      Repeat8(U('}'), N)));
+    CheckEqualsStr('true', F.Text('serialize(parse-json($a), ' + Ad + ') eq $b', nil), 'maps of 100,000 levels');
+    CheckEqualsStr('true', F.Text('serialize(array{1 to 100000}, ' + Ad + ') eq ''['' || ' +
+      'string-join(1 to 100000, '','') || '']''', nil), 'an array of 100,000 members');
+    CheckEqualsStr('true', F.Text('serialize((1 to 100000) ! string(.), map{''method'':''adaptive'', ' +
+      '''item-separator'':''-''}) eq string-join((1 to 100000) ! (''"'' || . || ''"''), ''-'')', nil),
+      '100,000 strings');
+    CheckEqualsStr('true', F.Text('let $d := fold-left(1 to 1000, parse-xml(''<e/>'')/*, ' +
+      'function($a, $i) { [$a] }) return serialize($d, ' + Ad + ') eq string-join((1 to 1000) ! ''['') || ' +
+      '''<e/>'' || string-join((1 to 1000) ! '']'')', nil), 'a node in 1,000 levels of arrays');
+    Code('[[[<e>1</e>]]]', 'serialize([[[parse-xml(''<e>1</e>'')/*]]], ' + Ad + ')', 'a node in arrays');
+    { a character map of 50,000 entries on a node of 50,000 mapped characters
+      and 10,000 nodes with 10,000 names of suppress-indentation or of
+      cdata-section-elements (each prepared once: linear) }
+    CheckEqualsStr('50007', F.Text('let $m := map:merge((1 to 50000) ! map{codepoints-to-string(66000 + .): ''x''}) ' +
+      'return string-length(serialize(parse-xml(''<e>'' || codepoints-to-string((1 to 50000) ! (66000 + .)) || ' +
+      '''</e>''), map{''method'':''adaptive'', ''use-character-maps'':$m}))', nil), 'a large character map on a node');
+    CheckEqualsStr('true', F.Text('let $n := (1 to 10000) ! QName('''', ''n'' || .), $d := parse-xml(''<r>'' || ' +
+      'string-join((1 to 10000) ! ''<a><b/></a>'') || ''</r>'')/r/a return string-length(serialize($d, ' +
+      'map{''method'':''adaptive'', ''indent'':true(), ''suppress-indentation'':($n, xs:QName(''a''))})) ' +
+      'eq 10000 * 12 + 9999', nil), '10,000 nodes and 10,000 suppressed names');
+    CheckEqualsStr('true', F.Text('let $n := (1 to 10000) ! QName('''', ''n'' || .), $d := parse-xml(''<r>'' || ' +
+      'string-join((1 to 10000) ! ''<a>x</a>'') || ''</r>'')/r/a return string-length(serialize($d, ' +
+      'map{''method'':''adaptive'', ''cdata-section-elements'':($n, xs:QName(''a''))})) eq 10000 * 20 + 9999', nil),
+      '10,000 nodes and 10,000 names of cdata-section-elements');
+    Code('b=''"''', 'serialize(parse-xml(''<a b="x"/>'')/a/@b, map{''method'':''adaptive'', ' +
+      '''use-character-maps'':map{''x'':''"''}})', 'an attribute mapped to a quotation mark: apostrophes');
+    { the error codes }
+    Code('error SESU0011', 'serialize(1, map{''method'':''adaptive'', ''normalization-form'':''bogus''})',
+      'an unknown normalization form');
+    Code('1', 'serialize(1, map{''method'':''adaptive'', ''encoding'':''x-unknown''})',
+      'an unknown encoding without a node');
+    Code('error SESU0007', 'serialize((1, parse-xml(''<e/>'')), map{''method'':''adaptive'', ' +
+      '''encoding'':''x-unknown''})', 'an unknown encoding with a node');
+    Code('error SESU0013', 'serialize(parse-xml(''<e/>''), map{''method'':''adaptive'', ''version'':''1.2''})',
+      'XML 1.2 with a node');
+    Code('1', 'serialize(1, map{''method'':''adaptive'', ''version'':''1.2''})', 'XML 1.2 without a node');
+    Code('error XPTY0004', 'serialize(1, map{''method'':''adaptive'', ''item-separator'':1})',
+      'the item separator is a string');
+    Code('1|2', 'serialize((1, 2), parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:method value="adaptive"/><output:item-separator value="|"/>' +
+      '</output:serialization-parameters>'')/*)', 'the element form');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:method value="adaptive"/><output:item-separator/></output:serialization-parameters>'')/*)',
+      'the element form: a parameter without value');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
+{ suppress-indentation: both forms of fn:serialize, its errors and 200
+  levels of elements in a suppressed one }
+procedure TestSerializeSuppress;
+const
+  Ser = 'xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"';
+var
+  F: TFixture;
+
+  procedure Code(const Want, Expr, Msg: string);
+  begin
+    CheckEqualsStr(Want, F.Text(Expr, nil), Msg);
+  end;
+
+begin
+  F := TFixture.Create;
+  try
+    Code('<r>'#10'   <a><b/></a>'#10'   <c>'#10'      <b/>'#10'   </c>'#10'</r>'#10,
+      'serialize(parse-xml(''<r><a><b/></a><c><b/></c></r>''), map{''indent'':true(), ' +
+      '''suppress-indentation'':xs:QName(''a'')})', 'the map form');
+    Code('<r>'#10'   <a><b/></a>'#10'   <c><b/></c>'#10'</r>'#10,
+      'serialize(parse-xml(''<r><a><b/></a><c><b/></c></r>''), parse-xml(''<output:serialization-parameters ' +
+      Ser + '><output:indent value="yes"/><output:suppress-indentation value="a Q{}c"/>' +
+      '</output:serialization-parameters>'')/*)', 'the element form');
+    Code('error SEPM0019', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:suppress-indentation value="a"/><output:suppress-indentation value="b"/>' +
+      '</output:serialization-parameters>'')/*)', 'the element form: twice');
+    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:suppress-indentation value="x:a"/></output:serialization-parameters>'')/*)',
+      'the element form: an undeclared prefix');
+    Code('error XPTY0004', 'serialize(1, map{''suppress-indentation'':''a''})', 'the map form: a string');
+    CheckEqualsStr('true', F.Text('let $s := serialize(parse-xml(''<r><a>'' || string-join((1 to 200) ! ''<b>'') ' +
+      '|| string-join((1 to 200) ! ''</b>'') || ''</a><c><d/></c></r>''), map{''indent'':true(), ' +
+      '''suppress-indentation'':xs:QName(''a'')}) return count(tokenize($s, codepoints-to-string(10))) = 7', nil),
+      '200 levels in a suppressed element');
+  finally
+    F.Free;
+  end;
+end;
+
 { the error codes of fn:serialize with a map and of the json method }
 procedure TestSerializeErrors;
 const
@@ -1666,9 +1784,8 @@ begin
     Code('<!DOCTYPE HTML><html></html>', 'serialize(parse-xml(''<html/>''), parse-xml(''' +
       '<output:serialization-parameters ' + Ser + '><output:method value="html"/><output:indent value="no"/>' +
       '<output:version value="+5.0"/></output:serialization-parameters>'')/*)', 'the element form: version +5.0');
-    Code('unsupported', 'serialize(1, map{''suppress-indentation'':QName('''', ''a'')})',
-      'suppress-indentation');
-    Code('unsupported', 'serialize(1, map{''method'':''adaptive''})', 'the adaptive method');
+    Code('1', 'serialize(1, map{''suppress-indentation'':QName('''', ''a'')})', 'suppress-indentation');
+    Code('1', 'serialize(1, map{''method'':''adaptive''})', 'the adaptive method');
     Code('unsupported', 'serialize(1, map{''method'':QName(''urn:x'', ''m'')})', 'a vendor method');
     Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
       '<output:indent value="yes"><x/></output:indent></output:serialization-parameters>'')/*)',
@@ -1801,6 +1918,8 @@ begin
   RegisterTest('XPathMaps.SerializeJsonNesting', TestSerializeJsonNesting);
   RegisterTest('XPathMaps.SerializeJsonLarge', TestSerializeJsonLarge);
   RegisterTest('XPathMaps.SerializeErrors', TestSerializeErrors);
+  RegisterTest('XPathMaps.SerializeAdaptive', TestSerializeAdaptive);
+  RegisterTest('XPathMaps.SerializeSuppress', TestSerializeSuppress);
 end;
 
 end.

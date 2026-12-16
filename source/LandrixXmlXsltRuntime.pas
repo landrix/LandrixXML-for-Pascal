@@ -4034,6 +4034,15 @@ begin
           LandrixXmlUtf8ToString(Bad) + '"');
       Props.AddCDataElements(Names);
     end;
+    { suppress-indentation: the same }
+    if Instr.SuppressAvt <> nil then
+    begin
+      V := EvalAvt(Instr, Instr.SuppressAvt, Focus);
+      if not XsltCDataNames(V, Instr.ScopePrefixes, Instr.ScopeUris, Names, Bad) then
+        Fail(Instr, 'XTDE0030', 'not a QName (or its prefix is not declared) in suppress-indentation: "' +
+          LandrixXmlUtf8ToString(Bad) + '"');
+      Props.AddElementNames('suppress-indentation', Names);
+    end;
     for I := 0 to Integer(Length(Instr.OutputNames)) - 1 do
     begin
       V := Trim8(EvalAvt(Instr, Instr.OutputAvts[I], Focus));

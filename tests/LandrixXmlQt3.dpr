@@ -17,6 +17,7 @@
     resource URI ENC FILE  the text resource URI has the bytes of FILE
                        (ENC its encoding, - for none)
     ns PREFIX URI
+    assertns PREFIX URI  a namespace of the checks and values only
     profile saxon      the Saxon profile (else XPath 2.0)
     serialize          write the content of the nodes in the values
     param NAME EXPR    $NAME is the value of EXPR
@@ -293,6 +294,9 @@ type
     ResourceFiles: array of string;
     NsPrefixes: TLandrixXmlUtf8Array;
     NsUris: TLandrixXmlUtf8Array;
+    { declared after the expression is compiled (assertns) }
+    AssertNsPrefixes: TLandrixXmlUtf8Array;
+    AssertNsUris: TLandrixXmlUtf8Array;
     { the static base URI ('' none) }
     BaseUri: TLandrixXmlUtf8;
     ParamNames: TLandrixXmlUtf8Array;
@@ -925,6 +929,9 @@ begin
         on E: Exception do
           PutError('R', E);
       end;
+      { the namespaces of the checks and values only }
+      for I := 0 to Integer(Length(C.AssertNsPrefixes)) - 1 do
+        R.Context.AddNamespace(C.AssertNsPrefixes[I], C.AssertNsUris[I]);
       if Ok then
         for I := 0 to Integer(Length(C.Checks)) - 1 do
           try
@@ -1014,6 +1021,12 @@ begin
         Rest := Split(Rest, Name);
         Add(C.NsPrefixes, Unesc(Name));
         Add(C.NsUris, Unesc(Rest));
+      end
+      else if Head = 'assertns' then
+      begin
+        Rest := Split(Rest, Name);
+        Add(C.AssertNsPrefixes, Unesc(Name));
+        Add(C.AssertNsUris, Unesc(Rest));
       end
       else if Head = 'base' then
         C.BaseUri := Unesc(Rest)

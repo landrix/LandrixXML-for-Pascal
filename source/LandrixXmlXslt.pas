@@ -201,10 +201,11 @@ type
     procedure SetParameterXPath(const Name, Expression: TLandrixXmlUtf8);
     procedure ClearParameters;
     { overrides of xsl:output (indent, method, omit-xml-declaration, ...;
-      cdata-section-elements as Clark names, the namespace URI in braces
-      before the local name, separated by spaces, as in JAXP); raises for
-      what xsl:output does not accept (xecUnsupported, and
-      xecInvalidArgument for a name XSLT 2.0 does not define) }
+      cdata-section-elements and suppress-indentation as Clark names, the
+      namespace URI in braces before the local name, separated by spaces,
+      as in JAXP); raises for what xsl:output does not accept
+      (xecUnsupported, and xecInvalidArgument for a name xsl:output does
+      not define) }
     procedure SetOutputProperty(const Name, Value: TLandrixXmlUtf8);
     procedure ClearOutputProperties;
     { Runs the stylesheet on Source (its document node is the initial

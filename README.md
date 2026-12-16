@@ -839,6 +839,52 @@ without such a comment and on a comment without an entry.
   Saxon writes the character (cases in
   `tests/data/xpath/serializejson/ours.txt`) (mark `json-mapped-encoding`).
 
+- The `adaptive` output method writes a free-standing attribute node as
+  the `xml` method writes it in a start tag, `name="value"` escaped as
+  there (`&#34;` for a quotation mark), with the character map, the
+  normalization form, character references for characters the encoding
+  lacks, SESU0007 for an encoding the `xml` method does not write and
+  the parameter checks of the `xml` method (SEPM0009 for `standalone`
+  with `omit-xml-declaration`, SEPM0010 for `undeclare-prefixes`), which
+  an element node gets as well (Serialization 3.1 section 10: "as if it
+  had a containing element node"); Saxon writes `&quot;`, ignores the
+  other parameters and makes neither check for a node of the adaptive
+  method (cases in `tests/data/xpath/serializeadaptive/ours.txt`) (mark
+  `adaptive-attribute`).
+- `serialize` with an options map takes the `item-separator` `#absent`
+  as that string, as any other (F&O 3.1 section 14.7.3: an `xs:string?`
+  whose default is absent); Saxon takes it as no `item-separator` (a
+  space between atomic values of the `xml` and `text` methods, a
+  newline with `adaptive`) (cases in
+  `tests/data/xpath/serializeadaptive/ours.txt`) (mark
+  `serialize-item-separator-absent`).
+- The `adaptive` output method applies the normalization form to the
+  quoted string as written (the Text output method, Serialization 3.1
+  section 10); Saxon does not normalize it (cases in
+  `tests/data/xpath/serializeadaptive/ours.txt`) (mark
+  `adaptive-normalization`).
+- The `adaptive` output method writes the byte order mark once at the
+  start, not again before each node (Serialization 3.1 section 10.1.12:
+  the parameter is not passed on to the `xml` method); Saxon writes it
+  before every node and not before other items (cases in
+  `tests/data/xpath/serializeadaptive/ours.txt`) (mark
+  `adaptive-byte-order-mark`).
+- The `xhtml` output method with an `html-version` below 5 suppresses the
+  indentation of an element in the XHTML namespace only for a name in
+  `suppress-indentation` in that namespace (Serialization 3.1 section
+  6.1.4: a name in no namespace matches it only for HTML5); Saxon also
+  takes `div` in no namespace for the XHTML `div` (cases in
+  `tests/data/xpath/suppressindent/ours.txt`) (mark
+  `suppress-indentation-xhtml`).
+- The `html` and `xhtml` output methods add no white space before a
+  comment or processing instruction inside an element of
+  `suppress-indentation` (Serialization 3.1 sections 6.1.4 and 7.4.3:
+  "Whitespace characters MUST NOT be added in the content of an
+  element" named there); Saxon starts a new indented line before one
+  that follows an element (cases in
+  `tests/data/xpath/suppressindent/ours.txt`) (mark
+  `suppress-indentation-comment`).
+
 ## Limitations
 
 - **No DTD processing.** A `<!DOCTYPE>` is skipped and reported, but not
@@ -1180,7 +1226,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,302 pass today. The XPath 3.0 parts it has so far:
+  20,339 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -1269,8 +1315,33 @@ Differences from Xerces, also on purpose:
   2026-12-15). An `xs:untypedAtomic` value of `method` or
   `json-node-output-method` is taken as a string, as in Saxon (decided
   2026-12-15; XPath 3.1 section 3.1.5.2 asks for XPTY0117 because the
-  type is a union with `xs:QName`). The method `adaptive`, `suppress-indentation` and the
-  other properties of XSLT 3.0 raise an unsupported error. Of XPath 3.1 the union type `xs:numeric` (xs:double,
+  type is a union with `xs:QName`). The method `adaptive`
+  (Serialization 3.1 section 10, also in the element form) writes maps
+  and arrays without recursion (any depth; an element node goes through
+  the `xml` method, whose depth the stack limits as there): strings
+  quoted with doubled quotation marks, `true()` and `false()`, integers
+  and decimals as `fn:string` writes them, doubles in the form `1.0e0`
+  (the shortest one that reads back, at least two digits), other atomic
+  values as `xs:TYPE("value")` of their primitive type (`xs:duration`
+  for its subtypes), `xs:QName` as `Q{uri}local`, arrays `[a,(b,c)]`,
+  maps `map{k:v}`, functions `fn:abs#1` and `(anonymous-function)#2`,
+  and nodes with the `xml` method (each node a document of its own,
+  `indent` as there; `version`, `encoding` and the other `xml` checks
+  only when a node is written, for an attribute node too); items separated by a newline unless
+  `item-separator` says otherwise; a character map and the normalization
+  form apply to strings, characters the encoding lacks are written as
+  they are (implementation-defined). `suppress-indentation` (map: a
+  sequence of `xs:QName`; element form, `xsl:output` and
+  `xsl:result-document`: names separated by white space, a name without
+  prefix in the default namespace, `Q{uri}local` too) keeps the `xml`,
+  `html` and `xhtml` methods from adding white space inside the named
+  elements (html and xhtml: also by local name without regard to case
+  when both are in no namespace; html: a name in no namespace also
+  matches the element of that name in the XHTML namespace). In XSLT
+  `suppress-indentation` is accepted on `xsl:output` and
+  `xsl:result-document` whatever the stylesheet's `version`. The other
+  properties of XSLT 3.0 (`build-tree`, `parameter-document`, ...)
+  raise an unsupported error. Of XPath 3.1 the union type `xs:numeric` (xs:double,
   xs:float, xs:decimal and the types derived from them) in sequence
   types, `cast as`, `castable as` and its constructor function: a
   number keeps its type, anything else is cast to xs:double (FORG0001

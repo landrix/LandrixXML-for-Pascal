@@ -1,0 +1,73 @@
+; Cases where this library follows the specification instead of Saxon;
+; expected.txt holds Saxon's results.
+;
+; Saxon difference: serialize-map-empty. The empty sequence as the value
+; of an option of the map form of fn:serialize gives its default (F&O 3.1,
+; fn:serialize); Saxon raises XPTY0004 for item-separator.
+# serialize((1, 2), map{'method':'adaptive','item-separator':()})
+xs:string 1\x0A2
+;
+; Saxon difference: adaptive-attribute. A free-standing attribute node is
+; serialized "as if it had a containing element node" (Serialization 3.1
+; section 10), so as the xml method writes it in a start tag: escaped as
+; there, with the character map, the normalization form and character
+; references for characters the encoding does not have (an encoding the
+; xml method does not write is SESU0007). Saxon writes a quotation mark as
+; &quot; and the value without the character map, the normalization and
+; character references.
+# serialize(parse-xml('<a b="1&quot;"/>')/a/@b, map{'method':'adaptive'})
+xs:string b="1&#34;"
+# serialize(/r/a/@x, map{'method':'adaptive','use-character-maps':map{'1':'Z'}})
+xs:string x="Z"
+# serialize(parse-xml('<a b="é"/>')/a/@b, map{'method':'adaptive','encoding':'US-ASCII'})
+xs:string b="&#xe9;"
+# string-to-codepoints(serialize(parse-xml('<a b="e&#769;"/>')/a/@b, map{'method':'adaptive','normalization-form':'NFC'}))
+xs:integer 98
+xs:integer 61
+xs:integer 34
+xs:integer 233
+xs:integer 34
+# serialize(/r/a/@x, map{'method':'adaptive','encoding':'foo'})
+error SESU0007
+; The parameter checks of the xml method apply to such an attribute as to
+; an element node (SEPM0010 for undeclare-prefixes with XML 1.0, SEPM0009
+; for standalone without the XML declaration); Saxon checks neither for a
+; node of the adaptive method.
+# serialize(/r/a/@x, map{'method':'adaptive','undeclare-prefixes':true()})
+error SEPM0010
+# serialize(/r/a/@x, map{'method':'adaptive','standalone':true(),'omit-xml-declaration':true()})
+error SEPM0009
+# serialize(/r/a, map{'method':'adaptive','undeclare-prefixes':true()})
+error SEPM0010
+# serialize(/r/a, map{'method':'adaptive','standalone':true(),'omit-xml-declaration':true()})
+error SEPM0009
+;
+; Saxon difference: adaptive-normalization. A string is serialized "using
+; the Text output method" (section 10), which applies normalization-form;
+; Saxon does not normalize it.
+# string-to-codepoints(serialize(codepoints-to-string((101, 769)), map{'method':'adaptive','normalization-form':'NFC'}))
+xs:integer 34
+xs:integer 233
+xs:integer 34
+;
+; Saxon difference: adaptive-byte-order-mark. byte-order-mark applies to
+; the adaptive method itself and is not passed down to the methods it
+; delegates to (section 10.1.12): one byte order mark at the start; Saxon
+; writes one before each node and none before other items.
+# string-to-codepoints(serialize(1, map{'method':'adaptive','byte-order-mark':true()}))
+xs:integer 65279
+xs:integer 49
+# index-of(string-to-codepoints(serialize((1, /r/a, /r/a), map{'method':'adaptive','byte-order-mark':true()})), 65279)
+xs:integer 1
+;
+; Saxon difference: serialize-item-separator-absent. item-separator in the
+; options map is an xs:string? whose default is absent (F&O 3.1 section
+; 14.7.3): '#absent' is a string as any other. Saxon takes it as no
+; item-separator (a space for the xml and text methods, a newline for
+; adaptive).
+# serialize((1, 2), map{'method':'adaptive','item-separator':'#absent'})
+xs:string 1#absent2
+# serialize((1, 2), map{'item-separator':'#absent'})
+xs:string 1#absent2
+# serialize((1, 2), map{'method':'text','item-separator':'#absent'})
+xs:string 1#absent2

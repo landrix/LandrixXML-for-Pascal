@@ -388,7 +388,12 @@ class Gen:
                 # map entries is not Saxon's)
                 "serialize(%s, map { 'method' : 'json', 'indent' : %s })"
                 % (self.pick(["[%s, %s]" % (a, b), "array { %s }" % a, "map { 'k' : %s }" % a,
-                              "map { 'k' : [%s] }" % b]), self.pick(["true()", "false()"]))])
+                              "map { 'k' : [%s] }" % b]), self.pick(["true()", "false()"])),
+                # the adaptive output method (maps of one entry, as above)
+                "serialize(%s, map { 'method' : 'adaptive'%s })"
+                % (self.pick([a, "[%s, %s]" % (a, b), "array { %s }" % a, "map { 'k' : %s }" % a,
+                              "map { 'k' : [%s] }" % b]),
+                   self.pick(["", ", 'item-separator' : '|'", ", 'indent' : true()"]))])
         if c == 13:
             # the higher-order functions with inline callbacks
             return "%s(%s, function($x) { %s })" % (self.pick(["for-each", "filter"]), self.gen("seq", d),

@@ -169,10 +169,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "XSLT: the specification, not Saxon", marks `serialize-map-empty`,
   `serialize-map-codes`, `serialize-map-indent`,
   `serialize-map-html-version`, `json-mapped-encoding`,
-  `json-encoding-check`, `serialize-params-schema`). The method
-  `adaptive` and `suppress-indentation` still raise an unsupported error
-  (FOER0000).
+  `json-encoding-check`, `serialize-params-schema`).
   In the Saxon profile 20,302 of 20,950 QT3 cases pass (was 20,253).
+- The `adaptive` output method of `serialize` (Serialization 3.1
+  section 10; map and element form, `xppSaxon` profile): maps and arrays
+  without recursion (100,000 levels are tested; element nodes go through
+  the `xml` method and its stack limit), strings quoted, booleans
+  `true()`/`false()`, integers and decimals as `fn:string` writes them,
+  doubles `1.0e0` (shortest form that reads back), other atomic values
+  `xs:TYPE("value")`, QNames
+  `Q{uri}local`, arrays, maps, function items `name#arity`, nodes with
+  the `xml` method; `item-separator` (newline by default), character
+  maps, normalization and `byte-order-mark`. Was an unsupported error.
+- `suppress-indentation` for the `xml`, `html` and `xhtml` methods: in
+  `serialize` (map: `xs:QName*`; element form: names, SEPM0017 for an
+  undeclared prefix), on `xsl:output` (the union of every one, XTSE0020
+  for a bad name) and on `xsl:result-document` (an attribute value
+  template added to the output definition's, XTDE0030 at run time);
+  `TLandrixXmlXsltTransformer.SetOutputProperty` takes it as Clark
+  names. Was an unsupported error.
+  Six places follow the specification instead of Saxon (README list
+  "XSLT: the specification, not Saxon", marks `adaptive-attribute`,
+  `adaptive-normalization`, `adaptive-byte-order-mark`,
+  `serialize-item-separator-absent`, `suppress-indentation-xhtml`,
+  `suppress-indentation-comment`). A character map of the `xml`,
+  `xhtml` and `html` methods is looked up by binary search (was linear
+  per character), and `serialize` stops at 1 GB of output (after the
+  conversion from ISO-8859-1 too) with a limit error (FOER0000), also
+  for a character map that writes long strings in an attribute value;
+  the output of a stylesheet to a stream has no such limit.
+  The QT3 runner declares the `map` and `array` prefixes for the
+  assertions. In the Saxon profile 20,339 of 20,950 QT3 cases pass (was
+  20,302).
 - `TLandrixXmlXPathStaticContext.BaseUri`: the static base URI (default
   '': none), bound when an expression is compiled and kept by its
   function items wherever they are called. `static-base-uri()` returns

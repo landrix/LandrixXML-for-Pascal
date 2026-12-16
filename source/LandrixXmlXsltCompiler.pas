@@ -299,9 +299,9 @@ type
     HrefAvt: TXsltAvt;
     OutputNames: TLandrixXmlUtf8Array;
     OutputAvts: array of TXsltAvt;
-    { cdata-section-elements (nil if absent): added to the output
-      definition's }
-    CDataAvt: TXsltAvt;
+    { cdata-section-elements and suppress-indentation (nil if absent):
+      added to the output definition's }
+    CDataAvt, SuppressAvt: TXsltAvt;
     { a literal result element, xsl:element, xsl:copy: the attribute sets
       it uses (an xskUseAttributeSets, owned; nil if none);
       xskUseAttributeSets: the names (Clark) and, resolved, the
@@ -3563,13 +3563,16 @@ begin
         AddMapRef(TXPathOutputProperties(Result.MapProps), M, E, V);
         Continue;
       end;
-      if L = 'cdata-section-elements' then
+      if (L = 'cdata-section-elements') or (L = 'suppress-indentation') then
       begin
-        Result.CDataAvt := CompileAvt(M, E, V, Scope);
-        if Result.CDataAvt.IsLiteral and not XsltCDataNames(LiteralOf(Result.CDataAvt), Result.ScopePrefixes,
-          Result.ScopeUris, V, Bad) then
-          Fail(M, E, 'XTSE0020', 'not a QName (or its prefix is not declared) in cdata-section-elements: "' +
-            LandrixXmlUtf8ToString(Bad) + '"');
+        A := CompileAvt(M, E, V, Scope);
+        if L = 'cdata-section-elements' then
+          Result.CDataAvt := A
+        else
+          Result.SuppressAvt := A;
+        if A.IsLiteral and not XsltCDataNames(LiteralOf(A), Result.ScopePrefixes, Result.ScopeUris, V, Bad) then
+          Fail(M, E, 'XTSE0020', 'not a QName (or its prefix is not declared) in ' + LandrixXmlUtf8ToString(L) +
+            ': "' + LandrixXmlUtf8ToString(Bad) + '"');
         Continue;
       end;
       if L = 'output-version' then
@@ -6856,7 +6859,7 @@ begin
       AddMapRef(Target, M, D.Element, M.Tree.ValueUtf8(I));
       Continue;
     end;
-    if L = 'cdata-section-elements' then
+    if (L = 'cdata-section-elements') or (L = 'suppress-indentation') then
     begin
       { the union of every xsl:output's }
       Prefixes := M.Tree.InScopePrefixesUtf8(D.Element);
@@ -6864,9 +6867,9 @@ begin
       for K := 0 to Integer(Length(Prefixes)) - 1 do
         M.Tree.LookupNamespace(D.Element, Prefixes[K], Uris[K]);
       if not XsltCDataNames(M.Tree.ValueUtf8(I), Prefixes, Uris, V, Bad) then
-        Fail(M, D.Element, 'XTSE0020', 'not a QName (or its prefix is not declared) in cdata-section-elements: "' +
-          LandrixXmlUtf8ToString(Bad) + '"');
-      Target.AddCDataElements(V);
+        Fail(M, D.Element, 'XTSE0020', 'not a QName (or its prefix is not declared) in ' +
+          LandrixXmlUtf8ToString(L) + ': "' + LandrixXmlUtf8ToString(Bad) + '"');
+      Target.AddElementNames(L, V);
       Continue;
     end;
     V := Trim8(M.Tree.ValueUtf8(I));

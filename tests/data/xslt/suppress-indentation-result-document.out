@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<r>
+   <a><x><y/></x></a>
+   <b><x><y/></x></b>
+   <c><x><y/></x></c>
+   <d>
+      <x>
+         <y/>
+      </x>
+   </d>
+</r>
