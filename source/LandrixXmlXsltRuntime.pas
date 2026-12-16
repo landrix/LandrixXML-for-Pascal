@@ -434,6 +434,7 @@ type
     procedure ComputedName(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Element: Boolean;
       out Uri, Prefix, Local: TLandrixXmlUtf8);
     procedure CopyInstr(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    procedure CopyFocus(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure ExecCore(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoText(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
     procedure DoValueOf(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -3297,25 +3298,55 @@ begin
   Walk(Root, 0);
 end;
 
-{ xsl:copy: a shallow copy of the context item }
+{ xsl:copy: a shallow copy of the context item, or of the item select
+  gives (XSLT 3.0; nothing for none, XTTE3180 for more than one), which
+  is the focus of the body then, without a current template rule (as in
+  xsl:for-each: xsl:next-match and xsl:apply-imports are XTDE0560) }
 procedure TRun.CopyInstr(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  S: TLandrixXmlXPathSequence;
+  SavedRule: TXsltRule;
+begin
+  if Instr.Select = nil then
+  begin
+    CopyFocus(Instr, Focus, Mode, R);
+    Exit;
+  end;
+  S := Eval(Instr, Instr.Select, Focus);
+  if S.Count = 0 then
+    Exit;
+  if S.Count > 1 then
+    Fail(Instr, 'XTTE3180', 'the select of xsl:copy gives more than one item');
+  SavedRule := FRule;
+  FRule := nil;
+  try
+    CopyFocus(Instr, ItemFocus(S.Items[0], 1, 1), Mode, R);
+  finally
+    FRule := SavedRule;
+  end;
+end;
+
+{ xsl:copy of the item of Focus }
+procedure TRun.CopyFocus(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   T: TLandrixXmlXPathTree;
   Base, I, K: Integer;
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Uri: TLandrixXmlUtf8;
+  F: TLandrixXmlXPathFocus;
 begin
   Prefixes := nil;
   Uris := nil;
-  if Focus.Node < 0 then
+  F := Focus;
+  if F.Node < 0 then
   begin
-    if Focus.Item.Count = 0 then
+    if F.Item.Count = 0 then
       Fail(Instr, 'XTTE0945', 'xsl:copy without a context item');
-    R.Item(Focus.Item.Items[0], False);
+    R.Item(F.Item.Items[0], False);
     Exit;
   end;
-  T := FEvaluator.TreeOfNode(Focus.Node, Base);
-  I := Focus.Node - Base;
+  T := FEvaluator.TreeOfNode(F.Node, Base);
+  I := F.Node - Base;
   case T.Kind[I] of
     xnkDocument:
       { a document node of its own (an attribute in it is XTDE0420; in a
@@ -3323,7 +3354,7 @@ begin
         text in it as in xsl:document) }
       begin
         FDocumentRaw := True;
-        R.Item(BodyDocument(Instr.Body, T.BaseUri, Focus, Mode).Items[0], False);
+        R.Item(BodyDocument(Instr.Body, T.BaseUri, F, Mode).Items[0], False);
       end;
     xnkElement:
       begin
@@ -3346,12 +3377,12 @@ begin
         end;
         { use-attribute-sets applies to an element only }
         if Instr.UseSets <> nil then
-          DoUseAttributeSets(Instr.UseSets, Focus, Mode, R);
-        Exec(Instr.Body, Focus, Mode, R);
+          DoUseAttributeSets(Instr.UseSets, F, Mode, R);
+        Exec(Instr.Body, F, Mode, R);
         R.EndElement;
       end;
   else
-    CopyNode(Focus.Node, R);
+    CopyNode(F.Node, R);
   end;
 end;
 

@@ -254,7 +254,13 @@ end;
 ISO Schematron with the `xslt2` query binding is compiled when it is
 loaded (`LoadFromSchematronFile`); `tools/sch-compile.py` or
 `TLandrixXmlSchematronCompiler` can also compile it once into a rule file
-for `LoadFromFile`. A validation ends in one of five ways:
+for `LoadFromFile`. The expressions of the rules are those of the
+`xppSaxon` profile (see the XPath section): also function items, maps,
+arrays and the JSON functions (`parse-json`, `json-to-xml`,
+`xml-to-json`; no text resources are registered, so `json-doc` and
+`unparsed-text` raise `FOUT1170`); an array in `value-of` is its
+members, a map there or an array as a test is a dynamic error of that
+check (see below). A validation ends in one of five ways:
 
 | Outcome | How it shows |
 |---|---|
@@ -420,7 +426,10 @@ not serialized; where Saxon keeps it in a node built in a sequence or
 in a temporary tree it is rejected as unsupported when the instruction
 runs), `xsl:if`, `xsl:choose`,
 `xsl:for-each`, `xsl:sequence`, `xsl:copy` and `xsl:copy-of` (also with
-`copy-namespaces="no"`, the namespaces as Saxon writes them),
+`copy-namespaces="no"`, the namespaces as Saxon writes them; `xsl:copy`
+also with the `select` of XSLT 3.0: the item it gives is copied and is
+the focus of the content, none gives nothing, more than one is
+`XTTE3180`),
 `xsl:document`, `xsl:comment`, `xsl:processing-instruction`,
 `xsl:message`, `xsl:number` (also English words, ordinals, `lang` and
 `letter-value`; Saxon HE numbers in English whatever the language),
@@ -542,6 +551,27 @@ a run: the API gives trees, text and messages only. A parameter set with
 `SetParameterXPath` may be one (evaluated anew in each run). A global
 variable is not in scope in its own declaration (`XPST0008`, as the W3C
 XSLT test suite expects).
+Maps and arrays (see the XPath section below) work in the same places,
+with the map and array functions, the JSON functions, `serialize` with an
+options map and `random-number-generator`, also in `use-when`: the types
+`map(*)`, `map(K, V)`, `array(*)` and `array(T)` in `as` (a value of
+another type is the type error of the declaration, nothing inside is
+converted; a map or array coerced to a function type is called as that
+function), in global and local variables, template, tunnel and
+stylesheet parameters (`SetParameterXPath`) and `xsl:iterate`. An array
+in a result tree or where it is atomized is its members, flattened (in
+an attribute value template, `xsl:value-of`, a sort or grouping key, a
+key, `xsl:number value`); a map is treated as a function item
+(`XTDE0450`, `SENR0001`, `FOTY0013` as above, `FOTY0014` for `string()`),
+as in Saxon (cases `tests/data/xslt/map-*`, `array-*`, `json-*` and
+`err-map-*`). At the top of an `xsl:message` a map is written as
+`map(*)` and an array as its members. `use-when` reads no documents or
+text resources (implementation-defined): `doc-available()` is false
+there and `doc()`, `json-doc()` and `unparsed-text()` fail
+(`FODC0002` for documents, `FOUT1170` for text resources).
+Not yet: `xsl:map`, `xsl:map-entry`, `xsl:array`, the `json` and
+`adaptive` output methods of `xsl:output`, static variables and
+parameters.
 A version above 3.0 means forwards compatible processing as in Saxon (an
 unknown declaration is ignored, an unknown instruction runs its
 `xsl:fallback` and is `XTSE0010` without one, unknown attributes of XSLT
@@ -639,9 +669,11 @@ without such a comment and on a comment without an entry.
 - `xsl:next-match` in the body of `xsl:key` is `XTDE0560`; Saxon runs it
   (mark `key-rule`).
 - `xsl:apply-templates` that selects an atomic value or a function item
-  is `XTTE0520`; Saxon passes it to the built-in rule as XSLT 3.0 does
-  (case `tests/data/xslt/function-item-apply-templates`, our result in
-  its `.ours` file) (mark `apply-templates-atomic`).
+  (also a map or an array) is `XTTE0520`; Saxon passes it to the
+  built-in rule as XSLT 3.0 does (cases
+  `tests/data/xslt/function-item-apply-templates`,
+  `apply-templates-map` and `apply-templates-array`, our results in
+  their `.ours` files) (mark `apply-templates-atomic`).
 - `xsl:result-document` in the content of `xsl:attribute` (a temporary
   output state) is `XTDE1480`; Saxon writes the document, or reports
   `XTDE1490` when it has no `href` of its own and the principal result
@@ -1849,19 +1881,20 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 2.0 the XSLT units cover: of its 14,601 cases 5,761 are XSLT 1.0
+  XSLT 2.0 the XSLT units cover: of its 14,601 cases 5,924 are XSLT 1.0
   or 2.0 cases, or XSLT 3.0 cases of the test sets `iterate`, `mode`,
-  `initial-mode`, `higher-order-functions` and `function-lookup` and
-  37 XSLT 3.0 cases of other sets that are about function items (the
-  parts of XSLT 3.0 being added; the other sets
+  `initial-mode`, `higher-order-functions`, `function-lookup`,
+  `json-to-xml` and `xml-to-json`, and 71 XSLT 3.0 cases of other sets
+  that are about function items, maps and arrays or `xsl:copy` with
+  `select` (the parts of XSLT 3.0 being added; the other sets
   follow one by one; a case that needs `on-multiple-match="recover"`
   runs, as Saxon takes the last matching rule; an XSLT 3.0 case without
   a source document and an initial template or mode starts with the
   template `xsl:initial-template`), without a feature the catalog names that this
   library leaves out (schema awareness, streaming, the namespace axis,
   DTDs and the like);
-  5,461 of them pass and 38 more raise an error where one is expected,
-  but with another code. 65 use an instruction or option that is not
+  5,624 of them pass and 38 more raise an error where one is expected,
+  but with another code. 68 use an instruction or option that is not
   supported yet and are rejected as such, and 46 expect a result the
   harness cannot check (an assertion on a serialization error, on
   messages or warnings, or on the type of a result). The test set

@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><out><a>1|2|3|4</a><b x="1 2 z" y="p-q"/><c>1 2||a b</c><d>1 2 3<x k="1">t</x></d><e k="1"><x k="1">t</x></e><f>123a b</f><g><k>1 2</k><k>2 2</k><k>3 1</k></g><h><?p x 1?><!--1 2--><e/></h><i>1 2 3 ab true true true</i><j>B1.5 xy 12</j><k>1 2;2 2;1 2;3;</k><l><x k="1">t</x></l></out>

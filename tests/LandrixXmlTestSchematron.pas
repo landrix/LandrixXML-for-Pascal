@@ -868,6 +868,60 @@ begin
   end;
 end;
 
+{ Maps, arrays and the JSON functions in rules: a rule context with a
+  lookup in parsed JSON, a global let holding a map, a rule function
+  with an array parameter and a map result, lets, tests and messages; an
+  array in value-of is its members, a map in value-of (no atomization)
+  and an array as a test (no effective boolean value) are dynamic errors
+  of that check only. }
+procedure TestMapsArrays;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+  S: string;
+  I: Integer;
+begin
+  Rules := SmallRules(
+    '<ns prefix="map" uri="http://www.w3.org/2005/xpath-functions/map"/>' +
+    '<ns prefix="array" uri="http://www.w3.org/2005/xpath-functions/array"/>' +
+    '<let name="idx" value="map:merge(for $i in 1 to 3 return map{$i: ''v'' || $i})" line="1"/>' +
+    '<function name="p:conf" as="map(xs:string, xs:integer)" line="2"><param name="m" as="array(xs:integer)"/>' +
+    '<result value="map{''n'': array:size($m)}"/></function>' +
+    '<pattern id="A"><rule context="p:a[parse-json(@j)?ok]" id="" line="3">' +
+    '<let name="j" value="parse-json(@j)"/>' +
+    '<assert id="A1" flag="fatal" role="" test="$j?n = 3" line="4">' +
+    '<text>list=</text><value-of select="$j?list"/><text> json=</text>' +
+    '<value-of select="serialize($j, map{''method'': ''json''})"/></assert>' +
+    '<report id="A2" flag="" role="" test="map:contains($idx, xs:integer($j?n))" line="5">' +
+    '<text>idx=</text><value-of select="$idx(xs:integer($j?n))"/><text> n=</text>' +
+    '<value-of select="p:conf([1, 2, 3])?n"/></report>' +
+    '<report id="A3" flag="" role="" test="true()" line="6"><text>v=</text><value-of select="$j"/></report>' +
+    '<assert id="A4" flag="fatal" role="" test="[]" line="7"><text>ebv</text></assert>' +
+    '<report id="A5" flag="" role="" test="exists(json-to-xml(@j)//*[@key = ''n''])" line="8">' +
+    '<value-of select="xml-to-json(json-to-xml(@j)/*/*[@key = ''list''])"/></report>' +
+    '</rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p"><p:a j=''{"ok":true,"n":2,"list":[1,2]}''/>' +
+      '<p:a j=''{"ok":false}''/></p:r>'));
+    V.ValidateTree(Tree);
+    S := '';
+    for I := 0 to V.ResultCount - 1 do
+      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' ' +
+        LandrixXmlUtf8ToString(V.Results[I].Message) + ' / ';
+    CheckEqualsStr('A1  list=1 2 json={"ok":true,"n":2,"list":[1,2]} / A2  idx=v2 n=3 / ' +
+      'A3 FOTY0013 FOTY0013: a map cannot be atomized / ' +
+      'A4 FORG0006 FORG0006: no effective boolean value for array(*) / A5  [1,2] / ', S, 'results');
+    Check(V.Incomplete, 'the dynamic errors make the run incomplete');
+  finally
+    Tree.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 procedure TestLoadErrors;
 var
   Rules: TLandrixXmlSchematronRules;
@@ -1488,6 +1542,7 @@ begin
   RegisterTest('Schematron.DateContext', TestDateContext);
   RegisterTest('Schematron.ReviewEdges', TestReviewEdges);
   RegisterTest('Schematron.FunctionItems', TestFunctionItems);
+  RegisterTest('Schematron.MapsArrays', TestMapsArrays);
   RegisterTest('Schematron.ContextErrors', TestContextErrors);
   RegisterTest('Schematron.CompilerDocuments', TestCompilerDocuments);
   RegisterTest('Schematron.Svrl', TestSvrl);

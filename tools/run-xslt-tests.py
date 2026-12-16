@@ -15,7 +15,7 @@ follow set by set; such a case without a source document and an initial
 template or mode starts with xsl:initial-template); an
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
-not provided (streaming, schema awareness, XPath 3.1, XML 1.1, dynamic evaluation, the namespace axis,
+not provided (streaming, schema awareness, XML 1.1, dynamic evaluation, the namespace axis,
 disable-output-escaping, DTD processing, HTML 4, the xml-stylesheet
 processing instruction); no other implementation-defined dependency
 except the Unicode version and HTML 5 as the default. The
@@ -88,13 +88,17 @@ TIMEOUT = 60
 
 SPECS = {"XSLT10+", "XSLT20+", "XSLT20"}
 # the test sets whose XSLT 3.0 cases are applicable too (named in the
-# baseline header): xsl:iterate, xsl:mode and the function items
-# (higher-order functions, function-lookup)
-XSLT30_SETS = {"iterate", "mode", "initial-mode", "higher-order-functions", "function-lookup"}
+# baseline header): xsl:iterate, xsl:mode, the function items
+# (higher-order functions, function-lookup) and the JSON functions
+XSLT30_SETS = {"iterate", "mode", "initial-mode", "higher-order-functions", "function-lookup",
+               "json-to-xml", "xml-to-json"}
 SPECS30 = {"XSLT30+", "XSLT30"}
 # XSLT 3.0 cases of other test sets that are about function items (inline
 # functions, function references, dynamic calls, the higher-order
-# functions) and need no other XSLT 3.0 feature
+# functions), maps, arrays and the JSON functions, or xsl:copy with
+# select, and need no other XSLT 3.0 feature (the sets maps and arrays
+# need xsl:map, static variables or templates for atomic values for most
+# of their cases)
 XSLT30_CASES = {
     "analyze-string/analyze-string-037", "analyze-string/analyze-string-097",
     "analyze-string/analyze-string-097a", "error/error-0450a", "error/error-0640k",
@@ -108,12 +112,24 @@ XSLT30_CASES = {
     "seqtor/seqtor-043c", "seqtor/seqtor-043d", "seqtor/seqtor-043e", "seqtor/seqtor-043g",
     "seqtor/seqtor-043h", "seqtor/seqtor-043i", "string/string-134", "string/string-135",
     "system-property/system-property-023", "system-property/system-property-024",
-    "variable/variable-0118"
+    "variable/variable-0118",
+    # maps, arrays, JSON
+    "arrays/arrays-303", "arrays/arrays-305", "arrays/arrays-306", "copy/copy-5101",
+    "error/error-3240a", "error/error-3245a", "error/error-3250a", "error/error-3255a",
+    "error/error-3260a", "error/error-3265a", "expression/expression-4301",
+    "function/function-1034", "function-available/function-available-1017", "lre/lre-025",
+    "maps/maps-010", "maps/maps-011", "maps/maps-012", "maps/maps-013", "maps/maps-016",
+    "maps/maps-018", "maps/maps-019", "maps/maps-020", "maps/maps-907", "message/message-0407",
+    "message/message-0408", "strip-space/strip-space-029",
+    # xsl:copy with select
+    "base-uri/base-uri-053", "copy/copy-4501", "copy/copy-4801", "copy/copy-4802",
+    "copy/copy-4803", "copy/copy-4804", "copy/copy-4805", "error/error-3180a"
 }
 # features: provided (True) or not (False); a feature not listed is not
 # provided
 FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": True,
-            "backwards_compatibility": True, "higher_order_functions": True}
+            "backwards_compatibility": True, "higher_order_functions": True,
+            "XPath_3.1": True}
 # test sets left out as a whole, with the reason: unicode-90 never passes
 # the charclass parameter its generated cases need (Saxon fails them too)
 # and runs every code point through regular expressions (the catalog marks

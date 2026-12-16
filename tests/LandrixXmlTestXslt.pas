@@ -304,6 +304,70 @@ begin
   end;
 end;
 
+{ Maps and arrays through the API: an xsl:message writes an array as its
+  members (flattened, as atomized), a map as map(*) (its type, as for a
+  function item its name; the content of such a message is
+  implementation-dependent); stylesheet parameters given as XPath
+  expressions may be maps and arrays, checked against the declared type
+  (XTTE0590). }
+procedure TestMapArrayMessagesAndParameters;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+    ' xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:map="http://www.w3.org/2005/xpath-functions/map"' +
+    ' xmlns:array="http://www.w3.org/2005/xpath-functions/array" exclude-result-prefixes="xs map array">' +
+    '<xsl:output omit-xml-declaration="yes"/>' +
+    '<xsl:param name="p" as="map(xs:string, xs:integer)" select="map{}"/>' +
+    '<xsl:param name="q" as="array(*)" select="[]"/>' +
+    '<xsl:template match="/"><xsl:message select="map{1: 2}"/><xsl:message select="[1, [2, 3]]"/>' +
+    '<xsl:message select="''a'', [1, 2], map{}, [map{}]"/>' +
+    '<r><xsl:value-of select="map:size($p), array:size($q), $p?a"/></r></xsl:template></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(Sheet1), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckEqualsUtf8(U('<r>0 0</r>'), T.TransformToUtf8(Source), 'the defaults');
+    CheckEquals(3, T.MessageCount, 'three messages');
+    if T.MessageCount = 3 then
+    begin
+      CheckEqualsUtf8(U('map(*)'), T.Messages[0].TextUtf8, 'a map');
+      CheckEqualsUtf8(U('1 2 3'), T.Messages[1].TextUtf8, 'an array');
+      CheckEqualsUtf8(U('a 1 2 map(*) map(*)'), T.Messages[2].TextUtf8, 'among other items');
+    end;
+    T.SetParameterXPath(U('p'), U('map{''a'': 3, ''b'': 4}'));
+    T.SetParameterXPath(U('q'), U('[1, [2, 3]]'));
+    CheckEqualsUtf8(U('<r>2 2 3</r>'), T.TransformToUtf8(Source), 'a map and an array as parameters');
+    T.SetParameterXPath(U('p'), U('map{''a'': ''x''}'));
+    try
+      T.TransformToUtf8(Source);
+      FailNotRaised('a map of another type');
+    except
+      on E: ELandrixXmlXPathError do
+        CheckEqualsStr('XTTE0590', E.XPathCode, 'a map of another type');
+    end;
+    T.SetParameterXPath(U('p'), U('map{''a'': 1}'));
+    T.SetParameterXPath(U('q'), U('map{}'));
+    try
+      T.TransformToUtf8(Source);
+      FailNotRaised('a map for an array parameter');
+    except
+      on E: ELandrixXmlXPathError do
+        CheckEqualsStr('XTTE0590', E.XPathCode, 'a map for an array parameter');
+    end;
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
 { Function items do not outlive a run: the API hands out trees, text and
   messages only, so a function item reaches the host as text (a message)
   or not at all. Parameters given as XPath expressions may be function
@@ -936,7 +1000,7 @@ end;
 procedure TestRejected;
 const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
-  Cases: array[0..10] of string = (
+  Cases: array[0..16] of string = (
     '<xsl:accumulator name="a" initial-value="0"/><xsl:template match="/"/>',
     '<xsl:output html-version="5"/><xsl:template match="/"/>',
     '<xsl:output encoding="UTF-16"/><xsl:template match="/"/>',
@@ -947,7 +1011,15 @@ const
     '<xsl:template match="/"><xsl:result-document validation="strict"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
     '<xsl:output build-tree="yes"/><xsl:template match="/"/>',
-    '<xsl:template match="/"><r xsl:type="x"/></xsl:template>');
+    '<xsl:template match="/"><r xsl:type="x"/></xsl:template>',
+    { inherit-namespaces="no" in each spelling, on xsl:copy, xsl:element
+      and a literal result element }
+    '<xsl:template match="/"><xsl:copy select="/*" inherit-namespaces="no"/></xsl:template>',
+    '<xsl:template match="/"><xsl:copy select="/*" inherit-namespaces="false"/></xsl:template>',
+    '<xsl:template match="/"><xsl:copy inherit-namespaces=" 0 "/></xsl:template>',
+    '<xsl:template match="/"><xsl:element name="e" inherit-namespaces="false"/></xsl:template>',
+    '<xsl:template match="/"><r xsl:inherit-namespaces="0"/></xsl:template>',
+    '<xsl:template match="/"><r xsl:inherit-namespaces="false"/></xsl:template>');
 var
   Sheet: TLandrixXmlXsltStylesheet;
   I: Integer;
@@ -2104,6 +2176,7 @@ begin
   RegisterTest('Xslt.NoSource', TestNoSource);
   RegisterTest('Xslt.FunctionItemLifetime', TestFunctionItemLifetime);
   RegisterTest('Xslt.FunctionItemMessages', TestFunctionItemMessages);
+  RegisterTest('Xslt.MapArrayMessagesAndParameters', TestMapArrayMessagesAndParameters);
   RegisterTest('Xslt.Messages', TestMessages);
   RegisterTest('Xslt.SystemProperty', TestSystemProperty);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);

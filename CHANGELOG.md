@@ -232,6 +232,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gives each case the static base URI of its environment (else the URI
   of its test set file): 6 more cases pass in the XPath 2.0 profile
   (15,132 of 15,157).
+- Maps, arrays and the JSON functions across XSLT and Schematron, with
+  Saxon cases: map and array types in `as` of variables, parameters
+  (also tunnel and stylesheet parameters set with `SetParameterXPath`),
+  templates and functions, arrays in result trees and atomized values
+  (their members, flattened), maps raising `XTDE0450`, `SENR0001` or
+  `FOTY0013` as function items do, the map, array and JSON functions,
+  `serialize` with a map and `random-number-generator` in stylesheets,
+  `use-when` and rules. At the top of `xsl:message` a map is written as
+  `map(*)`, an array as its members.
+- XSLT 3.0 `xsl:copy select`: the item it selects is copied and is the
+  focus of the content, without a current template rule (`xsl:next-match`
+  and `xsl:apply-imports` there are `XTDE0560`); none gives nothing, more
+  than one is `XTTE3180`. The attribute was accepted and ignored before.
+- The W3C XSLT runner also runs the XSLT 3.0 sets `json-to-xml` and
+  `xml-to-json` plus 34 cases of other sets about maps, arrays, JSON and
+  `xsl:copy select`; 5,624 of 5,924 applicable cases pass (was 5,462 of
+  5,761).
 
 ### Changed
 
@@ -276,6 +293,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT `inherit-namespaces` (of `xsl:copy`, `xsl:element` and literal
+  result elements): `false` and `0` are rejected as unsupported as `no`
+  is (they were accepted and namespaces were inherited); a value that is
+  no boolean is `XTSE0020`. Where the attribute does not count (a
+  user-defined data element, an XSLT element in forwards compatible
+  processing) it is ignored, as by Saxon (`no` there was rejected).
 - `cdata-section-elements` with an element whose namespace URI holds a
   space (XSLT `xsl:output` and `serialize`): the name was split at the
   spaces, so the element itself got no CDATA section and an element in

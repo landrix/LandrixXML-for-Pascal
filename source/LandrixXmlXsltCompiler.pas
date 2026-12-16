@@ -1771,7 +1771,8 @@ const
     'preserve-space variable param import include function import-schema mode accumulator use-package ' +
     'global-context-item stylesheet transform ';
 begin
-  Result := (M.Tree.NamespaceUriUtf8(E) = XsltNamespace) and (M.Tree.Parent[E] >= 0) and
+  { the children of a simplified stylesheet are instructions }
+  Result := not M.Simplified and (M.Tree.NamespaceUriUtf8(E) = XsltNamespace) and (M.Tree.Parent[E] >= 0) and
     (M.Tree.Parent[E] = M.Tree.DocumentElement) and
     (Pos(' ' + LandrixXmlUtf8ToString(M.Tree.LocalNameUtf8(E)) + ' ', Known) = 0) and Forwards(M, E);
 end;
@@ -2021,11 +2022,19 @@ procedure TCompiler.CheckStandard(M: TModule; E: Integer; Data: Boolean);
 var
   I: Integer;
   L, V, Bad, Allowed: TLandrixXmlUtf8;
-  Xsl, Known: Boolean;
+  Xsl, Known, Inherit: Boolean;
 begin
   Xsl := M.Tree.NamespaceUriUtf8(E) = XsltNamespace;
   Allowed := '';
   Known := Xsl and XsltElementAttributes(M.Tree.LocalNameUtf8(E), Allowed);
+  { inherit-namespaces counts on xsl:copy, xsl:element and a literal
+    result element only: elsewhere (a user-defined data element, an
+    extension instruction, an XSLT element in forwards compatible
+    processing that does not define it) it is ignored, as by Saxon }
+  if Xsl then
+    Inherit := (M.Tree.LocalNameUtf8(E) = 'copy') or (M.Tree.LocalNameUtf8(E) = 'element')
+  else
+    Inherit := not Data and not IsExtension(M, E);
   for I := E + 1 to E + M.Tree.AttributeCount[E] do
   begin
     if Xsl then
@@ -2045,6 +2054,11 @@ begin
         not Forwards(M, E) then
         Fail(M, E, 'XTSE0090', 'xsl:' + LandrixXmlUtf8ToString(M.Tree.LocalNameUtf8(E)) + ' has no attribute ' +
           LandrixXmlUtf8ToString(L));
+      { forwards compatible processing: an attribute the element does not
+        define is ignored, also its value (type, validation) }
+      if not IsStandardAttribute(L, False) and (not Known or (Pos8(' ' + L + ' ', Allowed) = 0)) and
+        Forwards(M, E) then
+        Continue;
     end
     else if M.Tree.NamespaceUriUtf8(I) <> XsltNamespace then
       Continue
@@ -2056,16 +2070,18 @@ begin
     V := Trim8(M.Tree.ValueUtf8(I));
     if L = 'default-collation' then
       CheckDefaultCollation(M, E, V);
-    if (L = 'expand-text') and (V <> 'yes') and (V <> 'no') and (V <> 'true') and (V <> 'false') and
-      (V <> '1') and (V <> '0') then
-      Fail(M, E, 'XTSE0020', 'expand-text="' + LandrixXmlUtf8ToString(V) + '" is neither yes nor no');
+    if ((L = 'expand-text') or (L = 'inherit-namespaces') and Inherit) and (V <> 'yes') and
+      (V <> 'no') and (V <> 'true') and (V <> 'false') and (V <> '1') and (V <> '0') then
+      Fail(M, E, 'XTSE0020', LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) +
+        '" is neither yes nor no');
     { #unnamed or a mode name (EQName): XTSE0020, XTSE0280 (not in a
       user-defined data element, as in Saxon) }
     if (L = 'default-mode') and (V <> '#unnamed') and not Data then
       { a mode of the stylesheet (with the mode="#all" rules) }
       ModeOf(ModeName(M, E, V));
     if (L = 'default-validation') or (L = 'input-type-annotations') or
-      ((L = 'inherit-namespaces') and (V = 'no')) or
+      { inherit-namespaces="no" in any spelling }
+      ((L = 'inherit-namespaces') and Inherit and ((V = 'no') or (V = 'false') or (V = '0'))) or
       ((L = 'validation') and (V <> 'strip') and (V <> 'preserve')) or (L = 'type') then
       Unsupported(M, E, LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '"');
     if L = 'extension-element-prefixes' then
@@ -4345,6 +4361,9 @@ begin
     else if L = 'copy' then
     begin
       Result := NewInstr(xskCopy, M, E);
+      { XSLT 3.0: select gives the item to copy (the focus of the body)
+        instead of the context item }
+      Result.Select := CompileAttr(M, E, 'select', Scope);
       Result.NoNamespaces := Attr(M, E, 'copy-namespaces', V) and not YesNoAttr(M, E, 'copy-namespaces');
       if Attr(M, E, 'use-attribute-sets', V) then
         Result.UseSets := UseAttributeSets(M, E, V);
