@@ -646,3 +646,39 @@ xs:string 1
 xs:string 1
 # serialize(parse-xml('<html><head/></html>'), map{'method':'html','media-type':'text/html (c)','indent':false()})
 xs:string <!DOCTYPE HTML><html><head><meta http-equiv="Content-Type" content="text/html (c); charset=UTF-8"></head></html>
+# serialize(map{'a':(),'b':1}, map{'method':'json','indent':true()})
+xs:string { "a":null, "b":1 }
+# serialize(map{'a':(),'b':()}, map{'method':'json','indent':true()})
+xs:string { "a":null, "b":null }
+# serialize(map{'a':(),'b':1,'c':2}, map{'method':'json','indent':true()})
+xs:string { "a":null, "b":1, "c":2 }
+# serialize(map{'b':'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx','abc':()}, map{'method':'json','indent':true()})
+xs:string { "b":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "abc":null }
+# serialize(map{'b':'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx','abc':()}, map{'method':'json','indent':true()})
+xs:string {\x0A  "b": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",\x0A  "abc": null\x0A}
+# serialize(map{'a':(),'b':'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx','c':()}, map{'method':'json','indent':true()})
+xs:string { "a":null, "b":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "c":null }
+# serialize(map{'a':(),'b':'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx','c':()}, map{'method':'json','indent':true()})
+xs:string {\x0A  "a": null,\x0A  "b": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",\x0A  "c": null\x0A}
+# serialize([(),1], map{'method':'json','indent':true()})
+xs:string [\x0A  null,\x0A  1\x0A]
+# serialize(map{'a':(),'b':map{}}, map{'method':'json','indent':true()})
+xs:string {\x0A  "a": null,\x0A  "b": {  }\x0A}
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">text<output:indent value="yes"/></output:serialization-parameters>')/*)
+xs:string 1
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" output:x="1"><output:indent value="yes"/></output:serialization-parameters>')/*)
+xs:string 1
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:v="urn:v" v:x="1"> <!-- c --> <output:indent value="yes"/> </output:serialization-parameters>')/*)
+xs:string 1
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:media-type value="text/html; charset=UTF-8"/></output:serialization-parameters>')/*)
+xs:string 1
+# serialize(parse-xml('<html><head/></html>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="html"/><output:indent value="no"/><output:media-type value="text/html;  level=1"/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML><html><head><meta http-equiv="Content-Type" content="text/html;  level=1; charset=UTF-8"></head></html>
+# serialize(parse-xml('<html><head/></html>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="html"/><output:indent value="no"/><output:media-type value=" text/html;&#9;level=1 "/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML><html><head><meta http-equiv="Content-Type" content="text/html;&#x9;level=1; charset=UTF-8"></head></html>
+# serialize(1, (map{'method':'text'}, map{}))
+xs:string 1
+# serialize((1, 2), (map{'method':'text', 'item-separator':'|'}, 3))
+xs:string 1|2
+# serialize(1, (parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="text"/></output:serialization-parameters>')/*, 1))
+xs:string 1

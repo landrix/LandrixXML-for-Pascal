@@ -77,14 +77,16 @@ var
   Need, Size: Int64;
 begin
   Need := Int64(B.Len) + N;
-  if Need <= Length(B.Data) then
-    Exit;
-  if Need > B.Limit then
+  { a text (Limit MaxInt) stays below MaxInt bytes, as TextLen wants:
+    checked before the room there is, which may be MaxInt bytes }
+  if (Need > B.Limit) or (Need >= MaxInt) then
   begin
     if B.Limit = MaxInt then
       TextTooLarge;
     raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'an output of 1 GB or more', 0, 0);
   end;
+  if Need <= Length(B.Data) then
+    Exit;
   Size := Int64(2) * Length(B.Data) + 64;
   if Size < Need then
     Size := Need;
@@ -239,7 +241,7 @@ var
           Inc(Counted, 3)
         else
           Inc(Counted, 4);
-        if Counted > MaxInt then
+        if Counted >= MaxInt then
           TextTooLarge;
       end
       else
@@ -520,9 +522,11 @@ begin
   { the last resource given for a URI }
   FTextBytes[I] := Bytes;
   FTextEncodings[I] := Encoding;
-  { kept values and evaluated variables may have read the resource; the
-    node numbers stay, so the dynamic context does not change }
-  ForgetValues;
+  { the available text resources are part of the dynamic context (XPath
+    3.1 section 2.1.2): kept values and evaluated variables may have read
+    the resource, and a function item that took the context (json-doc#1,
+    unparsed-text#1) now fails with FOER0000, as after AddDocument }
+  ResetDynamicContext;
 end;
 
 { The text of the resource Href (unparsed-text, json-doc): '' or the
@@ -1370,8 +1374,20 @@ begin
         Builders[I].Free;
     end;
   except
-    Tree.Free;
-    raise;
+    on EOutOfMemory do
+    begin
+      { a backstop as with the json output method: the work is linear in
+        the text, but a deep nesting needs a builder per level, which a
+        32-bit process may not have the memory for }
+      Tree.Free;
+      raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', Name + ': the JSON value does not fit into ' +
+        'memory', 0, 0);
+    end
+    else
+    begin
+      Tree.Free;
+      raise;
+    end;
   end;
   { the new document, kept by the evaluator, with the static base URI of
     the expression; a document-node()? as the signature of F&O 3.1
@@ -2140,6 +2156,44 @@ begin
   Result := -1;
 end;
 
+{ S with each byte that is no UTF-8 (a string the host bound) as U+FFFD;
+  S itself if it is UTF-8 }
+function JsonUtf8Repaired(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  B: TTextBuffer;
+  J, Start, Len, N, Bad: Integer;
+  C: Cardinal;
+begin
+  if LandrixXmlValidateUtf8(S, Bad) then
+  begin
+    Result := S;
+    Exit;
+  end;
+  Len := TextLen(S);
+  BufInit(B, MaxInt);
+  J := 0;
+  Start := 0;
+  while J < Len do
+  begin
+    if PAnsiChar(S)[J] < #$80 then
+    begin
+      Inc(J);
+      Continue;
+    end;
+    N := LandrixXmlDecodeUtf8(PAnsiChar(S) + J, Len - J, C);
+    if N = 0 then
+    begin
+      BufAdd(B, PAnsiChar(S) + Start, J - Start);
+      BufCodePoint(B, $FFFD);
+      N := 1;
+      Start := J + N;
+    end;
+    Inc(J, N);
+  end;
+  BufAdd(B, PAnsiChar(S) + Start, Len - Start);
+  Result := BufText(B);
+end;
+
 { fn:serialize with the method json (Serialization 3.1 section 9): Values
   (no sequence normalization) as one JSON value: the empty sequence null,
   more than one item SERE0023; a map an object (its keys as the strings
@@ -2155,7 +2209,9 @@ end;
   writes it); the others normalized (normalization-form) and escaped:
   \" \\ \/ \b \f \n \r \t, U+0001 to U+001F and U+007F to U+009F as \uXXXX
   (upper case), a character the encoding does not have too (two escapes
-  for one above U+FFFF). indent yes writes white space as Saxon does: a
+  for one above U+FFFF); a byte that is no UTF-8 (a string the host
+  bound) as U+FFFD, also before the normalization and in a string of the
+  character map. indent yes writes white space as Saxon does: a
   map or array on one line ("[ 1, 2 ]", a map likewise with "key":value,
   an empty one "[  ]") if it has at most one member or JsonOneLinerWidth allows it,
   else each member on a line of its own, indented by two spaces per
@@ -2233,7 +2289,16 @@ var
       end;
       N := LandrixXmlDecodeUtf8(P + J, Len - J, C);
       if N = 0 then
-        N := 1
+      begin
+        { a byte that is no UTF-8 (a string the host bound): U+FFFD }
+        BufAdd(Output, P + Start, J - Start);
+        if MaxChar < $FFFD then
+          EscapeUnit($FFFD)
+        else
+          BufCodePoint(Output, $FFFD);
+        N := 1;
+        Start := J + N;
+      end
       else if (C <= $9F) or (C > MaxChar) then
       begin
         BufAdd(Output, P + Start, J - Start);
@@ -2260,7 +2325,7 @@ var
       Exit;
     if Normalize then
     begin
-      T := LandrixXmlNormalizeUtf8(Copy(S, Start + 1, Stop - Start), Form);
+      T := LandrixXmlNormalizeUtf8(JsonUtf8Repaired(Copy(S, Start + 1, Stop - Start)), Form);
       EscapeRun(PAnsiChar(T), TextLen(T));
     end
     else
@@ -2274,7 +2339,7 @@ var
     C: Cardinal;
     T: TLandrixXmlUtf8;
   begin
-    T := CharMap.Strings[M];
+    T := JsonUtf8Repaired(CharMap.Strings[M]);
     if MaxChar < $10FFFF then
     begin
       J := 0;
@@ -2345,12 +2410,17 @@ var
         M := Frames[Top].Values[J]
       else
         M := ArrayMember(Frames[Top].Arr, J);
-      if (M.Count <> 1) or (M.Items[0].Kind = xikNode) or (M.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+      { the empty value of a map entry (null) keeps the map on one line,
+        counted as 2 characters; an empty member does not (as Saxon) }
+      if Frames[Top].IsMap and (M.Count = 0) then
+        Width := Width + Int64(CodePointLength(ItemString(Frames[Top].Keys[J]))) + 6
+      else if (M.Count <> 1) or (M.Items[0].Kind = xikNode) or
+        (M.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
       begin
         Result := False;
         Exit;
-      end;
-      if Frames[Top].IsMap then
+      end
+      else if Frames[Top].IsMap then
         Width := Width + Int64(CodePointLength(ItemString(Frames[Top].Keys[J]))) +
           Int64(CodePointLength(ItemString(M.Items[0]))) + 4
       else

@@ -2062,10 +2062,15 @@ begin
     end
     else if M.Tree.NamespaceUriUtf8(I) <> XsltNamespace then
       Continue
-    else if not Data and not IsStandardAttribute(M.Tree.LocalNameUtf8(I), True) and not Forwards(M, E) and
-      not IsExtension(M, E) then
+    else if not Data and not IsStandardAttribute(M.Tree.LocalNameUtf8(I), True) and not IsExtension(M, E) then
+    begin
+      { forwards compatible processing: ignored, also its value (as for an
+        XSLT element) }
+      if Forwards(M, E) then
+        Continue;
       Fail(M, E, 'XTSE0805', 'a literal result element has no attribute xsl:' +
         LandrixXmlUtf8ToString(M.Tree.LocalNameUtf8(I)));
+    end;
     L := M.Tree.LocalNameUtf8(I);
     V := Trim8(M.Tree.ValueUtf8(I));
     if L = 'default-collation' then
@@ -5336,6 +5341,14 @@ begin
     if AvtLiteral(Instr.CollationAvt, V) then
       CheckCollation(Self, M, E, Trim8(V), 'XTDE1110');
   end;
+  { composite="yes": the whole key one value (XSLT 3.0), not supported;
+    with a pattern XTSE1090 as in Saxon (composite="no" passes) }
+  if YesNoAttr(M, E, 'composite') then
+  begin
+    if Instr.GroupKind >= 2 then
+      Fail(M, E, 'XTSE1090', 'composite="yes" only with group-by or group-adjacent');
+    Unsupported(M, E, 'xsl:for-each-group composite="yes" (XSLT 3.0)');
+  end;
   if Instr.GroupKind >= 2 then
   begin
     if Attr(M, E, 'collation', V) then
@@ -5694,6 +5707,9 @@ begin
   Name := DeclName(M, E, V);
   if Attr(M, E, 'collation', V) then
     CheckCollation(Self, M, E, Trim8(V), 'XTSE1210');
+  { composite="yes": the whole key one value (XSLT 3.0), not supported }
+  if YesNoAttr(M, E, 'composite') then
+    Unsupported(M, E, 'xsl:key composite="yes" (XSLT 3.0)');
   HasUse := Attr(M, E, 'use', V);
   I := M.Tree.FirstChild(E);
   HasBody := False;

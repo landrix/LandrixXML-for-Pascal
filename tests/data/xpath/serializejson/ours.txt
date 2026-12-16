@@ -222,6 +222,24 @@ error SEPM0016
 error SEPM0016
 ;
 ; serialize-params-schema again: such a media-type in the element form is
-; SEPM0017; Saxon accepts it.
+; SEPM0016 (a valid xs:token, but no valid value of the parameter,
+; Serialization 3.1 section 3); Saxon accepts it.
 # serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:media-type value="text/html (offen"/></output:serialization-parameters>')/*)
+error SEPM0016
+;
+; serialize-params-schema again: serialization-parameters itself has element
+; content and takes attributes of other namespaces only (text other than
+; white space and an attribute of the serialization namespace are SEPM0017),
+; a charset parameter in the element form is SEPM0016 as in the map form,
+; and media-type is an xs:token (inner white space collapsed); Saxon accepts
+; the text, the attribute and the charset, and keeps the white space.
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">text<output:indent value="yes"/></output:serialization-parameters>')/*)
 error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" output:x="1"><output:indent value="yes"/></output:serialization-parameters>')/*)
+error SEPM0017
+# serialize(1, parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:media-type value="text/html; charset=UTF-8"/></output:serialization-parameters>')/*)
+error SEPM0016
+# serialize(parse-xml('<html><head/></html>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="html"/><output:indent value="no"/><output:media-type value="text/html;  level=1"/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML><html><head><meta http-equiv="Content-Type" content="text/html; level=1; charset=UTF-8"></head></html>
+# serialize(parse-xml('<html><head/></html>'), parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="html"/><output:indent value="no"/><output:media-type value=" text/html;&#9;level=1 "/></output:serialization-parameters>')/*)
+xs:string <!DOCTYPE HTML><html><head><meta http-equiv="Content-Type" content="text/html; level=1; charset=UTF-8"></head></html>

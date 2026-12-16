@@ -263,6 +263,9 @@ var
   Keys: TLandrixXmlXPathItems;
   Values, Members: TLandrixXmlXPathSequences;
   Raised: Boolean;
+  V: TLandrixXmlXPathSequence;
+  E: TLandrixXmlXPathExpression;
+  Focus: TLandrixXmlXPathFocus;
 begin
   F := TFixture.Create;
   try
@@ -297,6 +300,38 @@ begin
         Raised := E.Code = xecInvalidArgument;
     end;
     Check(Raised, 'the entries of an array');
+    { a sequence the caller changes after handing it over leaves the maps
+      made of it as they were }
+    { (items without spare room, which a map would share) }
+    V := Two(F.Int(1), F.Int(2));
+    SetLength(V.Items, V.Count);
+    M := LandrixXmlXPathMakeMap([F.Int(1)], [V], nil);
+    V.Items[0] := F.Int(9);
+    LandrixXmlXPathMapEntries(F.Evaluator, M, Keys, Values);
+    CheckEquals(1, Integer(Values[0].Items[0].Bits), 'LandrixXmlXPathMakeMap: the value copied');
+    V := Two(F.Int(1), F.Int(2));
+    SetLength(V.Items, V.Count);
+    F.Evaluator.BindValue(F.SlotA, V);
+    M := F.Item('map{''k'': $a}');
+    V.Items[0] := F.Int(9);
+    CheckEqualsStr('1 2', F.Text('$a', nil), 'BindValue: the value copied');
+    LandrixXmlXPathMapEntries(F.Evaluator, M, Keys, Values);
+    CheckEquals(1, Integer(Values[0].Items[0].Bits), 'BindValue: the map made of the variable');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    E := TLandrixXmlXPathExpression.Create(U('map{''k'': .}'), F.Context);
+    try
+      Focus.Node := -1;
+      Focus.Item := One(F.Int(1));
+      SetLength(Focus.Item.Items, 1);
+      Focus.Position := 1;
+      Focus.Size := 1;
+      M := F.Evaluator.EvaluateInFocus(E, Focus).Items[0];
+      Focus.Item.Items[0] := F.Int(9);
+      LandrixXmlXPathMapEntries(F.Evaluator, M, Keys, Values);
+      CheckEquals(1, Integer(Values[0].Items[0].Bits), 'EvaluateInFocus: the context item copied');
+    finally
+      E.Free;
+    end;
   finally
     F.Free;
   end;
@@ -603,6 +638,46 @@ begin
   end;
 end;
 
+{ deep-equal of containers that share their members: each pair compared
+  once (2^60 paths otherwise), a pair with a function item still an
+  error }
+procedure TestSharedDeepEqual;
+const
+  Levels = 60;
+var
+  F: TFixture;
+  A, B, M: TLandrixXmlXPathItem;
+  I: Integer;
+begin
+  F := TFixture.Create;
+  try
+    A := LandrixXmlXPathMakeArray([One(F.Int(1))], nil);
+    B := LandrixXmlXPathMakeArray([One(F.Int(1))], nil);
+    M := LandrixXmlXPathMakeMap([F.Int(0)], [One(F.Int(1))], nil);
+    for I := 1 to Levels do
+    begin
+      A := LandrixXmlXPathMakeArray([One(A), One(A)], nil);
+      B := LandrixXmlXPathMakeArray([One(B), One(B)], nil);
+      M := LandrixXmlXPathMakeMap([F.Int(1), F.Int(2)], [One(M), One(M)], nil);
+    end;
+    F.Evaluator.BindValue(F.SlotA, One(A));
+    F.Evaluator.BindValue(F.SlotB, One(B));
+    F.Evaluator.BindValue(F.SlotM, One(M));
+    CheckEqualsStr('true', F.Text('deep-equal($a, $a)', nil), 'a shared array with itself');
+    CheckEqualsStr('true', F.Text('deep-equal($a, $b)', nil), 'two shared arrays of the same structure');
+    CheckEqualsStr('true', F.Text('deep-equal($m, $m)', nil), 'a shared map with itself');
+    CheckEqualsStr('false', F.Text('deep-equal([$a, 1], [$b, 2])', nil), 'a difference after them');
+    CheckEqualsStr('false', F.Text('deep-equal($a, $m)', nil), 'an array and a map');
+    CheckEqualsStr('error FOTY0015', F.Text('deep-equal([$a, abs#1], [$a, abs#1])', nil),
+      'a function item after them');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotM, LandrixXmlXPathEmpty);
+  finally
+    F.Free;
+  end;
+end;
+
 { maps and arrays in expressions: the guards }
 procedure TestGuards;
 var
@@ -825,6 +900,12 @@ begin
     CheckEqualsStr('5', F.Text('$a(1)', Second), 'a node replaced: free');
     Second.BindValue(F.SlotA, One(F.Item('map:merge((map{1: /r/a}, map{1: 3}), map{''duplicates'': ''use-last''})')));
     CheckEqualsStr('3', F.Text('$a(1)', Second), 'a node merged away: free');
+    Second.BindValue(F.SlotA, One(F.Item('map:merge((map{1: /r/a}, map{1: /r/b}, map{1: 3, 2: 4}), ' +
+      'map{''duplicates'': ''use-last''})')));
+    CheckEqualsStr('3', F.Text('$a(1)', Second), 'two nodes merged away: free');
+    Second.BindValue(F.SlotA, One(F.Item('map:merge((map{1: 3}, map{1: /r/a}, map{2: 4}), ' +
+      'map{''duplicates'': ''use-last''})')));
+    CheckEqualsStr('error FOER0000', F.Text('$a(2)', Second), 'a node merged in last: bound');
     Second.BindValue(F.SlotA, One(F.Item('map:entry(1, /r/a)')));
     CheckEqualsStr('error FOER0000', F.Text('$a(1)', Second), 'map:entry with a node: bound');
     Second.BindValue(F.SlotA, One(F.Item('map:find(map{1: map{1: /r/a}}, 1)')));
@@ -1694,6 +1775,7 @@ const
   Ser = 'xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"';
 var
   F: TFixture;
+  Raised: Boolean;
 
   procedure Code(const Want, Expr, Msg: string);
   begin
@@ -1718,6 +1800,30 @@ begin
     Code('error SENR0001', 'serialize([parse-xml(''<e x="1"/>'')/*/@x], map{''method'':''json''})', 'an attribute in an array');
     Code('error SESU0011', 'serialize(1, map{''method'':''json'', ''normalization-form'':''bogus''})',
       'an unknown normalization form');
+    { a string that is no UTF-8: BindString refuses it; one bound as an
+      item is written with U+FFFD, escaped where the encoding lacks it }
+    Raised := False;
+    try
+      F.Evaluator.BindString(F.SlotA, Raw([34, $ED, $A0, $80, 34]));
+    except
+      on E: ELandrixXmlError do
+        Raised := (E.Code = xecInvalidUnicode) and (E.Offset = 1);
+    end;
+    Check(Raised, 'BindString: a surrogate in UTF-8');
+    F.Evaluator.BindString(F.SlotA, U('ok'));
+    CheckEqualsStr('ok', F.Text('$a', nil), 'BindString: valid UTF-8');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathStringItem(Raw([97, $FF, 98])));
+    Code('"a\uFFFDb"', 'serialize($a, map{''method'':''json'', ''encoding'':''US-ASCII''})',
+      'a byte that is no UTF-8, US-ASCII');
+    Check(F.Value('serialize($a, map{''method'':''json''})').Items[0].Text = Raw([34, 97, $EF, $BF, $BD, 98, 34]),
+      'a byte that is no UTF-8, UTF-8');
+    Code('"a\uFFFDb"', 'serialize($a, map{''method'':''json'', ''encoding'':''US-ASCII'', ' +
+      '''normalization-form'':''NFC''})', 'a byte that is no UTF-8, normalized');
+    Check(F.Value('serialize(''x'', map{''method'':''json'', ''use-character-maps'':map{''x'':$a}})').Items[0].Text =
+      Raw([34, 97, $EF, $BF, $BD, 98, 34]), 'a byte that is no UTF-8 in a string of the character map');
+    Code('error SERE0008', 'serialize(''x'', map{''method'':''json'', ''encoding'':''US-ASCII'', ' +
+      '''use-character-maps'':map{''x'':$a}})', 'a byte that is no UTF-8 in a string of the character map, US-ASCII');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
     Code('error SEPM0016', 'serialize(1, map{''method'':''jsonx''})', 'an unknown method');
     Code('error SEPM0016', 'serialize(1, map{''json-node-output-method'':''json''})',
       'json as the node method');
@@ -1758,9 +1864,12 @@ begin
     Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/html (open''})', 'an unclosed comment');
     Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/plain; a="x''})', 'an unclosed quoted string');
     Code('error SEPM0016', 'serialize(1, map{''media-type'':''text/plain; a="x\''})', 'a backslash at the end');
-    Code('error SEPM0017', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+    Code('error SEPM0016', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
       '<output:media-type value="text/html (open"/></output:serialization-parameters>'')/*)',
       'the element form: an unclosed comment');
+    Code('error SEPM0016', 'serialize(1, parse-xml(''<output:serialization-parameters ' + Ser + '>' +
+      '<output:media-type value="text/html; charset=UTF-8"/></output:serialization-parameters>'')/*)',
+      'the element form: a charset parameter');
     Code('<r><a>x</a><z xmlns="urn:x a b"><![CDATA[y]]></z></r>',
       'serialize(parse-xml(''<r><a>x</a><z xmlns="urn:x a b">y</z></r>''), ' +
       'map{''cdata-section-elements'':QName(''urn:x a b'', ''z'')})', 'cdata: spaces in the namespace URI');
@@ -1863,6 +1972,17 @@ begin
     { a value of the resource is not kept across a change of it }
     F.Evaluator.AddTextResource(U('r.txt'), U('three'));
     CheckEqualsStr('three', F.Text('unparsed-text(''r.txt'')', nil), 'the new value');
+    { the resources are part of the dynamic context: a reference that
+      took it fails once they change, an inline function reads them when
+      it is called }
+    F.Evaluator.BindValue(F.SlotA, One(F.Item('unparsed-text#1')));
+    F.Evaluator.BindValue(F.SlotB, One(F.Item('function($u) { unparsed-text($u) }')));
+    CheckEqualsStr('three', F.Text('$a(''r.txt'')', nil), 'a reference before the change');
+    F.Evaluator.AddTextResource(U('r.txt'), U('four'));
+    CheckEqualsStr('error FOER0000', F.Text('$a(''r.txt'')', nil), 'a reference after the change');
+    CheckEqualsStr('four', F.Text('$b(''r.txt'')', nil), 'an inline function after the change');
+    F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
+    F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
     { the decoding routine of the XSLT units }
     Code := LandrixXmlXPathDecodeText(Raw([$FE, $FF, 0, 120]), '', False, False, T);
     CheckEqualsStr('', Code, 'UTF-16BE with byte order mark');
@@ -2140,6 +2260,7 @@ begin
   RegisterTest('XPathMaps.LargeMaps', TestLargeMaps);
   RegisterTest('XPathMaps.DeepNesting', TestDeepNesting);
   RegisterTest('XPathMaps.SharedMatch', TestSharedMatch);
+  RegisterTest('XPathMaps.SharedDeepEqual', TestSharedDeepEqual);
   RegisterTest('XPathMaps.Guards', TestGuards);
   RegisterTest('XPathMaps.Owners', TestOwners);
   RegisterTest('XPathMaps.ArrayStorage', TestArrayStorage);

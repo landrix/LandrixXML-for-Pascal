@@ -2176,7 +2176,7 @@ begin
   { xs:token in the schema: inner white space collapsed too (Saxon
     difference: serialize-params-schema, Saxon keeps a tab and runs of
     spaces) }
-  if L = 'doctype-public' then
+  if (L = 'doctype-public') or (L = 'media-type') then
     V := CollapsedToken(V);
   if L = 'html-version' then
   begin
@@ -2197,8 +2197,10 @@ begin
     Props.SetValue(L, V);
     Exit;
   end;
+  { a valid xs:token, but a value the parameter does not allow
+    (Serialization 3.1 section 3): SEPM0016, as in the map form }
   if (L = 'media-type') and BadMediaType(V) then
-    FailParams('SEPM0017', 'media-type="' + LandrixXmlUtf8ToString(V) + '" is malformed or has a charset parameter');
+    FailParams('SEPM0016', 'media-type="' + LandrixXmlUtf8ToString(V) + '" is malformed or has a charset parameter');
   if L = 'name' then
     FailParams('SEPM0017', 'unknown serialization parameter name');
   if L = 'allow-duplicate-names' then
@@ -2263,7 +2265,10 @@ end;
   output:serialization-parameters element (XPTY0004 for another item);
   its children in the serialization namespace are the parameters (an
   unknown one or one without a namespace SEPM0017, any element twice
-  SEPM0019), those in other namespaces are ignored }
+  SEPM0019), those in other namespaces are ignored. Element content in
+  the schema of Serialization 3.1 appendix B: text other than white
+  space and an attribute in the serialization namespace are SEPM0017
+  (Saxon difference: serialize-params-schema, Saxon accepts both) }
 procedure ReadSerializationParams(Source: TLandrixXmlXPathTree; E: Integer; Props: TXPathOutputProperties);
 var
   C, K: Integer;
@@ -2277,10 +2282,13 @@ begin
     if Source.NamespaceUriUtf8(K) = '' then
       FailParams('SEPM0017', 'serialization-parameters has an attribute ' +
         LandrixXmlUtf8ToString(Source.LocalNameUtf8(K)));
+  CheckForeignAttributes(Source, E);
   Seen := nil;
   C := Source.FirstChild(E);
   while C >= 0 do
   begin
+    if (Source.Kind[C] = xnkText) and (Trimmed(Source.ValueUtf8(C)) <> '') then
+      FailParams('SEPM0017', 'serialization-parameters holds text');
     if Source.Kind[C] = xnkElement then
     begin
       if Source.NamespaceUriUtf8(C) = '' then
@@ -4030,16 +4038,102 @@ var
     difference decides. The asymmetry (a function item first raises
     FOTY0015, a map or array first against a function item is false) is
     deliberate: it is what the reference processor of the test data gave
-    in the oracle runs for this; a committed oracle case follows with the
-    map and array syntax. A sequence without maps and arrays is compared
-    without the frame stack. }
+    in the oracle runs for this (tests/data/xpath/maps). The values of
+    two maps are compared with the value of the second map first, at
+    each level (so two levels down the first map's again), as in the
+    same oracle runs. A sequence without maps and arrays is compared
+    without the frame stack. Two maps or two arrays found equal are
+    remembered (their pair of payloads): met again, as in containers
+    that share their members, they are not compared again. }
   function DeepEqual(const A, B: TLandrixXmlXPathSequence): Boolean;
   var
     Stack: array of TDeepEqualFrame;
+    { the payloads of the two maps or arrays of each frame (nil for a
+      sequence) }
+    FrameX, FrameY: array of Pointer;
+    { the pairs found equal: a hash table (open addressing) }
+    MemoX, MemoY: TFindPointers;
+    MemoCount: Integer;
     Top, I: Integer;
     P, Q: TLandrixXmlXPathItem;
     V: TLandrixXmlXPathSequence;
     Nested: Boolean;
+
+    function PairFound(X, Y: Pointer): Boolean;
+    var
+      J, Mask: Integer;
+    begin
+      Result := False;
+      if MemoCount = 0 then
+        Exit;
+      Mask := Integer(Length(MemoX)) - 1;
+      J := MatchHash(X, Y, Mask);
+      while MemoX[J] <> nil do
+      begin
+        if (MemoX[J] = X) and (MemoY[J] = Y) then
+        begin
+          Result := True;
+          Exit;
+        end;
+        J := (J + 1) and Mask;
+      end;
+    end;
+
+    procedure PairPut(X, Y: Pointer);
+    var
+      J, Mask: Integer;
+    begin
+      J := MatchHash(X, Y, Integer(Length(MemoX)) - 1);
+      Mask := Integer(Length(MemoX)) - 1;
+      while MemoX[J] <> nil do
+        J := (J + 1) and Mask;
+      MemoX[J] := X;
+      MemoY[J] := Y;
+    end;
+
+    procedure PairAdd(X, Y: Pointer);
+    var
+      OldX, OldY: TFindPointers;
+      J: Integer;
+    begin
+      OldX := nil;
+      OldY := nil;
+      if PairFound(X, Y) then
+        Exit;
+      if Int64(2) * (Int64(MemoCount) + 1) > Length(MemoX) then
+      begin
+        if Length(MemoX) >= 1 shl 30 then
+          MemoTooLarge;
+        { grown to twice the size, the pairs put in again }
+        OldX := MemoX;
+        OldY := MemoY;
+        MemoX := nil;
+        MemoY := nil;
+        if Length(OldX) = 0 then
+        begin
+          SetLength(MemoX, 64);
+          SetLength(MemoY, 64);
+        end
+        else
+        begin
+          SetLength(MemoX, 2 * Length(OldX));
+          SetLength(MemoY, 2 * Length(OldX));
+        end;
+        for J := 0 to Integer(Length(OldX)) - 1 do
+          if OldX[J] <> nil then
+            PairPut(OldX[J], OldY[J]);
+      end;
+      PairPut(X, Y);
+      Inc(MemoCount);
+    end;
+
+    { the frame on top is done: its two maps or arrays are equal }
+    procedure Pop;
+    begin
+      if FrameX[Top] <> nil then
+        PairAdd(FrameX[Top], FrameY[Top]);
+      Dec(Top);
+    end;
 
     { a pair that is no two maps and no two arrays }
     function LeafEqual(const X, Y: TLandrixXmlXPathItem): Boolean;
@@ -4060,7 +4154,13 @@ var
     begin
       Inc(Top);
       if Top = Length(Stack) then
+      begin
         SetLength(Stack, 2 * Top + 4);
+        SetLength(FrameX, Length(Stack));
+        SetLength(FrameY, Length(Stack));
+      end;
+      FrameX[Top] := nil;
+      FrameY[Top] := nil;
       Stack[Top].X := LandrixXmlXPathEmpty;
       Stack[Top].Y := LandrixXmlXPathEmpty;
       Stack[Top].MapY := nil;
@@ -4101,6 +4201,11 @@ var
       Exit;
     end;
     Stack := nil;
+    FrameX := nil;
+    FrameY := nil;
+    MemoX := nil;
+    MemoY := nil;
+    MemoCount := 0;
     Top := -1;
     PushSequences(A, B);
     while Top >= 0 do
@@ -4110,7 +4215,7 @@ var
         { a map: the next key of X in Y }
         if Stack[Top].Index >= Length(Stack[Top].Keys) then
         begin
-          Dec(Top);
+          Pop;
           Continue;
         end;
         Inc(Stack[Top].Index);
@@ -4120,7 +4225,8 @@ var
           Result := False;
           Exit;
         end;
-        PushSequences(Stack[Top].Values[Stack[Top].Index - 1], V);
+        { the value of the second map first (see above) }
+        PushSequences(V, Stack[Top].Values[Stack[Top].Index - 1]);
         Continue;
       end;
       if Stack[Top].ArrX <> nil then
@@ -4128,7 +4234,7 @@ var
         { an array: the next members }
         if Stack[Top].Index >= Stack[Top].ArrX.Count then
         begin
-          Dec(Top);
+          Pop;
           Continue;
         end;
         Inc(Stack[Top].Index);
@@ -4160,7 +4266,11 @@ var
           Result := False;
           Exit;
         end;
+        if PairFound(Pointer(ItemMap(P)), Pointer(ItemMap(Q))) then
+          Continue;
         Push;
+        FrameX[Top] := Pointer(ItemMap(P));
+        FrameY[Top] := Pointer(ItemMap(Q));
         Stack[Top].MapY := ItemMap(Q);
         ItemMap(P).GetEntries(Stack[Top].Keys, Stack[Top].Values);
       end
@@ -4173,7 +4283,11 @@ var
           Result := False;
           Exit;
         end;
+        if PairFound(Pointer(ItemArray(P)), Pointer(ItemArray(Q))) then
+          Continue;
         Push;
+        FrameX[Top] := Pointer(ItemArray(P));
+        FrameY[Top] := Pointer(ItemArray(Q));
         Stack[Top].ArrX := ItemArray(P);
         Stack[Top].ArrY := ItemArray(Q);
       end
@@ -4619,6 +4733,10 @@ begin
         if ArgCount > 1 then
         begin
           B := Arg(1);
+          { XPath 1.0 compatibility mode: the first item for the parameter
+            of type item()? }
+          if Xp10 then
+            B := FirstOnly(B);
           if B.Count > 1 then
             Fail('XPTY0004', Name + ': argument 2 has more than one item');
           if (B.Count = 1) and (B.Items[0].Kind <> xikNode) and (B.Items[0].Kind <> xikMap) then

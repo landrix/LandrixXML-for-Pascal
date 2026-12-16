@@ -117,13 +117,24 @@ type
   properties but suppress-indentation; use-character-maps as a value: the
   compiler composes the maps into MapChars and MapStrings). The values of
   cdata-section-elements and suppress-indentation are Clark names
-  separated by spaces (not checked here). }
+  separated by spaces (not checked here: XPathClarkNamesOk). }
 function XPathOutputPropertyStatus(const Name, AValue: TLandrixXmlUtf8): TXPathOutputStatus;
+
+{ Whether V is a value of cdata-section-elements or suppress-indentation
+  the serializer can use, as it reads it: names separated by spaces, each
+  an NCName, after a namespace URI in braces or not (a URI that is not
+  empty and has no brace, as in an EQName; it may hold spaces) }
+function XPathClarkNamesOk(const V: TLandrixXmlUtf8): Boolean;
 
 { Writes Tree (a document) to Stream; ForceUtf8: UTF-8 whatever the
   encoding property says (the declaration then names UTF-8). }
 procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
   ForceUtf8: Boolean);
+
+{ The bytes XPathSerialize writes, as a string; more than 1 GB of
+  output raises xecLimit (counted while writing) }
+function XPathSerializeToBytes(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
+  ForceUtf8: Boolean): TLandrixXmlUtf8;
 
 { Tree (a document) serialized as a string (fn:serialize): written in the
   encoding Props names (characters it lacks as character references) and
@@ -681,6 +692,34 @@ begin
     end;
   end;
   SetLength(Result, N);
+end;
+
+function XPathClarkNamesOk(const V: TLandrixXmlUtf8): Boolean;
+var
+  Names: TLandrixXmlUtf8Array;
+  I, B: Integer;
+  Local: TLandrixXmlUtf8;
+begin
+  Result := False;
+  Names := SplitClarkNames(V);
+  for I := 0 to Integer(Length(Names)) - 1 do
+  begin
+    Local := Names[I];
+    if Local[1] = '{' then
+    begin
+      B := 2;
+      while (B <= Length(Local)) and (Local[B] <> '}') do
+        Inc(B);
+      { no closing brace, no URI between the braces, or an opening one in
+        it }
+      if (B > Length(Local)) or (B = 2) or Pos8Byte('{', Copy(Local, 2, B - 2)) then
+        Exit;
+      Local := Copy(Local, B + 1, MaxInt);
+    end;
+    if (Local = '') or Pos8Byte(':', Local) or (LandrixXmlCheckName(PAnsiChar(Local), Length(Local)) <> -1) then
+      Exit;
+  end;
+  Result := True;
 end;
 
 { whether the sorted List holds S (a binary search) }
@@ -1969,42 +2008,52 @@ procedure THtmlSerializer.IndentedText(const AText: TLandrixXmlUtf8);
 var
   I, Start, Count, StartCount: Integer;
   S: TLandrixXmlUtf8;
+  SavedInMap: Boolean;
 begin
   { the characters counted after normalization (Saxon; text with mapped
-    characters does not come here) }
+    characters does not come here). The parts go out as mapped text: the
+    character map comes before normalization (Serialization 3.1 section
+    11, as in Saxon), so a character that only the normalization makes
+    is not mapped, and S is not normalized again }
   S := Norm(AText);
-  Start := 1;
-  Count := 0;
-  StartCount := 0;
-  I := 1;
-  while I <= Length(S) do
-  begin
-    if (S[I] = #10) or (S[I] = ' ') and (Count - StartCount > 80) then
+  SavedInMap := FInMap;
+  FInMap := True;
+  try
+    Start := 1;
+    Count := 0;
+    StartCount := 0;
+    I := 1;
+    while I <= Length(S) do
     begin
-      FSameLine := False;
-      CloseTag;
-      HtmlText(Copy(S, Start, I - Start), False);
-      HtmlIndent;
-      Inc(I);
-      Inc(Count);
-      while (I <= Length(S)) and (S[I] = ' ') do
+      if (S[I] = #10) or (S[I] = ' ') and (Count - StartCount > 80) then
       begin
+        FSameLine := False;
+        CloseTag;
+        HtmlText(Copy(S, Start, I - Start), False);
+        HtmlIndent;
         Inc(I);
         Inc(Count);
+        while (I <= Length(S)) and (S[I] = ' ') do
+        begin
+          Inc(I);
+          Inc(Count);
+        end;
+        Start := I;
+        StartCount := Count;
+        Continue;
       end;
-      Start := I;
-      StartCount := Count;
-      Continue;
+      { characters, not bytes }
+      if Ord(S[I]) and $C0 <> $80 then
+        Inc(Count);
+      Inc(I);
     end;
-    { characters, not bytes }
-    if Ord(S[I]) and $C0 <> $80 then
-      Inc(Count);
-    Inc(I);
-  end;
-  if Start <= Length(S) then
-  begin
-    CloseTag;
-    HtmlText(Copy(S, Start, Length(S) - Start + 1), False);
+    if Start <= Length(S) then
+    begin
+      CloseTag;
+      HtmlText(Copy(S, Start, Length(S) - Start + 1), False);
+    end;
+  finally
+    FInMap := SavedInMap;
   end;
 end;
 
@@ -2916,6 +2965,25 @@ procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperti
   ForceUtf8: Boolean);
 begin
   SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, 0);
+end;
+
+function XPathSerializeToBytes(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
+  ForceUtf8: Boolean): TLandrixXmlUtf8;
+var
+  M: TMemoryStream;
+begin
+  Result := '';
+  M := TMemoryStream.Create;
+  try
+    SerializeTree(Tree, Props, M, ForceUtf8, 0, nil, MaxSerialOutput);
+    if M.Size > MaxSerialOutput then
+      OutputTooLarge;
+    SetLength(Result, Integer(M.Size));
+    if Length(Result) > 0 then
+      Move(M.Memory^, Result[1], Length(Result));
+  finally
+    M.Free;
+  end;
 end;
 
 { the output Bytes, written in the encoding of Props, as characters (UTF-8) }

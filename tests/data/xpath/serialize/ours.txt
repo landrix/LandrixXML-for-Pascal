@@ -7,3 +7,8 @@
 ; ignores the content.
 # serialize(/r/data, /r/o/p[@n='content']/*)
 error SEPM0017
+;
+; serialize-params-schema again: serialization-parameters has element content
+; (text other than white space is SEPM0017); Saxon ignores the text.
+# serialize(/r/data, /r/o/p[@n='indent-ws']/*)
+error SEPM0017

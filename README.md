@@ -571,7 +571,8 @@ there and `doc()`, `json-doc()` and `unparsed-text()` fail
 (`FODC0002` for documents, `FOUT1170` for text resources).
 Not yet: `xsl:map`, `xsl:map-entry`, `xsl:array`, the `json` and
 `adaptive` output methods of `xsl:output`, static variables and
-parameters.
+parameters, `composite="yes"` on `xsl:key` and `xsl:for-each-group`
+(rejected as unsupported).
 A version above 3.0 means forwards compatible processing as in Saxon (an
 unknown declaration is ignored, an unknown instruction runs its
 `xsl:fallback` and is `XTSE0010` without one, unknown attributes of XSLT
@@ -847,21 +848,23 @@ without such a comment and on a comment without an entry.
   support (Serialization 3.1 section 9.1.3); Saxon accepts any encoding
   there (cases in `tests/data/xpath/serializejson/ours.txt`) (mark
   `json-encoding-check`).
-- `serialize` with an `output:serialization-parameters` element checks
-  it against the schema of Serialization 3.1 appendix B: a parameter
-  element other than `use-character-maps` must be empty (SEPM0017), as
-  must a `character-map`, and `use-character-maps` holds no text but
+- `serialize` with an `output:serialization-parameters` element makes
+  these checks of the schema of Serialization 3.1 appendix B (not all of
+  them): a parameter element other than `use-character-maps` must be
+  empty (SEPM0017), as must a `character-map`, and
+  `serialization-parameters` and `use-character-maps` hold no text but
   white space; `Q{ }` with only white space between the braces is no
   namespace in `method` and `json-node-output-method`; an `encoding` is
   a letter followed by letters, digits, `.`, `_` and `-` (SEPM0017);
-  white space inside `doctype-public` is collapsed (xs:token); the
-  parameter elements, `use-character-maps` and `character-map` take no
-  attribute in the serialization namespace, a `Q{...}` name holds no
-  `{` in its URI and a malformed `media-type` is an error (SEPM0017). Saxon
-  ignores the content, raises SXCH0004 or SEPM0017 for `Q{ }json` and
-  `Q{ }text`, SESU0007 for the encoding, keeps the white space and
-  accepts those attributes, a `{` in `cdata-section-elements` and the
-  media type (cases in
+  white space inside `doctype-public` and `media-type` is collapsed
+  (xs:token); `serialization-parameters`, the parameter elements,
+  `use-character-maps` and `character-map` take no attribute in the
+  serialization namespace and a `Q{...}` name holds no `{` in its URI
+  (SEPM0017); a malformed `media-type` or one with a charset parameter
+  is SEPM0016, as in the map form. Saxon ignores the content, raises
+  SXCH0004 or SEPM0017 for `Q{ }json` and `Q{ }text`, SESU0007 for the
+  encoding, keeps the white space and accepts those attributes, a `{` in
+  `cdata-section-elements` and the media type (cases in
   `tests/data/xpath/serialize/ours.txt` and
   `tests/data/xpath/serializejson/ours.txt`) (mark
   `serialize-params-schema`).
@@ -928,6 +931,9 @@ without such a comment and on a comment without an entry.
 - **XML 1.1 output** is not written by `serialize`: `version` 1.1 is
   SESU0013
   (Serialization 3.1 section 5.1.1).
+- **Output as a string** (`serialize`, `TransformToUtf8`,
+  `SerializeToUtf8`) is limited to 1 GB (`xecLimit`); the stream and
+  file forms (`Transform`, `Serialize`, `SaveToFile`) have no limit.
 - **Nesting depth** is limited to 256 by default (`MaxDepth`).
 - **Nesting of XPath expressions** is limited to 3000 levels, or to
   256 KB of stack while parsing (about 125 levels of parentheses with
@@ -1318,9 +1324,9 @@ Differences from Xerces, also on purpose:
   SENR0001), method `xml` without XML declaration unless the parameters
   say otherwise. The parameters are an `output:serialization-parameters`
   element (checked as Saxon checks it: SEPM0017, SEPM0018, SEPM0019,
-  XPTY0004, and against the schema of Serialization 3.1 appendix B,
-  see the list "XSLT: the specification, not Saxon"), with the output
-  properties the XSLT output supports plus `item-separator` and
+  XPTY0004, and with some checks of the schema of Serialization 3.1
+  appendix B, see the list "XSLT: the specification, not Saxon"), with
+  the output properties the XSLT output supports plus `item-separator` and
   `html-version` (the `html` method writes HTML5 only, another version
   SESU0013, a `version` of 5 written in any decimal form; the `xhtml`
   method writes XHTML 1 for an `html-version` below 5 and raises an
@@ -1393,7 +1399,7 @@ Differences from Xerces, also on purpose:
   see below), the arrow operator (`$s => upper-case()`) and the
   higher-order functions `for-each`, `filter`, `fold-left`, `fold-right`,
   `for-each-pair`, `sort` and `function-lookup` (see below); `apply`
-  needs arrays and is still to come.
+  is still to come.
   A reference to a function that depends on the focus (`position#0`,
   `name#0`, `lang#1`) takes the focus when it is evaluated, as F&O 3.1
   says; an absent focus fails when the item is called (XPDY0002). The
@@ -1416,10 +1422,11 @@ Differences from Xerces, also on purpose:
   `current-dateTime#0`, `implicit-timezone#0`, `doc#1`, `deep-equal#2`
   with the implicit time zone of its comparisons) belongs to the
   evaluator that made it: FOER0000 in another one and once
-  `ImplicitTimeZone`, `CurrentDateTime`, `AddDocument` or `ClearCache`
-  changed it. One of a user function belongs to the evaluator too and
-  raises FOER0000 once its definition is no longer in `Functions` (a
-  freed definition is told from a new one by its `Serial`).
+  `ImplicitTimeZone`, `CurrentDateTime`, `AddDocument`,
+  `AddTextResource` or `ClearCache` changed it. One of a user function
+  belongs to the evaluator too and raises FOER0000 once its definition
+  is no longer in `Functions` (a freed definition is told from a new one
+  by its `Serial`).
   `current#0` (the built-in of XPath and Schematron, and the XSLT
   function) can be referred to, but has no current item when it is
   called: XTDE1360, as Saxon gives for XSLT (a Schematron schema with

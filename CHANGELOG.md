@@ -293,6 +293,69 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT `composite="yes"` on `xsl:key` and `xsl:for-each-group` is
+  rejected as unsupported when the stylesheet is loaded (it was ignored,
+  so the key values were matched and grouped one by one); with
+  `group-starting-with` or `group-ending-with` it is `XTSE1090`, as in
+  Saxon.
+- XSLT `xsl:copy-of copy-namespaces="no"` of an array: the nodes among
+  its members keep their namespaces, as in Saxon (the array is passed on
+  as it is).
+- XSLT backwards compatible processing (`xsl:value-of`, attribute value
+  templates): the first item, if an array, is atomized as a whole, so a
+  map or function item among its members is `FOTY0013`, as in Saxon (only
+  its first member was looked at).
+- XSLT: `FOTY0013` from atomizing a map or function item (also inside an
+  array) while converting a parameter, variable, template or function
+  result or `xsl:next-iteration` parameter to its declared type keeps its
+  code, as in Saxon (it became `XTTE0590`, `XTTE0570`, `XTTE0505` or
+  `XTTE0780`).
+- XSLT `json-doc()` in XPath 1.0 compatibility mode: options that are no
+  map are `XPTY0004` also when the URI is the empty sequence.
+- XSLT forwards compatible processing: an `xsl:` attribute that a literal
+  result element does not have is ignored with its value, as in Saxon
+  (`xsl:input-type-annotations` there was rejected as unsupported).
+- XSLT `document()`, `doc()`, `doc-available()`, `unparsed-text()`,
+  `unparsed-text-lines()`, `unparsed-text-available()` and `json-doc()`
+  follow one rule: one result per exact call (base URI and reference as
+  given), and a resource read is shared by every call of the same kind
+  (documents or text) the resolver answers with the same URI. A call asks the resolver unless the same
+  call was made before; a call it does not answer, a read or parse
+  failure and a resource with an empty URI stand for that call only.
+  The text functions read the resource anew on every call, so a resolver
+  giving other content made them unstable. The document functions
+  looked a document up by the reference resolved against the base URI
+  before asking the resolver: a document read under one spelling
+  answered another one the resolver would refuse or map to another
+  resource (without a base URI, `a.xml` and `../a.xml` were one
+  document), and a document that was not well-formed was kept under the
+  resolver's URI, so another call reaching a well-formed one there did
+  not get it. A text resource read is now kept in memory until the end
+  of the run, as documents are.
+- `TLandrixXmlXsltTransformer.SetOutputProperty` raises
+  `xecInvalidArgument` for a `cdata-section-elements` or
+  `suppress-indentation` value that is no list of Clark names as the
+  serializer reads it: names separated by spaces, each an NCName, after
+  a namespace URI in braces (not empty, no brace; spaces allowed) or not
+  (it was stored and had no effect).
+- `TransformToUtf8` and `SerializeToUtf8` of the XSLT processor stop
+  at 1 GB of output with a limit error (`xecLimit`), as `serialize`
+  does; on 64-bit targets an output beyond 2 GB came back cut off or
+  empty without an error.
+- `serialize` with an `output:serialization-parameters` element: text
+  other than white space and an attribute of the serialization namespace
+  on that element are SEPM0017; white space inside `media-type` is
+  collapsed (xs:token); a malformed `media-type` or one with a charset
+  parameter is SEPM0016 (was SEPM0017), as in the map form. In XPath 1.0
+  compatibility mode the second argument may be a sequence (its first
+  item counts), as Saxon does.
+- `deep-equal` compares the values of two maps with the second map's
+  value first, so a function item in them raises FOTY0015 or gives false
+  as in Saxon; maps and arrays shared within the compared values are
+  compared once (a structure of shared members took exponential time).
+- The HTML and XHTML output with `indent` no longer applies the
+  character map to a character that only `normalization-form` makes
+  (the character map comes first, as without `indent`).
 - XSLT `inherit-namespaces` (of `xsl:copy`, `xsl:element` and literal
   result elements): `false` and `0` are rejected as unsupported as `no`
   is (they were accepted and namespaces were inherited); a value that is
@@ -324,6 +387,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   index again (a variable or document read for the first time makes a
   tree only once). A variable still keeps its value (`let $d :=
   parse-xml('<x/>') return $d is $d` is true).
+- Reading a value of a map or a member of a large array (`$m?key`,
+  `map:get`, `$m(key)`, `array:get`, `$a(n)`, `$a?n`) copied the whole
+  value each time; it is shared now, so a loop over a large value takes
+  linear time (a lookup of several keys or `?*` still copies the values
+  into one sequence). `array:sort` without a key function no longer
+  copies every member for its key, and `map:merge` with `use-last` no
+  longer copies and reads each value it replaces, also when the first
+  map is much larger than the others (many maps with one shared large
+  value took quadratic time).
+- A map built of more than 2^28 entries (`map:merge`, a map constructor,
+  `parse-json`) raises FOER0000 with `xecLimit`; the size of its table
+  overflowed and the build did not end.
+- XSLT patterns: a predicate whose number comes from the context item
+  inside an array constructor (`a[p][xs:integer(@n) ! data([.])]`)
+  counts as one that may use the position, so after an error in an
+  earlier predicate a later sibling is not taken as the first, as in
+  Saxon.
+- `AddTextResource` changes the dynamic context, as `AddDocument` does:
+  a function item that took it (`unparsed-text#1`, `json-doc#1`) raises
+  FOER0000 afterwards instead of reading the new resource.
+- `serialize()` with the json method and `indent`: a map with an empty
+  value (`null`) stays on one line where it fits, as in Saxon.
+- `parse-json()`, `json-doc()` and `json-to-xml()` raise FOER0000 with
+  `xecLimit` when the value they parse does not fit into memory (a very
+  deep nesting in a 32-bit process); it was an `EOutOfMemory`. This
+  covers the parsing only: reading and decoding the text resource of
+  `json-doc()` may still raise `EOutOfMemory`.
+- `BindString` refuses a string that is no UTF-8 (`ELandrixXmlError`,
+  `xecInvalidUnicode`). The json output method writes a byte that is no
+  UTF-8 in a string bound otherwise as U+FFFD (escaped where the
+  encoding lacks it), also with `normalization-form` (was
+  `xecInvalidUnicode`) and in a string of the character map (SERE0008
+  where the encoding lacks U+FFFD); it wrote the byte as it was, also
+  into US-ASCII output.
+- `BindValue`, `EvaluateInFocus` and `LandrixXmlXPathMakeMap` copy the
+  caller's sequence, so a later write by the caller to its items cannot
+  change a bound value or a map.
+- A decoded text resource of exactly 2^31 - 1 bytes raises the limit
+  error FOER0000 as a longer one does (`unparsed-text-available` gave
+  true for it).
 
 ## Releases
 

@@ -241,6 +241,19 @@ type
   { the order of sorted items: their indexes }
   TSortOrder = array of Integer;
 
+  { a cached result of doc(), document() or a text function: one per
+    exact call and one per URI the resolver gave (see CallKey) }
+  TCachedResource = class
+  public
+    { documents: the node number, -1 if there is none }
+    Node: Integer;
+    { text resources: whether there is one, and its bytes }
+    Found: Boolean;
+    Raw: TLandrixXmlUtf8;
+    { documents: why it could not be parsed ('' if it was or was not found) }
+    Error: string;
+  end;
+
   TRun = class
   private
     FC: TXsltCompiled;
@@ -263,9 +276,12 @@ type
     FCurrent: TLandrixXmlXPathSequence;
     FResolver: TLandrixXmlXsltResolver;
     FOwnResolver: Boolean;
-    { documents read by doc() and document(): URI and node number }
+    { documents read by doc() and document(), and text resources read by
+      unparsed-text() and the other text functions: sorted keys (see
+      CallKey), the objects are entries of FCached }
     FDocUris: TStringList;
-    FDocNodes: array of Integer;
+    FTextUris: TStringList;
+    FCached: TObjectList;
     FTrue, FFalse: TLandrixXmlXPathExpression;
     { json-doc(): parse-json(.) and parse-json(?1, ?2), compiled at the
       first call }
@@ -384,6 +400,9 @@ type
     function OpenResource(Kind: TLandrixXmlXsltResourceKind; const Base, Href: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
     function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean): Integer;
+    function TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
+    function Cached(List: TStringList; const Key: string): TCachedResource;
+    function Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
     function DocFunction(Kind, Module: Integer; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
@@ -403,6 +422,8 @@ type
     procedure CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string);
     function Eval(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    function EvalAs(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
+      const Focus: TLandrixXmlXPathFocus; Shared: Boolean): TLandrixXmlXPathSequence;
     function SimpleContent(const Values: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8):
       TLandrixXmlUtf8;
     function EvalString(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
@@ -1608,7 +1629,9 @@ end;
   coercion, as Saxon reports it) }
 function DeclarationCode(E: ELandrixXmlXPathError; const Code: string): string;
 begin
-  if E is ELandrixXmlXPathCoercionError then
+  { a coercion error, and FOTY0013 of atomizing a map or function item
+    (also inside an array), keep their code, as in Saxon }
+  if (E is ELandrixXmlXPathCoercionError) or (E.XPathCode = 'FOTY0013') then
     Result := E.XPathCode
   else
     Result := Code;
@@ -1754,6 +1777,11 @@ begin
   FParamExprs := TObjectList.Create;
   FDocUris := TXsltStringList.Create;
   FDocUris.CaseSensitive := True;
+  FDocUris.Sorted := True;
+  FTextUris := TXsltStringList.Create;
+  FTextUris.CaseSensitive := True;
+  FTextUris.Sorted := True;
+  FCached := TObjectList.Create;
   FResolver := Settings.Resolver;
   if FResolver = nil then
   begin
@@ -1844,6 +1872,8 @@ begin
   if FOwnResolver then
     FResolver.Free;
   FDocUris.Free;
+  FTextUris.Free;
+  FCached.Free;
   FEvaluator.Free;
   FTrue.Free;
   FRoundExpr.Free;
@@ -1893,81 +1923,123 @@ begin
   end;
 end;
 
+{ The keys of the caches of documents and text resources. One result
+  per exact call: the key of a call (CallKey: Base and Href as given)
+  holds its outcome, also a failure, so that a repeated call gives the
+  same answer without asking the resolver again. Any other call asks the
+  resolver; a resource it finds under a non-empty URI is read once and
+  shared by every call the resolver answers with that URI (UriKey,
+  successes only). A failure (none found, a stream or parse error) and a
+  resource under an empty URI stand for their call only. The prefixes
+  keep the two kinds apart. }
+function CallKey(const Href, Base: TLandrixXmlUtf8): string;
+begin
+  Result := 'c' + IntToStr(Length(Base)) + ':' + LandrixXmlUtf8ToKey(Base) + LandrixXmlUtf8ToKey(Href);
+end;
+
+function UriKey(const Uri: TLandrixXmlUtf8): string;
+begin
+  Result := 'u' + LandrixXmlUtf8ToKey(Uri);
+end;
+
+{ the entry kept under Key in List (sorted), nil if there is none }
+function TRun.Cached(List: TStringList; const Key: string): TCachedResource;
+var
+  I: Integer;
+begin
+  if List.Find(Key, I) then
+    Result := TCachedResource(List.Objects[I])
+  else
+    Result := nil;
+end;
+
+{ keeps Entry (owned by FCached) under Key in List; Entry }
+function TRun.Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
+begin
+  List.AddObject(Key, Entry);
+  Result := Entry;
+end;
+
 { The node number of the document Href (relative to Base), read once per
-  run; -1 if it is not available (Available) or else FODC0002. }
+  call and per URI (see CallKey); -1 if it is not available (Available)
+  or else FODC0002. }
 function TRun.LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean): Integer;
 var
-  Uri, Key: TLandrixXmlUtf8;
+  Uri: TLandrixXmlUtf8;
+  Call: string;
   Content: TStream;
   Tree, Stripped: TLandrixXmlXPathTree;
   Reader: TLandrixXmlReader;
-  I: Integer;
+  Entry: TCachedResource;
   Parsed: Boolean;
 begin
-  Result := -1;
   Content := nil;
-  { a document read before is not resolved again }
-  Key := LandrixXmlXPathResolveUri(Href, Base);
-  I := FDocUris.IndexOf(LandrixXmlUtf8ToKey(Key));
-  if I >= 0 then
-    Result := FDocNodes[I]
-  else if OpenResource(xrkDocument, Base, Href, Uri, Content) then
+  Call := CallKey(Href, Base);
+  Entry := Cached(FDocUris, Call);
+  if Entry = nil then
   begin
-    I := FDocUris.IndexOf(LandrixXmlUtf8ToKey(Uri));
-    if I >= 0 then
+    if not OpenResource(xrkDocument, Base, Href, Uri, Content) then
+      Content := nil
+    else if Uri <> '' then
+      Entry := Cached(FDocUris, UriKey(Uri));
+    if Entry <> nil then
     begin
       Content.Free;
-      Result := FDocNodes[I];
+      Content := nil;
     end
     else
     begin
-      Parsed := False;
-      Tree := TLandrixXmlXPathTree.Create;
-      Reader := TLandrixXmlReader.Create;
-      try
+      Entry := TCachedResource.Create;
+      Entry.Node := -1;
+      FCached.Add(Entry);
+      if Content <> nil then
+      begin
+        Parsed := False;
+        Tree := TLandrixXmlXPathTree.Create;
+        Reader := TLandrixXmlReader.Create;
         try
-          Reader.LoadFromStream(Content);
-          Tree.LoadFromReader(Reader);
-          Tree.BaseUri := Uri;
-          Parsed := True;
-          if FC.HasStrip then
-          begin
-            Stripped := StrippedCopy(Tree);
-            Tree.Free;
-            Tree := Stripped;
+          try
+            Reader.LoadFromStream(Content);
+            Tree.LoadFromReader(Reader);
+            Tree.BaseUri := Uri;
+            Parsed := True;
+            if FC.HasStrip then
+            begin
+              Stripped := StrippedCopy(Tree);
+              Tree.Free;
+              Tree := Stripped;
+            end;
+            Entry.Node := AddTree(Tree);
+            Tree := nil;
+          except
+            on E: ELandrixXmlError do
+            begin
+              { an error while stripping (the stack) is no reading error }
+              if Parsed then
+                raise;
+              Entry.Error := 'the document ' + LandrixXmlUtf8ToString(Uri) + ' is not well-formed: ' + E.Message;
+            end;
           end;
-          Result := AddTree(Tree);
-          Tree := nil;
-        except
-          on E: ELandrixXmlError do
-          begin
-            { an error while stripping (the stack) is no reading error }
-            if Parsed then
-              raise;
-            if not Available then
-              raise ELandrixXmlXPathError.CreateXPath('FODC0002', 'the document ' + LandrixXmlUtf8ToString(Uri) +
-                ' is not well-formed: ' + E.Message);
-          end;
+        finally
+          Reader.Free;
+          Tree.Free;
+          Content.Free;
+          Content := nil;
         end;
-      finally
-        Reader.Free;
-        Tree.Free;
-        Content.Free;
+        if (Entry.Node >= 0) and (Uri <> '') then
+          Cache(FDocUris, UriKey(Uri), Entry);
       end;
-      FDocUris.Add(LandrixXmlUtf8ToKey(Uri));
-      SetLength(FDocNodes, FDocUris.Count);
-      FDocNodes[Integer(FDocUris.Count) - 1] := Result;
     end;
-    if Key <> Uri then
-    begin
-      FDocUris.Add(LandrixXmlUtf8ToKey(Key));
-      SetLength(FDocNodes, FDocUris.Count);
-      FDocNodes[Integer(FDocUris.Count) - 1] := Result;
-    end;
+    Cache(FDocUris, Call, Entry);
   end;
+  Result := Entry.Node;
   if (Result < 0) and not Available then
+  begin
+    if Entry.Error <> '' then
+      raise ELandrixXmlXPathError.CreateXPath('FODC0002', Entry.Error);
     raise ELandrixXmlXPathError.CreateXPath('FODC0002', 'the document ' + LandrixXmlUtf8ToString(Href) +
       ' is not available');
+  end;
 end;
 
 { Sorts the first Count numbers of A in ascending order (a bottom-up merge
@@ -2261,7 +2333,12 @@ begin
       XfnUnparsedText1 .. XfnJsonDoc2:
         for I := 0 to Integer(High(A)) do
           if (I = 1) and ((Def.Tag - XfnFixedCount) mod XfnPerModule = XfnJsonDoc2) then
-            A[1] := FirstOf(A[1])
+          begin
+            { the first item, a map (checked also when the URI is empty) }
+            A[1] := FirstOf(A[1]);
+            if (A[1].Count = 0) or (A[1].Items[0].Kind <> xikMap) then
+              raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'json-doc(): the options must be a map');
+          end
           else if (I > 0) or (A[0].Count > 0) then
             A[I] := FirstStringSeq(A[I]);
     else
@@ -2538,6 +2615,14 @@ end;
 { XPath errors get the instruction's position }
 function TRun.Eval(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+begin
+  Result := EvalAs(Instr, Expr, Focus, False);
+end;
+
+{ Eval; Shared: the evaluator's own items, not copied (to be bound with
+  BindOwnValue, never changed: see VariableValue) }
+function TRun.EvalAs(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
+  const Focus: TLandrixXmlXPathFocus; Shared: Boolean): TLandrixXmlXPathSequence;
 var
   Saved: TLandrixXmlXPathSequence;
 begin
@@ -2546,7 +2631,10 @@ begin
   FEvaluator.CurrentNode := Focus.Node;
   try
     try
-      Result := FEvaluator.EvaluateInFocus(Expr, Focus);
+      if Shared then
+        Result := FEvaluator.EvaluateInFocusShared(Expr, Focus)
+      else
+        Result := FEvaluator.EvaluateInFocus(Expr, Focus);
     finally
       FCurrent := Saved;
     end;
@@ -2621,16 +2709,11 @@ end;
 
 function TRun.FirstString(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlUtf8;
-var
-  V, W: TLandrixXmlXPathSequence;
 begin
-  { arrays replaced by their members first: the first value, not the
-    first item }
-  V := LandrixXmlXPathFlattenArrays(FEvaluator, Eval(Instr, Expr, Focus));
-  W := LandrixXmlXPathEmpty;
-  if V.Count > 0 then
-    LandrixXmlXPathAppend(W, V.Items[0]);
-  Result := SimpleContent(W, '');
+  { the first value, not the first item: an array is atomized as a whole
+    (a map or function item among its members is FOTY0013, as in Saxon),
+    the next item if it has no members (FirstValue) }
+  Result := SimpleContent(FEvaluator.FirstValue(Eval(Instr, Expr, Focus)), '');
 end;
 
 function TRun.EvalAvt(Instr: TXsltInstr; Avt: TXsltAvt; const Focus: TLandrixXmlXPathFocus): TLandrixXmlUtf8;
@@ -2778,8 +2861,11 @@ begin
   Saved := FTemporary;
   FTemporary := True;
   try
+    { the value is bound (BindOwnValue) and never changed: the items of
+      the evaluator's result are not copied, so that a large sequence
+      passed on from parameter to parameter costs no copy }
     if Select <> nil then
-      Result := Eval(Instr, Select, Focus)
+      Result := EvalAs(Instr, Select, Focus, True)
     else if HasAs then
       Result := BodySequence(Body, BaseUri, Focus, Mode)
     else if Body.Count = 0 then
@@ -3546,7 +3632,7 @@ begin
                 raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
                   System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
           end;
-        FEvaluator.BindValue(P.Slot, V);
+        FEvaluator.BindOwnValue(P.Slot, V);
         Found := True;
       end;
     if Found then
@@ -3554,7 +3640,7 @@ begin
     if P.Required then
       raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE0700', 'the required parameter ' +
         LandrixXmlUtf8ToString(P.VarName) + ' is not supplied', P.Module, P.Line, P.Column);
-    FEvaluator.BindValue(P.Slot, VariableValue(P, P.BaseUri, P.Select, P.Body, P.HasAs, P.AsType, P.VarName, Focus, Mode));
+    FEvaluator.BindOwnValue(P.Slot, VariableValue(P, P.BaseUri, P.Select, P.Body, P.HasAs, P.AsType, P.VarName, Focus, Mode));
   end;
 end;
 
@@ -3638,7 +3724,7 @@ begin
             raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), E.XPathCode,
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
         end;
-      FEvaluator.BindValue(P.Slot, V);
+      FEvaluator.BindOwnValue(P.Slot, V);
     end;
     S := TSequenceReceiver.Create(Self);
     try
@@ -4253,7 +4339,7 @@ end;
 
 procedure TRun.DoVariable(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 begin
-  FEvaluator.BindValue(Instr.Slot, VariableValue(Instr, Instr.BaseUri, Instr.Select, Instr.Body, Instr.HasAs, Instr.AsType,
+  FEvaluator.BindOwnValue(Instr.Slot, VariableValue(Instr, Instr.BaseUri, Instr.Select, Instr.Body, Instr.HasAs, Instr.AsType,
     Instr.VarName, Focus, Mode));
 end;
 
@@ -4761,7 +4847,7 @@ begin
             raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, IterateTypeCode[P.Select <> nil]),
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
       end;
-      FEvaluator.BindValue(P.Slot, V);
+      FEvaluator.BindOwnValue(P.Slot, V);
     end;
   end;
   SavedRule := FRule;
@@ -4830,7 +4916,7 @@ begin
             raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), Instr.Module, Instr.Line, Instr.Column);
       end;
-    FEvaluator.BindValue(P.Target.Slot, Values[I]);
+    FEvaluator.BindOwnValue(P.Target.Slot, Values[I]);
   end;
 end;
 
@@ -4847,7 +4933,13 @@ begin
   FNoNamespaces := Instr.NoNamespaces;
   try
     for I := 0 to Integer(S.Count) - 1 do
+    begin
+      { copy-namespaces="no" is for the nodes copied: an array is passed
+        on as it is, the nodes among its members keep their namespaces
+        when it is flattened (as in Saxon) }
+      FNoNamespaces := Instr.NoNamespaces and (S.Items[I].Kind <> xikArray);
       R.Item(S.Items[I], Instr.Kind = xskCopyOf);
+    end;
   finally
     FNoNamespaces := Saved;
   end;
@@ -5483,6 +5575,55 @@ begin
     LandrixXmlXPathAppend(Result, LandrixXmlXPathStringItem(Copy(Text, Start, Len - Start + 1)).Items[0]);
 end;
 
+{ The bytes of the text resource Href (relative to Base), read once per
+  call and per URI as documents are (see CallKey), so that the text
+  functions are stable; False if there is none or its stream fails
+  (limit errors pass). The bytes are kept for the run, not the decoded
+  text, as the decoding depends on the encoding of the call and on
+  json-doc(). }
+function TRun.TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
+var
+  Uri: TLandrixXmlUtf8;
+  Call: string;
+  Content: TStream;
+  Entry: TCachedResource;
+begin
+  Raw := '';
+  Call := CallKey(Href, Base);
+  Entry := Cached(FTextUris, Call);
+  if Entry = nil then
+  begin
+    if not OpenResource(xrkText, Base, Href, Uri, Content) then
+      Content := nil
+    else if Uri <> '' then
+      Entry := Cached(FTextUris, UriKey(Uri));
+    if Entry <> nil then
+      Content.Free
+    else
+    begin
+      Entry := TCachedResource.Create;
+      FCached.Add(Entry);
+      if Content <> nil then
+      begin
+        try
+          Entry.Raw := ReadAndFree(Content);
+          Entry.Found := True;
+        except
+          on EStreamError do
+            Entry.Raw := '';
+          on EInOutError do
+            Entry.Raw := '';
+        end;
+        if Entry.Found and (Uri <> '') then
+          Cache(FTextUris, UriKey(Uri), Entry);
+      end;
+    end;
+    Cache(FTextUris, Call, Entry);
+  end;
+  Raw := Entry.Raw;
+  Result := Entry.Found;
+end;
+
 { unparsed-text(), unparsed-text-lines(), unparsed-text-available() and
   json-doc(): a text resource through the resolver (xrkText), relative to
   the module, decoded as the XPath evaluator decodes its text resources
@@ -5491,9 +5632,8 @@ end;
 function TRun.UnparsedText(Kind: Integer; const Base: TLandrixXmlUtf8;
   const HrefArg, OtherArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  Href, Encoding, Uri, Raw, Text: TLandrixXmlUtf8;
+  Href, Encoding, Raw, Text: TLandrixXmlUtf8;
   Available, Given, Json: Boolean;
-  Content: TStream;
   Error, Name: string;
   Ctx: TLandrixXmlXPathStaticContext;
   Pair: TLandrixXmlXPathItem;
@@ -5523,20 +5663,10 @@ begin
   Href := FEvaluator.ItemString(FEvaluator.ConvertSequence(HrefArg, FStringType, Name).Items[0]);
   Error := '';
   Raw := '';
-  Content := nil;
   { a fragment or a character not allowed in a URI: no resource; nor one
-    whose stream fails (limit errors pass) }
-  if not LandrixXmlXPathTextUriOk(Href) or not OpenResource(xrkText, Base, Href, Uri, Content) then
-    Error := 'FOUT1170'
-  else
-    try
-      Raw := ReadAndFree(Content);
-    except
-      on EStreamError do
-        Error := 'FOUT1170';
-      on EInOutError do
-        Error := 'FOUT1170';
-    end;
+    whose stream fails (limit errors pass); read once per URI and run }
+  if not LandrixXmlXPathTextUriOk(Href) or not TextResource(Href, Base, Raw) then
+    Error := 'FOUT1170';
   Text := '';
   if Error = '' then
     Error := LandrixXmlXPathDecodeText(Raw, Encoding, Given, Json, Text, Available);
@@ -6391,7 +6521,7 @@ begin
                   raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
                     System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
             end;
-          FEvaluator.BindValue(G.Slot, V);
+          FEvaluator.BindOwnValue(G.Slot, V);
         end;
     if Found then
       Continue;
@@ -6409,7 +6539,7 @@ begin
       FEvaluator.BindLazy(G.Slot, G.Call, Root)
     else if G.HasAs then
       try
-        FEvaluator.BindValue(G.Slot, FEvaluator.ConvertSequence(LandrixXmlXPathEmpty, G.AsType,
+        FEvaluator.BindOwnValue(G.Slot, FEvaluator.ConvertSequence(LandrixXmlXPathEmpty, G.AsType,
           '$' + LandrixXmlUtf8ToString(G.Name)));
       except
         { a parameter without a default whose type needs a value XTDE0700,
@@ -6424,7 +6554,7 @@ begin
               Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
       end
     else
-      FEvaluator.BindValue(G.Slot, LandrixXmlXPathStringItem(''));
+      FEvaluator.BindOwnValue(G.Slot, LandrixXmlXPathStringItem(''));
   end;
 end;
 

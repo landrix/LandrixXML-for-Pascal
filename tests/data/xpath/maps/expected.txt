@@ -1723,3 +1723,29 @@ xs:integer 1000
 error XPTY0117
 # map:merge(map{'a': 1}, map{'duplicates': abs#1})
 error XPTY0117
+# deep-equal(map{1:map{}}, map{1:abs#1})
+error FOTY0015
+# deep-equal(map{1:abs#1}, map{1:map{}})
+xs:boolean false
+# deep-equal(map{1:map{2:map{}}}, map{1:map{2:abs#1}})
+xs:boolean false
+# deep-equal(map{1:map{2:abs#1}}, map{1:map{2:map{}}})
+error FOTY0015
+# deep-equal(map{1:[map{}]}, map{1:[abs#1]})
+error FOTY0015
+# deep-equal([map{1:map{}}], [map{1:abs#1}])
+error FOTY0015
+# deep-equal(map{1:(1, map{})}, map{1:(1, abs#1)})
+error FOTY0015
+# let $m := map{1:abs#1} return deep-equal($m, $m)
+error FOTY0015
+# let $a := [1, [abs#1]] return deep-equal([$a, $a], [$a, $a])
+error FOTY0015
+# let $a := fold-left(1 to 12, [1], function($a, $b) { [$a, $a] }) return deep-equal($a, $a)
+xs:boolean true
+# let $a := fold-left(1 to 12, map{}, function($a, $b) { map{'a': $a, 'b': ($a, 1)} }) return deep-equal($a, $a)
+xs:boolean true
+# let $f := function($n) { fold-left(1 to $n, [1], function($a, $b) { [$a, $a] }) } return deep-equal($f(12), $f(12))
+xs:boolean true
+# let $a := fold-left(1 to 12, [1], function($a, $b) { [$a, $a] }), $b := fold-left(1 to 12, [2], function($a, $b) { [$a, $a] }) return deep-equal($a, $b)
+xs:boolean false

@@ -599,20 +599,8 @@ begin
 end;
 
 function TLandrixXmlXsltResultDocument.SerializeToUtf8: TLandrixXmlUtf8;
-var
-  M: TMemoryStream;
 begin
-  Result := '';
-  M := TMemoryStream.Create;
-  try
-    XPathSerialize(FTree, TXPathOutputProperties(FProperties), M, True);
-    SetLength(Result, Integer(M.Size));
-    M.Position := 0;
-    if M.Size > 0 then
-      M.ReadBuffer(PAnsiChar(Result)^, Integer(M.Size));
-  finally
-    M.Free;
-  end;
+  Result := XPathSerializeToBytes(FTree, TXPathOutputProperties(FProperties), True);
 end;
 
 procedure TLandrixXmlXsltResultDocument.SaveToFile(const FileName: string);
@@ -738,6 +726,10 @@ procedure TLandrixXmlXsltTransformer.SetOutputProperty(const Name, Value: TLandr
 var
   I: Integer;
 begin
+  { the element names as Clark names }
+  if ((Name = 'cdata-section-elements') or (Name = 'suppress-indentation')) and not XPathClarkNamesOk(Value) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetOutputProperty: ' + LandrixXmlUtf8ToString(Name) +
+      '="' + LandrixXmlUtf8ToString(Value) + '" is not a list of Clark names');
   { the checks of xsl:output }
   case XPathOutputPropertyStatus(Name, Value) of
     xosUnsupported:
@@ -900,27 +892,20 @@ function TLandrixXmlXsltTransformer.TransformToUtf8(Source: TLandrixXmlXPathTree
 var
   Target: TLandrixXmlXPathTree;
   Props: TObject;
-  M: TMemoryStream;
 begin
   Result := '';
   Target := TLandrixXmlXPathTree.Create;
   Props := nil;
-  M := TMemoryStream.Create;
   try
     Run(Source, Target, Props);
     try
-      XPathSerialize(Target, TXPathOutputProperties(Props), M, True);
+      Result := XPathSerializeToBytes(Target, TXPathOutputProperties(Props), True);
     except
       { no results after an error }
       FResultDocuments.Clear;
       raise;
     end;
-    SetLength(Result, Integer(M.Size));
-    M.Position := 0;
-    if M.Size > 0 then
-      M.ReadBuffer(PAnsiChar(Result)^, Integer(M.Size));
   finally
-    M.Free;
     Props.Free;
     Target.Free;
   end;

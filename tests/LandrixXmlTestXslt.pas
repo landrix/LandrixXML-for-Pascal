@@ -162,6 +162,7 @@ var
   T: TLandrixXmlXsltTransformer;
   Source, Param, Target: TLandrixXmlXPathTree;
   Raised: string;
+  I: Integer;
 begin
   Sheet := TLandrixXmlXsltStylesheet.Create;
   T := nil;
@@ -250,6 +251,31 @@ begin
         Raised := IntToStr(Ord(E.Code));
     end;
     CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Raised, 'an output property XSLT does not define');
+    { element names as Clark names, as the serializer reads them (separated
+      by spaces; a namespace URI may hold spaces) }
+    T.SetOutputProperty(U('suppress-indentation'), U(' {urn:a}x  y {urn:x a b}z '));
+    T.SetOutputProperty(U('cdata-section-elements'), U(''));
+    for I := 0 to 7 do
+    begin
+      Raised := '';
+      try
+        case I of
+          0: T.SetOutputProperty(U('suppress-indentation'), U('1bad'));
+          1: T.SetOutputProperty(U('suppress-indentation'), U('{urn:test'));
+          2: T.SetOutputProperty(U('cdata-section-elements'), U('a p:x'));
+          3: T.SetOutputProperty(U('cdata-section-elements'), U('Q{urn:a}x'));
+          4: T.SetOutputProperty(U('cdata-section-elements'), U('{urn:a}'));
+          5: T.SetOutputProperty(U('cdata-section-elements'), U('a'#9'b'));
+          6: T.SetOutputProperty(U('cdata-section-elements'), U('{}z'));
+        else
+          T.SetOutputProperty(U('suppress-indentation'), U('{urn:{a}x'));
+        end;
+      except
+        on E: ELandrixXmlError do
+          Raised := IntToStr(Ord(E.Code));
+      end;
+      CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Raised, 'not a Clark name (' + IntToStr(I) + ')');
+    end;
   finally
     T.Free;
     Target.Free;
@@ -668,7 +694,8 @@ end;
 
 { A stylesheet without a base URI reads documents the resolver has under
   a relative or a single-letter scheme name, with document#1 (the empty
-  base is left to the resolver) and doc(). }
+  base is left to the resolver) and doc(); a.txt and ../a.txt are two
+  resources then (also when one of them is missing). }
 procedure TestDocumentWithoutBase;
 var
   Sheet: TLandrixXmlXsltStylesheet;
@@ -685,14 +712,20 @@ begin
       '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
       '<xsl:output omit-xml-declaration="yes"/>' +
       '<xsl:template match="/"><r><xsl:value-of select="document(''codes.xml'')/c, document(''x:d'')/d, ' +
-      'doc(''codes.xml'')/c"/></r></xsl:template>' +
-      '</xsl:stylesheet>'), U(''));
+      'doc(''codes.xml'')/c, document(''../codes.xml'')/c, unparsed-text(''a.txt''), ' +
+      'unparsed-text(''../a.txt''), unparsed-text-available(''../b.txt''), unparsed-text(''b.txt'')"/></r>' +
+      '</xsl:template></xsl:stylesheet>'), U(''));
     Resolver.AddUtf8(U('codes.xml'), U('<c>1</c>'));
+    Resolver.AddUtf8(U('../codes.xml'), U('<c>3</c>'));
     Resolver.AddUtf8(U('x:d'), U('<d>2</d>'));
+    Resolver.AddUtf8(U('a.txt'), U('a'));
+    Resolver.AddUtf8(U('../a.txt'), U('up'));
+    Resolver.AddUtf8(U('b.txt'), U('b'));
     Source.LoadFromUtf8(U('<s/>'));
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.Resolver := Resolver;
-    CheckEqualsUtf8(U('<r>1 2 1</r>'), T.TransformToUtf8(Source), 'resolver documents without a base URI');
+    CheckEqualsUtf8(U('<r>1 2 1 3 a up false b</r>'), T.TransformToUtf8(Source),
+      'resolver documents without a base URI');
   finally
     T.Free;
     Resolver.Free;
@@ -1000,7 +1033,7 @@ end;
 procedure TestRejected;
 const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
-  Cases: array[0..16] of string = (
+  Cases: array[0..19] of string = (
     '<xsl:accumulator name="a" initial-value="0"/><xsl:template match="/"/>',
     '<xsl:output html-version="5"/><xsl:template match="/"/>',
     '<xsl:output encoding="UTF-16"/><xsl:template match="/"/>',
@@ -1019,7 +1052,12 @@ const
     '<xsl:template match="/"><xsl:copy inherit-namespaces=" 0 "/></xsl:template>',
     '<xsl:template match="/"><xsl:element name="e" inherit-namespaces="false"/></xsl:template>',
     '<xsl:template match="/"><r xsl:inherit-namespaces="0"/></xsl:template>',
-    '<xsl:template match="/"><r xsl:inherit-namespaces="false"/></xsl:template>');
+    '<xsl:template match="/"><r xsl:inherit-namespaces="false"/></xsl:template>',
+    { composite="yes" (XSLT 3.0) }
+    '<xsl:key name="k" match="a" use="@b, @c" composite="yes"/><xsl:template match="/"/>',
+    '<xsl:template match="/"><xsl:for-each-group select="1" group-by="1, 2" composite="yes"/></xsl:template>',
+    '<xsl:template match="/"><xsl:for-each-group select="1" group-adjacent="1, 2" composite=" true "/>' +
+      '</xsl:template>');
 var
   Sheet: TLandrixXmlXsltStylesheet;
   I: Integer;
@@ -1570,8 +1608,15 @@ type
     function Read(var Buffer; Count: Longint): Longint; override;
   end;
 
-  { the resolver of the review cases: broken.txt is a stream that fails }
+  { the resolver of the review cases: broken.txt is a stream that fails
+    (./broken.txt the same URI with "ok"), counter.txt and ./counter.txt
+    the number of times either was resolved (one URI), flaky.txt is there
+    the first time only; twin.txt and ./twin.txt are two URIs, p.xml is
+    not well-formed (./p.xml the same URI, well-formed), anon1 and anon2
+    (.txt, .xml) come with an empty URI }
   TReviewResolver = class(TLandrixXmlXsltResolver)
+  private
+    FCounter, FFlaky: Integer;
   public
     function Resolve(Kind: TLandrixXmlXsltResourceKind; const BaseUri, Href: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean; override;
@@ -1587,12 +1632,74 @@ end;
 
 function TReviewResolver.Resolve(Kind: TLandrixXmlXsltResourceKind; const BaseUri, Href: TLandrixXmlUtf8;
   out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
+
+  function Fixed(const AUri, AText: string): Boolean;
+  var
+    T: TLandrixXmlUtf8;
+  begin
+    Uri := U(AUri);
+    T := U(AText);
+    Content := TMemoryStream.Create;
+    Content.Write(PAnsiChar(T)^, Length(T));
+    Content.Position := 0;
+    Result := True;
+  end;
+
+var
+  S: TLandrixXmlUtf8;
+  H: string;
 begin
-  if LandrixXmlUtf8ToString(Href) = 'broken.txt' then
+  H := LandrixXmlUtf8ToString(Href);
+  if H = 'broken.txt' then
   begin
     Uri := Href;
     Content := TFailingReadStream.Create;
     Result := True;
+  end
+  else if H = './broken.txt' then
+    Result := Fixed('broken.txt', 'ok')
+  else if H = 'twin.txt' then
+    Result := Fixed('file:///s/twin-1.txt', 'one')
+  else if H = './twin.txt' then
+    Result := Fixed('file:///s/twin-2.txt', 'two')
+  else if H = 'p.xml' then
+    Result := Fixed('file:///s/p.xml', '<p')
+  else if H = './p.xml' then
+    Result := Fixed('file:///s/p.xml', '<p/>')
+  else if H = 'anon1.txt' then
+    Result := Fixed('', 'A')
+  else if H = 'anon2.txt' then
+    Result := Fixed('', 'B')
+  else if H = 'anon1.xml' then
+    Result := Fixed('', '<a1/>')
+  else if H = 'anon2.xml' then
+    Result := Fixed('', '<a2/>')
+  else if (H = 'counter.txt') or (H = './counter.txt') or (H = 'flaky.txt') and (FFlaky = 0) then
+  begin
+    if H = './counter.txt' then
+      Uri := U('file:///s/counter.txt')
+    else
+      Uri := U('file:///s/') + Href;
+    if H = 'flaky.txt' then
+    begin
+      Inc(FFlaky);
+      S := U('f');
+    end
+    else
+    begin
+      Inc(FCounter);
+      S := U(IntToStr(FCounter));
+    end;
+    Content := TMemoryStream.Create;
+    Content.Write(PAnsiChar(S)^, Length(S));
+    Content.Position := 0;
+    Result := True;
+  end
+  else if LandrixXmlUtf8ToString(Href) = 'flaky.txt' then
+  begin
+    Uri := U('file:///s/flaky.txt');
+    Content := nil;
+    Result := False;
   end
   else
     Result := inherited Resolve(Kind, BaseUri, Href, Uri, Content);
@@ -1618,6 +1725,8 @@ begin
       Resolver.AddFile(U('file:///s/gone.xml'), DataFolder + 'no-such-file.xml');
       Resolver.AddUtf8(U('file:///s/q.txt?v=2'), U('query'));
       Resolver.AddUtf8(U('file:///s/%gg'), U('x'));
+      Resolver.AddUtf8(U('r.txt'), U('raw'));
+      Resolver.AddUtf8(U('r.xml'), U('<raw/>'));
       Source.LoadFromUtf8(U('<s/>'));
       T := TLandrixXmlXsltTransformer.Create(Sheet);
       T.Resolver := Resolver;
@@ -1893,6 +2002,43 @@ begin
     'unparsed-text-available(''q.txt?v=2'')"/>'), 'a URI with a query from the catalog');
   CheckEqualsStr('FOUT1170', RunReviewSheet('<xsl:value-of select="unparsed-text(''%gg'')"/>'),
     'an invalid percent escape');
+  { a text resource is read once per call and per URI: the text functions
+    are stable even if the resolver gives other content the next time;
+    ./counter.txt is resolved to the same URI and gets the same text }
+  CheckEqualsStr('<r>1 1 1 1</r>', RunReviewSheet('<xsl:value-of select="unparsed-text(''counter.txt''), ' +
+    'unparsed-text-lines(''counter.txt''), json-doc(''counter.txt''), unparsed-text(''./counter.txt'')"/>'),
+    'a text resource read once per run');
+  { two spellings the resolver gives two URIs: two resources }
+  CheckEqualsStr('<r>one two one</r>', RunReviewSheet('<xsl:value-of select="unparsed-text(''twin.txt''), ' +
+    'unparsed-text(''./twin.txt''), unparsed-text(''twin.txt'')"/>'), 'two spellings, two URIs');
+  { a failure under one spelling does not hide the resource another call
+    reaches under the same URI, and stays for its own call }
+  CheckEqualsStr('<r>false p false</r>', RunReviewSheet('<xsl:value-of select="doc-available(''p.xml''), ' +
+    'name(doc(''./p.xml'')/*), doc-available(''p.xml'')"/>'), 'a parse failure under one spelling');
+  CheckEqualsStr('<r>p p</r>', RunReviewSheet('<xsl:value-of select="name(doc(''./p.xml'')/*), ' +
+    'name(doc(''p.xml'')/*)"/>'), 'the document read before under the URI answers another spelling');
+  CheckEqualsStr('<r>false ok false</r>', RunReviewSheet('<xsl:value-of select="' +
+    'unparsed-text-available(''broken.txt''), unparsed-text(''./broken.txt''), ' +
+    'unparsed-text-available(''broken.txt'')"/>'), 'a stream failure under one spelling');
+  { an empty URI from the resolver: the resource stands for its call }
+  CheckEqualsStr('<r>A B A a1 a2 a1</r>', RunReviewSheet('<xsl:value-of select="unparsed-text(''anon1.txt''), ' +
+    'unparsed-text(''anon2.txt''), unparsed-text(''anon1.txt''), name(doc(''anon1.xml'')/*), ' +
+    'name(doc(''anon2.xml'')/*), name(doc(''anon1.xml'')/*)"/>'), 'an empty URI from the resolver');
+  CheckEqualsStr('<r>true f f</r>', RunReviewSheet('<xsl:value-of select="unparsed-text-available(''flaky.txt''), ' +
+    'unparsed-text(''flaky.txt''), unparsed-text(''flaky.txt'', ''utf-8'')"/>'),
+    'unparsed-text() after unparsed-text-available()');
+  { the resolver finds r.txt and r.xml under the reference as written
+    only: a call it answers with none does not stand for another call
+    with the same absolute URI, and a resource read does not answer a
+    call the resolver refuses }
+  CheckEqualsStr('<r>false raw false</r>', RunReviewSheet('<xsl:value-of select="' +
+    'unparsed-text-available(''./r.txt''), unparsed-text(''r.txt''), unparsed-text-available(''/s/r.txt'')"/>'),
+    'unparsed-text() after a call the resolver did not answer');
+  CheckEqualsStr('FOUT1170', RunReviewSheet('<xsl:value-of select="unparsed-text(''r.txt''), ' +
+    'unparsed-text(''/s/r.txt'')"/>'), 'unparsed-text() of a call the resolver refuses');
+  CheckEqualsStr('<r>false raw false</r>', RunReviewSheet('<xsl:value-of select="' +
+    'doc-available(''./r.xml''), name(doc(''r.xml'')/*), doc-available(''/s/r.xml'')"/>'),
+    'doc() after a call the resolver did not answer');
   CheckEqualsStr('<r>a</r>', RunReviewSheet('<xsl:variable name="t"><xsl:text>a.xml</xsl:text>' +
     '</xsl:variable><xsl:value-of select="name(document($t/text())/*)"/>'),
     'document() of a text node in a temporary tree');
@@ -2164,6 +2310,58 @@ begin
   end;
 end;
 
+{ A parameter or variable is bound without a copy of its items: a
+  sequence of 10,000 items passed on 10,000 times (xsl:next-iteration,
+  apply-templates with xsl:with-param over 10,000 nodes, a recursive
+  named template) copies far fewer than the 10^8 items a copy per binding
+  would (LandrixXmlXPathCopiedCount). The whole flow counts: the binding
+  and the evaluation of the select expression (EvaluateInFocus copies
+  its result and counts it). }
+procedure TestBindWithoutCopy;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  Copied: Int64;
+  Got: string;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U('<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:variable name="all" select="1 to 10000"/>' +
+      '<xsl:template match="/"><r><xsl:iterate select="1 to 10000"><xsl:param name="p" select="$all"/>' +
+      '<xsl:on-completion><xsl:value-of select="count($p)"/></xsl:on-completion>' +
+      '<xsl:next-iteration><xsl:with-param name="p" select="$p"/></xsl:next-iteration></xsl:iterate>' +
+      '<xsl:variable name="t"><xsl:for-each select="1 to 10000"><e/></xsl:for-each></xsl:variable>' +
+      '<xsl:variable name="n"><xsl:apply-templates select="$t/e" mode="m"><xsl:with-param name="q"' +
+      ' select="$all"/></xsl:apply-templates></xsl:variable>' +
+      '<xsl:value-of select="concat('' '', string-length($n), '' '')"/>' +
+      '<xsl:call-template name="down"><xsl:with-param name="k" select="200"/>' +
+      '<xsl:with-param name="q" select="$all"/></xsl:call-template></r></xsl:template>' +
+      '<xsl:template match="e" mode="m"><xsl:param name="q"/><xsl:if test="count($q) = 10000">x</xsl:if>' +
+      '</xsl:template>' +
+      '<xsl:template name="down"><xsl:param name="k"/><xsl:param name="q"/><xsl:choose>' +
+      '<xsl:when test="$k = 0"><xsl:value-of select="count($q)"/></xsl:when><xsl:otherwise>' +
+      '<xsl:call-template name="down"><xsl:with-param name="k" select="$k - 1"/>' +
+      '<xsl:with-param name="q" select="$q"/></xsl:call-template></xsl:otherwise></xsl:choose>' +
+      '</xsl:template></xsl:stylesheet>'), U('urn:test'));
+    Source.LoadFromUtf8(U('<s/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    Copied := LandrixXmlXPathCopiedCount;
+    Got := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+    Copied := LandrixXmlXPathCopiedCount - Copied;
+    CheckEqualsStr('<r>10000 10000 10000</r>', Got, 'a large parameter passed on');
+    Check(Copied <= 1000000, 'a large parameter passed on copies ' + IntToStr(Copied) + ' items');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.FileUris', TestFileUris);
@@ -2196,6 +2394,7 @@ begin
   RegisterTest('Xslt.OutputReviewEdges', TestOutputReviewEdges);
   RegisterTest('Xslt.CompilerReviewEdges', TestCompilerReviewEdges);
   RegisterTest('Xslt.StaticErrors', TestStaticErrors);
+  RegisterTest('Xslt.BindWithoutCopy', TestBindWithoutCopy);
 end;
 
 end.

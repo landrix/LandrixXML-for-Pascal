@@ -86,3 +86,13 @@ xs:string <!DOCTYPE HTML>\x0A<html>\x0A   <body>\x0A      <div><div><p></p></div
 xs:string <html>\x0A   <body><A><div><p></p></div></A><div><div><p></p></div></div>\x0A   </body>\x0A</html>
 # serialize(/r/d, /r/p[@n='adaptive']/*)
 xs:string <d xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q">\x0A   <a><b><c/></b><b/></a>\x0A   <x>\x0A      <a><b/></a>\x0A   </x>\x0A   <q:a>\x0A      <b/>\x0A   </q:a>\x0A   <q:x>\x0A      <b/>\x0A   </q:x>\x0A</d>\x0A
+# serialize(parse-xml('<p>e&#769;</p>'), map{'method':'html','indent':true(),'normalization-form':'NFC','use-character-maps':map{codepoints-to-string(233):'Z'}})
+xs:string <p>é</p>
+# serialize(parse-xml('<p>e&#769;</p>'), map{'method':'html','indent':true(),'normalization-form':'NFC','use-character-maps':map{codepoints-to-string(233):'Z'},'suppress-indentation':QName('','p')})
+xs:string <p>é</p>
+# serialize(parse-xml('<p>e&#769;</p>'), map{'method':'xhtml','indent':true(),'html-version':1.0,'normalization-form':'NFC','use-character-maps':map{codepoints-to-string(233):'Z'}})
+xs:string <p>é</p>
+# serialize(parse-xml('<div><p>e&#769; a&#10;b</p></div>'), map{'method':'html','indent':true(),'normalization-form':'NFC','use-character-maps':map{codepoints-to-string(233):'Z'}})
+xs:string <div>\x0A   <p>é a\x0A      b</p>\x0A</div>
+# serialize(parse-xml('<div><p>e&#769; a&#10;b</p></div>'), map{'method':'html','indent':true(),'normalization-form':'NFC','use-character-maps':map{'a':'Z'}})
+xs:string <div>\x0A   <p>é Z\x0Ab</p>\x0A</div>

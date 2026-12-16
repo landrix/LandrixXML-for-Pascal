@@ -176,7 +176,10 @@ type
     current() keeps the caller's node (unlike in a user function with a
     body). It may evaluate other expressions with the evaluator (they
     share the current frame of variables); it raises
-    ELandrixXmlXPathError for a dynamic error. }
+    ELandrixXmlXPathError for a dynamic error. The evaluator keeps the
+    items of the result (a map or array made from it shares them), and
+    those of Args may be kept elsewhere: the function changes neither
+    afterwards. }
   TLandrixXmlXPathHostFunction = function(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
     const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence of object;
 
@@ -591,6 +594,8 @@ type
       Dynamic: Boolean): TLandrixXmlXPathSequence;
     function EvaluateFocusShared(Expr: TLandrixXmlXPathExpression; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function EvaluateFocus(Expr: TLandrixXmlXPathExpression;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
     function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
     function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
@@ -708,6 +713,12 @@ type
       raises ELandrixXmlError (xecInvalidArgument) }
     function EvaluateInFocus(Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    { EvaluateInFocus without the copy of the result: its items may be
+      shared with a variable or a kept value and must never be changed
+      (to be bound with BindOwnValue; for the XSLT units, not part of the
+      documented API yet) }
+    function EvaluateInFocusShared(Expr: TLandrixXmlXPathExpression;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     { EvaluateSequence as an XSLT match pattern (see the unit comment); Expr
       is the path of the matched nodes (//a for the pattern a) }
     function EvaluatePattern(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathSequence;
@@ -747,6 +758,13 @@ type
       one first, equal if there is none, as Saxon does; 0 the codepoint
       order. }
     function DataOf(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { the first value of S as XSLT backwards compatible processing takes
+      it (for the XSLT units, not part of the documented API yet): the
+      first item if it is no array, else the first atomized value of the
+      first array that has one (each array atomized as a whole: FOTY0013
+      for a map or function item among its members); the arrays share
+      one memo, so an array met again is not read again }
+    function FirstValue(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function NumberOf(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
     function SortCompare(const A, B: TLandrixXmlXPathItem; CaseOrder: Integer): Integer;
     { the compiled regular expression of fn:matches (owned by the
@@ -773,7 +791,14 @@ type
       concerned. }
     procedure SetGlobalCount(Count: Integer);
     procedure SetFrameSize(Size: Integer);
+    { Value copied: the caller may change its items afterwards }
     procedure BindValue(Slot: Integer; const Value: TLandrixXmlXPathSequence);
+    { BindValue without the copy: Value is bound as it is and its items
+      must never be changed afterwards (a sequence of the evaluator's own;
+      for the XSLT units, not part of the documented API yet) }
+    procedure BindOwnValue(Slot: Integer; const Value: TLandrixXmlXPathSequence);
+    { Value as an xs:string; malformed UTF-8 raises ELandrixXmlError
+      (xecInvalidUnicode, the byte offset) and binds nothing }
     procedure BindString(Slot: Integer; const Value: TLandrixXmlUtf8);
     { evaluated on first use with ContextNode as context item }
     procedure BindLazy(Slot: Integer; Expr: TLandrixXmlXPathExpression; ContextNode: Integer);
@@ -811,7 +836,9 @@ type
       Encodings: UTF-8, UTF-16 (LE, BE), UTF-32 (LE, BE) and ISO-8859-1,
       others are FOUT1190. Nothing else is read: no files, no network
       (a URI that was not added is FOUT1170). Kept values and evaluated
-      variables are forgotten (they may have read the resource). }
+      variables are forgotten (they may have read the resource), and the
+      dynamic context changes as with AddDocument (function items that
+      took it fail with FOER0000). }
     procedure AddTextResource(const Uri, Bytes: TLandrixXmlUtf8; const Encoding: TLandrixXmlUtf8 = '');
     { A tree without URI (a temporary tree of XSLT, with or without a
       document node; for the XSLT units, not part of the documented API
@@ -958,6 +985,10 @@ function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequen
   colliding keys, the work of the functions of the map and array
   namespaces: '' if all pass, else the failures, one per line. }
 function LandrixXmlXPathContainerSelfCheck: string;
+{ The items, map entries and array members copied so far in this thread
+  (also by BindValue), for the tests: a difference of two calls bounds
+  the work of what ran between them. }
+function LandrixXmlXPathCopiedCount: Int64;
 { The default of MaxStackBytes (TLandrixXmlXPathEvaluator and
   TLandrixXmlXsltTransformer): on Windows 3/4 of the stack size of the
   program (SizeOfStackReserve of its PE header, 1 MB unless set with
@@ -3692,14 +3723,32 @@ begin
   P := SlotRef(Slot);
   ClearSlot(P^);
   P^.State := xssValue;
+  { a copy: the caller may change the items of Value afterwards, while
+    maps and arrays made from the variable share its items }
+  P^.Value := OwnSequence(Value);
+  if Slot < FGlobalCount then
+    DropCachedValues;
+end;
+
+procedure TLandrixXmlXPathEvaluator.BindOwnValue(Slot: Integer; const Value: TLandrixXmlXPathSequence);
+var
+  P: PSlot;
+begin
+  P := SlotRef(Slot);
+  ClearSlot(P^);
+  P^.State := xssValue;
   P^.Value := Value;
   if Slot < FGlobalCount then
     DropCachedValues;
 end;
 
 procedure TLandrixXmlXPathEvaluator.BindString(Slot: Integer; const Value: TLandrixXmlUtf8);
+var
+  Bad: Integer;
 begin
-  BindValue(Slot, LandrixXmlXPathStringItem(Value));
+  if not LandrixXmlValidateUtf8(Value, Bad) then
+    raise ELandrixXmlError.CreateAt(xecInvalidUnicode, 'BindString: invalid UTF-8 byte sequence', 0, 0, Bad);
+  BindOwnValue(Slot, LandrixXmlXPathStringItem(Value));
 end;
 
 procedure TLandrixXmlXPathEvaluator.BindLazy(Slot: Integer; Expr: TLandrixXmlXPathExpression; ContextNode: Integer);
@@ -3880,10 +3929,12 @@ begin
               P^.ErrorLibCode := E.Code;
               P^.ErrorRaised := E is ELandrixXmlXPathRaised;
               P^.ErrorCoercion := E is ELandrixXmlXPathCoercionError;
+              { the declared type's own code (XTTE0570 of XSLT), except
+                for a coercion error and FOTY0013 of atomizing a map or
+                function item, which keep theirs }
               if (P^.TypeErrorCode <> '') and not P^.ErrorRaised and (E.Code <> xecLimit) and
-                not (E is ELandrixXmlXPathCoercionError) then
+                not (E is ELandrixXmlXPathCoercionError) and (E.XPathCode <> 'FOTY0013') then
               begin
-                { the declared type's own code (XTTE0570 of XSLT) }
                 P^.ErrorCode := P^.TypeErrorCode;
                 P^.ErrorMessage := P^.TypeErrorCode + ': ' + Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
                 raise ELandrixXmlXPathError.CreateXPathAt(E.Code, P^.ErrorCode,
@@ -4765,9 +4816,27 @@ end;
 
 function TLandrixXmlXPathEvaluator.EvaluateInFocus(Expr: TLandrixXmlXPathExpression;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+begin
+  { the caller's own copy of the items (they may be kept values or a
+    variable's), counted as the other copies are }
+  Result := OwnSequence(EvaluateFocus(Expr, Focus));
+end;
+
+function TLandrixXmlXPathEvaluator.EvaluateInFocusShared(Expr: TLandrixXmlXPathExpression;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+begin
+  { no spare room, so that an append to it makes a new array (see
+    SharedSequence) }
+  Result := SharedSequence(EvaluateFocus(Expr, Focus));
+end;
+
+{ EvaluateInFocus without the copy: the focus checked }
+function TLandrixXmlXPathEvaluator.EvaluateFocus(Expr: TLandrixXmlXPathExpression;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   Has: Boolean;
   NodeLimit: Int64;
+  Item: TLandrixXmlXPathSequence;
 begin
   { the first number after all trees' nodes }
   if FDocCount = 0 then
@@ -4783,8 +4852,10 @@ begin
     Has and ((Focus.Position < 1) or (Focus.Position > Focus.Size)) or
     not Has and ((Focus.Position <> 0) or (Focus.Size <> 0)) or (Focus.Node >= NodeLimit) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'EvaluateInFocus: not a valid focus');
-  Result := EvaluateFocusShared(Expr, Focus.Node, Focus.Position, Focus.Size, Focus.Item);
-  Result.Items := Copy(Result.Items, 0, Result.Count);
+  { the context item copied: the caller may change it afterwards, while
+    a map or array made from "." shares its items }
+  Item := OwnSequence(Focus.Item);
+  Result := EvaluateFocusShared(Expr, Focus.Node, Focus.Position, Focus.Size, Item);
 end;
 
 function TLandrixXmlXPathEvaluator.EvaluateFocusShared(Expr: TLandrixXmlXPathExpression;
@@ -5047,7 +5118,9 @@ begin
   case Nodes[Index].Kind of
     xakContextItem:
       Result := True;
-    xakSequence:
+    { an array constructor holds its members, which atomize to their
+      items: data([.]) }
+    xakSequence, xakArrayConstructor:
       for J := 0 to Integer(High(Nodes[Index].Children)) do
         if MayReturnContext(Nodes, Nodes[Index].Children[J]) then
           Result := True;
@@ -8199,8 +8272,10 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathMakeMap: as many keys as values needed');
   B := TMapBuilder.Create(Evaluator);
   try
+    { each value copied: the caller may change its items afterwards, a map
+      shares the items it is given (see MakeEntryOf) }
     for I := 0 to Integer(Length(Keys)) - 1 do
-      if not B.Add(Keys[I], Values[I], False) then
+      if not B.Add(Keys[I], OwnSequence(Values[I]), False) then
         Fail('XQDY0137', 'two keys of a map are the same key');
     Result := B.Freeze;
   finally
