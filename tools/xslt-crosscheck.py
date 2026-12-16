@@ -31,13 +31,19 @@ The configurations and their documents (all pinned by SHA-256):
              XRechnung test suite (both from tools/run-kosit-suite.py)
   bis        validator-configuration-bis 3.0.21 and the examples of
              peppol-bis-invoice-3 (the commit of the Peppol rules)
-  zugferd    validator-configuration-zugferd 2.5.2 and the CII instances
+  zugferd    validator-configuration-zugferd 2.6 and the CII instances
              of the KoSIT test suite with the XRechnung profile replaced by
              ZUGFeRD's EN16931 (Comfort) and Extended profiles in turn
              (zf-*.xml; with the XRechnung profile no ZUGFeRD scenario
              matches); with --local also the ZUGFeRD files of
              tests/data/local/zugferd (only names and verdicts are printed,
              no messages)
+
+A document whose file name holds other characters than letters, digits,
+'.', '-' and '_' is checked as a copy (renamed/ or renamed-local/ in the
+work folder) with each of them replaced by '_': the report input is looked
+up under the document's name, and how the validator spells such characters
+is not decided here.
 
 Each configuration also gets three documents made from one of its own:
 err-schema (an unknown element: a schema error), err-wellformed (cut in
@@ -90,8 +96,8 @@ CONFIGS = {
             "validation-configuration-bis-3.0.21.zip",
             "399395de5f6240a76ccc5751e4ee9dd329e37f5f7cfe4ee5c93188294ce8cd68"),
     "zugferd": ("https://github.com/LandrixSoftware/validator-configuration-zugferd/releases/download/"
-                "validation-configuration-zugferd-2.5.2/validation-configuration-zugferd-2.5.2-2026-10-15.zip",
-                "43487e76edad8b7276da8266f0b1473b597be23554d1ab7fb1c828a03036eafa"),
+                "validation-configuration-zugferd-2.6/validation-configuration-zugferd-2.6-2027-01-04.zip",
+                "6bfc1cf378930b9a03d4592c5140fe35a878a96fc92704c5f62cb230f0178e44"),
 }
 CONFIG_NAMES = ("xrechnung", "bis", "zugferd")
 PEPPOL = ("https://raw.githubusercontent.com/OpenPEPPOL/peppol-bis-invoice-3/"
@@ -275,31 +281,77 @@ def documents(kosit, name, args, work):
                 docs += [os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.endswith(".xml")]
     base = next(d for d in docs if root_name(d) in ("Invoice", "CrossIndustryInvoice") and well_formed(d))
     docs += error_documents(base, os.path.join(work, "errors"))
-    return [d for d in docs if args.filter in os.path.basename(d)]
+    # the output names (see safe_name and doc_folder) of all documents, the
+    # filter not applied, so that a run with --keep-reference cannot take
+    # the outputs of another document; case ignored: the work folder may be
+    # on a file system that ignores it
+    names = [(is_local(d), UNSAFE.sub("_", os.path.splitext(os.path.basename(d))[0]).lower()) for d in docs]
+    if len(set(names)) != len(names):
+        sys.exit("%s: document file names are not unique; the outputs would overwrite each other" % name)
+    docs = [d for d in docs if args.filter in os.path.basename(d)]
+    return [safe_name(d, work) for d in docs]
+
+
+UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def is_local(doc):
+    """Whether the document is one of tests/data/local (or a copy of one)."""
+    return doc.startswith(LOCAL + os.sep) or os.path.basename(os.path.dirname(doc)) == "renamed-local"
+
+
+def safe_name(doc, work):
+    """The document, or a copy whose file name holds only letters, digits,
+    '.', '-' and '_' (see the module documentation)."""
+    name = os.path.basename(doc)
+    if not UNSAFE.search(name):
+        return doc
+    folder = os.path.join(work, "renamed-local" if is_local(doc) else "renamed")
+    os.makedirs(folder, exist_ok=True)
+    copy = os.path.join(folder, UNSAFE.sub("_", name))
+    shutil.copyfile(doc, copy)
+    return copy
+
+
+def doc_folder(work, doc):
+    """The folder of a document's report input and outputs: local/ for the
+    documents of tests/data/local, so that nothing of theirs is ever taken
+    for a public document's (or the other way round)."""
+    return os.path.join(work, "local") if is_local(doc) else work
 
 
 def files(work, doc, stage):
     """The source, Saxon's and the helper's output of a stage."""
-    base = os.path.join(work, os.path.splitext(os.path.basename(doc))[0])
+    base = os.path.join(doc_folder(work, doc), os.path.splitext(os.path.basename(doc))[0])
     ext = {"report": "xml", "xr": "xr.xml", "html": "html"}[stage]
     source = {"report": base + "-reportInput.xml", "xr": doc, "html": base + ".saxon.xr.xml"}[stage]
     return source, base + ".saxon." + ext, base + ".ours." + ext
 
 
 def report_inputs(java, jar, config, work, docs):
-    """Lets the validator write the report input of each document."""
-    empty = os.path.join(work, "stdin.txt")
-    open(empty, "w").close()
-    cmd = [java, "-jar", jar, "-s", os.path.join(config, "scenarios.xml"), "-r", config,
-           "-o", work, "--serialize-report-input"] + docs
-    # the validator reads stdin when it is not a file; the report input
-    # goes to the current directory. Its exit code counts rejected
-    # documents, so only a missing report input is an error.
-    with open(empty) as stdin:
-        run = subprocess.run(cmd, stdin=stdin, capture_output=True, cwd=work, timeout=VALIDATOR_TIMEOUT)
-    if not any(os.path.exists(files(work, doc, "report")[0]) for doc in docs):
-        sys.exit("the validator wrote no report input:\n" +
-                 (run.stdout + run.stderr).decode("utf-8", "replace")[-2000:])
+    """Lets the validator write the report input of each document (one run
+    per folder of doc_folder)."""
+    for local in (False, True):
+        group = [doc for doc in docs if is_local(doc) == local]
+        if not group:
+            continue
+        folder = doc_folder(work, group[0])
+        os.makedirs(folder, exist_ok=True)
+        empty = os.path.join(folder, "stdin.txt")
+        open(empty, "w").close()
+        cmd = [java, "-jar", jar, "-s", os.path.join(config, "scenarios.xml"), "-r", config,
+               "-o", folder, "--serialize-report-input"] + group
+        # the validator reads stdin when it is not a file; the report input
+        # goes to the current directory. Its exit code counts rejected
+        # documents, so only a missing report input is an error.
+        with open(empty) as stdin:
+            run = subprocess.run(cmd, stdin=stdin, capture_output=True, cwd=folder, timeout=VALIDATOR_TIMEOUT)
+        if not any(os.path.exists(files(work, doc, "report")[0]) for doc in group):
+            if local:
+                # its output may quote the local documents
+                sys.exit("the validator wrote no report input for the local documents")
+            sys.exit("the validator wrote no report input:\n" +
+                     (run.stdout + run.stderr).decode("utf-8", "replace")[-2000:])
 
 
 def report_sheet(config, report_input):
@@ -447,9 +499,6 @@ def run_config(args, kosit, xsl, name):
     if not docs:
         print("%s: no document matches the filter %r" % (name, args.filter))
         return 0, 0
-    names = [os.path.splitext(os.path.basename(d))[0] for d in docs]
-    if len(set(names)) != len(names):
-        sys.exit("%s: document file names are not unique; the outputs would overwrite each other" % name)
     if not args.keep_reference:
         for doc in docs:
             for stage in STAGES:
@@ -467,11 +516,12 @@ def run_config(args, kosit, xsl, name):
         for stage, verdict in verdicts:
             if verdict not in ("equal", EQUAL_IDS):
                 failed += 1
-                if doc.startswith(LOCAL):
+                if is_local(doc):
                     # a message may quote the file: the kind of failure only
                     verdict = verdict.split(":")[0]
             if verdict not in ("equal", EQUAL_IDS) or args.verbose:
-                print("%s %s %s: %s" % (name, os.path.basename(doc), stage, verdict))
+                print("%s %s%s %s: %s" % (name, "local/" if is_local(doc) else "", os.path.basename(doc),
+                                          stage, verdict))
     for stage in args.stages:
         n = sum(1 for verdicts in results for s, _ in verdicts if s == stage)
         if n:

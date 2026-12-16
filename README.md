@@ -1726,7 +1726,7 @@ Differences from Xerces, also on purpose:
   `generate-id()`, which are implementation-dependent). With `--config bis` and
   `--config zugferd` it checks the report stylesheets (each with its
   own `default-report.xsl`) of the Peppol BIS 3.0.21 configuration on
-  the 10 Peppol examples and of the ZUGFeRD 2.5.2 configuration on the
+  the 10 Peppol examples and of the ZUGFeRD 2.6 configuration on the
   41 CII invoices of the KoSIT suite, given the ZUGFeRD profiles EN16931
   and Extended in turn; every configuration also gets a
   document with a schema error, one that is not well-formed (a

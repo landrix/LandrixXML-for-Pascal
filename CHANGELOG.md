@@ -188,6 +188,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `tools/xslt-crosscheck.py --config zugferd` runs the ZUGFeRD 2.6
+  (Factur-X 1.10) validator configuration 2027-01-04 (was 2.5.2). A
+  document whose file name holds other characters than letters, digits,
+  `.`, `-` and `_` (a space, for example) is checked as a copy with
+  those characters replaced by `_`; such a document ended in "no input".
+  The report inputs and outputs of the `--local` documents go to a
+  folder of their own (`local/` in the work folder; the verdicts name
+  them `local/NAME`), and document names that differ only in case are
+  refused like equal ones.
 - XSLT `parse-xml()` and `parse-xml-fragment()`: the document they
   return has the static base URI of the expression (the module's, or
   the one `xml:base` gives) as its base URI, as F&O 3.1 says; it had
