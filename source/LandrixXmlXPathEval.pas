@@ -1004,6 +1004,13 @@ uses
   LandrixXmlXPathFormat,
   LandrixXmlXPathSerialize;
 
+{$IFDEF FPC}
+  { again for the code below: FPC 3.2.4 on aarch64-darwin reported note
+    6058 here although LandrixXml.inc switches it off (seen in the Mac
+    build of the test runner) }
+  {$WARN 6058 OFF}
+{$ENDIF}
+
 {$I LandrixXmlCaseData.inc}
 
 type
