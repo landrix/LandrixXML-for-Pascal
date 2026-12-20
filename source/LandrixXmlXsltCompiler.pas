@@ -339,6 +339,9 @@ type
     Precedence: Integer;
     HasAs: Boolean;
     AsType: TLandrixXmlXPathSequenceType;
+    { a stylesheet function with cache="yes" (XSLT 3.0 section 10.3.8: a
+      hint; the run remembers results, see TRun.CallFunction) }
+    Cache: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -6095,6 +6098,7 @@ begin
   T.Params.Clear;
   if Attr(M, E, 'override', V) and (Trim8(V) <> 'yes') and (Trim8(V) <> 'no') then
     Fail(M, E, 'XTSE0020', 'override must be yes or no');
+  T.Cache := YesNoAttr(M, E, 'cache');
   Scope := TScope.Create;
   try
     Scope.NextSlot := FC.GlobalCount;

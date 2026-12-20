@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
-"""Run the W3C XSLT test suite (w3c/xslt30-test, XSLT 1.0 and 2.0 cases and the XSLT 3.0
-cases of selected test sets) against LandrixXml.
+"""Run the W3C XSLT test suite (w3c/xslt30-test, the XSLT 1.0, 2.0 and 3.0 cases)
+against LandrixXml.
 
 Downloads the suite at a pinned commit into tests/data/xslt30-suite/
 (git-ignored, not redistributed), selects the test cases that apply to
-the XSLT 2.0 subset and lets the helper tests/LandrixXmlXsltSuite.dpr
+the processor and lets the helper tests/LandrixXmlXsltSuite.dpr
 run them one by one; this script checks the assertions and compares the
 outcome with the committed baseline tests/data/xslt-baseline.txt.
 
 Applicability: the spec of the case (or its test set) names XSLT 1.0+,
-2.0+ or 2.0, or XSLT 3.0+ or 3.0 in a test set of XSLT30_SETS or a case
-of XSLT30_CASES (the XSLT 3.0 parts done so far; the other XSLT 3.0 cases
-follow set by set; such a case without a source document and an initial
-template or mode starts with xsl:initial-template); an
+2.0+, 2.0, 3.0+ or 3.0 (an XSLT 3.0 case, one that names neither 1.0 nor
+2.0, without a source document and an initial template or mode starts
+with xsl:initial-template); an
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
 not provided (streaming, schema awareness, XML 1.1, dynamic evaluation, the namespace axis,
-disable-output-escaping, DTD processing, HTML 4, the xml-stylesheet
-processing instruction); no other implementation-defined dependency
+DTD processing, HTML 4, the xml-stylesheet processing instruction); no other implementation-defined dependency
 except the Unicode version and HTML 5 as the default. The
 environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
 stylesheet, an initial template or mode and parameters (no static ones,
-no packages, no initial function).
+no packages, no initial function, no parameters of the initial template
+in an XSLT 3.0 case, no output file or result variable); the principal stylesheet is no
+package (xsl:package). Left out until static declarations are
+implemented: the cases of ACCIDENTAL.
 
 Assertions: assert (an XPath expression on the result document, also
 $result; evaluated by the engine itself, as in QT3), assert-xml (the
@@ -30,8 +31,9 @@ serialized result and the expected XML compared as events, see
 tools/run-qt3.py), assert-string-value, serialization-matches (a Python
 regular expression), assert-serialization (the text, or after
 normalizing white space), error (the code, or any), all-of, any-of,
-not. The others (messages, result documents, warnings, typed results)
-count as assertion-unsupported.
+not, assert-result-document (the same assertions on a result document).
+The others (messages, warnings, typed results) count as
+assertion-unsupported.
 
 Outcomes: pass; wrong-code (an error was expected, another code came);
 fail (with our error code or "value"); unsupported (the processor
@@ -82,49 +84,13 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "2"
+HARNESS_VERSION = "3"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
+XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
 
 SPECS = {"XSLT10+", "XSLT20+", "XSLT20"}
-# the test sets whose XSLT 3.0 cases are applicable too (named in the
-# baseline header): xsl:iterate, xsl:mode, the function items
-# (higher-order functions, function-lookup) and the JSON functions
-XSLT30_SETS = {"iterate", "mode", "initial-mode", "higher-order-functions", "function-lookup",
-               "json-to-xml", "xml-to-json"}
 SPECS30 = {"XSLT30+", "XSLT30"}
-# XSLT 3.0 cases of other test sets that are about function items (inline
-# functions, function references, dynamic calls, the higher-order
-# functions), maps, arrays and the JSON functions, or xsl:copy with
-# select, and need no other XSLT 3.0 feature (the sets maps and arrays
-# need xsl:map, static variables or templates for atomic values for most
-# of their cases)
-XSLT30_CASES = {
-    "analyze-string/analyze-string-037", "analyze-string/analyze-string-097",
-    "analyze-string/analyze-string-097a", "error/error-0450a", "error/error-0640k",
-    "error/error-0640l", "error/error-1360b", "expand-text/cvt-014", "expand-text/cvt-015",
-    "expand-text/cvt-016", "for-each-group/for-each-group-078a",
-    "for-each-group/for-each-group-078b", "for-each-group/for-each-group-079a",
-    "for-each-group/for-each-group-079b", "for-each-group/for-each-group-090",
-    "function/function-0002", "function/function-0003", "function/function-0004",
-    "lre/lre-026", "maps/maps-015", "message/message-0409", "select/select-2003",
-    "select/select-2027", "select/select-2028", "seqtor/seqtor-043a", "seqtor/seqtor-043b",
-    "seqtor/seqtor-043c", "seqtor/seqtor-043d", "seqtor/seqtor-043e", "seqtor/seqtor-043g",
-    "seqtor/seqtor-043h", "seqtor/seqtor-043i", "string/string-134", "string/string-135",
-    "system-property/system-property-023", "system-property/system-property-024",
-    "variable/variable-0118",
-    # maps, arrays, JSON
-    "arrays/arrays-303", "arrays/arrays-305", "arrays/arrays-306", "copy/copy-5101",
-    "error/error-3240a", "error/error-3245a", "error/error-3250a", "error/error-3255a",
-    "error/error-3260a", "error/error-3265a", "expression/expression-4301",
-    "function/function-1034", "function-available/function-available-1017", "lre/lre-025",
-    "maps/maps-010", "maps/maps-011", "maps/maps-012", "maps/maps-013", "maps/maps-016",
-    "maps/maps-018", "maps/maps-019", "maps/maps-020", "maps/maps-907", "message/message-0407",
-    "message/message-0408", "strip-space/strip-space-029",
-    # xsl:copy with select
-    "base-uri/base-uri-053", "copy/copy-4501", "copy/copy-4801", "copy/copy-4802",
-    "copy/copy-4803", "copy/copy-4804", "copy/copy-4805", "error/error-3180a"
-}
 # features: provided (True) or not (False); a feature not listed is not
 # provided
 FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": True,
@@ -135,6 +101,33 @@ FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": T
 # and runs every code point through regular expressions (the catalog marks
 # it "very slow")
 EXCLUDED_SETS = {"unicode-90": "suite defect (charclass parameter not passed)"}
+# cases that pass, or give another error code, only because static
+# variables and parameters are not implemented yet (static="yes" is
+# ignored, the declaration is an ordinary global; static-029 once passed
+# so): the value of an ordinary global, the error of an ordinary
+# parameter at run time, a static variable out of scope in use-when
+# (XPST0008) as the expected error or as an error that stands for
+# another one; the series 5 slice for static declarations lifts them
+ACCIDENTAL = {
+    "static/static-004a": "static declarations not implemented",
+    "static/static-005": "static declarations not implemented",
+    "static/static-012": "static declarations not implemented",
+    "static/static-013": "static declarations not implemented",
+    "static/static-018": "static declarations not implemented",
+    "static/static-019": "static declarations not implemented",
+    "static/static-028": "static declarations not implemented",
+    "static/static-029": "static declarations not implemented",
+    "static/static-031": "static declarations not implemented",
+    "error/error-0640o-1": "static declarations not implemented",
+    "error/error-0640o-2": "static declarations not implemented",
+    "error/error-0640p": "static declarations not implemented",
+    "use-when/use-when-0137": "static declarations not implemented",
+    "use-when/use-when-0138": "static declarations not implemented",
+    "use-when/use-when-0421": "static declarations not implemented",
+    "where-populated/coco-017": "static declarations not implemented",
+    "arrays/square-array-201": "static declarations not implemented",
+    "higher-order-functions/higher-order-functions-073": "static declarations not implemented",
+}
 SUPPORTED_ASSERTIONS = {"assert", "assert-xml", "assert-string-value", "serialization-matches",
                         "assert-serialization", "error", "all-of", "any-of", "not",
                         "assert-result-document"}
@@ -242,6 +235,9 @@ class Case:
         self.result = el.find(NS + "result")
 
 
+UNPARSED_TEXT_ENCODINGS = {"utf-8", "utf-16", "iso-8859-1", "windows-1252", "iso-8859-15"}
+
+
 def dependency_problem(dep, case):
     kind = local(dep)
     value = dep.get("value", "")
@@ -249,7 +245,7 @@ def dependency_problem(dep, case):
     if kind == "spec":
         specs = set(value.split())
         if not specs & SPECS:
-            if not ((case.set in XSLT30_SETS or case.key in XSLT30_CASES) and specs & SPECS30):
+            if not specs & SPECS30:
                 return "spec " + value
             case.xslt30 = True
         return None
@@ -263,6 +259,17 @@ def dependency_problem(dep, case):
             return "feature " + value + ("" if satisfied else " (not)")
         return None
     if kind == "unicode-version":
+        return None
+    if kind == "additional_normalization_form":
+        # fn:normalize-unicode supports NFC, NFD, NFKC and NFKD
+        forms = set(value.replace("support", " ").split())
+        if (forms <= {"NFD", "NFKC", "NFKD"}) != satisfied:
+            return kind + " " + value + ("" if satisfied else " (not)")
+        return None
+    if kind == "unparsed_text_encoding":
+        # the encodings LandrixXmlEncoding decodes
+        if (value.strip().lower() in UNPARSED_TEXT_ENCODINGS) != satisfied:
+            return kind + " " + value + ("" if satisfied else " (not)")
         return None
     if kind == "default_html_version":
         return None if value.strip() == "5" else "default_html_version " + value
@@ -315,6 +322,25 @@ def environment_problem(env, case):
     return None
 
 
+ROOT_TAGS = {}
+
+
+def root_tag(path):
+    """The (Clark) name of the document element of the file at path, or
+    None if it does not parse."""
+    if path not in ROOT_TAGS:
+        tag = None
+        try:
+            with open(path, "rb") as f:
+                for _, el in ET.iterparse(f, events=("start",)):
+                    tag = el.tag
+                    break
+        except (ET.ParseError, OSError):
+            pass
+        ROOT_TAGS[path] = tag
+    return ROOT_TAGS[path]
+
+
 def assertion_problem(el):
     for e in el.iter():
         tag = local(e)
@@ -342,7 +368,8 @@ def load_cases(filt):
         for el in root.iter(NS + "test-case"):
             case = Case(name, el, set_dir, path)
             cases.append(case)
-            case.reason = EXCLUDED_SETS.get(name) or plan(case, el, set_deps, envs)
+            case.reason = EXCLUDED_SETS.get(name) or ACCIDENTAL.get(case.key) or \
+                plan(case, el, set_deps, envs)
             if case.reason:
                 case.outcome = "excluded"
     return cases
@@ -375,6 +402,11 @@ def plan(case, el, set_deps, envs):
             if ch.get("xml-version"):
                 return "stylesheet xml-version"
         elif tag == "initial-template":
+            # its parameters are not passed yet: an XSLT 3.0 case needs
+            # them (an XSLT 2.0 case expects XTDE0060 for a required one,
+            # as no parameters are passed to the initial template there)
+            if len(ch) and case.xslt30:
+                return "initial-template with parameters"
             try:
                 case.template = clark(ch.get("name"), ch.ns)
             except ValueError as e:
@@ -396,7 +428,9 @@ def plan(case, el, set_deps, envs):
             except ValueError as e:
                 return str(e)
         elif tag == "output":
-            if ch.get("file") or ch.get("result-var"):
+            # also an empty one (file="": the base output URI is the
+            # test set's folder, which the harness does not set)
+            if ch.get("file") is not None or ch.get("result-var") is not None:
                 return "output to a file"
         else:
             return "test " + tag
@@ -414,6 +448,13 @@ def plan(case, el, set_deps, envs):
             return problem
     if case.stylesheet is None:
         return "no stylesheet"
+    # a principal stylesheet that is a package (xsl:package) as the test
+    # and environment packages: until packages are implemented, the error
+    # it gives (XTSE0150 for the xsl:package root, or one found before,
+    # such as the unexpanded DTD entity of package-version-008) is no
+    # answer to what the case asks
+    if root_tag(case.stylesheet) == XSL + "package":
+        return "stylesheet package"
     # XSLT 3.0 without a source document or an initial template or mode:
     # the template xsl:initial-template (XSLT 3.0 section 2.3.2)
     if case.xslt30 and case.source is None and case.inline_source is None and not case.template \
@@ -796,9 +837,8 @@ def read_baseline():
 
 def write_baseline(cases):
     with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# W3C XSLT test suite baseline: the XSLT 1.0 and 2.0 cases that pass (or give another error code)\n")
-        f.write("# and the XSLT 3.0 cases of the test sets %s\n" % ", ".join(sorted(XSLT30_SETS)))
-        f.write("# and %d XSLT 3.0 cases of other sets (XSLT30_CASES)\n" % len(XSLT30_CASES))
+        f.write("# W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another\n")
+        f.write("# error code)\n")
         f.write("# suite commit %s, harness %s; written by tools/run-xslt-tests.py --update-baseline\n"
                 % (COMMIT, HARNESS_VERSION))
         for c in sorted(cases, key=lambda c: c.key):

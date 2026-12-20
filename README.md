@@ -511,6 +511,18 @@ The `select` of `xsl:iterate` is evaluated completely before the first
 iteration (as that of `xsl:for-each`), where Saxon reads it item by item:
 an `xsl:break` does not save evaluating the rest, and an error in an
 item after the break still fails the instruction.
+`cache="yes"` on `xsl:function` (also `true` or `1`; XSLT 3.0 makes it a
+hint) lets a run remember the function's results: a call whose
+arguments have the same types and values as those of an earlier call
+(compared by their string values; an `xs:double` or `xs:float` by its
+exact value, a QName also by its namespace URI) gives the earlier result
+without running the body, so its `xsl:message` instructions do not run
+again either. Only calls whose arguments and result hold no node and no
+function item are remembered, at most 100,000 results per run, and an
+error is not remembered; a result is remembered also when the body made
+nodes, so the `generate-id()` of a node made inside is the same for the
+same arguments, as in Saxon (cases `tests/data/xslt/function-cache` and
+`function-cache-nodes`).
 `xsl:mode` declarations of XSLT 3.0 are supported too: `on-no-match`
 (`text-only-copy`, `deep-copy`, `shallow-copy`, `deep-skip`,
 `shallow-skip`, `fail`), `on-multiple-match="fail"` (`XTDE0540`),
@@ -1893,25 +1905,27 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 2.0 the XSLT units cover: of its 14,601 cases 5,924 are XSLT 1.0
-  or 2.0 cases, or XSLT 3.0 cases of the test sets `iterate`, `mode`,
-  `initial-mode`, `higher-order-functions`, `function-lookup`,
-  `json-to-xml` and `xml-to-json`, and 71 XSLT 3.0 cases of other sets
-  that are about function items, maps and arrays or `xsl:copy` with
-  `select` (the parts of XSLT 3.0 being added; the other sets
-  follow one by one; a case that needs `on-multiple-match="recover"`
-  runs, as Saxon takes the last matching rule; an XSLT 3.0 case without
-  a source document and an initial template or mode starts with the
-  template `xsl:initial-template`), without a feature the catalog names that this
-  library leaves out (schema awareness, streaming, the namespace axis,
-  DTDs and the like);
-  5,624 of them pass and 38 more raise an error where one is expected,
-  but with another code. 68 use an instruction or option that is not
-  supported yet and are rejected as such, and 46 expect a result the
-  harness cannot check (an assertion on a serialization error, on
-  messages or warnings, or on the type of a result). The test set
-  `unicode-90` is left out: its cases never pass the parameter the
-  stylesheet needs. The passing cases are a baseline for the CI.
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,194 are applicable, the XSLT 1.0,
+  2.0 and 3.0 cases without a feature the catalog names that this
+  library does not support (schema awareness, streaming, dynamic evaluation,
+  the namespace axis, DTDs and the like) and without what the harness
+  cannot set up yet (static parameters, packages, an initial function,
+  parameters of the initial template of an XSLT 3.0 case, an output
+  file or a result variable;
+  a case that needs `on-multiple-match="recover"` runs, as Saxon takes
+  the last matching rule; an XSLT 3.0 case without a source document and
+  an initial template or mode starts with the template
+  `xsl:initial-template`). Until static variables and parameters are
+  implemented, the cases whose result only comes from `static="yes"`
+  being ignored are left out.
+  7,040 of them pass and 73 more raise an error where one is expected,
+  but with another code. 513 use an instruction or option that is not
+  supported yet (most of them XSLT 3.0 instructions) and are rejected as
+  such, and 61 expect a result the harness cannot check and are not run (an assertion on
+  a serialization error, on messages or warnings, or on the type of a
+  result). The test set `unicode-90` is left out: its cases never pass
+  the parameter the stylesheet needs. The passing cases are a baseline
+  for the CI.
 - The [W3C XML Schema Test Suite](https://github.com/w3c/xsdtests)
   (`tools/run-xsts.py`, pinned revision) checks the XML Schema
   validation: of its 39,336 applicable XSD 1.0 tests (schemas that must

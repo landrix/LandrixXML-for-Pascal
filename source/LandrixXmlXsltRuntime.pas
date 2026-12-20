@@ -254,6 +254,12 @@ type
     Error: string;
   end;
 
+  { a result TRun.CallFunction remembers for a function with cache="yes" }
+  TMemoEntry = class
+  public
+    Value: TLandrixXmlXPathSequence;
+  end;
+
   TRun = class
   private
     FC: TXsltCompiled;
@@ -282,6 +288,11 @@ type
     FDocUris: TStringList;
     FTextUris: TStringList;
     FCached: TObjectList;
+    { the results of functions with cache="yes": sorted keys (see
+      MemoKey), the objects are entries of FMemoEntries (TMemoEntry);
+      both nil until the first such call }
+    FMemoKeys: TStringList;
+    FMemoEntries: TObjectList;
     FTrue, FFalse: TLandrixXmlXPathExpression;
     { json-doc(): parse-json(.) and parse-json(?1, ?2), compiled at the
       first call }
@@ -501,6 +512,7 @@ type
     procedure DoNextMatch(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     function CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function MemoKey(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence; out Key: string): Boolean;
     procedure BuiltIn(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
     procedure BuiltInApply(Instr: TXsltInstr; Node: Integer; Attributes: Boolean; Mode: TXsltMode;
@@ -1874,6 +1886,8 @@ begin
   FDocUris.Free;
   FTextUris.Free;
   FCached.Free;
+  FMemoKeys.Free;
+  FMemoEntries.Free;
   FEvaluator.Free;
   FTrue.Free;
   FRoundExpr.Free;
@@ -3672,18 +3686,73 @@ begin
     R.Item(V.Items[I], False);
 end;
 
+const
+  { the most results a run remembers for the functions with cache="yes"
+    together; later results are not remembered }
+  MaxMemoEntries = 100000;
+
+{ The key of a call of T (cache="yes") with the converted arguments Args
+  under which CallFunction remembers its result: False if an argument
+  holds a node or a function item (a call is then not remembered). Two
+  calls have the same key if T is the same and the arguments have the
+  same number of items, each of the same type with the same value: an
+  xs:double or xs:float by its bits (two doubles can share their string
+  value), the others by their string value (a QName also by its
+  namespace URI), as values of one type with one string value cannot be
+  told apart (XSLT 3.0 section 10.3.8). }
+function TRun.MemoKey(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence; out Key: string): Boolean;
+var
+  I, J: Integer;
+  It: TLandrixXmlXPathItem;
+  K, Part: TLandrixXmlUtf8;
+begin
+  Result := False;
+  Key := '';
+  K := T.Name + '#' + LandrixXmlStringToUtf8(IntToStr(Length(Args)));
+  for I := 0 to Integer(Length(Args)) - 1 do
+  begin
+    K := K + ';' + LandrixXmlStringToUtf8(IntToStr(Args[I].Count));
+    for J := 0 to Args[I].Count - 1 do
+    begin
+      It := Args[I].Items[J];
+      if (It.Kind = xikNode) or (It.Kind in LandrixXmlXPathFunctionItemKinds) then
+        Exit;
+      if It.Kind in [xikDouble, xikFloat] then
+        Part := LandrixXmlStringToUtf8(IntToHex(It.Bits, 16))
+      else
+        Part := FEvaluator.ItemString(It);
+      if It.Kind = xikQName then
+        Part := Part + ' ' + FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr,
+          ItemFocus(It, 1, 1)).Items[0]);
+      K := K + ',' + LandrixXmlStringToUtf8(IntToStr(Ord(It.Kind))) + ':' +
+        LandrixXmlStringToUtf8(IntToStr(Length(Part))) + ':' + Part;
+    end;
+  end;
+  Key := LandrixXmlUtf8ToKey(K);
+  Result := True;
+end;
+
 { A stylesheet function: its arguments converted to the parameter types
   (XPTY0004, as Saxon reports it), its body run without focus in a frame of its own, the
-  result converted to its type (XTTE0780). }
+  result converted to its type (XTTE0780). With cache="yes" a result
+  without nodes and function items is remembered for the run under the
+  arguments (MemoKey) and given again for the same arguments without
+  running the body (its xsl:message instructions then do not run again);
+  an error is not remembered. A result is remembered also when the body
+  made nodes (generate-id of a node made inside is then the same for
+  the same arguments, as in Saxon). }
 function TRun.CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  I, SavedNode: Integer;
+  I, K, SavedNode: Integer;
   P: TXsltInstr;
   V, SavedCurrent: TLandrixXmlXPathSequence;
+  Converted: TSequenceArray;
   S: TSequenceReceiver;
-  SavedGroupActive, SavedRegexActive, SavedTemporary, SavedInFunction: Boolean;
+  SavedGroupActive, SavedRegexActive, SavedTemporary, SavedInFunction, Memo: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
+  Key: string;
+  Entry: TMemoEntry;
 begin
   if FTemplateDepth >= FSettings.MaxTemplateDepth then
     raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'templates and functions nested deeper than ' +
@@ -3709,7 +3778,12 @@ begin
   SavedTunnel := FTunnel;
   FTunnel := nil;
   FEvaluator.PushFrame(T.FrameSize);
+  Converted := nil;
+  Memo := False;
+  Key := '';
   try
+    if T.Cache then
+      SetLength(Converted, T.Params.Count);
     for I := 0 to Integer(T.Params.Count) - 1 do
     begin
       P := TXsltInstr(T.Params[I]);
@@ -3724,7 +3798,19 @@ begin
             raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), E.XPathCode,
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
         end;
+      if T.Cache then
+        Converted[I] := V;
       FEvaluator.BindOwnValue(P.Slot, V);
+    end;
+    if T.Cache then
+    begin
+      Memo := MemoKey(T, Converted, Key);
+      Converted := nil;
+      if Memo and (FMemoKeys <> nil) and FMemoKeys.Find(Key, K) then
+      begin
+        Result := TMemoEntry(FMemoKeys.Objects[K]).Value;
+        Exit;
+      end;
     end;
     S := TSequenceReceiver.Create(Self);
     try
@@ -3744,6 +3830,31 @@ begin
             raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0780'),
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
       end;
+    if Memo then
+    begin
+      for I := 0 to Result.Count - 1 do
+        if (Result.Items[I].Kind = xikNode) or (Result.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+          Memo := False;
+      if Memo and ((FMemoKeys = nil) or (FMemoKeys.Count < MaxMemoEntries)) then
+      begin
+        if FMemoKeys = nil then
+        begin
+          FMemoKeys := TXsltStringList.Create;
+          FMemoKeys.CaseSensitive := True;
+          FMemoKeys.Sorted := True;
+          FMemoEntries := TObjectList.Create;
+        end;
+        { a copy without spare room, shared by every later call }
+        Entry := TMemoEntry.Create;
+        FMemoEntries.Add(Entry);
+        Entry.Value.Count := Result.Count;
+        SetLength(Entry.Value.Items, Result.Count);
+        for I := 0 to Result.Count - 1 do
+          Entry.Value.Items[I] := Result.Items[I];
+        FMemoKeys.AddObject(Key, Entry);
+        Result := Entry.Value;
+      end;
+    end;
   finally
     FEvaluator.PopFrame;
     FEvaluator.CurrentNode := SavedNode;
