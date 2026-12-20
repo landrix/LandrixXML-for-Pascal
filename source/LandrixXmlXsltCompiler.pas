@@ -984,15 +984,18 @@ end;
 
 function XsltElementTableError: string;
 var
-  E: TXsltElementId;
+  E, Prev: TXsltElementId;
 begin
   Result := '';
+  Prev := xelNone;
   for E := Succ(xelNone) to High(TXsltElementId) do
   begin
-    if (E > Succ(xelNone)) and (CompareStr(XsltElements[Pred(E)].Name, XsltElements[E].Name) >= 0) then
+    { Prev, not Pred(E): Delphi 13 Win64 with range checks warns W1072 }
+    if (Prev <> xelNone) and (CompareStr(XsltElements[Prev].Name, XsltElements[E].Name) >= 0) then
       Result := Result + XsltElements[E].Name + ' is out of order; ';
     if XsltElementOf(LandrixXmlStringToUtf8(XsltElements[E].Name)) <> E then
       Result := Result + XsltElements[E].Name + ' is not found; ';
+    Prev := E;
   end;
 end;
 
