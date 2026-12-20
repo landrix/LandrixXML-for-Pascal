@@ -26,6 +26,7 @@ uses
   LandrixXmlXPath,
   LandrixXmlXPathEval,
   LandrixXmlXslt,
+  LandrixXmlXsltCompiler,
   LandrixXmlXPathSerialize,
   LandrixXmlTestFramework;
 
@@ -539,6 +540,21 @@ begin
     T.Free;
     Sheet.Free;
   end;
+end;
+
+{ The table of XSLT elements is in order (binary search), and
+  element-available() reads it. }
+procedure TestElementTable;
+begin
+  CheckEqualsStr('', XsltElementTableError, 'element table');
+  Check(not XsltElementAvailable(U('accumulator')), 'accumulator');
+  Check(XsltElementAvailable(U('analyze-string')), 'analyze-string');
+  Check(XsltElementAvailable(U('iterate')), 'iterate');
+  Check(XsltElementAvailable(U('with-param')), 'with-param');
+  Check(not XsltElementAvailable(U('matching-substring')), 'matching-substring');
+  Check(not XsltElementAvailable(U('try')), 'try');
+  Check(not XsltElementAvailable(U('no-such-element')), 'no-such-element');
+  Check(not XsltElementAvailable(U('')), 'empty name');
 end;
 
 { An attribute in a message is its value (as Saxon prints it). }
@@ -2377,6 +2393,7 @@ begin
   RegisterTest('Xslt.MapArrayMessagesAndParameters', TestMapArrayMessagesAndParameters);
   RegisterTest('Xslt.Messages', TestMessages);
   RegisterTest('Xslt.SystemProperty', TestSystemProperty);
+  RegisterTest('Xslt.ElementTable', TestElementTable);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
   RegisterTest('Xslt.ResultDocuments', TestResultDocuments);
   RegisterTest('Xslt.Rejected', TestRejected);

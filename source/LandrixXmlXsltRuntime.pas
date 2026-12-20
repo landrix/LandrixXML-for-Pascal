@@ -4218,10 +4218,10 @@ end;
 procedure TRun.DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
   Href, Uri, Name, V, Names, Bad: TLandrixXmlUtf8;
-  Props: TXPathOutputProperties;
+  Props, Named: TXPathOutputProperties;
   T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
-  I, P, Index: Integer;
+  I, Index: Integer;
   Principal: Boolean;
 begin
   { also inside xsl:attribute (Saxon: XTDE1490). Saxon difference:
@@ -4239,10 +4239,12 @@ begin
       { a QName with the namespaces of the instruction (no default) or an
         EQName }
       Name := Trim8(EvalAvt(Instr, Instr.FormatAvt, Focus));
-      if not FC.NamedOutputs.Find(LandrixXmlUtf8ToKey(XsltFormatClark(Name, Instr.ScopePrefixes,
-        Instr.ScopeUris)), P) then
+      { Named belongs to the compiled stylesheet: only its copy goes into
+        Props, which the handler below frees }
+      Named := FC.FindOutput(XsltFormatClark(Name, Instr.ScopePrefixes, Instr.ScopeUris));
+      if Named = nil then
         Fail(Instr, 'XTDE1460', 'no xsl:output named ' + LandrixXmlUtf8ToString(Name));
-      Props := TXPathOutputProperties(FC.NamedOutputs.Objects[P]).Clone;
+      Props := Named.Clone;
     end
     else
       Props := FC.Output.Clone;
@@ -5836,6 +5838,7 @@ var
   S: TLandrixXmlXPathSequence;
   K, Scale: Integer;
   Scaled: Boolean;
+  DecFormat: TXPathDecimalFormat;
 begin
   Picture := FEvaluator.ItemString(FEvaluator.ConvertSequence(Args[1], FStringType, 'format-number()').Items[0]);
   { the name xs:string?: the empty sequence is the unnamed format, an
@@ -5860,8 +5863,8 @@ begin
     if Name = '' then
       raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): Q{} is no decimal format name');
   end;
-  K := FC.DecimalFormats.IndexOf(LandrixXmlUtf8ToKey(Name));
-  if K < 0 then
+  DecFormat := FC.FindDecimalFormat(Name);
+  if DecFormat = nil then
     raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): there is no decimal format ' +
       LandrixXmlUtf8ToString(Name));
   if Args[0].Count = 0 then
@@ -5891,7 +5894,7 @@ begin
   Scaled := False;
   if (Args[0].Count > 0) and (It.Kind = xikDouble) then
   begin
-    Scale := XPathPictureScale(Picture, TXPathDecimalFormat(FC.DecimalFormats.Objects[K]),
+    Scale := XPathPictureScale(Picture, DecFormat,
       (Value <> '') and (Value[1] = '-'));
     if Scale > 1 then
     begin
@@ -5902,8 +5905,7 @@ begin
       Scaled := True;
     end;
   end;
-  Result := LandrixXmlXPathStringItem(XPathFormatNumber(Value, Picture,
-    TXPathDecimalFormat(FC.DecimalFormats.Objects[K]), Scaled));
+  Result := LandrixXmlXPathStringItem(XPathFormatNumber(Value, Picture, DecFormat, Scaled));
 end;
 
 { The value an atomic item (or a node: its string value) is compared by
@@ -6168,10 +6170,9 @@ begin
   { a lexical QName, its prefix bound by the calling expression }
   XsltNameArgument(FEvaluator, Args[0], 'XTDE1260', 'key()', '', Uri, Local);
   Name := XsltClarkOf(Uri, Local);
-  I := FC.Keys.IndexOf(LandrixXmlUtf8ToKey(Name));
-  if I < 0 then
+  K := FC.FindKey(Name);
+  if K = nil then
     raise ELandrixXmlXPathError.CreateXPath('XTDE1260', 'key(): there is no key ' + LandrixXmlUtf8ToString(Name));
-  K := TXsltKey(FC.Keys.Objects[I]);
   Strings := KeyStrings(K);
   if High(Args) >= 2 then
   begin
@@ -6695,9 +6696,9 @@ begin
       { the initial mode first (Saxon) }
       if FSettings.InitialMode <> '' then
         CheckInitialMode;
-      if not FC.NamedTemplates.Find(LandrixXmlUtf8ToKey(FSettings.InitialTemplate), I) then
+      T := FC.FindNamedTemplate(FSettings.InitialTemplate);
+      if T = nil then
         Fail(nil, 'XTDE0040', 'no template named ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate));
-      T := TXsltTemplate(FC.NamedTemplates.Objects[I]);
       { XSLT 2.0: the initial template has no required parameter }
       for I := 0 to Integer(T.Params.Count) - 1 do
         if TXsltInstr(T.Params[I]).Required then
