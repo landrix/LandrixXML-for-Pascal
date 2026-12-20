@@ -63,6 +63,13 @@ uses
   Classes,
   LandrixXmlBase;
 
+{$IFDEF FPC}
+  { again below the uses clause: FPC 3.2.4 on aarch64-darwin reported note
+    6058 for the Move calls below although LandrixXml.inc switches it off
+    (seen in the Mac build of a program that uses this unit first) }
+  {$WARN 6058 OFF}
+{$ENDIF}
+
 type
   { Line break used for indentation and after the XML declaration. Line
     breaks inside values are never changed. }

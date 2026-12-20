@@ -35,6 +35,13 @@ uses
   LandrixXmlBase,
   LandrixXmlXPathTree;
 
+{$IFDEF FPC}
+  { again below the uses clause: FPC 3.2.4 on aarch64-darwin reported note
+    6058 for the Move calls below although LandrixXml.inc switches it off
+    (seen in the Mac build of a program that uses this unit first) }
+  {$WARN 6058 OFF}
+{$ENDIF}
+
 type
   TXPathCardinalArray = array of Cardinal;
   TXPathIntegerArray = array of Integer;
@@ -166,6 +173,13 @@ uses
   LandrixXmlXPath,
   LandrixXmlXPathEval,
   LandrixXmlNormalize;
+
+{$IFDEF FPC}
+  { again below the uses clause: FPC 3.2.4 on aarch64-darwin reported note
+    6058 for the Move calls below although LandrixXml.inc switches it off
+    (seen in the Mac build of a program that uses this unit first) }
+  {$WARN 6058 OFF}
+{$ENDIF}
 
 { the value of a yes/no output property (and standalone) as Saxon reads
   it: white space trimmed, true and 1 for yes, false and 0 for no }

@@ -118,6 +118,13 @@ uses
   LandrixXmlXPathTree,
   LandrixXmlXPath;
 
+{$IFDEF FPC}
+  { again below the uses clause: FPC 3.2.4 on aarch64-darwin reported note
+    6058 for the Move calls below although LandrixXml.inc switches it off
+    (seen in the Mac build of a program that uses this unit first) }
+  {$WARN 6058 OFF}
+{$ENDIF}
+
 type
   { The value an item refers to (the digits of an xs:decimal or of an
     xs:integer beyond Int64, a date). It never changes once made, so

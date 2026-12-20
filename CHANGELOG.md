@@ -100,6 +100,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   another error code (was 38); with `xsl:map` and the json and adaptive
   output methods 7,244 pass and 74 give another error code.
 
+### Fixed
+
+- Free Pascal 3.2.4 on aarch64-darwin reported note 6058 ("call to
+  subroutine marked as inline is not inlined") for the `Move` calls in
+  LandrixXmlReader, LandrixXmlDom, LandrixXmlDouble, LandrixXmlXPathTree
+  and LandrixXmlXPathSerialize when a program uses one of them before the
+  others, although `LandrixXml.inc` switches the note off. Every unit that
+  calls `Move` or `CompareMem` switches it off again below each of its
+  uses clauses.
+
 ## Releases
 
 - [0.6.2](docs/changelog/0.6.2.md) - 2026-12-20
