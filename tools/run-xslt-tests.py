@@ -88,6 +88,9 @@ HARNESS_VERSION = "3"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
+# cases that need longer: normalize-unicode-008 checks 1,000 lines of
+# NormalizationTest.txt in all four forms (about 50-70 s here)
+SLOW_CASES = {"normalize-unicode-008": 240}
 
 SPECS = {"XSLT10+", "XSLT20+", "XSLT20"}
 SPECS30 = {"XSLT30+", "XSLT30"}
@@ -584,7 +587,8 @@ def run_case(exe, case):
             os.remove(path)
     try:
         run = subprocess.run([exe, stem + ".job", stem + ".res"], stdin=subprocess.DEVNULL,
-                             capture_output=True, timeout=TIMEOUT)
+                             capture_output=True,
+                             timeout=SLOW_CASES.get(case.name, TIMEOUT))
     except subprocess.TimeoutExpired:
         return {"harness": "timeout"}
     if not os.path.exists(stem + ".res"):
