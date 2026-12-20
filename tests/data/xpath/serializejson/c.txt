@@ -296,3 +296,5 @@ expr serialize(1, (map{'method':'text'}, map{}))
 expr serialize((1, 2), (map{'method':'text', 'item-separator':'|'}, 3))
 expr serialize(1, (parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="text"/></output:serialization-parameters>')/*, 1))
 compat off
+expr serialize([1 to count(1), 2], map{'method':'json','indent':true()})
+expr serialize([head(1 to count(1)), 2], map{'method':'json','indent':true()})

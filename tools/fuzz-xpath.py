@@ -39,12 +39,16 @@ results "OURS || SAXON", "=same items" (the same items in another order)
 or "=types A B" (the same items, but some of type A here and B in Saxon
 with the same value) or "=operand error" (for "(E instance of T)": an
 error here where Saxon gives a boolean, and E alone raises the same error
-here). Every difference goes to build/fuzz-xpath/findings.txt (class or
-known category, expression, both results). The run fails (exit code 1) on
-a crash or a value difference not in the list, when more than 1 % of the
-expressions are ours-error or saxon-internal, when fewer than 97 % are
-equal, or when the helper ends with another exit code than 0; code and
-saxon-error are only listed.
+here) or "=surrogate escapes" (the same items, but Saxon writes at least
+one character above U+FFFF as an escaped surrogate pair) or "=json white
+space" (the same strings once the white space between JSON tokens is
+removed, white space inside JSON strings kept). Every difference goes
+to build/fuzz-xpath/findings.txt (class or known category, expression,
+both results). The run fails (exit code 1) on a crash or a value
+difference not in the list, when more than 1 % of the expressions are
+ours-error or saxon-internal, when fewer than 97 % are equal, or when
+the helper ends with another exit code than 0; code and saxon-error are
+only listed.
 """
 
 import argparse
@@ -709,6 +713,37 @@ def self_test():
         (known_category(known, "if (false()) then (" + arith + ") else ()", ["xs:integer 4"], []), None),
         (known_category(known, "(if (false()) then [()] else (() ! . * 2))", ["xs:integer 7"], []), None),
     ]
+    # the known entry for parse-json's escape option: only a character
+    # above U+FFFF that Saxon escapes as a surrogate pair
+    pj = "parse-json('[\"x\"]', map { 'escape' : true() })?*"
+    bs = chr(92)
+    checks += [
+        (known_category(known, pj, ["xs:string " + chr(0x1F600) + "x"],
+                        ["xs:string " + bs + "uD83D" + bs + "uDE00x"]), "json-escape-supplementary"),
+        (known_category(known, pj, ["xs:string " + chr(0x1F600) + "y"],
+                        ["xs:string " + bs + "uD83D" + bs + "uDE00x"]), None),
+        (known_category(known, pj, ["xs:string x"], ["xs:string y"]), None),
+        (known_category(known, pj, ["xs:string " + bs + "uD83D"], ["xs:string " + bs + "uD83D"]), None),
+        (known_category(known, pj.replace("true()", "false()"), ["xs:string " + chr(0x1F600)],
+                        ["xs:string " + bs + "uD83D" + bs + "uDE00"]), None),
+    ]
+    # the known entry for the json method with indent: only white space
+    # between JSON tokens, not inside a string, not another method
+    sj = "serialize([1 to count(1), 2], map { 'method' : 'json', 'indent' : true() })"
+    nl = chr(10)
+    checks += [
+        (known_category(known, sj, ["xs:string [ 1, 2 ]"], ["xs:string [" + nl + "  1," + nl + "  2" + nl + "]"]),
+         "json-indent-layout"),
+        (known_category(known, sj, ["xs:string [ 1, 3 ]"], ["xs:string [" + nl + "  1," + nl + "  2" + nl + "]"]),
+         None),
+        (known_category(known, sj, ['xs:string [ "a b" ]'], ['xs:string [ "ab" ]']), None),
+        (known_category(known, sj, ['xs:string [ "a\\" b" ]'], ['xs:string [' + nl + '"a\\" b" ]']),
+         "json-indent-layout"),
+        (known_category(known, sj, ['xs:string [ "a\\" b" ]'], ['xs:string [ "a\\"b" ]']), None),
+        (known_category(known, sj, ["xs:integer 1"], ["xs:integer 2"]), None),
+        (known_category(known, sj.replace("true()", "false()"), ["xs:string [ 1 ]"], ["xs:string [1]"]), None),
+        (known_category(known, sj.replace("'json'", "'adaptive'"), ["xs:string [ 1 ]"], ["xs:string [1]"]), None),
+    ]
     for k, (got, want) in enumerate(checks):
         if got != want:
             bad += 1
@@ -743,6 +778,10 @@ def load_known():
                         rr = tuple(parts[1].split(" ")[1:3])
                     elif parts[1] == "=operand error":
                         rr = OPERAND_ERROR
+                    elif parts[1] == "=surrogate escapes":
+                        rr = SURROGATE_ESCAPES
+                    elif parts[1] == "=json white space":
+                        rr = JSON_WHITE_SPACE
                     else:
                         rr = re.compile(parts[1])
                 known.append((cat, re.compile(parts[0]), rr))
@@ -751,6 +790,68 @@ def load_known():
 
 SAME_ITEMS = "same items"
 OPERAND_ERROR = "operand error"
+SURROGATE_ESCAPES = "surrogate escapes"
+JSON_WHITE_SPACE = "json white space"
+
+
+def json_tokens(text):
+    """A JSON text without the white space between its tokens (space, tab,
+    line feed, carriage return); a string keeps all of its characters."""
+    out = []
+    in_string = escaped = False
+    for ch in text:
+        if in_string:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == chr(92):
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch in " " + chr(9) + chr(10) + chr(13):
+            continue
+        else:
+            out.append(ch)
+            if ch == '"':
+                in_string = True
+    return "".join(out)
+
+
+def json_white_space(ours, saxon):
+    """The same xs:string items, but at least one where only the white
+    space between JSON tokens differs."""
+    if len(ours) != len(saxon):
+        return False
+    differs = False
+    for o, s in zip(ours, saxon):
+        if o == s:
+            continue
+        if not (o.startswith("xs:string ") and s.startswith("xs:string ")):
+            return False
+        if json_tokens(o[len("xs:string "):]) != json_tokens(s[len("xs:string "):]):
+            return False
+        differs = True
+    return differs
+# an escaped surrogate pair as Saxon writes it (upper case hex digits)
+SURROGATE_ESCAPE_RE = re.compile(r"\\u(D[89AB][0-9A-F]{2})\\u(D[C-F][0-9A-F]{2})")
+
+
+def surrogate_escapes(ours, saxon):
+    """The same items, but Saxon writes at least one character above U+FFFF
+    of ours as an escaped surrogate pair (a \\uD800 to \\uDBFF escape
+    followed by a \\uDC00 to \\uDFFF one)."""
+    if len(ours) != len(saxon):
+        return False
+    escaped = False
+    for o, s in zip(ours, saxon):
+        if o == s:
+            continue
+        n = SURROGATE_ESCAPE_RE.sub(lambda m: chr(0x10000 + ((int(m.group(1), 16) - 0xD800) << 10)
+                                                  + int(m.group(2), 16) - 0xDC00), s)
+        if n != o:
+            return False
+        escaped = True
+    return escaped
 
 
 def operand_error(expr, ours, saxon, confirm):
@@ -792,6 +893,12 @@ def known_category(known, expr, ours, saxon, confirm=None):
                 return cat
         elif rr == SAME_ITEMS:
             if sorted(ours) == sorted(saxon):
+                return cat
+        elif rr == SURROGATE_ESCAPES:
+            if surrogate_escapes(ours, saxon):
+                return cat
+        elif rr == JSON_WHITE_SPACE:
+            if json_white_space(ours, saxon):
                 return cat
         elif isinstance(rr, tuple):
             if same_but_types(ours, saxon, rr[0], rr[1]):

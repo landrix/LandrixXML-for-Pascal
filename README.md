@@ -1347,7 +1347,12 @@ Differences from Xerces, also on purpose:
   `indent`, `allow-duplicate-names`, a character map, the encodings
   UTF-8, UTF-16, US-ASCII and ISO-8859-1 (other characters escaped) and
   the normalization forms; doubles as Saxon writes them (`1.0E18` from
-  1e18 on, `0.0E0` for zero). `byte-order-mark` has no effect with the
+  1e18 on, `0.0E0` for zero). With `indent` the line layout follows
+  Saxon by the value, not by how Saxon computed it: Saxon writes
+  `[1 to count(1), 2]` on several lines and `[head(1 to count(1)), 2]`,
+  the same value, on one line, both are on one line here (decided
+  2026-12-20; cases in `tests/data/xpath/serializejson/ours.txt`).
+  `byte-order-mark` has no effect with the
   `json` method, as in Saxon (`serialize` skips the encoding stage, F&O
   3.1 section 14.7.3; the `xml` method writes U+FEFF, as Saxon; decided
   2026-12-15). An `xs:untypedAtomic` value of `method` or

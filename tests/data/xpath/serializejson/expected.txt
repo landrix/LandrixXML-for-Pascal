@@ -682,3 +682,7 @@ xs:string 1
 xs:string 1|2
 # serialize(1, (parse-xml('<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"><output:method value="text"/></output:serialization-parameters>')/*, 1))
 xs:string 1
+# serialize([1 to count(1), 2], map{'method':'json','indent':true()})
+xs:string [\x0A  1,\x0A  2\x0A]
+# serialize([head(1 to count(1)), 2], map{'method':'json','indent':true()})
+xs:string [ 1, 2 ]

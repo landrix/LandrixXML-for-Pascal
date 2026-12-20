@@ -45,6 +45,21 @@ saxon-order-after-parent /\.\.\)*/	=same items
 # (2, [()])), with the result 4 here and none in Saxon
 saxon-arith-atomized-array ^tokenize\(string\(\(\(Q\{http://www\.w3\.org/2005/xpath\-functions/array\}fold\-right\(\[\[\(\)\],\ 2\],\ \(\),\ function\(\$x,\ \$a\)\ \{\ \(\$a,\ \$x\)\ \}\)\ !\ \.\ \*\ 2\)\)\[1\]\),\ 'a'\)$	^xs:string 4 \|\| $
 #
+# Saxon difference json-escape-supplementary (README list, owner
+# 2026-12-14): parse-json with the option escape leaves a character above
+# U+FFFF as it is, Saxon writes it as an escaped surrogate pair (cases in
+# tests/data/xpath/json/ours.txt). Only parse-json with escape true, and
+# only when the items are the same once Saxon's escaped pairs are read back
+json-escape-supplementary ^parse-json\(.*, map \{ 'escape' : true\(\) \}\)(?:\?[*a])?$	=surrogate escapes
+#
+# Owner 2026-12-20: with indent the json output method lays out a map or
+# array by its value; Saxon writes [1 to count(1), 2] on several lines but
+# [head(1 to count(1)), 2], the same value, on one line (cases in
+# tests/data/xpath/serializejson/ours.txt). Only the generated json form
+# with indent true, and only when the texts are the same without the white
+# space between JSON tokens
+json-indent-layout ^serialize\(.*, map \{ 'method' : 'json', 'indent' : true\(\) \}\)$	=json white space
+#
 # Not listed, kept out by the generator instead (Gen.position): Saxon
 # converts a large position or length to a Java int, which wraps:
 # insert-before(1 to 3, 12345678901, 'x') puts 'x' first, subsequence(1 to

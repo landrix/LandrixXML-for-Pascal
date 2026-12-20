@@ -352,9 +352,10 @@ begin
     CheckEquals(44, CheckedJson, 'json: the cases of ours.txt checked (marks json-escape-supplementary, ' +
       'json-doc-encoding, unparsed-text-zero-bytes, xml-to-json-node-kind, xml-to-json-schema, ' +
       'xml-to-json-key-escapes, json-use-first-nested, json-to-xml-signature)');
-    CheckEquals(72, CheckedSerialize, 'serializejson: the cases of ours.txt checked (marks ' +
+    CheckEquals(73, CheckedSerialize, 'serializejson: the cases of ours.txt checked (marks ' +
       'serialize-map-empty, serialize-map-codes, serialize-map-indent, json-mapped-encoding, ' +
-      'json-encoding-check, serialize-map-html-version, serialize-params-schema)');
+      'json-encoding-check, serialize-map-html-version, serialize-params-schema; the json layout ' +
+      'with indent)');
     CheckEquals(2, CheckedParams, 'serialize: the cases of ours.txt checked (mark serialize-params-schema)');
     CheckEquals(16, CheckedAdaptive, 'serializeadaptive: the cases of ours.txt checked (marks ' +
       'serialize-map-empty, adaptive-attribute, adaptive-normalization, adaptive-byte-order-mark, ' +
