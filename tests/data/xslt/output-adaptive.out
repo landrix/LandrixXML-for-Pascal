@@ -1,0 +1,12 @@
+map{"a":1}
+fn:name#1
+1
+2
+3
+"str"
+2.5e0
+true()
+att="v"
+<?xml version="1.0" encoding="UTF-8"?><e><f/></e>
+<?xml version="1.0" encoding="UTF-8"?><!--c-->
+[1,(2,3)]

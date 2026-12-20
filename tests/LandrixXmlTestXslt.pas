@@ -717,6 +717,8 @@ begin
   Check(XsltElementAvailable(U('with-param')), 'with-param');
   Check(not XsltElementAvailable(U('matching-substring')), 'matching-substring');
   Check(not XsltElementAvailable(U('try')), 'try');
+  Check(not XsltElementAvailable(U('map')) and not XsltElementAvailable(U('map-entry')),
+    'map and map-entry: implemented, not reported before version 3.0');
   Check(not XsltElementAvailable(U('no-such-element')), 'no-such-element');
   Check(not XsltElementAvailable(U('')), 'empty name');
 end;
@@ -833,6 +835,94 @@ begin
   finally
     T.Free;
     Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ The json and adaptive output methods (XSLT 3.0) through the API: the
+  serialization of the raw result by TransformToUtf8 (also with the method
+  set by SetOutputProperty), the tree of TransformToTree, a secondary
+  result document holding its serialization as text, item-separator with
+  a method that builds a tree rejected. }
+procedure TestRawOutput;
+const
+  Json = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output method="json"/>' +
+    '<xsl:template match="/"><r/></xsl:template>' +
+    '<xsl:template name="map"><xsl:map-entry key="''a''" select="1"/>' +
+    '<xsl:result-document href="b.json" method="adaptive"><xsl:map-entry key="''b''" select="2"/>' +
+    '<xsl:sequence select="''s''"/></xsl:result-document></xsl:template>' +
+    '</xsl:stylesheet>';
+  Xml = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:template match="/"><r/></xsl:template>' +
+    '<xsl:template name="dupes"><xsl:result-document method="json"><xsl:map>' +
+    '<xsl:map-entry key="1" select="1"/><xsl:map-entry key="''1''" select="2"/>' +
+    '</xsl:map></xsl:result-document></xsl:template></xsl:stylesheet>';
+var
+  Sheet, Sheet2: TLandrixXmlXsltStylesheet;
+  T, T2: TLandrixXmlXsltTransformer;
+  Source, Target: TLandrixXmlXPathTree;
+  Doc: TLandrixXmlXsltResultDocument;
+  Code: string;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Sheet2 := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  Target := TLandrixXmlXPathTree.Create;
+  T := nil;
+  T2 := nil;
+  try
+    Sheet.LoadFromUtf8(U(Json), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    { a node: a JSON string of its XML serialization }
+    CheckEqualsUtf8(U('"<r\/>"'), T.TransformToUtf8(Source), 'json: a node');
+    T.TransformToTree(Source, Target);
+    CheckEqualsUtf8(U('r'), Target.LocalNameUtf8(Target.DocumentElement), 'json: TransformToTree builds the tree');
+    T.BaseOutputUri := U('file:///out/main.json');
+    T.InitialTemplate := U('map');
+    CheckEqualsUtf8(U('{"a":1}'), T.TransformToUtf8(nil), 'json: a map of xsl:map-entry');
+    Doc := T.FindResultDocument(U('file:///out/b.json'));
+    Check(Doc <> nil, 'the adaptive result document');
+    if Doc <> nil then
+    begin
+      CheckEqualsUtf8(U('map{"b":2}' + #10 + '"s"'), Doc.SerializeToUtf8, 'adaptive: its serialization');
+      CheckEqualsUtf8(U('adaptive'), Doc.OutputProperty(U('method')), 'adaptive: its method');
+      Check(Doc.Tree.Kind[Doc.Tree.FirstChild(0)] = xnkText, 'adaptive: the tree holds the text');
+    end;
+    Sheet2.LoadFromUtf8(U(Xml), U('urn:test2'));
+    T2 := TLandrixXmlXsltTransformer.Create(Sheet2);
+    T2.SetOutputProperty(U('method'), U('json'));
+    CheckEqualsUtf8(U('"<r\/>"'), T2.TransformToUtf8(Source), 'json set by SetOutputProperty');
+    T2.SetOutputProperty(U('method'), U('xml'));
+    T2.SetOutputProperty(U('item-separator'), U('|'));
+    Code := 'none';
+    try
+      T2.TransformToUtf8(Source);
+    except
+      on E: ELandrixXmlError do
+        Code := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'item-separator with the xml method');
+    T2.ClearOutputProperties;
+    T2.InitialTemplate := U('dupes');
+    Code := 'none';
+    try
+      T2.TransformToUtf8(nil);
+    except
+      on E: ELandrixXmlXPathError do
+        Code := E.XPathCode;
+    end;
+    CheckEqualsStr('SERE0022', Code, 'json result document: duplicate names');
+    T2.SetOutputProperty(U('allow-duplicate-names'), U('yes'));
+    CheckEqualsUtf8(U('{"1":1,"1":2}'), T2.TransformToUtf8(nil),
+      'json result document: an output property set by the caller');
+  finally
+    T2.Free;
+    T.Free;
+    Target.Free;
+    Source.Free;
+    Sheet2.Free;
     Sheet.Free;
   end;
 end;
@@ -1213,8 +1303,9 @@ end;
 procedure TestRejected;
 const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
-  Cases: array[0..19] of string = (
+  Cases: array[0..20] of string = (
     '<xsl:accumulator name="a" initial-value="0"/><xsl:template match="/"/>',
+    '<xsl:template match="/"><xsl:result-document method="xml" item-separator="|"/></xsl:template>',
     '<xsl:output html-version="5"/><xsl:template match="/"/>',
     '<xsl:output encoding="UTF-16"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
@@ -1223,7 +1314,7 @@ const
     '<xsl:import-schema namespace="urn:x"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:result-document validation="strict"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
-    '<xsl:output build-tree="yes"/><xsl:template match="/"/>',
+    '<xsl:output build-tree="no"/><xsl:template match="/"/>',
     '<xsl:template match="/"><r xsl:type="x"/></xsl:template>',
     { inherit-namespaces="no" in each spelling, on xsl:copy, xsl:element
       and a literal result element }
@@ -1276,6 +1367,27 @@ begin
       end;
     end;
     CheckEqualsStr('XPST0003', Code, 'a syntax error');
+  finally
+    Sheet.Free;
+  end;
+  { an output property the method does not go with: at the xsl:output
+    that gave it }
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  try
+    Code := '';
+    try
+      Sheet.LoadFromUtf8(U(Head + #10 + '<xsl:output method="xml"/>' + #10 + '<xsl:output item-separator="|"/>' +
+        '<xsl:template match="/"/></xsl:stylesheet>'), U('urn:module'));
+    except
+      on E: ELandrixXmlXsltError do
+      begin
+        Code := IntToStr(Ord(E.Code));
+        CheckEquals(3, E.Line, 'the line of the xsl:output');
+        CheckEquals(1, E.Column, 'the column of the xsl:output');
+        CheckEqualsUtf8(U('urn:module'), E.ModuleUri, 'the module of the xsl:output');
+      end;
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'item-separator with the xml method');
   finally
     Sheet.Free;
   end;
@@ -2561,6 +2673,7 @@ begin
   RegisterTest('Xslt.ElementTable', TestElementTable);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
   RegisterTest('Xslt.ResultDocuments', TestResultDocuments);
+  RegisterTest('Xslt.RawOutput', TestRawOutput);
   RegisterTest('Xslt.Rejected', TestRejected);
   RegisterTest('Xslt.RawUnsupported', TestRawUnsupported);
   RegisterTest('Xslt.NumberFormatUnsupported', TestNumberFormatUnsupported);

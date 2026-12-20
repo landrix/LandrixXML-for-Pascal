@@ -1,0 +1,11 @@
+{ "items":[
+    1,
+    "two\/2",
+    true,
+    1.5,
+    null,
+    [
+      { "deep":"x" },
+      "a long string to make the line long enough to break the one-liner rule of the indenter"
+    ]
+  ] }

@@ -127,7 +127,9 @@ type
     { the absolute URI: href resolved against the base output URI }
     property Uri: TLandrixXmlUtf8 read FUri;
     { the result as a tree with a document node (BaseUri is Uri); owned by
-      this object }
+      this object. With the json and adaptive methods (XSLT 3.0) the
+      document holds the serialization of the raw result as text (none
+      if it is empty), which Serialize writes as it is }
     property Tree: TLandrixXmlXPathTree read FTree;
   end;
 
@@ -207,7 +209,7 @@ type
     procedure SetImplicitTimeZone(Value: Integer);
     function GetMessageCount: Integer;
     function GetMessage(Index: Integer): TLandrixXmlXsltMessage;
-    procedure Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject);
+    procedure Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject; Serialize: Boolean);
   public
     { the stylesheet is not owned and must stay loaded }
     constructor Create(Stylesheet: TLandrixXmlXsltStylesheet);
@@ -224,9 +226,13 @@ type
     { overrides of xsl:output (indent, method, omit-xml-declaration, ...;
       cdata-section-elements and suppress-indentation as Clark names, the
       namespace URI in braces before the local name, separated by spaces,
-      as in JAXP); raises for what xsl:output does not accept
+      as in JAXP; method json or adaptive serializes the raw result,
+      item-separator only goes with them); raises for what xsl:output
+      does not accept
       (xecUnsupported, and xecInvalidArgument for a name xsl:output does
-      not define) }
+      not define); a property that does not go with the method in effect
+      (item-separator with a tree method) raises xecUnsupported when
+      Transform or TransformToUtf8 runs }
     procedure SetOutputProperty(const Name, Value: TLandrixXmlUtf8);
     procedure ClearOutputProperties;
     { Runs the stylesheet on Source (its document node is the initial
@@ -235,12 +241,15 @@ type
       another encoding raises xecUnsupported). A serialization error
       (for example a character the encoding lacks in a name) can come
       after part of the result was written: Output then holds an
-      incomplete document, as with Saxon. }
+      incomplete document, as with Saxon. With the json and adaptive
+      methods (XSLT 3.0) the raw result (maps, arrays, atomic values,
+      nodes) is serialized as fn:serialize does it. }
     procedure Transform(Source: TLandrixXmlXPathTree; Output: TStream);
     { the result serialized as UTF-8, whatever xsl:output says }
     function TransformToUtf8(Source: TLandrixXmlXPathTree): TLandrixXmlUtf8;
     { the principal result as a tree (with a document node); xsl:output
-      does not matter }
+      does not matter: also with the json and adaptive methods the tree is
+      built (a map or function item at its top is SENR0001) }
     procedure TransformToTree(Source, Target: TLandrixXmlXPathTree);
     { Clark names; '' = the stylesheet's default mode (the default-mode
       of the principal module, else the unnamed mode, as in Saxon) and
@@ -797,7 +806,7 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetOutputProperty: ' + LandrixXmlUtf8ToString(Name) +
       '="' + LandrixXmlUtf8ToString(Value) + '" is not a list of Clark names');
   { the checks of xsl:output }
-  case XPathOutputPropertyStatus(Name, Value) of
+  case XsltOutputPropertyStatus(Name, Value) of
     xosUnsupported:
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property ' +
         LandrixXmlUtf8ToString(Name) + '="' + LandrixXmlUtf8ToString(Value) + '" is not supported', '', 0, 0);
@@ -875,18 +884,32 @@ begin
 end;
 
 { One run into Target; Output: the output properties in effect (a
-  TXPathOutputProperties the caller frees). }
-procedure TLandrixXmlXsltTransformer.Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject);
+  TXPathOutputProperties the caller frees). Serialize: the caller
+  serializes Target with them (the json and adaptive methods then give
+  Target as the text of their serialization) }
+procedure TLandrixXmlXsltTransformer.Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject;
+  Serialize: Boolean);
 var
   Settings: TXsltRunSettings;
   I: Integer;
-  Props: TXPathOutputProperties;
+  Props, Given: TXPathOutputProperties;
 begin
   Output := nil;
   FMessages.Clear;
   FResultDocuments.Clear;
+  Given := nil;
+  if Serialize then
+  begin
+    { the output properties of xsl:output with those of the transformer }
+    Given := XsltOutputProperties(FStylesheet.Compiled);
+    for I := 0 to Integer(Length(FOutputNames)) - 1 do
+      Given.SetValue(FOutputNames[I], FOutputValues[I]);
+  end;
   Settings := TXsltRunSettings.Create;
   try
+    Settings.OutputProps := Given;
+    Settings.OutputNames := FOutputNames;
+    Settings.OutputValues := FOutputValues;
     for I := 0 to FParamCount - 1 do
       Settings.AddParameter(FParamNames[I], FParamKinds[I], FParamValues[I], FParamTrees[I]);
     Settings.InitialMode := LandrixXmlXsltClark(FInitialMode);
@@ -909,10 +932,17 @@ begin
     Settings.PrincipalProperties := nil;
     if Props = nil then
     begin
-      Props := XsltOutputProperties(FStylesheet.Compiled);
+      if Given <> nil then
+      begin
+        Props := Given;
+        Given := nil;
+      end
+      else
+        Props := XsltOutputProperties(FStylesheet.Compiled);
       Props.TakeRaw(TXPathOutputProperties(Settings.PrincipalRaw));
     end;
   finally
+    Given.Free;
     TXPathOutputProperties(Settings.PrincipalProperties).Free;
     Settings.PrincipalRaw.Free;
     Settings.Free;
@@ -928,7 +958,7 @@ var
 begin
   if Target = nil then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: TransformToTree needs a target tree');
-  Run(Source, Target, Props);
+  Run(Source, Target, Props, False);
   Props.Free;
 end;
 
@@ -940,7 +970,7 @@ begin
   Target := TLandrixXmlXPathTree.Create;
   Props := nil;
   try
-    Run(Source, Target, Props);
+    Run(Source, Target, Props, True);
     try
       XPathSerialize(Target, TXPathOutputProperties(Props), Output, False);
     except
@@ -963,7 +993,7 @@ begin
   Target := TLandrixXmlXPathTree.Create;
   Props := nil;
   try
-    Run(Source, Target, Props);
+    Run(Source, Target, Props, True);
     try
       Result := XPathSerializeToBytes(Target, TXPathOutputProperties(Props), True);
     except

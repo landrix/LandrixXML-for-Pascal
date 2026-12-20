@@ -601,6 +601,7 @@ type
     function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
     function KeepTree(Tree: TLandrixXmlXPathTree): Integer;
     function SerializeItems(const Values, Params: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+    function SerializeRaw(const Values: TLandrixXmlXPathSequence; AProps: TObject): TLandrixXmlUtf8;
     { fn:serialize (LandrixXmlXPathFunctions.inc, the json method in
       LandrixXmlXPathJson.inc); Props is a TXPathOutputProperties of the
       internal unit LandrixXmlXPathSerialize }
@@ -980,6 +981,13 @@ function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
 { An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+{ For the XSLT units (the XSLT 3.0 json and adaptive output methods), not
+  part of the documented API: the sequence Values (items of Evaluator)
+  serialized as fn:serialize does it with the output properties Props (a
+  TXPathOutputProperties of the internal unit LandrixXmlXPathSerialize,
+  method json or adaptive), as characters (UTF-8). }
+function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;
+  const Values: TLandrixXmlXPathSequence; Props: TObject): TLandrixXmlUtf8;
 { Checks of the storage of maps and arrays for the tests, of what XPath
   cannot show: the form of maps and arrays (flat, trie, vector, view),
   colliding keys, the work of the functions of the map and array
@@ -8288,6 +8296,15 @@ begin
   finally
     B.Free;
   end;
+end;
+
+function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;
+  const Values: TLandrixXmlXPathSequence; Props: TObject): TLandrixXmlUtf8;
+begin
+  if (Evaluator = nil) or not (Props is TXPathOutputProperties) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathSerializeSequence: no evaluator or ' +
+      'no output properties');
+  Result := Evaluator.SerializeRaw(Values, Props);
 end;
 
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;

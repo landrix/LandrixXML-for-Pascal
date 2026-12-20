@@ -18,7 +18,9 @@
   trees without document node, added to the evaluator with AddTree.
 
   The principal result is built as a tree; LandrixXmlXPathSerialize
-  serializes it. Templates and stylesheet functions run in frames of
+  serializes it. With the json and adaptive methods (XSLT 3.0) a sequence
+  receiver collects the raw result, which the run serializes itself (maps
+  and arrays need the evaluator) into a tree of one text node. Templates and stylesheet functions run in frames of
   their own (PushFrame). XPath errors escaping an instruction get its
   module and line. }
 
@@ -71,6 +73,16 @@ type
       added to this TXPathOutputProperties (owned by the caller; nil: they
       are ignored) }
     PrincipalRaw: TObject;
+    { the output properties of the principal result when the caller
+      serializes it (TXPathOutputProperties, owned by the caller; nil when
+      it wants the tree): with the json or adaptive method the run
+      collects the raw result and puts its serialization into the target
+      as text }
+    OutputProps: TObject;
+    { the output properties the caller set (SetOutputProperty): applied
+      to the principal result also when xsl:result-document makes it }
+    OutputNames: TLandrixXmlUtf8Array;
+    OutputValues: TLandrixXmlUtf8Array;
     procedure AddParameter(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
       Tree: TLandrixXmlXPathTree);
   end;
@@ -373,6 +385,9 @@ type
     FPrincipalProps: TXPathOutputProperties;
     FImplicit: TLandrixXmlXPathTree;
     FImplicitReceiver: TTreeReceiver;
+    { the implicit principal result of the json or adaptive method (its
+      raw items; nil otherwise) }
+    FImplicitSeq: TSequenceReceiver;
     { per module: static-base-uri() and resolve-uri(.) with its URI }
     FBaseExprs: TObjectList;
     { xs:dateTime?, xs:date?, xs:time? (the first argument of the format
@@ -478,6 +493,9 @@ type
     procedure DoBreak(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoNextIteration(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     procedure DoSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
+    function ImplicitWritten: Boolean;
+    procedure DoMap(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    procedure DoMapEntry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoElement(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoAttribute(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function InstrText(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TLandrixXmlUtf8;
@@ -4215,12 +4233,39 @@ end;
   output properties of the format (else xsl:output) and the attributes;
   without href (or one that resolves to the base output URI) it is the
   principal result }
+{ the output method serializes the raw result: json or adaptive (XSLT
+  3.0) }
+function IsRawMethod(Props: TXPathOutputProperties): Boolean;
+begin
+  Result := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive');
+end;
+
+{ Tree (new) made a document of the text S (none if S is empty) }
+procedure TextTree(Tree: TLandrixXmlXPathTree; const S: TLandrixXmlUtf8);
+begin
+  Tree.BeginBuild(True);
+  if S <> '' then
+    Tree.BuildText(S);
+  Tree.EndBuild;
+end;
+
+{ something was written to the implicit principal result (a node or an
+  atomic value, also an empty string; a node being built) }
+function TRun.ImplicitWritten: Boolean;
+begin
+  if FImplicitSeq <> nil then
+    Result := (FImplicitSeq.Items.Count > 0) or (FImplicitSeq.FInner <> nil)
+  else
+    Result := (FImplicit.Count > 1) or FImplicitReceiver.FPending or FImplicitReceiver.FWritten;
+end;
+
 procedure TRun.DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
   Href, Uri, Name, V, Names, Bad: TLandrixXmlUtf8;
   Props, Named: TXPathOutputProperties;
   T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
+  Seq: TSequenceReceiver;
   I, Index: Integer;
   Principal: Boolean;
 begin
@@ -4275,8 +4320,11 @@ begin
     end;
     for I := 0 to Integer(Length(Instr.OutputNames)) - 1 do
     begin
-      V := Trim8(EvalAvt(Instr, Instr.OutputAvts[I], Focus));
-      case XPathOutputPropertyStatus(Instr.OutputNames[I], V) of
+      { item-separator as it is (white space counts) }
+      V := EvalAvt(Instr, Instr.OutputAvts[I], Focus);
+      if Instr.OutputNames[I] <> 'item-separator' then
+        V := Trim8(V);
+      case XsltOutputPropertyStatus(Instr.OutputNames[I], V) of
         xosUnsupported:
           raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
             LandrixXmlUtf8ToString(Instr.OutputNames[I]) + '="' + LandrixXmlUtf8ToString(V) + '" is not supported',
@@ -4302,7 +4350,17 @@ begin
       Uri := LandrixXmlXPathResolveUri(Href, FSettings.BaseOutputUri);
       Principal := Uri = FSettings.BaseOutputUri;
     end;
-    if Principal and ((FImplicit.Count > 1) or FImplicitReceiver.FPending or FImplicitReceiver.FWritten) then
+    { the principal result serialized by the caller: with the output
+      properties the caller set (before a json or adaptive result is
+      serialized here) }
+    if Principal and (FSettings.OutputProps <> nil) then
+      for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
+        Props.SetValue(FSettings.OutputNames[I], FSettings.OutputValues[I]);
+    V := LandrixXmlStringToUtf8(XsltOutputConflict(Props));
+    if V <> '' then
+      raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
+        LandrixXmlUtf8ToString(V) + ' is not supported', Instr.Module, Instr.Line, Instr.Column);
+    if Principal and ImplicitWritten then
       Fail(Instr, 'XTDE1490', 'the principal result has been written already');
     if FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0 then
       Fail(Instr, 'XTDE1490', 'a second result document with the URI ' + LandrixXmlUtf8ToString(Uri));
@@ -4310,15 +4368,42 @@ begin
     { in the order the instructions start (a nested one comes after) }
     Index := Integer(FResults.Count);
     T := TLandrixXmlXPathTree.Create;
-    T.BeginBuild(True);
-    R := TTreeReceiver.Create(Self, T, True);
-    try
-      R.FRawProps := Props;
-      R.FFinalTree := True;
-      Exec(Instr.Body, Focus, Mode, R);
-      R.Finish;
-    finally
-      R.Free;
+    if IsRawMethod(Props) and (not Principal or (FSettings.OutputProps <> nil)) then
+    begin
+      { the json and adaptive methods: the raw result serialized now (maps
+        and arrays need the evaluator), the tree holds the text (not for
+        the principal result of TransformToTree, a tree as the implicit
+        one) }
+      Seq := TSequenceReceiver.Create(Self);
+      try
+        Seq.BaseUri := Instr.BaseUri;
+        Exec(Instr.Body, Focus, Mode, Seq);
+        { a serialization error at the xsl:result-document }
+        try
+          V := LandrixXmlXPathSerializeSequence(FEvaluator, Seq.Items, Props);
+        except
+          on E: ELandrixXmlXsltError do
+            raise;
+          on E: ELandrixXmlXPathError do
+            Located(Instr, E);
+        end;
+      finally
+        Seq.Free;
+      end;
+      TextTree(T, V);
+    end
+    else
+    begin
+      T.BeginBuild(True);
+      R := TTreeReceiver.Create(Self, T, True);
+      try
+        R.FRawProps := Props;
+        R.FFinalTree := True;
+        Exec(Instr.Body, Focus, Mode, R);
+        R.Finish;
+      finally
+        R.Free;
+      end;
     end;
     T.BaseUri := Uri;
     if Principal then
@@ -5056,6 +5141,71 @@ begin
   finally
     FNoNamespaces := Saved;
   end;
+end;
+
+{ xsl:map (XSLT 3.0): the maps the sequence constructor gives merged into
+  one; an item that is no map is XTTE3375, a key in two of them XTDE3365 }
+procedure TRun.DoMap(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  S, Values: TLandrixXmlXPathSequences;
+  Items: TLandrixXmlXPathSequence;
+  Keys, AllKeys: TLandrixXmlXPathItems;
+  I, J, N: Integer;
+  Map: TLandrixXmlXPathItem;
+begin
+  Items := BodySequence(Instr.Body, Instr.BaseUri, Focus, Mode);
+  for I := 0 to Integer(Items.Count) - 1 do
+    if Items.Items[I].Kind <> xikMap then
+      Fail(Instr, 'XTTE3375', 'xsl:map: the sequence constructor gives an item that is no map');
+  if Items.Count = 1 then
+    { one map: that map }
+    Map := Items.Items[0]
+  else
+  begin
+    AllKeys := nil;
+    S := nil;
+    N := 0;
+    for I := 0 to Integer(Items.Count) - 1 do
+    begin
+      LandrixXmlXPathMapEntries(FEvaluator, Items.Items[I], Keys, Values);
+      SetLength(AllKeys, N + Length(Keys));
+      SetLength(S, N + Length(Keys));
+      for J := 0 to Integer(Length(Keys)) - 1 do
+      begin
+        AllKeys[N] := Keys[J];
+        S[N] := Values[J];
+        Inc(N);
+      end;
+    end;
+    try
+      Map := LandrixXmlXPathMakeMap(AllKeys, S, FEvaluator);
+    except
+      on E: ELandrixXmlXPathError do
+        if E.XPathCode = 'XQDY0137' then
+          Fail(Instr, 'XTDE3365', 'xsl:map: two of the maps have the same key')
+        else
+          raise;
+    end;
+  end;
+  R.Item(Map, False);
+end;
+
+{ xsl:map-entry (XSLT 3.0): a map of one entry, the key atomized (one
+  atomic value, else XPTY0004), the value of select or of the sequence
+  constructor }
+procedure TRun.DoMapEntry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+  R: TReceiver);
+var
+  Key, Value: TLandrixXmlXPathSequence;
+begin
+  Key := FEvaluator.DataOf(Eval(Instr, Instr.Test, Focus));
+  if Key.Count <> 1 then
+    Fail(Instr, 'XPTY0004', 'xsl:map-entry: the key is not one atomic value');
+  if Instr.Select <> nil then
+    Value := Eval(Instr, Instr.Select, Focus)
+  else
+    Value := BodySequence(Instr.Body, Instr.BaseUri, Focus, Mode);
+  R.Item(LandrixXmlXPathMakeMap([Key.Items[0]], [Value], FEvaluator), False);
 end;
 
 procedure TRun.DoElement(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -6535,6 +6685,10 @@ begin
       DoBreak(Instr, Focus, Mode, R);
     xskNextIteration:
       DoNextIteration(Instr, Focus, Mode);
+    xskMap:
+      DoMap(Instr, Focus, Mode, R);
+    xskMapEntry:
+      DoMapEntry(Instr, Focus, Mode, R);
     xskExtension:
       if Instr.HasFallback then
         Exec(Instr.Body, Focus, Mode, R)
@@ -6696,23 +6850,42 @@ end;
 procedure TRun.Start(Target: TLandrixXmlXPathTree);
 var
   R: TTreeReceiver;
+  Seq: TSequenceReceiver;
+  Into: TReceiver;
   T2: TLandrixXmlXPathTree;
   Mode: TXsltMode;
   T: TXsltTemplate;
   I: Integer;
   Params: TSuppliedArray;
   Written: Boolean;
+  Items: TLandrixXmlXPathSequence;
+  Msg: string;
 begin
   FStackBase := @R;
   FEvaluator.StackBase := PAnsiChar(FStackBase);
   BindGlobals;
   Params := nil;
-  Target.BeginBuild(True);
-  R := TTreeReceiver.Create(Self, Target, True);
-  R.FRawProps := TXPathOutputProperties(FSettings.PrincipalRaw);
-  R.FFinalTree := True;
+  R := nil;
+  Seq := nil;
+  Items := LandrixXmlXPathEmpty;
+  if (FSettings.OutputProps <> nil) and IsRawMethod(TXPathOutputProperties(FSettings.OutputProps)) then
+  begin
+    { the json and adaptive methods: the raw result, serialized below }
+    Seq := TSequenceReceiver.Create(Self);
+    Seq.BaseUri := FSettings.BaseOutputUri;
+    Into := Seq;
+  end
+  else
+  begin
+    Target.BeginBuild(True);
+    R := TTreeReceiver.Create(Self, Target, True);
+    R.FRawProps := TXPathOutputProperties(FSettings.PrincipalRaw);
+    R.FFinalTree := True;
+    Into := R;
+  end;
   FImplicit := Target;
   FImplicitReceiver := R;
+  FImplicitSeq := Seq;
   try
     if FSettings.InitialTemplate <> '' then
     begin
@@ -6731,9 +6904,9 @@ begin
         with an initial mode (checked above), as in Saxon }
       Mode := FC.FindMode('');
       if FEmpty = nil then
-        Invoke(T, NodeFocus(0, 1, 1), Mode, Params, R)
+        Invoke(T, NodeFocus(0, 1, 1), Mode, Params, Into)
       else
-        Invoke(T, NoFocus, Mode, Params, R);
+        Invoke(T, NoFocus, Mode, Params, Into);
     end
     else
     begin
@@ -6744,13 +6917,23 @@ begin
         Mode := FC.FindMode(FC.DefaultMode)
       else
         Mode := CheckInitialMode;
-      ApplyTemplates(nil, LandrixXmlXPathNodeItem(0), Mode, Params, R);
+      ApplyTemplates(nil, LandrixXmlXPathNodeItem(0), Mode, Params, Into);
     end;
-    R.Finish;
-    Written := R.FWritten;
+    if R <> nil then
+    begin
+      R.Finish;
+      Written := R.FWritten;
+    end
+    else
+    begin
+      Items := Seq.Items;
+      Written := Items.Count > 0;
+    end;
   finally
     FImplicitReceiver := nil;
+    FImplicitSeq := nil;
     R.Free;
+    Seq.Free;
   end;
   { an xsl:result-document made the principal result: it is the result
     (an implicit one besides it is XTDE1490, also an empty string) }
@@ -6774,8 +6957,22 @@ begin
     FPrincipalProps := nil;
   end
   else
+  begin
+    { the implicit result with properties that do not go with its method
+      (the caller's item-separator with a tree method) }
+    if FSettings.OutputProps <> nil then
+    begin
+      Msg := XsltOutputConflict(TXPathOutputProperties(FSettings.OutputProps));
+      if Msg <> '' then
+        raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property ' + Msg +
+          ' is not supported', '', 0, 0);
+    end;
+    if R = nil then
+      TextTree(Target, LandrixXmlXPathSerializeSequence(FEvaluator, Items,
+        TXPathOutputProperties(FSettings.OutputProps)));
     { the implicit result is one with an empty href: the base output URI }
     Target.BaseUri := FSettings.BaseOutputUri;
+  end;
   { the run succeeded: the secondary results go to the transformer }
   FResults.OwnsObjects := False;
   for I := 0 to Integer(FResults.Count) - 1 do

@@ -99,9 +99,11 @@ const
   XfnJsonDoc1 = 12;
   XfnJsonDoc2 = 13;
 
-{ Whether the compiler translates the XSLT element with this local name
-  (element-available(): instructions and declarations; false for those
-  it rejects as unsupported). }
+{ What element-available() answers for the XSLT element with this local
+  name: true for the instructions and declarations the compiler
+  translates, false for those it rejects as unsupported and for the
+  XSLT 3.0 instructions not reported before version 3.0 (xsl:map,
+  xsl:map-entry). }
 function XsltElementAvailable(const Local: TLandrixXmlUtf8): Boolean;
 { for the tests: '' if the table of XSLT elements is in order and every
   name of it is found, else what is wrong }
@@ -118,6 +120,20 @@ function XsltFormatClark(const Name: TLandrixXmlUtf8; const Prefixes, Uris: TLan
   one, if a name is neither or its prefix is not declared. }
 function XsltCDataNames(const Value: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array;
   out Names, Bad: TLandrixXmlUtf8): Boolean;
+
+{ XPathOutputPropertyStatus for the output definitions of XSLT
+  (xsl:output, xsl:result-document): also the XSLT 3.0 methods json and
+  adaptive, allow-duplicate-names and build-tree (yes or no, also true,
+  false, 1, 0), json-node-output-method (xml, xhtml, html or text) and
+  item-separator (any value, not trimmed) }
+function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8): TXPathOutputStatus;
+
+{ '' if the properties of an output definition go together, else the one
+  that is not supported with the method: item-separator other than with
+  the json and adaptive methods (they serialize the raw result, the
+  others a tree), build-tree="yes" with them, build-tree="no" with the
+  others }
+function XsltOutputConflict(Props: TXPathOutputProperties): string;
 
 { How a collation URI is treated: 0 the Unicode codepoint collation (the
   only one supported), 1 a collation Saxon recognizes (UCA, Saxon's own,
@@ -142,7 +158,7 @@ type
     xskElement, xskAttribute, xskComment, xskProcessingInstruction, xskMessage, xskDocument,
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
-    xskNextIteration);
+    xskNextIteration, xskMap, xskMapEntry);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -213,6 +229,7 @@ type
     { the sequence constructor (TXsltInstr, owned) }
     Body: TObjectList;
     Select: TLandrixXmlXPathExpression;
+    { xsl:if, xsl:when: the test; xsl:map-entry: the key }
     Test: TLandrixXmlXPathExpression;
     Text: TLandrixXmlUtf8;
     { a literal result element and its namespaces and attributes }
@@ -756,7 +773,7 @@ type
     xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCharacterMap, xelChoose, xelComment,
     xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelFallback,
     xelForEach, xelForEachGroup, xelFork, xelFunction, xelGlobalContextItem, xelIf, xelImport,
-    xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMatchingSubstring, xelMerge, xelMessage,
+    xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMapEntry, xelMatchingSubstring, xelMerge, xelMessage,
     xelMode, xelNamespace, xelNamespaceAlias, xelNextIteration, xelNextMatch, xelNonMatchingSubstring,
     xelNumber, xelOnCompletion, xelOnEmpty, xelOnNonEmpty, xelOtherwise, xelOutput, xelOutputCharacter,
     xelParam, xelPerformSort, xelPreserveSpace, xelProcessingInstruction, xelResultDocument, xelSequence,
@@ -784,7 +801,9 @@ const
   { The XSLT elements. xsl:array and xsl:call-function are no XSLT 3.0
     elements; they are recognized (and rejected as not supported) as
     instructions all the same. The attribute lists follow XSLT 3.0 (as
-    Saxon runs XSLT 2.0 stylesheets). }
+    Saxon runs XSLT 2.0 stylesheets). The XSLT 3.0 instructions added
+    in the XSLT 3.0 series (xsl:map, xsl:map-entry) are not Available
+    until the processor reports version 3.0. }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
     (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
@@ -858,8 +877,10 @@ const
       Attributes: ' select '),
     (Name: 'key'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' name match use composite collation '),
-    (Name: 'map'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'map'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' '),
+    (Name: 'map-entry'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' key select '),
     (Name: 'matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True; Available: False;
       Attributes: ' '),
     (Name: 'merge'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
@@ -1483,6 +1504,10 @@ type
     { the xsl:result-document instructions with a literal format, checked
       when every xsl:output is known (Finish) }
     FFormatChecks: TList;
+    { the xsl:result-document instructions whose format and output
+      properties are all literal: their properties checked together
+      (XsltOutputConflict) when every xsl:output is known (Finish) }
+    FResultChecks: TList;
     { the static base URIs xml:base gives (other than the modules' URIs):
       base index FModules.Count + I is FBaseUris[I] }
     FBaseUris: TStringList;
@@ -1838,6 +1863,7 @@ begin
   FVarUris := TXsltStringList.Create;
   FVarUris.CaseSensitive := True;
   FFormatChecks := TList.Create;
+  FResultChecks := TList.Create;
   FBaseUris := TXsltStringList.Create;
   FBaseUris.CaseSensitive := True;
   FCharMaps := TXsltStringList.Create;
@@ -1882,6 +1908,7 @@ begin
   FUseWhenTree.Free;
   FStaticExprs.Free;
   FFormatChecks.Free;
+  FResultChecks.Free;
   FBaseUris.Free;
   FVarUris.Free;
   FChain.Free;
@@ -4511,6 +4538,7 @@ var
   I, N: Integer;
   L, V, Name, Bad: TLandrixXmlUtf8;
   A: TXsltAvt;
+  Literal: Boolean;
 begin
   Result := NewInstr(xskResultDocument, M, E);
   try
@@ -4568,7 +4596,7 @@ begin
       else
         Name := L;
       if (L = 'name') or (L = 'version') or
-        (XPathOutputPropertyStatus(Name, 'yes') = xosUnknown) then
+        (XsltOutputPropertyStatus(Name, 'yes') = xosUnknown) then
       begin
         { forwards compatible: an unknown attribute is ignored }
         if not Forwards(M, E) then
@@ -4577,8 +4605,8 @@ begin
       end;
       A := CompileAvt(M, E, V, Scope);
       V := LiteralOf(A);
-      if A.IsLiteral then
-        case XPathOutputPropertyStatus(Name, Trim8(V)) of
+      if A.IsLiteral and (Name <> 'item-separator') then
+        case XsltOutputPropertyStatus(Name, Trim8(V)) of
           xosUnsupported:
             Unsupported(M, E, 'xsl:result-document ' + LandrixXmlUtf8ToString(L) + '="' +
               LandrixXmlUtf8ToString(Trim8(V)) + '"');
@@ -4594,6 +4622,12 @@ begin
       Result.OutputNames[N] := Name;
       Result.OutputAvts[N] := A;
     end;
+    Literal := (Result.FormatAvt = nil) or Result.FormatAvt.IsLiteral;
+    for N := 0 to Integer(Length(Result.OutputAvts)) - 1 do
+      if not Result.OutputAvts[N].IsLiteral then
+        Literal := False;
+    if Literal then
+      FResultChecks.Add(Result);
     CompileBody(M, E, Scope, Result.Body, -1);
   except
     Result.Free;
@@ -4929,7 +4963,8 @@ begin
   C := M.Tree.FirstChild(E);
   while C >= 0 do
   begin
-    if ((M.Tree.Kind[C] = xnkElement) and not ((Code = 'XTSE3185') and IsXsl(M, C, 'fallback'))) or
+    if ((M.Tree.Kind[C] = xnkElement) and not (((Code = 'XTSE3185') or (Code = 'XTSE3280')) and
+      IsXsl(M, C, 'fallback'))) or
       (M.Tree.Kind[C] = xnkText) and ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C)) then
       Fail(M, E, Code, DisplayName(M, E) + ' with a select attribute must be empty');
     C := M.Tree.NextSibling[C];
@@ -5317,6 +5352,25 @@ begin
     begin
       Result := NewInstr(xskForEachGroup, M, E);
       CompileGroup(M, E, Scope, Result);
+    end
+    else if Elem = xelMap then
+    begin
+      { XSLT 3.0: the maps of the sequence constructor merged }
+      Result := NewInstr(xskMap, M, E);
+      CompileBody(M, E, Scope, Result.Body, -1);
+    end
+    else if Elem = xelMapEntry then
+    begin
+      { XSLT 3.0: a map of one entry, the key and the value of select or
+        of the sequence constructor (XTSE3280 for both; xsl:fallback
+        allowed) }
+      Result := NewInstr(xskMapEntry, M, E);
+      Result.Test := Compile(M, E, ReqAttr(M, E, 'key'), Scope);
+      Result.Select := CompileAttr(M, E, 'select', Scope);
+      if Result.Select = nil then
+        CompileBody(M, E, Scope, Result.Body, -1)
+      else
+        CheckSelectOnly(M, E, 'XTSE3280');
     end
     else if Elem = xelSequence then
     begin
@@ -6420,6 +6474,47 @@ begin
   for I := 0 to Integer(Length(Prefixes)) - 1 do
     if Prefixes[I] = Prefix then
       Result := XsltClarkOf(Uris[I], Local);
+end;
+
+function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8): TXPathOutputStatus;
+begin
+  if Name = 'item-separator' then
+    Result := xosSupported
+  else if (Name = 'method') and ((Value = 'json') or (Value = 'adaptive')) then
+    Result := xosSupported
+  else if (Name = 'allow-duplicate-names') or (Name = 'build-tree') then
+  begin
+    if (Value = 'yes') or (Value = 'no') or (Value = 'true') or (Value = 'false') or (Value = '1') or
+      (Value = '0') then
+      Result := xosSupported
+    else
+      Result := xosInvalid;
+  end
+  else if Name = 'json-node-output-method' then
+  begin
+    if (Value = 'xml') or (Value = 'xhtml') or (Value = 'html') or (Value = 'text') then
+      Result := xosSupported
+    else if Pos8(':', Value) > 0 then
+      { a vendor method }
+      Result := xosUnsupported
+    else
+      Result := xosInvalid;
+  end
+  else
+    Result := XPathOutputPropertyStatus(Name, Value);
+end;
+
+function XsltOutputConflict(Props: TXPathOutputProperties): string;
+var
+  Raw: Boolean;
+begin
+  Result := '';
+  Raw := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive');
+  if Props.Has('item-separator') and not Raw then
+    Result := 'item-separator with the method ' + LandrixXmlUtf8ToString(Props.Value('method', 'xml'))
+  else if Props.Has('build-tree') and (Raw = (Props.Value('build-tree', '') = 'yes')) then
+    Result := 'build-tree="' + LandrixXmlUtf8ToString(Props.Value('build-tree', '')) + '" with the method ' +
+      LandrixXmlUtf8ToString(Props.Value('method', 'xml'));
 end;
 
 function XsltCDataNames(const Value: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array;
@@ -7921,8 +8016,12 @@ begin
       Target.AddElementNames(L, V);
       Continue;
     end;
-    V := Trim8(M.Tree.ValueUtf8(I));
-    case XPathOutputPropertyStatus(L, V) of
+    { item-separator as it is (white space counts) }
+    if L = 'item-separator' then
+      V := M.Tree.ValueUtf8(I)
+    else
+      V := Trim8(M.Tree.ValueUtf8(I));
+    case XsltOutputPropertyStatus(L, V) of
       xosUnsupported:
         Unsupported(M, D.Element, 'xsl:output ' + LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '"');
       xosUnknown:
@@ -7984,6 +8083,8 @@ var
   Mode: TXsltMode;
   Instr: TXsltInstr;
   V: TLandrixXmlUtf8;
+  Props: TXPathOutputProperties;
+  Msg: string;
 
   { every required parameter of the called template is supplied }
   procedure CheckRequired(Instr: TXsltInstr);
@@ -8150,6 +8251,30 @@ begin
       raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE1460', 'no xsl:output named ' +
         LandrixXmlUtf8ToString(V), Instr.Module, Instr.Line, Instr.Column);
   end;
+  { output properties of a literal xsl:result-document that do not go
+    with its method (as the run checks a computed one) }
+  for I := 0 to Integer(FResultChecks.Count) - 1 do
+  begin
+    Instr := TXsltInstr(FResultChecks[I]);
+    if Instr.FormatAvt <> nil then
+      Props := FC.FindOutput(XsltFormatClark(Trim8(LiteralOf(Instr.FormatAvt)), Instr.ScopePrefixes,
+        Instr.ScopeUris)).Clone
+    else
+      Props := FC.Output.Clone;
+    try
+      for J := 0 to Integer(Length(Instr.OutputNames)) - 1 do
+        if Instr.OutputNames[J] = 'item-separator' then
+          Props.SetValue(Instr.OutputNames[J], LiteralOf(Instr.OutputAvts[J]))
+        else
+          Props.SetValue(Instr.OutputNames[J], Trim8(LiteralOf(Instr.OutputAvts[J])));
+      Msg := XsltOutputConflict(Props);
+    finally
+      Props.Free;
+    end;
+    if Msg <> '' then
+      raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' + Msg +
+        ' is not supported', Instr.Module, Instr.Line, Instr.Column);
+  end;
   CheckCycles;
   for I := 0 to Integer(FC.Templates.Count) - 1 do
   begin
@@ -8244,11 +8369,12 @@ end;
 function TCompiler.Run(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8): TXsltCompiled;
 var
   Main: TModule;
-  I: Integer;
+  I, J: Integer;
   D: TDecl;
   L: TLandrixXmlUtf8;
   Elem: TXsltElementId;
   Kept: TXsltTemplate;
+  Msg: string;
 begin
   FC := TXsltCompiled.Create;
   try
@@ -8323,6 +8449,34 @@ begin
           'two xsl:output declarations of one import precedence give different values of ' +
           LandrixXmlUtf8ToString(Copy(TOutputSeen(FOutputSeen[I]).Key,
           Pos8(' ', TOutputSeen(FOutputSeen[I]).Key) + 1, MaxInt)));
+    { properties the method does not go with (each output definition as
+      all its xsl:output declarations make it) }
+    for I := -1 to Integer(FC.NamedOutputs.Count) - 1 do
+    begin
+      if I < 0 then
+        Msg := XsltOutputConflict(FC.Output)
+      else
+        Msg := XsltOutputConflict(TXPathOutputProperties(FC.NamedOutputs.Objects[I]));
+      if Msg <> '' then
+      begin
+        { reported at the xsl:output that gave the property (the one of
+          the highest import precedence) }
+        if I < 0 then
+          L := ''
+        else
+          L := LandrixXmlKeyToUtf8(FC.NamedOutputs[I]);
+        if Copy(Msg, 1, 14) = 'item-separator' then
+          L := L + ' item-separator'
+        else
+          L := L + ' build-tree';
+        for J := 0 to Integer(FOutputSeen.Count) - 1 do
+          if TOutputSeen(FOutputSeen[J]).Key = L then
+            Unsupported(TOutputSeen(FOutputSeen[J]).Decl.Module, TOutputSeen(FOutputSeen[J]).Decl.Element,
+              'xsl:output ' + Msg);
+        raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:output ' + Msg +
+          ' is not supported', Main.Uri, 0, 0);
+      end;
+    end;
     CompileModes;
     { the initial mode when none is given }
     FC.DefaultMode := DefaultModeOf(Main, Main.Tree.DocumentElement);

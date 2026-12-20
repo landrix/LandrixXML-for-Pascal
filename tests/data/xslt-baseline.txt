@@ -112,6 +112,7 @@ apply-templates/conflict-resolution-1603 pass
 apply-templates/conflict-resolution-1701 pass
 apply-templates/conflict-resolution-1801 pass
 arrays/arrays-303 pass
+arrays/arrays-304 pass
 arrays/arrays-305 pass
 arrays/arrays-306 pass
 as/as-0152 pass
@@ -807,6 +808,7 @@ character-map/character-map-022 pass
 character-map/character-map-023 pass
 character-map/character-map-024 pass
 character-map/character-map-025 pass
+character-map/character-map-026 pass
 character-map/character-map-027 pass
 character-map/character-map-028 pass
 character-map/character-map-901 pass
@@ -1704,12 +1706,16 @@ error/error-3250a pass
 error/error-3255a pass
 error/error-3260a pass
 error/error-3265a pass
+error/error-3280a pass
 error/error-3340a wrong-code
 error/error-3340b wrong-code
 error/error-3340c wrong-code
 error/error-3340d wrong-code
 error/error-3340e wrong-code
 error/error-3340f wrong-code
+error/error-3365a pass
+error/error-3368a pass
+error/error-3375a pass
 error/error-3450a pass
 error/error-3470a wrong-code
 error/error-3480a wrong-code
@@ -2161,6 +2167,7 @@ function-available/function-available-1017 pass
 function-lookup/function-lookup-001 pass
 function-lookup/function-lookup-002 pass
 function-lookup/function-lookup-003 pass
+function-lookup/function-lookup-007 pass
 function/function-0001 pass
 function/function-0002 pass
 function/function-0003 pass
@@ -2305,6 +2312,8 @@ higher-order-functions/higher-order-functions-065 pass
 higher-order-functions/higher-order-functions-066 pass
 higher-order-functions/higher-order-functions-068 pass
 higher-order-functions/higher-order-functions-070 pass
+higher-order-functions/higher-order-functions-071 pass
+higher-order-functions/higher-order-functions-072 pass
 higher-order-functions/higher-order-functions-073 pass
 higher-order-functions/higher-order-functions-074 pass
 higher-order-functions/higher-order-functions-075 pass
@@ -2575,6 +2584,12 @@ lre/lre-024 pass
 lre/lre-025 pass
 lre/lre-026 pass
 lre/lre-110 pass
+maps/maps-003 pass
+maps/maps-004 pass
+maps/maps-005 pass
+maps/maps-006 pass
+maps/maps-007 pass
+maps/maps-008 pass
 maps/maps-010 pass
 maps/maps-011 pass
 maps/maps-012 pass
@@ -2582,6 +2597,7 @@ maps/maps-013 pass
 maps/maps-014 pass
 maps/maps-015 pass
 maps/maps-016 pass
+maps/maps-017 pass
 maps/maps-018 pass
 maps/maps-019 pass
 maps/maps-020 pass
@@ -2613,6 +2629,7 @@ maps/maps-906j pass
 maps/maps-906k pass
 maps/maps-906l pass
 maps/maps-907 pass
+maps/maps-909 pass
 match/match-001 pass
 match/match-002 pass
 match/match-003 pass
@@ -2745,6 +2762,7 @@ match/match-255 pass
 match/match-257 pass
 match/match-258 pass
 match/match-259 pass
+match/match-260 wrong-code
 match/match-261 pass
 match/match-272 pass
 match/match-283 pass
@@ -3584,9 +3602,19 @@ output/output-0311 pass
 output/output-0312 pass
 output/output-0313 pass
 output/output-0501 pass
+output/output-0701 pass
+output/output-0702 pass
+output/output-0704 pass
+output/output-0705 pass
+output/output-0708 pass
+output/output-0710 pass
+output/output-0711 pass
+output/output-0712 pass
 output/output-0713 pass
 output/output-0714 pass
 output/output-0715 pass
+output/output-0716 pass
+output/output-0717 pass
 output/output-0723 pass
 param/param-0101 pass
 param/param-0102 pass
@@ -3887,6 +3915,7 @@ predicate/predicate-052 pass
 predicate/predicate-053 pass
 predicate/predicate-054 pass
 predicate/predicate-055 pass
+predicate/predicate-056 pass
 predicate/predicate-057 pass
 regex-classes/regex-classes-002 pass
 regex-classes/regex-classes-005 pass
@@ -6081,6 +6110,8 @@ result-document/result-document-0285 pass
 result-document/result-document-0286 pass
 result-document/result-document-0287 pass
 result-document/result-document-0301 pass
+result-document/result-document-0303 pass
+result-document/result-document-0304 pass
 result-document/result-document-0401 pass
 result-document/result-document-0501 pass
 result-document/result-document-0601 pass
@@ -6113,6 +6144,10 @@ result-document/result-document-1204 pass
 result-document/result-document-1205 pass
 result-document/result-document-1206 pass
 result-document/result-document-1301 pass
+result-document/result-document-1401 pass
+result-document/result-document-1402b pass
+result-document/result-document-1404 pass
+result-document/result-document-1405 pass
 result-document/result-document-1501 pass
 result-document/result-document-1502 pass
 root/root-0101 pass

@@ -2947,6 +2947,10 @@ var
     Checked := True;
   end;
 
+  { a node by the xml method, so a character the encoding lacks in a
+    comment or processing instruction is SERE0008 as there (Saxon
+    difference: adaptive-comment-encoding, Saxon writes _NNN_ for it in a
+    comment) }
   procedure PutNode(Node: Integer);
   var
     Source, Tree: TLandrixXmlXPathTree;
@@ -3335,6 +3339,37 @@ begin
     Props.Free;
   end;
 end;
+{ the json or adaptive method of XSLT output (Props: method json or
+  adaptive; LandrixXmlXPathSerializeSequence): Values serialized as
+  SerializeItems does it with these methods }
+function TLandrixXmlXPathEvaluator.SerializeRaw(const Values: TLandrixXmlXPathSequence;
+  AProps: TObject): TLandrixXmlUtf8;
+var
+  Props: TXPathOutputProperties;
+  Method: TLandrixXmlUtf8;
+begin
+  Props := TXPathOutputProperties(AProps);
+  Method := Props.Value('method', '');
+  if Method <> 'adaptive' then
+    CheckOutputSettings(Props, Method, False);
+  try
+    if Method = 'adaptive' then
+      Result := SerializeAdaptive(Values, Props, False)
+    else
+      Result := SerializeJson(Values, Props);
+  except
+    on E: ELandrixXmlError do
+    begin
+      SerializeError(E);
+      raise;
+    end;
+    { a backstop as in SerializeItems }
+    on EOutOfMemory do
+      raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'serialization: the ' +
+        LandrixXmlUtf8ToString(Method) + ' output does not fit into memory', 0, 0);
+  end;
+end;
+
 { fn:for-each, fn:filter (Second unused), fn:fold-left, fn:fold-right and
   fn:for-each-pair: the arguments converted to their declared types, the
   callback F coerced to its function type. Each callback call goes

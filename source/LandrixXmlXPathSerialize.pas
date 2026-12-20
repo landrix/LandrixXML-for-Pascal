@@ -19,7 +19,9 @@
   serializer does (XML syntax, the HTML indentation). Encodings UTF-8, US-ASCII and
   ISO-8859-1: a character the encoding does not have is a hexadecimal
   character reference in text and attribute values and SERE0008 elsewhere,
-  as in Saxon; another encoding raises xecUnsupported. }
+  as in Saxon; another encoding raises xecUnsupported. The json and
+  adaptive methods of XSLT 3.0 write the text of a tree the XSLT run made
+  (it serialized its raw result with the evaluator) as it is. }
 
 unit LandrixXmlXPathSerialize;
 
@@ -203,7 +205,8 @@ begin
   Result := Value;
   if (Name <> 'indent') and (Name <> 'omit-xml-declaration') and (Name <> 'byte-order-mark') and
     (Name <> 'escape-uri-attributes') and (Name <> 'include-content-type') and
-    (Name <> 'undeclare-prefixes') and (Name <> 'standalone') then
+    (Name <> 'undeclare-prefixes') and (Name <> 'standalone') and (Name <> 'allow-duplicate-names') and
+    (Name <> 'build-tree') then
     Exit;
   A := 1;
   B := Length(Value);
@@ -2788,6 +2791,8 @@ var
   MaxChar: Cardinal;
   Normalize, Bom: Boolean;
   Form: TLandrixXmlNormalizationForm;
+  Empty: TXPathOutputProperties;
+  NoMap: TXPathOutputPrepared;
 begin
   ReadNormalization(Props, Normalize, Form);
   Method := Props.Value('method', '');
@@ -2831,7 +2836,8 @@ begin
     when the result is returned as UTF-8 anyway); written once the settings
     are checked }
   Bom := (Props.Value('byte-order-mark', 'no') = 'yes') and
-    (EncodingMaxChar(Trim8Ws(Props.Value('encoding', 'UTF-8'))) = $10FFFF);
+    (EncodingMaxChar(Trim8Ws(Props.Value('encoding', 'UTF-8'))) = $10FFFF) and (Method <> 'json') and
+    (Method <> 'adaptive');
   { the byte order mark goes to the stream directly: counted here }
   if Bom and (Limit > 0) then
     Dec(Limit, 3);
@@ -2840,6 +2846,24 @@ begin
     if Bom then
       WriteUtf8Bom(Stream);
     WriteText(Tree, Prep, Stream, MaxChar, Normalize, Form, Limit);
+    Exit;
+  end;
+  if (Method = 'json') or (Method = 'adaptive') then
+  begin
+    { the XSLT 3.0 json and adaptive methods: the run serialized its raw
+      result into the text of Tree (with the character map and the
+      normalization; json escaped the characters the encoding does not
+      have); written as it is in the encoding. The byte order mark: none
+      with json, as fn:serialize; adaptive put it into the text }
+    Empty := TXPathOutputProperties.Create;
+    NoMap := nil;
+    try
+      NoMap := TXPathOutputPrepared.Create(Empty);
+      WriteText(Tree, NoMap, Stream, MaxChar, False, Form, Limit);
+    finally
+      NoMap.Free;
+      Empty.Free;
+    end;
     Exit;
   end;
   if (Method = 'html') or (Method = 'xhtml') then

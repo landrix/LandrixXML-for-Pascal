@@ -51,6 +51,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `new-each-time="no"` on `xsl:function` remembers results as
   `cache="yes"` does (as Saxon); a value other than yes, no, maybe, true,
   false, 1 or 0 is `XTSE0020`.
+- `xsl:map` and `xsl:map-entry` (XSLT 3.0): `xsl:map-entry` makes a map
+  of one entry (the key atomized, one atomic value or `XPTY0004`; the
+  value of `select` or of the sequence constructor; both is `XTSE3280`),
+  `xsl:map` merges the maps of its sequence constructor (an item that is
+  no map is `XTTE3375`, a key in two maps `XTDE3365`).
+  `element-available()` answers false for both until the processor
+  reports XSLT 3.0. Before, `xsl:map` was
+  rejected as unsupported and `xsl:map-entry` was `XTSE0010`.
+- The output methods `json` and `adaptive` (XSLT 3.0) on `xsl:output`,
+  `xsl:result-document` and `TLandrixXmlXsltTransformer.SetOutputProperty`:
+  `Transform`, `TransformToUtf8` and the result documents serialize the
+  raw result (maps, arrays, atomic values, nodes) as `fn:serialize` does
+  with these methods; the properties `allow-duplicate-names`,
+  `json-node-output-method` and `item-separator` are accepted (with
+  another method `item-separator` is not supported), `build-tree` as `no`
+  with these methods and `yes` with the others. `TransformToTree` still
+  builds a tree; a result document of these methods holds its
+  serialization as one text node in `Tree`. Before, these methods and
+  properties were rejected as unsupported (`build-tree="yes"` too).
+  A comment or processing instruction the adaptive method writes holding
+  a character the encoding lacks is `SERE0008`, as with the `xml` method
+  (a Saxon difference, mark `adaptive-comment-encoding`). An error
+  turning the items of a result document of these methods into text
+  names the `xsl:result-document`; an output property that does not go with the
+  method names the `xsl:output` that sets it.
 - The XSLT test cases of `tests/data/xslt` may have parameters
   (`NAME.params`, Saxon's command line form, `static ` before a static
   one).
@@ -72,7 +97,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and of the W3C runner). Cases whose assertions the harness cannot
   check are counted but not run; harness version 4.
   8,359 applicable cases (was 5,924), 7,210 pass (was 5,624), 73 give
-  another error code (was 38).
+  another error code (was 38); with `xsl:map` and the json and adaptive
+  output methods 7,244 pass and 74 give another error code.
 
 ## Releases
 
