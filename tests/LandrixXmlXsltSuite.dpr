@@ -16,6 +16,8 @@
     mode CLARK         the initial mode
     ns PREFIX URI      for the param and check expressions
     param CLARK EXPR   the stylesheet parameter is the value of EXPR
+    staticparam CLARK EXPR  the static parameter is the value of EXPR
+                       (supplied before the stylesheet is loaded)
     serialize FILE     the principal result as the stylesheet serializes it
     xml FILE           the principal result as XML (no indentation, no XML
                        declaration, whatever the stylesheet says)
@@ -269,7 +271,7 @@ begin
 end;
 
 var
-  Lines, ParamNames, ParamExprs, Checks, DocUris, DocSerialize, DocXml, DocChecks: TLandrixXmlUtf8Array;
+  Lines, ParamNames, ParamExprs, StaticNames, StaticExprs, Checks, DocUris, DocSerialize, DocXml, DocChecks: TLandrixXmlUtf8Array;
   DocCheckOwners: array of Integer;
   StylesheetFile, SourceFile, SerializeFile, XmlFile: string;
   Template, Mode, Head, Rest, Name, BaseOutput, Number, SourceBase: TLandrixXmlUtf8;
@@ -293,6 +295,8 @@ begin
   NsUris := nil;
   ParamNames := nil;
   ParamExprs := nil;
+  StaticNames := nil;
+  StaticExprs := nil;
   Checks := nil;
   DocUris := nil;
   DocSerialize := nil;
@@ -333,6 +337,12 @@ begin
       Add(ParamNames, Unesc(Name));
       Add(ParamExprs, Unesc(Rest));
     end
+    else if Head = 'staticparam' then
+    begin
+      Rest := Split(Rest, Name);
+      Add(StaticNames, Unesc(Name));
+      Add(StaticExprs, Unesc(Rest));
+    end
     else if Head = 'serialize' then
       SerializeFile := LandrixXmlUtf8ToString(Unesc(Rest))
     else if Head = 'xml' then
@@ -367,6 +377,8 @@ begin
     Ok := False;
     LastRunOk := False;
     try
+      for I := 0 to Integer(Length(StaticNames)) - 1 do
+        Sheet.SetStaticParameterXPath(StaticNames[I], StaticExprs[I]);
       Sheet.LoadFromFile(StylesheetFile);
       if SourceFile <> '' then
       begin
@@ -473,7 +485,7 @@ begin
   end;
   { Delphi 6 and 7 do not finalize the variables of the program: cleared
     for the leak check (LandrixXmlLeakCheck) }
-  NsPrefixes := nil; NsUris := nil; Lines := nil; ParamNames := nil; ParamExprs := nil;
+  NsPrefixes := nil; NsUris := nil; Lines := nil; ParamNames := nil; ParamExprs := nil; StaticNames := nil; StaticExprs := nil;
   Checks := nil; DocUris := nil; DocSerialize := nil; DocXml := nil; DocChecks := nil;
   DocCheckOwners := nil; OneChecks := nil; StylesheetFile := ''; SourceFile := '';
   SerializeFile := ''; XmlFile := ''; Template := ''; Mode := ''; Head := ''; Rest := '';

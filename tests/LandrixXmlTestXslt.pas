@@ -56,6 +56,57 @@ begin
   end;
 end;
 
+{ the parameters of a case (NAME.params, see tools/gen-xslt-testdata.py):
+  one per line, NAME=VALUE (a string) or ?NAME=EXPR (an XPath
+  expression), "static " before a static parameter; the static ones
+  (Static) are set on Sheet, the others on T }
+procedure SetCaseParameters(const Name: string; Sheet: TLandrixXmlXsltStylesheet; T: TLandrixXmlXsltTransformer;
+  Static: Boolean);
+var
+  Text, Line, Key: TLandrixXmlUtf8;
+  I, J: Integer;
+  IsStatic: Boolean;
+begin
+  if not FileExists(DataFolder + Name + '.params') then
+    Exit;
+  Text := FileBytes(DataFolder + Name + '.params') + #10;
+  Line := '';
+  for I := 1 to Length(Text) do
+  begin
+    if Text[I] = #13 then
+      Continue;
+    if Text[I] <> #10 then
+    begin
+      Line := Line + Copy(Text, I, 1);
+      Continue;
+    end;
+    IsStatic := Copy(Line, 1, 7) = 'static ';
+    if IsStatic then
+      Line := Copy(Line, 8, MaxInt);
+    J := 1;
+    while (J <= Length(Line)) and (Line[J] <> '=') do
+      Inc(J);
+    if J > Length(Line) then
+      J := 0;
+    if (Line <> '') and (J > 0) and (IsStatic = Static) then
+    begin
+      Key := Copy(Line, 1, J - 1);
+      if Copy(Key, 1, 1) = '?' then
+      begin
+        if Static then
+          Sheet.SetStaticParameterXPath(Copy(Key, 2, MaxInt), Copy(Line, J + 1, MaxInt))
+        else
+          T.SetParameterXPath(Copy(Key, 2, MaxInt), Copy(Line, J + 1, MaxInt));
+      end
+      else if Static then
+        Sheet.SetStaticParameter(Key, Copy(Line, J + 1, MaxInt))
+      else
+        T.SetParameter(Key, Copy(Line, J + 1, MaxInt));
+    end;
+    Line := '';
+  end;
+end;
+
 { the output of a case, or "error CODE" }
 function RunCase(const Name: string): TLandrixXmlUtf8;
 var
@@ -71,12 +122,14 @@ begin
   Output := TMemoryStream.Create;
   try
     try
+      SetCaseParameters(Name, Sheet, nil, True);
       Sheet.LoadFromFile(DataFolder + Name + '.xsl');
       if FileExists(DataFolder + Name + '.xml') then
         Source.LoadFromFile(DataFolder + Name + '.xml')
       else
         Source.LoadFromUtf8(U('<doc/>'));
       T := TLandrixXmlXsltTransformer.Create(Sheet);
+      SetCaseParameters(Name, Sheet, T, False);
       T.Transform(Source, Output);
       SetLength(Result, Output.Size);
       if Output.Size > 0 then
@@ -93,7 +146,8 @@ begin
   end;
 end;
 
-{ The cases of tests/data/xslt: NAME.xsl on NAME.xml (or <doc/>), the
+{ The cases of tests/data/xslt: NAME.xsl on NAME.xml (or <doc/>) with the
+  parameters of NAME.params, the
   result as Saxon gives it in NAME.out (or NAME.err, the error code); a
   case where this library deliberately differs from Saxon (a Saxon
   difference of the README) has its own result in NAME.ours ("error
@@ -538,6 +592,116 @@ begin
       LandrixXmlVersion + '|yes'), T.TransformToUtf8(nil), 'system-property()');
   finally
     T.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ Static parameters: set on the stylesheet before loading, used when it
+  is loaded (use-when, shadow attributes) and again in each run (a
+  function item too); not settable on a transformer. }
+procedure TestStaticParameters;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  Raised: string;
+const
+  Text = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:n="urn:n" exclude-result-prefixes="xs n">' +
+    '<xsl:output omit-xml-declaration="yes"/><xsl:param name="n:p" static="yes" select="''default''"/>' +
+    '<xsl:param name="f" static="yes" select="function($x) { $x }"/>' +
+    '<xsl:param name="i" static="yes" as="xs:integer" select="0"/>' +
+    '<xsl:param name="r" select="''run''"/>' +
+    '<xsl:template match="/"><r p="{$n:p}" f="{$f(1)}" i="{$i}" r="{$r}" _t="{$n:p}">' +
+    '<xsl:value-of _select="''{$n:p}''"/><two xsl:use-when="$f(1) = 2"/></r></xsl:template>' +
+    '</xsl:stylesheet>';
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Source.LoadFromUtf8(U('<doc/>'));
+    Sheet.SetStaticParameter(U('{urn:n}p'), U('first'));
+    Sheet.ClearStaticParameters;
+    Sheet.SetStaticParameter(U('{urn:n}p'), U('given'));
+    Sheet.SetStaticParameterXPath(U('f'), U('function($x) { $x * 2 }'));
+    Sheet.SetStaticParameter(U('i'), U('7'));
+    Sheet.SetStaticParameter(U('undeclared'), U('ignored'));
+    Sheet.LoadFromUtf8(U(Text), U('urn:test'));
+    CheckEquals(4, Sheet.ParameterCount, 'static parameters are parameters');
+    Raised := '';
+    try
+      Sheet.SetStaticParameter(U('i'), U('8'));
+    except
+      on E: ELandrixXmlError do
+        Raised := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecInvalidOperation)), Raised, 'SetStaticParameter after loading');
+    Raised := '';
+    try
+      Sheet.ClearStaticParameters;
+    except
+      on E: ELandrixXmlError do
+        Raised := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecInvalidOperation)), Raised, 'ClearStaticParameters after loading');
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    Raised := '';
+    try
+      T.SetParameter(U('{urn:n}p'), U('x'));
+    except
+      on E: ELandrixXmlError do
+        Raised := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Raised, 'SetParameter on a static parameter');
+    Raised := '';
+    try
+      T.SetParameterXPath(U('i'), U('1'));
+    except
+      on E: ELandrixXmlError do
+        Raised := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Raised, 'SetParameterXPath on a static parameter');
+    Raised := '';
+    try
+      T.SetParameterTree(U('f'), Source);
+    except
+      on E: ELandrixXmlError do
+        Raised := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Raised, 'SetParameterTree on a static parameter');
+    T.SetParameter(U('r'), U('set'));
+    CheckEqualsUtf8(U('<r p="given" f="2" i="7" r="set" _t="given">given<two/></r>'), T.TransformToUtf8(Source),
+      'the static parameters at load time and in the run');
+    CheckEqualsUtf8(U('<r p="given" f="2" i="7" r="set" _t="given">given<two/></r>'), T.TransformToUtf8(Source),
+      'a second run');
+  finally
+    T.Free;
+    Sheet.Free;
+    Source.Free;
+  end;
+  { a required static parameter without a value: XTDE0050 when loading }
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  try
+    Raised := '';
+    try
+      Sheet.LoadFromUtf8(U('<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+        '<xsl:param name="p" static="yes" required="yes"/></xsl:stylesheet>'), U(''));
+    except
+      on E: ELandrixXmlXsltError do
+        Raised := E.XPathCode;
+    end;
+    CheckEqualsStr('XTDE0050', Raised, 'a required static parameter missing');
+  finally
+    Sheet.Free;
+  end;
+  { a static parameter overridden by a non-static one keeps a slot of its
+    own for the static selects but is no parameter of the stylesheet }
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  try
+    Sheet.LoadFromFile(DataFolder + 'static-shadowed.xsl');
+    CheckEquals(2, Sheet.ParameterCount, 'a shadowed static parameter is not listed');
+  finally
     Sheet.Free;
   end;
 end;
@@ -2387,6 +2551,7 @@ begin
   RegisterTest('Xslt.KeysOutsideCodePage', TestKeysOutsideCodePage);
   RegisterTest('Xslt.Cases', TestCases);
   RegisterTest('Xslt.Api', TestApi);
+  RegisterTest('Xslt.StaticParameters', TestStaticParameters);
   RegisterTest('Xslt.NoSource', TestNoSource);
   RegisterTest('Xslt.FunctionItemLifetime', TestFunctionItemLifetime);
   RegisterTest('Xslt.FunctionItemMessages', TestFunctionItemMessages);

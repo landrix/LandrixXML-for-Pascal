@@ -134,7 +134,12 @@ type
   TLandrixXmlXsltStylesheet = class
   private
     FCompiled: TObject;
+    FStaticNames: TLandrixXmlUtf8Array;
+    { 0 a string (xs:untypedAtomic), 2 an XPath expression }
+    FStaticKinds: TLandrixXmlXPathIntArray;
+    FStaticValues: TLandrixXmlUtf8Array;
     procedure CheckUnloaded;
+    procedure SetStatic(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8);
     function GetParameterCount: Integer;
     function GetParameterName(Index: Integer): TLandrixXmlUtf8;
     function GetParameterRequired(Index: Integer): Boolean;
@@ -147,7 +152,23 @@ type
     procedure LoadFromStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8;
       Resolver: TLandrixXmlXsltResolver = nil);
     procedure LoadFromUtf8(const S, BaseUri: TLandrixXmlUtf8; Resolver: TLandrixXmlXsltResolver = nil);
-    { the global parameters (after import precedence), Clark names }
+    { Static parameters (xsl:param static="yes", XSLT 3.0 9.6), set before
+      loading (afterwards xecInvalidOperation): their values are used
+      when the stylesheet is loaded (use-when, shadow attributes, other
+      static variables) and again at the start of each run; a
+      transformer cannot set them (SetParameter raises
+      xecInvalidArgument). Names in Clark notation; a name the
+      stylesheet does not declare as a static parameter is ignored. A
+      string parameter: an xs:untypedAtomic value (converted to the
+      declared type as by SetParameter). }
+    procedure SetStaticParameter(const Name, Value: TLandrixXmlUtf8);
+    { the value of an XPath expression (Saxon profile, no focus, the
+      namespaces xml, xs and fn), evaluated when the stylesheet is loaded
+      and again at the start of each run }
+    procedure SetStaticParameterXPath(const Name, Expression: TLandrixXmlUtf8);
+    procedure ClearStaticParameters;
+    { the global parameters (after import precedence, static ones too),
+      Clark names }
     property ParameterCount: Integer read GetParameterCount;
     property ParameterNames[Index: Integer]: TLandrixXmlUtf8 read GetParameterName;
     property ParameterRequired[Index: Integer]: Boolean read GetParameterRequired;
@@ -511,7 +532,7 @@ begin
   Tree := TLandrixXmlXPathTree.Create;
   try
     Tree.LoadFromFile(FileName);
-    FCompiled := XsltCompile(Tree, Tree.BaseUri, Resolver);
+    FCompiled := XsltCompile(Tree, Tree.BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues);
   finally
     Tree.Free;
   end;
@@ -530,7 +551,7 @@ begin
     Reader.LoadFromStream(Stream);
     Tree.LoadFromReader(Reader);
     Tree.BaseUri := BaseUri;
-    FCompiled := XsltCompile(Tree, BaseUri, Resolver);
+    FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues);
   finally
     Reader.Free;
     Tree.Free;
@@ -547,10 +568,52 @@ begin
   try
     Tree.LoadFromUtf8(S);
     Tree.BaseUri := BaseUri;
-    FCompiled := XsltCompile(Tree, BaseUri, Resolver);
+    FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues);
   finally
     Tree.Free;
   end;
+end;
+
+procedure TLandrixXmlXsltStylesheet.SetStatic(const Name: TLandrixXmlUtf8; Kind: Integer;
+  const Value: TLandrixXmlUtf8);
+var
+  I: Integer;
+  N: TLandrixXmlUtf8;
+begin
+  CheckUnloaded;
+  N := LandrixXmlXsltClark(Name);
+  if N = '' then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter needs a name');
+  I := 0;
+  while (I < Integer(Length(FStaticNames))) and (FStaticNames[I] <> N) do
+    Inc(I);
+  if I = Integer(Length(FStaticNames)) then
+  begin
+    SetLength(FStaticNames, I + 1);
+    SetLength(FStaticKinds, I + 1);
+    SetLength(FStaticValues, I + 1);
+  end;
+  FStaticNames[I] := N;
+  FStaticKinds[I] := Kind;
+  FStaticValues[I] := Value;
+end;
+
+procedure TLandrixXmlXsltStylesheet.SetStaticParameter(const Name, Value: TLandrixXmlUtf8);
+begin
+  SetStatic(Name, 0, Value);
+end;
+
+procedure TLandrixXmlXsltStylesheet.SetStaticParameterXPath(const Name, Expression: TLandrixXmlUtf8);
+begin
+  SetStatic(Name, 2, Expression);
+end;
+
+procedure TLandrixXmlXsltStylesheet.ClearStaticParameters;
+begin
+  CheckUnloaded;
+  FStaticNames := nil;
+  FStaticKinds := nil;
+  FStaticValues := nil;
 end;
 
 function TLandrixXmlXsltStylesheet.GetParameterCount: Integer;
@@ -676,6 +739,9 @@ begin
   N := LandrixXmlXsltClark(Name);
   if N = '' then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter needs a name');
+  if (FStylesheet.Compiled <> nil) and XsltIsStaticParameter(FStylesheet.Compiled, N) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: ' + LandrixXmlUtf8ToString(N) +
+      ' is a static parameter (TLandrixXmlXsltStylesheet.SetStaticParameter)');
   I := 0;
   while (I < FParamCount) and (FParamNames[I] <> N) do
     Inc(I);

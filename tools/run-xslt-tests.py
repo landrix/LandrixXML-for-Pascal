@@ -19,16 +19,17 @@ DTD processing, HTML 4, the xml-stylesheet processing instruction); no other imp
 except the Unicode version and HTML 5 as the default. The
 environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
-stylesheet, an initial template or mode and parameters (no static ones,
-no packages, no initial function, no parameters of the initial template
-in an XSLT 3.0 case, no output file or result variable); the principal stylesheet is no
-package (xsl:package). Left out until static declarations are
-implemented: the cases of ACCIDENTAL.
+stylesheet, an initial template or mode and parameters (static ones are
+supplied before the stylesheet is loaded; no packages, no initial
+function, no parameters of the initial template in an XSLT 3.0 case,
+no output file or result variable); the principal stylesheet is no
+package (xsl:package). Left out one by one: the cases of ACCIDENTAL.
 
 Assertions: assert (an XPath expression on the result document, also
 $result; evaluated by the engine itself, as in QT3), assert-xml (the
 serialized result and the expected XML compared as events, see
-tools/run-qt3.py), assert-string-value, serialization-matches (a Python
+tools/run-qt3.py), assert-string-value (after normalizing white space
+unless normalize-space is false), serialization-matches (a Python
 regular expression), assert-serialization (the text, or after
 normalizing white space), error (the code, or any), all-of, any-of,
 not, assert-result-document (the same assertions on a result document).
@@ -84,7 +85,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "3"
+HARNESS_VERSION = "4"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -104,33 +105,9 @@ FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": T
 # and runs every code point through regular expressions (the catalog marks
 # it "very slow")
 EXCLUDED_SETS = {"unicode-90": "suite defect (charclass parameter not passed)"}
-# cases that pass, or give another error code, only because static
-# variables and parameters are not implemented yet (static="yes" is
-# ignored, the declaration is an ordinary global; static-029 once passed
-# so): the value of an ordinary global, the error of an ordinary
-# parameter at run time, a static variable out of scope in use-when
-# (XPST0008) as the expected error or as an error that stands for
-# another one; the series 5 slice for static declarations lifts them
-ACCIDENTAL = {
-    "static/static-004a": "static declarations not implemented",
-    "static/static-005": "static declarations not implemented",
-    "static/static-012": "static declarations not implemented",
-    "static/static-013": "static declarations not implemented",
-    "static/static-018": "static declarations not implemented",
-    "static/static-019": "static declarations not implemented",
-    "static/static-028": "static declarations not implemented",
-    "static/static-029": "static declarations not implemented",
-    "static/static-031": "static declarations not implemented",
-    "error/error-0640o-1": "static declarations not implemented",
-    "error/error-0640o-2": "static declarations not implemented",
-    "error/error-0640p": "static declarations not implemented",
-    "use-when/use-when-0137": "static declarations not implemented",
-    "use-when/use-when-0138": "static declarations not implemented",
-    "use-when/use-when-0421": "static declarations not implemented",
-    "where-populated/coco-017": "static declarations not implemented",
-    "arrays/square-array-201": "static declarations not implemented",
-    "higher-order-functions/higher-order-functions-073": "static declarations not implemented",
-}
+# cases left out one by one, with the reason (none at present; the
+# static-declaration cases of series 5 slice 0 run since slice 2)
+ACCIDENTAL = {}
 SUPPORTED_ASSERTIONS = {"assert", "assert-xml", "assert-string-value", "serialization-matches",
                         "assert-serialization", "error", "all-of", "any-of", "not",
                         "assert-result-document"}
@@ -279,6 +256,19 @@ def dependency_problem(dep, case):
     return kind + " " + value
 
 
+def add_param(case, ch):
+    """Takes the parameter ch (of the environment or the test) into case:
+    (Clark name, XPath expression, namespaces, static); the reason it is
+    not provided, or None. "as" is documentation only (catalog schema),
+    the value is select as it is."""
+    select = ch.get("select") or "()"
+    try:
+        case.params.append((clark(ch.get("name"), ch.ns), select, ch.ns, ch.get("static") == "yes"))
+    except ValueError as e:
+        return str(e)
+    return None
+
+
 def environment_problem(env, case):
     """Takes the source and stylesheet of env into case; the reason it is
     not provided, or None."""
@@ -314,12 +304,9 @@ def environment_problem(env, case):
             if case.stylesheet is None:
                 case.stylesheet = os.path.join(base, ch.get("file"))
         elif tag == "param":
-            if ch.get("static") == "yes":
-                return "static param"
-            try:
-                case.params.append((clark(ch.get("name"), ch.ns), ch.get("select"), ch.ns))
-            except ValueError as e:
-                return str(e)
+            problem = add_param(case, ch)
+            if problem:
+                return problem
         else:
             return "environment " + tag
     return None
@@ -424,12 +411,9 @@ def plan(case, el, set_deps, envs):
             except ValueError as e:
                 return str(e)
         elif tag == "param":
-            if ch.get("static") == "yes":
-                return "static param"
-            try:
-                case.params.append((clark(ch.get("name"), ch.ns), ch.get("select"), ch.ns))
-            except ValueError as e:
-                return str(e)
+            problem = add_param(case, ch)
+            if problem:
+                return problem
         elif tag == "output":
             # also an empty one (file="": the base output URI is the
             # test set's folder, which the harness does not set)
@@ -542,7 +526,7 @@ def run_case(exe, case):
         d_serialize, d_xml, d_checks = needs(d, top=False)
         docs.append((d, urllib.parse.urljoin(base_output, d.get("uri") or ""), d_serialize, d_xml, d_checks))
     namespaces = {}
-    for _, _, ns in case.params:
+    for _, _, ns, _ in case.params:
         namespaces.update(ns)
     for e in checks + [c for doc in docs for c in doc[4]]:
         if e is not None:
@@ -550,8 +534,8 @@ def run_case(exe, case):
     for prefix, uri in sorted(namespaces.items()):
         if prefix and prefix != "xml":
             lines.append("ns %s %s" % (esc(prefix, True), esc(uri)))
-    for name, select, _ in case.params:
-        lines.append("param %s %s" % (esc(name, True), esc(select or "()")))
+    for name, select, _, static in case.params:
+        lines.append("%s %s %s" % ("staticparam" if static else "param", esc(name, True), esc(select)))
     if serialize:
         lines.append("serialize " + esc(stem + ".out"))
     if xml:
@@ -729,7 +713,9 @@ def check(el, r, case):
         if "string" not in r:
             return False
         got, want = r["string"], el.text or ""
-        if el.get("normalize-space") == "true":
+        # normalize-space is true by default (catalog-schema.xsd; the
+        # reference runner runner/assert.xsl normalizes every XSLT case)
+        if el.get("normalize-space", "true") in ("true", "1"):
             got, want = normalize_space(got), normalize_space(want)
         return got == want
     if tag == "assert-xml":

@@ -436,7 +436,8 @@ the focus of the content, none gives nothing, more than one is
 `xsl:function`, `xsl:for-each-group`,
 `use-when` (and `xsl:use-when` on literal result elements; evaluated
 when the stylesheet is loaded, with `system-property()`,
-`function-available()`, `element-available()` and `static-base-uri()`),
+`function-available()`, `element-available()`, `static-base-uri()` and
+the static variables and parameters declared before it, see below),
 `xsl:strip-space` and `xsl:preserve-space` (for the source and the
 documents `doc()` and `document()` read), `xsl:sort` (in `xsl:for-each`, `xsl:apply-templates`,
 `xsl:for-each-group` and `xsl:perform-sort`; the codepoint collation,
@@ -522,7 +523,50 @@ function item are remembered, at most 100,000 results per run, and an
 error is not remembered; a result is remembered also when the body made
 nodes, so the `generate-id()` of a node made inside is the same for the
 same arguments, as in Saxon (cases `tests/data/xslt/function-cache` and
-`function-cache-nodes`).
+`function-cache-nodes`). `new-each-time="no"` (XSLT 3.0: the function is
+deterministic) works as `cache="yes"`, as in Saxon; `yes` and `maybe`
+remember nothing unless `cache="yes"` is given too (case
+`function-new-each-time`).
+Static variables and parameters of XSLT 3.0 (top-level `xsl:variable`
+and `xsl:param` with `static="yes"`, also `true` or `1`) are evaluated
+when the stylesheet is loaded, in stylesheet tree order (the modules of
+`xsl:include` and `xsl:import` at their places): each is in scope for
+the `use-when`, shadow attributes and static variables after it, not in
+its own declaration, and a static expression sees no other variable
+(`XPST0008`). A static parameter gets the value set with
+`TLandrixXmlXsltStylesheet.SetStaticParameter` or
+`SetStaticParameterXPath` before loading (a transformer cannot set it,
+`xecInvalidArgument`). When loading, a parameter with `required="yes"`
+and no value is `XTDE0050`, one without a value and without `select`
+whose declared type needs a value `XTDE0700`. In a run they are
+evaluated once more as ordinary global variables (from their `select` or
+the supplied value), so a function item or a node in their value belongs
+to that run; the `select` of a static declaration still sees only the
+static variables: where a non-static declaration of higher import
+precedence overrides a static one of the same name, everything else
+sees the non-static one, but a static `select` the static one, as at
+load time (as the W3C case static-027 expects; case `static-shadowed`).
+Static declarations of one name in several modules: the one of the
+highest import precedence is in force; one of higher precedence after
+one of lower precedence must be of the same kind with the same value
+(`XTSE3450`). The values are compared with `deep-equal()`, which is
+looser than the identity the specification asks for (equal values of
+different types and different nodes with the same content count as the
+same), with two exceptions: two parameters whose values were both
+supplied before loading are not compared (they have the same value),
+and otherwise a value with a function item (maps and arrays too) is
+always inconsistent. As in Saxon, a `select` value that does not match the
+declared type is `XTDE0050`, a static declaration has no content besides
+white space (`XTSE0010`; `XTSE0620` with a `select` attribute), a static
+variable needs a `select` and a required parameter has none (both
+`XTSE0010`), and `static` on a local variable or parameter is `XTSE0090`
+(cases `tests/data/xslt/static-*`, `err-static-*`).
+Shadow attributes (an attribute `_name` on an XSLT element, XSLT 3.0
+section 3.13.2) are static value templates evaluated when the stylesheet
+is loaded; the value replaces the attribute `name` (which is then
+ignored), also `use-when`, `static`, `version` and the `href` of
+`xsl:include` and `xsl:import`. On a literal result element `_name` is an
+ordinary attribute (cases `shadow-attributes`, `err-shadow-*`).
 `xsl:mode` declarations of XSLT 3.0 are supported too: `on-no-match`
 (`text-only-copy`, `deep-copy`, `shallow-copy`, `deep-skip`,
 `shallow-skip`, `fail`), `on-multiple-match="fail"` (`XTDE0540`),
@@ -582,8 +626,8 @@ text resources (implementation-defined): `doc-available()` is false
 there and `doc()`, `json-doc()` and `unparsed-text()` fail
 (`FODC0002` for documents, `FOUT1170` for text resources).
 Not yet: `xsl:map`, `xsl:map-entry`, `xsl:array`, the `json` and
-`adaptive` output methods of `xsl:output`, static variables and
-parameters, `composite="yes"` on `xsl:key` and `xsl:for-each-group`
+`adaptive` output methods of `xsl:output`, `composite="yes"` on
+`xsl:key` and `xsl:for-each-group`
 (rejected as unsupported).
 A version above 3.0 means forwards compatible processing as in Saxon (an
 unknown declaration is ignored, an unknown instruction runs its
@@ -1905,21 +1949,20 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,194 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,359 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
   library does not support (schema awareness, streaming, dynamic evaluation,
   the namespace axis, DTDs and the like) and without what the harness
-  cannot set up yet (static parameters, packages, an initial function,
+  cannot set up yet (packages, an initial function,
   parameters of the initial template of an XSLT 3.0 case, an output
   file or a result variable;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
   the last matching rule; an XSLT 3.0 case without a source document and
   an initial template or mode starts with the template
-  `xsl:initial-template`). Until static variables and parameters are
-  implemented, the cases whose result only comes from `static="yes"`
-  being ignored are left out.
-  7,040 of them pass and 73 more raise an error where one is expected,
-  but with another code. 513 use an instruction or option that is not
+  `xsl:initial-template`; static parameters are set before the
+  stylesheet is loaded).
+  7,210 of them pass and 73 more raise an error where one is expected,
+  but with another code. 597 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 61 expect a result the harness cannot check and are not run (an assertion on
   a serialization error, on messages or warnings, or on the type of a

@@ -6557,6 +6557,9 @@ var
   Root, K, AddedCount: Integer;
   Added: array of TLandrixXmlXPathTree;
   AddedNodes: array of Integer;
+  SuppliedKind: Integer;
+  SuppliedValue: TLandrixXmlUtf8;
+  SuppliedTree: TLandrixXmlXPathTree;
 begin
   Added := nil;
   AddedNodes := nil;
@@ -6570,71 +6573,91 @@ begin
   for I := 0 to Integer(FC.Globals.Count) - 1 do
   begin
     G := TXsltGlobal(FC.Globals[I]);
+    { the value supplied: for a static parameter before loading (the
+      run-time parameters do not set it), else for the run }
     Found := False;
-    if G.IsParam then
+    SuppliedKind := 0;
+    SuppliedValue := '';
+    SuppliedTree := nil;
+    if G.IsParam and G.IsStatic then
+    begin
+      if G.StaticKind >= 0 then
+      begin
+        Found := True;
+        SuppliedKind := G.StaticKind;
+        SuppliedValue := G.StaticValue;
+      end;
+    end
+    else if G.IsParam then
       for J := 0 to Integer(Length(FSettings.ParamNames)) - 1 do
         if FSettings.ParamNames[J] = G.Name then
         begin
           Found := True;
-          case FSettings.ParamKinds[J] of
-            0:
-              begin
-                It.Kind := xikUntypedAtomic;
-                It.Node := -1;
-                It.Bits := 0;
-                It.Text := FSettings.ParamValues[J];
-                It.Payload := nil;
-                V := LandrixXmlXPathEmpty;
-                LandrixXmlXPathAppend(V, It);
-              end;
-            1:
-              if (FSettings.ParamTrees[J] = FSource) or (FSettings.ParamTrees[J] = FGivenSource) then
-                V := LandrixXmlXPathNodeItem(0)
-              else
-              begin
-                { one tree given for two parameters: the same nodes }
-                K := 0;
-                while (K < AddedCount) and (Added[K] <> FSettings.ParamTrees[J]) do
-                  Inc(K);
-                if K = AddedCount then
-                begin
-                  if AddedCount = Length(Added) then
-                  begin
-                    SetLength(Added, 2 * AddedCount + 4);
-                    SetLength(AddedNodes, 2 * AddedCount + 4);
-                  end;
-                  Added[K] := FSettings.ParamTrees[J];
-                  AddedNodes[K] := FEvaluator.AddTree(FSettings.ParamTrees[J]);
-                  Inc(AddedCount);
-                end;
-                V := LandrixXmlXPathNodeItem(AddedNodes[K]);
-              end;
-          else
-            begin
-              Ctx := TLandrixXmlXPathStaticContext.Create;
-              try
-                Ctx.Profile := xppSaxon;
-                X := TLandrixXmlXPathExpression.Create(FSettings.ParamValues[J], Ctx);
-              finally
-                Ctx.Free;
-              end;
-              FParamExprs.Add(X);
-              V := FEvaluator.EvaluateInFocus(X, NoFocus);
-            end;
-          end;
-          if G.HasAs then
-            try
-              V := FEvaluator.ConvertSequence(V, G.AsType, '$' + LandrixXmlUtf8ToString(G.Name));
-            except
-              on E: ELandrixXmlXPathError do
-                if E.Code = xecLimit then
-                  raise
-                else
-                  raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
-                    System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
-            end;
-          FEvaluator.BindOwnValue(G.Slot, V);
+          SuppliedKind := FSettings.ParamKinds[J];
+          SuppliedValue := FSettings.ParamValues[J];
+          SuppliedTree := FSettings.ParamTrees[J];
         end;
+    if Found then
+    begin
+      case SuppliedKind of
+        0:
+          begin
+            It.Kind := xikUntypedAtomic;
+            It.Node := -1;
+            It.Bits := 0;
+            It.Text := SuppliedValue;
+            It.Payload := nil;
+            V := LandrixXmlXPathEmpty;
+            LandrixXmlXPathAppend(V, It);
+          end;
+        1:
+          if (SuppliedTree = FSource) or (SuppliedTree = FGivenSource) then
+            V := LandrixXmlXPathNodeItem(0)
+          else
+          begin
+            { one tree given for two parameters: the same nodes }
+            K := 0;
+            while (K < AddedCount) and (Added[K] <> SuppliedTree) do
+              Inc(K);
+            if K = AddedCount then
+            begin
+              if AddedCount = Length(Added) then
+              begin
+                SetLength(Added, 2 * AddedCount + 4);
+                SetLength(AddedNodes, 2 * AddedCount + 4);
+              end;
+              Added[K] := SuppliedTree;
+              AddedNodes[K] := FEvaluator.AddTree(SuppliedTree);
+              Inc(AddedCount);
+            end;
+            V := LandrixXmlXPathNodeItem(AddedNodes[K]);
+          end;
+      else
+        begin
+          Ctx := TLandrixXmlXPathStaticContext.Create;
+          try
+            Ctx.Profile := xppSaxon;
+            X := TLandrixXmlXPathExpression.Create(SuppliedValue, Ctx);
+          finally
+            Ctx.Free;
+          end;
+          FParamExprs.Add(X);
+          V := FEvaluator.EvaluateInFocus(X, NoFocus);
+        end;
+      end;
+      if G.HasAs then
+        try
+          V := FEvaluator.ConvertSequence(V, G.AsType, '$' + LandrixXmlUtf8ToString(G.Name));
+        except
+          on E: ELandrixXmlXPathError do
+            if E.Code = xecLimit then
+              raise
+            else
+              raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
+                System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), G.Module, G.Line, G.Column);
+        end;
+      FEvaluator.BindOwnValue(G.Slot, V);
+    end;
     if Found then
       Continue;
     if G.Required then

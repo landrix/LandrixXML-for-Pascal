@@ -342,8 +342,9 @@ type
     Precedence: Integer;
     HasAs: Boolean;
     AsType: TLandrixXmlXPathSequenceType;
-    { a stylesheet function with cache="yes" (XSLT 3.0 section 10.3.8: a
-      hint; the run remembers results, see TRun.CallFunction) }
+    { a stylesheet function with cache="yes" or new-each-time="no" (XSLT
+      3.0 section 10.3.8: a hint; the run remembers results, see
+      TRun.CallFunction; Saxon remembers them for both) }
     Cache: Boolean;
     constructor Create;
     destructor Destroy; override;
@@ -409,6 +410,19 @@ type
     Precedence: Integer;
     HasAs: Boolean;
     AsType: TLandrixXmlXPathSequenceType;
+    { static="yes" (XSLT 3.0 9.6: evaluated at load time too); a static
+      parameter whose value was supplied before loading: the kind (0 a
+      string, 2 an XPath expression; -1 none) and the text of that value,
+      which each run uses instead of the select }
+    IsStatic: Boolean;
+    StaticKind: Integer;
+    StaticValue: TLandrixXmlUtf8;
+    { a static declaration overridden by a non-static one of higher
+      import precedence: kept in a slot of its own (after the other
+      globals) for the selects of the static declarations, which see only
+      static variables (XSLT 3.0 9.6); FindGlobal and the parameter list
+      leave it out }
+    Shadowed: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -543,10 +557,15 @@ function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCo
   const Uri, Local: TLandrixXmlUtf8; Arity: Integer): Boolean;
 
 { Compiles the stylesheet whose principal module is Tree (BaseUri its
-  URI). Raises ELandrixXmlXsltError. }
+  URI) with the static parameters supplied (Clark names; kind 0 a string,
+  2 an XPath expression). Raises ELandrixXmlXsltError. }
 function XsltCompile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
-  Resolver: TLandrixXmlXsltResolver): TObject;
+  Resolver: TLandrixXmlXsltResolver; const StaticNames: TLandrixXmlUtf8Array;
+  const StaticKinds: TLandrixXmlXPathIntArray; const StaticValues: TLandrixXmlUtf8Array): TObject;
 function XsltParameterCount(Compiled: TObject): Integer;
+{ whether Name (Clark) is a static parameter of the stylesheet (the
+  declaration in force) }
+function XsltIsStaticParameter(Compiled: TObject; const Name: TLandrixXmlUtf8): Boolean;
 function XsltParameterName(Compiled: TObject; Index: Integer): TLandrixXmlUtf8;
 function XsltParameterRequired(Compiled: TObject; Index: Integer): Boolean;
 { a copy of the stylesheet's output properties; the caller frees it }
@@ -1083,6 +1102,7 @@ constructor TXsltGlobal.Create;
 begin
   inherited Create;
   Body := TObjectList.Create;
+  StaticKind := -1;
 end;
 
 destructor TXsltGlobal.Destroy;
@@ -1162,7 +1182,7 @@ var
   I: Integer;
 begin
   for I := 0 to Integer(Globals.Count) - 1 do
-    if TXsltGlobal(Globals[I]).Name = Name then
+    if (TXsltGlobal(Globals[I]).Name = Name) and not TXsltGlobal(Globals[I]).Shadowed then
     begin
       Result := TXsltGlobal(Globals[I]);
       Exit;
@@ -1239,7 +1259,7 @@ begin
   C := TXsltCompiled(Compiled);
   Result := 0;
   for I := 0 to Integer(C.Globals.Count) - 1 do
-    if TXsltGlobal(C.Globals[I]).IsParam then
+    if TXsltGlobal(C.Globals[I]).IsParam and not TXsltGlobal(C.Globals[I]).Shadowed then
       Inc(Result);
 end;
 
@@ -1250,7 +1270,7 @@ var
 begin
   C := TXsltCompiled(Compiled);
   for I := 0 to Integer(C.Globals.Count) - 1 do
-    if TXsltGlobal(C.Globals[I]).IsParam then
+    if TXsltGlobal(C.Globals[I]).IsParam and not TXsltGlobal(C.Globals[I]).Shadowed then
     begin
       if Index = 0 then
       begin
@@ -1260,6 +1280,14 @@ begin
       Dec(Index);
     end;
   raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: no parameter with this index');
+end;
+
+function XsltIsStaticParameter(Compiled: TObject; const Name: TLandrixXmlUtf8): Boolean;
+var
+  G: TXsltGlobal;
+begin
+  G := TXsltCompiled(Compiled).FindGlobal(Name);
+  Result := (G <> nil) and G.IsParam and G.IsStatic;
 end;
 
 function XsltParameterName(Compiled: TObject; Index: Integer): TLandrixXmlUtf8;
@@ -1297,8 +1325,22 @@ type
     { a simplified stylesheet module: a literal result element with
       xsl:version, a template rule for "/" }
     Simplified: Boolean;
+    { the modules its top-level xsl:include and xsl:import elements read
+      when use-when and the shadow attributes were evaluated (in
+      stylesheet tree order), by element }
+    LoadedElements: array of Integer;
+    LoadedModules: array of TModule;
+    { while use-when and the shadow attributes are evaluated: the values
+      of the shadow attributes so far (XSLT 3.0 3.13.2), by element and
+      the name of the attribute they stand for (Attr reads them first) }
+    ShadowElements: array of Integer;
+    ShadowNames: TLandrixXmlUtf8Array;
+    ShadowValues: TLandrixXmlUtf8Array;
     destructor Destroy; override;
     function IncludedAt(E: Integer): TModule;
+    function LoadedAt(E: Integer): TModule;
+    { the index of the shadow value of attribute Local of E, -1 if none }
+    function ShadowAt(E: Integer; const Local: TLandrixXmlUtf8): Integer;
     function LineOf(E: Integer): Integer;
     function ColumnOf(E: Integer): Integer;
   end;
@@ -1379,6 +1421,18 @@ type
     procedure Add(const Lexical, Clark: TLandrixXmlUtf8; Slot: Integer);
   end;
 
+  { a static variable or parameter (XSLT 3.0 9.6) met in stylesheet tree
+    order: its value at load time, the stylesheet level it belongs to
+    (see TCompiler.FLevelOpen) and whether its value was supplied }
+  TStaticVar = class
+  public
+    Name: TLandrixXmlUtf8;
+    IsParam: Boolean;
+    Supplied: Boolean;
+    Level: Integer;
+    Value: TLandrixXmlXPathSequence;
+  end;
+
   TCompiler = class
   private
     FResolver: TLandrixXmlXsltResolver;
@@ -1417,6 +1471,9 @@ type
       none): out of scope in its own declaration (XPST0008, as the W3C
       XSLT tests variable-0118 and higher-order-functions-070 expect) }
     FOwnGlobal: Integer;
+    { the select of a static global is compiled: a name with a shadowed
+      static declaration (TXsltGlobal.Shadowed) refers to that one }
+    FStaticSelect: Boolean;
     { IsPatternNode: the branch was compiled with "//" before it }
     FRelativeBranch: Boolean;
     { the pattern has one branch (SplitPattern), and this branch is
@@ -1445,6 +1502,26 @@ type
     { the xsl:mode declarations (TDecl, not owned) }
     FModeDecls: TList;
     FOutputSeen: TObjectList;
+    { the static parameters supplied before loading (Clark names; kind 0
+      a string, 2 an XPath expression, as for the run-time parameters) }
+    FSuppliedNames: TLandrixXmlUtf8Array;
+    FSuppliedKinds: TLandrixXmlXPathIntArray;
+    FSuppliedValues: TLandrixXmlUtf8Array;
+    { the static variables and parameters met so far (TStaticVar, owned),
+      the one in force for each name (Clark name -> TStaticVar, in the
+      order of the names' first declarations) and the expressions their
+      values came from (owned: a function item in a value refers to its
+      expression) }
+    FStatics: TObjectList;
+    FStaticInForce: TStringList;
+    FStaticExprs: TObjectList;
+    { the stylesheet levels (a module and the modules it includes; an
+      xsl:import starts a new one) met in tree order: open while their
+      modules are read. A level that is no longer open has a lower import
+      precedence than every open one, and an open level a lower one than
+      the open levels before it. FLevel: the level being read. }
+    FLevelOpen: array of Boolean;
+    FLevel: Integer;
     function VarName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
@@ -1459,6 +1536,17 @@ type
     function BaseIndex(M: TModule; E: Integer): Integer;
     function XPathDefaultNamespace(M: TModule; E: Integer): TLandrixXmlUtf8;
     function UseWhen(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): Boolean;
+    procedure StartUseWhen;
+    function StaticEvaluate(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
+      Keep: Boolean): TLandrixXmlXPathSequence;
+    function StaticAvt(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): TLandrixXmlUtf8;
+    function SuppliedStatic(M: TModule; E: Integer; K: Integer): TLandrixXmlXPathSequence;
+    function StaticConsistent(A, B: TStaticVar): Boolean;
+    procedure DeclareStatic(M: TModule; E: Integer; Content: Integer);
+    procedure LoadAt(M: TModule; E: Integer);
+    function SuppliedIndex(const Name: TLandrixXmlUtf8): Integer;
+    function ParseTypeText(M: TModule; E: Integer; const V: TLandrixXmlUtf8; Scope: TScope;
+      out T: TLandrixXmlXPathSequenceType): Boolean;
     function UseWhenHost(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     procedure LoadIncludes(M: TModule);
@@ -1539,6 +1627,120 @@ type
     function Run(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8): TXsltCompiled;
   end;
 
+{ the separation of a value template (XSLT 3.0 5.6) into its fixed parts
+  (braces doubled in the text written once) and the texts of its
+  variable parts: Kinds[I] 0 a fixed part, 1 a variable part; Error:
+  '' or the code (XTSE0350, XTSE0370) }
+procedure SplitValueTemplate(const Text: TLandrixXmlUtf8; out Parts: TLandrixXmlUtf8Array;
+  out Kinds: TLandrixXmlXPathIntArray; out Error: string);
+var
+  I, Start, Depth, N, Comment: Integer;
+  Lit: TLandrixXmlUtf8;
+  Quote: AnsiChar;
+
+  procedure AddPart(const S: TLandrixXmlUtf8; Kind: Integer);
+  begin
+    N := Integer(Length(Parts));
+    SetLength(Parts, N + 1);
+    SetLength(Kinds, N + 1);
+    Parts[N] := S;
+    Kinds[N] := Kind;
+  end;
+
+begin
+  Parts := nil;
+  Kinds := nil;
+  Error := '';
+  Lit := '';
+  I := 1;
+  while I <= Length(Text) do
+  begin
+    if Text[I] = '{' then
+    begin
+      if (I < Length(Text)) and (Text[I + 1] = '{') then
+      begin
+        Lit := Lit + '{';
+        Inc(I, 2);
+        Continue;
+      end;
+      if Lit <> '' then
+        AddPart(Lit, 0);
+      Lit := '';
+      Start := I + 1;
+      Depth := 0;
+      Quote := #0;
+      Inc(I);
+      while (I <= Length(Text)) and ((Text[I] <> '}') or (Quote <> #0) or (Depth > 0)) do
+      begin
+        if Quote <> #0 then
+        begin
+          if Text[I] = Quote then
+            Quote := #0;
+        end
+        else if Text[I] in ['''', '"'] then
+          Quote := Text[I]
+        else if (Text[I] = 'Q') and (I < Length(Text)) and (Text[I + 1] = '{') then
+        begin
+          { the URI of an EQName: any text up to the closing brace, quotes too }
+          Inc(I, 2);
+          while (I <= Length(Text)) and (Text[I] <> '}') do
+            Inc(I);
+        end
+        else if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = ':') then
+        begin
+          { an XPath comment (nested ones too): its braces do not count }
+          Comment := 1;
+          Inc(I, 2);
+          while (I <= Length(Text)) and (Comment > 0) do
+            if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = ':') then
+            begin
+              Inc(Comment);
+              Inc(I, 2);
+            end
+            else if (Text[I] = ':') and (I < Length(Text)) and (Text[I + 1] = ')') then
+            begin
+              Dec(Comment);
+              Inc(I, 2);
+            end
+            else
+              Inc(I);
+          Continue;
+        end
+        else if Text[I] = '{' then
+          Inc(Depth)
+        else if Text[I] = '}' then
+          Dec(Depth);
+        Inc(I);
+      end;
+      if I > Length(Text) then
+      begin
+        Error := 'XTSE0350';
+        Exit;
+      end;
+      AddPart(Copy(Text, Start, I - Start), 1);
+      Inc(I);
+    end
+    else if Text[I] = '}' then
+    begin
+      if (I < Length(Text)) and (Text[I + 1] = '}') then
+      begin
+        Lit := Lit + '}';
+        Inc(I, 2);
+        Continue;
+      end;
+      Error := 'XTSE0370';
+      Exit;
+    end
+    else
+    begin
+      Lit := Lit + Copy(Text, I, 1);
+      Inc(I);
+    end;
+  end;
+  if Lit <> '' then
+    AddPart(Lit, 0);
+end;
+
 destructor TModule.Destroy;
 begin
   if Owned then
@@ -1573,6 +1775,32 @@ begin
       Exit;
     end;
   Result := nil;
+end;
+
+function TModule.LoadedAt(E: Integer): TModule;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(Length(LoadedElements)) - 1 do
+    if LoadedElements[I] = E then
+    begin
+      Result := LoadedModules[I];
+      Exit;
+    end;
+  Result := nil;
+end;
+
+function TModule.ShadowAt(E: Integer; const Local: TLandrixXmlUtf8): Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(Length(ShadowElements)) - 1 do
+    if (ShadowElements[I] = E) and (ShadowNames[I] = Local) then
+    begin
+      Result := I;
+      Exit;
+    end;
+  Result := -1;
 end;
 
 procedure TScope.Add(const Lexical, Clark: TLandrixXmlUtf8; Slot: Integer);
@@ -1622,6 +1850,10 @@ begin
   FIterates := TList.Create;
   FModeDecls := TList.Create;
   FOutputSeen := TObjectList.Create;
+  FStatics := TObjectList.Create;
+  FStaticInForce := TXsltStringList.Create;
+  FStaticInForce.CaseSensitive := True;
+  FStaticExprs := TObjectList.Create;
 end;
 
 destructor TCompiler.Destroy;
@@ -1638,12 +1870,17 @@ begin
   FIterates.Free;
   FModeDecls.Free;
   FOutputSeen.Free;
+  { the values first: they may hold items of the evaluator, whose
+    function items refer to the expressions }
+  FStaticInForce.Free;
+  FStatics.Free;
   FUseWhenTrue.Free;
   FUseWhenFalse.Free;
   FUseWhenEvaluator.Free;
   FUseWhenFunctions.Free;
   FUseWhenDefs.Free;
   FUseWhenTree.Free;
+  FStaticExprs.Free;
   FFormatChecks.Free;
   FBaseUris.Free;
   FVarUris.Free;
@@ -1736,6 +1973,17 @@ var
   I: Integer;
 begin
   Result := True;
+  { while the shadow attributes are evaluated: the value of a shadow
+    attribute first (afterwards the tree holds it) }
+  if Length(M.ShadowElements) > 0 then
+  begin
+    I := M.ShadowAt(E, Local);
+    if I >= 0 then
+    begin
+      Value := M.ShadowValues[I];
+      Exit;
+    end;
+  end;
   for I := E + 1 to E + M.Tree.AttributeCount[E] do
     if (M.Tree.NamespaceUriUtf8(I) = '') and (M.Tree.LocalNameUtf8(I) = Local) then
     begin
@@ -1936,34 +2184,30 @@ begin
   CheckModule(Result);
 end;
 
-{ Reads the modules M includes, recursively (the chain: a cycle). }
+{ The modules M includes, recursively (read in tree order when use-when
+  and the shadow attributes were evaluated, see PruneUseWhen). }
 procedure TCompiler.LoadIncludes(M: TModule);
 var
   E, C, N: Integer;
   Inc: TModule;
 begin
-  FChain.Add(LandrixXmlUtf8ToKey(M.Uri));
-  try
-    E := M.Tree.DocumentElement;
-    C := -1;
-    if not M.Simplified then
-      C := M.Tree.FirstChild(E);
-    while C >= 0 do
+  E := M.Tree.DocumentElement;
+  C := -1;
+  if not M.Simplified then
+    C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'include') then
     begin
-      if IsXsl(M, C, 'include') then
-      begin
-        Inc := LoadModule(M, C, ReqAttr(M, C, 'href'));
-        N := Integer(Length(M.IncludeElements));
-        SetLength(M.IncludeElements, N + 1);
-        SetLength(M.IncludeModules, N + 1);
-        M.IncludeElements[N] := C;
-        M.IncludeModules[N] := Inc;
-        LoadIncludes(Inc);
-      end;
-      C := M.Tree.NextSibling[C];
+      Inc := M.LoadedAt(C);
+      N := Integer(Length(M.IncludeElements));
+      SetLength(M.IncludeElements, N + 1);
+      SetLength(M.IncludeModules, N + 1);
+      M.IncludeElements[N] := C;
+      M.IncludeModules[N] := Inc;
+      LoadIncludes(Inc);
     end;
-  finally
-    FChain.Delete(FChain.Count - 1);
+    C := M.Tree.NextSibling[C];
   end;
 end;
 
@@ -1974,22 +2218,17 @@ procedure TCompiler.ProcessImports(M: TModule);
 var
   E, C: Integer;
 begin
-  FChain.Add(LandrixXmlUtf8ToKey(M.Uri));
-  try
-    E := M.Tree.DocumentElement;
-    C := -1;
-    if not M.Simplified then
-      C := M.Tree.FirstChild(E);
-    while C >= 0 do
-    begin
-      if IsXsl(M, C, 'import') then
-        Collect(LoadModule(M, C, ReqAttr(M, C, 'href')))
-      else if IsXsl(M, C, 'include') then
-        ProcessImports(M.IncludedAt(C));
-      C := M.Tree.NextSibling[C];
-    end;
-  finally
-    FChain.Delete(FChain.Count - 1);
+  E := M.Tree.DocumentElement;
+  C := -1;
+  if not M.Simplified then
+    C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'import') then
+      Collect(M.LoadedAt(C))
+    else if IsXsl(M, C, 'include') then
+      ProcessImports(M.IncludedAt(C));
+    C := M.Tree.NextSibling[C];
   end;
 end;
 
@@ -2317,6 +2556,8 @@ end;
   element, whose xsl: attributes Saxon does not check against the
   literal result element (neither are those of an extension
   instruction). }
+function DisplayName(M: TModule; E: Integer): string; forward;
+
 procedure TCompiler.CheckStandard(M: TModule; E: Integer; Data: Boolean);
 var
   I: Integer;
@@ -2344,9 +2585,11 @@ begin
       if M.Tree.NamespaceUriUtf8(I) <> '' then
         Continue;
       L := M.Tree.LocalNameUtf8(I);
-      { a shadow attribute (_select: XSLT 3.0 static expressions) }
-      if (L <> '') and (L[1] = '_') and not Forwards(M, E) then
-        Unsupported(M, E, 'the shadow attribute ' + LandrixXmlUtf8ToString(L) + ' (XSLT 3.0)');
+      { static on a variable or parameter that is not a declaration (Saxon:
+        any value) }
+      if (L = 'static') and (IsXsl(M, E, 'variable') or IsXsl(M, E, 'param')) and
+        (M.Simplified or (M.Tree.Parent[E] <> M.Tree.DocumentElement)) and not Forwards(M, E) then
+        Fail(M, E, 'XTSE0090', DisplayName(M, E) + ' has the attribute static only as a declaration');
       { an attribute the element does not define (Saxon checks every
         element; forwards compatible processing ignores it) }
       if Known and not IsStandardAttribute(L, False) and (Pos8(' ' + L + ' ', Allowed) = 0) and
@@ -2429,6 +2672,12 @@ begin
     if M.Tree.Kind[A] = xnkElement then
     begin
       Xsl := M.Tree.NamespaceUriUtf8(A) = XsltNamespace;
+      { a shadow attribute evaluated so far (see Attr) }
+      if Xsl and (Length(M.ShadowElements) > 0) and (M.ShadowAt(A, 'xpath-default-namespace') >= 0) then
+      begin
+        Result := Trim8(M.ShadowValues[M.ShadowAt(A, 'xpath-default-namespace')]);
+        Exit;
+      end;
       for I := A + 1 to A + M.Tree.AttributeCount[A] do
         if (M.Tree.LocalNameUtf8(I) = 'xpath-default-namespace') and
           ((Xsl and (M.Tree.NamespaceUriUtf8(I) = '')) or
@@ -2515,12 +2764,11 @@ begin
   Result := Result + '"';
 end;
 
-{ The value of use-when="Text" on element E (XSLT 2.0 3.12): evaluated
-  with the namespaces of E, no context item, no variables and the
-  functions of XPath and XSLT (system-property(), function-available(),
-  element-available() answer here; the others raise an error when
-  called); an error in it is a static error. }
-function TCompiler.UseWhen(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): Boolean;
+function OnlyComments(const S: TLandrixXmlUtf8): Boolean; forward;
+
+{ The evaluator of the static expressions (made on first use): an empty
+  tree and the definitions of the XSLT functions it answers. }
+procedure TCompiler.StartUseWhen;
 const
   { the signatures of the functions below as function items (as at run
     time, see XsltSignatures), by tag }
@@ -2533,47 +2781,65 @@ const
     'function(xs:string?) as xs:anyURI?');
 var
   Ctx: TLandrixXmlXPathStaticContext;
-  Prefixes: TLandrixXmlUtf8Array;
-  Uri: TLandrixXmlUtf8;
   I, J, N: Integer;
-  Expr: TLandrixXmlXPathExpression;
   Def: TLandrixXmlXPathFunctionDef;
-  Focus: TLandrixXmlXPathFocus;
   T: TLandrixXmlXPathSequenceType;
 begin
-  Result := True;
-  if FUseWhenEvaluator = nil then
-  begin
-    FUseWhenTree := TLandrixXmlXPathTree.Create;
-    FUseWhenEvaluator := TLandrixXmlXPathEvaluator.Create(FUseWhenTree);
-    FUseWhenDefs := TObjectList.Create;
-    FUseWhenFunctions := TList.Create;
-    Ctx := TLandrixXmlXPathStaticContext.Create;
-    try
-      Ctx.Profile := xppSaxon;
-      for I := 0 to 5 do
-      begin
-        Def := TLandrixXmlXPathFunctionDef.Create;
-        Def.Host := UseWhenHost;
-        Def.Tag := I;
-        FUseWhenDefs.Add(Def);
-        FUseWhenFunctions.Add(Def);
-        { the parameter and result types (a function test on a
-          reference such as system-property#1) }
-        T := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Signatures[I]), Ctx);
-        N := LandrixXmlXPathTypePartCount(T) - 1;
-        SetLength(Def.ParamTypes, N);
-        for J := 0 to N - 1 do
-          Def.ParamTypes[J] := LandrixXmlXPathTypePart(T, J);
-        Def.ResultType := LandrixXmlXPathTypePart(T, N);
-      end;
-    finally
-      Ctx.Free;
+  if FUseWhenEvaluator <> nil then
+    Exit;
+  FUseWhenTree := TLandrixXmlXPathTree.Create;
+  FUseWhenEvaluator := TLandrixXmlXPathEvaluator.Create(FUseWhenTree);
+  FUseWhenDefs := TObjectList.Create;
+  FUseWhenFunctions := TList.Create;
+  Ctx := TLandrixXmlXPathStaticContext.Create;
+  try
+    Ctx.Profile := xppSaxon;
+    for I := 0 to 5 do
+    begin
+      Def := TLandrixXmlXPathFunctionDef.Create;
+      Def.Host := UseWhenHost;
+      Def.Tag := I;
+      FUseWhenDefs.Add(Def);
+      FUseWhenFunctions.Add(Def);
+      { the parameter and result types (a function test on a
+        reference such as system-property#1) }
+      T := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Signatures[I]), Ctx);
+      N := LandrixXmlXPathTypePartCount(T) - 1;
+      SetLength(Def.ParamTypes, N);
+      for J := 0 to N - 1 do
+        Def.ParamTypes[J] := LandrixXmlXPathTypePart(T, J);
+      Def.ResultType := LandrixXmlXPathTypePart(T, N);
     end;
-    FUseWhenEvaluator.Functions := FUseWhenFunctions;
-    FUseWhenTrue := TLandrixXmlXPathExpression.Create('true()', nil);
-    FUseWhenFalse := TLandrixXmlXPathExpression.Create('false()', nil);
+  finally
+    Ctx.Free;
   end;
+  FUseWhenEvaluator.Functions := FUseWhenFunctions;
+  FUseWhenTrue := TLandrixXmlXPathExpression.Create('true()', nil);
+  FUseWhenFalse := TLandrixXmlXPathExpression.Create('false()', nil);
+end;
+
+{ The value of the static expression Text on element E (XSLT 3.0 9.7:
+  use-when, the select of a static variable, a shadow attribute):
+  evaluated with the namespaces of E, no context item, the static
+  variables met before E in stylesheet tree order (those in force) and
+  the functions of XPath and XSLT (system-property(),
+  function-available(), element-available(), static-base-uri() and
+  resolve-uri() answer here; the others raise an error when called); an
+  error in it is a static error with its code. Keep: the expression is
+  kept (a function item in the value refers to it). }
+function TCompiler.StaticEvaluate(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
+  Keep: Boolean): TLandrixXmlXPathSequence;
+var
+  Ctx: TLandrixXmlXPathStaticContext;
+  Prefixes, Names: TLandrixXmlUtf8Array;
+  Uri: TLandrixXmlUtf8;
+  I, N: Integer;
+  Expr: TLandrixXmlXPathExpression;
+  Focus: TLandrixXmlXPathFocus;
+begin
+  Result := LandrixXmlXPathEmpty;
+  Names := nil;
+  StartUseWhen;
   Expr := nil;
   Ctx := TLandrixXmlXPathStaticContext.Create;
   try
@@ -2589,6 +2855,16 @@ begin
           Ctx.AddNamespace(Prefixes[I], Uri);
         Ctx.AddNamespace('#ns:' + Prefixes[I], Uri);
       end;
+    { the static variables in force, named by their expanded names (see
+      NewContext), in slots 0, 1, ... }
+    N := Integer(FStaticInForce.Count);
+    SetLength(Names, N);
+    for I := 0 to N - 1 do
+      Names[I] := VarName(TStaticVar(FStaticInForce.Objects[I]).Name);
+    for I := 0 to Integer(FVarUris.Count) - 1 do
+      Ctx.AddNamespace('#v' + LandrixXmlStringToUtf8(IntToStr(I)), LandrixXmlKeyToUtf8(FVarUris[I]));
+    for I := 0 to N - 1 do
+      Ctx.DeclareVariable(Names[I]);
     { in the order of the definitions (their tags) }
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'system-property', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'function-available', 1);
@@ -2600,21 +2876,358 @@ begin
     FUseWhenModule := M;
     FUseWhenBase := StaticBase(M, E);
     Ctx.BaseUri := FUseWhenBase;
+    FUseWhenEvaluator.SetGlobalCount(N);
+    for I := 0 to N - 1 do
+      FUseWhenEvaluator.BindOwnValue(I, TStaticVar(FStaticInForce.Objects[I]).Value);
     try
       Expr := TLandrixXmlXPathExpression.Create(Text, Ctx);
       Focus.Node := -1;
       Focus.Item := LandrixXmlXPathEmpty;
       Focus.Position := 0;
       Focus.Size := 0;
-      Result := FUseWhenEvaluator.EffectiveBoolean(FUseWhenEvaluator.EvaluateInFocus(Expr, Focus));
+      Result := FUseWhenEvaluator.EvaluateInFocus(Expr, Focus);
     except
       on X: ELandrixXmlXPathError do
         XPathFailed(M, E, X);
     end;
   finally
-    Expr.Free;
+    if Keep and (Expr <> nil) then
+      FStaticExprs.Add(Expr)
+    else
+      Expr.Free;
     Ctx.Free;
   end;
+end;
+
+{ The value of use-when="Text" on element E (XSLT 3.0 3.13.1): the
+  effective boolean value of the static expression. }
+function TCompiler.UseWhen(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): Boolean;
+var
+  V: TLandrixXmlXPathSequence;
+begin
+  Result := True;
+  V := StaticEvaluate(M, E, Text, False);
+  try
+    Result := FUseWhenEvaluator.EffectiveBoolean(V);
+  except
+    on X: ELandrixXmlXPathError do
+      XPathFailed(M, E, X);
+  end;
+end;
+
+{ The effective value of the value template Text of a shadow attribute
+  of E (XSLT 3.0 3.13.2): each variable part a static expression, its
+  value atomized and joined with spaces; an empty one (white space and
+  comments only) is a zero-length string (XSLT 3.0 5.6). }
+function TCompiler.StaticAvt(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  Parts: TLandrixXmlUtf8Array;
+  Kinds: TLandrixXmlXPathIntArray;
+  Error: string;
+  I, J: Integer;
+  V: TLandrixXmlXPathSequence;
+begin
+  Result := '';
+  SplitValueTemplate(Text, Parts, Kinds, Error);
+  for I := 0 to Integer(Length(Parts)) - 1 do
+    if Kinds[I] = 0 then
+      Result := Result + Parts[I]
+    else if not OnlyComments(Parts[I]) then
+    begin
+      V := StaticEvaluate(M, E, Parts[I], False);
+      try
+        V := FUseWhenEvaluator.DataOf(V);
+        for J := 0 to V.Count - 1 do
+        begin
+          if J > 0 then
+            Result := Result + ' ';
+          Result := Result + FUseWhenEvaluator.ItemString(V.Items[J]);
+        end;
+      except
+        on X: ELandrixXmlXPathError do
+          XPathFailed(M, E, X);
+      end;
+    end;
+  if Error = 'XTSE0350' then
+    Fail(M, E, 'XTSE0350', 'an attribute value template without "}"')
+  else if Error <> '' then
+    Fail(M, E, 'XTSE0370', 'a single "}" in an attribute value template');
+end;
+
+{ the index of a supplied static parameter, -1 if none is supplied }
+function TCompiler.SuppliedIndex(const Name: TLandrixXmlUtf8): Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(Length(FSuppliedNames)) - 1 do
+    if FSuppliedNames[I] = Name then
+    begin
+      Result := I;
+      Exit;
+    end;
+  Result := -1;
+end;
+
+{ the value of the supplied static parameter K at load time: a string as
+  xs:untypedAtomic, an expression evaluated as at run time (Saxon
+  profile, no focus, the namespaces xml, xs and fn) }
+function TCompiler.SuppliedStatic(M: TModule; E: Integer; K: Integer): TLandrixXmlXPathSequence;
+var
+  It: TLandrixXmlXPathItem;
+  Ctx: TLandrixXmlXPathStaticContext;
+  X: TLandrixXmlXPathExpression;
+  Focus: TLandrixXmlXPathFocus;
+begin
+  StartUseWhen;
+  Result := LandrixXmlXPathEmpty;
+  if FSuppliedKinds[K] = 0 then
+  begin
+    It.Kind := xikUntypedAtomic;
+    It.Node := -1;
+    It.Bits := 0;
+    It.Text := FSuppliedValues[K];
+    It.Payload := nil;
+    LandrixXmlXPathAppend(Result, It);
+    Exit;
+  end;
+  Ctx := TLandrixXmlXPathStaticContext.Create;
+  try
+    Ctx.Profile := xppSaxon;
+    try
+      X := TLandrixXmlXPathExpression.Create(FSuppliedValues[K], Ctx);
+      FStaticExprs.Add(X);
+      Focus.Node := -1;
+      Focus.Item := LandrixXmlXPathEmpty;
+      Focus.Position := 0;
+      Focus.Size := 0;
+      FUseWhenEvaluator.SetGlobalCount(0);
+      Result := FUseWhenEvaluator.EvaluateInFocus(X, Focus);
+    except
+      on Y: ELandrixXmlXPathError do
+        XPathFailed(M, E, Y);
+    end;
+  finally
+    Ctx.Free;
+  end;
+end;
+
+{ whether two static declarations of a name are consistent (XSLT 3.0
+  9.6): both variables or both parameters, and unless both parameters
+  have a supplied value the same values without function items (maps and
+  arrays are function items too); the specification asks for identical
+  values (F&O 3.0), checked here with deep-equal(), which also accepts
+  equal values of other types and distinct nodes with the same content }
+function TCompiler.StaticConsistent(A, B: TStaticVar): Boolean;
+var
+  Ctx: TLandrixXmlXPathStaticContext;
+  X: TLandrixXmlXPathExpression;
+  Focus: TLandrixXmlXPathFocus;
+  I: Integer;
+begin
+  Result := A.IsParam = B.IsParam;
+  if not Result or (A.Supplied and B.Supplied) then
+    Exit;
+  Result := False;
+  for I := 0 to A.Value.Count - 1 do
+    if A.Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+      Exit;
+  for I := 0 to B.Value.Count - 1 do
+    if B.Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+      Exit;
+  StartUseWhen;
+  X := nil;
+  Ctx := TLandrixXmlXPathStaticContext.Create;
+  try
+    Ctx.Profile := xppSaxon;
+    Ctx.DeclareVariable('a');
+    Ctx.DeclareVariable('b');
+    try
+      X := TLandrixXmlXPathExpression.Create('deep-equal($a, $b)', Ctx);
+      FUseWhenEvaluator.SetGlobalCount(2);
+      FUseWhenEvaluator.BindOwnValue(0, A.Value);
+      FUseWhenEvaluator.BindOwnValue(1, B.Value);
+      Focus.Node := -1;
+      Focus.Item := LandrixXmlXPathEmpty;
+      Focus.Position := 0;
+      Focus.Size := 0;
+      Result := FUseWhenEvaluator.EffectiveBoolean(FUseWhenEvaluator.EvaluateInFocus(X, Focus));
+    except
+      on ELandrixXmlXPathError do
+        Result := False;
+    end;
+  finally
+    X.Free;
+    Ctx.Free;
+  end;
+end;
+
+{ A top-level xsl:variable or xsl:param met in stylesheet tree order: if
+  it is static (XSLT 3.0 9.6), its checks, its value at load time (the
+  supplied value of a parameter, else its select, converted to its type)
+  and its entry as the static variable in force. Content: 0 none, 1
+  white space only, 2 other content (elements or text). }
+procedure TCompiler.DeclareStatic(M: TModule; E: Integer; Content: Integer);
+var
+  S, V, Sel, Name: TLandrixXmlUtf8;
+  Kind: string;
+  IsParam, HasSelect, Required, HasAs: Boolean;
+  T: TLandrixXmlXPathSequenceType;
+  Value: TLandrixXmlXPathSequence;
+  K, I: Integer;
+  SV, Old: TStaticVar;
+  Code: string;
+begin
+  Value := LandrixXmlXPathEmpty;
+  if not Attr(M, E, 'static', S) then
+    Exit;
+  S := Trim8(S);
+  if (S = 'no') or (S = 'false') or (S = '0') then
+    Exit;
+  if (S <> 'yes') and (S <> 'true') and (S <> '1') then
+    Fail(M, E, 'XTSE0020', 'static="' + LandrixXmlUtf8ToString(S) + '" is neither yes nor no');
+  IsParam := IsXsl(M, E, 'param');
+  Kind := 'xsl:variable';
+  if IsParam then
+    Kind := 'xsl:param';
+  if not IsParam and Attr(M, E, 'visibility', V) and (Trim8(V) <> 'private') then
+    Fail(M, E, 'XTSE0020', 'a static variable must be private');
+  HasSelect := Attr(M, E, 'select', Sel);
+  if not IsParam and not HasSelect then
+    Fail(M, E, 'XTSE0010', 'a static variable needs a select attribute');
+  { content (white space, comments and elements use-when leaves out do
+    not count): besides the select attribute XTSE0620 (as for any
+    variable), else XTSE0010 }
+  if HasSelect and (Content = 2) then
+    Fail(M, E, 'XTSE0620', 'an ' + Kind + ' with a select attribute must be empty');
+  if Content = 2 then
+    Fail(M, E, 'XTSE0010', 'a static ' + Kind + ' must have no content');
+  Name := DeclName(M, E, ReqAttr(M, E, 'name'));
+  Required := False;
+  if IsParam and Attr(M, E, 'required', V) then
+  begin
+    V := Trim8(V);
+    Required := (V = 'yes') or (V = 'true') or (V = '1');
+  end;
+  if Required and HasSelect then
+    Fail(M, E, 'XTSE0010', 'a required parameter has no select attribute');
+  HasAs := Attr(M, E, 'as', V) and ParseTypeText(M, E, V, nil, T);
+  K := -1;
+  if IsParam then
+    K := SuppliedIndex(Name);
+  if K >= 0 then
+  begin
+    Value := SuppliedStatic(M, E, K);
+    { converted as a run-time parameter is }
+    if HasAs then
+      try
+        Value := FUseWhenEvaluator.ConvertSequence(Value, T, '$' + LandrixXmlUtf8ToString(Name));
+      except
+        on X: ELandrixXmlXPathError do
+        begin
+          if X.Code = xecLimit then
+            raise;
+          Code := 'XTTE0590';
+          if (X is ELandrixXmlXPathCoercionError) or (X.XPathCode = 'FOTY0013') then
+            Code := X.XPathCode;
+          Fail(M, E, Code, Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
+        end;
+      end;
+  end
+  else if Required then
+    Fail(M, E, 'XTDE0050', 'no value is supplied for the required static parameter $' +
+      LandrixXmlUtf8ToString(Name))
+  else if HasSelect then
+  begin
+    Value := StaticEvaluate(M, E, Sel, True);
+    { a value that does not match the type: XTDE0050 (as Saxon) }
+    if HasAs then
+      try
+        Value := FUseWhenEvaluator.ConvertSequence(Value, T, '$' + LandrixXmlUtf8ToString(Name));
+      except
+        on X: ELandrixXmlXPathError do
+        begin
+          if X.Code = xecLimit then
+            raise;
+          Fail(M, E, 'XTDE0050', Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
+        end;
+      end;
+  end
+  else if HasAs then
+  begin
+    StartUseWhen;
+    try
+      Value := FUseWhenEvaluator.ConvertSequence(LandrixXmlXPathEmpty, T, '$' + LandrixXmlUtf8ToString(Name));
+    except
+      { a parameter without a default whose type needs a value }
+      on X: ELandrixXmlXPathError do
+      begin
+        if X.Code = xecLimit then
+          raise;
+        Fail(M, E, 'XTDE0700', 'the parameter $' + LandrixXmlUtf8ToString(Name) + ' needs a value: ' +
+          Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
+      end;
+    end;
+  end
+  else
+    Value := LandrixXmlXPathStringItem('');
+  SV := TStaticVar.Create;
+  FStatics.Add(SV);
+  SV.Name := Name;
+  SV.IsParam := IsParam;
+  SV.Supplied := K >= 0;
+  SV.Level := FLevel;
+  SV.Value := Value;
+  I := FStaticInForce.IndexOf(LandrixXmlUtf8ToKey(Name));
+  if I < 0 then
+  begin
+    FStaticInForce.AddObject(LandrixXmlUtf8ToKey(Name), SV);
+    Exit;
+  end;
+  Old := TStaticVar(FStaticInForce.Objects[I]);
+  { the same level: two declarations of one import precedence (XTSE0630
+    when the globals are compiled, unless one of a higher precedence
+    overrides them); an open level: the declaration in force has the
+    higher precedence and stays; a level read already: the new
+    declaration has the higher precedence and must be consistent with
+    the one before it (XTSE3450) }
+  if (Old.Level = FLevel) or FLevelOpen[Old.Level] then
+    Exit;
+  if not StaticConsistent(Old, SV) then
+    Fail(M, E, 'XTSE3450', 'the static ' + Kind + ' $' + LandrixXmlUtf8ToString(Name) +
+      ' is inconsistent with a declaration of lower import precedence before it');
+  FStaticInForce.Objects[I] := SV;
+end;
+
+{ A top-level xsl:include or xsl:import of M met in stylesheet tree
+  order: the module read (with its use-when and shadow attributes
+  evaluated) and kept for LoadIncludes and ProcessImports; an import
+  starts a new stylesheet level. }
+procedure TCompiler.LoadAt(M: TModule; E: Integer);
+var
+  Href: TLandrixXmlUtf8;
+  Sub: TModule;
+  Saved, N: Integer;
+  Import: Boolean;
+begin
+  Href := ReqAttr(M, E, 'href');
+  Import := IsXsl(M, E, 'import');
+  Saved := FLevel;
+  if Import then
+  begin
+    N := Integer(Length(FLevelOpen));
+    SetLength(FLevelOpen, N + 1);
+    FLevelOpen[N] := True;
+    FLevel := N;
+  end;
+  Sub := LoadModule(M, E, Href);
+  if Import then
+    FLevelOpen[FLevel] := False;
+  FLevel := Saved;
+  N := Integer(Length(M.LoadedElements));
+  SetLength(M.LoadedElements, N + 1);
+  SetLength(M.LoadedModules, N + 1);
+  M.LoadedElements[N] := E;
+  M.LoadedModules[N] := Sub;
 end;
 
 function TCompiler.UseWhenHost(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
@@ -2690,41 +3303,111 @@ begin
     Result := Evaluator.EvaluateInFocus(FUseWhenFalse, Focus);
 end;
 
-{ The module without the elements whose use-when is false (and their
-  content; for the xsl:stylesheet element its content): a copy of the
-  tree with the positions of the original nodes in Lines and Columns. }
+{ The preprocessing of a module (XSLT 3.0 3.13) in stylesheet tree order:
+  the shadow attributes of its XSLT elements (outside user-defined data
+  elements) evaluated, the elements whose use-when is false left out
+  (with their content; for the xsl:stylesheet element its content), the
+  modules of its top-level xsl:include and xsl:import elements read at
+  their places (see LoadAt) and its static variables and parameters
+  evaluated where they are declared (see DeclareStatic). If anything
+  changed, the module gets a copy of the tree with the shadow values in
+  place of the attributes they stand for and the positions of the
+  original nodes in Lines and Columns. }
 procedure TCompiler.PruneUseWhen(M: TModule);
 var
   Excluded: array of Boolean;
+  NewIndex: array of Integer;
   Any: Boolean;
   T: TLandrixXmlXPathTree;
   Root: Integer;
 
-  procedure Mark(I: Integer);
+  { the shadow attributes of the XSLT element I: _use-when alone (it
+    decides whether the others count) or the others }
+  procedure Shadows(I: Integer; UseWhenOnly: Boolean);
   var
-    C, A: Integer;
-    Xsl: Boolean;
+    A, N: Integer;
+    L, V: TLandrixXmlUtf8;
+  begin
+    for A := I + 1 to I + M.Tree.AttributeCount[I] do
+    begin
+      if M.Tree.NamespaceUriUtf8(A) <> '' then
+        Continue;
+      L := M.Tree.LocalNameUtf8(A);
+      { two underscores are no shadow attribute (an unknown attribute) }
+      if (Length(L) < 2) or (L[1] <> '_') or (L[2] = '_') or ((L = '_use-when') <> UseWhenOnly) then
+        Continue;
+      V := StaticAvt(M, I, M.Tree.ValueUtf8(A));
+      N := Integer(Length(M.ShadowElements));
+      SetLength(M.ShadowElements, N + 1);
+      SetLength(M.ShadowNames, N + 1);
+      SetLength(M.ShadowValues, N + 1);
+      M.ShadowElements[N] := I;
+      M.ShadowNames[N] := Copy(L, 2, MaxInt);
+      M.ShadowValues[N] := V;
+      Any := True;
+    end;
+  end;
+
+  procedure Mark(I: Integer; Data: Boolean);
+  var
+    C, A, Content: Integer;
+    Xsl, Top: Boolean;
+    V: TLandrixXmlUtf8;
   begin
     Xsl := M.Tree.NamespaceUriUtf8(I) = XsltNamespace;
-    for A := I + 1 to I + M.Tree.AttributeCount[I] do
-      if (M.Tree.LocalNameUtf8(A) = 'use-when') and ((Xsl and (M.Tree.NamespaceUriUtf8(A) = '')) or
-        (not Xsl and (M.Tree.NamespaceUriUtf8(A) = XsltNamespace))) then
-        if not UseWhen(M, I, M.Tree.ValueUtf8(A)) then
-        begin
+    Top := not M.Simplified and (M.Tree.Parent[I] = Root);
+    { a user-defined data element: its XSLT elements are no instructions
+      (no shadow attributes) }
+    if Top and not Xsl then
+      Data := True;
+    if Xsl and not Data then
+      Shadows(I, True);
+    if Xsl then
+    begin
+      if Attr(M, I, 'use-when', V) and not UseWhen(M, I, V) then
+        Excluded[I] := True;
+    end
+    else
+      for A := I + 1 to I + M.Tree.AttributeCount[I] do
+        if (M.Tree.LocalNameUtf8(A) = 'use-when') and (M.Tree.NamespaceUriUtf8(A) = XsltNamespace) and
+          not UseWhen(M, I, M.Tree.ValueUtf8(A)) then
           Excluded[I] := True;
-          Any := True;
-          if I <> Root then
-            Exit;
-        end;
+    if Excluded[I] then
+    begin
+      Any := True;
+      if I <> Root then
+        Exit;
+    end;
+    if Xsl and not Data then
+      Shadows(I, False);
     if Excluded[I] then
       Exit;
+    if Top and Xsl and (IsXsl(M, I, 'include') or IsXsl(M, I, 'import')) then
+      LoadAt(M, I);
+    Content := 0;
     C := M.Tree.FirstChild(I);
     while C >= 0 do
     begin
       if M.Tree.Kind[C] = xnkElement then
-        Mark(C);
+      begin
+        Mark(C, Data);
+        if not Excluded[C] then
+          Content := 2;
+      end
+      else if (M.Tree.Kind[C] = xnkText) and (Content = 0) then
+      begin
+        Content := 1;
+        if Trim8(M.Tree.ValueUtf8(C)) <> '' then
+          Content := 2;
+      end
+      else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
+        Content := 2;
       C := M.Tree.NextSibling[C];
     end;
+    { after its content: a static variable is not in scope in its own
+      declaration }
+    if Top and (IsXsl(M, I, 'variable') or IsXsl(M, I, 'param')) then
+      DeclareStatic(M, I, Content);
   end;
 
   procedure Note(I: Integer);
@@ -2755,13 +3438,30 @@ var
         begin
           T.BuildStartElement(M.Tree.NamespaceUriUtf8(I), M.Tree.PrefixUtf8(I), M.Tree.LocalNameUtf8(I));
           Note(I);
+          NewIndex[I] := T.Count - 1;
           M.Tree.GetDeclarations(I, Prefixes, Uris);
           for K := 0 to Integer(Length(Prefixes)) - 1 do
             T.BuildNamespace(Prefixes[K], Uris[K]);
           for A := I + 1 to I + M.Tree.AttributeCount[I] do
           begin
-            T.BuildAttribute(M.Tree.NamespaceUriUtf8(A), M.Tree.PrefixUtf8(A), M.Tree.LocalNameUtf8(A),
-              M.Tree.ValueUtf8(A));
+            S := M.Tree.LocalNameUtf8(A);
+            if M.Tree.NamespaceUriUtf8(A) = '' then
+            begin
+              { a shadow attribute: its value under the name it stands
+                for; the attribute it replaces is left out }
+              K := -1;
+              if (S <> '') and (S[1] = '_') then
+                K := M.ShadowAt(I, Copy(S, 2, MaxInt));
+              if K >= 0 then
+              begin
+                T.BuildAttribute('', '', M.ShadowNames[K], M.ShadowValues[K]);
+                Note(A);
+                Continue;
+              end;
+              if M.ShadowAt(I, S) >= 0 then
+                Continue;
+            end;
+            T.BuildAttribute(M.Tree.NamespaceUriUtf8(A), M.Tree.PrefixUtf8(A), S, M.Tree.ValueUtf8(A));
             Note(A);
           end;
           if not Excluded[I] then
@@ -2827,17 +3527,26 @@ var
   end;
 
 var
-  C: Integer;
+  C, I: Integer;
 begin
   Excluded := nil;
+  NewIndex := nil;
   Root := M.Tree.DocumentElement;
   if Root < 0 then
     Exit;
   SetLength(Excluded, M.Tree.Count);
   Any := False;
-  Mark(Root);
+  { the module is read: an xsl:include or xsl:import of it in it is a
+    cycle (see LoadModule) }
+  FChain.Add(LandrixXmlUtf8ToKey(M.Uri));
+  try
+    Mark(Root, False);
+  finally
+    FChain.Delete(FChain.Count - 1);
+  end;
   if not Any then
     Exit;
+  SetLength(NewIndex, M.Tree.Count);
   T := TLandrixXmlXPathTree.Create;
   try
     M.Lines := nil;
@@ -2867,6 +3576,13 @@ begin
     M.Tree.Free;
   M.Tree := T;
   M.Owned := True;
+  { the shadow values are in the tree now; the modules read by element of
+    the copy }
+  M.ShadowElements := nil;
+  M.ShadowNames := nil;
+  M.ShadowValues := nil;
+  for I := 0 to Integer(Length(M.LoadedElements)) - 1 do
+    M.LoadedElements[I] := NewIndex[M.LoadedElements[I]];
 end;
 
 { whether E has content besides white space, comments and processing
@@ -3249,9 +3965,23 @@ begin
     for I := 0 to Integer(FC.Globals.Count) - 1 do
     begin
       G := TXsltGlobal(FC.Globals[I]);
-      if G.Slot <> FOwnGlobal then
+      if (G.Slot <> FOwnGlobal) and not G.Shadowed then
         Names[G.Slot] := VarName(G.Name);
     end;
+    { a static select sees the static declaration of a name, not the
+      non-static one of higher precedence that overrides it }
+    if FStaticSelect then
+      for I := 0 to Integer(FC.Globals.Count) - 1 do
+      begin
+        G := TXsltGlobal(FC.Globals[I]);
+        if G.Shadowed then
+        begin
+          J := FC.FindGlobal(G.Name).Slot;
+          Names[J] := '#' + LandrixXmlStringToUtf8(IntToStr(J));
+          if G.Slot <> FOwnGlobal then
+            Names[G.Slot] := VarName(G.Name);
+        end;
+      end;
     if Scope <> nil then
       for I := 0 to Scope.Count - 1 do
       begin
@@ -3349,9 +4079,10 @@ end;
 
 function TCompiler.CompileAvt(M: TModule; E: Integer; const Text: TLandrixXmlUtf8; Scope: TScope): TXsltAvt;
 var
-  I, Start, Depth, N, Comment: Integer;
-  Lit: TLandrixXmlUtf8;
-  Quote: AnsiChar;
+  Parts: TLandrixXmlUtf8Array;
+  Kinds: TLandrixXmlXPathIntArray;
+  Error: string;
+  I, N: Integer;
 
   procedure AddPart(const S: TLandrixXmlUtf8; X: TLandrixXmlXPathExpression);
   begin
@@ -3365,92 +4096,23 @@ var
 begin
   Result := TXsltAvt.Create;
   FC.Expressions.Add(Result);
-  Lit := '';
-  I := 1;
-  while I <= Length(Text) do
-  begin
-    if Text[I] = '{' then
+  SplitValueTemplate(Text, Parts, Kinds, Error);
+  { the parts before an error first (their errors come first) }
+  for I := 0 to Integer(Length(Parts)) - 1 do
+    if Kinds[I] = 0 then
     begin
-      if (I < Length(Text)) and (Text[I + 1] = '{') then
-      begin
-        Lit := Lit + '{';
-        Inc(I, 2);
-        Continue;
-      end;
-      if Lit <> '' then
-        AddPart(Lit, nil);
-      Lit := '';
-      Start := I + 1;
-      Depth := 0;
-      Quote := #0;
-      Inc(I);
-      while (I <= Length(Text)) and ((Text[I] <> '}') or (Quote <> #0) or (Depth > 0)) do
-      begin
-        if Quote <> #0 then
-        begin
-          if Text[I] = Quote then
-            Quote := #0;
-        end
-        else if Text[I] in ['''', '"'] then
-          Quote := Text[I]
-        else if (Text[I] = 'Q') and (I < Length(Text)) and (Text[I + 1] = '{') then
-        begin
-          { the URI of an EQName: any text up to the closing brace, quotes too }
-          Inc(I, 2);
-          while (I <= Length(Text)) and (Text[I] <> '}') do
-            Inc(I);
-        end
-        else if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = ':') then
-        begin
-          { an XPath comment (nested ones too): its braces do not count }
-          Comment := 1;
-          Inc(I, 2);
-          while (I <= Length(Text)) and (Comment > 0) do
-            if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = ':') then
-            begin
-              Inc(Comment);
-              Inc(I, 2);
-            end
-            else if (Text[I] = ':') and (I < Length(Text)) and (Text[I + 1] = ')') then
-            begin
-              Dec(Comment);
-              Inc(I, 2);
-            end
-            else
-              Inc(I);
-          Continue;
-        end
-        else if Text[I] = '{' then
-          Inc(Depth)
-        else if Text[I] = '}' then
-          Dec(Depth);
-        Inc(I);
-      end;
-      if I > Length(Text) then
-        Fail(M, E, 'XTSE0350', 'an attribute value template without "}"');
-      { in a text value template empty braces are the empty sequence (Saxon) }
-      if not FTextTemplate or not OnlyComments(Copy(Text, Start, I - Start)) then
-        AddPart('', Compile(M, E, Copy(Text, Start, I - Start), Scope));
-      Inc(I);
+      if Error = '' then
+        AddPart(Parts[I], nil);
     end
-    else if Text[I] = '}' then
-    begin
-      if (I < Length(Text)) and (Text[I + 1] = '}') then
-      begin
-        Lit := Lit + '}';
-        Inc(I, 2);
-        Continue;
-      end;
-      Fail(M, E, 'XTSE0370', 'a single "}" in an attribute value template');
-    end
-    else
-    begin
-      Lit := Lit + Copy(Text, I, 1);
-      Inc(I);
-    end;
-  end;
-  if (Lit <> '') or (Length(Result.Parts) = 0) then
-    AddPart(Lit, nil);
+    { in a text value template empty braces are the empty sequence (Saxon) }
+    else if not FTextTemplate or not OnlyComments(Parts[I]) then
+      AddPart('', Compile(M, E, Parts[I], Scope));
+  if Error = 'XTSE0350' then
+    Fail(M, E, 'XTSE0350', 'an attribute value template without "}"')
+  else if Error <> '' then
+    Fail(M, E, 'XTSE0370', 'a single "}" in an attribute value template');
+  if Length(Result.Parts) = 0 then
+    AddPart('', nil);
 end;
 
 { expand-text in force for the content of element E: the nearest
@@ -3508,11 +4170,17 @@ end;
 function TCompiler.ParseType(M: TModule; E: Integer; Scope: TScope; out T: TLandrixXmlXPathSequenceType): Boolean;
 var
   V: TLandrixXmlUtf8;
+begin
+  Result := Attr(M, E, 'as', V) and ParseTypeText(M, E, V, Scope, T);
+end;
+
+{ the sequence type V (an as attribute of E); always True }
+function TCompiler.ParseTypeText(M: TModule; E: Integer; const V: TLandrixXmlUtf8; Scope: TScope;
+  out T: TLandrixXmlXPathSequenceType): Boolean;
+var
   Ctx: TLandrixXmlXPathStaticContext;
 begin
-  Result := Attr(M, E, 'as', V);
-  if not Result then
-    Exit;
+  Result := True;
   Ctx := NewContext(M, E, Scope);
   try
     try
@@ -4791,6 +5459,7 @@ var
   Names: TStringList;
   Decls, DupDecls: TList;
   DupIndex: array of Integer;
+  NameCount: Integer;
 begin
   { the declaration of each name with the highest precedence }
   DupIndex := nil;
@@ -4831,6 +5500,32 @@ begin
       if TDecl(Decls[DupIndex[I]]).Precedence = TDecl(DupDecls[I]).Precedence then
         Fail(TDecl(DupDecls[I]).Module, TDecl(DupDecls[I]).Element, 'XTSE0630', 'the global variable ' +
           LandrixXmlUtf8ToString(LandrixXmlKeyToUtf8(Names[DupIndex[I]])) + ' is declared twice');
+    { a name whose declaration in force is not static but which has a
+      static one (of lower precedence): that static declaration (the one
+      of the highest precedence; they are consistent, XTSE3450) too, for
+      the static selects (owner decision 2026-12-20, W3C static-027) }
+    NameCount := Integer(Decls.Count);
+    for I := 0 to NameCount - 1 do
+    begin
+      D := TDecl(Decls[I]);
+      if YesNoAttr(D.Module, D.Element, 'static') then
+        Continue;
+      Best := nil;
+      for J := 0 to Integer(FDecls.Count) - 1 do
+      begin
+        D := TDecl(FDecls[J]);
+        if (IsXsl(D.Module, D.Element, 'variable') or IsXsl(D.Module, D.Element, 'param')) and
+          YesNoAttr(D.Module, D.Element, 'static') and
+          (LandrixXmlUtf8ToKey(DeclName(D.Module, D.Element, ReqAttr(D.Module, D.Element, 'name'))) = Names[I]) and
+          ((Best = nil) or (D.Precedence > Best.Precedence)) then
+          Best := D;
+      end;
+      if Best <> nil then
+      begin
+        Names.Add(Names[I]);
+        Decls.Add(Best);
+      end;
+    end;
     for I := 0 to Integer(Decls.Count) - 1 do
     begin
       D := TDecl(Decls[I]);
@@ -4844,9 +5539,20 @@ begin
       G.Line := D.Module.LineOf(D.Element);
       G.Column := D.Module.ColumnOf(D.Element);
       G.Slot := I;
+      G.Shadowed := I >= NameCount;
       G.Precedence := D.Precedence;
       G.IsParam := IsXsl(D.Module, D.Element, 'param');
       G.Required := G.IsParam and Attr(D.Module, D.Element, 'required', V) and (V = 'yes');
+      G.IsStatic := YesNoAttr(D.Module, D.Element, 'static');
+      if G.IsStatic and G.IsParam then
+      begin
+        J := SuppliedIndex(G.Name);
+        if J >= 0 then
+        begin
+          G.StaticKind := FSuppliedKinds[J];
+          G.StaticValue := FSuppliedValues[J];
+        end;
+      end;
       if YesNoAttr(D.Module, D.Element, 'tunnel') then
         Fail(D.Module, D.Element, 'XTSE0020', 'a global parameter cannot be a tunnel parameter');
     end;
@@ -4863,6 +5569,7 @@ begin
         { the variable is out of scope in its own declaration, also in an
           inline function there (XPST0008) }
         FOwnGlobal := G.Slot;
+        FStaticSelect := G.IsStatic;
         try
           G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
           G.HasAs := ParseType(D.Module, D.Element, Scope, G.AsType);
@@ -4872,6 +5579,7 @@ begin
             CheckSelectOnly(D.Module, D.Element, 'XTSE0620');
         finally
           FOwnGlobal := -1;
+          FStaticSelect := False;
         end;
         G.FrameSize := Scope.MaxSlot;
         if (G.Select = nil) and (G.Body.Count > 0) then
@@ -6377,6 +7085,15 @@ begin
   if Attr(M, E, 'override', V) and (Trim8(V) <> 'yes') and (Trim8(V) <> 'no') then
     Fail(M, E, 'XTSE0020', 'override must be yes or no');
   T.Cache := YesNoAttr(M, E, 'cache');
+  { new-each-time: yes, no or maybe; "no" (deterministic) as cache="yes" }
+  if Attr(M, E, 'new-each-time', V) then
+  begin
+    V := Trim8(V);
+    if (V = 'no') or (V = 'false') or (V = '0') then
+      T.Cache := True
+    else if (V <> 'yes') and (V <> 'true') and (V <> '1') and (V <> 'maybe') then
+      Fail(M, E, 'XTSE0020', 'new-each-time="' + LandrixXmlUtf8ToString(V) + '" is neither yes, no nor maybe');
+  end;
   Scope := TScope.Create;
   try
     Scope.NextSlot := FC.GlobalCount;
@@ -7086,7 +7803,8 @@ begin
   if IsXsl(M, E, 'stylesheet') or IsXsl(M, E, 'transform') then
   begin
     { also in an included or imported module }
-    if not Attr(M, E, 'version', V) then
+    { or its shadow attribute (evaluated later, XSLT 3.0 3.13.2) }
+    if not Attr(M, E, 'version', V) and not Attr(M, E, '_version', V) then
       Fail(M, E, 'XTSE0010', 'xsl:stylesheet needs a version attribute');
     Exit;
   end;
@@ -7540,6 +8258,10 @@ begin
     Main.Uri := BaseUri;
     Main.Index := 0;
     FModules.Add(Main);
+    { the stylesheet level of the principal module }
+    SetLength(FLevelOpen, 1);
+    FLevelOpen[0] := True;
+    FLevel := 0;
     CheckRoot(Main);
     CheckModule(Main);
     Collect(Main);
@@ -7616,12 +8338,16 @@ begin
 end;
 
 function XsltCompile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
-  Resolver: TLandrixXmlXsltResolver): TObject;
+  Resolver: TLandrixXmlXsltResolver; const StaticNames: TLandrixXmlUtf8Array;
+  const StaticKinds: TLandrixXmlXPathIntArray; const StaticValues: TLandrixXmlUtf8Array): TObject;
 var
   C: TCompiler;
 begin
   C := TCompiler.Create(Resolver);
   try
+    C.FSuppliedNames := StaticNames;
+    C.FSuppliedKinds := StaticKinds;
+    C.FSuppliedValues := StaticValues;
     Result := C.Run(Tree, BaseUri);
   finally
     C.Free;

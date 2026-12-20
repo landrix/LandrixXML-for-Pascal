@@ -1,0 +1,4 @@
+static text=supplied
+static ?number=5
+static required=yes
+static ?sequence=(1, 2, 3)

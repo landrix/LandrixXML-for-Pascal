@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><r _x="e" plain="{x}"><one>1 2</one><two _xpath-default-namespace="urn:one"/><three>1-2-3</three><seven>{}</seven><six>1</six><four _use-when="false()">late</four><five/></r>

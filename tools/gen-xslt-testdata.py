@@ -10,6 +10,12 @@ is UTC, as the processor's default implicit time zone. The replacement
 base URI, so a case without NAME.xml must not show the base URI of its
 source document (base-uri(/), document-uri(/)).
 
+A case may have parameters in NAME.params, one per line in Saxon's
+command line form: NAME=VALUE (a string) or ?NAME=EXPR (an XPath
+expression), with "static " before a static parameter (the test runner
+sets it before loading the stylesheet; Saxon takes every parameter of
+its command line as static too).
+
   python tools/gen-xslt-testdata.py --java PATH/java.exe --saxon validator-1.6.3-standalone.jar
       [--only NAME[,NAME...]]
 
@@ -66,8 +72,17 @@ def main():
                 if os.path.exists(f):
                     os.remove(f)
             tmp = os.path.join(work, "out", case + ".out")
+            params = []
+            params_file = os.path.join(DATA, case + ".params")
+            if os.path.isfile(params_file):
+                with open(params_file, encoding="utf-8") as f:
+                    for line in f.read().splitlines():
+                        if line.startswith("static "):
+                            line = line[len("static "):]
+                        if line:
+                            params.append(line)
             run = subprocess.run([args.java, "-Duser.timezone=UTC", "-cp", args.saxon, "net.sf.saxon.Transform",
-                                  "-s:" + source, "-xsl:" + os.path.join(DATA, name), "-o:" + tmp],
+                                  "-s:" + source, "-xsl:" + os.path.join(DATA, name), "-o:" + tmp] + params,
                                  capture_output=True)
             if run.returncode == 0:
                 with open(tmp, "rb") as f:
