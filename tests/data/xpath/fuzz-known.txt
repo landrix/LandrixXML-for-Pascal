@@ -8,7 +8,7 @@
 # line;
 # a value or error code difference of an expression the regular expression
 # finds (and whose results match) is counted under CATEGORY instead of as
-# a finding, and listed under it in build/fuzz-xpath/findings.txt. Every
+# a finding, and listed under it in build/fuzz-xpath/findings-SEED.txt. Every
 # entry was checked by hand. Keep the patterns narrow: what they match is
 # not compared.
 #

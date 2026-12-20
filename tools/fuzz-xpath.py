@@ -15,6 +15,7 @@ entries does not count) or the error code.
   python tools/fuzz-xpath.py --exe build/fpc322-win64/LandrixXmlQt3.exe
       --java D:/Bin/jdk-21.0.6+7/bin/java.exe
       --jar .../validator-1.6.3-standalone.jar [--count 5000] [--seed N]
+  python tools/fuzz-xpath.py ... --seeds 61,62   (each seed a process of its own)
   python tools/fuzz-xpath.py --self-test   (the comparison on made-up lines)
 
 Build the helper first (./tools/build.ps1 fpc322-win64 -Program
@@ -43,8 +44,13 @@ here) or "=surrogate escapes" (the same items, but Saxon writes at least
 one character above U+FFFF as an escaped surrogate pair) or "=json white
 space" (the same strings once the white space between JSON tokens is
 removed, white space inside JSON strings kept). Every difference goes
-to build/fuzz-xpath/findings.txt (class or known category, expression,
-both results). The run fails (exit code 1) on a crash or a value
+to build/fuzz-xpath/findings-SEED.txt (class or known category,
+expression, both results); the files a run writes for the helper and the
+oracle lie in build/fuzz-xpath/seed-SEED, so runs with other seeds can
+run at the same time. --seeds runs several seeds in parallel processes
+(the oracle compiled once before), the console output of each in
+build/fuzz-xpath/run-SEED.log, and prints the summary of each; it fails
+if one of them fails. The run fails (exit code 1) on a crash or a value
 difference not in the list, when more than 1 % of the expressions are
 ours-error or saxon-internal, when fewer than 97 % are equal, or when
 the helper ends with another exit code than 0; code and saxon-error are
@@ -55,8 +61,10 @@ import argparse
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import saxonjar  # noqa: E402
@@ -64,6 +72,8 @@ import xdmform  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, "build", "fuzz-xpath")
+# the files of this run (job, results, cases, document): one folder per seed
+RUN = WORK
 KNOWN = os.path.join(ROOT, "tests", "data", "xpath", "fuzz-known.txt")
 
 DOCUMENT = (
@@ -515,8 +525,8 @@ def run_ours(exe, exprs, doc):
     """The helper's result lines per expression ("count N" first, or "error
     CODE ..."/"exception ..."), ["crash"] for a case that did not end, and
     the exit codes of the helper runs that did not crash."""
-    job = os.path.join(WORK, "job.txt")
-    res = os.path.join(WORK, "ours.txt")
+    job = os.path.join(RUN, "job.txt")
+    res = os.path.join(RUN, "ours.txt")
     lines = []
     for i, e in enumerate(exprs):
         lines += ["case c%d" % i, "source " + esc(doc), "profile saxon", "expr " + esc(e), "run"]
@@ -606,7 +616,7 @@ def norm_ours(lines):
 
 
 def run_saxon(args, classes, exprs, doc):
-    cases = os.path.join(WORK, "cases.txt")
+    cases = os.path.join(RUN, "cases.txt")
     with open(cases, "w", encoding="utf-8", newline="\n") as f:
         f.write("nodes value\n")
         for e in exprs:
@@ -942,13 +952,72 @@ MAX_SAXON_INTERNAL = 0.01
 MIN_EQUAL = 0.97
 
 
+def compile_oracle(args):
+    """The oracle's classes in build/fuzz-xpath/classes, compiled again
+    when XPathOracle.java is newer: into a folder of this process first,
+    then moved in (XPathOracle.class, the stamp, last), so that runs
+    started at the same time never write into each other's class files."""
+    classes = os.path.join(WORK, "classes")
+    javac = os.path.join(os.path.dirname(args.java), "javac" + (".exe" if args.java.endswith(".exe") else ""))
+    src = os.path.join(ROOT, "tools", "XPathOracle.java")
+    stamp = os.path.join(classes, "XPathOracle.class")
+    if not os.path.isfile(stamp) or os.path.getmtime(stamp) < os.path.getmtime(src):
+        os.makedirs(classes, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix="classes-", dir=WORK)
+        try:
+            subprocess.run([javac, "-cp", args.jar, "-d", tmp, src], check=True)
+            names = sorted(os.listdir(tmp), key=lambda n: n == "XPathOracle.class")
+            for name in names:
+                os.replace(os.path.join(tmp, name), os.path.join(classes, name))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return classes
+
+
+def run_seeds(args, seeds):
+    """Every seed in a process of its own (this script with --seed), all
+    at once; the summary lines of each, exit code 1 if one fails."""
+    compile_oracle(args)
+    procs = []
+    for seed in seeds:
+        cmd = [sys.executable, os.path.abspath(__file__), "--exe", args.exe, "--java", args.java,
+               "--jar", args.jar, "--count", str(args.count), "--batch", str(args.batch), "--seed", str(seed)]
+        if args.verbose:
+            cmd.append("--verbose")
+        log = os.path.join(WORK, "run-%d.log" % seed)
+        f = open(log, "w", encoding="utf-8", newline="\n")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        procs.append((seed, log, f, subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, env=env)))
+    print("seeds %s: %d expressions each, logs in %s" % (", ".join(str(s) for s in seeds), args.count,
+                                                          os.path.join(WORK, "run-SEED.log")), flush=True)
+    failed = []
+    for seed, log, f, p in procs:
+        code = p.wait()
+        f.close()
+        with open(log, encoding="utf-8", errors="replace") as g:
+            lines = [l for l in g.read().split("\n") if l and not l.endswith(" expressions")]
+        print("\n=== seed %d (exit code %d) ===" % (seed, code))
+        for l in lines[-40:]:
+            print("  " + l)
+        if code != 0:
+            failed.append(seed)
+    print()
+    if failed:
+        print("FAILED: seed %s" % ", ".join(str(s) for s in failed))
+        return 1
+    print("all %d seeds passed" % len(seeds))
+    return 0
+
+
 def main():
+    global RUN
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe")
     ap.add_argument("--java")
     ap.add_argument("--jar")
     ap.add_argument("--count", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--seeds", help="comma-separated seeds, run as parallel processes (instead of --seed)")
     ap.add_argument("--batch", type=int, default=1000)
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--self-test", action="store_true", help="only check the comparison on made-up lines")
@@ -965,14 +1034,18 @@ def main():
                  % (args.exe, os.path.basename(defines)))
     saxonjar.check(args.jar)
     os.makedirs(WORK, exist_ok=True)
-    classes = os.path.join(WORK, "classes")
-    javac = os.path.join(os.path.dirname(args.java), "javac" + (".exe" if args.java.endswith(".exe") else ""))
-    src = os.path.join(ROOT, "tools", "XPathOracle.java")
-    stamp = os.path.join(classes, "XPathOracle.class")
-    if not os.path.isfile(stamp) or os.path.getmtime(stamp) < os.path.getmtime(src):
-        os.makedirs(classes, exist_ok=True)
-        subprocess.run([javac, "-cp", args.jar, "-d", classes, src], check=True)
-    doc = os.path.join(WORK, "doc.xml")
+    if args.seeds is not None:
+        try:
+            seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
+        except ValueError:
+            ap.error("--seeds: comma-separated integers expected")
+        if not seeds or len(set(seeds)) != len(seeds):
+            ap.error("--seeds: one or more different seeds expected")
+        return run_seeds(args, seeds)
+    classes = compile_oracle(args)
+    RUN = os.path.join(WORK, "seed-%d" % args.seed)
+    os.makedirs(RUN, exist_ok=True)
+    doc = os.path.join(RUN, "doc.xml")
     with open(doc, "w", encoding="utf-8", newline="\n") as f:
         f.write(DOCUMENT)
     known = load_known()
@@ -1012,7 +1085,7 @@ def main():
             else:
                 by_kind.setdefault(kind, []).append((e, o, s))
         print("%d / %d expressions" % (min(start + args.batch, len(exprs)), len(exprs)), flush=True)
-    out = os.path.join(WORK, "findings.txt")
+    out = os.path.join(WORK, "findings-%d.txt" % args.seed)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("seed %d, %d expressions\n" % (args.seed, len(exprs)))
         groups = [(k, by_kind.get(k, [])) for k in KINDS] + [("known " + c, l) for c, l in sorted(explained.items())]

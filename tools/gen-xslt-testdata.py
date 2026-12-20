@@ -11,8 +11,11 @@ base URI, so a case without NAME.xml must not show the base URI of its
 source document (base-uri(/), document-uri(/)).
 
   python tools/gen-xslt-testdata.py --java PATH/java.exe --saxon validator-1.6.3-standalone.jar
+      [--only NAME[,NAME...]]
 
-The files are committed; rerun this script when a case changes.
+--only regenerates only the named cases (base names, e.g. functions);
+an unknown name is an error. The files are committed; rerun this script
+when a case changes.
 """
 
 import argparse
@@ -31,7 +34,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--java", required=True)
     ap.add_argument("--saxon", required=True)
+    ap.add_argument("--only", help="comma-separated case names (NAME of NAME.xsl); default: every case")
     args = ap.parse_args()
+    cases = [n[:-4] for n in sorted(os.listdir(DATA)) if n.endswith(".xsl") and not n.startswith("_")]
+    if args.only is not None:
+        only = [n.strip() for n in args.only.split(",") if n.strip()]
+        if not only:
+            sys.exit("--only: no case name")
+        unknown = [n for n in only if n not in cases]
+        if unknown:
+            sys.exit("--only: unknown case %s (no %s in tests/data/xslt)"
+                     % (", ".join(unknown), ", ".join(n + ".xsl" for n in unknown)))
+        cases = [c for c in cases if c in only]
     saxonjar.check(args.saxon)
     with tempfile.TemporaryDirectory(prefix="xslt-testdata-") as work:
         # the replacement source apart from the outputs (an xsl:result-document
@@ -41,10 +55,8 @@ def main():
         empty = os.path.join(work, "src", "doc.xml")
         with open(empty, "w", encoding="utf-8") as f:
             f.write("<doc/>")
-        for name in sorted(os.listdir(DATA)):
-            if not name.endswith(".xsl") or name.startswith("_"):
-                continue
-            case = name[:-4]
+        for case in cases:
+            name = case + ".xsl"
             source = os.path.join(DATA, case + ".xml")
             if not os.path.isfile(source):
                 source = empty
