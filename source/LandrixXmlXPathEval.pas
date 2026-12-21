@@ -410,6 +410,10 @@ type
       one is not kept, a key value that had one is that of the first
       child only (see KeyedStep). Int64: it does not wrap around. }
     FVolatileEvents: Int64;
+    { see SlotFailure, RaisedValue and RaisedMessage }
+    FSlotFailure: string;
+    FRaisedValue: TLandrixXmlXPathSequence;
+    FRaisedMessage: string;
     { the indexes of the steps "name[@attribute = value]" (TKeyIndex, owned
       by FKeyIndexes, found by FKeyTable); forgotten with the node numbers }
     FKeyIndexes: TObjectList;
@@ -863,6 +867,16 @@ type
     { how many lazily bound variables are being evaluated (a caller tells
       a function call made for a global variable from one of its own) }
     property LazyDepth: Integer read FLazyDepth;
+    { the message of the last error that came out of the evaluation of a
+      lazily bound variable (or of its kept error), '' if none: xsl:try
+      does not catch an error of a variable declared outside it (for the
+      XSLT units, not part of the documented API) }
+    property SlotFailure: string read FSlotFailure write FSlotFailure;
+    { the third argument of the last fn:error call and the message of the
+      error it raised (err:value of xsl:catch; for the XSLT units, not
+      part of the documented API) }
+    property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue;
+    property RaisedMessage: string read FRaisedMessage;
     { the compiled form of the expression being evaluated; in a host
       function the caller's (its LookupNamespace resolves a name given as
       a string) }
@@ -919,6 +933,9 @@ type
 function LandrixXmlXPathEmpty: TLandrixXmlXPathSequence;
 function LandrixXmlXPathStringItem(const S: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
 function LandrixXmlXPathNodeItem(Node: Integer): TLandrixXmlXPathSequence;
+{ an xs:QName (Prefix '' for none); for the XSLT units, not part of the
+  documented API yet }
+function LandrixXmlXPathQNameItem(const Uri, Prefix, LocalName: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
 procedure LandrixXmlXPathAppend(var S: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem);
 { Relative resolved against Base (RFC 3986, as fn:resolve-uri; an
   absolute Relative stays as it is); for the XSLT units, not part of the
@@ -1575,6 +1592,12 @@ begin
     Result.Text := LocalName
   else
     Result.Text := Prefix + ':' + LocalName;
+end;
+
+function LandrixXmlXPathQNameItem(const Uri, Prefix, LocalName: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+begin
+  Result := LandrixXmlXPathEmpty;
+  LandrixXmlXPathAppend(Result, QNameItem(Uri, Prefix, LocalName));
 end;
 
 function ItemQName(const Item: TLandrixXmlXPathItem): TQNameValue;
@@ -3918,6 +3941,7 @@ begin
             P^.ErrorLibCode := E.Code;
             P^.ErrorRaised := E is ELandrixXmlXPathRaised;
             P^.ErrorCoercion := E is ELandrixXmlXPathCoercionError;
+            FSlotFailure := P^.ErrorMessage;
             raise;
           end;
           on Exception do
@@ -3951,6 +3975,7 @@ begin
               P^.ErrorLibCode := E.Code;
               P^.ErrorRaised := E is ELandrixXmlXPathRaised;
               P^.ErrorCoercion := E is ELandrixXmlXPathCoercionError;
+              FSlotFailure := P^.ErrorMessage;
               { the declared type's own code (XTTE0570 of XSLT), except
                 for a coercion error and FOTY0013 of atomizing a map or
                 function item, which keep theirs }
@@ -3959,6 +3984,7 @@ begin
               begin
                 P^.ErrorCode := P^.TypeErrorCode;
                 P^.ErrorMessage := P^.TypeErrorCode + ': ' + Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
+                FSlotFailure := P^.ErrorMessage;
                 raise ELandrixXmlXPathError.CreateXPathAt(E.Code, P^.ErrorCode,
                   Copy(P^.ErrorMessage, Length(P^.ErrorCode) + 3, MaxInt), 0, 0);
               end;
@@ -3980,11 +4006,13 @@ begin
       end;
     xssEvaluating:
       begin
+        FSlotFailure := 'XTDE0640: circular definition of variable slot ' + IntToStr(Slot);
         Fail('XTDE0640', 'circular definition of variable slot ' + IntToStr(Slot));
         Result := LandrixXmlXPathEmpty;
       end;
     xssError:
       begin
+        FSlotFailure := P^.ErrorMessage;
         if P^.ErrorRaised then
           raise ELandrixXmlXPathRaised.CreateXPathAt(P^.ErrorLibCode, P^.ErrorCode,
             Copy(P^.ErrorMessage, Length(P^.ErrorCode) + 3, MaxInt), 0, 0)

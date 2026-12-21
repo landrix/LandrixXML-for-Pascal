@@ -47,6 +47,8 @@ uses
 
 const
   XsltNamespace = 'http://www.w3.org/1999/XSL/Transform';
+  { the namespace of the W3C error codes (err:code of xsl:catch) }
+  XsltErrorNamespace = 'http://www.w3.org/2005/xqt-errors';
   { the namespace of the functions the runtime adds (global) }
   XsltInternalNamespace = 'urn:landrix:xslt-internal';
 
@@ -103,7 +105,8 @@ const
   name: true for the instructions and declarations the compiler
   translates, false for those it rejects as unsupported and for the
   XSLT 3.0 instructions not reported before version 3.0 (xsl:map,
-  xsl:map-entry). }
+  xsl:map-entry, xsl:on-empty, xsl:on-non-empty, xsl:where-populated,
+  xsl:try). }
 function XsltElementAvailable(const Local: TLandrixXmlUtf8): Boolean;
 { for the tests: '' if the table of XSLT elements is in order and every
   name of it is found, else what is wrong }
@@ -158,7 +161,8 @@ type
     xskElement, xskAttribute, xskComment, xskProcessingInstruction, xskMessage, xskDocument,
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
-    xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional);
+    xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional,
+    xskTry, xskCatch);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -242,7 +246,7 @@ type
     { xsl:element, xsl:attribute, xsl:processing-instruction: the name and
       namespace; xsl:value-of: the separator; xsl:message: terminate }
     NameAvt: TXsltAvt;
-    NamespaceAvt: TXsltAvt;
+    NamespaceAvt: TXsltAvt; { also the error-code of xsl:message }
     { xsl:value-of, xsl:attribute: the separator }
     Separator: TXsltAvt;
     { the namespaces to resolve a computed name with (xsl:element,
@@ -342,6 +346,13 @@ type
       Body, owned; nil if none); the parameters are in Branches
       (xskVariable with IsParam, owned) }
     Completion: TXsltInstr;
+    { xsl:catch: the name tests of its errors attribute, one per index:
+      the namespace URI (ErrorAnyUri: any namespace) and the local name
+      ('*': any); the first of its seven slots (err:code ...) is Slot.
+      xsl:try: the xsl:catch elements are in Branches (owned) }
+    ErrorUris: TLandrixXmlUtf8Array;
+    ErrorLocals: TLandrixXmlUtf8Array;
+    ErrorAnyUri: array of Boolean;
     constructor Create(AKind: TXsltInstrKind);
     destructor Destroy; override;
   end;
@@ -770,7 +781,7 @@ type
     (CompareStr, for the binary search in XsltElementOf) }
   TXsltElementId = (xelNone,
     xelAccumulator, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelArray, xelAssert, xelAttribute,
-    xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCharacterMap, xelChoose, xelComment,
+    xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCatch, xelCharacterMap, xelChoose, xelComment,
     xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelFallback,
     xelForEach, xelForEachGroup, xelFork, xelFunction, xelGlobalContextItem, xelIf, xelImport,
     xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMapEntry, xelMatchingSubstring, xelMerge, xelMessage,
@@ -803,8 +814,8 @@ const
     instructions all the same. The attribute lists follow XSLT 3.0 (as
     Saxon runs XSLT 2.0 stylesheets). The XSLT 3.0 instructions added
     in the XSLT 3.0 series (xsl:map, xsl:map-entry, xsl:on-empty,
-    xsl:on-non-empty, xsl:where-populated) are not Available until the
-    processor reports version 3.0. }
+    xsl:on-non-empty, xsl:where-populated, xsl:try) are not Available
+    until the processor reports version 3.0. }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
     (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
@@ -829,6 +840,8 @@ const
       Attributes: ''),
     (Name: 'call-template'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' name '),
+    (Name: 'catch'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' select errors '),
     (Name: 'character-map'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: True; Available: True;
       Attributes: ' name use-character-maps '),
     (Name: 'choose'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -942,8 +955,8 @@ const
       Attributes: ' disable-output-escaping '),
     (Name: 'transform'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' id input-type-annotations package-version '),
-    (Name: 'try'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'try'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' select rollback-output '),
     (Name: 'use-package'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
       Attributes: ''),
     (Name: 'value-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -1602,7 +1615,10 @@ type
     function CompileAvt(M: TModule; E: Integer; const Text: TLandrixXmlUtf8; Scope: TScope): TXsltAvt;
     function ParseType(M: TModule; E: Integer; Scope: TScope; out T: TLandrixXmlXPathSequenceType): Boolean;
     function NewInstr(Kind: TXsltInstrKind; M: TModule; E: Integer): TXsltInstr;
-    procedure CompileBody(M: TModule; Parent: Integer; Scope: TScope; Body: TObjectList; First: Integer);
+    procedure CompileBody(M: TModule; Parent: Integer; Scope: TScope; Body: TObjectList; First: Integer;
+      Stop: Integer = -1);
+    procedure CompileTry(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure CompileErrorTests(M: TModule; E: Integer; Instr: TXsltInstr);
     function CompileInstr(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     function CompileLiteral(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     function CompileExtension(M: TModule; E: Integer; Scope: TScope; CheckOthers: Boolean): TXsltInstr;
@@ -4267,11 +4283,13 @@ end;
 
 { The sequence constructor of Parent's children from First on (-1: all);
   the variables declared in it are visible to the instructions after
-  them and leave the scope at its end. With xsl:on-empty or
+  them and leave the scope at its end (Stop: the child it ends before, -1
+  for none). With xsl:on-empty or
   xsl:on-non-empty (XSLT 3.0 8.4) the instructions are put into one
   xskConditional, so that the run evaluates them with a buffer; any other
   sequence constructor runs as it is. }
-procedure TCompiler.CompileBody(M: TModule; Parent: Integer; Scope: TScope; Body: TObjectList; First: Integer);
+procedure TCompiler.CompileBody(M: TModule; Parent: Integer; Scope: TScope; Body: TObjectList; First: Integer;
+  Stop: Integer);
 var
   C, SavedCount, D, Last, Start, K: Integer;
   I, W: TXsltInstr;
@@ -4303,7 +4321,7 @@ begin
     C := M.Tree.FirstChild(Parent)
   else
     C := First;
-  while C >= 0 do
+  while (C >= 0) and (C <> Stop) do
   begin
     case M.Tree.Kind[C] of
       xnkText:
@@ -5117,7 +5135,8 @@ var
 begin
   L := DisplayName(M, E);
   P := M.Tree.Parent[E];
-  while IsXsl(M, P, 'if') or IsXsl(M, P, 'choose') or IsXsl(M, P, 'when') or IsXsl(M, P, 'otherwise') do
+  while IsXsl(M, P, 'if') or IsXsl(M, P, 'choose') or IsXsl(M, P, 'when') or IsXsl(M, P, 'otherwise') or
+    IsXsl(M, P, 'try') or IsXsl(M, P, 'catch') do
     P := M.Tree.Parent[P];
   if not IsXsl(M, P, 'iterate') then
     Fail(M, E, 'XTSE3120', L + ' is not allowed within ' + DisplayName(M, P));
@@ -5127,7 +5146,9 @@ begin
     A := M.Tree.NextSibling[N];
     while A >= 0 do
     begin
-      if (M.Tree.Kind[A] = xnkElement) and not IsXsl(M, A, 'fallback') or (M.Tree.Kind[A] = xnkText) and
+      { the xsl:catch elements after the sequence constructor of xsl:try }
+      if (M.Tree.Kind[A] = xnkElement) and not IsXsl(M, A, 'fallback') and
+        not (IsXsl(M, A, 'catch') and IsXsl(M, M.Tree.Parent[N], 'try')) or (M.Tree.Kind[A] = xnkText) and
         ((Trim8(M.Tree.ValueUtf8(A)) <> '') or PreservesSpace(M.Tree, A)) then
         Fail(M, E, 'XTSE3120', L + ' must be the last instruction of the xsl:iterate body');
       A := M.Tree.NextSibling[A];
@@ -5135,9 +5156,11 @@ begin
     P := M.Tree.Parent[N];
     if IsXsl(M, P, 'iterate') then
       Exit;
-    if IsXsl(M, P, 'if') then
+    { xsl:try: the last instruction of its sequence constructor or of an
+      xsl:catch is in tail position if the xsl:try is }
+    if IsXsl(M, P, 'if') or IsXsl(M, P, 'try') then
       N := P
-    else if IsXsl(M, P, 'when') or IsXsl(M, P, 'otherwise') then
+    else if IsXsl(M, P, 'when') or IsXsl(M, P, 'otherwise') or IsXsl(M, P, 'catch') then
       N := M.Tree.Parent[P]
     else
       Fail(M, E, 'XTSE3120', L + ' must be the last instruction of the xsl:iterate body');
@@ -5164,6 +5187,148 @@ begin
         P.Target := TXsltInstr(It.Branches[J]);
     if P.Target = nil then
       Fail(M, E, 'XTSE3130', 'the xsl:iterate has no parameter ' + LandrixXmlUtf8ToString(P.Name));
+  end;
+end;
+
+{ the name tests of the errors attribute of xsl:catch (* by default): *,
+  prefix:*, *:local, Q with the URI in braces and *, a QName (no prefix: no namespace; the
+  default namespaces do not apply) or an EQName }
+procedure TCompiler.CompileErrorTests(M: TModule; E: Integer; Instr: TXsltInstr);
+var
+  V, T, Uri, Local: TLandrixXmlUtf8;
+  I, K, N: Integer;
+  AnyUri: Boolean;
+begin
+  if not Attr(M, E, 'errors', V) then
+    V := '*';
+  V := Collapse8(V);
+  N := 0;
+  I := 1;
+  while I <= Length(V) do
+  begin
+    K := I;
+    while (K <= Length(V)) and (V[K] <> ' ') do
+      Inc(K);
+    T := Copy(V, I, K - I);
+    I := K + 1;
+    AnyUri := False;
+    Uri := '';
+    if T = '*' then
+    begin
+      AnyUri := True;
+      Local := '*';
+    end
+    else if Copy(T, 1, 2) = '*:' then
+    begin
+      AnyUri := True;
+      Local := Copy(T, 3, MaxInt);
+      if not IsNCName8(Local) then
+        Fail(M, E, 'XTSE0020', 'not a name test in errors: "' + LandrixXmlUtf8ToString(T) + '"');
+    end
+    else if (Length(T) > 2) and (T[Length(T)] = '*') and (T[Length(T) - 1] = '}') and (Copy(T, 1, 2) = 'Q{') then
+    begin
+      Uri := Copy(T, 3, Length(T) - 4);
+      if Pos8('{', Uri) > 0 then
+        Fail(M, E, 'XTSE0020', 'not a name test in errors: "' + LandrixXmlUtf8ToString(T) + '"');
+      Local := '*';
+    end
+    else if (Length(T) > 2) and (T[Length(T)] = '*') and (T[Length(T) - 1] = ':') then
+    begin
+      Local := Copy(T, 1, Length(T) - 2);
+      if not IsNCName8(Local) then
+        Fail(M, E, 'XTSE0020', 'not a name test in errors: "' + LandrixXmlUtf8ToString(T) + '"');
+      if not M.Tree.LookupNamespace(E, Local, Uri) then
+        Fail(M, E, 'XTSE0280', 'the prefix ' + LandrixXmlUtf8ToString(Local) + ' is not declared');
+      Local := '*';
+    end
+    else
+    begin
+      Local := QNameToClark(M, E, T, False);
+      if Copy(Local, 1, 1) = '{' then
+      begin
+        K := Pos8('}', Local);
+        Uri := Copy(Local, 2, K - 2);
+        Local := Copy(Local, K + 1, MaxInt);
+      end;
+    end;
+    SetLength(Instr.ErrorUris, N + 1);
+    SetLength(Instr.ErrorLocals, N + 1);
+    SetLength(Instr.ErrorAnyUri, N + 1);
+    Instr.ErrorUris[N] := Uri;
+    Instr.ErrorLocals[N] := Local;
+    Instr.ErrorAnyUri[N] := AnyUri;
+    Inc(N);
+  end;
+end;
+
+{ xsl:try (XSLT 3.0): select or the sequence constructor before the first
+  xsl:catch (XTSE3140 for both), then xsl:catch and xsl:fallback only
+  (XTSE0010 for anything else and for none of xsl:catch). Each xsl:catch
+  sees the variables err:code, err:description, err:value, err:module,
+  err:line-number, err:column-number and err:additional in seven slots of
+  its own (TRun.DoTry binds them). rollback-output is checked only: the
+  run always keeps the output of xsl:try until it succeeds. }
+procedure TCompiler.CompileTry(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+const
+  ErrNames: array[0..6] of TLandrixXmlUtf8 = ('code', 'description', 'value', 'module', 'line-number',
+    'column-number', 'additional');
+var
+  C, First, K, SavedCount: Integer;
+  Content: Boolean;
+  Catch: TXsltInstr;
+begin
+  Instr.Select := CompileAttr(M, E, 'select', Scope);
+  { yes or no (XTSE0020 for another value) }
+  YesNoAttr(M, E, 'rollback-output');
+  First := -1;
+  Content := False;
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'catch') then
+    begin
+      First := C;
+      Break;
+    end;
+    if (M.Tree.Kind[C] = xnkElement) and not IsXsl(M, C, 'fallback') or (M.Tree.Kind[C] = xnkText) and
+      ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C)) then
+      Content := True;
+    C := M.Tree.NextSibling[C];
+  end;
+  if First < 0 then
+    Fail(M, E, 'XTSE0010', 'xsl:try needs an xsl:catch');
+  if (Instr.Select <> nil) and Content then
+    Fail(M, E, 'XTSE3140', 'xsl:try with a select attribute has xsl:catch and xsl:fallback only');
+  if Instr.Select = nil then
+    CompileBody(M, E, Scope, Instr.Body, -1, First);
+  C := First;
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'catch') then
+    begin
+      Catch := NewInstr(xskCatch, M, C);
+      Instr.Branches.Add(Catch);
+      CompileErrorTests(M, C, Catch);
+      SavedCount := Scope.Count;
+      Catch.Slot := Scope.NextSlot;
+      for K := 0 to High(ErrNames) do
+      begin
+        Scope.Add('err:' + ErrNames[K], XsltClarkOf(XsltErrorNamespace, ErrNames[K]), Scope.NextSlot);
+        Inc(Scope.NextSlot);
+      end;
+      if Scope.NextSlot > Scope.MaxSlot then
+        Scope.MaxSlot := Scope.NextSlot;
+      Catch.Select := CompileAttr(M, C, 'select', Scope);
+      if Catch.Select = nil then
+        CompileBody(M, C, Scope, Catch.Body, -1)
+      else
+        CheckSelectOnly(M, C, 'XTSE3150');
+      Scope.Count := SavedCount;
+    end
+    else if (M.Tree.Kind[C] = xnkElement) and not IsXsl(M, C, 'fallback') or (M.Tree.Kind[C] = xnkText) and
+      ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C)) then
+      Fail(M, C, 'XTSE0010', 'only xsl:catch and xsl:fallback may follow the first xsl:catch of xsl:try');
+    C := M.Tree.NextSibling[C];
   end;
 end;
 
@@ -5207,6 +5372,8 @@ begin
     Fail(M, E, 'XTSE0010', 'xsl:sort is not allowed here');
   if Elem = xelFallback then
     Exit;
+  if Elem = xelCatch then
+    Fail(M, E, 'XTSE0010', 'xsl:catch is allowed in xsl:try only');
   if (Elem = xelMatchingSubstring) or (Elem = xelNonMatchingSubstring) then
     Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:analyze-string only');
   { an element of the table that is not implemented and is no declaration
@@ -5223,6 +5390,11 @@ begin
     begin
       Result := NewInstr(xskIterate, M, E);
       CompileIterate(M, E, Scope, Result);
+    end
+    else if Elem = xelTry then
+    begin
+      Result := NewInstr(xskTry, M, E);
+      CompileTry(M, E, Scope, Result);
     end
     else if Elem = xelBreak then
     begin
@@ -5532,6 +5704,14 @@ begin
         Result.NameAvt := CompileAvt(M, E, V, Scope);
         if Pos8('{', V) = 0 then
           YesNoAttr(M, E, 'terminate');
+      end;
+      { XSLT 3.0: the error code of terminate="yes" (an EQName, or a QName
+        resolved with the namespaces of the instruction, no default
+        namespace) }
+      if Attr(M, E, 'error-code', V) then
+      begin
+        Result.NamespaceAvt := CompileAvt(M, E, V, Scope);
+        ScopeNamespaces(M, E, Result);
       end;
       Result.Select := CompileAttr(M, E, 'select', Scope);
       CompileBody(M, E, Scope, Result.Body, -1);

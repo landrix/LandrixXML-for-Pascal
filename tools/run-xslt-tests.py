@@ -92,8 +92,10 @@ NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
 # cases that need longer: normalize-unicode-008 checks 1,000 lines of
-# NormalizationTest.txt in all four forms (about 50-70 s here)
-SLOW_CASES = {"normalize-unicode-008": 240}
+# NormalizationTest.txt in all four forms (about 50-70 s here);
+# catalog-006b and catalog-007 read the stylesheets of most cases of the
+# suite with document() (about 50 and 80 s here)
+SLOW_CASES = {"normalize-unicode-008": 240, "catalog-006b": 240, "catalog-007": 240}
 
 SPECS = {"XSLT10+", "XSLT20+", "XSLT20"}
 SPECS30 = {"XSLT30+", "XSLT30"}

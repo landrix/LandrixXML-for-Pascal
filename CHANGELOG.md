@@ -23,6 +23,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   without them runs as before; before, they were rejected as unsupported.
   Five places where Saxon applies these rules differently keep the
   specification (README, "XSLT: the specification, not Saxon").
+- `xsl:try` and `xsl:catch` (XSLT 3.0 section 8.3): the output of a
+  failed `xsl:try` is dropped and the first `xsl:catch` whose `errors`
+  name tests match the error code runs instead, with the variables
+  `err:code`, `err:description`, `err:value`, `err:module`,
+  `err:line-number`, `err:column-number` and `err:additional`. Resource
+  limits, unsupported features and errors of global variables read
+  inside are not caught. `xsl:message terminate="yes"` can be caught
+  (its message is `err:value`) and takes the `error-code` attribute.
+  `element-available()` answers false for `xsl:try` and `xsl:catch` until the processor
+  reports XSLT 3.0; before, it was rejected as unsupported.
 
 ## Releases
 

@@ -716,12 +716,13 @@ begin
   Check(XsltElementAvailable(U('iterate')), 'iterate');
   Check(XsltElementAvailable(U('with-param')), 'with-param');
   Check(not XsltElementAvailable(U('matching-substring')), 'matching-substring');
-  Check(not XsltElementAvailable(U('try')), 'try');
   Check(not XsltElementAvailable(U('map')) and not XsltElementAvailable(U('map-entry')),
     'map and map-entry: implemented, not reported before version 3.0');
   Check(not XsltElementAvailable(U('on-empty')) and not XsltElementAvailable(U('on-non-empty')) and
     not XsltElementAvailable(U('where-populated')),
     'on-empty, on-non-empty and where-populated: implemented, not reported before version 3.0');
+  Check(not XsltElementAvailable(U('try')) and not XsltElementAvailable(U('catch')),
+    'try and catch: implemented, not reported before version 3.0');
   Check(not XsltElementAvailable(U('no-such-element')), 'no-such-element');
   Check(not XsltElementAvailable(U('')), 'empty name');
 end;
@@ -750,6 +751,47 @@ begin
     CheckEqualsUtf8(U('7'), T.Messages[0].TextUtf8, 'an attribute');
     CheckEqualsUtf8(U('7x'), T.Messages[1].TextUtf8, 'an attribute and a string');
     CheckEqualsUtf8(U('v'), T.Messages[2].TextUtf8, 'an attribute made in the message');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ xsl:try around xsl:result-document: a result document completed before
+  the error is kept, the one that failed is dropped and its URI is free
+  for the xsl:catch; the output of the failed xsl:try is dropped. }
+procedure TestTryResultDocuments;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output omit-xml-declaration="yes"/><xsl:param name="zero" select="0"/>' +
+    '<xsl:template match="/"><main><xsl:try><dropped/>' +
+    '<xsl:result-document href="a.xml"><a/></xsl:result-document>' +
+    '<xsl:result-document href="b.xml"><b><xsl:value-of select="1 div $zero"/></b></xsl:result-document>' +
+    '<xsl:catch><caught/><xsl:result-document href="b.xml"><c/></xsl:result-document></xsl:catch>' +
+    '</xsl:try></main></xsl:template></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  Doc: TLandrixXmlXsltResultDocument;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(Sheet1), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.BaseOutputUri := U('file:///out/main.xml');
+    CheckEqualsUtf8(U('<main><caught/></main>'), T.TransformToUtf8(Source), 'the principal result');
+    CheckEquals(2, T.ResultDocumentCount, 'two result documents');
+    Doc := T.FindResultDocument(U('file:///out/a.xml'));
+    Check(Doc <> nil, 'the one completed before the error');
+    Doc := T.FindResultDocument(U('file:///out/b.xml'));
+    Check(Doc <> nil, 'the one of xsl:catch');
+    if Doc <> nil then
+      CheckEqualsUtf8(U('<c/>'), Doc.SerializeToUtf8, 'written by xsl:catch');
   finally
     T.Free;
     Source.Free;
@@ -1313,7 +1355,7 @@ const
     '<xsl:output encoding="UTF-16"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
     '<xsl:key name="k" match="a" use="." collation="http://www.w3.org/2013/collation/UCA"/><xsl:template match="/"/>',
-    '<xsl:template match="/"><xsl:try/></xsl:template>',
+    '<xsl:template match="/"><xsl:merge/></xsl:template>',
     '<xsl:import-schema namespace="urn:x"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:result-document validation="strict"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
@@ -2676,6 +2718,7 @@ begin
   RegisterTest('Xslt.ElementTable', TestElementTable);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
   RegisterTest('Xslt.ResultDocuments', TestResultDocuments);
+  RegisterTest('Xslt.TryResultDocuments', TestTryResultDocuments);
   RegisterTest('Xslt.RawOutput', TestRawOutput);
   RegisterTest('Xslt.Rejected', TestRejected);
   RegisterTest('Xslt.RawUnsupported', TestRawUnsupported);

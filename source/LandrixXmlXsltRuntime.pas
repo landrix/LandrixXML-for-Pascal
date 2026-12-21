@@ -273,8 +273,8 @@ type
     (Commit) or to drop them (Discard); while Passing, every event goes to
     Target at once. The base of the receivers of xsl:on-empty and
     xsl:on-non-empty (TConditionalReceiver) and xsl:where-populated
-    (TPopulatedReceiver); a sequence constructor without these
-    instructions runs without one. }
+    (TPopulatedReceiver), and of xsl:try itself (TRun.DoTry); a sequence
+    constructor without these instructions runs without one. }
   TBufferReceiver = class(TReceiver)
   private
     FTarget: TReceiver;
@@ -508,6 +508,10 @@ type
     { the implicit principal result of the json or adaptive method (its
       raw items; nil otherwise) }
     FImplicitSeq: TSequenceReceiver;
+    { xsl:message terminate="yes": the message (err:value of xsl:catch)
+      and the message of the error it raised }
+    FMessageValue: TLandrixXmlXPathSequence;
+    FMessageError: string;
     { per module: static-base-uri() and resolve-uri(.) with its URI }
     FBaseExprs: TObjectList;
     { xs:dateTime?, xs:date?, xs:time? (the first argument of the format
@@ -620,6 +624,9 @@ type
     function DeemedEmpty(const It: TLandrixXmlXPathItem): Boolean;
     procedure DoConditional(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
+    function CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Local, Description: TLandrixXmlUtf8;
+      out Value: TLandrixXmlXPathSequence): TXsltInstr;
+    procedure DoTry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoWherePopulated(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
     procedure DoElement(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -2864,8 +2871,10 @@ begin
           except
             on E: ELandrixXmlError do
             begin
-              { an error while stripping (the stack) is no reading error }
-              if Parsed then
+              { an error while stripping (the stack) is no reading error; a
+                resource limit of the reader stays one (not FODC0002, not
+                caught by xsl:catch) }
+              if Parsed or (E.Code = xecLimit) then
                 raise;
               Entry.Error := 'the document ' + LandrixXmlUtf8ToString(Uri) + ' is not well-formed: ' + E.Message;
             end;
@@ -5084,7 +5093,7 @@ var
   R: TTreeReceiver;
   Seq: TSequenceReceiver;
   I, Index: Integer;
-  Principal: Boolean;
+  Principal, Added: Boolean;
 begin
   { also inside xsl:attribute (Saxon: XTDE1490). Saxon difference:
     result-document-in-attribute }
@@ -5095,6 +5104,7 @@ begin
     Href := Trim8(EvalAvt(Instr, Instr.HrefAvt, Focus));
   Props := nil;
   T := nil;
+  Added := False;
   try
     if Instr.FormatAvt <> nil then
     begin
@@ -5182,6 +5192,7 @@ begin
     if FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0 then
       Fail(Instr, 'XTDE1490', 'a second result document with the URI ' + LandrixXmlUtf8ToString(Uri));
     FResultUris.Add(LandrixXmlUtf8ToKey(Uri));
+    Added := True;
     { in the order the instructions start (a nested one comes after) }
     Index := Integer(FResults.Count);
     T := TLandrixXmlXPathTree.Create;
@@ -5231,6 +5242,9 @@ begin
     else
       FResults.Insert(Index, TLandrixXmlXsltResultDocument.Create(Uri, T, Props));
   except
+    { not written: the URI is free again (an xsl:catch may write it) }
+    if Added then
+      FResultUris.Delete(FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)));
     T.Free;
     Props.Free;
     raise;
@@ -6160,6 +6174,208 @@ begin
   end;
 end;
 
+{ The xsl:catch of xsl:try Instr that takes error E (nil if none): the
+  first whose errors attribute matches its code. Not caught (nil): a
+  limit (xecLimit: depth, stack, size), what is not supported
+  (xecUnsupported, and FOER0000 other than from fn:error), and an error
+  of a global variable read in the xsl:try (the evaluator's SlotFailure:
+  the error belongs to the variable, XSLT 3.0 8.3; local variables are
+  evaluated where they are declared). Uri and Local: the error code (a
+  namespace other than that of the W3C codes is named in front of the
+  message: fn:error, xsl:message error-code); Description: the message
+  without the code and the module; Value: the third argument of fn:error
+  or the message of xsl:message. }
+function TRun.CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Local, Description: TLandrixXmlUtf8;
+  out Value: TLandrixXmlXPathSequence): TXsltInstr;
+var
+  Msg, Tail, Where: string;
+  I, J, P: Integer;
+  C: TXsltInstr;
+  Raised: Boolean;
+begin
+  Result := nil;
+  Uri := XsltErrorNamespace;
+  Local := LandrixXmlStringToUtf8(E.XPathCode);
+  Description := '';
+  Value := LandrixXmlXPathEmpty;
+  if (E.Code = xecLimit) or (E.Code = xecUnsupported) or (E.XPathCode = '') then
+    Exit;
+  Msg := E.Message;
+  if (FEvaluator.SlotFailure <> '') and (Copy(Msg, 1, Length(FEvaluator.SlotFailure)) = FEvaluator.SlotFailure) then
+    Exit;
+  Raised := (FEvaluator.RaisedMessage <> '') and
+    (Copy(Msg, 1, Length(FEvaluator.RaisedMessage)) = FEvaluator.RaisedMessage);
+  if (E.XPathCode = 'FOER0000') and not Raised then
+    Exit;
+  Tail := Copy(Msg, Length(E.XPathCode) + 3, MaxInt);
+  { the module and the position (ELandrixXmlXsltError.CreateXslt): from
+    the last ' in MODULE' on }
+  if (E is ELandrixXmlXsltError) and (ELandrixXmlXsltError(E).ModuleUri <> '') then
+  begin
+    Where := ' in ' + LandrixXmlUtf8ToString(ELandrixXmlXsltError(E).ModuleUri);
+    for I := Length(Tail) - Length(Where) + 1 downto 1 do
+      if Copy(Tail, I, Length(Where)) = Where then
+      begin
+        Tail := Copy(Tail, 1, I - 1);
+        Break;
+      end;
+  end
+  else if (E is ELandrixXmlXsltError) and (E.Line > 0) then
+  begin
+    { no module URI: only the position at the end (ELandrixXmlError.CreateAt) }
+    Where := ' (line ' + IntToStr(E.Line);
+    if E.Column > 0 then
+      Where := Where + ', column ' + IntToStr(E.Column);
+    Where := Where + ')';
+    if (Length(Tail) >= Length(Where)) and (Copy(Tail, Length(Tail) - Length(Where) + 1, Length(Where)) = Where) then
+      Tail := Copy(Tail, 1, Length(Tail) - Length(Where));
+  end;
+  { the namespace in front: Q, the URI in braces, the code }
+  if Copy(Tail, 1, 2) = 'Q{' then
+  begin
+    P := Pos('}', Tail);
+    if (P > 0) and (Copy(Tail, P + 1, Length(E.XPathCode) + 2) = E.XPathCode + ': ') then
+    begin
+      Uri := LandrixXmlStringToUtf8(Copy(Tail, 3, P - 3));
+      Tail := Copy(Tail, P + Length(E.XPathCode) + 3, MaxInt);
+    end;
+  end;
+  Description := LandrixXmlStringToUtf8(Tail);
+  if Raised then
+    Value := FEvaluator.RaisedValue
+  else if (FMessageError <> '') and (Copy(Msg, 1, Length(FMessageError)) = FMessageError) then
+    Value := FMessageValue;
+  for I := 0 to Integer(Instr.Branches.Count) - 1 do
+  begin
+    C := TXsltInstr(Instr.Branches[I]);
+    for J := 0 to Integer(Length(C.ErrorLocals)) - 1 do
+      if (C.ErrorAnyUri[J] or (C.ErrorUris[J] = Uri)) and ((C.ErrorLocals[J] = '*') or (C.ErrorLocals[J] = Local))
+      then
+      begin
+        Result := C;
+        Exit;
+      end;
+  end;
+end;
+
+{ xsl:try (XSLT 3.0 8.3): the value of select or of the sequence
+  constructor goes through a TBufferReceiver and is passed on when it is
+  complete; an error the first matching xsl:catch takes (CatchOf) drops
+  it, and that xsl:catch runs instead with the err:* variables bound.
+  rollback-output="no" is the same (the output can always be dropped).
+  The secondary result documents completed before the error are kept;
+  the messages too. An error of the receiver the result goes to (an
+  attribute after a child) comes when it is passed on, after the
+  xsl:try. }
+procedure TRun.DoTry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  B: TBufferReceiver;
+  Catch: TXsltInstr;
+  Uri, Local, Description, Module: TLandrixXmlUtf8;
+  Value, SavedCurrent, Number: TLandrixXmlXPathSequence;
+  Line, Column, SavedDepth, SavedNode, K: Integer;
+  SavedRule: TXsltRule;
+  SavedTemporary, SavedInFunction, SavedNoNamespaces, SavedBreak: Boolean;
+  It: TLandrixXmlXPathItem;
+begin
+  Catch := nil;
+  Line := 0;
+  Column := 0;
+  Module := '';
+  SavedRule := FRule;
+  SavedCurrent := FCurrent;
+  SavedTemporary := FTemporary;
+  SavedInFunction := FInFunction;
+  SavedNoNamespaces := FNoNamespaces;
+  SavedBreak := FBreak;
+  SavedDepth := FTemplateDepth;
+  SavedNode := FEvaluator.CurrentNode;
+  FEvaluator.SlotFailure := '';
+  B := TBufferReceiver.Create(Self, R);
+  try
+    try
+      if Instr.Select <> nil then
+      begin
+        try
+          DoSequence(Instr, Focus, B);
+        except
+          on E: ELandrixXmlXsltError do
+            raise;
+          on E: ELandrixXmlXPathError do
+            Located(Instr, E);
+        end;
+      end
+      else
+        Exec(Instr.Body, Focus, Mode, B);
+    except
+      on E: ELandrixXmlXPathError do
+      begin
+        Catch := CatchOf(Instr, E, Uri, Local, Description, Value);
+        if Catch = nil then
+          raise;
+        Line := E.Line;
+        Column := E.Column;
+        if E is ELandrixXmlXsltError then
+          Module := ELandrixXmlXsltError(E).ModuleUri;
+      end;
+    end;
+    if Catch = nil then
+    begin
+      B.Commit;
+      Exit;
+    end;
+    { the state the body left behind (the instructions restore theirs
+      when an error passes, these are restored once more) }
+    B.Discard;
+    FRule := SavedRule;
+    FCurrent := SavedCurrent;
+    FTemporary := SavedTemporary;
+    FInFunction := SavedInFunction;
+    FNoNamespaces := SavedNoNamespaces;
+    FBreak := SavedBreak;
+    FTemplateDepth := SavedDepth;
+    FEvaluator.CurrentNode := SavedNode;
+    FArgumentsConverted := False;
+    FDocumentRaw := False;
+    { err:code, err:description, err:value, err:module, err:line-number,
+      err:column-number, err:additional }
+    if Uri = XsltErrorNamespace then
+      FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, 'err', Local))
+    else
+      FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, '', Local));
+    FEvaluator.BindOwnValue(Catch.Slot + 1, LandrixXmlXPathStringItem(Description));
+    FEvaluator.BindOwnValue(Catch.Slot + 2, Value);
+    if Module = '' then
+      FEvaluator.BindOwnValue(Catch.Slot + 3, LandrixXmlXPathEmpty)
+    else
+      FEvaluator.BindOwnValue(Catch.Slot + 3, LandrixXmlXPathStringItem(Module));
+    for K := 0 to 1 do
+    begin
+      Number := LandrixXmlXPathEmpty;
+      if (K = 0) and (Line > 0) or (K = 1) and (Column > 0) then
+      begin
+        It.Kind := xikInteger;
+        It.Node := -1;
+        It.Text := '';
+        It.Payload := nil;
+        if K = 0 then
+          It.Bits := Line
+        else
+          It.Bits := Column;
+        LandrixXmlXPathAppend(Number, It);
+      end;
+      FEvaluator.BindOwnValue(Catch.Slot + 4 + K, Number);
+    end;
+    FEvaluator.BindOwnValue(Catch.Slot + 6, LandrixXmlXPathEmpty);
+  finally
+    B.Free;
+  end;
+  if Catch.Select <> nil then
+    DoSequence(Catch, Focus, R)
+  else
+    Exec(Catch.Body, Focus, Mode, R);
+end;
+
 { xsl:where-populated (XSLT 3.0 8.4.1): the body through a
   TPopulatedReceiver }
 procedure TRun.DoWherePopulated(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -6229,7 +6445,10 @@ end;
 
 procedure TRun.DoMessage(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
-  Text, Terminate: TLandrixXmlUtf8;
+  Text, Terminate, Name, Code, Uri: TLandrixXmlUtf8;
+  Doc: TLandrixXmlXPathSequence;
+  X: ELandrixXmlXsltError;
+  K: Integer;
 begin
   Terminate := 'no';
   { checked before the content runs (Saxon) }
@@ -6244,11 +6463,43 @@ begin
     if (Terminate <> 'yes') and (Terminate <> 'no') then
       Fail(Instr, 'XTDE0030', 'xsl:message: terminate must be yes or no');
   end;
-  Text := FEvaluator.ItemString(ContentDocument(Instr, Focus, Mode).Items[0]);
+  Doc := ContentDocument(Instr, Focus, Mode);
+  Text := FEvaluator.ItemString(Doc.Items[0]);
   FSettings.Messages.Add(TLandrixXmlXsltMessage.Create(Text, Terminate = 'yes', Instr.Module, Instr.Line,
     Instr.Column));
-  if Terminate = 'yes' then
-    Fail(Instr, 'XTMM9000', 'terminated by xsl:message: ' + LandrixXmlUtf8ToString(Text));
+  if Terminate <> 'yes' then
+    Exit;
+  { XSLT 3.0 error-code: an EQName or a QName (no default namespace); a
+    value that is neither, or whose prefix is not declared, leaves
+    XTMM9000. The error code is its local name (as fn:error reports
+    one), a namespace other than that of the W3C codes is named in front
+    of the message (as fn:error does) }
+  Code := 'XTMM9000';
+  Uri := XsltErrorNamespace;
+  if Instr.NamespaceAvt <> nil then
+  begin
+    Name := XsltFormatClark(Trim8(EvalAvt(Instr, Instr.NamespaceAvt, Focus)), Instr.ScopePrefixes,
+      Instr.ScopeUris);
+    if Name <> '' then
+    begin
+      Uri := '';
+      Code := Name;
+      if Name[1] = '{' then
+      begin
+        K := Pos8('}', Name);
+        Uri := Copy(Name, 2, K - 2);
+        Code := Copy(Name, K + 1, MaxInt);
+      end;
+    end;
+  end;
+  Name := '';
+  if Uri <> XsltErrorNamespace then
+    Name := 'Q{' + Uri + '}' + Code + ': ';
+  X := ELandrixXmlXsltError.CreateXslt(xecXslt, LandrixXmlUtf8ToString(Code), LandrixXmlUtf8ToString(Name) +
+    'terminated by xsl:message: ' + LandrixXmlUtf8ToString(Text), Instr.Module, Instr.Line, Instr.Column);
+  FMessageValue := Doc;
+  FMessageError := X.Message;
+  raise X;
 end;
 
 procedure TRun.DoDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -7609,6 +7860,8 @@ begin
       DoConditional(Instr, Focus, Mode, R);
     xskWherePopulated:
       DoWherePopulated(Instr, Focus, Mode, R);
+    xskTry:
+      DoTry(Instr, Focus, Mode, R);
     xskCopy:
       CopyInstr(Instr, Focus, Mode, R);
     xskElement:

@@ -3664,6 +3664,7 @@ var
   T2: TLandrixXmlXPathItemKind;
   OwnTree: TLandrixXmlXPathTree;
   MapArgs: array of TLandrixXmlXPathSequence;
+  Raised: ELandrixXmlXPathError;
 
   function Arg(K: Integer): TLandrixXmlXPathSequence;
   begin
@@ -5303,8 +5304,9 @@ begin
         { the error code is the local name of the QName (as Saxon reports
           it; the message names the namespace too), FOER0000 without one;
           the description must be a string; the third argument is
-          evaluated (its errors come first, as in Saxon) but not reported.
-          XPath 2.0 has no error(()), Saxon (XPath 3.1) does. }
+          evaluated (its errors come first, as in Saxon) and kept with
+          the message of the error (RaisedValue, err:value of
+          xsl:catch). XPath 2.0 has no error(()), Saxon (XPath 3.1) does. }
         Found := (ArgCount > 0) and OptAtom(0, Item);
         if (ArgCount = 1) and not Found and Xp20 then
           Fail('XPTY0004', Name + ': the error code must not be empty');
@@ -5318,13 +5320,16 @@ begin
         T := 'error() was called';
         if ArgCount > 1 then
           T := ReqStrArg(1);
+        FRaisedValue := LandrixXmlXPathEmpty;
         if ArgCount > 2 then
-          Arg(2);
+          FRaisedValue := Arg(2);
         if Found then
-          raise ELandrixXmlXPathRaised.CreateXPath(LandrixXmlUtf8ToString(ItemQName(Item).LocalName),
+          Raised := ELandrixXmlXPathRaised.CreateXPath(LandrixXmlUtf8ToString(ItemQName(Item).LocalName),
             LandrixXmlUtf8ToString('Q{' + ItemQName(Item).NamespaceUri + '}' + ItemQName(Item).LocalName + ': ' + T))
         else
-          raise ELandrixXmlXPathRaised.CreateXPath('FOER0000', LandrixXmlUtf8ToString(T));
+          Raised := ELandrixXmlXPathRaised.CreateXPath('FOER0000', LandrixXmlUtf8ToString(T));
+        FRaisedMessage := Raised.Message;
+        raise Raised;
       end;
     xfnResolveQName:
       begin

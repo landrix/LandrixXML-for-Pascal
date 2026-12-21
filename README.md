@@ -431,7 +431,12 @@ also with the `select` of XSLT 3.0: the item it gives is copied and is
 the focus of the content, none gives nothing, more than one is
 `XTTE3180`),
 `xsl:document`, `xsl:comment`, `xsl:processing-instruction`,
-`xsl:message`, `xsl:number` (also English words, ordinals, `lang` and
+`xsl:message` (with `terminate="yes"` also the `error-code` of XSLT 3.0:
+an EQName or a QName with the namespaces of the instruction, no prefix
+meaning no namespace; a value that is neither leaves `XTMM9000`; the
+error code reported is the local name, as for `fn:error`, a namespace
+other than that of the W3C codes is named in front of the message),
+`xsl:number` (also English words, ordinals, `lang` and
 `letter-value`; Saxon HE numbers in English whatever the language),
 `xsl:function`, `xsl:for-each-group`,
 `use-when` (and `xsl:use-when` on literal result elements; evaluated
@@ -468,8 +473,9 @@ and `json-doc()` (UTF-8, UTF-16, UTF-32, ISO-8859-1; another encoding
 raises FOUT1190; decoded as the XPath evaluator decodes its text
 resources), `function-available()`,
 `element-available()` (true for what this subset translates, but
-false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`
-and `xsl:where-populated` while `xsl:version` is `2.0`),
+false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
+`xsl:where-populated`, `xsl:try` and `xsl:catch` while `xsl:version` is
+`2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -612,11 +618,37 @@ constructor is kept back only where one of these instructions needs it:
 with `xsl:on-empty` or `xsl:on-non-empty`, until the first non-vacuous
 item, or to its end when an `xsl:on-non-empty` comes before that item;
 in `xsl:where-populated`, an element at its top until the element's
-first child comes. Without them nothing is kept back (cases `on-empty-*`,
+first child comes. Without them (and without `xsl:try`, see below)
+nothing is kept back (cases `on-empty-*`,
 `on-non-empty-*`, `where-populated-*`). Saxon applies these rules
 differently in five places; this library keeps the specification (see
 [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon),
 marks `on-empty-separator` to `where-populated-empty-node`).
+`xsl:try` and `xsl:catch` of XSLT 3.0 (section 8.3) catch dynamic
+errors: the value of `select` or of the sequence constructor before the
+first `xsl:catch` (both: `XTSE3140`) is kept back until it is complete;
+on an error the first `xsl:catch` whose `errors` name tests (`*`,
+`prefix:*`, `*:local`, `Q{uri}*`, a QName without prefix in no
+namespace, an EQName; default `*`) match the code drops it and gives its
+own result (`select` or content, both: `XTSE3150`) with the variables
+`err:code`, `err:description`, `err:value` (the third argument of
+`fn:error`, the message of `xsl:message terminate="yes"`), `err:module`,
+`err:line-number`, `err:column-number` (of the instruction that failed)
+and `err:additional` (empty); without a match the error goes on.
+`rollback-output="no"` is accepted and works as `yes` (the output can
+always be dropped). Not caught: resource limits (`MaxDepth`,
+`MaxTemplateDepth`, `MaxStackBytes` and the like, also a limit of
+the reader while `document()` loads a document), what is not supported
+(`xecUnsupported`, and `FOER0000` other than from `fn:error`, such as a
+relative `href` of `xsl:result-document` without a base output URI),
+and an error of a global variable or parameter read
+inside the `xsl:try` (the error belongs to the declaration). Secondary
+result documents completed before the error are kept, messages too; an
+`xsl:result-document` that failed frees its URI. An error in passing the
+result on to its parent (an attribute after a child element) comes
+after the `xsl:try` and is not caught. `xsl:break` and
+`xsl:next-iteration` may be the last instruction of an `xsl:try` or
+`xsl:catch` in tail position (cases `try-*`, `err-try-*`).
 Shadow attributes (an attribute `_name` on an XSLT element, XSLT 3.0
 section 3.13.2) are static value templates evaluated when the stylesheet
 is loaded; the value replaces the attribute `name` (which is then
@@ -2063,8 +2095,8 @@ Differences from Xerces, also on purpose:
   an initial template or mode starts with the template
   `xsl:initial-template`; static parameters are set before the
   stylesheet is loaded).
-  7,358 of them pass and 74 more raise an error where one is expected,
-  but with another code. 442 use an instruction or option that is not
+  7,408 of them pass and 72 more raise an error where one is expected,
+  but with another code. 388 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a

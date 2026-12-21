@@ -494,6 +494,7 @@ backwards/backwards-041 pass
 backwards/backwards-042 pass
 backwards/backwards-043 pass
 backwards/backwards-044 pass
+backwards/backwards-045 pass
 base-uri/base-uri-001 pass
 base-uri/base-uri-002 pass
 base-uri/base-uri-003 pass
@@ -748,6 +749,7 @@ call-template/call-template-0106 pass
 call-template/call-template-0107 pass
 call-template/call-template-0108 pass
 call-template/call-template-0109 pass
+call-template/call-template-0110 pass
 call-template/call-template-0111 pass
 call-template/call-template-0401 pass
 call-template/call-template-0401a wrong-code
@@ -782,6 +784,7 @@ castable/castable-003 pass
 castable/castable-004 pass
 catalog/catalog-002 pass
 catalog/catalog-003 pass
+catalog/catalog-007 pass
 catalog/catalog-008 pass
 character-map/character-map-001 pass
 character-map/character-map-002 pass
@@ -1249,6 +1252,8 @@ disable-output-escaping/doe-0176c pass
 disable-output-escaping/doe-0176d pass
 disable-output-escaping/doe-0176e pass
 disable-output-escaping/doe-0184 pass
+disable-output-escaping/doe-0190 pass
+disable-output-escaping/doe-0191 pass
 disable-output-escaping/doe-0201 pass
 disable-output-escaping/doe-0401 pass
 disable-output-escaping/doe-0403 pass
@@ -1538,6 +1543,7 @@ error/error-0640g pass
 error/error-0640h pass
 error/error-0640k pass
 error/error-0640l pass
+error/error-0640m pass
 error/error-0640o-1 pass
 error/error-0640o-2 pass
 error/error-0640p pass
@@ -1689,7 +1695,7 @@ error/error-1390c pass
 error/error-1400a pass
 error/error-1400b pass
 error/error-1400c pass
-error/error-1420a wrong-code
+error/error-1420a pass
 error/error-1425a wrong-code
 error/error-1428a wrong-code
 error/error-1430a pass
@@ -1706,7 +1712,7 @@ error/error-1480b pass
 error/error-1490a pass
 error/error-1490b pass
 error/error-1490c pass
-error/error-1495a wrong-code
+error/error-1495a pass
 error/error-1500a wrong-code
 error/error-1560a pass
 error/error-1560b pass
@@ -1717,6 +1723,8 @@ error/error-3120a pass
 error/error-3125a pass
 error/error-3125b pass
 error/error-3130a pass
+error/error-3140a pass
+error/error-3150a pass
 error/error-3180a pass
 error/error-3185a pass
 error/error-3240a pass
@@ -1741,6 +1749,7 @@ error/error-3480a wrong-code
 error/error-3500a wrong-code
 error/error-3510a wrong-code
 error/error-3520a pass
+error/error-3530a pass
 error/error-9000a pass
 error/error-FOAR0001a pass
 error/error-FOAR0001b pass
@@ -2329,6 +2338,7 @@ higher-order-functions/higher-order-functions-063 pass
 higher-order-functions/higher-order-functions-064 pass
 higher-order-functions/higher-order-functions-065 pass
 higher-order-functions/higher-order-functions-066 pass
+higher-order-functions/higher-order-functions-067 pass
 higher-order-functions/higher-order-functions-068 pass
 higher-order-functions/higher-order-functions-070 pass
 higher-order-functions/higher-order-functions-071 pass
@@ -2432,6 +2442,8 @@ iterate/iterate-031 pass
 iterate/iterate-032 pass
 iterate/iterate-033 pass
 iterate/iterate-034 pass
+iterate/iterate-035 pass
+iterate/iterate-036 pass
 iterate/iterate-037 pass
 iterate/iterate-038 pass
 iterate/iterate-039 pass
@@ -2616,6 +2628,7 @@ maps/maps-005 pass
 maps/maps-006 pass
 maps/maps-007 pass
 maps/maps-008 pass
+maps/maps-009 pass
 maps/maps-010 pass
 maps/maps-011 pass
 maps/maps-012 pass
@@ -2655,6 +2668,7 @@ maps/maps-906j pass
 maps/maps-906k pass
 maps/maps-906l pass
 maps/maps-907 pass
+maps/maps-908 pass
 maps/maps-909 pass
 match/match-001 pass
 match/match-002 pass
@@ -2964,6 +2978,7 @@ message/message-0406 pass
 message/message-0407 pass
 message/message-0408 pass
 message/message-0409 pass
+message/message-0501 pass
 mode/mode-0001 pass
 mode/mode-0003 pass
 mode/mode-0005 pass
@@ -3015,6 +3030,7 @@ mode/mode-1417 pass
 mode/mode-1419 pass
 mode/mode-1421 pass
 mode/mode-1423 pass
+mode/mode-1425 pass
 mode/mode-1431 pass
 mode/mode-1433 pass
 mode/mode-1434 pass
@@ -6856,7 +6872,38 @@ template/template-004 pass
 template/template-005 pass
 template/template-006 pass
 transform/transform-001 wrong-code
+try/try-001 pass
+try/try-002 pass
+try/try-003 pass
+try/try-006 pass
+try/try-007 pass
+try/try-008 pass
+try/try-009 pass
+try/try-010 pass
+try/try-011 pass
 try/try-013 pass
+try/try-014 pass
+try/try-016 pass
+try/try-018 pass
+try/try-019 pass
+try/try-020 pass
+try/try-021 pass
+try/try-022 pass
+try/try-023 pass
+try/try-024 pass
+try/try-028 pass
+try/try-029 pass
+try/try-030 pass
+try/try-031 pass
+try/try-032 pass
+try/try-035 pass
+try/try-036 pass
+try/try-037 pass
+try/try-038 pass
+try/try-039 pass
+try/try-040 pass
+try/try-041 pass
+try/try-042 pass
 tunnel/tunnel-0101 pass
 tunnel/tunnel-0102 pass
 tunnel/tunnel-0103 pass
@@ -6976,6 +7023,7 @@ type/type-0401 pass
 unparsed-text-lines/unparsed-text-lines-001 pass
 unparsed-text-lines/unparsed-text-lines-002 pass
 unparsed-text-lines/unparsed-text-lines-003 pass
+unparsed-text-lines/unparsed-text-lines-004 pass
 unparsed-text-lines/unparsed-text-lines-005 pass
 unparsed-text-lines/unparsed-text-lines-006 pass
 unparsed-text/unparsed-text-17 pass
