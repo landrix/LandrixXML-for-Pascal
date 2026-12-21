@@ -7,6 +7,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `xsl:on-empty`, `xsl:on-non-empty` and `xsl:where-populated` (XSLT 3.0
+  section 8.4): `xsl:on-empty` gives the result of its sequence
+  constructor when the other instructions give only vacuous items (which
+  are dropped then; it must be the last instruction apart from
+  `xsl:fallback`, else `XTSE0010`),
+  `xsl:on-non-empty` gives its result only when they give a non-vacuous
+  item, `xsl:where-populated` drops the items deemed empty (elements and
+  documents without children, empty attributes, comments and text,
+  atomic values with an empty string value, empty maps).
+  `element-available()` answers false for them until the processor
+  reports XSLT 3.0. A sequence constructor
+  without them runs as before; before, they were rejected as unsupported.
+  Five places where Saxon applies these rules differently keep the
+  specification (README, "XSLT: the specification, not Saxon").
+
 ## Releases
 
 - [0.6.3](docs/changelog/0.6.3.md) - 2026-12-20

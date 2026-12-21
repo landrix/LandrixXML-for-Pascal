@@ -34,7 +34,9 @@ regular expression), assert-serialization (the text, or after
 normalizing white space), error (the code, or any), all-of, any-of,
 not, assert-result-document (the same assertions on a result document).
 The others (messages, warnings, typed results) count as
-assertion-unsupported.
+assertion-unsupported, and so does a case that passes only if the
+assertions this library's XPath cannot evaluate (XPST0003, XPST0010:
+the namespace axis) are taken as true.
 
 Outcomes: pass; wrong-code (an error was expected, another code came);
 fail (with our error code or "value"); unsupported (the processor
@@ -85,7 +87,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "4"
+HARNESS_VERSION = "5"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -766,13 +768,19 @@ def expected_codes(el):
     return set()
 
 
+# the static errors of an assertion this library's XPath cannot evaluate:
+# a syntax error of its parser (XPST0003) or the namespace axis, which it
+# does not support (XPST0010)
+UNEVALUABLE = ("error XPST0003", "error XPST0010")
+
+
 def unparsed_only(case, r):
-    """True if the result passes when the assertions that did not parse
-    (XPST0003) are taken as true"""
-    if not any(v.startswith("error XPST0003") for v in r["checks"].values()):
+    """True if the result passes when the assertions that could not be
+    evaluated (UNEVALUABLE) are taken as true"""
+    if not any(v.startswith(UNEVALUABLE) for v in r["checks"].values()):
         return False
     r2 = dict(r)
-    r2["checks"] = {n: ("true" if v.startswith("error XPST0003") else v) for n, v in r["checks"].items()}
+    r2["checks"] = {n: ("true" if v.startswith(UNEVALUABLE) else v) for n, v in r["checks"].items()}
     return all(check(e, r2, case) for e in case.result)
 
 
@@ -799,10 +807,10 @@ def judge(case, r):
     if all(check(e, r, case) for e in case.result):
         case.outcome = "pass"
     elif unparsed_only(case, r):
-        # an assertion in the syntax of XPath 3.0 or later (e.g. the operator
-        # "!"), which the checks, run with this library's XPath, cannot
-        # parse; only if the result would pass with those taken as true
-        case.outcome, case.detail = "assertion-unsupported", "assertion beyond XPath 2.0"
+        # an assertion the checks, run with this library's XPath, cannot
+        # evaluate (UNEVALUABLE); only if the result would pass with those
+        # taken as true
+        case.outcome, case.detail = "assertion-unsupported", "assertion beyond this library's XPath"
     else:
         case.outcome = "fail"
         case.detail = "value" if not codes or len(case.result) > 1 or local(case.result[0]) != "error" \

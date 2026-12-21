@@ -158,7 +158,7 @@ type
     xskElement, xskAttribute, xskComment, xskProcessingInstruction, xskMessage, xskDocument,
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
-    xskNextIteration, xskMap, xskMapEntry);
+    xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -802,8 +802,9 @@ const
     elements; they are recognized (and rejected as not supported) as
     instructions all the same. The attribute lists follow XSLT 3.0 (as
     Saxon runs XSLT 2.0 stylesheets). The XSLT 3.0 instructions added
-    in the XSLT 3.0 series (xsl:map, xsl:map-entry) are not Available
-    until the processor reports version 3.0. }
+    in the XSLT 3.0 series (xsl:map, xsl:map-entry, xsl:on-empty,
+    xsl:on-non-empty, xsl:where-populated) are not Available until the
+    processor reports version 3.0. }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
     (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
@@ -905,10 +906,10 @@ const
       'lang letter-value ordinal start-at grouping-separator grouping-size '),
     (Name: 'on-completion'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: True;
       Attributes: ' select '),
-    (Name: 'on-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
-    (Name: 'on-non-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'on-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' select '),
+    (Name: 'on-non-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' select '),
     (Name: 'otherwise'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' '),
     (Name: 'output'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -951,8 +952,8 @@ const
       Attributes: ' name select as static visibility '),
     (Name: 'when'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' test '),
-    (Name: 'where-populated'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'where-populated'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' '),
     (Name: 'with-param'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' name select as tunnel '));
 
@@ -4266,14 +4267,38 @@ end;
 
 { The sequence constructor of Parent's children from First on (-1: all);
   the variables declared in it are visible to the instructions after
-  them and leave the scope at its end. }
+  them and leave the scope at its end. With xsl:on-empty or
+  xsl:on-non-empty (XSLT 3.0 8.4) the instructions are put into one
+  xskConditional, so that the run evaluates them with a buffer; any other
+  sequence constructor runs as it is. }
 procedure TCompiler.CompileBody(M: TModule; Parent: Integer; Scope: TScope; Body: TObjectList; First: Integer);
 var
-  C, SavedCount, D, Last: Integer;
-  I: TXsltInstr;
+  C, SavedCount, D, Last, Start, K: Integer;
+  I, W: TXsltInstr;
   S: TLandrixXmlUtf8;
+  Conditional, AfterEmpty, Owns: Boolean;
+
+  procedure Add(Instr: TXsltInstr);
+  begin
+    { xsl:on-empty is followed by xsl:fallback (not compiled) only: no
+      instruction, literal result element or significant text }
+    if AfterEmpty then
+    begin
+      Instr.Free;
+      Fail(M, C, 'XTSE0010', 'xsl:on-empty must be the last instruction of a sequence constructor');
+    end;
+    Body.Add(Instr);
+    if Instr.Kind in [xskOnEmpty, xskOnNonEmpty] then
+      Conditional := True;
+    if Instr.Kind = xskOnEmpty then
+      AfterEmpty := True;
+  end;
+
 begin
   SavedCount := Scope.Count;
+  Start := Integer(Body.Count);
+  Conditional := False;
+  AfterEmpty := False;
   if First < 0 then
     C := M.Tree.FirstChild(Parent)
   else
@@ -4299,8 +4324,8 @@ begin
           if (Trim8(S) <> '') or PreservesSpace(M.Tree, Last) then
           begin
             I := NewInstr(xskText, M, C);
+            Add(I);
             I.Text := S;
-            Body.Add(I);
             if ExpandText(M, Parent) then
               CompileText(M, Parent, I, Scope);
           end;
@@ -4315,7 +4340,7 @@ begin
           else
             I := CompileLiteral(M, C, Scope);
           if I <> nil then
-            Body.Add(I);
+            Add(I);
         end;
     else
       { comments and processing instructions of the stylesheet }
@@ -4323,6 +4348,21 @@ begin
     C := M.Tree.NextSibling[C];
   end;
   Scope.Count := SavedCount;
+  if Conditional then
+  begin
+    W := NewInstr(xskConditional, M, Parent);
+    Owns := Body.OwnsObjects;
+    Body.OwnsObjects := False;
+    try
+      for K := Start to Integer(Body.Count) - 1 do
+        W.Body.Add(Body[K]);
+      for K := Integer(Body.Count) - 1 downto Start do
+        Body.Delete(K);
+    finally
+      Body.OwnsObjects := Owns;
+    end;
+    Body.Add(W);
+  end;
 end;
 
 { The namespaces a literal result element copies: those in scope at E but
@@ -5381,6 +5421,29 @@ begin
       Result.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
       { xsl:fallback is allowed here (XSLT 3.0), as in Saxon }
       CheckSelectOnly(M, E, 'XTSE3185');
+    end
+    else if (Elem = xelOnEmpty) or (Elem = xelOnNonEmpty) then
+    begin
+      { XSLT 3.0: the content model of xsl:sequence in XSLT 3.0, the value
+        of select or of the sequence constructor (XTSE3185 for both;
+        xsl:fallback is allowed); CompileBody puts them into an
+        xskConditional }
+      if Elem = xelOnEmpty then
+        Result := NewInstr(xskOnEmpty, M, E)
+      else
+        Result := NewInstr(xskOnNonEmpty, M, E);
+      Result.Select := CompileAttr(M, E, 'select', Scope);
+      if Result.Select = nil then
+        CompileBody(M, E, Scope, Result.Body, -1)
+      else
+        CheckSelectOnly(M, E, 'XTSE3185');
+    end
+    else if Elem = xelWherePopulated then
+    begin
+      { XSLT 3.0: the items of the sequence constructor that are not
+        deemed empty }
+      Result := NewInstr(xskWherePopulated, M, E);
+      CompileBody(M, E, Scope, Result.Body, -1);
     end
     else if Elem = xelCopyOf then
     begin

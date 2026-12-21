@@ -130,6 +130,13 @@ type
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); virtual;
     { a namespace node declared even where the scope has it already }
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); virtual;
+    { the base URI of the next node made at the top of a sequence, and the
+      static base URI of the xsl:copy-of whose items are copied (see
+      TSequenceReceiver; ignored by the others) }
+    procedure SetNextBase(const Uri: TLandrixXmlUtf8); virtual;
+    procedure SetCopyBase(const Uri: TLandrixXmlUtf8); virtual;
+    { the items end up in a sequence (a TSequenceReceiver), not in a tree }
+    function KeepsItems: Boolean; virtual;
   end;
 
   { builds Tree (BeginBuild called by the creator) }
@@ -239,8 +246,121 @@ type
     procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
-    procedure SetNextBase(const Uri: TLandrixXmlUtf8);
+    procedure SetNextBase(const Uri: TLandrixXmlUtf8); override;
+    procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
+    function KeepsItems: Boolean; override;
     property Items: TLandrixXmlXPathSequence read FItems;
+  end;
+
+  { the events a TBufferReceiver keeps }
+  TBufferEventKind = (bekStartElement, bekNamespaceNode, bekForceNamespace, bekAttribute, bekCharacters,
+    bekRawCharacters, bekComment, bekProcessingInstruction, bekEndElement, bekAddItem, bekCopyItem,
+    bekNextBase, bekCopyBase, bekCall);
+
+  TBufferEvent = record
+    Kind: TBufferEventKind;
+    { the strings of the event, in the order of its parameters }
+    A, B, C, D: TLandrixXmlUtf8;
+    Item: TLandrixXmlXPathItem;
+    { AddItem, CopyItem: copy-namespaces="no" of the instruction that gave
+      the item (TRun.FNoNamespaces), restored when it is passed on }
+    NoNamespaces: Boolean;
+    { bekCall: the index of an instruction (see TRun.DoConditional) }
+    Index: Integer;
+  end;
+
+  { Keeps the events of a receiver to pass them on to Target later
+    (Commit) or to drop them (Discard); while Passing, every event goes to
+    Target at once. The base of the receivers of xsl:on-empty and
+    xsl:on-non-empty (TConditionalReceiver) and xsl:where-populated
+    (TPopulatedReceiver); a sequence constructor without these
+    instructions runs without one. }
+  TBufferReceiver = class(TReceiver)
+  private
+    FTarget: TReceiver;
+    FEvents: array of TBufferEvent;
+    FCount: Integer;
+    FPassing: Boolean;
+    { the elements open in the events so far (kept or passed on) }
+    FDepth: Integer;
+    function Add(Kind: TBufferEventKind): Integer;
+  public
+    constructor Create(ARun: TRun; ATarget: TReceiver);
+    procedure StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8); override;
+    procedure NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8); override;
+    procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
+    procedure Characters(const S: TLandrixXmlUtf8); override;
+    procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure Comment(const S: TLandrixXmlUtf8); override;
+    procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
+    procedure EndElement; override;
+    procedure AddItem(const It: TLandrixXmlXPathItem); override;
+    procedure CopyItem(const It: TLandrixXmlXPathItem); override;
+    procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
+    procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
+    procedure SetNextBase(const Uri: TLandrixXmlUtf8); override;
+    procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
+    function KeepsItems: Boolean; override;
+    { a place for the instruction with this index (kept, never passed on;
+      see IsCall) }
+    procedure AddCall(Index: Integer);
+    function IsCall(I: Integer): Boolean;
+    function CallIndex(I: Integer): Integer;
+    { passes the event I kept on to Target (not a call) }
+    procedure Replay(I: Integer);
+    { passes the events kept on to Target (calls are skipped) and drops
+      them }
+    procedure Commit;
+    procedure Discard;
+    property Count: Integer read FCount;
+  end;
+
+  { The ordinary instructions of a sequence constructor with xsl:on-empty
+    or xsl:on-non-empty (XSLT 3.0 8.4.2, 8.4.3): their events are kept
+    until a non-vacuous item comes at the top (Found), then passed on to
+    Target as they come; with a call of xsl:on-non-empty kept before it
+    (Calls), all of them are kept to the end (TRun.DoConditional). }
+  TConditionalReceiver = class(TBufferReceiver)
+  private
+    FFound: Boolean;
+    FCalls: Integer;
+    procedure Top(NonVacuous: Boolean);
+  public
+    procedure StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8); override;
+    procedure NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8); override;
+    procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
+    procedure Characters(const S: TLandrixXmlUtf8); override;
+    procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure Comment(const S: TLandrixXmlUtf8); override;
+    procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
+    procedure AddItem(const It: TLandrixXmlXPathItem); override;
+    procedure CopyItem(const It: TLandrixXmlXPathItem); override;
+    procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
+  end;
+
+  { xsl:where-populated (XSLT 3.0 8.4.1): an item at the top that is
+    deemed empty is dropped; an element at the top is kept until its first
+    child comes (then passed on) or it ends without one (then dropped) }
+  TPopulatedReceiver = class(TBufferReceiver)
+  private
+    { the element kept: its last content was an atomic value (the next
+      one is separated by a space, which is a child) }
+    FLastAtomic: Boolean;
+    procedure Promote;
+    function IsChild(const It: TLandrixXmlXPathItem): Boolean;
+  public
+    procedure StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8); override;
+    procedure NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8); override;
+    procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
+    procedure Characters(const S: TLandrixXmlUtf8); override;
+    procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure Comment(const S: TLandrixXmlUtf8); override;
+    procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
+    procedure EndElement; override;
+    procedure AddItem(const It: TLandrixXmlXPathItem); override;
+    procedure CopyItem(const It: TLandrixXmlXPathItem); override;
+    procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
+    procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
   end;
 
   { a parameter value supplied to a template }
@@ -496,6 +616,12 @@ type
     function ImplicitWritten: Boolean;
     procedure DoMap(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoMapEntry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    function Vacuous(const It: TLandrixXmlXPathItem): Boolean;
+    function DeemedEmpty(const It: TLandrixXmlXPathItem): Boolean;
+    procedure DoConditional(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+      R: TReceiver);
+    procedure DoWherePopulated(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+      R: TReceiver);
     procedure DoElement(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoAttribute(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function InstrText(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TLandrixXmlUtf8;
@@ -717,6 +843,29 @@ end;
 procedure TReceiver.ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8);
 begin
   NamespaceNode(Prefix, Uri);
+end;
+
+{ the default implementations ignore their parameter }
+{$IFDEF FPC}
+  {$PUSH}
+  {$WARN 5024 OFF}
+{$ENDIF}
+
+procedure TReceiver.SetNextBase(const Uri: TLandrixXmlUtf8);
+begin
+end;
+
+procedure TReceiver.SetCopyBase(const Uri: TLandrixXmlUtf8);
+begin
+end;
+
+{$IFDEF FPC}
+  {$POP}
+{$ENDIF}
+
+function TReceiver.KeepsItems: Boolean;
+begin
+  Result := False;
 end;
 
 { the scope; a pending element is completed first (its namespace fixup:
@@ -1413,6 +1562,16 @@ begin
   FHasNextBase := True;
 end;
 
+procedure TSequenceReceiver.SetCopyBase(const Uri: TLandrixXmlUtf8);
+begin
+  CopyBase := Uri;
+end;
+
+function TSequenceReceiver.KeepsItems: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TSequenceReceiver.StartNode;
 begin
   FTreeBase := BaseUri;
@@ -1576,6 +1735,665 @@ begin
   end;
   B := FRun.AddTree(T);
   LandrixXmlXPathAppend(FItems, LandrixXmlXPathNodeItem(B).Items[0]);
+end;
+
+{ --- buffers: xsl:on-empty, xsl:on-non-empty, xsl:where-populated ------------------- }
+
+constructor TBufferReceiver.Create(ARun: TRun; ATarget: TReceiver);
+begin
+  inherited Create(ARun);
+  FTarget := ATarget;
+end;
+
+function TBufferReceiver.Add(Kind: TBufferEventKind): Integer;
+begin
+  if FCount >= Length(FEvents) then
+    SetLength(FEvents, 2 * FCount + 8);
+  Result := FCount;
+  FEvents[Result].Kind := Kind;
+  Inc(FCount);
+end;
+
+procedure TBufferReceiver.StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  Inc(FDepth);
+  if FPassing then
+    FTarget.StartElement(Uri, Prefix, Local)
+  else
+  begin
+    N := Add(bekStartElement);
+    FEvents[N].A := Uri;
+    FEvents[N].B := Prefix;
+    FEvents[N].C := Local;
+  end;
+end;
+
+procedure TBufferReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.NamespaceNode(Prefix, Uri)
+  else
+  begin
+    N := Add(bekNamespaceNode);
+    FEvents[N].A := Prefix;
+    FEvents[N].B := Uri;
+  end;
+end;
+
+procedure TBufferReceiver.ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.ForceNamespace(Prefix, Uri)
+  else
+  begin
+    N := Add(bekForceNamespace);
+    FEvents[N].A := Prefix;
+    FEvents[N].B := Uri;
+  end;
+end;
+
+procedure TBufferReceiver.Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.Attribute(Uri, Prefix, Local, Value)
+  else
+  begin
+    N := Add(bekAttribute);
+    FEvents[N].A := Uri;
+    FEvents[N].B := Prefix;
+    FEvents[N].C := Local;
+    FEvents[N].D := Value;
+  end;
+end;
+
+procedure TBufferReceiver.Characters(const S: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.Characters(S)
+  else
+  begin
+    N := Add(bekCharacters);
+    FEvents[N].A := S;
+  end;
+end;
+
+procedure TBufferReceiver.RawCharacters(const S: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.RawCharacters(S)
+  else
+  begin
+    N := Add(bekRawCharacters);
+    FEvents[N].A := S;
+  end;
+end;
+
+procedure TBufferReceiver.Comment(const S: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.Comment(S)
+  else
+  begin
+    N := Add(bekComment);
+    FEvents[N].A := S;
+  end;
+end;
+
+procedure TBufferReceiver.ProcessingInstruction(const Target, S: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.ProcessingInstruction(Target, S)
+  else
+  begin
+    N := Add(bekProcessingInstruction);
+    FEvents[N].A := Target;
+    FEvents[N].B := S;
+  end;
+end;
+
+procedure TBufferReceiver.EndElement;
+begin
+  Dec(FDepth);
+  if FPassing then
+    FTarget.EndElement
+  else
+    Add(bekEndElement);
+end;
+
+procedure TBufferReceiver.AddItem(const It: TLandrixXmlXPathItem);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.AddItem(It)
+  else
+  begin
+    N := Add(bekAddItem);
+    FEvents[N].Item := It;
+    FEvents[N].NoNamespaces := FRun.FNoNamespaces;
+  end;
+end;
+
+procedure TBufferReceiver.CopyItem(const It: TLandrixXmlXPathItem);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.CopyItem(It)
+  else
+  begin
+    N := Add(bekCopyItem);
+    FEvents[N].Item := It;
+    FEvents[N].NoNamespaces := FRun.FNoNamespaces;
+  end;
+end;
+
+procedure TBufferReceiver.SetNextBase(const Uri: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.SetNextBase(Uri)
+  else
+  begin
+    N := Add(bekNextBase);
+    FEvents[N].A := Uri;
+  end;
+end;
+
+procedure TBufferReceiver.SetCopyBase(const Uri: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.SetCopyBase(Uri)
+  else
+  begin
+    N := Add(bekCopyBase);
+    FEvents[N].A := Uri;
+  end;
+end;
+
+function TBufferReceiver.KeepsItems: Boolean;
+begin
+  Result := FTarget.KeepsItems;
+end;
+
+{ Target's namespaces and those of the elements kept that are still open
+  (their names, namespace nodes and attribute prefixes; the namespace
+  fixup of Target may still give one of them another prefix) }
+procedure TBufferReceiver.InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array);
+var
+  Levels: array of Integer;
+  NsPrefixes, NsUris: TLandrixXmlUtf8Array;
+  I, J, K, N, Level: Integer;
+
+  procedure Put(const P, U: TLandrixXmlUtf8);
+  begin
+    if N >= Length(Levels) then
+    begin
+      SetLength(Levels, 2 * N + 4);
+      SetLength(NsPrefixes, 2 * N + 4);
+      SetLength(NsUris, 2 * N + 4);
+    end;
+    Levels[N] := Level;
+    NsPrefixes[N] := P;
+    NsUris[N] := U;
+    Inc(N);
+  end;
+
+begin
+  FTarget.InheritedNamespaces(Prefixes, Uris);
+  if FPassing or (FDepth = 0) then
+    Exit;
+  Levels := nil;
+  NsPrefixes := nil;
+  NsUris := nil;
+  N := 0;
+  Level := 0;
+  for I := 0 to FCount - 1 do
+    case FEvents[I].Kind of
+      bekStartElement:
+        begin
+          Inc(Level);
+          Put(FEvents[I].B, FEvents[I].A);
+        end;
+      bekNamespaceNode, bekForceNamespace:
+        if Level > 0 then
+          Put(FEvents[I].A, FEvents[I].B);
+      bekAttribute:
+        if (Level > 0) and (FEvents[I].B <> '') then
+          Put(FEvents[I].B, FEvents[I].A);
+      bekEndElement:
+        begin
+          while (N > 0) and (Levels[N - 1] = Level) do
+            Dec(N);
+          Dec(Level);
+        end;
+    end;
+  for I := 0 to N - 1 do
+  begin
+    K := -1;
+    for J := 0 to Integer(Length(Prefixes)) - 1 do
+      if Prefixes[J] = NsPrefixes[I] then
+        K := J;
+    if K < 0 then
+    begin
+      K := Integer(Length(Prefixes));
+      SetLength(Prefixes, K + 1);
+      SetLength(Uris, K + 1);
+      Prefixes[K] := NsPrefixes[I];
+    end;
+    Uris[K] := NsUris[I];
+  end;
+end;
+
+procedure TBufferReceiver.AddCall(Index: Integer);
+var
+  N: Integer;
+begin
+  N := Add(bekCall);
+  FEvents[N].Index := Index;
+end;
+
+function TBufferReceiver.IsCall(I: Integer): Boolean;
+begin
+  Result := FEvents[I].Kind = bekCall;
+end;
+
+function TBufferReceiver.CallIndex(I: Integer): Integer;
+begin
+  Result := FEvents[I].Index;
+end;
+
+procedure TBufferReceiver.Replay(I: Integer);
+var
+  Saved: Boolean;
+begin
+  case FEvents[I].Kind of
+    bekStartElement:
+      FTarget.StartElement(FEvents[I].A, FEvents[I].B, FEvents[I].C);
+    bekNamespaceNode:
+      FTarget.NamespaceNode(FEvents[I].A, FEvents[I].B);
+    bekForceNamespace:
+      FTarget.ForceNamespace(FEvents[I].A, FEvents[I].B);
+    bekAttribute:
+      FTarget.Attribute(FEvents[I].A, FEvents[I].B, FEvents[I].C, FEvents[I].D);
+    bekCharacters:
+      FTarget.Characters(FEvents[I].A);
+    bekRawCharacters:
+      FTarget.RawCharacters(FEvents[I].A);
+    bekComment:
+      FTarget.Comment(FEvents[I].A);
+    bekProcessingInstruction:
+      FTarget.ProcessingInstruction(FEvents[I].A, FEvents[I].B);
+    bekEndElement:
+      FTarget.EndElement;
+    bekAddItem, bekCopyItem:
+      begin
+        Saved := FRun.FNoNamespaces;
+        FRun.FNoNamespaces := FEvents[I].NoNamespaces;
+        try
+          if FEvents[I].Kind = bekAddItem then
+            FTarget.AddItem(FEvents[I].Item)
+          else
+            FTarget.CopyItem(FEvents[I].Item);
+        finally
+          FRun.FNoNamespaces := Saved;
+        end;
+      end;
+    bekNextBase:
+      FTarget.SetNextBase(FEvents[I].A);
+    bekCopyBase:
+      FTarget.SetCopyBase(FEvents[I].A);
+  else
+    { bekCall: run by the owner }
+  end;
+end;
+
+procedure TBufferReceiver.Commit;
+var
+  I: Integer;
+begin
+  for I := 0 to FCount - 1 do
+    Replay(I);
+  Discard;
+end;
+
+procedure TBufferReceiver.Discard;
+begin
+  FEvents := nil;
+  FCount := 0;
+end;
+
+{ the first non-vacuous item at the top: the events kept so far (vacuous
+  items) are passed on, the others pass at once; not with a call kept }
+procedure TConditionalReceiver.Top(NonVacuous: Boolean);
+begin
+  if NonVacuous and not FFound then
+  begin
+    FFound := True;
+    if FCalls = 0 then
+    begin
+      Commit;
+      FPassing := True;
+    end;
+  end;
+end;
+
+procedure TConditionalReceiver.StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(True);
+  inherited StartElement(Uri, Prefix, Local);
+end;
+
+procedure TConditionalReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(True);
+  inherited NamespaceNode(Prefix, Uri);
+end;
+
+procedure TConditionalReceiver.ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(True);
+  inherited ForceNamespace(Prefix, Uri);
+end;
+
+procedure TConditionalReceiver.Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(True);
+  inherited Attribute(Uri, Prefix, Local, Value);
+end;
+
+{ a zero-length text node is vacuous }
+procedure TConditionalReceiver.Characters(const S: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(S <> '');
+  inherited Characters(S);
+end;
+
+procedure TConditionalReceiver.RawCharacters(const S: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(S <> '');
+  inherited RawCharacters(S);
+end;
+
+procedure TConditionalReceiver.Comment(const S: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(True);
+  inherited Comment(S);
+end;
+
+procedure TConditionalReceiver.ProcessingInstruction(const Target, S: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(True);
+  inherited ProcessingInstruction(Target, S);
+end;
+
+procedure TConditionalReceiver.AddItem(const It: TLandrixXmlXPathItem);
+begin
+  if (FDepth = 0) and not FFound then
+    Top(not FRun.Vacuous(It));
+  inherited AddItem(It);
+end;
+
+procedure TConditionalReceiver.CopyItem(const It: TLandrixXmlXPathItem);
+begin
+  if (FDepth = 0) and not FFound then
+    Top(not FRun.Vacuous(It));
+  inherited CopyItem(It);
+end;
+
+{ the element kept has a child: it is passed on, and its content passes }
+procedure TPopulatedReceiver.Promote;
+begin
+  if not FPassing then
+  begin
+    Commit;
+    FPassing := True;
+  end;
+end;
+
+{ whether It (in the element kept) makes a child of it (as TTreeReceiver
+  adds it: an array flattened, an atomic value after another one
+  separated by a space, a document by its children) }
+function TPopulatedReceiver.IsChild(const It: TLandrixXmlXPathItem): Boolean;
+var
+  Members: TLandrixXmlXPathSequence;
+  T: TLandrixXmlXPathTree;
+  I, Base: Integer;
+begin
+  Result := True;
+  if It.Kind = xikArray then
+  begin
+    { a child only from a member (none from [], [()] or ['']; a
+      zero-length string after another atomic value still makes the space
+      between them). Saxon difference: where-populated-array }
+    Members := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Members, It);
+    Members := LandrixXmlXPathFlattenArrays(FRun.Evaluator, Members);
+    for I := 0 to Members.Count - 1 do
+      if IsChild(Members.Items[I]) then
+        Exit;
+    Result := False;
+  end
+  else if It.Kind in LandrixXmlXPathFunctionItemKinds then
+    { not allowed in a tree: Target raises the error }
+    Exit
+  else if It.Kind = xikNode then
+  begin
+    FLastAtomic := False;
+    T := FRun.Evaluator.TreeOfNode(It.Node, Base);
+    I := It.Node - Base;
+    case T.Kind[I] of
+      xnkDocument:
+        Result := T.FirstChild(I) >= 0;
+      xnkAttribute:
+        Result := False;
+      xnkText:
+        Result := T.ValueUtf8(I) <> '';
+    end;
+  end
+  else
+  begin
+    { a zero-length string makes a zero-length text node, which is no
+      child, unless a space separates it from an atomic value before it.
+      Saxon difference: where-populated-atomic }
+    Result := FLastAtomic or (FRun.Evaluator.ItemString(It) <> '');
+    FLastAtomic := True;
+  end;
+end;
+
+procedure TPopulatedReceiver.StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    FLastAtomic := False
+  else
+    Promote;
+  inherited StartElement(Uri, Prefix, Local);
+end;
+
+{ at the top: an item, kept with the events before it (base URIs) or
+  dropped with them }
+procedure TPopulatedReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
+begin
+  inherited NamespaceNode(Prefix, Uri);
+  if FDepth = 0 then
+  begin
+    if Uri = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8);
+begin
+  inherited ForceNamespace(Prefix, Uri);
+  if FDepth = 0 then
+  begin
+    if Uri = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8);
+begin
+  inherited Attribute(Uri, Prefix, Local, Value);
+  if FDepth = 0 then
+  begin
+    if Value = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.Characters(const S: TLandrixXmlUtf8);
+begin
+  if (FDepth > 0) and not FPassing then
+  begin
+    if S <> '' then
+      Promote
+    else
+      FLastAtomic := False;
+  end;
+  inherited Characters(S);
+  if FDepth = 0 then
+  begin
+    if S = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.RawCharacters(const S: TLandrixXmlUtf8);
+begin
+  if (FDepth > 0) and not FPassing then
+  begin
+    if S <> '' then
+      Promote
+    else
+      FLastAtomic := False;
+  end;
+  inherited RawCharacters(S);
+  if FDepth = 0 then
+  begin
+    if S = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+{ in the element kept, a comment or processing instruction is a child,
+  also an empty one (only an element or document node without children
+  is deemed empty for that element). Saxon difference:
+  where-populated-empty-node }
+procedure TPopulatedReceiver.Comment(const S: TLandrixXmlUtf8);
+begin
+  if FDepth > 0 then
+    Promote;
+  inherited Comment(S);
+  if FDepth = 0 then
+  begin
+    if S = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.ProcessingInstruction(const Target, S: TLandrixXmlUtf8);
+begin
+  if FDepth > 0 then
+    Promote;
+  inherited ProcessingInstruction(Target, S);
+  if FDepth = 0 then
+  begin
+    if S = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+{ the element at the top ends: dropped without a child }
+procedure TPopulatedReceiver.EndElement;
+begin
+  if (FDepth = 1) and not FPassing then
+  begin
+    Discard;
+    FDepth := 0;
+    Exit;
+  end;
+  inherited EndElement;
+  if FDepth = 0 then
+    FPassing := False;
+end;
+
+procedure TPopulatedReceiver.AddItem(const It: TLandrixXmlXPathItem);
+begin
+  if (FDepth > 0) and not FPassing and IsChild(It) then
+    Promote;
+  inherited AddItem(It);
+  if FDepth = 0 then
+  begin
+    if FRun.DeemedEmpty(It) then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.CopyItem(const It: TLandrixXmlXPathItem);
+begin
+  if (FDepth > 0) and not FPassing and IsChild(It) then
+    Promote;
+  inherited CopyItem(It);
+  if FDepth = 0 then
+  begin
+    if FRun.DeemedEmpty(It) then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+{ asked where content follows (a copy without its namespaces): the element
+  kept has a child }
+procedure TPopulatedReceiver.InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array);
+begin
+  if FDepth > 0 then
+    Promote;
+  inherited InheritedNamespaces(Prefixes, Uris);
 end;
 
 { --- the run ------------------------------------------------------------------------ }
@@ -2978,8 +3796,7 @@ var
   A: TXsltAttributeTemplate;
 begin
   { an element at the top of a sequence: the instruction's static base }
-  if R is TSequenceReceiver then
-    TSequenceReceiver(R).SetNextBase(Instr.BaseUri);
+  R.SetNextBase(Instr.BaseUri);
   R.StartElement(Instr.NamespaceUri, Instr.Prefix, Instr.LocalName);
   for I := 0 to Integer(Length(Instr.NsPrefixes)) - 1 do
     R.NamespaceNode(Instr.NsPrefixes[I], Instr.NsUris[I]);
@@ -3478,11 +4295,11 @@ begin
       begin
         { a copy at the top of a sequence has the original's base URI (none
           if it has none) }
-        if R is TSequenceReceiver then
+        if R.KeepsItems then
         begin
           if not LandrixXmlXPathNodeBaseUri(T, I, Uri) then
             Uri := '';
-          TSequenceReceiver(R).SetNextBase(Uri);
+          R.SetNextBase(Uri);
         end;
         R.StartElement(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I));
         { copy-namespaces="no": only the namespaces the names need }
@@ -4024,7 +4841,7 @@ begin
         try
           Doc.BeginBuild(True);
           D := TTreeReceiver.Create(Self, Doc, True);
-          D.FRawFails := not (R is TSequenceReceiver);
+          D.FRawFails := not R.KeepsItems;
           try
             BuiltInApply(Instr, Node, False, Mode, Params, D);
             D.Finish;
@@ -4040,11 +4857,11 @@ begin
       end;
     xnkElement:
       begin
-        if R is TSequenceReceiver then
+        if R.KeepsItems then
         begin
           if not LandrixXmlXPathNodeBaseUri(T, I, Uri) then
             Uri := '';
-          TSequenceReceiver(R).SetNextBase(Uri);
+          R.SetNextBase(Uri);
         end;
         R.StartElement(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I));
         T.InScopeNamespacesUtf8(I, Prefixes, Uris);
@@ -4085,7 +4902,7 @@ begin
         { as xsl:copy-of; a copied xml:base resolved against the base URI of
           the original's parent (no instruction gives a static one), as in
           Saxon }
-        if R is TSequenceReceiver then
+        if R.KeepsItems then
         begin
           Uri := '';
           if T.Parent[Focus.Node - Base] >= 0 then
@@ -4095,7 +4912,7 @@ begin
           end
           else
             Uri := T.BaseUri;
-          TSequenceReceiver(R).CopyBase := Uri;
+          R.SetCopyBase(Uri);
         end;
         R.Item(LandrixXmlXPathNodeItem(Focus.Node).Items[0], True);
       end;
@@ -5125,8 +5942,7 @@ var
   Saved: Boolean;
 begin
   S := Eval(Instr, Instr.Select, Focus);
-  if R is TSequenceReceiver then
-    TSequenceReceiver(R).CopyBase := Instr.BaseUri;
+  R.SetCopyBase(Instr.BaseUri);
   Saved := FNoNamespaces;
   FNoNamespaces := Instr.NoNamespaces;
   try
@@ -5208,13 +6024,163 @@ begin
   R.Item(LandrixXmlXPathMakeMap([Key.Items[0]], [Value], FEvaluator), False);
 end;
 
+{ XSLT 3.0 8.4.2: a zero-length text node, a document node without
+  children, an atomic value whose string is empty, an array whose
+  flattened members are vacuous. Two zero-length strings are vacuous
+  items: the space between them is added only where a tree is built, so
+  it does not count before xsl:on-empty. Saxon difference:
+  on-empty-separator }
+function TRun.Vacuous(const It: TLandrixXmlXPathItem): Boolean;
+var
+  T: TLandrixXmlXPathTree;
+  Members: TLandrixXmlXPathSequence;
+  I, Base: Integer;
+begin
+  Result := False;
+  if It.Kind = xikNode then
+  begin
+    T := FEvaluator.TreeOfNode(It.Node, Base);
+    I := It.Node - Base;
+    if T.Kind[I] = xnkText then
+      Result := T.ValueUtf8(I) = ''
+    else if T.Kind[I] = xnkDocument then
+      Result := T.FirstChild(I) < 0;
+  end
+  else if It.Kind = xikArray then
+  begin
+    Members := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Members, It);
+    Members := LandrixXmlXPathFlattenArrays(FEvaluator, Members);
+    for I := 0 to Members.Count - 1 do
+      if not Vacuous(Members.Items[I]) then
+        Exit;
+    Result := True;
+  end
+  else if not (It.Kind in LandrixXmlXPathFunctionItemKinds) then
+    Result := FEvaluator.ItemString(It) = '';
+end;
+
+{ XSLT 3.0 8.4.1: a document or element node without children, another
+  node whose string value is empty, an atomic value whose string is
+  empty, an empty map, an array whose flattened members are deemed empty }
+function TRun.DeemedEmpty(const It: TLandrixXmlXPathItem): Boolean;
+var
+  T: TLandrixXmlXPathTree;
+  Members: TLandrixXmlXPathSequence;
+  Keys: TLandrixXmlXPathItems;
+  Values: TLandrixXmlXPathSequences;
+  I, Base: Integer;
+begin
+  Result := False;
+  if It.Kind = xikNode then
+  begin
+    T := FEvaluator.TreeOfNode(It.Node, Base);
+    I := It.Node - Base;
+    if T.Kind[I] in [xnkDocument, xnkElement] then
+      Result := T.FirstChild(I) < 0
+    else
+      Result := T.ValueUtf8(I) = '';
+  end
+  else if It.Kind = xikArray then
+  begin
+    Members := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Members, It);
+    Members := LandrixXmlXPathFlattenArrays(FEvaluator, Members);
+    for I := 0 to Members.Count - 1 do
+      if not DeemedEmpty(Members.Items[I]) then
+        Exit;
+    Result := True;
+  end
+  else if It.Kind = xikMap then
+  begin
+    LandrixXmlXPathMapEntries(FEvaluator, It, Keys, Values);
+    Result := Length(Keys) = 0;
+  end
+  else if It.Kind <> xikFunction then
+    Result := FEvaluator.ItemString(It) = '';
+end;
+
+{ a sequence constructor with xsl:on-empty or xsl:on-non-empty (XSLT 3.0
+  8.4.4): the ordinary instructions in order, their events kept by a
+  TConditionalReceiver until a non-vacuous item comes (to the end when an
+  xsl:on-non-empty came before that item); an xsl:on-non-empty before it
+  is kept as a call and run when the events are passed on, one after it
+  runs where it is; without a non-vacuous item the events are
+  passed on (no xsl:on-empty) or dropped for xsl:on-empty }
+procedure TRun.DoConditional(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+  R: TReceiver);
+var
+  B: TConditionalReceiver;
+  C, Empty: TXsltInstr;
+  I: Integer;
+begin
+  Empty := nil;
+  B := TConditionalReceiver.Create(Self, R);
+  try
+    for I := 0 to Integer(Instr.Body.Count) - 1 do
+    begin
+      C := TXsltInstr(Instr.Body[I]);
+      if C.Kind = xskOnEmpty then
+        Empty := C
+      else if C.Kind = xskOnNonEmpty then
+      begin
+        if B.FPassing then
+          ExecInstr(C, Focus, Mode, R)
+        else if B.FFound then
+          ExecInstr(C, Focus, Mode, B)
+        else
+        begin
+          B.AddCall(I);
+          Inc(B.FCalls);
+        end;
+      end
+      else
+        ExecInstr(C, Focus, Mode, B);
+    end;
+    if B.FFound then
+    begin
+      for I := 0 to B.Count - 1 do
+        if B.IsCall(I) then
+          ExecInstr(TXsltInstr(Instr.Body[B.CallIndex(I)]), Focus, Mode, R)
+        else
+          B.Replay(I);
+    end
+    else if Empty <> nil then
+    begin
+      { the value of xsl:on-empty replaces the vacuous items, also in a
+        typed variable or function result. Saxon difference:
+        on-empty-typed-result }
+      B.Discard;
+      ExecInstr(Empty, Focus, Mode, R);
+    end
+    else
+      B.Commit;
+  finally
+    B.Free;
+  end;
+end;
+
+{ xsl:where-populated (XSLT 3.0 8.4.1): the body through a
+  TPopulatedReceiver }
+procedure TRun.DoWherePopulated(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+  R: TReceiver);
+var
+  B: TPopulatedReceiver;
+begin
+  B := TPopulatedReceiver.Create(Self, R);
+  try
+    Exec(Instr.Body, Focus, Mode, B);
+  finally
+    B.Free;
+  end;
+end;
+
 procedure TRun.DoElement(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   Uri, Prefix, Local: TLandrixXmlUtf8;
 begin
   ComputedName(Instr, Focus, True, Uri, Prefix, Local);
-  if R is TSequenceReceiver then
-    TSequenceReceiver(R).SetNextBase(Instr.BaseUri);
+  R.SetNextBase(Instr.BaseUri);
   R.StartElement(Uri, Prefix, Local);
   if Instr.UseSets <> nil then
     DoUseAttributeSets(Instr.UseSets, Focus, Mode, R);
@@ -6632,8 +7598,17 @@ begin
           FRule := SavedRule;
         end;
       end;
-    xskSequence, xskCopyOf:
-      DoSequence(Instr, Focus, R);
+    xskSequence, xskCopyOf, xskOnEmpty, xskOnNonEmpty:
+      { xsl:on-empty and xsl:on-non-empty (run by DoConditional) with a
+        sequence constructor or select }
+      if Instr.Select <> nil then
+        DoSequence(Instr, Focus, R)
+      else
+        Exec(Instr.Body, Focus, Mode, R);
+    xskConditional:
+      DoConditional(Instr, Focus, Mode, R);
+    xskWherePopulated:
+      DoWherePopulated(Instr, Focus, Mode, R);
     xskCopy:
       CopyInstr(Instr, Focus, Mode, R);
     xskElement:

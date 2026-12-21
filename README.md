@@ -468,7 +468,8 @@ and `json-doc()` (UTF-8, UTF-16, UTF-32, ISO-8859-1; another encoding
 raises FOUT1190; decoded as the XPath evaluator decodes its text
 resources), `function-available()`,
 `element-available()` (true for what this subset translates, but
-false for `xsl:map` and `xsl:map-entry` while `xsl:version` is `2.0`),
+false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`
+and `xsl:where-populated` while `xsl:version` is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -593,6 +594,29 @@ adaptive output as with the xml method; Saxon
 writes `_170_` for such a character there (see
 [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon),
 mark `adaptive-comment-encoding`).
+`xsl:on-empty`, `xsl:on-non-empty` and `xsl:where-populated` of XSLT 3.0
+(section 8.4) make content depending on what a sequence constructor
+gives. `xsl:on-empty` (`select` or content; it must be the last
+instruction of its sequence constructor, only `xsl:fallback` may follow,
+else `XTSE0010`) gives the result of the sequence constructor when the
+other instructions give only vacuous items (zero-length text nodes,
+atomic values whose string value is empty, documents without children,
+arrays of them); those
+items are dropped then. `xsl:on-non-empty` gives its result in its place
+only when they give a non-vacuous item. `xsl:where-populated` drops the
+items deemed empty: an element or document without children (attributes
+do not count), another node with an empty string value, an atomic
+value whose string value is empty, an empty map, an array of such
+items. The output of a sequence
+constructor is kept back only where one of these instructions needs it:
+with `xsl:on-empty` or `xsl:on-non-empty`, until the first non-vacuous
+item, or to its end when an `xsl:on-non-empty` comes before that item;
+in `xsl:where-populated`, an element at its top until the element's
+first child comes. Without them nothing is kept back (cases `on-empty-*`,
+`on-non-empty-*`, `where-populated-*`). Saxon applies these rules
+differently in five places; this library keeps the specification (see
+[XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon),
+marks `on-empty-separator` to `where-populated-empty-node`).
 Shadow attributes (an attribute `_name` on an XSLT element, XSLT 3.0
 section 3.13.2) are static value templates evaluated when the stylesheet
 is loaded; the value replaces the attribute `name` (which is then
@@ -793,6 +817,35 @@ without such a comment and on a comment without an entry.
   Saxon reports `XPST0010`; `xsl:use-when` on it is `XTSE0150` whatever
   its value, where Saxon accepts `true()` and reports `XPST0010` for
   `false()` (mark `simplified-root`).
+- Two zero-length strings before `xsl:on-empty` (`<xsl:sequence
+  select="$p, $p"/>` with `$p` the string `''`) are vacuous items, so
+  only the content of `xsl:on-empty` is written (XSLT 3.0 section 8.4.2;
+  the space between the strings is added only where a tree is built);
+  Saxon writes that space and then the content of `xsl:on-empty` (case
+  `tests/data/xslt/on-empty-separator`, our result in its `.ours` file)
+  (mark `on-empty-separator`).
+- In a typed variable or function result (`as="item()*"`), the value of
+  `xsl:on-empty` replaces the vacuous items before it (a zero-length text
+  node, a document node without children), as in any other sequence
+  constructor; Saxon keeps those items and adds the value after them
+  (case `tests/data/xslt/on-empty-typed-result`, our result in its
+  `.ours` file) (mark `on-empty-typed-result`).
+- In `xsl:where-populated`, an element whose content is a zero-length
+  string (`<xsl:sequence select="''"/>`) has no child and is dropped
+  (XSLT 3.0 section 8.4.1: an element without children is deemed empty);
+  Saxon keeps it (case `tests/data/xslt/where-populated-atomic`, our
+  result in its `.ours` file) (mark `where-populated-atomic`).
+- In `xsl:where-populated`, an element whose content is an array without
+  a member that makes a child (`[]`, `[()]`, `['']`) has no child and is
+  dropped, also with an attribute; Saxon keeps it (case
+  `tests/data/xslt/where-populated-array`, our result in its `.ours`
+  file) (mark `where-populated-array`).
+- In `xsl:where-populated`, an element whose only child is an empty
+  comment or processing instruction has a child and is kept (only an
+  element or document node without children is deemed empty, the rule
+  is not applied to its children); Saxon drops it (case
+  `tests/data/xslt/where-populated-empty-node`, our result in its `.ours`
+  file) (mark `where-populated-empty-node`).
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
@@ -2010,12 +2063,14 @@ Differences from Xerces, also on purpose:
   an initial template or mode starts with the template
   `xsl:initial-template`; static parameters are set before the
   stylesheet is loaded).
-  7,244 of them pass and 74 more raise an error where one is expected,
-  but with another code. 560 use an instruction or option that is not
+  7,358 of them pass and 74 more raise an error where one is expected,
+  but with another code. 442 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
-  such, and 61 expect a result the harness cannot check and are not run (an assertion on
+  such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a
-  result). The test set `unicode-90` is left out: its cases never pass
+  result, which are not run, or an assertion on the namespace axis, which
+  the library's XPath does not have; such a case counts only if its other
+  assertions pass). The test set `unicode-90` is left out: its cases never pass
   the parameter the stylesheet needs. The passing cases are a baseline
   for the CI.
 - The [W3C XML Schema Test Suite](https://github.com/w3c/xsdtests)

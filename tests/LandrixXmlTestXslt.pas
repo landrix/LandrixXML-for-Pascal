@@ -719,6 +719,9 @@ begin
   Check(not XsltElementAvailable(U('try')), 'try');
   Check(not XsltElementAvailable(U('map')) and not XsltElementAvailable(U('map-entry')),
     'map and map-entry: implemented, not reported before version 3.0');
+  Check(not XsltElementAvailable(U('on-empty')) and not XsltElementAvailable(U('on-non-empty')) and
+    not XsltElementAvailable(U('where-populated')),
+    'on-empty, on-non-empty and where-populated: implemented, not reported before version 3.0');
   Check(not XsltElementAvailable(U('no-such-element')), 'no-such-element');
   Check(not XsltElementAvailable(U('')), 'empty name');
 end;
