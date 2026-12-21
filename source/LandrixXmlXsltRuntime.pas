@@ -83,6 +83,8 @@ type
       to the principal result also when xsl:result-document makes it }
     OutputNames: TLandrixXmlUtf8Array;
     OutputValues: TLandrixXmlUtf8Array;
+    { xsl:assert is evaluated (XSLT 3.0; else it does nothing) }
+    EnableAssertions: Boolean;
     procedure AddParameter(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
       Tree: TLandrixXmlXPathTree);
   end;
@@ -635,6 +637,10 @@ type
     procedure DoProcessingInstruction(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
     procedure DoMessage(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
+    procedure DoAssert(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
+    procedure DoSourceDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+      R: TReceiver);
+    function ContextChecked(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathFocus;
     procedure DoDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoApplyTemplates(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
@@ -654,6 +660,8 @@ type
     procedure CheckStack(Local: Pointer; const Module: TLandrixXmlUtf8; Line, Column: Integer);
     procedure CheckCopy(Local: Pointer; Depth: Integer);
     procedure Invoke(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+      const Params: TSuppliedArray; R: TReceiver);
+    procedure InvokeIn(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
     procedure BindParams(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Params: TSuppliedArray);
@@ -4761,6 +4769,17 @@ begin
     raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'templates nested deeper than ' +
       IntToStr(FSettings.MaxTemplateDepth), T.Module, T.Line, T.Column);
   CheckStack(@T, T.Module, T.Line, T.Column);
+  { xsl:context-item: the focus the body sees }
+  if (T.ContextUse <> ContextOptional) or (T.ContextTest <> nil) then
+    InvokeIn(T, ContextChecked(T, Focus), Mode, Params, R)
+  else
+    InvokeIn(T, Focus, Mode, Params, R);
+end;
+
+{ Invoke after the checks of xsl:context-item }
+procedure TRun.InvokeIn(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+  const Params: TSuppliedArray; R: TReceiver);
+begin
   Inc(FTemplateDepth);
   FEvaluator.PushFrame(T.FrameSize);
   try
@@ -4773,6 +4792,43 @@ begin
     FEvaluator.PopFrame;
     Dec(FTemplateDepth);
   end;
+end;
+
+{ The focus of T's body and parameters as its xsl:context-item says
+  (XSLT 3.0 10.1.1): absent with use="absent"; XTTE3090 if the context
+  item is absent and required; XTTE0590 if it does not match the type
+  (instance of, no conversion). }
+function TRun.ContextChecked(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathFocus;
+var
+  Ok: Boolean;
+begin
+  Result := Focus;
+  if T.ContextUse = ContextAbsent then
+  begin
+    Result := NoFocus;
+    Exit;
+  end;
+  if (Focus.Node < 0) and (Focus.Item.Count = 0) then
+  begin
+    if T.ContextUse = ContextRequired then
+      raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE3090', 'the template needs a context item ' +
+        '(xsl:context-item use="required")', T.Module, T.ContextLine, T.ContextColumn);
+    Exit;
+  end;
+  if T.ContextTest = nil then
+    Exit;
+  try
+    Ok := FEvaluator.EffectiveBoolean(FEvaluator.EvaluateInFocus(T.ContextTest, Focus));
+  except
+    on E: ELandrixXmlXsltError do
+      raise;
+    on E: ELandrixXmlXPathError do
+      raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), E.XPathCode,
+        System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.ContextLine, T.ContextColumn);
+  end;
+  if not Ok then
+    raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0590', 'the context item does not match the type of ' +
+      'xsl:context-item', T.Module, T.ContextLine, T.ContextColumn);
 end;
 
 { The implicit xsl:apply-templates of a built-in rule (mode #current, the
@@ -6451,6 +6507,9 @@ var
   K: Integer;
 begin
   Terminate := 'no';
+  { a failed xsl:assert: terminate="yes" }
+  if Instr.Kind = xskAssert then
+    Terminate := 'yes';
   { checked before the content runs (Saxon) }
   if Instr.NameAvt <> nil then
   begin
@@ -6473,8 +6532,10 @@ begin
     value that is neither, or whose prefix is not declared, leaves
     XTMM9000. The error code is its local name (as fn:error reports
     one), a namespace other than that of the W3C codes is named in front
-    of the message (as fn:error does) }
+    of the message (as fn:error does). xsl:assert: XTMM9001 }
   Code := 'XTMM9000';
+  if Instr.Kind = xskAssert then
+    Code := 'XTMM9001';
   Uri := XsltErrorNamespace;
   if Instr.NamespaceAvt <> nil then
   begin
@@ -6495,11 +6556,66 @@ begin
   Name := '';
   if Uri <> XsltErrorNamespace then
     Name := 'Q{' + Uri + '}' + Code + ': ';
+  if Instr.Kind = xskAssert then
+    Name := Name + 'an assertion failed (xsl:assert): '
+  else
+    Name := Name + 'terminated by xsl:message: ';
   X := ELandrixXmlXsltError.CreateXslt(xecXslt, LandrixXmlUtf8ToString(Code), LandrixXmlUtf8ToString(Name) +
-    'terminated by xsl:message: ' + LandrixXmlUtf8ToString(Text), Instr.Module, Instr.Line, Instr.Column);
+    LandrixXmlUtf8ToString(Text), Instr.Module, Instr.Line, Instr.Column);
   FMessageValue := Doc;
   FMessageError := X.Message;
   raise X;
+end;
+
+{ xsl:assert (XSLT 3.0 23.2) when assertions are enabled: the test is
+  false or fails with a dynamic error: xsl:message with terminate="yes"
+  and the default error code XTMM9001. Not a failure of this assertion
+  but passed on: a limit, what is not supported, and the termination by
+  xsl:message or xsl:assert in a stylesheet function the test calls
+  (recognized by its message, as xsl:catch recognizes it) }
+procedure TRun.DoAssert(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
+var
+  Ok: Boolean;
+begin
+  if not FSettings.EnableAssertions then
+    Exit;
+  FMessageError := '';
+  try
+    Ok := Test(Instr, Focus);
+  except
+    on E: ELandrixXmlError do
+    begin
+      if (E.Code = xecLimit) or (E.Code = xecUnsupported) or
+        (FMessageError <> '') and (Copy(E.Message, 1, Length(FMessageError)) = FMessageError) then
+        raise;
+      Ok := False;
+    end;
+  end;
+  if not Ok then
+    DoMessage(Instr, Focus, Mode);
+end;
+
+{ xsl:source-document (XSLT 3.0 18.1), without streaming: the document
+  of href (resolved against the static base URI, read as doc() reads it;
+  a fragment identifier selects nothing, the resolver reads the
+  document) is the focus of the body }
+procedure TRun.DoSourceDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+  R: TReceiver);
+var
+  Href: TLandrixXmlUtf8;
+  N: Integer;
+begin
+  Href := EvalAvt(Instr, Instr.HrefAvt, Focus);
+  N := -1;
+  try
+    N := LoadDocument(Href, Instr.BaseUri, False);
+  except
+    on E: ELandrixXmlXsltError do
+      raise;
+    on E: ELandrixXmlXPathError do
+      Located(Instr, E);
+  end;
+  Exec(Instr.Body, NodeFocus(N, 1, 1), Mode, R);
 end;
 
 procedure TRun.DoDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -7874,6 +7990,10 @@ begin
       DoProcessingInstruction(Instr, Focus, Mode, R);
     xskMessage:
       DoMessage(Instr, Focus, Mode);
+    xskAssert:
+      DoAssert(Instr, Focus, Mode);
+    xskSourceDocument:
+      DoSourceDocument(Instr, Focus, Mode, R);
     xskDocument:
       DoDocument(Instr, Focus, Mode, R);
     xskApplyTemplates:
@@ -7948,10 +8068,36 @@ begin
   AddedCount := 0;
   FEvaluator.SetGlobalCount(FC.GlobalCount);
   { the context item of the globals: the source's document node, none
-    without a source (a use of the context is XPDY0002) }
+    without a source (a use of the context is XPDY0002) or with
+    xsl:global-context-item use="absent" (XSLT 3.0) }
   Root := 0;
   if FEmpty <> nil then
+  begin
     Root := -1;
+    if FC.GlobalContextUse = ContextRequired then
+      raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE3086', 'the stylesheet needs a global context item ' +
+        '(xsl:global-context-item use="required")', FC.GlobalContextModule, FC.GlobalContextLine,
+        FC.GlobalContextColumn);
+  end
+  else if FC.GlobalContextUse = ContextAbsent then
+    Root := -1
+  else if FC.GlobalContextHasAs then
+  begin
+    try
+      V := FEvaluator.ConvertSequence(LandrixXmlXPathNodeItem(0), FC.GlobalContextType, 'the global context item');
+    except
+      on E: ELandrixXmlXPathError do
+        if E.Code = xecLimit then
+          raise
+        else
+          raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0590', System.Copy(E.Message,
+            Length(E.XPathCode) + 3, MaxInt), FC.GlobalContextModule, FC.GlobalContextLine, FC.GlobalContextColumn);
+    end;
+    { converted to another item (an atomized document node) }
+    if (V.Count <> 1) or (V.Items[0].Kind <> xikNode) or (V.Items[0].Node <> 0) then
+      raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'a global context item converted to ' +
+        'another item is not supported', FC.GlobalContextModule, FC.GlobalContextLine, FC.GlobalContextColumn);
+  end;
   for I := 0 to Integer(FC.Globals.Count) - 1 do
   begin
     G := TXsltGlobal(FC.Globals[I]);
@@ -8131,7 +8277,9 @@ begin
       { the current mode of the initial template: the unnamed mode, also
         with an initial mode (checked above), as in Saxon }
       Mode := FC.FindMode('');
-      if FEmpty = nil then
+      { the global context item (absent with xsl:global-context-item
+        use="absent") }
+      if (FEmpty = nil) and (FC.GlobalContextUse <> ContextAbsent) then
         Invoke(T, NodeFocus(0, 1, 1), Mode, Params, Into)
       else
         Invoke(T, NoFocus, Mode, Params, Into);

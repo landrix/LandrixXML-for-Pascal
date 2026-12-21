@@ -162,7 +162,7 @@ type
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
     xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional,
-    xskTry, xskCatch);
+    xskTry, xskCatch, xskAssert, xskSourceDocument);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -374,6 +374,15 @@ type
       3.0 section 10.3.8: a hint; the run remembers results, see
       TRun.CallFunction; Saxon remembers them for both) }
     Cache: Boolean;
+    { xsl:context-item (XSLT 3.0): its use (ContextOptional, also without
+      one; ContextRequired: XTTE3090 if the context item is absent;
+      ContextAbsent: the body and parameters run with an absent focus),
+      the test ". instance of TYPE" of its as attribute (nil if none: in
+      FC.Expressions; XTTE0590 if it is false) and its position }
+    ContextUse: Integer;
+    ContextTest: TLandrixXmlXPathExpression;
+    ContextLine: Integer;
+    ContextColumn: Integer;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -392,6 +401,13 @@ type
     Explicit: Boolean;
   end;
 
+const
+  { the use attribute of xsl:context-item and xsl:global-context-item }
+  ContextOptional = 0;
+  ContextRequired = 1;
+  ContextAbsent = 2;
+
+type
   { on-no-match of xsl:mode: the built-in template rules }
   TXsltOnNoMatch = (xnmTextOnlyCopy, xnmDeepCopy, xnmShallowCopy, xnmDeepSkip, xnmShallowSkip, xnmFail);
 
@@ -536,6 +552,18 @@ type
       [xsl:]default-mode of the principal module's root element ('' the
       unnamed mode) }
     DefaultMode: TLandrixXmlUtf8;
+    { xsl:global-context-item (XSLT 3.0): its use (ContextOptional also
+      without one; ContextRequired: XTDE3086 without a source document;
+      ContextAbsent: the global variables and the initial named template
+      run with an absent focus), its required type (GlobalContextHasAs;
+      XTTE0590 for a source document that does not match it) and its
+      position }
+    GlobalContextUse: Integer;
+    GlobalContextHasAs: Boolean;
+    GlobalContextType: TLandrixXmlXPathSequenceType;
+    GlobalContextModule: TLandrixXmlUtf8;
+    GlobalContextLine: Integer;
+    GlobalContextColumn: Integer;
     constructor Create;
     destructor Destroy; override;
     { the lookup of each kind of named component, one routine per kind
@@ -814,8 +842,9 @@ const
     instructions all the same. The attribute lists follow XSLT 3.0 (as
     Saxon runs XSLT 2.0 stylesheets). The XSLT 3.0 instructions added
     in the XSLT 3.0 series (xsl:map, xsl:map-entry, xsl:on-empty,
-    xsl:on-non-empty, xsl:where-populated, xsl:try) are not Available
-    until the processor reports version 3.0. }
+    xsl:on-non-empty, xsl:where-populated, xsl:try, xsl:assert,
+    xsl:fork, xsl:source-document) are not Available until the processor
+    reports version 3.0. }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
     (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
@@ -828,8 +857,8 @@ const
       Attributes: ' select mode '),
     (Name: 'array'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False; Available: False;
       Attributes: ''),
-    (Name: 'assert'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'assert'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' test select error-code '),
     (Name: 'attribute'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' name namespace select separator type validation '),
     (Name: 'attribute-set'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -848,8 +877,8 @@ const
       Attributes: ' '),
     (Name: 'comment'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' select '),
-    (Name: 'context-item'; Kinds: []; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'context-item'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' as use '),
     (Name: 'copy'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' select copy-namespaces inherit-namespaces ' +
       'use-attribute-sets type validation '),
@@ -872,13 +901,13 @@ const
     (Name: 'for-each-group'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
       Attributes: ' select group-by group-adjacent ' +
       'group-starting-with group-ending-with composite collation '),
-    (Name: 'fork'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'fork'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' '),
     (Name: 'function'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: True; Available: True;
       Attributes: ' name as visibility streamability ' +
       'override-extension-function override new-each-time cache '),
-    (Name: 'global-context-item'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'global-context-item'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' as use '),
     (Name: 'if'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' test '),
     (Name: 'import'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -943,8 +972,8 @@ const
       Attributes: ' select '),
     (Name: 'sort'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' select lang order collation stable case-order data-type '),
-    (Name: 'source-document'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'source-document'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' href streamable use-accumulators validation type '),
     (Name: 'strip-space'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' elements '),
     (Name: 'stylesheet'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -1564,11 +1593,20 @@ type
       the open levels before it. FLevel: the level being read. }
     FLevelOpen: array of Boolean;
     FLevel: Integer;
+    { the first xsl:global-context-item (nil if none) and the modules
+      that have one (XTSE3087 for a second one in a module) }
+    FGlobalContextDecl: TDecl;
+    FGlobalContextModules: TList;
     function VarName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
     function ModeDeclValue(D: TDecl; const Local: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
     procedure CompileModes;
+    procedure CheckUseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8);
+    function ContextUseOf(M: TModule; E: Integer): Integer;
+    procedure CompileContextItem(M: TModule; E: Integer; Scope: TScope; T: TXsltTemplate);
+    procedure CompileGlobalContextItem(D: TDecl);
+    procedure CompileFork(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CheckStandard(M: TModule; E: Integer; Data: Boolean);
     procedure CheckExcludedPrefixes(M: TModule; E: Integer; const V: TLandrixXmlUtf8);
     procedure CheckModule(M: TModule);
@@ -1895,6 +1933,7 @@ begin
   FAliases.Sorted := True;
   FIterates := TList.Create;
   FModeDecls := TList.Create;
+  FGlobalContextModules := TList.Create;
   FOutputSeen := TObjectList.Create;
   FStatics := TObjectList.Create;
   FStaticInForce := TXsltStringList.Create;
@@ -1915,6 +1954,7 @@ begin
   FAliases.Free;
   FIterates.Free;
   FModeDecls.Free;
+  FGlobalContextModules.Free;
   FOutputSeen.Free;
   { the values first: they may hold items of the evaluator, whose
     function items refer to the expressions }
@@ -3787,8 +3827,7 @@ end;
   of use-accumulators sorted }
 function TCompiler.ModeDeclValue(D: TDecl; const Local: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
 var
-  V, B: TLandrixXmlUtf8;
-  K: Integer;
+  V: TLandrixXmlUtf8;
 
   procedure Check(const Allowed: string);
   begin
@@ -3818,24 +3857,33 @@ begin
     Check('public private final')
   else if Local = 'use-accumulators' then
   begin
-    { no accumulator is declared (xsl:accumulator is not supported): the
-      first name is XTSE3300, XTSE0280 if its prefix is undeclared (as in
-      Saxon); #all and none are the same then }
     V := Collapse8(V);
-    if (V <> '') and (V <> '#all') then
-    begin
-      B := V;
-      K := Pos8(' ', B);
-      if K > 0 then
-        B := Copy(B, 1, K - 1);
-      K := Pos8(':', B);
-      if (Copy(B, 1, 2) <> 'Q{') and (K > 0) and IsNCName8(Copy(B, 1, K - 1)) and
-        IsNCName8(Copy(B, K + 1, MaxInt)) then
-        QNameToClark(D.Module, D.Element, B, False);
-      Fail(D.Module, D.Element, 'XTSE3300', 'no accumulator is declared: "' + LandrixXmlUtf8ToString(V) + '"');
-    end;
+    CheckUseAccumulators(D.Module, D.Element, V);
   end;
   Value := V;
+end;
+
+{ A use-accumulators attribute (xsl:mode, xsl:source-document; Value
+  with collapsed white space): no accumulator is declared
+  (xsl:accumulator is not supported), so the first name is XTSE3300,
+  XTSE0280 if its prefix is undeclared (as in Saxon); #all and none are
+  the same then. }
+procedure TCompiler.CheckUseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8);
+var
+  B: TLandrixXmlUtf8;
+  K: Integer;
+begin
+  if (Value = '') or (Value = '#all') then
+    Exit;
+  B := Value;
+  K := Pos8(' ', B);
+  if K > 0 then
+    B := Copy(B, 1, K - 1);
+  K := Pos8(':', B);
+  if (Copy(B, 1, 2) <> 'Q{') and (K > 0) and IsNCName8(Copy(B, 1, K - 1)) and
+    IsNCName8(Copy(B, K + 1, MaxInt)) then
+    QNameToClark(M, E, B, False);
+  Fail(M, E, 'XTSE3300', 'no accumulator is declared: "' + LandrixXmlUtf8ToString(Value) + '"');
 end;
 
 { The xsl:mode declarations (XSLT 3.0): each attribute of a mode from the
@@ -4260,13 +4308,15 @@ var
   I, D: Integer;
 begin
   Result := False;
-  { white space before xsl:param or xsl:sort goes whatever xml:space says
-    (comments and processing instructions are removed first) }
+  { white space before xsl:param, xsl:sort or xsl:context-item goes
+    whatever xml:space says (XSLT 3.0 4.3; comments and processing
+    instructions are removed first) }
   D := T.NextSibling[N];
   while (D >= 0) and (T.Kind[D] in [xnkComment, xnkProcessingInstruction]) do
     D := T.NextSibling[D];
   if (D >= 0) and (T.Kind[D] = xnkElement) and (T.NamespaceUriUtf8(D) = XsltNamespace) and
-    ((T.LocalNameUtf8(D) = 'param') or (T.LocalNameUtf8(D) = 'sort')) then
+    ((T.LocalNameUtf8(D) = 'param') or (T.LocalNameUtf8(D) = 'sort') or
+    (T.LocalNameUtf8(D) = 'context-item')) then
     Exit;
   while N >= 0 do
   begin
@@ -5609,6 +5659,50 @@ begin
         CompileBody(M, E, Scope, Result.Body, -1)
       else
         CheckSelectOnly(M, E, 'XTSE3185');
+    end
+    else if Elem = xelAssert then
+    begin
+      { XSLT 3.0: run when the transformer enables assertions; a failure
+        is xsl:message with terminate="yes" and the error code XTMM9001 }
+      Result := NewInstr(xskAssert, M, E);
+      Result.Test := Compile(M, E, ReqAttr(M, E, 'test'), Scope);
+      if Attr(M, E, 'error-code', V) then
+      begin
+        Result.NamespaceAvt := CompileAvt(M, E, V, Scope);
+        ScopeNamespaces(M, E, Result);
+      end;
+      Result.Select := CompileAttr(M, E, 'select', Scope);
+      CompileBody(M, E, Scope, Result.Body, -1);
+    end
+    else if Elem = xelFork then
+    begin
+      Result := NewInstr(xskSequence, M, E);
+      CompileFork(M, E, Scope, Result);
+    end
+    else if Elem = xelSourceDocument then
+    begin
+      { XSLT 3.0, without streaming (also streamable="yes", as a
+        non-streaming processor may, XSLT 3.0 19.10): the document of
+        href (resolved against the static base URI) is the focus of the
+        body }
+      Result := NewInstr(xskSourceDocument, M, E);
+      Result.HrefAvt := CompileAvt(M, E, ReqAttr(M, E, 'href'), Scope);
+      if Attr(M, E, 'streamable', V) then
+        YesNoAttr(M, E, 'streamable');
+      if Attr(M, E, 'use-accumulators', V) then
+        CheckUseAccumulators(M, E, Collapse8(V));
+      if Attr(M, E, 'validation', V) then
+      begin
+        V := Trim8(V);
+        if (V <> 'strip') and (V <> 'preserve') and (V <> 'lax') and (V <> 'strict') then
+          Fail(M, E, 'XTSE0020', 'xsl:source-document validation is strict, lax, preserve or strip, not "' +
+            LandrixXmlUtf8ToString(V) + '"');
+        if V = 'strict' then
+          Unsupported(M, E, 'validation="strict" of xsl:source-document');
+      end;
+      if Attr(M, E, 'type', V) then
+        Unsupported(M, E, 'a type of xsl:source-document');
+      CompileBody(M, E, Scope, Result.Body, -1);
     end
     else if Elem = xelWherePopulated then
     begin
@@ -7480,6 +7574,158 @@ begin
   end;
 end;
 
+{ The use attribute of xsl:context-item or xsl:global-context-item E
+  (ContextOptional if absent; XTSE0020 for another value); E must be
+  empty (XTSE0260). }
+function TCompiler.ContextUseOf(M: TModule; E: Integer): Integer;
+var
+  V: TLandrixXmlUtf8;
+begin
+  if HasContent(M, E) then
+    Fail(M, E, 'XTSE0260', DisplayName(M, E) + ' must be empty');
+  Result := ContextOptional;
+  if not Attr(M, E, 'use', V) then
+    Exit;
+  V := Trim8(V);
+  if V = 'required' then
+    Result := ContextRequired
+  else if V = 'absent' then
+    Result := ContextAbsent
+  else if V <> 'optional' then
+    Fail(M, E, 'XTSE0020', DisplayName(M, E) + ' use is required, optional or absent, not "' +
+      LandrixXmlUtf8ToString(V) + '"');
+end;
+
+{ xsl:context-item E of the template T (XSLT 3.0 10.1.1): its use and
+  the test of its as attribute, an item type (XTSE0020 for an occurrence
+  indicator or empty-sequence(); XTSE3088 with use="absent"). The test is
+  "instance of": the context item is not converted. }
+procedure TCompiler.CompileContextItem(M: TModule; E: Integer; Scope: TScope; T: TXsltTemplate);
+var
+  V: TLandrixXmlUtf8;
+  Ty: TLandrixXmlXPathSequenceType;
+begin
+  T.ContextUse := ContextUseOf(M, E);
+  T.ContextLine := M.LineOf(E);
+  T.ContextColumn := M.ColumnOf(E);
+  if not Attr(M, E, 'as', V) then
+    Exit;
+  if T.ContextUse = ContextAbsent then
+    Fail(M, E, 'XTSE3088', 'xsl:context-item with use="absent" has no as attribute');
+  ParseTypeText(M, E, V, Scope, Ty);
+  if (Ty.Occurrence <> xocOne) or (Ty.Kind = xtkEmpty) then
+    Fail(M, E, 'XTSE0020', 'the as attribute of xsl:context-item is an item type, not "' +
+      LandrixXmlUtf8ToString(Trim8(V)) + '"');
+  T.ContextTest := Compile(M, E, '. instance of ' + V, Scope);
+end;
+
+{ xsl:global-context-item (XSLT 3.0 3.5.6): one per module, the same
+  use and as in every module (XTSE3087; as compared as written without
+  white space, item() when absent); XTSE3089 for as with use="absent". }
+procedure TCompiler.CompileGlobalContextItem(D: TDecl);
+var
+  M: TModule;
+  E, Use: Integer;
+  V, Other: TLandrixXmlUtf8;
+  HasAs: Boolean;
+
+  { the value without white space }
+  function NoSpace(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  var
+    I, J: Integer;
+  begin
+    Result := S;
+    J := 0;
+    for I := 1 to Length(S) do
+      if not (S[I] in [#9, #10, #13, ' ']) then
+      begin
+        Inc(J);
+        Result[J] := S[I];
+      end;
+    SetLength(Result, J);
+  end;
+
+begin
+  M := D.Module;
+  E := D.Element;
+  Use := ContextUseOf(M, E);
+  HasAs := Attr(M, E, 'as', V);
+  V := Trim8(V);
+  if not HasAs then
+    V := 'item()';
+  if HasAs and (Use = ContextAbsent) then
+    Fail(M, E, 'XTSE3089', 'xsl:global-context-item with use="absent" has no as attribute');
+  if FGlobalContextModules.IndexOf(M) >= 0 then
+    Fail(M, E, 'XTSE3087', 'a stylesheet module has one xsl:global-context-item only');
+  FGlobalContextModules.Add(M);
+  if FGlobalContextDecl <> nil then
+  begin
+    if not Attr(FGlobalContextDecl.Module, FGlobalContextDecl.Element, 'as', Other) then
+      Other := 'item()';
+    if (Use <> FC.GlobalContextUse) or (NoSpace(V) <> NoSpace(Other)) then
+      Fail(M, E, 'XTSE3087', 'the xsl:global-context-item declarations of the stylesheet differ');
+    Exit;
+  end;
+  FGlobalContextDecl := D;
+  FC.GlobalContextUse := Use;
+  FC.GlobalContextModule := M.Uri;
+  FC.GlobalContextLine := M.LineOf(E);
+  FC.GlobalContextColumn := M.ColumnOf(E);
+  if HasAs then
+  begin
+    ParseTypeText(M, E, V, nil, FC.GlobalContextType);
+    if (FC.GlobalContextType.Occurrence <> xocOne) or (FC.GlobalContextType.Kind = xtkEmpty) then
+      Fail(M, E, 'XTSE0020', 'the as attribute of xsl:global-context-item is an item type, not "' +
+        LandrixXmlUtf8ToString(V) + '"');
+    FC.GlobalContextHasAs := True;
+  end;
+end;
+
+{ xsl:fork (XSLT 3.0 16.1), evaluated without streaming: its
+  instructions in order (an xskSequence with the body). The content:
+  xsl:fallback (ignored) and either xsl:sequence elements or one
+  xsl:for-each-group (XTSE0010 for anything else); white space is
+  ignored whatever xml:space says (XSLT 3.0 4.3; Saxon rejects it under
+  xml:space="preserve". Saxon difference: fork-whitespace). }
+procedure TCompiler.CompileFork(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+var
+  C: Integer;
+  Sequences, Groups: Integer;
+  I: TXsltInstr;
+begin
+  Sequences := 0;
+  Groups := 0;
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if M.Tree.Kind[C] = xnkText then
+    begin
+      if Trim8(M.Tree.ValueUtf8(C)) <> '' then
+        Fail(M, E, 'XTSE0010', 'xsl:fork has no text content');
+    end
+    else if M.Tree.Kind[C] = xnkElement then
+    begin
+      if IsXsl(M, C, 'fallback') then
+        { an XSLT 3.0 processor ignores it }
+      else if IsXsl(M, C, 'sequence') or IsXsl(M, C, 'for-each-group') then
+      begin
+        if IsXsl(M, C, 'sequence') then
+          Inc(Sequences)
+        else
+          Inc(Groups);
+        if (Groups > 1) or (Groups > 0) and (Sequences > 0) then
+          Fail(M, C, 'XTSE0010', 'xsl:fork holds xsl:sequence elements or one xsl:for-each-group');
+        I := CompileInstr(M, C, Scope);
+        if I <> nil then
+          Instr.Body.Add(I);
+      end
+      else
+        Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:fork');
+    end;
+    C := M.Tree.NextSibling[C];
+  end;
+end;
+
 procedure TCompiler.CompileTemplate(D: TDecl);
 var
   T: TXsltTemplate;
@@ -7488,7 +7734,7 @@ var
   V, Match, Modes: TLandrixXmlUtf8;
   Scope: TScope;
   P: TXsltInstr;
-  HasMatch, HasModes: Boolean;
+  HasMatch, HasModes, Seen: Boolean;
 begin
   M := D.Module;
   E := D.Element;
@@ -7517,12 +7763,24 @@ begin
     Scope.NextSlot := FC.GlobalCount;
     Scope.MaxSlot := FC.GlobalCount;
     T.HasAs := ParseType(M, E, Scope, T.AsType);
-    { the parameters, then the body after them }
+    { xsl:context-item (first), the parameters, then the body after them }
     C := M.Tree.FirstChild(E);
+    Seen := False;
     while C >= 0 do
     begin
-      if IsXsl(M, C, 'param') then
+      if IsXsl(M, C, 'context-item') then
       begin
+        if Seen then
+          Fail(M, C, 'XTSE0010', 'xsl:context-item must be the first child of xsl:template');
+        CompileContextItem(M, C, Scope, T);
+        { a template rule without a name: required only }
+        if (T.Name = '') and (T.ContextUse <> ContextRequired) then
+          Fail(M, C, 'XTSE0020', 'xsl:context-item of a template without a name has use="required" only');
+        Seen := True;
+      end
+      else if IsXsl(M, C, 'param') then
+      begin
+        Seen := True;
         P := CompileVariable(M, C, Scope, True);
         for I := 0 to Integer(T.Params.Count) - 1 do
           if TXsltInstr(T.Params[I]).VarName = P.VarName then
@@ -8673,6 +8931,8 @@ begin
         { done }
       else if Elem = xelMode then
         FModeDecls.Add(D)
+      else if Elem = xelGlobalContextItem then
+        CompileGlobalContextItem(D)
       else if (xekDeclaration in XsltElements[Elem].Kinds) and not XsltElements[Elem].Implemented then
         Unsupported(D.Module, D.Element, 'xsl:' + LandrixXmlUtf8ToString(L))
       else if IgnoredDeclaration(D.Module, D.Element) then

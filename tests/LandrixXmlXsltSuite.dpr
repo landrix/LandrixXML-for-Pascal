@@ -24,6 +24,7 @@
     check EXPR         evaluated on the principal result (a document node:
                        the context item and $result)
     output URI         the base output URI
+    assertions         xsl:assert is evaluated (EnableAssertions)
     rdoc URI           a result document (xsl:result-document) by its
                        absolute URI; then for it:
     rserialize FILE    serialized as its output properties say
@@ -282,7 +283,7 @@ var
   Doc: TLandrixXmlXsltResultDocument;
   OneChecks: TLandrixXmlUtf8Array;
   I, J, N: Integer;
-  Ok, LastRunOk: Boolean;
+  Ok, LastRunOk, Assertions: Boolean;
 
 begin
   if ParamCount <> 2 then
@@ -312,6 +313,7 @@ begin
   Template := '';
   Mode := '';
   BaseOutput := '';
+  Assertions := False;
   for I := 0 to Integer(Length(Lines)) - 1 do
   begin
     Rest := Split(Lines[I], Head);
@@ -351,6 +353,8 @@ begin
       Add(Checks, Unesc(Rest))
     else if Head = 'output' then
       BaseOutput := Unesc(Rest)
+    else if Head = 'assertions' then
+      Assertions := True
     else if Head = 'rdoc' then
     begin
       Add(DocUris, Unesc(Rest));
@@ -392,6 +396,7 @@ begin
       Transformer.InitialTemplate := Template;
       Transformer.InitialMode := Mode;
       Transformer.BaseOutputUri := BaseOutput;
+      Transformer.EnableAssertions := Assertions;
       for I := 0 to Integer(Length(ParamNames)) - 1 do
         Transformer.SetParameterXPath(ParamNames[I], ParamExprs[I]);
       Ok := True;

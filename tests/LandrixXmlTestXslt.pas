@@ -799,6 +799,131 @@ begin
   end;
 end;
 
+{ xsl:assert: nothing by default, XTMM9001 (or its error-code) with
+  EnableAssertions, also when the test raises (but xsl:message
+  terminate="yes" in a function the test calls keeps its own code); the
+  message is recorded; a true test writes nothing. }
+procedure TestAssertions;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+    ' xmlns:my="urn:my" exclude-result-prefixes="my">' +
+    '<xsl:output omit-xml-declaration="yes"/><xsl:param name="p" select="1"/>' +
+    '<xsl:function name="my:stop"><xsl:param name="v"/>' +
+    '<xsl:if test="$v = 5"><xsl:message terminate="yes">five</xsl:message></xsl:if>' +
+    '<xsl:sequence select="true()"/></xsl:function>' +
+    '<xsl:template match="/"><r><xsl:assert test="my:stop($p)">stopped</xsl:assert>' +
+    '<xsl:assert test="$p lt 4">one</xsl:assert>' +
+    '<xsl:assert test="$p != 2" error-code="my:two" select="''two''"/>' +
+    '<xsl:assert test="1 div ($p - 3) ne 0">three</xsl:assert></r></xsl:template></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+
+  function Run(const P: string): string;
+  begin
+    Result := '';
+    T.SetParameterXPath(U('p'), U(P));
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+    except
+      on E: ELandrixXmlXsltError do
+        Result := E.XPathCode;
+    end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(Sheet1), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    Check(not T.EnableAssertions, 'assertions are disabled by default');
+    CheckEqualsStr('<r/>', Run('2'), 'disabled: nothing happens');
+    CheckEquals(0, T.MessageCount, 'disabled: no message');
+    T.EnableAssertions := True;
+    CheckEqualsStr('XTMM9001', Run('4'), 'a false test');
+    CheckEquals(1, T.MessageCount, 'the message of the failed assertion');
+    if T.MessageCount = 1 then
+    begin
+      CheckEqualsUtf8(U('one'), T.Messages[0].TextUtf8, 'its text');
+      Check(T.Messages[0].Terminate, 'it terminates');
+    end;
+    CheckEqualsStr('two', Run('2'), 'the error code of error-code (its local name)');
+    CheckEqualsStr('XTMM9001', Run('3'), 'a dynamic error in the test');
+    CheckEqualsStr('XTMM9000', Run('5'), 'xsl:message terminate="yes" in a function the test calls');
+    CheckEqualsStr('<r/>', Run('1'), 'every test true');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ xsl:global-context-item: XTTE0590 for a source document of another
+  type, XTDE3086 for use="required" without a source (an initial
+  template); the initial template sees no context item with
+  use="absent". }
+procedure TestGlobalContextItem;
+const
+  Typed = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output omit-xml-declaration="yes"/>' +
+    '<xsl:global-context-item as="document-node(element(other))"/>' +
+    '<xsl:template match="/"><r/></xsl:template></xsl:stylesheet>';
+  Required = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output omit-xml-declaration="yes"/>' +
+    '<xsl:global-context-item use="required"/>' +
+    '<xsl:template name="main"><r/></xsl:template></xsl:stylesheet>';
+  Absent = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output omit-xml-declaration="yes"/>' +
+    '<xsl:global-context-item use="absent"/>' +
+    '<xsl:template name="main"><xsl:try><r><xsl:value-of select="name(*)"/></r>' +
+    '<xsl:catch errors="*:XPDY0002"><none/></xsl:catch></xsl:try></xsl:template></xsl:stylesheet>';
+var
+  Source: TLandrixXmlXPathTree;
+
+  function Run(const Text: string; WithSource: Boolean; const Template: string): string;
+  var
+    Sheet: TLandrixXmlXsltStylesheet;
+    T: TLandrixXmlXsltTransformer;
+  begin
+    Result := '';
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    T := nil;
+    try
+      Sheet.LoadFromUtf8(U(Text), U('urn:test'));
+      T := TLandrixXmlXsltTransformer.Create(Sheet);
+      T.InitialTemplate := U(Template);
+      try
+        if WithSource then
+          Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source))
+        else
+          Result := LandrixXmlUtf8ToString(T.TransformToUtf8(nil));
+      except
+        on E: ELandrixXmlXsltError do
+          Result := E.XPathCode;
+      end;
+    finally
+      T.Free;
+      Sheet.Free;
+    end;
+  end;
+
+begin
+  Source := TLandrixXmlXPathTree.Create;
+  try
+    Source.LoadFromUtf8(U('<doc/>'));
+    CheckEqualsStr('XTTE0590', Run(Typed, True, ''), 'a source document of another type');
+    CheckEqualsStr('XTDE3086', Run(Required, False, 'main'), 'required, no source');
+    CheckEqualsStr('<r/>', Run(Required, True, 'main'), 'required, a source');
+    CheckEqualsStr('<none/>', Run(Absent, True, 'main'), 'absent: the initial template has no focus');
+  finally
+    Source.Free;
+  end;
+end;
+
 { xsl:result-document: secondary results collected by the transformer
   (URIs resolved against BaseOutputUri), empty after an error; a relative
   href needs a base output URI. }
@@ -2719,6 +2844,8 @@ begin
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
   RegisterTest('Xslt.ResultDocuments', TestResultDocuments);
   RegisterTest('Xslt.TryResultDocuments', TestTryResultDocuments);
+  RegisterTest('Xslt.Assertions', TestAssertions);
+  RegisterTest('Xslt.GlobalContextItem', TestGlobalContextItem);
   RegisterTest('Xslt.RawOutput', TestRawOutput);
   RegisterTest('Xslt.Rejected', TestRejected);
   RegisterTest('Xslt.RawUnsupported', TestRawUnsupported);

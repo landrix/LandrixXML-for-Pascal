@@ -33,6 +33,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (its message is `err:value`) and takes the `error-code` attribute.
   `element-available()` answers false for `xsl:try` and `xsl:catch` until the processor
   reports XSLT 3.0; before, it was rejected as unsupported.
+- `xsl:context-item` and `xsl:global-context-item` (XSLT 3.0 sections
+  10.1.1 and 3.5.6): the context item a template, the global variables
+  and the initial template need (`use` required, optional or absent;
+  `as` an item type, checked without conversion for a template).
+  Errors `XTTE3090`, `XTTE0590`, `XTDE3086`, `XTSE3087`, `XTSE3088`,
+  `XTSE3089`; white space before `xsl:context-item` is ignored also
+  under `xml:space="preserve"`, as before `xsl:param`.
+- `xsl:assert` (XSLT 3.0 section 23.2) and the transformer property
+  `EnableAssertions` (default false: assertions do nothing). A failed
+  assertion ends the run with `XTMM9001` or its `error-code`, as
+  `xsl:message terminate="yes"` does; `xsl:try` can catch it.
+- `xsl:fork` and `xsl:source-document` (XSLT 3.0 sections 16.1 and
+  18.1), without streaming (also with `streamable="yes"`): `xsl:fork`
+  runs its instructions in order, `xsl:source-document` reads the
+  document of `href` and runs its content on it. White space in
+  `xsl:fork` is ignored also under `xml:space="preserve"`, as the
+  specification says (Saxon rejects it; README, "XSLT: the
+  specification, not Saxon").
+  `element-available()` answers false for these instructions until the
+  processor reports XSLT 3.0; before, they were rejected as unsupported.
+- The W3C XSLT test runner enables assertions for the cases that depend
+  on them (`enable_assertions`).
 
 ## Releases
 

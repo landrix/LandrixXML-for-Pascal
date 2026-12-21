@@ -201,6 +201,7 @@ type
     FMessages: TObjectList;
     FBaseOutputUri: TLandrixXmlUtf8;
     FResultDocuments: TObjectList;
+    FEnableAssertions: Boolean;
     procedure SetBaseOutputUri(const Value: TLandrixXmlUtf8);
     function GetResultDocumentCount: Integer;
     function GetResultDocument(Index: Integer): TLandrixXmlXsltResultDocument;
@@ -236,7 +237,8 @@ type
     procedure SetOutputProperty(const Name, Value: TLandrixXmlUtf8);
     procedure ClearOutputProperties;
     { Runs the stylesheet on Source (its document node is the initial
-      context; nil only with an InitialTemplate) and writes the principal
+      context, also of an InitialTemplate unless xsl:global-context-item
+      says use="absent"; nil only with an InitialTemplate) and writes the principal
       result to Output at its position (UTF-8, US-ASCII or ISO-8859-1;
       another encoding raises xecUnsupported). A serialization error
       (for example a character the encoding lacks in a name) can come
@@ -256,7 +258,8 @@ type
       applying templates to the source }
     property InitialMode: TLandrixXmlUtf8 read FInitialMode write FInitialMode;
     property InitialTemplate: TLandrixXmlUtf8 read FInitialTemplate write FInitialTemplate;
-    { doc(), document() and unparsed-text(); nil: the default }
+    { doc(), document(), unparsed-text() and xsl:source-document; nil:
+      the default }
     property Resolver: TLandrixXmlXsltResolver read FResolver write FResolver;
     { as TLandrixXmlXPathEvaluator }
     property ImplicitTimeZone: Integer read FImplicitTimeZone write SetImplicitTimeZone;
@@ -272,6 +275,9 @@ type
       FOER0000 (xecLimit) instead of overflowing the stack. Set it for
       threads with a smaller stack. }
     property MaxStackBytes: Integer read FMaxStackBytes write FMaxStackBytes;
+    { xsl:assert (XSLT 3.0) is evaluated (default False: it does nothing);
+      a failed assertion raises XTMM9001 or its error-code }
+    property EnableAssertions: Boolean read FEnableAssertions write FEnableAssertions;
     { the messages of the last run (also after XTMM9000) }
     property MessageCount: Integer read GetMessageCount;
     property Messages[Index: Integer]: TLandrixXmlXsltMessage read GetMessage;
@@ -921,6 +927,7 @@ begin
     Settings.MaxDepth := FMaxDepth;
     Settings.MaxTemplateDepth := FMaxTemplateDepth;
     Settings.MaxStackBytes := FMaxStackBytes;
+    Settings.EnableAssertions := FEnableAssertions;
     Settings.Messages := FMessages;
     Settings.BaseOutputUri := FBaseOutputUri;
     Settings.ResultDocuments := FResultDocuments;

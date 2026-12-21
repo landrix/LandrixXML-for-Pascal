@@ -474,8 +474,9 @@ raises FOUT1190; decoded as the XPath evaluator decodes its text
 resources), `function-available()`,
 `element-available()` (true for what this subset translates, but
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
-`xsl:where-populated`, `xsl:try` and `xsl:catch` while `xsl:version` is
-`2.0`),
+`xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
+`xsl:source-document`, `xsl:context-item` and `xsl:global-context-item`
+while `xsl:version` is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -649,6 +650,44 @@ result on to its parent (an attribute after a child element) comes
 after the `xsl:try` and is not caught. `xsl:break` and
 `xsl:next-iteration` may be the last instruction of an `xsl:try` or
 `xsl:catch` in tail position (cases `try-*`, `err-try-*`).
+`xsl:context-item` (XSLT 3.0 section 10.1.1, the first child of
+`xsl:template`) checks the context item a template is called with:
+`use="required"` is `XTTE3090` without one (a template rule without a
+name allows `required` only, else `XTSE0020`), `use="absent"` runs the
+template and its parameters without one (with `as`: `XTSE3088`), and
+`as` (an item type) is `XTTE0590` for a context item of another type,
+which is not converted. `xsl:global-context-item` (section 3.5.6) does
+the same for the source document as the context item of the global
+variables and of an `InitialTemplate`: `use="required"` without a
+source document is `XTDE3086`, `use="absent"` leaves them without
+one (the templates applied to the source still get it), `as` is
+`XTTE0590` for a source document that does not match (a type the
+function conversion rules would reach by atomizing the document node is
+not supported); one per module (`XTSE3087`), and the same `use` and
+`as` in every module (`XTSE3087`): the `as` values are compared as text
+without white space (no `as` counts as `item()`), not as types, which
+XSLT 3.0 section 3.5.6 asks for, and only the first declaration's type
+is parsed; with `as` and `use="absent"` `XTSE3089`. `xsl:assert` (section 23.2) does nothing unless the
+transformer's `EnableAssertions` is set; then a test that is false or
+raises a dynamic error ends the run like `xsl:message
+terminate="yes"` with the code `XTMM9001` (or its `error-code`), which
+`xsl:try` can catch. A run ended by `xsl:message terminate="yes"` or by
+another `xsl:assert` in a stylesheet function the test calls keeps its
+own code (it is not taken as this assertion failing). `xsl:fork` (section 16.1) runs its `xsl:sequence`
+instructions in order (or its one `xsl:for-each-group`; anything else
+is `XTSE0010`, `xsl:fallback` is ignored), and `xsl:source-document`
+(section 18.1) reads the document of `href` (resolved against the
+static base URI, read as `doc()` reads it; a fragment identifier
+selects no element, the default resolver reads the whole document) and
+runs its content with
+the document node as the focus; both without streaming, also with
+`streamable="yes"`, as XSLT 3.0 section 19.10 allows a processor
+without streaming. `validation="strict"` and `type` are not supported
+(no schema awareness); `use-accumulators` naming an accumulator is
+`XTSE3300` (none is declared yet) (cases `context-item`,
+`err-context-item-*`, `global-context-item`, `err-global-context-item-*`,
+`assert-disabled`, `fork`, `source-document`,
+`err-source-document-missing`).
 Shadow attributes (an attribute `_name` on an XSLT element, XSLT 3.0
 section 3.13.2) are static value templates evaluated when the stylesheet
 is loaded; the value replaces the attribute `name` (which is then
@@ -777,11 +816,12 @@ serializer within `LandrixXmlDefaultMaxStackBytes` (4 MB where that is
 Without a resolver of its own (`TLandrixXmlXsltResolver`), a stylesheet
 reads any `file:` URI it names, with `xsl:include`, `xsl:import`,
 `doc()`, `document()`, `unparsed-text()` and `json-doc()` (and the other
-text functions), as XSLT processors do. For
+text functions) and `xsl:source-document`, as XSLT processors do. For
 a stylesheet you do not trust, pass a resolver that only returns what it
 may read, both to `LoadFromFile`/`LoadFromStream`/`LoadFromUtf8`
 (`xsl:include`, `xsl:import`) and to `TLandrixXmlXsltTransformer.Resolver`
-(`doc()`, `document()`, `unparsed-text()`, `json-doc()`). A `file:`
+(`doc()`, `document()`, `unparsed-text()`, `json-doc()`,
+`xsl:source-document`). A `file:`
 URI with a host other than `localhost` (`file://server/share/x.xsl`) is
 not read: it would be a network path. For stylesheets on a network share,
 let your resolver map such URIs.
@@ -878,6 +918,11 @@ without such a comment and on a comment without an entry.
   is not applied to its children); Saxon drops it (case
   `tests/data/xslt/where-populated-empty-node`, our result in its `.ours`
   file) (mark `where-populated-empty-node`).
+- White space text in `xsl:fork` is removed also under
+  `xml:space="preserve"` (XSLT 3.0 section 4.3 lists `xsl:fork` among
+  the elements whose white space text children are always removed);
+  Saxon reports `XTSE0010` (case `tests/data/xslt/fork-whitespace`, our
+  result in its `.ours` file) (mark `fork-whitespace`).
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
@@ -2083,7 +2128,7 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,359 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,371 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
   library does not support (schema awareness, streaming, dynamic evaluation,
   the namespace axis, DTDs and the like) and without what the harness
@@ -2094,9 +2139,10 @@ Differences from Xerces, also on purpose:
   the last matching rule; an XSLT 3.0 case without a source document and
   an initial template or mode starts with the template
   `xsl:initial-template`; static parameters are set before the
-  stylesheet is loaded).
-  7,408 of them pass and 72 more raise an error where one is expected,
-  but with another code. 388 use an instruction or option that is not
+  stylesheet is loaded; assertions are enabled for the cases that need
+  them).
+  7,456 of them pass and 75 more raise an error where one is expected,
+  but with another code. 270 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a

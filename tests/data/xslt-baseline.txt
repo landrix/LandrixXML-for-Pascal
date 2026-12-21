@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 5; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 6; written by tools/run-xslt-tests.py --update-baseline
 accessor/accessor-002 pass
 accessor/accessor-012 pass
 accessor/accessor-016 pass
@@ -115,6 +115,7 @@ arrays/arrays-303 pass
 arrays/arrays-304 pass
 arrays/arrays-305 pass
 arrays/arrays-306 pass
+arrays/square-array-201 pass
 as/as-0152 pass
 as/as-0201 pass
 as/as-0301 pass
@@ -164,6 +165,16 @@ as/as-1405 pass
 as/as-1501 pass
 as/as-1601 pass
 as/as-1602 pass
+assert/assert-001 pass
+assert/assert-002 pass
+assert/assert-003 pass
+assert/assert-004 pass
+assert/assert-005 pass
+assert/assert-006 wrong-code
+assert/assert-007 pass
+assert/assert-008 pass
+assert/assert-009 pass
+assert/assert-010 pass
 attribute-set/attribute-set-0101 pass
 attribute-set/attribute-set-0102 pass
 attribute-set/attribute-set-0104 pass
@@ -906,6 +917,37 @@ construct-node/construct-node-031 pass
 construct-node/construct-node-032 pass
 construct-node/construct-node-033 pass
 construct-node/construct-node-034 pass
+context-item/context-item-001 pass
+context-item/context-item-002 pass
+context-item/context-item-003 pass
+context-item/context-item-004 pass
+context-item/context-item-005 pass
+context-item/context-item-006 pass
+context-item/context-item-007 pass
+context-item/context-item-008 pass
+context-item/context-item-009 pass
+context-item/context-item-010 pass
+context-item/context-item-011 pass
+context-item/context-item-012 pass
+context-item/context-item-013 pass
+context-item/context-item-014 pass
+context-item/context-item-015 pass
+context-item/context-item-016 pass
+context-item/context-item-017 pass
+context-item/context-item-018 pass
+context-item/context-item-019 pass
+context-item/context-item-901 pass
+context-item/context-item-902 pass
+context-item/context-item-903 pass
+context-item/context-item-904 pass
+context-item/context-item-905 pass
+context-item/context-item-906 pass
+context-item/context-item-907 pass
+context-item/context-item-908 pass
+context-item/context-item-909 pass
+context-item/context-item-910 pass
+context-item/context-item-911 wrong-code
+context-item/context-item-912 pass
 copy-of/copy-of-012 wrong-code
 copy/copy-0101 pass
 copy/copy-0102 pass
@@ -1719,6 +1761,8 @@ error/error-1560b pass
 error/error-1580a pass
 error/error-1590a pass
 error/error-1600a pass
+error/error-1665a pass
+error/error-3090a pass
 error/error-3120a pass
 error/error-3125a pass
 error/error-3125b pass
@@ -1751,6 +1795,7 @@ error/error-3510a wrong-code
 error/error-3520a pass
 error/error-3530a pass
 error/error-9000a pass
+error/error-9001a pass
 error/error-FOAR0001a pass
 error/error-FOAR0001b pass
 error/error-FOER0001a pass
@@ -2273,6 +2318,9 @@ function/function-2106 wrong-code
 function/function-2107 pass
 function/function-2108 pass
 function/function-2109 pass
+global-context-item/glob-cxt-item-011 pass
+global-context-item/glob-cxt-item-012 pass
+global-context-item/glob-cxt-item-013 pass
 higher-order-functions/higher-order-functions-001 pass
 higher-order-functions/higher-order-functions-002 pass
 higher-order-functions/higher-order-functions-003 pass
@@ -3302,6 +3350,7 @@ next-match/next-match-024 pass
 next-match/next-match-025 pass
 next-match/next-match-026 pass
 next-match/next-match-028 pass
+next-match/next-match-029 pass
 next-match/next-match-030 pass
 next-match/next-match-031 pass
 next-match/next-match-032 pass
@@ -6896,6 +6945,7 @@ try/try-029 pass
 try/try-030 pass
 try/try-031 pass
 try/try-032 pass
+try/try-033 pass
 try/try-035 pass
 try/try-036 pass
 try/try-037 pass
@@ -7265,6 +7315,7 @@ version/version-029 pass
 version/version-030 pass
 version/version-032 pass
 version/version-033 pass
+where-populated/coco-017 wrong-code
 where-populated/coco-100 pass
 where-populated/coco-101 pass
 where-populated/coco-102 pass
