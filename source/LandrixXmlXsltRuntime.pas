@@ -5024,20 +5024,35 @@ begin
   end;
 end;
 
-{ The initial mode the settings name, XTDE0045 unless eligible as in
-  Saxon: the stylesheet has it, and unless it is the default mode it is
-  not private (visibility="private" given) and has a template rule or an
+{ The initial mode the settings name (#default: the default mode,
+  #unnamed: the unnamed mode), XTDE0045 unless eligible: the stylesheet
+  has it, and unless it is the default mode or the unnamed mode, in a
+  package (xsl:package) it is eligible as XSLT 3.0 2.3.3 says
+  (TXsltMode.Eligible), in a stylesheet as in Saxon not private
+  (visibility="private" given) and with a template rule or an
   on-no-match (Saxon: "contains no template rules"). }
 function TRun.CheckInitialMode: TXsltMode;
 var
   Name: string;
+  Clark: TLandrixXmlUtf8;
 begin
+  Clark := FSettings.InitialMode;
+  if Clark = '#default' then
+    Clark := FC.DefaultMode
+  else if Clark = '#unnamed' then
+    Clark := '';
   Name := LandrixXmlUtf8ToString(FSettings.InitialMode);
-  Result := FC.FindMode(FSettings.InitialMode);
+  Result := FC.FindMode(Clark);
   if Result = nil then
     Fail(nil, 'XTDE0045', 'the stylesheet has no mode ' + Name);
-  if FSettings.InitialMode = FC.DefaultMode then
+  if (Clark = FC.DefaultMode) or (Clark = '') then
     Exit;
+  if FC.IsPackage then
+  begin
+    if not Result.Eligible then
+      Fail(nil, 'XTDE0045', 'the mode ' + Name + ' is not eligible as initial mode (neither public nor final)');
+    Exit;
+  end;
   if Result.IsPrivate then
     Fail(nil, 'XTDE0045', 'the mode ' + Name + ' is private');
   if (Result.Named.Count = 0) and (Result.Others.Count = 0) and not Result.NoMatchGiven then
@@ -8269,6 +8284,10 @@ begin
       T := FC.FindNamedTemplate(FSettings.InitialTemplate);
       if T = nil then
         Fail(nil, 'XTDE0040', 'no template named ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate));
+      { a named template of a package that is neither public nor final }
+      if not T.IsPublic then
+        Fail(nil, 'XTDE0040', 'the template ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate) +
+          ' is neither public nor final');
       { XSLT 2.0: the initial template has no required parameter }
       for I := 0 to Integer(T.Params.Count) - 1 do
         if TXsltInstr(T.Params[I]).Required then
@@ -8286,6 +8305,8 @@ begin
     end
     else
     begin
+      if (FEmpty <> nil) and (FSettings.InitialMode <> '') then
+        Fail(nil, 'XTDE0044', 'an initial mode without a source document');
       if FEmpty <> nil then
         Fail(nil, 'XTDE0040', 'neither a source document nor an initial template');
       { none given: the default mode, else an eligible one }

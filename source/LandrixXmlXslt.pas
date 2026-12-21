@@ -255,7 +255,14 @@ type
     procedure TransformToTree(Source, Target: TLandrixXmlXPathTree);
     { Clark names; '' = the stylesheet's default mode (the default-mode
       of the principal module, else the unnamed mode, as in Saxon) and
-      applying templates to the source }
+      applying templates to the source; '#default' names the default mode
+      and '#unnamed' the unnamed mode (XSLT 3.0). An initial mode needs a
+      source document unless an InitialTemplate is set (XTDE0044); in an
+      xsl:package it must be the unnamed mode, the default mode or a
+      public or final mode (with declared-modes="no" also a mode a
+      template rule names that is not made private; XSLT 3.0 2.3.3;
+      XTDE0045), and an InitialTemplate must be public or final
+      (XTDE0040) }
     property InitialMode: TLandrixXmlUtf8 read FInitialMode write FInitialMode;
     property InitialTemplate: TLandrixXmlUtf8 read FInitialTemplate write FInitialTemplate;
     { doc(), document(), unparsed-text() and xsl:source-document; nil:

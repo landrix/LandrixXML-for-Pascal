@@ -55,6 +55,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   processor reports XSLT 3.0; before, they were rejected as unsupported.
 - The W3C XSLT test runner enables assertions for the cases that depend
   on them (`enable_assertions`).
+- `xsl:package` as the stylesheet itself (XSLT 3.0 section 3.5; using
+  other packages with `xsl:use-package` is not supported yet and is
+  rejected as unsupported): `name`, `package-version` (its syntax is
+  checked, `XTSE0020`) and `declared-modes` (every mode a template rule,
+  `xsl:apply-templates` or `default-mode` names must then be declared
+  with `xsl:mode`, `XTSE3085`). Templates, functions, variables,
+  attribute sets and modes of a package are private unless their
+  `visibility` or an `xsl:expose` says otherwise (`XTSE3010`,
+  `XTSE3020`, `XTSE3022`, `XTSE3025`); only a public or final named
+  template is an initial template (`XTDE0040`), only the unnamed mode,
+  the default mode and a public or final mode (with
+  `declared-modes="no"` also a mode a template rule names, unless
+  `xsl:mode` or `xsl:expose` makes it private) is an
+  initial mode (`XTDE0045`). An `xsl:stylesheet` keeps its rules (every
+  named template can start a run, a mode declared private cannot unless
+  it is the default mode or the unnamed mode). `element-available()` answers false for `xsl:package` and
+  `xsl:expose` until the processor reports XSLT 3.0.
+- The transformer's `InitialMode` takes `#default` (the default mode)
+  and `#unnamed` (the unnamed mode).
+- The W3C XSLT test runner runs the cases whose stylesheet is a package
+  and that need no other package (unless the harness leaves them out
+  for another reason, as before).
+
+### Changed
+
+- An initial mode without a source document and without an initial
+  template is the error `XTDE0044` (before `XTDE0040`, as for no
+  initial template).
+- `package-version` on `xsl:stylesheet` is `XTSE0090` (it belongs to
+  `xsl:package`; before, it was ignored); a `visibility` value other
+  than public, private, final and abstract is `XTSE0020`; an abstract
+  component in a stylesheet is `XTSE3080`; `xsl:expose` outside a
+  package is `XTSE0010`; `visibility` on a template without a name is
+  `XTSE0500`.
 
 ## Releases
 

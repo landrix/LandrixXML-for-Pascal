@@ -2772,6 +2772,92 @@ begin
   end;
 end;
 
+{ the code of running Sheet with the initial mode Mode and the initial
+  template Template ('' for none), on <doc/> or without a source
+  document; the result if there is no error }
+function PackageRun(Sheet: TLandrixXmlXsltStylesheet; const Mode, Template: string;
+  WithSource: Boolean): string;
+var
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+begin
+  Source := nil;
+  T := TLandrixXmlXsltTransformer.Create(Sheet);
+  try
+    if WithSource then
+    begin
+      Source := TLandrixXmlXPathTree.Create;
+      Source.LoadFromUtf8(U('<doc/>'));
+    end;
+    T.InitialMode := U(Mode);
+    T.InitialTemplate := U(Template);
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+    except
+      on E: ELandrixXmlXsltError do
+        Result := E.XPathCode;
+    end;
+  finally
+    T.Free;
+    Source.Free;
+  end;
+end;
+
+{ an xsl:package as the stylesheet: a mode or named template is an
+  initial one only if it is public or final (XTDE0045, XTDE0040), with
+  declared-modes="no" also a mode a template rule names unless it is
+  made private; the unnamed mode and the default mode always are, also
+  as '#unnamed' and '#default'; an initial mode without a source
+  document and without an initial template is XTDE0044 }
+procedure TestPackageInitial;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:package version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:m="urn:m"' +
+      ' name="urn:p" package-version="1.0" default-mode="m:d">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:mode/><xsl:mode name="m:d"/><xsl:mode name="m:pub" visibility="public"/><xsl:mode name="m:priv"/>' +
+      '<xsl:template match="/" mode="m:d">d</xsl:template>' +
+      '<xsl:template match="/" mode="#unnamed">u</xsl:template>' +
+      '<xsl:template match="/" mode="m:pub">pub</xsl:template>' +
+      '<xsl:template match="/" mode="m:priv">priv</xsl:template>' +
+      '<xsl:template name="main" visibility="public">main</xsl:template>' +
+      '<xsl:template name="hidden">hidden</xsl:template>' +
+      '</xsl:package>'), U('urn:test'));
+    CheckEqualsStr('d', PackageRun(Sheet, '', '', True), 'the default mode');
+    CheckEqualsStr('d', PackageRun(Sheet, '#default', '', True), '#default');
+    CheckEqualsStr('u', PackageRun(Sheet, '#unnamed', '', True), '#unnamed');
+    CheckEqualsStr('pub', PackageRun(Sheet, '{urn:m}pub', '', True), 'a public mode');
+    CheckEqualsStr('XTDE0045', PackageRun(Sheet, '{urn:m}priv', '', True), 'a private mode');
+    CheckEqualsStr('XTDE0044', PackageRun(Sheet, '{urn:m}pub', '', False), 'a mode without source');
+    CheckEqualsStr('main', PackageRun(Sheet, '', 'main', False), 'a public template');
+    CheckEqualsStr('XTDE0040', PackageRun(Sheet, '', 'hidden', False), 'a private template');
+    { declared-modes="no": a mode a template rule names is an initial
+      mode unless xsl:mode or xsl:expose makes it private (W3C
+      package-001j, package-001n; Saxon HE 12.9 too) }
+    FreeAndNil(Sheet);
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    Sheet.LoadFromUtf8(U(
+      '<xsl:package version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:m="urn:m"' +
+      ' declared-modes="no">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:mode name="m:priv" visibility="private"/>' +
+      '<xsl:expose component="mode" names="m:hid" visibility="private"/>' +
+      '<xsl:template match="/" mode="m:rule">rule</xsl:template>' +
+      '<xsl:template match="/" mode="m:priv">priv</xsl:template>' +
+      '<xsl:template match="/" mode="m:hid">hid</xsl:template>' +
+      '</xsl:package>'), U('urn:test'));
+    CheckEqualsStr('rule', PackageRun(Sheet, '{urn:m}rule', '', True), 'a mode of a template rule');
+    CheckEqualsStr('XTDE0045', PackageRun(Sheet, '{urn:m}priv', '', True), 'a mode xsl:mode makes private');
+    CheckEqualsStr('XTDE0045', PackageRun(Sheet, '{urn:m}hid', '', True), 'a mode xsl:expose makes private');
+  finally
+    Sheet.Free;
+  end;
+end;
+
 { A parameter or variable is bound without a copy of its items: a
   sequence of 10,000 items passed on 10,000 times (xsl:next-iteration,
   apply-templates with xsl:with-param over 10,000 nodes, a recursive
@@ -2829,6 +2915,7 @@ begin
   RegisterTest('Xslt.FileUris', TestFileUris);
   RegisterTest('Xslt.MatchLimit', TestMatchLimit);
   RegisterTest('Xslt.InitialMode', TestInitialMode);
+  RegisterTest('Xslt.PackageInitial', TestPackageInitial);
   RegisterTest('Xslt.NestedPattern', TestNestedPattern);
   RegisterTest('Xslt.KeysOutsideCodePage', TestKeysOutsideCodePage);
   RegisterTest('Xslt.Cases', TestCases);

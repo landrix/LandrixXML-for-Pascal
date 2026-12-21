@@ -383,6 +383,10 @@ type
     ContextTest: TLandrixXmlXPathExpression;
     ContextLine: Integer;
     ContextColumn: Integer;
+    { a named template whose visibility is public or final (XTDE0040 for
+      an initial template that is not; every named template of an
+      xsl:stylesheet, as XSLT 3.0 3.5 makes them public) }
+    IsPublic: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -425,6 +429,16 @@ type
     Typed: Boolean;
     IsPrivate: Boolean;
     NoMatchGiven: Boolean;
+    { an initial mode of a package (xsl:package) must be eligible (XSLT
+      3.0 2.3.3; XTDE0045 if not): the unnamed mode, the default mode, a
+      mode an xsl:mode declares with public or final visibility, or with
+      declared-modes="no" a mode a template rule names that neither its
+      xsl:mode nor an xsl:expose makes private }
+    Eligible: Boolean;
+    { while compiling: an xsl:mode declares the mode, and the visibility
+      attribute of the declaration in force ('' none) }
+    IsDeclared: Boolean;
+    DeclaredVisibility: TLandrixXmlUtf8;
     { the rules whose pattern names an element or attribute (by kind and
       Clark name: "e" or "a" before the Clark name), each a TList of TXsltRule
       in the order they are tried; the others in Others }
@@ -564,6 +578,9 @@ type
     GlobalContextModule: TLandrixXmlUtf8;
     GlobalContextLine: Integer;
     GlobalContextColumn: Integer;
+    { the principal module is an xsl:package (XSLT 3.0 3.5): an initial
+      mode must be eligible (TXsltMode.Eligible) }
+    IsPackage: Boolean;
     constructor Create;
     destructor Destroy; override;
     { the lookup of each kind of named component, one routine per kind
@@ -808,14 +825,14 @@ type
   { the XSLT elements the compiler knows, in order of their local names
     (CompareStr, for the binary search in XsltElementOf) }
   TXsltElementId = (xelNone,
-    xelAccumulator, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelArray, xelAssert, xelAttribute,
+    xelAccept, xelAccumulator, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelArray, xelAssert, xelAttribute,
     xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCatch, xelCharacterMap, xelChoose, xelComment,
-    xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelFallback,
+    xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelExpose, xelFallback,
     xelForEach, xelForEachGroup, xelFork, xelFunction, xelGlobalContextItem, xelIf, xelImport,
     xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMapEntry, xelMatchingSubstring, xelMerge, xelMessage,
     xelMode, xelNamespace, xelNamespaceAlias, xelNextIteration, xelNextMatch, xelNonMatchingSubstring,
     xelNumber, xelOnCompletion, xelOnEmpty, xelOnNonEmpty, xelOtherwise, xelOutput, xelOutputCharacter,
-    xelParam, xelPerformSort, xelPreserveSpace, xelProcessingInstruction, xelResultDocument, xelSequence,
+    xelOverride, xelPackage, xelParam, xelPerformSort, xelPreserveSpace, xelProcessingInstruction, xelResultDocument, xelSequence,
     xelSort, xelSourceDocument, xelStripSpace, xelStylesheet, xelTemplate, xelText, xelTransform, xelTry,
     xelUsePackage, xelValueOf, xelVariable, xelWhen, xelWherePopulated, xelWithParam);
 
@@ -843,10 +860,14 @@ const
     Saxon runs XSLT 2.0 stylesheets). The XSLT 3.0 instructions added
     in the XSLT 3.0 series (xsl:map, xsl:map-entry, xsl:on-empty,
     xsl:on-non-empty, xsl:where-populated, xsl:try, xsl:assert,
-    xsl:fork, xsl:source-document) are not Available until the processor
-    reports version 3.0. }
+    xsl:fork, xsl:source-document) and the package elements xsl:package
+    and xsl:expose are not Available until the processor reports version
+    3.0; xsl:use-package, xsl:accept and xsl:override are recognized and
+    not supported (no library packages yet). }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
+    (Name: 'accept'; Kinds: []; Since: 30; Last: 0; Implemented: False; Available: False;
+      Attributes: ''),
     (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
       Attributes: ''),
     (Name: 'analyze-string'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
@@ -894,6 +915,8 @@ const
       'use-attribute-sets type validation '),
     (Name: 'evaluate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
       Attributes: ''),
+    (Name: 'expose'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' component names visibility '),
     (Name: 'fallback'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' '),
     (Name: 'for-each'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -958,6 +981,10 @@ const
       Attributes: ''),
     (Name: 'output-character'; Kinds: []; Since: 20; Last: 0; Implemented: True; Available: True;
       Attributes: ' character string '),
+    (Name: 'override'; Kinds: []; Since: 30; Last: 0; Implemented: False; Available: False;
+      Attributes: ''),
+    (Name: 'package'; Kinds: [xekRoot]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' id name package-version input-type-annotations declared-modes '),
     (Name: 'param'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' name select as required tunnel static '),
     (Name: 'perform-sort'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
@@ -977,17 +1004,17 @@ const
     (Name: 'strip-space'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' elements '),
     (Name: 'stylesheet'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True; Available: True;
-      Attributes: ' id input-type-annotations package-version '),
+      Attributes: ' id input-type-annotations '),
     (Name: 'template'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' match name priority mode as visibility '),
     (Name: 'text'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' disable-output-escaping '),
     (Name: 'transform'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True; Available: True;
-      Attributes: ' id input-type-annotations package-version '),
+      Attributes: ' id input-type-annotations '),
     (Name: 'try'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
       Attributes: ' select rollback-output '),
     (Name: 'use-package'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+      Attributes: ' name package-version '),
     (Name: 'value-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' select separator disable-output-escaping '),
     (Name: 'variable'; Kinds: [xekDeclaration, xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -1135,6 +1162,7 @@ begin
   inherited Create;
   Params := TObjectList.Create;
   Body := TObjectList.Create;
+  IsPublic := True;
 end;
 
 destructor TXsltTemplate.Destroy;
@@ -1500,6 +1528,59 @@ type
     Value: TLandrixXmlXPathSequence;
   end;
 
+  { a reference to a mode in a package (a mode attribute of xsl:template
+    or xsl:apply-templates, also a defaulted one, or an [xsl:]default-mode
+    attribute): XTSE3085 unless an xsl:mode declares the mode (with
+    declared-modes="yes") }
+  TModeRef = class
+  public
+    Module: TModule;
+    Element: Integer;
+    Name: TLandrixXmlUtf8;
+  end;
+
+  { a named component of the top-level package (XSLT 3.0 3.5.3): kind T
+    a named template, F a function, V a global variable, P a global
+    parameter, A an attribute set, M a mode; its expanded name (and
+    arity), its declaration (nil for a mode), the value of its visibility
+    attribute ('' none) and its visibility as xsl:expose and the defaults
+    make it (with the xsl:expose that gave it, nil if none; Defaulted when
+    neither an attribute nor an xsl:expose gave it) }
+  TPackageComponent = class
+  public
+    Kind: TLandrixXmlUtf8;
+    Uri: TLandrixXmlUtf8;
+    Local: TLandrixXmlUtf8;
+    Arity: Integer;
+    Decl: TDecl;
+    Mode: TXsltMode;
+    Declared: TLandrixXmlUtf8;
+    Explicit: TLandrixXmlUtf8;
+    ExplicitBy: TDecl;
+    Visibility: TLandrixXmlUtf8;
+    VisibilityBy: TDecl;
+    Defaulted: Boolean;
+  end;
+
+  { one token of the names attribute of an xsl:expose: the kinds of
+    component it applies to (letters as in TPackageComponent), the name
+    test (0 an expanded name, 1 "prefix:*" or an EQName URI and "*", 2 "*", 3
+    "*:local"), the arity of a function (-1 none), the visibility it
+    gives, and whether a component matched it (XTSE3020 if a name does
+    not) }
+  TExposeToken = class
+  public
+    Decl: TDecl;
+    Kinds: TLandrixXmlUtf8;
+    Test: Integer;
+    Uri: TLandrixXmlUtf8;
+    Local: TLandrixXmlUtf8;
+    Arity: Integer;
+    Text: TLandrixXmlUtf8;
+    Visibility: TLandrixXmlUtf8;
+    Matched: Boolean;
+  end;
+
   TCompiler = class
   private
     FResolver: TLandrixXmlXsltResolver;
@@ -1597,6 +1678,20 @@ type
       that have one (XTSE3087 for a second one in a module) }
     FGlobalContextDecl: TDecl;
     FGlobalContextModules: TList;
+    { the principal module is an xsl:package (XSLT 3.0 3.5), with
+      declared-modes="yes" (FDeclaredModes; an xsl:stylesheet: no); the
+      mode references met (TModeRef, owned; XTSE3085) and the modes a
+      template rule names in its mode attribute (eligible as initial
+      modes with declared-modes="no") }
+    FPackage: Boolean;
+    FDeclaredModes: Boolean;
+    FModeRefs: TObjectList;
+    FRuleModes: TXsltStringList;
+    function ModeRef(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TXsltMode;
+    procedure CheckPackageRoot(M: TModule);
+    procedure CheckDeclaredModes;
+    procedure ParseExpose(D: TDecl; Tokens: TObjectList);
+    procedure CheckVisibility;
     function VarName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
@@ -1939,6 +2034,11 @@ begin
   FStaticInForce := TXsltStringList.Create;
   FStaticInForce.CaseSensitive := True;
   FStaticExprs := TObjectList.Create;
+  FModeRefs := TObjectList.Create;
+  FRuleModes := TXsltStringList.Create;
+  FRuleModes.CaseSensitive := True;
+  FRuleModes.Sorted := True;
+  FRuleModes.Duplicates := dupIgnore;
 end;
 
 destructor TCompiler.Destroy;
@@ -1954,6 +2054,8 @@ begin
   FAliases.Free;
   FIterates.Free;
   FModeDecls.Free;
+  FModeRefs.Free;
+  FRuleModes.Free;
   FGlobalContextModules.Free;
   FOutputSeen.Free;
   { the values first: they may hold items of the evaluator, whose
@@ -2709,10 +2811,15 @@ begin
       Fail(M, E, 'XTSE0020', LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) +
         '" is neither yes nor no');
     { #unnamed or a mode name (EQName): XTSE0020, XTSE0280 (not in a
-      user-defined data element, as in Saxon) }
-    if (L = 'default-mode') and (V <> '#unnamed') and not Data then
-      { a mode of the stylesheet (with the mode="#all" rules) }
-      ModeOf(ModeName(M, E, V));
+      user-defined data element, as in Saxon); a mode of the stylesheet
+      (with the mode="#all" rules), a reference to it in a package }
+    if (L = 'default-mode') and not Data then
+    begin
+      if V = '#unnamed' then
+        ModeRef(M, E, '')
+      else
+        ModeRef(M, E, ModeName(M, E, V));
+    end;
     if (L = 'default-validation') or (L = 'input-type-annotations') or
       { inherit-namespaces="no" in any spelling }
       ((L = 'inherit-namespaces') and Inherit and ((V = 'no') or (V = 'false') or (V = '0'))) or
@@ -3970,6 +4077,8 @@ begin
           Fail(Conflicts[K].Module, Conflicts[K].Element, 'XTSE0545', 'two xsl:mode declarations of one import ' +
             'precedence give the mode "' + LandrixXmlUtf8ToString(Name) + '" different values of ' + AttrNames[K]);
       Mode := ModeOf(Name);
+      Mode.IsDeclared := True;
+      Mode.DeclaredVisibility := Values[7];
       Mode.IsPrivate := Values[7] = 'private';
       Mode.NoMatchGiven := Values[2] <> '';
       Mode.FailOnMultiple := Values[3] = 'fail';
@@ -3989,6 +4098,481 @@ begin
     end;
   finally
     Names.Free;
+  end;
+end;
+
+{ --- packages ---------------------------------------------------------------- }
+
+{ the syntax of a package version (XSLT 3.0 3.5.1, white space around it
+  ignored): integers separated by dots (of any length), then optionally
+  "-" and an NCName }
+function IsPackageVersion(const Value: TLandrixXmlUtf8): Boolean;
+var
+  S: TLandrixXmlUtf8;
+  I, Start: Integer;
+begin
+  Result := False;
+  S := Trim8(Value);
+  I := 1;
+  repeat
+    Start := I;
+    while (I <= Length(S)) and (S[I] in ['0'..'9']) do
+      Inc(I);
+    if I = Start then
+      Exit;
+    if (I <= Length(S)) and (S[I] = '.') then
+      Inc(I)
+    else
+      Break;
+  until False;
+  if I > Length(S) then
+    Result := True
+  else if S[I] = '-' then
+    Result := IsNCName8(Copy(S, I + 1, MaxInt));
+end;
+
+{ The attributes of xsl:package (after use-when and the shadow
+  attributes): package-version (XTSE0020 for another syntax) and
+  declared-modes (a boolean, default yes). }
+procedure TCompiler.CheckPackageRoot(M: TModule);
+var
+  E: Integer;
+  V: TLandrixXmlUtf8;
+begin
+  if not FPackage then
+    Exit;
+  E := M.Tree.DocumentElement;
+  if Attr(M, E, 'package-version', V) and not IsPackageVersion(V) then
+    Fail(M, E, 'XTSE0020', 'the package-version "' + LandrixXmlUtf8ToString(V) + '" is no version number');
+  if Attr(M, E, 'declared-modes', V) then
+    FDeclaredModes := YesNoAttr(M, E, 'declared-modes');
+end;
+
+{ XTSE3085 (XSLT 3.0 3.5.4.1): with declared-modes="yes" every mode a
+  package refers to (FModeRefs) has an xsl:mode declaration, the unnamed
+  mode too. }
+procedure TCompiler.CheckDeclaredModes;
+var
+  I: Integer;
+  D: TDecl;
+  V: TLandrixXmlUtf8;
+  Declared: TXsltStringList;
+  R: TModeRef;
+begin
+  if not FPackage or not FDeclaredModes then
+    Exit;
+  Declared := TXsltStringList.Create;
+  try
+    Declared.CaseSensitive := True;
+    Declared.Sorted := True;
+    Declared.Duplicates := dupIgnore;
+    for I := 0 to Integer(FModeDecls.Count) - 1 do
+    begin
+      D := TDecl(FModeDecls[I]);
+      if Attr(D.Module, D.Element, 'name', V) then
+        Declared.Add(LandrixXmlUtf8ToKey(ModeName(D.Module, D.Element, V)))
+      else
+        Declared.Add('');
+    end;
+    for I := 0 to Integer(FModeRefs.Count) - 1 do
+    begin
+      R := TModeRef(FModeRefs[I]);
+      if Declared.IndexOf(LandrixXmlUtf8ToKey(R.Name)) < 0 then
+      begin
+        if R.Name = '' then
+          V := 'the unnamed mode'
+        else
+          V := 'the mode ' + R.Name;
+        Fail(R.Module, R.Element, 'XTSE3085', LandrixXmlUtf8ToString(V) + ' is not declared (declared-modes="yes")');
+      end;
+    end;
+  finally
+    Declared.Free;
+  end;
+end;
+
+{ The tokens of the names attribute of the xsl:expose D, added to Tokens
+  (TExposeToken): XTSE0010 without component, names or visibility,
+  XTSE0020 for a value they do not have (a token that is neither a name
+  test nor a function name with an arity, a prefix not declared, as
+  Saxon), XTSE3022 for a name that is no wildcard with component="*". }
+procedure TCompiler.ParseExpose(D: TDecl; Tokens: TObjectList);
+var
+  M: TModule;
+  E, K, J, Start, H, Arity: Integer;
+  Comp, Vis, Names, W, N, Uri, Arg: TLandrixXmlUtf8;
+  Kinds: TLandrixXmlUtf8;
+  T: TExposeToken;
+  Test: Integer;
+
+  procedure Bad(const Why: string);
+  begin
+    Fail(M, E, 'XTSE0020', 'xsl:expose: ' + Why);
+  end;
+
+begin
+  M := D.Module;
+  E := D.Element;
+  Kinds := '';
+  Comp := Trim8(ReqAttr(M, E, 'component'));
+  Names := ReqAttr(M, E, 'names');
+  Vis := Trim8(ReqAttr(M, E, 'visibility'));
+  if Comp = 'template' then
+    Kinds := 'T'
+  else if Comp = 'function' then
+    Kinds := 'F'
+  else if Comp = 'variable' then
+    Kinds := 'V'
+  else if Comp = 'attribute-set' then
+    Kinds := 'A'
+  else if Comp = 'mode' then
+    Kinds := 'M'
+  else if Comp = '*' then
+    Kinds := 'TFVAM'
+  else
+    Bad('component is template, function, attribute-set, variable, mode or *, not "' +
+      LandrixXmlUtf8ToString(Comp) + '"');
+  if (Vis <> 'public') and (Vis <> 'private') and (Vis <> 'final') and (Vis <> 'abstract') then
+    Bad('visibility is public, private, final or abstract, not "' + LandrixXmlUtf8ToString(Vis) + '"');
+  W := Names + ' ';
+  Start := 1;
+  for K := 1 to Length(W) do
+    if W[K] in [#9, #10, #13, ' '] then
+    begin
+      N := Copy(W, Start, K - Start);
+      Start := K + 1;
+      if N = '' then
+        Continue;
+      Arity := -1;
+      Arg := N;
+      { a function name with its arity (after the braces of an EQName) }
+      H := Length(Arg);
+      while (H > 0) and (Arg[H] <> '#') and (Arg[H] <> '}') do
+        Dec(H);
+      if (H > 0) and (Arg[H] = '#') then
+      begin
+        if (H = Length(Arg)) or (Length(Arg) - H > 9) then
+          Bad('"' + LandrixXmlUtf8ToString(N) + '" is no function name with an arity');
+        Arity := 0;
+        for J := H + 1 to Length(Arg) do
+        begin
+          if not (Arg[J] in ['0'..'9']) then
+            Bad('"' + LandrixXmlUtf8ToString(N) + '" is no function name with an arity');
+          Arity := Arity * 10 + Ord(Arg[J]) - Ord('0');
+        end;
+        Arg := Copy(Arg, 1, H - 1);
+      end;
+      Uri := '';
+      if Arg = '*' then
+        Test := 2
+      else if (Copy(Arg, 1, 2) = '*:') and IsNCName8(Copy(Arg, 3, MaxInt)) then
+      begin
+        Test := 3;
+        Arg := Copy(Arg, 3, MaxInt);
+      end
+      else if (Copy(Arg, 1, 2) = 'Q{') and (Copy(Arg, Length(Arg) - 1, 2) = '}*') and
+        (Pos8('{', Copy(Arg, 3, Length(Arg) - 4)) = 0) and (Pos8('}', Copy(Arg, 3, Length(Arg) - 4)) = 0) then
+      begin
+        Test := 1;
+        Uri := Collapse8(Copy(Arg, 3, Length(Arg) - 4));
+      end
+      else if (Length(Arg) > 2) and (Copy(Arg, Length(Arg) - 1, 2) = ':*') then
+      begin
+        Test := 1;
+        if not IsNCName8(Copy(Arg, 1, Length(Arg) - 2)) or
+          not M.Tree.LookupNamespace(E, Copy(Arg, 1, Length(Arg) - 2), Uri) then
+          Bad('"' + LandrixXmlUtf8ToString(N) + '" is no name test (or its prefix is not declared)');
+      end
+      else
+      begin
+        Test := 0;
+        if Copy(Arg, 1, 2) = 'Q{' then
+        begin
+          H := Pos8('}', Arg);
+          if (H = 0) or (Pos8('{', Copy(Arg, 3, H - 3)) > 0) or not IsNCName8(Copy(Arg, H + 1, MaxInt)) then
+            Bad('"' + LandrixXmlUtf8ToString(N) + '" is no name test');
+          Uri := Collapse8(Copy(Arg, 3, H - 3));
+          Arg := Copy(Arg, H + 1, MaxInt);
+        end
+        else
+        begin
+          H := Pos8(':', Arg);
+          if (H > 0) and IsNCName8(Copy(Arg, 1, H - 1)) and IsNCName8(Copy(Arg, H + 1, MaxInt)) then
+          begin
+            if not M.Tree.LookupNamespace(E, Copy(Arg, 1, H - 1), Uri) then
+              Bad('the prefix of "' + LandrixXmlUtf8ToString(N) + '" is not declared');
+            Arg := Copy(Arg, H + 1, MaxInt);
+          end
+          else if not IsNCName8(Arg) then
+            Bad('"' + LandrixXmlUtf8ToString(N) + '" is no name test');
+        end;
+      end;
+      if (Test <> 0) and (Arity >= 0) then
+        Bad('"' + LandrixXmlUtf8ToString(N) + '" is no function name with an arity');
+      if (Kinds = 'TFVAM') and (Test = 0) then
+        Fail(M, E, 'XTSE3022', 'xsl:expose with component="*" names only wildcards, not "' +
+          LandrixXmlUtf8ToString(N) + '"');
+      T := TExposeToken.Create;
+      Tokens.Add(T);
+      T.Decl := D;
+      T.Kinds := Kinds;
+      T.Test := Test;
+      T.Uri := Uri;
+      T.Local := Arg;
+      T.Arity := Arity;
+      T.Text := N;
+      T.Visibility := Vis;
+    end;
+end;
+
+{ whether the visibility Exposed an xsl:expose gives by name is allowed
+  with the visibility attribute Declared (XSLT 3.0 3.5.3.1, the table
+  of exposed and potential visibility) }
+function ExposedAllowed(const Declared, Exposed: TLandrixXmlUtf8): Boolean;
+begin
+  if Declared = 'public' then
+    Result := Exposed <> 'abstract'
+  else if Declared = 'final' then
+    Result := (Exposed = 'final') or (Exposed = 'private')
+  else
+    Result := Exposed = Declared;
+end;
+
+{ The visibility of the named components of the top-level package (XSLT
+  3.0 3.5.3.1): an xsl:expose that names it (the last one), its
+  visibility attribute, an xsl:expose with "prefix:*" or "*:local", one
+  with "*" (the last of each), else private; a global parameter is
+  always public. An xsl:stylesheet (the implicit package) has no
+  xsl:expose and its named templates and modes are public by default
+  (XSLT 3.0 3.5); the initial template of a stylesheet is not checked at all.
+  Errors in this order: XTSE0020 for a visibility attribute with another
+  value than public, private, final or abstract, XTSE3010 (a name in
+  xsl:expose with a visibility the attribute does not allow), XTSE3025
+  (xsl:expose makes a component abstract), XTSE3020 (a name in xsl:expose
+  matches no component; a function needs its arity, a global parameter
+  never matches) and XTSE3080 (an abstract component). Sets
+  TXsltTemplate.IsPublic of the named templates in force and
+  TXsltMode.Eligible (see there). }
+procedure TCompiler.CheckVisibility;
+var
+  Comps, Tokens: TObjectList;
+  I, J, C: Integer;
+  D: TDecl;
+  M: TModule;
+  Elem: TXsltElementId;
+  P: TPackageComponent;
+  T: TExposeToken;
+  Tpl: TXsltTemplate;
+  Mode: TXsltMode;
+  V, Partial, All: TLandrixXmlUtf8;
+  PartialBy, AllBy: TDecl;
+  Matches: Boolean;
+
+  function Add(const Kind: TLandrixXmlUtf8; const Name: TLandrixXmlUtf8; Decl: TDecl): TPackageComponent;
+  var
+    K: Integer;
+  begin
+    Result := TPackageComponent.Create;
+    Comps.Add(Result);
+    Result.Kind := Kind;
+    Result.Decl := Decl;
+    Result.Arity := -1;
+    Result.Uri := '';
+    Result.Local := Name;
+    if Copy(Name, 1, 1) = '{' then
+    begin
+      K := Pos8('}', Name);
+      Result.Uri := Copy(Name, 2, K - 2);
+      Result.Local := Copy(Name, K + 1, MaxInt);
+    end;
+  end;
+
+begin
+  Comps := TObjectList.Create;
+  Tokens := TObjectList.Create;
+  try
+    for I := 0 to Integer(FDecls.Count) - 1 do
+    begin
+      D := TDecl(FDecls[I]);
+      M := D.Module;
+      if D.Simplified or (M.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace) then
+        Continue;
+      Elem := XsltElementOf(M.Tree.LocalNameUtf8(D.Element));
+      P := nil;
+      if (Elem = xelTemplate) and Attr(M, D.Element, 'name', V) then
+        P := Add('T', QNameToClark(M, D.Element, V, False), D)
+      else if Elem = xelFunction then
+      begin
+        P := Add('F', QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False), D);
+        P.Arity := 0;
+        C := M.Tree.FirstChild(D.Element);
+        while C >= 0 do
+        begin
+          if IsXsl(M, C, 'param') then
+            Inc(P.Arity);
+          C := M.Tree.NextSibling[C];
+        end;
+      end
+      else if Elem = xelVariable then
+        P := Add('V', QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False), D)
+      else if Elem = xelParam then
+        P := Add('P', QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False), D)
+      else if Elem = xelAttributeSet then
+        P := Add('A', QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False), D)
+      else if (Elem = xelExpose) and FPackage then
+        ParseExpose(D, Tokens);
+      if (P <> nil) and (P.Kind <> 'P') and Attr(M, D.Element, 'visibility', V) then
+      begin
+        P.Declared := Trim8(V);
+        if (P.Declared <> 'public') and (P.Declared <> 'private') and (P.Declared <> 'final') and
+          (P.Declared <> 'abstract') then
+          Fail(M, D.Element, 'XTSE0020', 'visibility is public, private, final or abstract, not "' +
+            LandrixXmlUtf8ToString(P.Declared) + '"');
+      end;
+    end;
+    { the modes with a name (xsl:expose does not apply to the unnamed
+      mode, which is private) }
+    for I := 0 to Integer(FC.Modes.Count) - 1 do
+    begin
+      Mode := TXsltMode(FC.Modes.Objects[I]);
+      if Mode.Name = '' then
+        Continue;
+      P := Add('M', Mode.Name, nil);
+      P.Mode := Mode;
+      P.Declared := Mode.DeclaredVisibility;
+    end;
+    for I := 0 to Integer(Comps.Count) - 1 do
+    begin
+      P := TPackageComponent(Comps[I]);
+      Partial := '';
+      PartialBy := nil;
+      All := '';
+      AllBy := nil;
+      if P.Kind <> 'P' then
+        for J := 0 to Integer(Tokens.Count) - 1 do
+        begin
+          T := TExposeToken(Tokens[J]);
+          if Pos8(P.Kind, T.Kinds) = 0 then
+            Continue;
+          case T.Test of
+            0: Matches := (T.Uri = P.Uri) and (T.Local = P.Local) and (T.Arity = P.Arity);
+            1: Matches := T.Uri = P.Uri;
+            3: Matches := T.Local = P.Local;
+          else
+            Matches := True;
+          end;
+          if not Matches then
+            Continue;
+          case T.Test of
+            0:
+              begin
+                T.Matched := True;
+                P.Explicit := T.Visibility;
+                P.ExplicitBy := T.Decl;
+              end;
+            2:
+              begin
+                All := T.Visibility;
+                AllBy := T.Decl;
+              end;
+          else
+            Partial := T.Visibility;
+            PartialBy := T.Decl;
+          end;
+        end;
+      if P.Kind = 'P' then
+        P.Visibility := 'public'
+      else if P.Explicit <> '' then
+      begin
+        P.Visibility := P.Explicit;
+        P.VisibilityBy := P.ExplicitBy;
+      end
+      else if P.Declared <> '' then
+        P.Visibility := P.Declared
+      else if Partial <> '' then
+      begin
+        P.Visibility := Partial;
+        P.VisibilityBy := PartialBy;
+      end
+      else if All <> '' then
+      begin
+        P.Visibility := All;
+        P.VisibilityBy := AllBy;
+      end
+      else if not FPackage and ((P.Kind = 'T') or (P.Kind = 'M')) then
+        P.Visibility := 'public'
+      else
+      begin
+        P.Visibility := 'private';
+        P.Defaulted := True;
+      end;
+    end;
+    for I := 0 to Integer(Comps.Count) - 1 do
+    begin
+      P := TPackageComponent(Comps[I]);
+      if (P.Explicit <> '') and (P.Declared <> '') and not ExposedAllowed(P.Declared, P.Explicit) then
+        Fail(P.ExplicitBy.Module, P.ExplicitBy.Element, 'XTSE3010', 'xsl:expose makes ' +
+          LandrixXmlUtf8ToString(XsltClarkOf(P.Uri, P.Local)) + ' ' + LandrixXmlUtf8ToString(P.Explicit) +
+          ', its visibility attribute says ' + LandrixXmlUtf8ToString(P.Declared));
+    end;
+    for I := 0 to Integer(Comps.Count) - 1 do
+    begin
+      P := TPackageComponent(Comps[I]);
+      if (P.Visibility = 'abstract') and (P.Declared <> 'abstract') then
+        Fail(P.VisibilityBy.Module, P.VisibilityBy.Element, 'XTSE3025', 'xsl:expose makes ' +
+          LandrixXmlUtf8ToString(XsltClarkOf(P.Uri, P.Local)) + ' abstract');
+    end;
+    for I := 0 to Integer(Tokens.Count) - 1 do
+    begin
+      T := TExposeToken(Tokens[I]);
+      if (T.Test = 0) and not T.Matched then
+        Fail(T.Decl.Module, T.Decl.Element, 'XTSE3020', 'xsl:expose names ' + LandrixXmlUtf8ToString(T.Text) +
+          ', which matches no component of the package');
+    end;
+    for I := 0 to Integer(Comps.Count) - 1 do
+    begin
+      P := TPackageComponent(Comps[I]);
+      if P.Visibility = 'abstract' then
+        Fail(P.Decl.Module, P.Decl.Element, 'XTSE3080', 'the top-level package has the abstract component ' +
+          LandrixXmlUtf8ToString(XsltClarkOf(P.Uri, P.Local)));
+    end;
+    if not FPackage then
+      Exit;
+    { the named templates in force (an initial template is public or
+      final) }
+    for I := 0 to Integer(Comps.Count) - 1 do
+    begin
+      P := TPackageComponent(Comps[I]);
+      if P.Kind <> 'T' then
+        Continue;
+      Tpl := FC.FindNamedTemplate(XsltClarkOf(P.Uri, P.Local));
+      if (Tpl <> nil) and (Tpl.Precedence = P.Decl.Precedence) then
+        Tpl.IsPublic := (P.Visibility = 'public') or (P.Visibility = 'final');
+    end;
+    { the modes eligible as initial modes (XSLT 3.0 2.3.3): the unnamed
+      and the default mode, a public or final mode an xsl:mode declares
+      and, with declared-modes="no", a mode a template rule names unless
+      its xsl:mode or an xsl:expose makes it private (W3C package-001j,
+      package-001n) }
+    for I := 0 to Integer(FC.Modes.Count) - 1 do
+    begin
+      Mode := TXsltMode(FC.Modes.Objects[I]);
+      Mode.Eligible := (Mode.Name = '') or (Mode.Name = FC.DefaultMode);
+    end;
+    for I := 0 to Integer(Comps.Count) - 1 do
+    begin
+      P := TPackageComponent(Comps[I]);
+      if P.Kind <> 'M' then
+        Continue;
+      if P.Mode.IsDeclared and ((P.Visibility = 'public') or (P.Visibility = 'final')) then
+        P.Mode.Eligible := True
+      else if not FDeclaredModes and (FRuleModes.IndexOf(LandrixXmlUtf8ToKey(P.Mode.Name)) >= 0) and
+        ((P.Visibility <> 'private') or P.Defaulted) then
+        P.Mode.Eligible := True;
+    end;
+  finally
+    Tokens.Free;
+    Comps.Free;
   end;
 end;
 
@@ -5426,6 +6010,8 @@ begin
     Fail(M, E, 'XTSE0010', 'xsl:catch is allowed in xsl:try only');
   if (Elem = xelMatchingSubstring) or (Elem = xelNonMatchingSubstring) then
     Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:analyze-string only');
+  if (Elem = xelAccept) or (Elem = xelOverride) then
+    Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:use-package only');
   { an element of the table that is not implemented and is no declaration
     (an instruction, or an element of a certain parent such as
     xsl:context-item) }
@@ -5505,14 +6091,14 @@ begin
       if V = '#current' then
         Result.CurrentMode := True
       else if V = '#default' then
-        Result.Mode := ModeOf(DefaultModeOf(M, E))
+        Result.Mode := ModeRef(M, E, DefaultModeOf(M, E))
       else if V = '#unnamed' then
-        Result.Mode := ModeOf('')
+        Result.Mode := ModeRef(M, E, '')
       else
       begin
         if (V = '') or (Pos8(' ', Collapse8(V)) > 0) then
           Fail(M, E, 'XTSE0020', 'not a mode name: "' + LandrixXmlUtf8ToString(V) + '"');
-        Result.Mode := ModeOf(ModeName(M, E, V));
+        Result.Mode := ModeRef(M, E, ModeName(M, E, V));
       end;
       CompileWithParams(M, E, Scope, Result);
     end
@@ -5839,6 +6425,22 @@ begin
   Result := TXsltMode.Create;
   Result.Name := Name;
   FC.Modes.AddObject(LandrixXmlUtf8ToKey(Name), Result);
+end;
+
+{ ModeOf for a reference to the mode at E of M, which a package notes
+  (XTSE3085, see CheckDeclaredModes) }
+function TCompiler.ModeRef(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TXsltMode;
+var
+  R: TModeRef;
+begin
+  Result := ModeOf(Name);
+  if not FPackage then
+    Exit;
+  R := TModeRef.Create;
+  FModeRefs.Add(R);
+  R.Module := M;
+  R.Element := E;
+  R.Name := Name;
 end;
 
 procedure TCompiler.CompileGlobals;
@@ -7363,13 +7965,16 @@ begin
           XSLT 3.0); #unnamed (XSLT 3.0) the unnamed mode, in Saxon also
           in 2.0 }
         else if B = '#default' then
-          Mode := ModeOf(DefaultModeOf(D.Module, D.Element))
+          Mode := ModeRef(D.Module, D.Element, DefaultModeOf(D.Module, D.Element))
         else if B = '#unnamed' then
-          Mode := ModeOf('')
+          Mode := ModeRef(D.Module, D.Element, '')
         else if (B[1] = '#') or not IsQName8(B) and (Copy(B, 1, 2) <> 'Q{') then
           Fail(D.Module, D.Element, 'XTSE0550', 'the mode ' + LandrixXmlUtf8ToString(B) + ' is not allowed here')
         else
-          Mode := ModeOf(ModeName(D.Module, D.Element, B));
+        begin
+          Mode := ModeRef(D.Module, D.Element, ModeName(D.Module, D.Element, B));
+          FRuleModes.Add(LandrixXmlUtf8ToKey(Mode.Name));
+        end;
         if B <> '#all' then
         begin
           if ModeNames.IndexOf(Mode) >= 0 then
@@ -7384,7 +7989,7 @@ begin
     { the default mode (that of a simplified stylesheet's literal result
       element too, the mode it starts in) }
     if Count = 0 then
-      ModeNames.Add(ModeOf(DefaultModeOf(D.Module, D.Element)));
+      ModeNames.Add(ModeRef(D.Module, D.Element, DefaultModeOf(D.Module, D.Element)));
     Branches := SplitPattern(Match);
     FSingleBranch := Length(Branches) = 1;
     for I := 0 to Integer(Length(Branches)) - 1 do
@@ -7758,6 +8363,8 @@ begin
     Fail(M, E, 'XTSE0500', 'xsl:template with a mode needs a match attribute');
   if not HasMatch and Attr(M, E, 'priority', V) then
     Fail(M, E, 'XTSE0500', 'xsl:template with a priority needs a match attribute');
+  if (T.Name = '') and Attr(M, E, 'visibility', V) then
+    Fail(M, E, 'XTSE0500', 'xsl:template with a visibility needs a name attribute');
   Scope := TScope.Create;
   try
     Scope.NextSlot := FC.GlobalCount;
@@ -8389,7 +8996,9 @@ end;
   a literal result element with xsl:version (a simplified stylesheet
   module; XTSE0150 without it, and for another XSLT element or an
   extension instruction, where Saxon reports XPST0010. Saxon difference:
-  simplified-root) }
+  simplified-root); xsl:package (XSLT 3.0 3.5) in the principal module
+  only: an included or imported package is no stylesheet module
+  (XTSE0165, as Saxon) }
 procedure TCompiler.CheckRoot(M: TModule);
 var
   E, A: Integer;
@@ -8399,12 +9008,19 @@ begin
   E := M.Tree.DocumentElement;
   if E < 0 then
     Fail(M, -1, 'XTSE0150', 'the stylesheet has no element');
-  if IsXsl(M, E, 'stylesheet') or IsXsl(M, E, 'transform') then
+  if IsXsl(M, E, 'package') and (M.Index > 0) then
+    Fail(M, E, 'XTSE0165', 'the module ' + LandrixXmlUtf8ToString(M.Uri) + ' is a package, not a stylesheet module');
+  if IsXsl(M, E, 'stylesheet') or IsXsl(M, E, 'transform') or IsXsl(M, E, 'package') then
   begin
     { also in an included or imported module }
     { or its shadow attribute (evaluated later, XSLT 3.0 3.13.2) }
     if not Attr(M, E, 'version', V) and not Attr(M, E, '_version', V) then
-      Fail(M, E, 'XTSE0010', 'xsl:stylesheet needs a version attribute');
+      Fail(M, E, 'XTSE0010', DisplayName(M, E) + ' needs a version attribute');
+    if IsXsl(M, E, 'package') then
+    begin
+      FPackage := True;
+      FDeclaredModes := True;
+    end;
     Exit;
   end;
   Found := False;
@@ -8894,6 +9510,7 @@ begin
     FLevel := 0;
     CheckRoot(Main);
     CheckModule(Main);
+    CheckPackageRoot(Main);
     Collect(Main);
     CollectFunctions;
     AddModuleFunctions;
@@ -8933,6 +9550,20 @@ begin
         FModeDecls.Add(D)
       else if Elem = xelGlobalContextItem then
         CompileGlobalContextItem(D)
+      else if Elem = xelExpose then
+      begin
+        { read by CheckVisibility; a child of xsl:package only (not of a
+          stylesheet module the package includes or imports) }
+        if not FPackage or (D.Module <> Main) then
+          Fail(D.Module, D.Element, 'XTSE0010', 'xsl:expose is allowed in xsl:package only');
+      end
+      else if Elem = xelUsePackage then
+      begin
+        { library packages are not supplied: not supported (its name is
+          required all the same) }
+        ReqAttr(D.Module, D.Element, 'name');
+        Unsupported(D.Module, D.Element, 'xsl:use-package');
+      end
       else if (xekDeclaration in XsltElements[Elem].Kinds) and not XsltElements[Elem].Implemented then
         Unsupported(D.Module, D.Element, 'xsl:' + LandrixXmlUtf8ToString(L))
       else if IgnoredDeclaration(D.Module, D.Element) then
@@ -8987,6 +9618,9 @@ begin
     { the initial mode when none is given }
     FC.DefaultMode := DefaultModeOf(Main, Main.Tree.DocumentElement);
     ModeOf(FC.DefaultMode);
+    FC.IsPackage := FPackage;
+    CheckDeclaredModes;
+    CheckVisibility;
     Finish;
     Result := FC;
     FC := nil;

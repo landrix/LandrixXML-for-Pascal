@@ -475,8 +475,8 @@ resources), `function-available()`,
 `element-available()` (true for what this subset translates, but
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
-`xsl:source-document`, `xsl:context-item` and `xsl:global-context-item`
-while `xsl:version` is `2.0`),
+`xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
+`xsl:package` and `xsl:expose` while `xsl:version` is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -700,16 +700,41 @@ ordinary attribute (cases `shadow-attributes`, `err-shadow-*`).
 `typed` (`yes`, `lax` and `strict` are `XTTE3100` for an element or
 attribute node, as nothing is typed here, as in Saxon HE), `visibility`
 (an `InitialMode` must not be a mode declared `private`, other than
-the default mode, and needs a template rule or an `on-no-match`, as in
+the default mode and the unnamed mode, and needs a template rule or an
+`on-no-match`, as in
 Saxon; the default visibility does not count),
 `warning-on-*` (no warnings are reported) and `streamable` (ignored, as by
 Saxon HE); conflicting declarations of the same import precedence are
 `XTSE0545`. `[xsl:]default-mode` sets the mode of `xsl:apply-templates`
 and template rules without a `mode` (also on the element itself), and
-`InitialMode = ''` starts in the principal module's default mode, as
-Saxon does (the unnamed mode cannot be chosen then); an initial template
+`InitialMode = ''` (or `#default`) starts in the principal module's
+default mode, as Saxon does, `#unnamed` in the unnamed mode; an initial
+mode without a source document and without an `InitialTemplate` is
+`XTDE0044`; an initial template
 starts in the unnamed mode, also with an `InitialMode` (which must
 exist), as in Saxon.
+The stylesheet may be an `xsl:package` (XSLT 3.0 section 3.5) instead
+of an `xsl:stylesheet`, but it cannot use other packages yet
+(`xsl:use-package` is rejected as unsupported, and there is no API to
+supply a package). `package-version` must follow the grammar of section
+3.5.1 (`XTSE0020`; on `xsl:stylesheet` the attribute is `XTSE0090`);
+with `declared-modes="yes"` (the default of a package) every mode a
+template rule, an `xsl:apply-templates` or a `default-mode` names must
+be declared by an `xsl:mode` (`XTSE3085`). In a package the templates,
+functions, global variables, attribute sets and modes are private
+unless their `visibility` or an `xsl:expose` makes them public or final
+(the precedence of section 3.5.3.1; `XTSE3010`, `XTSE3020`,
+`XTSE3022`, `XTSE3025`; a parameter is always public; `visibility` on
+a template without a name is `XTSE0500`), and only a
+public or final named template can be the `InitialTemplate`
+(`XTDE0040`), only the unnamed mode, the default mode and a public or
+final mode (with `declared-modes="no"` also a mode a template rule
+names, unless its `xsl:mode` or an `xsl:expose` makes it private) the
+`InitialMode` (`XTDE0045`). An `xsl:stylesheet` keeps the
+rules above (every named template can be the `InitialTemplate`). An
+abstract component is
+`XTSE3080` in both (cases `package*`, `err-package-*`,
+`err-expose-*`).
 Function items (inline functions and closures, function references,
 dynamic calls, partial application, the arrow operator and the
 higher-order functions; see the XPath section below) work in every XPath
@@ -2128,11 +2153,12 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,371 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,543 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
   library does not support (schema awareness, streaming, dynamic evaluation,
   the namespace axis, DTDs and the like) and without what the harness
-  cannot set up yet (packages, an initial function,
+  cannot set up yet (packages other than the stylesheet itself, an
+  initial function,
   parameters of the initial template of an XSLT 3.0 case, an output
   file or a result variable;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
@@ -2141,8 +2167,8 @@ Differences from Xerces, also on purpose:
   `xsl:initial-template`; static parameters are set before the
   stylesheet is loaded; assertions are enabled for the cases that need
   them).
-  7,456 of them pass and 75 more raise an error where one is expected,
-  but with another code. 270 use an instruction or option that is not
+  7,584 of them pass and 74 more raise an error where one is expected,
+  but with another code. 313 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a

@@ -22,10 +22,12 @@ disabled when the dependency is not satisfied). The
 environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
 stylesheet, an initial template or mode and parameters (static ones are
-supplied before the stylesheet is loaded; no packages, no initial
-function, no parameters of the initial template in an XSLT 3.0 case,
-no output file or result variable); the principal stylesheet is no
-package (xsl:package). Left out one by one: the cases of ACCIDENTAL.
+supplied before the stylesheet is loaded; the principal stylesheet may
+be a package (xsl:package, also a test package with role principal), but
+no library packages are supplied (a secondary package, of the test or
+the environment, is not provided); no initial function, no parameters
+of the initial template in an XSLT 3.0 case, no output file or result
+variable). Left out one by one: the cases of ACCIDENTAL.
 
 Assertions: assert (an XPath expression on the result document, also
 $result; evaluated by the engine itself, as in QT3), assert-xml (the
@@ -89,7 +91,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "6"
+HARNESS_VERSION = "7"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -324,25 +326,6 @@ def environment_problem(env, case):
     return None
 
 
-ROOT_TAGS = {}
-
-
-def root_tag(path):
-    """The (Clark) name of the document element of the file at path, or
-    None if it does not parse."""
-    if path not in ROOT_TAGS:
-        tag = None
-        try:
-            with open(path, "rb") as f:
-                for _, el in ET.iterparse(f, events=("start",)):
-                    tag = el.tag
-                    break
-        except (ET.ParseError, OSError):
-            pass
-        ROOT_TAGS[path] = tag
-    return ROOT_TAGS[path]
-
-
 def assertion_problem(el):
     for e in el.iter():
         tag = local(e)
@@ -403,6 +386,13 @@ def plan(case, el, set_deps, envs):
                 return "stylesheet role " + ch.get("role")
             if ch.get("xml-version"):
                 return "stylesheet xml-version"
+        elif tag == "package":
+            # a package as the principal stylesheet; library packages
+            # (xsl:use-package) are not supplied yet
+            if ch.get("role") in (None, "principal"):
+                case.stylesheet = os.path.join(case.dir, ch.get("file"))
+            else:
+                return "secondary package"
         elif tag == "initial-template":
             # its parameters are not passed yet: an XSLT 3.0 case needs
             # them (an XSLT 2.0 case expects XTDE0060 for a required one,
@@ -447,13 +437,6 @@ def plan(case, el, set_deps, envs):
             return problem
     if case.stylesheet is None:
         return "no stylesheet"
-    # a principal stylesheet that is a package (xsl:package) as the test
-    # and environment packages: until packages are implemented, the error
-    # it gives (XTSE0150 for the xsl:package root, or one found before,
-    # such as the unexpanded DTD entity of package-version-008) is no
-    # answer to what the case asks
-    if root_tag(case.stylesheet) == XSL + "package":
-        return "stylesheet package"
     # XSLT 3.0 without a source document or an initial template or mode:
     # the template xsl:initial-template (XSLT 3.0 section 2.3.2)
     if case.xslt30 and case.source is None and case.inline_source is None and not case.template \
