@@ -71,6 +71,16 @@
 <u n="unparsed-text-available#1"><xsl:value-of select="unparsed-text-available#1 instance of function(xs:string?) as item()"/></u>
 <t n="unparsed-text-available#2"><xsl:value-of select="unparsed-text-available#2 instance of function(xs:string?, xs:string) as xs:boolean"/></t>
 <u n="unparsed-text-available#2"><xsl:value-of select="unparsed-text-available#2 instance of function(xs:string?, xs:string) as item()"/></u>
+<t n="current-merge-group#0"><xsl:value-of select="current-merge-group#0 instance of function() as item()*"/></t>
+<u n="current-merge-group#0"><xsl:value-of select="current-merge-group#0 instance of function() as item()"/></u>
+<t n="current-merge-group#1"><xsl:value-of select="current-merge-group#1 instance of function(xs:string) as item()*"/></t>
+<u n="current-merge-group#1"><xsl:value-of select="current-merge-group#1 instance of function(xs:string) as item()"/></u>
+<t n="current-merge-key#0"><xsl:value-of select="current-merge-key#0 instance of function() as xs:anyAtomicType*"/></t>
+<u n="current-merge-key#0"><xsl:value-of select="current-merge-key#0 instance of function() as xs:anyAtomicType"/></u>
+<t n="accumulator-before#1"><xsl:value-of select="accumulator-before#1 instance of function(xs:string) as item()*"/></t>
+<u n="accumulator-before#1"><xsl:value-of select="accumulator-before#1 instance of function(xs:string) as item()"/></u>
+<t n="accumulator-after#1"><xsl:value-of select="accumulator-after#1 instance of function(xs:string) as item()*"/></t>
+<u n="accumulator-after#1"><xsl:value-of select="accumulator-after#1 instance of function(xs:string) as item()"/></u>
 <s n="f:typed#2"><xsl:value-of select="f:typed#2 instance of function(xs:integer, item()*) as xs:string, f:typed#2 instance of function(xs:decimal, item()*) as xs:string, f:typed#2 instance of function(xs:integer, item()*) as xs:integer"/></s>
 <s n="f:untyped#1"><xsl:value-of select="f:untyped#1 instance of function(item()*) as item()*, f:untyped#1 instance of function(item()) as item()*, f:untyped#1 instance of function(item()*) as item()"/></s>
 <xsl:variable name="v" as="function(xs:integer) as xs:string" select="function($x) { string($x * 2) }"/>

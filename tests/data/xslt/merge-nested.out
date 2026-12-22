@@ -1,0 +1,26 @@
+<out>
+   <outer k="1" n="1">
+      <inner k="10" n="1"/>
+      <inner k="60" n="1"/>
+      <inner k="70" n="1"/>
+      <each v="11" n="1">1 2</each>
+      <each v="21" n="1">1 2</each>
+      <sorted>2 3 1</sorted>
+      <shown key="1" group="1"/>
+   </outer>
+   <outer k="2" n="2">
+      <inner k="20" n="2"/>
+      <inner k="70" n="2"/>
+      <each v="12" n="2">2 2</each>
+      <each v="22" n="2">2 2</each>
+      <sorted>1 2 3</sorted>
+      <shown key="2" group="2 2"/>
+   </outer>
+   <grouped k="5" group="1 3 5" merge="1"/>
+   <grouped k="7" group="1 3 5" merge="3"/>
+   <grouped k="9" group="1 3 5" merge="5"/>
+   <grouped k="3" group="2" merge="2"/>
+   <rule>
+      <e-rule/>
+   </rule>
+</out>

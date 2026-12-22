@@ -64,6 +64,7 @@ type
     returns the absolute URI (the identity of the resource: one load per
     URI and run, per package where packages strip space differently and
     once more for each use-accumulators list of xsl:source-document
+    or of an xsl:merge-source with for-each-source
     that does not name every accumulator;
     stream-available() and the parameter-document of xsl:result-document,
     read each time the instruction runs, open it outside that cache;
@@ -431,8 +432,8 @@ type
     procedure AddFunctionArgumentTree(Tree: TLandrixXmlXPathTree);
     procedure AddFunctionArgumentXPath(const Expression: TLandrixXmlUtf8);
     procedure ClearFunctionArguments;
-    { doc(), document(), unparsed-text() and xsl:source-document; nil:
-      the default }
+    { doc(), document(), unparsed-text(), xsl:source-document and the
+      for-each-source of xsl:merge-source; nil: the default }
     property Resolver: TLandrixXmlXsltResolver read FResolver write FResolver;
     { as TLandrixXmlXPathEvaluator }
     property ImplicitTimeZone: Integer read FImplicitTimeZone write SetImplicitTimeZone;

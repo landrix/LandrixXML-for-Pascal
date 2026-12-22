@@ -55,6 +55,16 @@
    <u n="unparsed-text-available#1">true</u>
    <t n="unparsed-text-available#2">true</t>
    <u n="unparsed-text-available#2">true</u>
+   <t n="current-merge-group#0">true</t>
+   <u n="current-merge-group#0">false</u>
+   <t n="current-merge-group#1">true</t>
+   <u n="current-merge-group#1">false</u>
+   <t n="current-merge-key#0">true</t>
+   <u n="current-merge-key#0">false</u>
+   <t n="accumulator-before#1">true</t>
+   <u n="accumulator-before#1">false</u>
+   <t n="accumulator-after#1">true</t>
+   <u n="accumulator-after#1">false</u>
    <s n="f:typed#2">true false false</s>
    <s n="f:untyped#1">true true false</s>
    <c n="variable">42 true</c>

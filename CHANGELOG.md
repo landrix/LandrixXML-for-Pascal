@@ -9,6 +9,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `xsl:merge` (XSLT 3.0 chapter 15, without streaming):
+  `xsl:merge-source` (`name`, `for-each-item`, `for-each-source`,
+  `select`, `sort-before-merge`, `use-accumulators`; `streamable` is
+  checked and changes nothing), `xsl:merge-key` (`select` or a sequence
+  constructor, `order`, `data-type`, `case-order`, the codepoint
+  collation), `xsl:merge-action` and the functions
+  `current-merge-group()` and `current-merge-key()`. All input
+  sequences are read before the first group is written. Errors
+  `XTSE2200`, `XTDE2210`, `XTDE2220`, `XTTE2230`, `XTSE3190`,
+  `XTSE3195`, `XTSE3200`, `XTSE3470`, `XTDE3480`, `XTDE3490`,
+  `XTSE3500` and `XTDE3510`. Not supported: another collation, `lang`
+  on `xsl:merge-key`, `validation` other than `strip` and `preserve`,
+  `type`. `element-available()` and `function-available()` answer
+  false for them until the processor reports XSLT 3.0. Before,
+  `xsl:merge` was rejected as unsupported.
 - Accumulators (XSLT 3.0 section 18.2, without streaming):
   `xsl:accumulator` and `xsl:accumulator-rule`, the functions
   `accumulator-before()` and `accumulator-after()`, `use-accumulators`

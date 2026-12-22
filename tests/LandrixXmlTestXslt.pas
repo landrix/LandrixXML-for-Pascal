@@ -899,6 +899,9 @@ begin
     'on-empty, on-non-empty and where-populated: implemented, not reported before version 3.0');
   Check(not XsltElementAvailable(U('try')) and not XsltElementAvailable(U('catch')),
     'try and catch: implemented, not reported before version 3.0');
+  Check(not XsltElementAvailable(U('merge')) and not XsltElementAvailable(U('merge-source')) and
+    not XsltElementAvailable(U('merge-key')) and not XsltElementAvailable(U('merge-action')),
+    'merge and its elements: implemented, not reported before version 3.0');
   Check(not XsltElementAvailable(U('no-such-element')), 'no-such-element');
   Check(not XsltElementAvailable(U('')), 'empty name');
 end;
@@ -1676,7 +1679,8 @@ const
     '<xsl:template match="/"><xsl:result-document method="json" build-tree="yes"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
     '<xsl:key name="k" match="a" use="." collation="http://www.w3.org/2013/collation/UCA"/><xsl:template match="/"/>',
-    '<xsl:template match="/"><xsl:merge/></xsl:template>',
+    '<xsl:template match="/"><xsl:merge><xsl:merge-source select="1"><xsl:merge-key select="." lang="de"/>' +
+    '</xsl:merge-source><xsl:merge-action/></xsl:merge></xsl:template>',
     '<xsl:import-schema namespace="urn:x"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:result-document validation="strict"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
@@ -3697,6 +3701,109 @@ begin
   end;
 end;
 
+{ xsl:merge through the API: trees given as parameters and documents of
+  the resolver (for-each-source, relative to the base URI of the
+  stylesheet) as inputs, one transformer for several runs (a run after a
+  failed one starts without a current merge group), the position of a
+  merge error, and what element-available() and function-available()
+  report before version 3.0. }
+procedure TestMerge;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Resolver: TLandrixXmlXsltResolver;
+  Source, Sorted, Unsorted, Empty: TLandrixXmlXPathTree;
+  Line: Integer;
+
+  function Run(Src: TLandrixXmlXPathTree): string;
+  begin
+    Line := 0;
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Src));
+    except
+      on E: ELandrixXmlXPathError do
+      begin
+        Result := 'error ' + E.XPathCode;
+        Line := E.Line;
+      end;
+    end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Resolver := TLandrixXmlXsltResolver.Create;
+  T := nil;
+  Source := TLandrixXmlXPathTree.Create;
+  Sorted := TLandrixXmlXPathTree.Create;
+  Unsorted := TLandrixXmlXPathTree.Create;
+  Empty := TLandrixXmlXPathTree.Create;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' + #10 +
+      ' xmlns:xs="http://www.w3.org/2001/XMLSchema" exclude-result-prefixes="xs">' + #10 +
+      '<xsl:output omit-xml-declaration="yes"/>' + #10 +
+      '<xsl:param name="p" select="()"/>' + #10 +
+      '<xsl:param name="files" select="()"/>' + #10 +
+      '<xsl:template match="/"><r>' + #10 +
+      '<xsl:merge>' + #10 +
+      '<xsl:merge-source name="source" select="log/e"><xsl:merge-key select="xs:integer(@k)"/></xsl:merge-source>' +
+      #10 +
+      '<xsl:merge-source name="param" select="$p/log/e"><xsl:merge-key select="xs:integer(@k)"/>' +
+      '</xsl:merge-source>' + #10 +
+      '<xsl:merge-source name="files" for-each-source="$files" select="log/e">' +
+      '<xsl:merge-key select="xs:integer(@k)"/></xsl:merge-source>' + #10 +
+      '<xsl:merge-action><g k="{current-merge-key()}" s="{count(current-merge-group(''source''))}"' +
+      ' p="{count(current-merge-group(''param''))}" f="{count(current-merge-group(''files''))}"/>' +
+      '</xsl:merge-action>' + #10 +
+      '</xsl:merge>' + #10 +
+      '<xsl:if test="empty(log/e)"><x><xsl:value-of select="count(current-merge-group())"/></x></xsl:if>' + #10 +
+      '<a m="{element-available(''xsl:merge'')}" s="{element-available(''xsl:merge-source'')}"' +
+      ' g="{function-available(''current-merge-group'')}" k="{function-available(''current-merge-key'', 0)}"/>' +
+      '</r></xsl:template>' + #10 +
+      '</xsl:stylesheet>'), U('file:///s/t.xsl'));
+    Resolver.AddUtf8(U('file:///s/a.xml'), U('<log><e k="1"/><e k="3"/></log>'));
+    Resolver.AddUtf8(U('file:///s/sub/b.xml'), U('<log><e k="3"/><e k="4"/></log>'));
+    Resolver.AddUtf8(U('file:///s/bad.xml'), U('<log><e k="3"/><e k="1"/></log>'));
+    Source.LoadFromUtf8(U('<log><e k="2"/><e k="3"/></log>'));
+    Sorted.LoadFromUtf8(U('<log><e k="1"/><e k="2"/><e k="2"/></log>'));
+    Unsorted.LoadFromUtf8(U('<log><e k="2"/><e k="1"/></log>'));
+    Empty.LoadFromUtf8(U('<log/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.Resolver := Resolver;
+    CheckEqualsStr('<r><g k="2" s="1" p="0" f="0"/><g k="3" s="1" p="0" f="0"/>' +
+      '<a m="false" s="false" g="false" k="false"/></r>', Run(Source), 'the source alone');
+    T.SetParameterTree(U('p'), Sorted);
+    CheckEqualsStr('<r><g k="1" s="0" p="1" f="0"/><g k="2" s="1" p="2" f="0"/><g k="3" s="1" p="0" f="0"/>' +
+      '<a m="false" s="false" g="false" k="false"/></r>', Run(Source), 'a parameter tree');
+    T.SetParameterXPath(U('files'), U('''a.xml'', ''sub/b.xml'''));
+    CheckEqualsStr('<r><g k="1" s="0" p="1" f="1"/><g k="2" s="1" p="2" f="0"/><g k="3" s="1" p="0" f="2"/>' +
+      '<g k="4" s="0" p="0" f="1"/><a m="false" s="false" g="false" k="false"/></r>', Run(Source),
+      'documents of the resolver');
+    { an input that is not in order: at its xsl:merge-source }
+    T.SetParameterTree(U('p'), Unsorted);
+    CheckEqualsStr('error XTDE2220', Run(Source), 'a parameter tree that is not sorted');
+    CheckEquals(9, Line, 'the line of its xsl:merge-source');
+    T.SetParameterTree(U('p'), Sorted);
+    T.SetParameterXPath(U('files'), U('''bad.xml'''));
+    CheckEqualsStr('error XTDE2220', Run(Source), 'a document that is not sorted');
+    CheckEquals(10, Line, 'the line of its xsl:merge-source');
+    T.SetParameterXPath(U('files'), U('''none.xml'''));
+    CheckEqualsStr('error FODC0002', Run(Source), 'a document the resolver does not have');
+    CheckEquals(10, Line, 'the line of its xsl:merge-source');
+    { the next run has no current merge group left over }
+    T.ClearParameters;
+    CheckEqualsStr('error XTDE3480', Run(Empty), 'no current merge group after a run');
+  finally
+    T.Free;
+    Empty.Free;
+    Unsorted.Free;
+    Sorted.Free;
+    Source.Free;
+    Resolver.Free;
+    Sheet.Free;
+  end;
+end;
+
 procedure TestInvocation;
 var
   Sheet, Old: TLandrixXmlXsltStylesheet;
@@ -3887,6 +3994,7 @@ begin
   RegisterTest('Xslt.Override', TestOverride);
   RegisterTest('Xslt.ModeOverride', TestModeOverride);
   RegisterTest('Xslt.Accumulators', TestAccumulators);
+  RegisterTest('Xslt.Merge', TestMerge);
 end;
 
 end.

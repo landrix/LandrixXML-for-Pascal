@@ -1,0 +1,19 @@
+<out>
+   <order k="A" n="A A"/>
+   <order k="b" n="b b"/>
+   <order-avt k="A" n="A A"/>
+   <order-avt k="b" n="b b"/>
+   <order-space k="A" n="A A"/>
+   <order-space k="b" n="b b"/>
+   <collation k="A" n="A A"/>
+   <collation k="a" n="a"/>
+   <collation k="b" n="b b"/>
+   <collation-avt k="A" n="A A"/>
+   <collation-avt k="a" n="a"/>
+   <collation-avt k="b" n="b b"/>
+   <data-type k="A" n="A A"/>
+   <data-type k="b" n="b b"/>
+   <case-order k="A" n="A A"/>
+   <case-order k="a" n="a"/>
+   <case-order k="b" n="b b"/>
+</out>

@@ -1,0 +1,62 @@
+<out>
+   <g k="1"
+      pos="1"
+      last="6"
+      n="1"
+      logs="a1"
+      extra=""
+      first="a1"
+      all="a1"
+      integer="true"/>
+   <g k="2"
+      pos="2"
+      last="6"
+      n="1"
+      logs="b2"
+      extra=""
+      first="b2"
+      all="b2"
+      integer="true"/>
+   <g k="3"
+      pos="3"
+      last="6"
+      n="4"
+      logs="a3 a3b b3"
+      extra="3"
+      first="a3"
+      all="a3 a3b b3 3"
+      integer="true"/>
+   <g k="4"
+      pos="4"
+      last="6"
+      n="1"
+      logs=""
+      extra="4"
+      first="4"
+      all="4"
+      integer="true"/>
+   <g k="5"
+      pos="5"
+      last="6"
+      n="1"
+      logs="a5"
+      extra=""
+      first="a5"
+      all="a5"
+      integer="true"/>
+   <g k="10"
+      pos="6"
+      last="6"
+      n="1"
+      logs="b10"
+      extra=""
+      first="b10"
+      all="b10"
+      integer="true"/>
+   <streamable>
+      <g k="1" last="3" h="HA" before="0" ancestors="1"/>
+      <g k="3" last="3" h="HA" before="1" ancestors="1"/>
+      <g k="5" last="3" h="HA" before="3" ancestors="1"/>
+   </streamable>
+   <empty/>
+</out>

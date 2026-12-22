@@ -487,8 +487,9 @@ false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
 `xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
 `xsl:package`, `xsl:expose`, `xsl:use-package`, `xsl:accept`, `xsl:override`,
-`xsl:accumulator` and `xsl:accumulator-rule` while `xsl:version`
-is `2.0`),
+`xsl:accumulator`, `xsl:accumulator-rule`, `xsl:merge`,
+`xsl:merge-source`, `xsl:merge-key` and `xsl:merge-action` while
+`xsl:version` is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -734,6 +735,61 @@ apply to the document (see the accumulators below) (cases `context-item`,
 `err-context-item-*`, `global-context-item`, `err-global-context-item-*`,
 `assert-disabled`, `fork`, `source-document`,
 `err-source-document-missing`).
+`xsl:merge` (XSLT 3.0 chapter 15, without streaming) with its
+`xsl:merge-source` children (`name`, `for-each-item`, `for-each-source`,
+`select`, `sort-before-merge`, `use-accumulators`), their `xsl:merge-key`
+children (`select` or a sequence constructor, `order`, `data-type`,
+`case-order`, `collation`) and the one `xsl:merge-action`, in which
+`current-merge-group()` (also with the name of a merge source) and
+`current-merge-key()` give the items and the key values of the group,
+the first item of the group is the context item, `position()` the number
+of the group and `last()` the number of groups. All input sequences are
+read before the first group is written: the documents of
+`for-each-source` (a sequence of `xs:string` or `xs:anyURI`, each
+resolved against the static base URI and read as `doc()` reads it,
+`FODC0002` if there is none) are whole trees. `streamable` is checked and changes nothing,
+as in Saxon: no snapshots are taken, the items of a group keep their
+documents (case `merge`). To a document of `for-each-source` apply the
+accumulators of `use-accumulators` (none without it); in a stylesheet
+with accumulators such a document is a node of its own when the list
+does not name all of them, as for `xsl:source-document` (case
+`merge-accumulators`).
+Where XSLT 3.0 and Saxon differ, `xsl:merge` follows Saxon:
+the merge keys of two merge sources are compared (`XTDE2210`) by their
+effective values, so `order="ascending"`, the codepoint collation and
+white space around a value count as the attribute left out (when the
+stylesheet is loaded for literal values, in the run for attribute value
+templates; case `merge-key-compatible`, `err-merge-key-*`);
+`current-merge-key()` gives the key values as they were atomized
+(`xs:untypedAtomic` stays, `data-type="number"` converts nothing; case
+`merge-sort`); a merge key has no current merge group, not that of an
+`xsl:merge` around it either (case `err-merge-key-group`); a function
+item such as `current-merge-group#0` called in the `xsl:merge-action`
+gives the group, the body of an inline function has none (case
+`merge-function-items`); `use-accumulators` and `streamable` are
+accepted without `for-each-source` and change nothing there (case
+`merge-attributes`); `xsl:next-match` in an `xsl:merge-action` goes on
+from the current template rule (case `merge-nested`).
+Not supported: a `collation` other than the codepoint collation, `lang`
+on `xsl:merge-key`, `validation` other than `strip` and `preserve`, and
+`type` (no schema awareness). `last()` in a merge key is 1 (section
+15.5: the focus is the one item; case `merge-key-last`).
+Errors: `XTSE0010` (a child that does not belong there, no
+`xsl:merge-source`, none or two `xsl:merge-action`), `XTSE3190` (two
+merge sources of one name), `XTSE3195` (`for-each-item` with
+`for-each-source`), `XTSE3200` (`select` and content on
+`xsl:merge-key`), `XTSE2200` (merge sources with different numbers of
+keys), `XTDE2210`, `XTDE2220` (an input sequence is not in the order of
+its keys and has no `sort-before-merge`), `XTTE2230` (key values that
+cannot be compared; `XTDE1030` when found while `sort-before-merge`
+sorts), `XTTE1020` (a key of more than one value), `XTSE3470` and
+`XTSE3500` (the functions in a pattern), `XTDE3480` and `XTDE3510` (no
+current merge group or key: outside an `xsl:merge-action`, in a called
+template or stylesheet function, in a global variable), `XTDE3490` (no
+merge source of that name). `element-available()` and
+`function-available()` answer false for the four elements and the two
+functions until the processor reports XSLT 3.0 (cases `merge`,
+`merge-*`, `err-merge-*`).
 Accumulators (XSLT 3.0 section 18.2, without streaming):
 `xsl:accumulator` (`name`, `initial-value`, `as`; `streamable` is
 checked and ignored) with its `xsl:accumulator-rule` children (`match`,
@@ -754,17 +810,22 @@ accumulator.
 Every accumulator applies to every tree (temporary trees, the documents
 of `doc()` and `document()`, trees given as parameters, the source
 document of a run that starts with an initial template or function),
-with two exceptions (section 18.2.2): to the documents of the initial
-match selection (the source document of a run that starts by applying
-templates, or the trees of `SetInitialMatchSelectionXPath`) apply the
-accumulators of `use-accumulators` on the `xsl:mode` declaration of the
-initial mode (none without it), and to a document read by
-`xsl:source-document` those of its `use-accumulators` (none without
-it; `#all` for all of the package). A call for another accumulator is
-`XTDE3362`. In a stylesheet with accumulators, an `xsl:source-document`
+except where a `use-accumulators` attribute names them, in three
+places (sections 18.2.2 and 15.3; a copy that keeps the accumulators of
+its original follows it, see below): to the documents of
+the initial match selection (the source document of a run that starts
+by applying templates, or the trees of `SetInitialMatchSelectionXPath`)
+apply the accumulators of `use-accumulators` on the `xsl:mode`
+declaration of the initial mode (none without it), to a document read
+by `xsl:source-document` those of its `use-accumulators` (none without
+it; `#all` for all of the package), and to a document read by the
+`for-each-source` of an `xsl:merge-source` those of that element's
+`use-accumulators`, in the same way (case `merge-accumulators`). A call
+for another accumulator is `XTDE3362`. In a stylesheet with
+accumulators, an `xsl:source-document` or such an `xsl:merge-source`
 whose `use-accumulators` does not name all of them reads a document
 node of its own, one per list, not the node `doc()` gives for the URI
-(section 18.1: a different node where `use-accumulators` differ). 
+(section 18.1: a different node where `use-accumulators` differ).
 Two `xsl:mode` declarations of one mode and precedence that
 name the same accumulators (in any order and spelling, or `#all` for
 all of them) do not conflict, as in Saxon (case
@@ -1166,13 +1227,15 @@ serializer within `LandrixXmlDefaultMaxStackBytes` (4 MB where that is
 Without a resolver of its own (`TLandrixXmlXsltResolver`), a stylesheet
 reads any `file:` URI it names, with `xsl:include`, `xsl:import`,
 `doc()`, `document()`, `unparsed-text()` and `json-doc()` (and the other
-text functions), `xsl:source-document` and `parameter-document`, as
+text functions), `xsl:source-document`, `for-each-source` of
+`xsl:merge-source` and `parameter-document`, as
 XSLT processors do. For
 a stylesheet you do not trust, pass a resolver that only returns what it
 may read, both to `LoadFromFile`/`LoadFromStream`/`LoadFromUtf8`
 (`xsl:include`, `xsl:import`, `parameter-document` of `xsl:output`) and
 to `TLandrixXmlXsltTransformer.Resolver` (`doc()`, `document()`,
 `unparsed-text()`, `json-doc()`, `xsl:source-document`,
+`for-each-source` of `xsl:merge-source`,
 `parameter-document` of `xsl:result-document`, read each time the
 instruction runs, outside the document cache). A `file:`
 URI with a host other than `localhost` (`file://server/share/x.xsl`) is
@@ -1311,9 +1374,15 @@ without such a comment and on a comment without an entry.
 - In a stylesheet with accumulators, `xsl:source-document` whose
   `use-accumulators` does not name all of them reads a document node of
   its own, so `. is doc(...)` is false there (XSLT 3.0 section 18.1: a
-  different node where `use-accumulators` differ); Saxon gives the node of `doc()` (case
-  `tests/data/xslt/source-document-accumulator-node`, our result in its
-  `.ours` file) (mark `source-document-accumulator-node`).
+  different node where `use-accumulators` differ), and so does
+  `xsl:merge-source` with `for-each-source`; Saxon gives the node of
+  `doc()` (cases `tests/data/xslt/source-document-accumulator-node` and
+  `tests/data/xslt/merge-accumulators`, our results in their `.ours`
+  files) (mark `source-document-accumulator-node`).
+- `last()` in an `xsl:merge-key` is 1: the merge key is evaluated with
+  the one item as the focus (XSLT 3.0 section 15.5); Saxon raises an
+  error there (case `tests/data/xslt/merge-key-last`, our result in its
+  `.ours` file) (mark `merge-key-last`).
 - `snapshot()` of a node in a tree no accumulator applies to gives a
   copy none applies to either, `XTDE3362` as for the original and for
   `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case
@@ -2551,8 +2620,8 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  8,174 of them pass and 64 more raise an error where one is expected,
-  but with another code. 184 use an instruction or option that is not
+  8,253 of them pass and 60 more raise an error where one is expected,
+  but with another code. 102 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 57 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a

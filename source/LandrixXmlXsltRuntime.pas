@@ -459,6 +459,17 @@ type
     FGroupLazyDepth: Integer;
     { group-by or group-adjacent: there is a grouping key }
     FGroupHasKey: Boolean;
+    { the current merge group and key (xsl:merge, XSLT 3.0 15.6): the
+      instruction, the items of the group per merge source and the merge
+      key of its first item; FMergeActive False where there is none
+      (XTDE3480, XTDE3510), and none either at another template depth
+      or lazy depth than those of the xsl:merge-action }
+    FMergeInstr: TXsltInstr;
+    FMergeGroups: TSequenceArray;
+    FMergeKey: TLandrixXmlXPathSequence;
+    FMergeActive: Boolean;
+    FMergeLazyDepth: Integer;
+    FMergeDepth: Integer;
     { regex-group(): the string being analyzed and the positions of the
       current match and its groups (code points; see
       TLandrixXmlRegex.Analyze), FRegexActive False where there is none }
@@ -540,6 +551,8 @@ type
       functions) }
     FDateTypes: array[TXPathDateKind] of TLandrixXmlXPathSequenceType;
     FStringType, FOptionalStringType, FIntegerType: TLandrixXmlXPathSequenceType;
+    { xs:string* (for-each-source of xsl:merge-source) }
+    FStringsType: TLandrixXmlXPathSequenceType;
     { accumulators (XSLT 3.0 18.2): what the run knows about a tree, by
       the number of the tree (TAccumulatorTree, owned; nil: nothing, all
       accumulators are applicable and none has values yet); the number
@@ -593,6 +606,10 @@ type
       const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure DoPerformSort(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
+    function MergeDocument(Src: TXsltMergeSource; const Href: TLandrixXmlUtf8): Integer;
+    procedure DoMerge(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    function MergeGroup(Evaluator: TLandrixXmlXPathEvaluator; Named: Boolean;
+      const Name: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure DoAnalyzeString(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
     function RegexGroup(const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -2463,6 +2480,47 @@ end;
 
 
 type
+  { The sort keys of the items of one sort (xsl:sort, XSLT 2.0 13.1) or
+    one merge (xsl:merge-key, XSLT 3.0 15.5): what the attributes of the
+    keys say (evaluated when it is created, not per item, or Given by
+    xsl:merge, which has evaluated them to compare its merge sources:
+    four values per key, see TRun.DoMerge), the key values of each item
+    (Evaluate) and their comparison. An empty key comes first,
+    then NaN. }
+  TSortKeyValues = array of TLandrixXmlUtf8;
+
+  TSortKeys = class
+  private
+    FGiven: TSortKeyValues;
+    FRun: TRun;
+    FList: TObjectList;
+    FKeyCount: Integer;
+    FKeys: array of TLandrixXmlXPathItems;
+    FEmpty: array of array of Boolean;
+    FDescending: array of Boolean;
+    FCaseOrder, FDataType: array of Integer;
+    FTemp: TSortOrder;
+    procedure Settings(const Focus: TLandrixXmlXPathFocus);
+  public
+    { the items in their order: as they came (SetCount), then as Sort
+      leaves them }
+    Idx: TSortOrder;
+    { KeepRaw: the atomized key values of each item, as they were
+      evaluated (the values of all its keys in one sequence) }
+    KeepRaw: Boolean;
+    Raw: TSequenceArray;
+    { what key values that cannot be compared raise, and where (nil: at
+      the key) }
+    ErrorCode: string;
+    Where: TXsltInstr;
+    constructor Create(Run: TRun; List: TObjectList; const Focus: TLandrixXmlXPathFocus;
+      const Given: TSortKeyValues);
+    procedure SetCount(N: Integer);
+    procedure Evaluate(I: Integer; List: TObjectList; const F: TLandrixXmlXPathFocus; Mode: TXsltMode);
+    function Compare(A, B: Integer): Integer;
+    procedure Sort(Lo, Hi: Integer);
+  end;
+
   { the node numbers of one key value }
   TKeyNodes = class
   public
@@ -2639,7 +2697,10 @@ const
     'function(xs:string) as xs:string',
     'function(xs:string, node()) as xs:string',
     'function(xs:string) as item()*',
-    'function(xs:string) as item()*');
+    'function(xs:string) as item()*',
+    'function() as item()*',
+    'function(xs:string) as item()*',
+    'function() as xs:anyAtomicType*');
   { the same for the functions of each module (doc, document and the
     others resolve against its base URI) }
   XsltModuleSignatures: array[0..XfnPerModule - 1] of string = (
@@ -2800,6 +2861,7 @@ begin
   FStringType := LandrixXmlXPathParseSequenceType('xs:string', nil);
   FIntegerType := LandrixXmlXPathParseSequenceType('xs:integer', nil);
   FOptionalStringType := LandrixXmlXPathParseSequenceType('xs:string?', nil);
+  FStringsType := LandrixXmlXPathParseSequenceType('xs:string*', nil);
   FBaseExprs := TObjectList.Create;
   for I := 0 to Integer(Length(FC.ModuleUris)) - 1 do
   begin
@@ -3367,7 +3429,7 @@ begin
       end;
     XfnSystemProperty, XfnFunctionAvailable1, XfnElementAvailable, XfnFunctionAvailable2, XfnTypeAvailable,
     XfnUnparsedEntityUri1, XfnUnparsedEntityUri2, XfnUnparsedEntityPublicId1, XfnUnparsedEntityPublicId2,
-    XfnAccumulatorBefore, XfnAccumulatorAfter:
+    XfnAccumulatorBefore, XfnAccumulatorAfter, XfnCurrentMergeGroup1:
       A[0] := FirstStringSeq(A[0]);
     XfnStreamAvailable:
       { the URI stays empty if it is }
@@ -3423,7 +3485,7 @@ var
   G: TXsltGlobal;
   Slot, SavedNode: Integer;
   Arg, SavedCurrent: TLandrixXmlXPathSequence;
-  SavedRegex, SavedInFunction: Boolean;
+  SavedRegex, SavedInFunction, SavedMerge: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
   SavedOutputUri: TLandrixXmlUtf8;
@@ -3529,6 +3591,19 @@ begin
       Result := UnparsedEntity(Def.Tag, Args, Focus);
     XfnAccumulatorBefore, XfnAccumulatorAfter:
       Result := AccumulatorFunction(Def.Tag = XfnAccumulatorAfter, Args[0], Focus);
+    XfnCurrentMergeGroup0:
+      Result := MergeGroup(Evaluator, False, LandrixXmlXPathEmpty);
+    XfnCurrentMergeGroup1:
+      if High(Args) >= 0 then
+        Result := MergeGroup(Evaluator, True, Args[0]);
+    XfnCurrentMergeKey:
+      begin
+        { as the current merge group (see MergeGroup) }
+        if not FMergeActive or (FTemplateDepth <> FMergeDepth) or (Evaluator.LazyDepth <> FMergeLazyDepth) or
+      Evaluator.InlineHostCall then
+          raise ELandrixXmlXPathError.CreateXPath('XTDE3510', 'there is no current merge key');
+        Result := FMergeKey;
+      end;
     XfnTypeAvailable:
       if High(Args) >= 0 then
       begin
@@ -3605,6 +3680,8 @@ begin
         FRule := nil;
         SavedTunnel := FTunnel;
         FTunnel := nil;
+        SavedMerge := FMergeActive;
+        FMergeActive := False;
         FEvaluator.PushFrame(G.FrameSize);
         try
           { XTTE0570 also for a parameter with content (as Saxon) }
@@ -3618,6 +3695,7 @@ begin
           FOutputUri := SavedOutputUri;
           FRule := SavedRule;
           FTunnel := SavedTunnel;
+          FMergeActive := SavedMerge;
         end;
       end;
   end;
@@ -4910,8 +4988,18 @@ begin
       are those that follow it here }
     if not Passed then
     begin
-      Passed := Cand = After;
-      Continue;
+      if Cand = After then
+      begin
+        Passed := True;
+        Continue;
+      end;
+      if not Better(After, Cand) then
+        Continue;
+      { After is not among the rules tried for this node: the context
+        item is another node than the one the rule matched, in an
+        xsl:merge-action (tests/data/xslt merge-nested). The rules that
+        come after it are those it is better than }
+      Passed := True;
     end;
     { the rules are tried by package, precedence, then priority: none
       after a lower one has those of Same }
@@ -5067,7 +5155,7 @@ var
   V, SavedCurrent: TLandrixXmlXPathSequence;
   Converted: TSequenceArray;
   S: TSequenceReceiver;
-  SavedGroupActive, SavedRegexActive, SavedTemporary, SavedInFunction, Memo: Boolean;
+  SavedGroupActive, SavedRegexActive, SavedTemporary, SavedInFunction, SavedMerge, Memo: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
   Key: string;
@@ -5085,6 +5173,9 @@ begin
   SavedCurrent := FCurrent;
   SavedGroupActive := FGroupActive;
   FGroupActive := False;
+  { nor a current merge group }
+  SavedMerge := FMergeActive;
+  FMergeActive := False;
   { nor captured substrings of xsl:analyze-string }
   SavedRegexActive := FRegexActive;
   FRegexActive := False;
@@ -5182,6 +5273,7 @@ begin
     FEvaluator.CurrentNode := SavedNode;
     FCurrent := SavedCurrent;
     FGroupActive := SavedGroupActive;
+    FMergeActive := SavedMerge;
     FRegexActive := SavedRegexActive;
     FRule := SavedRule;
     FTemporary := SavedTemporary;
@@ -5255,6 +5347,8 @@ end;
 procedure TRun.InvokeIn(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
   const Params: TSuppliedArray; R: TReceiver);
 begin
+  { a template (also an attribute set) has no current merge group (XSLT
+    3.0 15.6): FMergeDepth is another depth than this one }
   Inc(FTemplateDepth);
   FEvaluator.PushFrame(T.FrameSize);
   try
@@ -5954,7 +6048,8 @@ var
   Rule, SavedRule: TXsltRule;
 begin
   { the context item of a current template rule is the node it matched
-    (xsl:for-each and xsl:analyze-string clear the rule) }
+    (xsl:for-each and xsl:analyze-string clear the rule), or the first
+    item of a merge group: xsl:merge-action keeps the rule (FindRule) }
   if (FRule = nil) or (Focus.Node < 0) then
     Fail(Instr, 'XTDE0560', 'there is no current template rule');
   Params := Supplied(Instr, Focus, Mode);
@@ -6088,6 +6183,266 @@ begin
   Result := Instr.Body;
 end;
 
+{ The attributes of the keys of List (xsl:sort or xsl:merge-key elements),
+  evaluated with Focus. }
+constructor TSortKeys.Create(Run: TRun; List: TObjectList; const Focus: TLandrixXmlXPathFocus;
+  const Given: TSortKeyValues);
+begin
+  inherited Create;
+  FRun := Run;
+  FList := List;
+  FGiven := Given;
+  FKeyCount := Integer(List.Count);
+  ErrorCode := 'XTDE1030';
+  Settings(Focus);
+end;
+
+procedure TSortKeys.Settings(const Focus: TLandrixXmlXPathFocus);
+var
+  K: Integer;
+  Key: TXsltSortKey;
+  Instr: TXsltInstr;
+  S: TLandrixXmlUtf8;
+  Elem: string;
+
+  { the value of the attribute Index of the key Key (0 order, 1 collation,
+    2 case-order, 3 data-type), without the white space around it }
+  function Value(Key, Index: Integer; Avt: TXsltAvt; Where: TXsltInstr): TLandrixXmlUtf8;
+  begin
+    if FGiven <> nil then
+      Result := FGiven[4 * Key + Index]
+    else
+      Result := Trim8(FRun.EvalAvt(Where, Avt, Focus));
+  end;
+
+begin
+  SetLength(FKeys, FKeyCount);
+  SetLength(FEmpty, FKeyCount);
+  SetLength(FDescending, FKeyCount);
+  SetLength(FCaseOrder, FKeyCount);
+  SetLength(FDataType, FKeyCount);
+  for K := 0 to FKeyCount - 1 do
+  begin
+    Key := TXsltSortKey(FList[K]);
+    Instr := Key.Where;
+    if Key.MergeKey then
+      Elem := 'xsl:merge-key'
+    else
+      Elem := 'xsl:sort';
+    FDescending[K] := False;
+    if Key.Order <> nil then
+    begin
+      S := Value(K, 0, Key.Order, Instr);
+      if S = 'descending' then
+        FDescending[K] := True
+      else if S <> 'ascending' then
+        FRun.Fail(Instr, 'XTDE0030', Elem + ' order is ascending or descending');
+    end;
+    FCaseOrder[K] := 0;
+    if Key.CaseOrder <> nil then
+    begin
+      S := Value(K, 2, Key.CaseOrder, Instr);
+      if S = 'upper-first' then
+        FCaseOrder[K] := 1
+      else if S = 'lower-first' then
+        FCaseOrder[K] := -1
+      else
+        FRun.Fail(Instr, 'XTDE0030', Elem + ' case-order is upper-first or lower-first');
+    end;
+    FDataType[K] := 0;
+    if Key.DataType <> nil then
+    begin
+      S := Value(K, 3, Key.DataType, Instr);
+      if S = 'text' then
+        FDataType[K] := 1
+      else if S = 'number' then
+        FDataType[K] := 2
+      else if Pos8(':', S) > 0 then
+        raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000',
+          'a data-type of ' + Elem + ' with a prefix is not supported', Instr.Module, Instr.Line, Instr.Column)
+      else
+        FRun.Fail(Instr, 'XTDE0030', Elem + ' data-type is text, number or a prefixed name');
+    end;
+    if Key.Stable <> nil then
+    begin
+      { the sort is stable either way }
+      S := Trim8(FRun.EvalAvt(Instr, Key.Stable, Focus));
+      if not XsltIsYesNo(S) then
+        FRun.Fail(Instr, 'XTDE0030', 'xsl:sort stable is yes or no');
+    end;
+    if Key.Collation <> nil then
+    begin
+      FRun.CheckCollation(Instr, Value(K, 1, Key.Collation, Instr), 'XTDE1035');
+      { a collation given: case-order does not apply }
+      FCaseOrder[K] := 0;
+    end;
+  end;
+end;
+
+{ N items, in the order they came }
+procedure TSortKeys.SetCount(N: Integer);
+var
+  K, I: Integer;
+begin
+  for K := 0 to FKeyCount - 1 do
+  begin
+    SetLength(FKeys[K], N);
+    SetLength(FEmpty[K], N);
+  end;
+  SetLength(Idx, N);
+  for I := 0 to N - 1 do
+    Idx[I] := I;
+  SetLength(FTemp, N);
+  if KeepRaw then
+  begin
+    SetLength(Raw, N);
+    for I := 0 to N - 1 do
+      Raw[I] := LandrixXmlXPathEmpty;
+  end;
+end;
+
+{ The key values of the item I: the keys of List (those the object was
+  created with, or keys with the same attributes: another xsl:merge-source)
+  evaluated with the focus F. }
+procedure TSortKeys.Evaluate(I: Integer; List: TObjectList; const F: TLandrixXmlXPathFocus; Mode: TXsltMode);
+var
+  K, J: Integer;
+  Key: TXsltSortKey;
+  V: TLandrixXmlXPathSequence;
+begin
+  for K := 0 to FKeyCount - 1 do
+  begin
+    Key := TXsltSortKey(List[K]);
+    if Key.Select <> nil then
+      V := FRun.Eval(Key.Where, Key.Select, F)
+    else
+      V := FRun.TemporarySequence(Key.Body, F, Mode);
+    V := FRun.FEvaluator.DataOf(V);
+    { backwards compatible mode: the first value }
+    if (V.Count > 1) and Key.Where.Backwards then
+      V := FirstOf(V);
+    if V.Count > 1 then
+    begin
+      if Key.MergeKey then
+        FRun.Fail(Key.Where, 'XTTE1020', 'a merge key is more than one value');
+      FRun.Fail(Key.Where, 'XTTE1020', 'a sort key is more than one value');
+    end;
+    if KeepRaw then
+      for J := 0 to Integer(V.Count) - 1 do
+        LandrixXmlXPathAppend(Raw[I], V.Items[J]);
+    if FDataType[K] = 2 then
+    begin
+      { number(): NaN for none }
+      if V.Count = 0 then
+        V := LandrixXmlXPathStringItem('');
+      FKeys[K][I] := FRun.FEvaluator.NumberOf(V.Items[0]);
+      FEmpty[K][I] := False;
+    end
+    else if (V.Count = 0) and (FDataType[K] = 1) then
+    begin
+      { string(): the empty string for none }
+      FKeys[K][I] := LandrixXmlXPathStringItem('').Items[0];
+      FEmpty[K][I] := False;
+    end
+    else if V.Count = 0 then
+      FEmpty[K][I] := True
+    else
+    begin
+      FEmpty[K][I] := False;
+      if (FDataType[K] = 1) or (V.Items[0].Kind = xikUntypedAtomic) then
+        FKeys[K][I] := LandrixXmlXPathStringItem(FRun.FEvaluator.ItemString(V.Items[0])).Items[0]
+      else
+        FKeys[K][I] := V.Items[0];
+    end;
+  end;
+end;
+
+{ the items A and B by their keys: below zero, zero (all keys equal) or
+  above }
+function TSortKeys.Compare(A, B: Integer): Integer;
+var
+  J: Integer;
+  Instr: TXsltInstr;
+begin
+  Result := 0;
+  for J := 0 to FKeyCount - 1 do
+  begin
+    if FEmpty[J][A] and FEmpty[J][B] then
+      Result := 0
+    else if FEmpty[J][A] then
+      Result := -1
+    else if FEmpty[J][B] then
+      Result := 1
+    else
+      try
+        Result := FRun.FEvaluator.SortCompare(FKeys[J][A], FKeys[J][B], FCaseOrder[J]);
+      except
+        on E: ELandrixXmlXPathError do
+        begin
+          Instr := Where;
+          if Instr = nil then
+            Instr := TXsltSortKey(FList[J]).Where;
+          if (E.XPathCode = 'XPTY0004') and (ErrorCode = 'XTTE2230') then
+            FRun.Fail(Instr, ErrorCode, 'merge keys that cannot be compared: ' +
+              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
+          else if E.XPathCode = 'XPTY0004' then
+            FRun.Fail(Instr, ErrorCode, 'sort keys that cannot be compared: ' +
+              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
+          else
+            FRun.Located(Instr, E);
+        end;
+      end;
+    if FDescending[J] then
+      Result := -Result;
+    if Result <> 0 then
+      Exit;
+  end;
+end;
+
+{ Idx[Lo..Hi] in the order of the keys; items with equal keys keep their
+  order (a stable merge sort) }
+procedure TSortKeys.Sort(Lo, Hi: Integer);
+var
+  Mid, L, R2, T: Integer;
+begin
+  if Hi - Lo < 1 then
+    Exit;
+  Mid := (Lo + Hi) div 2;
+  Sort(Lo, Mid);
+  Sort(Mid + 1, Hi);
+  L := Lo;
+  R2 := Mid + 1;
+  T := Lo;
+  while (L <= Mid) and (R2 <= Hi) do
+  begin
+    if Compare(Idx[L], Idx[R2]) <= 0 then
+    begin
+      FTemp[T] := Idx[L];
+      Inc(L);
+    end
+    else
+    begin
+      FTemp[T] := Idx[R2];
+      Inc(R2);
+    end;
+    Inc(T);
+  end;
+  while L <= Mid do
+  begin
+    FTemp[T] := Idx[L];
+    Inc(L);
+    Inc(T);
+  end;
+  while R2 <= Hi do
+  begin
+    FTemp[T] := Idx[R2];
+    Inc(R2);
+    Inc(T);
+  end;
+  for T := Lo to Hi do
+    Idx[T] := FTemp[T];
+end;
+
 { The order of Items by the sort keys of Instr (XSLT 2.0 13.1): the keys
   are evaluated per item with the item, its position and the size as the
   focus (and with Groups the current group and key of the item, as
@@ -6098,233 +6453,47 @@ function TRun.SortOrder(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; M
   const Items: TLandrixXmlXPathSequence; const Groups, GroupKeys: TSequenceArray;
   HasKey: Boolean): TSortOrder;
 var
-  N, NK, I, K: Integer;
-  Keys: array of TLandrixXmlXPathItems;
-  Empty: array of array of Boolean;
-  Descending: array of Boolean;
-  CaseOrder, DataType: array of Integer;
-  Key: TXsltSortKey;
-  Where: TXsltInstr;
-  V: TLandrixXmlXPathSequence;
-  S: TLandrixXmlUtf8;
-  Temp, Idx: TSortOrder;
-  F: TLandrixXmlXPathFocus;
+  N, I: Integer;
+  Keys: TSortKeys;
   SavedGroup, SavedKey: TLandrixXmlXPathSequence;
   SavedActive, SavedHasKey: Boolean;
   SavedLazy: Integer;
-
-  function Compare(A, B: Integer): Integer;
-  var
-    J: Integer;
-  begin
-    Result := 0;
-    for J := 0 to NK - 1 do
-    begin
-      if Empty[J][A] and Empty[J][B] then
-        Result := 0
-      else if Empty[J][A] then
-        Result := -1
-      else if Empty[J][B] then
-        Result := 1
-      else
-        try
-          Result := FEvaluator.SortCompare(Keys[J][A], Keys[J][B], CaseOrder[J]);
-        except
-          on E: ELandrixXmlXPathError do
-            if E.XPathCode = 'XPTY0004' then
-              Fail(TXsltSortKey(Instr.SortKeys[J]).Where, 'XTDE1030', 'sort keys that cannot be compared: ' +
-                System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
-            else
-              Located(TXsltSortKey(Instr.SortKeys[J]).Where, E);
-        end;
-      if Descending[J] then
-        Result := -Result;
-      if Result <> 0 then
-        Exit;
-    end;
-    Result := A - B;
-  end;
-
-  procedure MergeSort(Lo, Hi: Integer);
-  var
-    Mid, L, R2, T: Integer;
-  begin
-    if Hi - Lo < 1 then
-      Exit;
-    Mid := (Lo + Hi) div 2;
-    MergeSort(Lo, Mid);
-    MergeSort(Mid + 1, Hi);
-    L := Lo;
-    R2 := Mid + 1;
-    T := Lo;
-    while (L <= Mid) and (R2 <= Hi) do
-    begin
-      if Compare(Idx[L], Idx[R2]) <= 0 then
-      begin
-        Temp[T] := Idx[L];
-        Inc(L);
-      end
-      else
-      begin
-        Temp[T] := Idx[R2];
-        Inc(R2);
-      end;
-      Inc(T);
-    end;
-    while L <= Mid do
-    begin
-      Temp[T] := Idx[L];
-      Inc(L);
-      Inc(T);
-    end;
-    while R2 <= Hi do
-    begin
-      Temp[T] := Idx[R2];
-      Inc(R2);
-      Inc(T);
-    end;
-    for T := Lo to Hi do
-      Idx[T] := Temp[T];
-  end;
-
 begin
-  Idx := nil;
-  Keys := nil;
-  Empty := nil;
-  Descending := nil;
-  CaseOrder := nil;
-  DataType := nil;
-  Temp := nil;
+  Result := nil;
   N := Items.Count;
-  NK := Integer(Instr.SortKeys.Count);
-  SetLength(Idx, N);
-  for I := 0 to N - 1 do
-    Idx[I] := I;
-  SetLength(Keys, NK);
-  SetLength(Empty, NK);
-  SetLength(Descending, NK);
-  SetLength(CaseOrder, NK);
-  SetLength(DataType, NK);
-  for K := 0 to NK - 1 do
-  begin
-    Key := TXsltSortKey(Instr.SortKeys[K]);
-    Where := Key.Where;
-    Descending[K] := False;
-    if Key.Order <> nil then
-    begin
-      S := Trim8(EvalAvt(Where, Key.Order, Focus));
-      if S = 'descending' then
-        Descending[K] := True
-      else if S <> 'ascending' then
-        Fail(Where, 'XTDE0030', 'xsl:sort order is ascending or descending');
-    end;
-    CaseOrder[K] := 0;
-    if Key.CaseOrder <> nil then
-    begin
-      S := Trim8(EvalAvt(Where, Key.CaseOrder, Focus));
-      if S = 'upper-first' then
-        CaseOrder[K] := 1
-      else if S = 'lower-first' then
-        CaseOrder[K] := -1
-      else
-        Fail(Where, 'XTDE0030', 'xsl:sort case-order is upper-first or lower-first');
-    end;
-    DataType[K] := 0;
-    if Key.DataType <> nil then
-    begin
-      S := Trim8(EvalAvt(Where, Key.DataType, Focus));
-      if S = 'text' then
-        DataType[K] := 1
-      else if S = 'number' then
-        DataType[K] := 2
-      else if Pos8(':', S) > 0 then
-        raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000',
-          'a data-type of xsl:sort with a prefix is not supported', Where.Module, Where.Line, Where.Column)
-      else
-        Fail(Where, 'XTDE0030', 'xsl:sort data-type is text, number or a prefixed name');
-    end;
-    if Key.Stable <> nil then
-    begin
-      { the sort is stable either way }
-      S := Trim8(EvalAvt(Where, Key.Stable, Focus));
-      if not XsltIsYesNo(S) then
-        Fail(Where, 'XTDE0030', 'xsl:sort stable is yes or no');
-    end;
-    if Key.Collation <> nil then
-    begin
-      CheckCollation(Where, Trim8(EvalAvt(Where, Key.Collation, Focus)), 'XTDE1035');
-      { a collation given: case-order does not apply }
-      CaseOrder[K] := 0;
-    end;
-    SetLength(Keys[K], N);
-    SetLength(Empty[K], N);
-  end;
-  SavedGroup := FGroup;
-  SavedKey := FGroupKey;
-  SavedActive := FGroupActive;
-  SavedLazy := FGroupLazyDepth;
-  SavedHasKey := FGroupHasKey;
+  Keys := TSortKeys.Create(Self, Instr.SortKeys, Focus, nil);
   try
-    for I := 0 to N - 1 do
-    begin
-      F := ItemFocus(Items.Items[I], I + 1, N);
-      if Groups <> nil then
+    Keys.SetCount(N);
+    SavedGroup := FGroup;
+    SavedKey := FGroupKey;
+    SavedActive := FGroupActive;
+    SavedLazy := FGroupLazyDepth;
+    SavedHasKey := FGroupHasKey;
+    try
+      for I := 0 to N - 1 do
       begin
-        FGroup := Groups[I];
-        FGroupKey := GroupKeys[I];
-        FGroupActive := True;
-        FGroupHasKey := HasKey;
-        FGroupLazyDepth := FEvaluator.LazyDepth;
-      end;
-      for K := 0 to NK - 1 do
-      begin
-        Key := TXsltSortKey(Instr.SortKeys[K]);
-        if Key.Select <> nil then
-          V := Eval(Key.Where, Key.Select, F)
-        else
-          V := TemporarySequence(Key.Body, F, Mode);
-        V := FEvaluator.DataOf(V);
-        { backwards compatible mode: the first value }
-        if (V.Count > 1) and Key.Where.Backwards then
-          V := FirstOf(V);
-        if V.Count > 1 then
-          Fail(Key.Where, 'XTTE1020', 'a sort key is more than one value');
-        if DataType[K] = 2 then
+        if Groups <> nil then
         begin
-          { number(): NaN for none }
-          if V.Count = 0 then
-            V := LandrixXmlXPathStringItem('');
-          Keys[K][I] := FEvaluator.NumberOf(V.Items[0]);
-          Empty[K][I] := False;
-        end
-        else if (V.Count = 0) and (DataType[K] = 1) then
-        begin
-          { string(): the empty string for none }
-          Keys[K][I] := LandrixXmlXPathStringItem('').Items[0];
-          Empty[K][I] := False;
-        end
-        else if V.Count = 0 then
-          Empty[K][I] := True
-        else
-        begin
-          Empty[K][I] := False;
-          if (DataType[K] = 1) or (V.Items[0].Kind = xikUntypedAtomic) then
-            Keys[K][I] := LandrixXmlXPathStringItem(FEvaluator.ItemString(V.Items[0])).Items[0]
-          else
-            Keys[K][I] := V.Items[0];
+          FGroup := Groups[I];
+          FGroupKey := GroupKeys[I];
+          FGroupActive := True;
+          FGroupHasKey := HasKey;
+          FGroupLazyDepth := FEvaluator.LazyDepth;
         end;
+        Keys.Evaluate(I, Instr.SortKeys, ItemFocus(Items.Items[I], I + 1, N), Mode);
       end;
+    finally
+      FGroup := SavedGroup;
+      FGroupKey := SavedKey;
+      FGroupActive := SavedActive;
+      FGroupLazyDepth := SavedLazy;
+      FGroupHasKey := SavedHasKey;
     end;
+    Keys.Sort(0, N - 1);
+    Result := Keys.Idx;
   finally
-    FGroup := SavedGroup;
-    FGroupKey := SavedKey;
-    FGroupActive := SavedActive;
-    FGroupLazyDepth := SavedLazy;
-    FGroupHasKey := SavedHasKey;
+    Keys.Free;
   end;
-  SetLength(Temp, N);
-  MergeSort(0, N - 1);
-  Result := Idx;
 end;
 
 { S in the order of the sort keys of Instr (S itself without keys) }
@@ -6367,6 +6536,321 @@ begin
   S := Sorted(Instr, Focus, Mode, S);
   for I := 0 to Integer(S.Count) - 1 do
     R.Item(S.Items[I], False);
+end;
+
+{ The document node of a URI of for-each-source (xsl:merge-source, XSLT
+  3.0 15.3): read as doc() reads it, relative to the base URI of the
+  xsl:merge-source. The accumulators of use-accumulators are applicable
+  to it (none without the attribute, as in Saxon: tests/data/xslt
+  merge-accumulators): unless these are all, a tree of its own, as for
+  xsl:source-document (see DoSourceDocument; Saxon gives the node of
+  doc(). Saxon difference: source-document-accumulator-node). }
+function TRun.MergeDocument(Src: TXsltMergeSource; const Href: TLandrixXmlUtf8): Integer;
+var
+  Restricted: Boolean;
+  KeyPrefix: string;
+begin
+  Result := -1;
+  Restricted := FC.HasAccumulators and (Src.Sets.Count < FAccumulatorCount);
+  KeyPrefix := '';
+  if Restricted then
+    KeyPrefix := 'a' + IntToStr(InstrPart(Src.Where).PartIndex) + ':' + LandrixXmlUtf8ToKey(Src.Accumulators) + '|';
+  try
+    Result := LoadDocument(Href, Src.Where.BaseUri, False, InstrPart(Src.Where), KeyPrefix);
+  except
+    on E: ELandrixXmlXsltError do
+      raise;
+    on E: ELandrixXmlXPathError do
+      Located(Src.Where, E);
+  end;
+  if Restricted then
+    RestrictAccumulators(Result, Src.Sets);
+end;
+
+{ xsl:merge (XSLT 3.0 15), without streaming. The input sequences in the
+  order of the xsl:merge-source elements and of their anchor items
+  (for-each-item, or the documents of for-each-source; select with an
+  anchor item as the focus), all read before the first group is
+  processed. The merge keys of each item are evaluated with the item as
+  a singleton focus and without a current merge group (also those of an
+  xsl:merge in an xsl:merge-action; XSLT 3.0 15.6 gives them the outer
+  one. As in Saxon: tests/data/xslt err-merge-key-group). An input
+  sequence is sorted by its keys (sort-before-merge, XTDE1030 for keys
+  that cannot be compared) or must be in their order (XTDE2220; XTTE2230
+  for keys that cannot be compared, also between input sequences). Items
+  with equal keys are one group, in the order of the input sequences;
+  the xsl:merge-action runs once per group, in the order of the keys,
+  with the first item of the group as the context item, the number of
+  the group as the position and the number of groups as the size, and
+  with the current template rule (XSLT 3.0 6.8 clears it; as in Saxon:
+  tests/data/xslt merge-nested).
+  The attributes of merge keys in the same position have the same
+  effective values (XTDE2210; see TCompiler.CompileMerge). }
+procedure TRun.DoMerge(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  Sources: TObjectList;
+  Src: TXsltMergeSource;
+  Keys: TSortKeys;
+  Items, Anchors, Uris, SavedKey: TLandrixXmlXPathSequence;
+  { the merge source of each item; the first item of each input
+    sequence and of each group (one more: the number of items) }
+  SourceOf, Starts, GroupStarts: TSortOrder;
+  { per input sequence: sort-before-merge }
+  Sorts: array of Boolean;
+  Groups, SavedGroups: TSequenceArray;
+  Given: TSortKeyValues;
+  S, A, I, J, G, N, First, SeqCount, GroupCount: Integer;
+  SavedInstr: TXsltInstr;
+  SavedActive: Boolean;
+  SavedLazy, SavedDepth: Integer;
+
+  { an attribute of a merge key: 0 order, 1 collation, 2 case-order, 3
+    data-type }
+  function AvtOf(Key: TXsltSortKey; Attribute: Integer): TXsltAvt;
+  begin
+    case Attribute of
+      0: Result := Key.Order;
+      1: Result := Key.Collation;
+      2: Result := Key.CaseOrder;
+    else
+      Result := Key.DataType;
+    end;
+  end;
+
+  { its value as written, without the white space around it (empty
+    without the attribute); each attribute is evaluated once per merge }
+  function Written(Key: TXsltSortKey; Attribute: Integer): TLandrixXmlUtf8;
+  var
+    Avt: TXsltAvt;
+  begin
+    Result := '';
+    Avt := AvtOf(Key, Attribute);
+    if Avt <> nil then
+      Result := Trim8(EvalAvt(Key.Where, Avt, Focus));
+  end;
+
+  { its effective value, from the written one }
+  function Effective(Key: TXsltSortKey; Attribute: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  begin
+    Result := Value;
+    if AvtOf(Key, Attribute) = nil then
+    begin
+      Result := '';
+      if Attribute = 0 then
+        Result := 'ascending'
+      else if Attribute = 1 then
+        Result := XsltCodepointCollation;
+    end
+    else if Attribute = 1 then
+      Result := LandrixXmlXPathResolveUri(Result, Key.Where.BaseUri);
+  end;
+
+  function KeyOf(Source, Key: Integer): TXsltSortKey;
+  begin
+    Result := TXsltSortKey(TXsltMergeSource(Sources[Source]).Keys[Key]);
+  end;
+
+  { one input sequence of the merge source Source }
+  procedure AddSequence(Source: Integer; const Seq: TLandrixXmlXPathSequence);
+  var
+    K, Need: Integer;
+  begin
+    if Seq.Count = 0 then
+      Exit;
+    if SeqCount + 1 >= Integer(Length(Starts)) then
+    begin
+      SetLength(Starts, 2 * SeqCount + 8);
+      SetLength(Sorts, 2 * SeqCount + 8);
+    end;
+    Starts[SeqCount] := Items.Count;
+    Sorts[SeqCount] := TXsltMergeSource(Sources[Source]).SortBefore;
+    Inc(SeqCount);
+    Need := Items.Count;
+    Inc(Need, Seq.Count);
+    if Need > Integer(Length(SourceOf)) then
+      SetLength(SourceOf, 2 * Need);
+    for K := 0 to Integer(Seq.Count) - 1 do
+    begin
+      SourceOf[Items.Count] := Source;
+      LandrixXmlXPathAppend(Items, Seq.Items[K]);
+    end;
+  end;
+
+begin
+  SavedInstr := FMergeInstr;
+  SavedGroups := FMergeGroups;
+  SavedKey := FMergeKey;
+  SavedActive := FMergeActive;
+  SavedLazy := FMergeLazyDepth;
+  SavedDepth := FMergeDepth;
+  Sources := Instr.MergeSources;
+  SourceOf := nil;
+  Starts := nil;
+  GroupStarts := nil;
+  Sorts := nil;
+  Groups := nil;
+  { the attributes of the keys of the first merge source, for the
+    comparison with the others and for the sort (with one merge source
+    TSortKeys evaluates them, and only if there are items) }
+  Given := nil;
+  if Sources.Count > 1 then
+  begin
+    SetLength(Given, 4 * Integer(TXsltMergeSource(Sources[0]).Keys.Count));
+    for J := 0 to Integer(TXsltMergeSource(Sources[0]).Keys.Count) - 1 do
+      for A := 0 to 3 do
+        Given[4 * J + A] := Written(KeyOf(0, J), A);
+  end;
+  for S := 1 to Integer(Sources.Count) - 1 do
+    for J := 0 to Integer(TXsltMergeSource(Sources[0]).Keys.Count) - 1 do
+      for A := 0 to 3 do
+        if Effective(KeyOf(0, J), A, Given[4 * J + A]) <>
+          Effective(KeyOf(S, J), A, Written(KeyOf(S, J), A)) then
+          Fail(Instr, 'XTDE2210', 'the merge keys ' + IntToStr(J + 1) + ' of two xsl:merge-source elements ' +
+            'differ in order, collation, case-order or data-type');
+  Items := LandrixXmlXPathEmpty;
+  SeqCount := 0;
+  for S := 0 to Integer(Sources.Count) - 1 do
+  begin
+    Src := TXsltMergeSource(Sources[S]);
+    Anchors := LandrixXmlXPathEmpty;
+    if Src.ForEachSource <> nil then
+    begin
+      { xs:string* by the function conversion rules }
+      Uris := Eval(Src.Where, Src.ForEachSource, Focus);
+      try
+        Uris := FEvaluator.ConvertSequence(Uris, FStringsType, 'for-each-source');
+      except
+        on E: ELandrixXmlXsltError do
+          raise;
+        on E: ELandrixXmlXPathError do
+          Located(Src.Where, E);
+      end;
+      for A := 0 to Integer(Uris.Count) - 1 do
+        LandrixXmlXPathAppend(Anchors,
+          LandrixXmlXPathNodeItem(MergeDocument(Src, FEvaluator.ItemString(Uris.Items[A]))).Items[0]);
+    end
+    else if Src.ForEachItem <> nil then
+      Anchors := Eval(Src.Where, Src.ForEachItem, Focus);
+    if (Src.ForEachSource = nil) and (Src.ForEachItem = nil) then
+      AddSequence(S, Eval(Src.Where, Src.Select, Focus))
+    else
+      for A := 0 to Integer(Anchors.Count) - 1 do
+        AddSequence(S, Eval(Src.Where, Src.Select, ItemFocus(Anchors.Items[A], A + 1, Anchors.Count)));
+  end;
+  N := Items.Count;
+  if N = 0 then
+    Exit;
+  Starts[SeqCount] := N;
+  Keys := TSortKeys.Create(Self, TXsltMergeSource(Sources[0]).Keys, Focus, Given);
+  try
+    Keys.Where := Instr;
+    Keys.KeepRaw := True;
+    Keys.SetCount(N);
+    { a merge key is evaluated with a singleton focus, so last() is 1
+      there (XSLT 3.0 15.5; tests/data/xslt merge-key-last).
+      Saxon difference: merge-key-last }
+    FMergeActive := False;
+    try
+      for I := 0 to N - 1 do
+        Keys.Evaluate(I, TXsltMergeSource(Sources[SourceOf[I]]).Keys, ItemFocus(Items.Items[I], 1, 1), Mode);
+    finally
+      FMergeActive := SavedActive;
+    end;
+    for S := 0 to SeqCount - 1 do
+      if Sorts[S] then
+      begin
+        Keys.ErrorCode := 'XTDE1030';
+        Keys.Sort(Starts[S], Starts[S + 1] - 1);
+      end
+      else
+      begin
+        Keys.ErrorCode := 'XTTE2230';
+        for I := Starts[S] + 1 to Starts[S + 1] - 1 do
+          if Keys.Compare(I - 1, I) > 0 then
+            Fail(TXsltMergeSource(Sources[SourceOf[I]]).Where, 'XTDE2220', 'the item ' +
+              IntToStr(I - Starts[S] + 1) + ' of an input sequence of xsl:merge-source is not in the order ' +
+              'of the merge keys');
+      end;
+    { the input sequences merged: each is in order, and a stable sort
+      keeps the items with equal keys in the order of the sequences }
+    Keys.ErrorCode := 'XTTE2230';
+    Keys.Sort(0, N - 1);
+    SetLength(GroupStarts, N + 1);
+    GroupCount := 0;
+    for I := 0 to N - 1 do
+      if (I = 0) or (Keys.Compare(Keys.Idx[I - 1], Keys.Idx[I]) <> 0) then
+      begin
+        GroupStarts[GroupCount] := I;
+        Inc(GroupCount);
+      end;
+    GroupStarts[GroupCount] := N;
+    try
+      for G := 0 to GroupCount - 1 do
+      begin
+        Groups := nil;
+        SetLength(Groups, Sources.Count);
+        for S := 0 to Integer(Sources.Count) - 1 do
+          Groups[S] := LandrixXmlXPathEmpty;
+        for I := GroupStarts[G] to GroupStarts[G + 1] - 1 do
+          LandrixXmlXPathAppend(Groups[SourceOf[Keys.Idx[I]]], Items.Items[Keys.Idx[I]]);
+        First := Keys.Idx[GroupStarts[G]];
+        FMergeInstr := Instr;
+        FMergeGroups := Groups;
+        FMergeKey := Keys.Raw[First];
+        FMergeActive := True;
+        FMergeLazyDepth := FEvaluator.LazyDepth;
+        FMergeDepth := FTemplateDepth;
+        Exec(Instr.Body, ItemFocus(Items.Items[First], G + 1, GroupCount), Mode, R);
+      end;
+    finally
+      FMergeInstr := SavedInstr;
+      FMergeGroups := SavedGroups;
+      FMergeKey := SavedKey;
+      FMergeActive := SavedActive;
+      FMergeLazyDepth := SavedLazy;
+      FMergeDepth := SavedDepth;
+    end;
+  finally
+    Keys.Free;
+  end;
+end;
+
+{ current-merge-group() and current-merge-group(name) (XSLT 3.0 15.6.1):
+  the items of the current merge group, those of all merge sources in
+  their order or those of the source Name (XTDE3490 for a name no
+  xsl:merge-source of the instruction has). XTDE3480 where there is no
+  current merge group: outside an xsl:merge-action, in a template or
+  function it calls and in the body of an inline function. A function
+  item current-merge-group#0 called in the xsl:merge-action gives the
+  group (XSLT 3.0: XTDE3480; as in Saxon: tests/data/xslt
+  merge-function-items). }
+function TRun.MergeGroup(Evaluator: TLandrixXmlXPathEvaluator; Named: Boolean;
+  const Name: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  S, I: Integer;
+  Text: TLandrixXmlUtf8;
+begin
+  Result := LandrixXmlXPathEmpty;
+  if not FMergeActive or (FTemplateDepth <> FMergeDepth) or (Evaluator.LazyDepth <> FMergeLazyDepth) or
+      Evaluator.InlineHostCall then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE3480', 'there is no current merge group');
+  if Named then
+  begin
+    Text := '';
+    if Name.Count > 0 then
+      Text := Evaluator.ItemString(Name.Items[0]);
+    for S := 0 to Integer(FMergeInstr.MergeSources.Count) - 1 do
+      if (Text <> '') and (TXsltMergeSource(FMergeInstr.MergeSources[S]).Name = Text) then
+      begin
+        Result := FMergeGroups[S];
+        Exit;
+      end;
+    raise ELandrixXmlXPathError.CreateXPath('XTDE3490', 'current-merge-group(): no xsl:merge-source of the ' +
+      'xsl:merge has the name "' + LandrixXmlUtf8ToString(Text) + '"');
+  end;
+  for S := 0 to Integer(Length(FMergeGroups)) - 1 do
+    for I := 0 to Integer(FMergeGroups[S].Count) - 1 do
+      LandrixXmlXPathAppend(Result, FMergeGroups[S].Items[I]);
 end;
 
 { xsl:analyze-string (XSLT 2.0 15.1): the string split into the matches
@@ -8169,7 +8653,7 @@ var
   Nodes: TKeyNodes;
   SavedNode: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
-  Matched, SavedRegex, SavedGroupActive, Strings: Boolean;
+  Matched, SavedRegex, SavedGroupActive, SavedMerge, Strings: Boolean;
   SavedRule: TXsltRule;
 begin
   Strings := KeyStrings(K);
@@ -8201,10 +8685,12 @@ begin
     XTDE0560 (Saxon runs it. Saxon difference: key-rule) }
   SavedRule := FRule;
   FRule := nil;
-  { and no current group (XTDE1061): the index does not depend on its
-    first caller }
+  { and no current group (XTDE1061) or merge group: the index does not
+    depend on its first caller }
   SavedGroupActive := FGroupActive;
   FGroupActive := False;
+  SavedMerge := FMergeActive;
+  FMergeActive := False;
   try
     for I := 0 to T.Count - 1 do
       for D := 0 to Integer(K.Decls.Count) - 1 do
@@ -8267,6 +8753,7 @@ begin
     FRegexActive := SavedRegex;
     FRule := SavedRule;
     FGroupActive := SavedGroupActive;
+    FMergeActive := SavedMerge;
     raise;
   end;
   FEvaluator.CurrentNode := SavedNode;
@@ -8274,6 +8761,7 @@ begin
   FRegexActive := SavedRegex;
   FRule := SavedRule;
   FGroupActive := SavedGroupActive;
+  FMergeActive := SavedMerge;
 end;
 
 function TRun.KeyStrings(K: TXsltKey): Boolean;
@@ -8460,7 +8948,7 @@ var
   Value: TLandrixXmlXPathSequence;
   SavedNode: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
-  SavedRegex, SavedGroupActive: Boolean;
+  SavedRegex, SavedGroupActive, SavedMerge: Boolean;
   SavedRule: TXsltRule;
   Name: string;
 
@@ -8556,13 +9044,15 @@ begin
   SavedNode := FEvaluator.CurrentNode;
   SavedCurrent := FCurrent;
   { as for a key: no captured substrings, no current template rule and
-    no current group in the rules }
+    no current group or merge group in the rules }
   SavedRegex := FRegexActive;
   FRegexActive := False;
   SavedRule := FRule;
   FRule := nil;
   SavedGroupActive := FGroupActive;
   FGroupActive := False;
+  SavedMerge := FMergeActive;
+  FMergeActive := False;
   try
     try
       FEvaluator.CurrentNode := B;
@@ -8622,6 +9112,7 @@ begin
     FRegexActive := SavedRegex;
     FRule := SavedRule;
     FGroupActive := SavedGroupActive;
+    FMergeActive := SavedMerge;
   end;
 end;
 
@@ -9003,6 +9494,8 @@ begin
       end;
     xskPerformSort:
       DoPerformSort(Instr, Focus, Mode, R);
+    xskMerge:
+      DoMerge(Instr, Focus, Mode, R);
     xskNextMatch, xskApplyImports:
       DoNextMatch(Instr, Focus, Mode, R);
     xskResultDocument:

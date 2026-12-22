@@ -101,7 +101,11 @@ const
   { accumulator-before#1, accumulator-after#1 (XSLT 3.0 18.2.6, 18.2.7) }
   XfnAccumulatorBefore = 33;
   XfnAccumulatorAfter = 34;
-  XfnFixedCount = 35;
+  { current-merge-group#0/#1, current-merge-key#0 (XSLT 3.0 15.6) }
+  XfnCurrentMergeGroup0 = 35;
+  XfnCurrentMergeGroup1 = 36;
+  XfnCurrentMergeKey = 37;
+  XfnFixedCount = 38;
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
     document#2, static-base-uri#0, resolve-uri#1, unparsed-text#1/#2,
@@ -169,6 +173,10 @@ procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProp
   recognized as a collation (the error of the instruction). }
 function XsltCollationKind(const Uri: TLandrixXmlUtf8): Integer;
 
+const
+  { the Unicode codepoint collation }
+  XsltCodepointCollation = 'http://www.w3.org/2005/xpath-functions/collation/codepoint';
+
 type
   { a string list that compares byte by byte (TStringList compares by the
     locale: AnsiCompareStr) }
@@ -187,7 +195,7 @@ type
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
     xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional,
-    xskTry, xskCatch, xskAssert, xskSourceDocument, xskAbsent);
+    xskTry, xskCatch, xskAssert, xskSourceDocument, xskMerge, xskAbsent);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -200,10 +208,12 @@ type
 
   TXsltInstr = class;
 
-  { one xsl:sort: the key (Select, or the sequence constructor in Body)
-    and its attribute value templates (nil where the attribute is absent) }
+  { one xsl:sort or xsl:merge-key (MergeKey; it has no stable): the key
+    (Select, or the sequence constructor in Body) and its attribute value
+    templates (nil where the attribute is absent) }
   TXsltSortKey = class
   public
+    MergeKey: Boolean;
     Select: TLandrixXmlXPathExpression;
     Body: TObjectList;
     Order: TXsltAvt;
@@ -212,6 +222,32 @@ type
     Collation: TXsltAvt;
     Stable: TXsltAvt;
     { the xsl:sort element, for the position of its errors (owned) }
+    Where: TXsltInstr;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+  { one xsl:merge-source of an xsl:merge (XSLT 3.0 15.3): its name ('' for
+    none), the anchor items (ForEachItem) or the URIs of the documents
+    that are the anchor items (ForEachSource; both nil: one input
+    sequence, selected with the focus of the xsl:merge), the items of an
+    input sequence (Select), sort-before-merge, the merge keys
+    (TXsltSortKey with MergeKey, owned), and for the documents of
+    for-each-source the accumulators of use-accumulators
+    (TXsltAccumulator each, not owned) and their names (see
+    TCompiler.UseAccumulators) }
+  TXsltMergeSource = class
+  public
+    Name: TLandrixXmlUtf8;
+    ForEachItem: TLandrixXmlXPathExpression;
+    ForEachSource: TLandrixXmlXPathExpression;
+    Select: TLandrixXmlXPathExpression;
+    SortBefore: Boolean;
+    Keys: TObjectList;
+    Sets: TList;
+    Accumulators: TLandrixXmlUtf8;
+    { the xsl:merge-source element, for the position of its errors and
+      its static base URI (owned) }
     Where: TXsltInstr;
     constructor Create;
     destructor Destroy; override;
@@ -340,6 +376,9 @@ type
     { xsl:for-each, xsl:apply-templates, xsl:for-each-group,
       xsl:perform-sort: the sort keys (TXsltSortKey, owned; nil if none) }
     SortKeys: TObjectList;
+    { xsl:merge: its xsl:merge-source elements (TXsltMergeSource, owned;
+      nil for another instruction); Body is the xsl:merge-action }
+    MergeSources: TObjectList;
     { xsl:analyze-string: regex and flags (nil if absent); Body is
       xsl:matching-substring, NonMatching xsl:non-matching-substring
       (owned; xskExtension: its other children, compiled for their static
@@ -1008,7 +1047,10 @@ const
     (Name: 'unparsed-entity-public-id'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
     (Name: 'unparsed-entity-public-id'; Arity: 2; Flags: []; UseWhen: False; Available: False),
     (Name: 'accumulator-before'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False),
-    (Name: 'accumulator-after'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False));
+    (Name: 'accumulator-after'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False),
+    (Name: 'current-merge-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'current-merge-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'current-merge-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: False));
   { the XSLT functions of the part per static base URI, by index (XfnDoc
     ...) }
   XsltModuleFunctions: array[0..XfnPerModule - 1] of TXsltFunctionInfo = (
@@ -1047,7 +1089,8 @@ type
     xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCatch, xelCharacterMap, xelChoose, xelComment,
     xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelExpose, xelFallback,
     xelForEach, xelForEachGroup, xelFork, xelFunction, xelGlobalContextItem, xelIf, xelImport,
-    xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMapEntry, xelMatchingSubstring, xelMerge, xelMessage,
+    xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMapEntry, xelMatchingSubstring, xelMerge, xelMergeAction,
+    xelMergeKey, xelMergeSource, xelMessage,
     xelMode, xelNamespace, xelNamespaceAlias, xelNextIteration, xelNextMatch, xelNonMatchingSubstring,
     xelNumber, xelOnCompletion, xelOnEmpty, xelOnNonEmpty, xelOtherwise, xelOutput, xelOutputCharacter,
     xelOverride, xelPackage, xelParam, xelPerformSort, xelPreserveSpace, xelProcessingInstruction, xelResultDocument, xelSequence,
@@ -1169,8 +1212,15 @@ const
       Attributes: ' key select '),
     (Name: 'matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True; Available: False;
       Attributes: ' '),
-    (Name: 'merge'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'merge'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' '),
+    (Name: 'merge-action'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' '),
+    (Name: 'merge-key'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' select lang order collation case-order data-type '),
+    (Name: 'merge-source'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' name for-each-item for-each-source select streamable use-accumulators sort-before-merge ' +
+        'validation type '),
     (Name: 'message'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' select terminate error-code '),
     (Name: 'mode'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: True;
@@ -1356,6 +1406,7 @@ begin
   Sets.Free;
   UseSets.Free;
   NonMatching.Free;
+  MergeSources.Free;
   SortKeys.Free;
   Branches.Free;
   Params.Free;
@@ -1374,6 +1425,21 @@ destructor TXsltSortKey.Destroy;
 begin
   Where.Free;
   Body.Free;
+  inherited Destroy;
+end;
+
+constructor TXsltMergeSource.Create;
+begin
+  inherited Create;
+  Keys := TObjectList.Create;
+  Sets := TList.Create;
+end;
+
+destructor TXsltMergeSource.Destroy;
+begin
+  Where.Free;
+  Sets.Free;
+  Keys.Free;
   inherited Destroy;
 end;
 
@@ -2239,6 +2305,8 @@ type
     procedure CompileWithParams(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     function CompileResultDocument(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     procedure CompileSortKey(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure CompileSortOrMergeKey(M: TModule; E: Integer; Scope: TScope; Keys: TObjectList; Merge: Boolean);
+    procedure CompileMerge(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileSpace(D: TDecl; Strip: Boolean);
     procedure CompileAnalyzeString(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     function CompileSorts(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr): Integer;
@@ -6126,7 +6194,7 @@ begin
 end;
 
 const
-  CodepointCollation = 'http://www.w3.org/2005/xpath-functions/collation/codepoint';
+  CodepointCollation = XsltCodepointCollation;
 
 function XsltCollationKind(const Uri: TLandrixXmlUtf8): Integer;
 
@@ -6172,22 +6240,36 @@ begin
       Value := Value + A.Parts[I];
 end;
 
-{ xsl:sort E, a sort key of Instr: select or a sequence constructor (the
-  context item by default); order, data-type, case-order and collation
-  as attribute value templates, checked here where they are literal;
-  lang is not supported (it needs a collation of the language), stable
-  only on the first key, and the sort is always stable }
+{ xsl:sort E, a sort key of Instr }
 procedure TCompiler.CompileSortKey(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+begin
+  if Instr.SortKeys = nil then
+    Instr.SortKeys := TObjectList.Create;
+  CompileSortOrMergeKey(M, E, Scope, Instr.SortKeys, False);
+end;
+
+{ xsl:sort E, or xsl:merge-key E (Merge), added to Keys: select or a
+  sequence constructor (the context item by default); order, data-type,
+  case-order and collation as attribute value templates, checked here
+  where they are literal; lang is not supported (it needs a collation of
+  the language; CompileMerge rejects it for xsl:merge-key, after it
+  compared the keys of the merge sources), stable only on the first
+  xsl:sort (xsl:merge-key has none), and the sort is always stable }
+procedure TCompiler.CompileSortOrMergeKey(M: TModule; E: Integer; Scope: TScope; Keys: TObjectList; Merge: Boolean);
 var
   K: TXsltSortKey;
   V, Literal: TLandrixXmlUtf8;
   C: Integer;
   HasContent: Boolean;
+  Elem: string;
 begin
-  if Instr.SortKeys = nil then
-    Instr.SortKeys := TObjectList.Create;
   K := TXsltSortKey.Create;
-  Instr.SortKeys.Add(K);
+  Keys.Add(K);
+  K.MergeKey := Merge;
+  if Merge then
+    Elem := 'xsl:merge-key'
+  else
+    Elem := 'xsl:sort';
   K.Where := NewInstr(xskText, M, E);
   HasContent := False;
   C := M.Tree.FirstChild(E);
@@ -6201,7 +6283,11 @@ begin
   end;
   K.Select := CompileAttr(M, E, 'select', Scope);
   if (K.Select <> nil) and HasContent then
+  begin
+    if Merge then
+      Fail(M, E, 'XTSE3200', 'xsl:merge-key has a select attribute and content');
     Fail(M, E, 'XTSE1015', 'xsl:sort has a select attribute and content');
+  end;
   if HasContent then
     CompileBody(M, E, Scope, K.Body, -1)
   else if K.Select = nil then
@@ -6210,13 +6296,13 @@ begin
   begin
     K.Order := CompileAvt(M, E, V, Scope);
     if AvtLiteral(K.Order, V) and (Trim8(V) <> 'ascending') and (Trim8(V) <> 'descending') then
-      Fail(M, E, 'XTSE0020', 'xsl:sort order is ascending or descending');
+      Fail(M, E, 'XTSE0020', Elem + ' order is ascending or descending');
   end;
   if Attr(M, E, 'case-order', V) then
   begin
     K.CaseOrder := CompileAvt(M, E, V, Scope);
     if AvtLiteral(K.CaseOrder, V) and (Trim8(V) <> 'upper-first') and (Trim8(V) <> 'lower-first') then
-      Fail(M, E, 'XTSE0020', 'xsl:sort case-order is upper-first or lower-first');
+      Fail(M, E, 'XTSE0020', Elem + ' case-order is upper-first or lower-first');
   end;
   if Attr(M, E, 'data-type', V) then
   begin
@@ -6224,12 +6310,12 @@ begin
     if AvtLiteral(K.DataType, V) and (Trim8(V) <> 'text') and (Trim8(V) <> 'number') then
     begin
       if Pos8(':', V) > 0 then
-        Unsupported(M, E, 'a data-type of xsl:sort with a prefix')
+        Unsupported(M, E, 'a data-type of ' + Elem + ' with a prefix')
       else
-        Fail(M, E, 'XTSE0020', 'xsl:sort data-type is text, number or a prefixed name');
+        Fail(M, E, 'XTSE0020', Elem + ' data-type is text, number or a prefixed name');
     end;
   end;
-  if Attr(M, E, 'lang', V) then
+  if not Merge and Attr(M, E, 'lang', V) then
     Unsupported(M, E, 'xsl:sort with lang');
   if Attr(M, E, 'collation', V) then
   begin
@@ -6237,15 +6323,204 @@ begin
     if AvtLiteral(K.Collation, V) then
       CheckCollation(Self, M, E, Trim8(V), 'XTDE1035');
   end;
-  if Attr(M, E, 'stable', V) then
+  if not Merge and Attr(M, E, 'stable', V) then
   begin
-    if Instr.SortKeys.Count > 1 then
+    if Keys.Count > 1 then
       Fail(M, E, 'XTSE1017', 'stable is allowed on the first xsl:sort only');
     K.Stable := CompileAvt(M, E, V, Scope);
     { yes or no, also true, false, 1, 0 (XSLT 3.0) }
     if AvtLiteral(K.Stable, Literal) and not XsltIsYesNo(Trim8(Literal)) then
       Fail(M, E, 'XTSE0020', 'xsl:sort stable is yes or no');
   end;
+end;
+
+{ xsl:merge (XSLT 3.0 15, without streaming): its xsl:merge-source
+  elements (each with at least one xsl:merge-key and the same number of
+  them, XTSE2200), one xsl:merge-action and then xsl:fallback elements,
+  which are ignored (XTSE0010 for anything else). xsl:merge-source: name
+  (an NCName, XTSE0020; XTSE3190 for the name of another one), select,
+  for-each-item or for-each-source (XTSE3195 for both), sort-before-merge
+  and streamable (yes or no; streamable has no effect without streaming),
+  use-accumulators, validation and type (only with for-each-source,
+  XTSE0020; strict, lax and a type are not supported and rejected before,
+  as for xsl:source-document). use-accumulators and streamable are accepted
+  without for-each-source too and have no effect there (XSLT 3.0 15.3:
+  XTSE3195), as in Saxon: tests/data/xslt merge-attributes. Merge keys
+  in the same position have the same order, collation, case-order,
+  data-type and lang (XTDE2210): compared here where both are literal,
+  with the values Saxon gives an absent attribute (ascending, the
+  codepoint collation, and none for the others, which so differs from
+  every value: tests/data/xslt merge-key-compatible and
+  err-merge-key-*), and in the run for the others. }
+procedure TCompiler.CompileMerge(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+var
+  C, S, J, A, Actions: Integer;
+  V, W: TLandrixXmlUtf8;
+  KeyElements: array of array of Integer;
+
+  function KeyAttribute(I: Integer): TLandrixXmlUtf8;
+  begin
+    case I of
+      0: Result := 'order';
+      1: Result := 'collation';
+      2: Result := 'case-order';
+      3: Result := 'data-type';
+    else
+      Result := 'lang';
+    end;
+  end;
+
+  { the effective value of the attribute I of the xsl:merge-key K; False
+    for an attribute value template with an expression }
+  function Effective(K, I: Integer; out Value: TLandrixXmlUtf8): Boolean;
+  begin
+    Result := True;
+    if not Attr(M, K, KeyAttribute(I), Value) then
+    begin
+      Value := '';
+      if I = 0 then
+        Value := 'ascending'
+      else if I = 1 then
+        Value := CodepointCollation;
+      Exit;
+    end;
+    if (Pos8('{', Value) > 0) or (Pos8('}', Value) > 0) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    Value := Trim8(Value);
+    if I = 1 then
+      Value := LandrixXmlXPathResolveUri(Value, StaticBase(M, K));
+  end;
+
+  procedure Source(SE: Integer);
+  var
+    Src: TXsltMergeSource;
+    D, N: Integer;
+    T: TLandrixXmlUtf8;
+    HasValidation, HasType: Boolean;
+  begin
+    Src := TXsltMergeSource.Create;
+    Instr.MergeSources.Add(Src);
+    N := Integer(Instr.MergeSources.Count) - 1;
+    SetLength(KeyElements, N + 1);
+    Src.Where := NewInstr(xskText, M, SE);
+    if Attr(M, SE, 'name', T) then
+    begin
+      T := Trim8(T);
+      if not IsNCName8(T) then
+        Fail(M, SE, 'XTSE0020', 'the name of xsl:merge-source is an NCName, not "' +
+          LandrixXmlUtf8ToString(T) + '"');
+      for D := 0 to N - 1 do
+        if TXsltMergeSource(Instr.MergeSources[D]).Name = T then
+          Fail(M, SE, 'XTSE3190', 'two xsl:merge-source elements with the name ' + LandrixXmlUtf8ToString(T));
+      Src.Name := T;
+    end;
+    if Attr(M, SE, 'for-each-item', T) and Attr(M, SE, 'for-each-source', T) then
+      Fail(M, SE, 'XTSE3195', 'xsl:merge-source has for-each-item or for-each-source, not both');
+    Src.ForEachItem := CompileAttr(M, SE, 'for-each-item', Scope);
+    Src.ForEachSource := CompileAttr(M, SE, 'for-each-source', Scope);
+    Src.Select := Compile(M, SE, ReqAttr(M, SE, 'select'), Scope);
+    Src.SortBefore := YesNoAttr(M, SE, 'sort-before-merge');
+    YesNoAttr(M, SE, 'streamable');
+    if Attr(M, SE, 'use-accumulators', T) then
+    begin
+      Src.Accumulators := UseAccumulators(M, SE, T);
+      AccumulatorsOf(Src.Accumulators, Src.Sets);
+    end;
+    HasType := Attr(M, SE, 'type', T);
+    HasValidation := Attr(M, SE, 'validation', T);
+    if (HasValidation or HasType) and (Src.ForEachSource = nil) then
+      Fail(M, SE, 'XTSE0020', 'validation and type of xsl:merge-source need for-each-source');
+    if HasValidation then
+    begin
+      T := Trim8(T);
+      if (T <> 'strip') and (T <> 'preserve') and (T <> 'lax') and (T <> 'strict') then
+        Fail(M, SE, 'XTSE0020', 'xsl:merge-source validation is strict, lax, preserve or strip, not "' +
+          LandrixXmlUtf8ToString(T) + '"');
+      if T = 'strict' then
+        Unsupported(M, SE, 'validation="strict" of xsl:merge-source');
+    end;
+    if HasType then
+      Unsupported(M, SE, 'a type of xsl:merge-source');
+    D := M.Tree.FirstChild(SE);
+    while D >= 0 do
+    begin
+      if M.Tree.Kind[D] = xnkText then
+      begin
+        if Trim8(M.Tree.ValueUtf8(D)) <> '' then
+          Fail(M, SE, 'XTSE0010', 'xsl:merge-source has no text content');
+      end
+      else if M.Tree.Kind[D] = xnkElement then
+      begin
+        if not IsXsl(M, D, 'merge-key') then
+          Fail(M, D, 'XTSE0010', DisplayName(M, D) + ' is not allowed in xsl:merge-source');
+        CompileSortOrMergeKey(M, D, Scope, Src.Keys, True);
+        SetLength(KeyElements[N], Length(KeyElements[N]) + 1);
+        KeyElements[N][High(KeyElements[N])] := D;
+      end;
+      D := M.Tree.NextSibling[D];
+    end;
+    if Src.Keys.Count = 0 then
+      Fail(M, SE, 'XTSE0010', 'xsl:merge-source needs an xsl:merge-key');
+  end;
+
+begin
+  KeyElements := nil;
+  Instr.MergeSources := TObjectList.Create;
+  Actions := 0;
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if M.Tree.Kind[C] = xnkText then
+    begin
+      if Trim8(M.Tree.ValueUtf8(C)) <> '' then
+        Fail(M, E, 'XTSE0010', 'xsl:merge has no text content');
+    end
+    else if M.Tree.Kind[C] = xnkElement then
+    begin
+      if IsXsl(M, C, 'fallback') then
+      begin
+        { an XSLT 3.0 processor ignores it }
+        if Actions = 0 then
+          Fail(M, C, 'XTSE0010', 'xsl:fallback follows the xsl:merge-action of xsl:merge');
+      end
+      else if IsXsl(M, C, 'merge-source') and (Actions = 0) then
+        Source(C)
+      else if IsXsl(M, C, 'merge-action') and (Actions = 0) then
+      begin
+        Inc(Actions);
+        CompileBody(M, C, Scope, Instr.Body, -1);
+      end
+      else if IsXsl(M, C, 'merge-action') then
+        Fail(M, C, 'XTSE0010', 'xsl:merge has one xsl:merge-action')
+      else if IsXsl(M, C, 'merge-source') then
+        Fail(M, C, 'XTSE0010', 'xsl:merge-source precedes the xsl:merge-action')
+      else
+        Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:merge');
+    end;
+    C := M.Tree.NextSibling[C];
+  end;
+  if Instr.MergeSources.Count = 0 then
+    Fail(M, E, 'XTSE0010', 'xsl:merge needs an xsl:merge-source');
+  if Actions = 0 then
+    Fail(M, E, 'XTSE0010', 'xsl:merge needs an xsl:merge-action');
+  for S := 1 to Integer(Length(KeyElements)) - 1 do
+  begin
+    if Length(KeyElements[S]) <> Length(KeyElements[0]) then
+      Fail(M, E, 'XTSE2200', 'the xsl:merge-source elements of an xsl:merge have the same number of ' +
+        'xsl:merge-key elements');
+    for J := 0 to Integer(Length(KeyElements[0])) - 1 do
+      for A := 0 to 4 do
+        if Effective(KeyElements[0][J], A, V) and Effective(KeyElements[S][J], A, W) and (V <> W) then
+          Fail(M, E, 'XTDE2210', 'the merge keys ' + IntToStr(J + 1) + ' of two xsl:merge-source elements ' +
+            'differ in ' + LandrixXmlUtf8ToString(KeyAttribute(A)));
+  end;
+  for S := 0 to Integer(Length(KeyElements)) - 1 do
+    for J := 0 to Integer(Length(KeyElements[S])) - 1 do
+      if Attr(M, KeyElements[S][J], 'lang', V) then
+        Unsupported(M, KeyElements[S][J], 'xsl:merge-key with lang');
 end;
 
 { xsl:analyze-string: select, regex and flags (a literal regex and flags
@@ -6756,6 +7031,10 @@ begin
     Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:analyze-string only');
   if (Elem = xelAccept) or (Elem = xelOverride) then
     Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:use-package only');
+  if (Elem = xelMergeSource) or (Elem = xelMergeAction) then
+    Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:merge only');
+  if Elem = xelMergeKey then
+    Fail(M, E, 'XTSE0010', 'xsl:merge-key is allowed in xsl:merge-source only');
   { an element of the table that is not implemented and is no declaration
     (an instruction, or an element of a certain parent such as
     xsl:context-item) }
@@ -7016,6 +7295,11 @@ begin
     begin
       Result := NewInstr(xskSequence, M, E);
       CompileFork(M, E, Scope, Result);
+    end
+    else if Elem = xelMerge then
+    begin
+      Result := NewInstr(xskMerge, M, E);
+      CompileMerge(M, E, Scope, Result);
     end
     else if Elem = xelSourceDocument then
     begin
@@ -7976,6 +8260,11 @@ begin
     Fail(M, E, 'XTSE1060', 'current-group() in a pattern');
   if CallsFunction(Branch, 'current-grouping-key') then
     Fail(M, E, 'XTSE1070', 'current-grouping-key() in a pattern');
+  { nor a current merge group (XSLT 3.0 15.6) }
+  if CallsFunction(Branch, 'current-merge-group') then
+    Fail(M, E, 'XTSE3470', 'current-merge-group() in a pattern');
+  if CallsFunction(Branch, 'current-merge-key') then
+    Fail(M, E, 'XTSE3500', 'current-merge-key() in a pattern');
   B := Branch;
   if StripSpace(B) = 'document-node()' then
     B := '/'
@@ -10582,7 +10871,7 @@ var
 
   procedure Resolve(Body: TObjectList);
   var
-    N, P: Integer;
+    N, P, Q: Integer;
     Instr: TXsltInstr;
   begin
     for N := 0 to Integer(Body.Count) - 1 do
@@ -10612,6 +10901,10 @@ var
       if Instr.SortKeys <> nil then
         for P := 0 to Integer(Instr.SortKeys.Count) - 1 do
           Resolve(TXsltSortKey(Instr.SortKeys[P]).Body);
+      if Instr.MergeSources <> nil then
+        for P := 0 to Integer(Instr.MergeSources.Count) - 1 do
+          for Q := 0 to Integer(TXsltMergeSource(Instr.MergeSources[P]).Keys.Count) - 1 do
+            Resolve(TXsltSortKey(TXsltMergeSource(Instr.MergeSources[P]).Keys[Q]).Body);
       if Instr.NonMatching <> nil then
         Resolve(Instr.NonMatching);
     end;
@@ -10679,6 +10972,9 @@ begin
   for I := 0 to Integer(FC.Keys.Count) - 1 do
     for J := 0 to Integer(TXsltKey(FC.Keys.Objects[I]).Decls.Count) - 1 do
       Resolve(TXsltKeyDecl(TXsltKey(FC.Keys.Objects[I]).Decls[J]).Body);
+  for I := 0 to Integer(FAccumulators.Count) - 1 do
+    for J := 0 to Integer(TXsltAccumulator(FAccumulators[I]).Rules.Count) - 1 do
+      Resolve(TXsltAccumulatorRule(TXsltAccumulator(FAccumulators[I]).Rules[J]).Body);
   ModeOf('');
   for I := 0 to Integer(FC.Modes.Count) - 1 do
   begin
