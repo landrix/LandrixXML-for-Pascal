@@ -2910,6 +2910,136 @@ begin
   end;
 end;
 
+{ The package library (xsl:use-package): the highest matching version,
+  static parameters per package and version, a library parameter set by
+  SetParameter, package-local keys, the library freed after loading,
+  Packages after loading, a duplicate version, no library }
+procedure TestPackages;
+const
+  One = '<xsl:package name="urn:p" package-version="1.0" version="3.0" ' +
+    'xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:p">' +
+    '<xsl:function name="p:f" visibility="public"><xsl:sequence select="''one''"/></xsl:function>' +
+    '</xsl:package>';
+  Two = '<xsl:package name="urn:p" package-version="2.0" version="3.0" ' +
+    'xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:p">' +
+    '<xsl:param name="p:s" static="yes" select="''default''"/>' +
+    '<xsl:param name="p:x" select="''dx''"/>' +
+    '<xsl:key name="k" match="item" use="@id"/>' +
+    '<xsl:variable name="doc"><item id="a" v="pkg"/></xsl:variable>' +
+    '<xsl:function name="p:f" visibility="public">' +
+    '<xsl:sequence select="string-join((''two'', $p:s, $p:x, key(''k'', ''a'', $doc)/@v), '' '')"/>' +
+    '</xsl:function></xsl:package>';
+  Three = '<xsl:package name="urn:p" package-version="3.0" version="3.0" ' +
+    'xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:p">' +
+    '<xsl:function name="p:f" visibility="public"><xsl:sequence select="''three''"/></xsl:function>' +
+    '</xsl:package>';
+  Main = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:p="urn:p" exclude-result-prefixes="p"><xsl:output method="text"/>' +
+    '<xsl:use-package name="urn:p" package-version="1.0 to 2.5"/>' +
+    '<xsl:key name="k" match="item" use="@v"/>' +
+    '<xsl:variable name="doc"><item id="b" v="a"/></xsl:variable>' +
+    '<xsl:template name="main"><xsl:value-of select="p:f(), key(''k'', ''a'', $doc)/@id"/></xsl:template>' +
+    '</xsl:stylesheet>';
+
+  function Code(const Text: string; WithLibrary: Boolean): string;
+  var
+    S: TLandrixXmlXsltStylesheet;
+    L: TLandrixXmlXsltPackageLibrary;
+  begin
+    Result := '';
+    S := TLandrixXmlXsltStylesheet.Create;
+    L := TLandrixXmlXsltPackageLibrary.Create;
+    try
+      L.AddUtf8(U(Two), U('urn:two'));
+      if WithLibrary then
+        S.Packages := L;
+      try
+        S.LoadFromUtf8(U(Text), U('urn:main'));
+      except
+        on E: ELandrixXmlXsltError do
+          Result := E.XPathCode;
+      end;
+    finally
+      L.Free;
+      S.Free;
+    end;
+  end;
+
+  function InvalidArgument(Lib: TLandrixXmlXsltPackageLibrary; const Text, Version: string): Boolean;
+  begin
+    Result := False;
+    try
+      if Text <> '' then
+        Lib.AddUtf8(U(Text), U('urn:x'))
+      else
+        Lib.SetStaticParameter(U('urn:p'), U(Version), U('{urn:p}s'), U('x'));
+    except
+      on E: ELandrixXmlError do
+        Result := E.Code = xecInvalidArgument;
+    end;
+  end;
+
+var
+  Lib: TLandrixXmlXsltPackageLibrary;
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Raised: string;
+begin
+  Lib := TLandrixXmlXsltPackageLibrary.Create;
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  try
+    Lib.AddUtf8(U(One), U('urn:one'));
+    Lib.AddUtf8(U(Three), U('urn:three'));
+    Lib.AddUtf8(U(Two), U('urn:two'));
+    CheckEquals(3, Lib.Count, 'Count');
+    CheckEqualsUtf8(U('urn:p'), Lib.Names[2], 'Names');
+    CheckEqualsUtf8(U('2.0'), Lib.Versions[2], 'Versions');
+    Check(InvalidArgument(Lib, StringReplace(Two, '"2.0"', '"2"', []), ''), 'the same name and an equal version');
+    CheckEquals(3, Lib.Count, 'Count after the duplicate');
+    Check(InvalidArgument(Lib, '<xsl:package version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"/>', ''),
+      'a package without a name');
+    Check(InvalidArgument(Lib, '', '4.0'), 'a static parameter of an unknown version');
+    Lib.SetStaticParameter(U('urn:p'), U('1.0'), U('{urn:p}s'), U('other version'));
+    Lib.SetStaticParameter(U('urn:p'), U('2'), U('{urn:p}s'), U('first'));
+    Lib.ClearStaticParameters(U('urn:p'), U('2.0'));
+    Lib.SetStaticParameter(U('urn:p'), U('2.0'), U('{urn:p}s'), U('lib'));
+    { the stylesheet's own static parameters do not reach its packages }
+    Sheet.SetStaticParameter(U('{urn:p}s'), U('top'));
+    Sheet.Packages := Lib;
+    Sheet.LoadFromUtf8(U(Main), U('urn:main'));
+    Check(Sheet.Packages = nil, 'Packages after loading');
+    Raised := '';
+    try
+      Sheet.Packages := Lib;
+    except
+      on E: ELandrixXmlError do
+        Raised := IntToStr(Ord(E.Code));
+    end;
+    CheckEqualsStr(IntToStr(Ord(xecInvalidOperation)), Raised, 'Packages set after loading');
+    { the stylesheet keeps nothing of the library }
+    FreeAndNil(Lib);
+    CheckEquals(1, Sheet.ParameterCount, 'the library parameter, not its static one');
+    CheckEqualsUtf8(U('{urn:p}x'), Sheet.ParameterNames[0], 'the name of the library parameter');
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.InitialTemplate := U('main');
+    CheckEqualsUtf8(U('two lib dx pkg b'), T.TransformToUtf8(nil), 'the highest version in the range');
+    T.SetParameter(U('{urn:p}x'), U('run'));
+    CheckEqualsUtf8(U('two lib run pkg b'), T.TransformToUtf8(nil), 'a library parameter set by SetParameter');
+  finally
+    T.Free;
+    Sheet.Free;
+    Lib.Free;
+  end;
+  CheckEqualsStr('XTSE3000', Code(Main, False), 'no library');
+  CheckEqualsStr('XTSE3000', Code(StringReplace(Main, '1.0 to 2.5', '3', []), True), 'no version in the range');
+  CheckEqualsStr('XTSE0020', Code(StringReplace(Main, '1.0 to 2.5', '1.0 to', []), True), 'no version range');
+  CheckEqualsStr('', Code(StringReplace(Main, '1.0 to 2.5', '1.*, 2.0+', []), True), 'a list of ranges');
+  CheckEqualsStr('', Code(StringReplace(Main, '1.0 to 2.5', '1 to 2.*', []), True), 'a prefix as the upper bound');
+  CheckEqualsStr('XTSE3000', Code(StringReplace(Main, '1.0 to 2.5', 'to 1.*', []), True), 'below a prefix');
+  CheckEqualsStr('', Code(StringReplace(Main, '1.0 to 2.5', 'to 2.0.*', []), True), 'up to a prefix');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.FileUris', TestFileUris);
@@ -2950,6 +3080,7 @@ begin
   RegisterTest('Xslt.CompilerReviewEdges', TestCompilerReviewEdges);
   RegisterTest('Xslt.StaticErrors', TestStaticErrors);
   RegisterTest('Xslt.BindWithoutCopy', TestBindWithoutCopy);
+  RegisterTest('Xslt.Packages', TestPackages);
 end;
 
 end.

@@ -476,7 +476,8 @@ resources), `function-available()`,
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
 `xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
-`xsl:package` and `xsl:expose` while `xsl:version` is `2.0`),
+`xsl:package`, `xsl:expose` and `xsl:use-package` while `xsl:version`
+is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -714,9 +715,7 @@ mode without a source document and without an `InitialTemplate` is
 starts in the unnamed mode, also with an `InitialMode` (which must
 exist), as in Saxon.
 The stylesheet may be an `xsl:package` (XSLT 3.0 section 3.5) instead
-of an `xsl:stylesheet`, but it cannot use other packages yet
-(`xsl:use-package` is rejected as unsupported, and there is no API to
-supply a package). `package-version` must follow the grammar of section
+of an `xsl:stylesheet`. `package-version` must follow the grammar of section
 3.5.1 (`XTSE0020`; on `xsl:stylesheet` the attribute is `XTSE0090`);
 with `declared-modes="yes"` (the default of a package) every mode a
 template rule, an `xsl:apply-templates` or a `default-mode` names must
@@ -735,6 +734,61 @@ rules above (every named template can be the `InitialTemplate`). An
 abstract component is
 `XTSE3080` in both (cases `package*`, `err-package-*`,
 `err-expose-*`).
+A stylesheet or package can use library packages with
+`xsl:use-package` (section 3.5.2). They come from a
+`TLandrixXmlXsltPackageLibrary`: `AddFile`, `AddStream` (read from its
+position, not freed) or `AddUtf8` add a package (its document element
+must be an `xsl:package`, `XTSE0150`, with a `name`, else
+`xecInvalidArgument`, and a valid `package-version`, `XTSE0020`, `1`
+when absent; a second package with the same name and an equal version
+is `xecInvalidArgument`), `Count`, `Names` and `Versions` list them,
+`Clear` removes them. The stylesheet's `Packages` property is set to
+the library before loading (afterwards `xecInvalidOperation`); the
+stylesheet does not own it and keeps nothing of it after loading, so
+the library can be freed or reused then; without a library a valid
+`xsl:use-package` declaration is `XTSE3000`.
+
+```pascal
+Lib := TLandrixXmlXsltPackageLibrary.Create;
+try
+  Lib.AddFile('csv-parser.xsl');
+  Lib.SetStaticParameter('http://example.com/csv-parser', '1.0', 'debug', 'no');
+  Sheet.Packages := Lib;
+  Sheet.LoadFromFile('main.xsl');
+finally
+  Lib.Free;
+end;
+```
+
+Of the packages with the name `xsl:use-package` gives, the one with the
+highest version in its `package-version` range is used (section 3.5.1:
+`*` alone, or `V`, `V.*`, `V+`, `to V`, `V to W` (`V.*` also after
+`to`) and lists of these separated by commas; `1` = `1.0` = `1.0.0`, `2.0-beta` before `2.0`; the default
+`*`); none is `XTSE3000`, a range that is no range `XTSE0020`.
+`xsl:use-package` may stand only in the principal module of a package
+and the modules it includes (`XTSE3008`); a package that uses itself,
+also through others, is `XTSE3005`. A used package is compiled as an
+instance of its own (one instance per package, also when several
+packages use it): its keys, decimal formats, output definitions,
+character maps, `xsl:strip-space` (for the documents it reads with
+`doc()`, `document()` and `xsl:source-document`), unnamed and default
+mode and its global context item (ignored unless `use="required"`,
+which is `XTTE0590`) stay local to it; its global variables and
+parameters have no context item. Its public and final templates,
+functions, variables, parameters and attribute sets become private
+components of the using package (another component of the same kind
+and name, for a function also the same arity, there is `XTSE3050`); the others are hidden. Modes are not shared
+between packages yet, `xsl:accept` and `xsl:override` are not
+supported (rejected as unsupported), and an abstract component of a used
+package is compiled as it is written (calling it is not yet the error
+`XTDE3052`). Static parameters of a library package are set on the
+library, per name and exact version (`SetStaticParameter`,
+`SetStaticParameterXPath`, `ClearStaticParameters`; another version is
+`xecInvalidArgument`); the stylesheet's own static parameters do not
+reach its packages. Their other parameters are set as usual with the
+transformer's `SetParameter` by name (every package with a parameter of
+that name gets the value); `ParameterNames` lists each name once
+(required if one of them is).
 Function items (inline functions and closures, function references,
 dynamic calls, partial application, the arrow operator and the
 higher-order functions; see the XPath section below) work in every XPath
@@ -2153,12 +2207,11 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,543 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,780 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
   library does not support (schema awareness, streaming, dynamic evaluation,
   the namespace axis, DTDs and the like) and without what the harness
-  cannot set up yet (packages other than the stylesheet itself, an
-  initial function,
+  cannot set up yet (an initial function,
   parameters of the initial template of an XSLT 3.0 case, an output
   file or a result variable;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
@@ -2166,9 +2219,10 @@ Differences from Xerces, also on purpose:
   an initial template or mode starts with the template
   `xsl:initial-template`; static parameters are set before the
   stylesheet is loaded; assertions are enabled for the cases that need
-  them).
-  7,584 of them pass and 74 more raise an error where one is expected,
-  but with another code. 313 use an instruction or option that is not
+  them; library packages go into a package library, and a case that
+  needs another choice among versions than the highest is left out).
+  7,638 of them pass and 76 more raise an error where one is expected,
+  but with another code. 484 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a

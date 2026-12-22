@@ -11,6 +11,8 @@
   Job file (UTF-8, one item per line, "\xHH" for control characters, the
   backslash and, in all fields but the last of a line, spaces):
     stylesheet FILE
+    package FILE       a library package (xsl:use-package): added to the
+                       package library of the stylesheet
     source FILE        the initial context is the document node of FILE
     template CLARK     the initial template
     mode CLARK         the initial mode
@@ -272,11 +274,12 @@ begin
 end;
 
 var
-  Lines, ParamNames, ParamExprs, StaticNames, StaticExprs, Checks, DocUris, DocSerialize, DocXml, DocChecks: TLandrixXmlUtf8Array;
+  Lines, PackageFiles, ParamNames, ParamExprs, StaticNames, StaticExprs, Checks, DocUris, DocSerialize, DocXml, DocChecks: TLandrixXmlUtf8Array;
   DocCheckOwners: array of Integer;
   StylesheetFile, SourceFile, SerializeFile, XmlFile: string;
   Template, Mode, Head, Rest, Name, BaseOutput, Number, SourceBase: TLandrixXmlUtf8;
   Sheet: TLandrixXmlXsltStylesheet;
+  PackageLib: TLandrixXmlXsltPackageLibrary;
   Transformer: TLandrixXmlXsltTransformer;
   Source, Target: TLandrixXmlXPathTree;
   Stream: TFileStream;
@@ -294,6 +297,7 @@ begin
   Lines := FileLines(ParamStr(1));
   NsPrefixes := nil;
   NsUris := nil;
+  PackageFiles := nil;
   ParamNames := nil;
   ParamExprs := nil;
   StaticNames := nil;
@@ -319,6 +323,8 @@ begin
     Rest := Split(Lines[I], Head);
     if Head = 'stylesheet' then
       StylesheetFile := LandrixXmlUtf8ToString(Unesc(Rest))
+    else if Head = 'package' then
+      Add(PackageFiles, Unesc(Rest))
     else if Head = 'source' then
       SourceFile := LandrixXmlUtf8ToString(Unesc(Rest))
     else if Head = 'sourcebase' then
@@ -374,6 +380,7 @@ begin
   end;
   Output := TFileStream.Create(ParamStr(2), fmCreate);
   Sheet := TLandrixXmlXsltStylesheet.Create;
+  PackageLib := nil;
   Transformer := nil;
   Source := nil;
   Target := nil;
@@ -383,7 +390,17 @@ begin
     try
       for I := 0 to Integer(Length(StaticNames)) - 1 do
         Sheet.SetStaticParameterXPath(StaticNames[I], StaticExprs[I]);
+      if Length(PackageFiles) > 0 then
+      begin
+        PackageLib := TLandrixXmlXsltPackageLibrary.Create;
+        for I := 0 to Integer(Length(PackageFiles)) - 1 do
+          PackageLib.AddFile(LandrixXmlUtf8ToString(PackageFiles[I]));
+        Sheet.Packages := PackageLib;
+      end;
       Sheet.LoadFromFile(StylesheetFile);
+      { the stylesheet keeps nothing of the library }
+      PackageLib.Free;
+      PackageLib := nil;
       if SourceFile <> '' then
       begin
         Source := TLandrixXmlXPathTree.Create;
@@ -486,11 +503,12 @@ begin
     Transformer.Free;
     Source.Free;
     Sheet.Free;
+    PackageLib.Free;
     Output.Free;
   end;
   { Delphi 6 and 7 do not finalize the variables of the program: cleared
     for the leak check (LandrixXmlLeakCheck) }
-  NsPrefixes := nil; NsUris := nil; Lines := nil; ParamNames := nil; ParamExprs := nil; StaticNames := nil; StaticExprs := nil;
+  NsPrefixes := nil; NsUris := nil; Lines := nil; PackageFiles := nil; ParamNames := nil; ParamExprs := nil; StaticNames := nil; StaticExprs := nil;
   Checks := nil; DocUris := nil; DocSerialize := nil; DocXml := nil; DocChecks := nil;
   DocCheckOwners := nil; OneChecks := nil; StylesheetFile := ''; SourceFile := '';
   SerializeFile := ''; XmlFile := ''; Template := ''; Mode := ''; Head := ''; Rest := '';

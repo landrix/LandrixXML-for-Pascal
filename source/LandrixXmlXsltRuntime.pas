@@ -535,7 +535,12 @@ type
     function FormatNumber(const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function UnparsedText(Kind: Integer; const Base: TLandrixXmlUtf8;
       const HrefArg, OtherArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    function StrippedCopy(Tree: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
+    function StrippedCopy(Tree: TLandrixXmlXPathTree; Part: TXsltCompiled): TLandrixXmlXPathTree;
+    function CallerPart(Evaluator: TLandrixXmlXPathEvaluator): TXsltCompiled;
+    function ModulePart(Module: Integer): TXsltCompiled;
+    function InstrPart(Instr: TXsltInstr): TXsltCompiled;
+    function BodyMode(Body: TObjectList): TXsltMode;
+    function GlobalMode(G: TXsltGlobal): TXsltMode;
     procedure DoForEachGroup(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
     function SortOrder(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -551,7 +556,7 @@ type
     function PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     function OpenResource(Kind: TLandrixXmlXsltResourceKind; const Base, Href: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
-    function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean): Integer;
+    function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled): Integer;
     function TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
     function Cached(List: TStringList; const Key: string): TCachedResource;
     function Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
@@ -2660,7 +2665,7 @@ begin
   end
   else if FC.HasStrip then
   begin
-    FStripped := StrippedCopy(Source);
+    FStripped := StrippedCopy(Source, FC);
     FSource := FStripped;
   end;
   FEvaluator := TLandrixXmlXPathEvaluator.Create(FSource);
@@ -2828,10 +2833,10 @@ end;
 { The node number of the document Href (relative to Base), read once per
   call and per URI (see CallKey); -1 if it is not available (Available)
   or else FODC0002. }
-function TRun.LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean): Integer;
+function TRun.LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled): Integer;
 var
   Uri: TLandrixXmlUtf8;
-  Call: string;
+  Call, Prefix: string;
   Content: TStream;
   Tree, Stripped: TLandrixXmlXPathTree;
   Reader: TLandrixXmlReader;
@@ -2839,14 +2844,19 @@ var
   Parsed: Boolean;
 begin
   Content := nil;
-  Call := CallKey(Href, Base);
+  { a library package strips with its own xsl:strip-space (XSLT 3.0
+    4.3): its documents are other trees when either side strips }
+  Prefix := '';
+  if (Part <> FC) and (Part.HasStrip or FC.HasStrip) then
+    Prefix := IntToStr(Part.PartIndex) + '|';
+  Call := Prefix + CallKey(Href, Base);
   Entry := Cached(FDocUris, Call);
   if Entry = nil then
   begin
     if not OpenResource(xrkDocument, Base, Href, Uri, Content) then
       Content := nil
     else if Uri <> '' then
-      Entry := Cached(FDocUris, UriKey(Uri));
+      Entry := Cached(FDocUris, Prefix + UriKey(Uri));
     if Entry <> nil then
     begin
       Content.Free;
@@ -2868,9 +2878,9 @@ begin
             Tree.LoadFromReader(Reader);
             Tree.BaseUri := Uri;
             Parsed := True;
-            if FC.HasStrip then
+            if Part.HasStrip then
             begin
-              Stripped := StrippedCopy(Tree);
+              Stripped := StrippedCopy(Tree, Part);
               Tree.Free;
               Tree := Stripped;
             end;
@@ -2894,7 +2904,7 @@ begin
           Content := nil;
         end;
         if (Entry.Node >= 0) and (Uri <> '') then
-          Cache(FDocUris, UriKey(Uri), Entry);
+          Cache(FDocUris, Prefix + UriKey(Uri), Entry);
       end;
     end;
     Cache(FDocUris, Call, Entry);
@@ -3052,7 +3062,7 @@ begin
         { a node without one (a temporary tree): the module's }
         if not LandrixXmlXPathNodeBaseUri(T, Args[0].Items[I].Node - B, NodeBase) or (NodeBase = '') then
           NodeBase := Base;
-        N := LoadDocument(Href, NodeBase, False);
+        N := LoadDocument(Href, NodeBase, False, ModulePart(Module));
       end
       else
       begin
@@ -3072,7 +3082,7 @@ begin
         if (Kind = XfnDocument2) and (Base = '') and not HasScheme(Href) then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1162', 'document(): no base URI to resolve "' +
             LandrixXmlUtf8ToString(Href) + '" against');
-        N := LoadDocument(Href, Base, False);
+        N := LoadDocument(Href, Base, False, ModulePart(Module));
       end;
       if Count = Length(Found) then
         SetLength(Found, 2 * Count + 8);
@@ -3096,8 +3106,8 @@ begin
     raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'doc(): one URI was expected');
   Href := FEvaluator.ItemString(Args[0].Items[0]);
   if Kind = XfnDoc then
-    Result := LandrixXmlXPathNodeItem(LoadDocument(Href, Base, False))
-  else if LoadDocument(Href, Base, True) >= 0 then
+    Result := LandrixXmlXPathNodeItem(LoadDocument(Href, Base, False, ModulePart(Module)))
+  else if LoadDocument(Href, Base, True, ModulePart(Module)) >= 0 then
     Result := FEvaluator.EvaluateInFocus(FTrue, NoFocus)
   else
     Result := FEvaluator.EvaluateInFocus(FFalse, NoFocus);
@@ -3425,7 +3435,7 @@ begin
         FEvaluator.PushFrame(G.FrameSize);
         try
           { XTTE0570 also for a parameter with content (as Saxon) }
-          Result := VariableValue(nil, G.BaseUri, nil, G.Body, G.HasAs, G.AsType, G.Name, Focus, FC.FindMode(''));
+          Result := VariableValue(nil, G.BaseUri, nil, G.Body, G.HasAs, G.AsType, G.Name, Focus, GlobalMode(G));
         finally
           FEvaluator.PopFrame;
           FEvaluator.CurrentNode := SavedNode;
@@ -3869,9 +3879,9 @@ begin
     XsltNameArgument(Evaluator, NameArg, 'XTDE1400', 'function-available()', LandrixXmlXPathFunctionNamespace,
       Uri, Local);
     if Kind = XfnFunctionAvailable2 then
-      Found := XsltFunctionAvailable(Evaluator, FC, Uri, Local, XsltArityArgument(Evaluator, ArityArg))
+      Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, XsltArityArgument(Evaluator, ArityArg))
     else
-      Found := XsltFunctionAvailable(Evaluator, FC, Uri, Local, -1);
+      Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, -1);
   end;
   if Found then
     Result := Evaluator.EvaluateInFocus(FTrue, NoFocus)
@@ -3944,12 +3954,60 @@ begin
   end;
 end;
 
+{ The compiled stylesheet whose names (keys, decimal formats, functions)
+  an expression evaluated by Evaluator sees: the part of its library
+  package (the namespace #pkg: of its static context names it), else the
+  stylesheet }
+function TRun.CallerPart(Evaluator: TLandrixXmlXPathEvaluator): TXsltCompiled;
+var
+  S: TLandrixXmlUtf8;
+begin
+  Result := FC;
+  if (FC.Parts.Count > 0) and (Evaluator.CallerExpression <> nil) and
+    Evaluator.CallerExpression.LookupNamespace('#pkg:', S) then
+    Result := TXsltCompiled(FC.Parts[StrToInt(LandrixXmlUtf8ToString(S))]);
+end;
+
+{ the part of the module (index of FC.ModuleUris) }
+function TRun.ModulePart(Module: Integer): TXsltCompiled;
+begin
+  Result := FC;
+  if (Module >= 0) and (Module < Length(FC.ModuleParts)) and (FC.ModuleParts[Module] >= 0) then
+    Result := TXsltCompiled(FC.Parts[FC.ModuleParts[Module]]);
+end;
+
+{ the part of the instruction }
+function TRun.InstrPart(Instr: TXsltInstr): TXsltCompiled;
+begin
+  Result := FC;
+  if Instr.Part <> nil then
+    Result := TXsltCompiled(Instr.Part);
+end;
+
+{ the unnamed mode of the package of a body (a function, a key) }
+function TRun.BodyMode(Body: TObjectList): TXsltMode;
+begin
+  if (Body <> nil) and (Body.Count > 0) then
+    Result := InstrPart(TXsltInstr(Body[0])).FindMode('')
+  else
+    Result := FC.FindMode('');
+end;
+
+{ the unnamed mode of the package of a global variable or parameter }
+function TRun.GlobalMode(G: TXsltGlobal): TXsltMode;
+begin
+  if G.Part <> nil then
+    Result := TXsltCompiled(G.Part).FindMode('')
+  else
+    Result := FC.FindMode('');
+end;
+
 { A copy of Tree (a document or a tree without document node) without
   the white space text nodes xsl:strip-space removes: those whose parent
   element XsltStripsSpace names, unless the nearest xml:space attribute
   of the parent or an ancestor is "preserve". Positions in the source
   are not kept. }
-function TRun.StrippedCopy(Tree: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
+function TRun.StrippedCopy(Tree: TLandrixXmlXPathTree; Part: TXsltCompiled): TLandrixXmlXPathTree;
 var
   T: TLandrixXmlXPathTree;
 
@@ -4000,7 +4058,7 @@ var
               (Tree.NamespaceUriUtf8(A) = 'http://www.w3.org/XML/1998/namespace') then
               Preserve := Tree.ValueUtf8(A) = 'preserve';
           end;
-          Strip := not Preserve and XsltStripsSpace(FC, Tree.NamespaceUriUtf8(I), Tree.LocalNameUtf8(I));
+          Strip := not Preserve and XsltStripsSpace(Part, Tree.NamespaceUriUtf8(I), Tree.LocalNameUtf8(I));
           C := Tree.FirstChild(I);
           while C >= 0 do
           begin
@@ -4666,7 +4724,7 @@ begin
     end;
     S := TSequenceReceiver.Create(Self);
     try
-      Exec(T.Body, NoFocus, FC.FindMode(''), S);
+      Exec(T.Body, NoFocus, BodyMode(T.Body), S);
       Result := S.Items;
     finally
       S.Free;
@@ -5184,13 +5242,13 @@ begin
       Name := Trim8(EvalAvt(Instr, Instr.FormatAvt, Focus));
       { Named belongs to the compiled stylesheet: only its copy goes into
         Props, which the handler below frees }
-      Named := FC.FindOutput(XsltFormatClark(Name, Instr.ScopePrefixes, Instr.ScopeUris));
+      Named := InstrPart(Instr).FindOutput(XsltFormatClark(Name, Instr.ScopePrefixes, Instr.ScopeUris));
       if Named = nil then
         Fail(Instr, 'XTDE1460', 'no xsl:output named ' + LandrixXmlUtf8ToString(Name));
       Props := Named.Clone;
     end
     else
-      Props := FC.Output.Clone;
+      Props := InstrPart(Instr).Output.Clone;
     { use-character-maps: added to the maps of the output definition }
     if Instr.MapProps <> nil then
       Props.AddMappings(TXPathOutputProperties(Instr.MapProps));
@@ -6623,7 +6681,7 @@ begin
   Href := EvalAvt(Instr, Instr.HrefAvt, Focus);
   N := -1;
   try
-    N := LoadDocument(Href, Instr.BaseUri, False);
+    N := LoadDocument(Href, Instr.BaseUri, False, InstrPart(Instr));
   except
     on E: ELandrixXmlXsltError do
       raise;
@@ -7361,7 +7419,7 @@ begin
     if Name = '' then
       raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): Q{} is no decimal format name');
   end;
-  DecFormat := FC.FindDecimalFormat(Name);
+  DecFormat := CallerPart(FEvaluator).FindDecimalFormat(Name);
   if DecFormat = nil then
     raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): there is no decimal format ' +
       LandrixXmlUtf8ToString(Name));
@@ -7586,7 +7644,7 @@ begin
           { the sequence constructor, in a frame of its own }
           FEvaluator.PushFrame(Decl.FrameSize);
           try
-            V := TemporarySequence(Decl.Body, NodeFocus(I + B, 1, 1), FC.FindMode(''));
+            V := TemporarySequence(Decl.Body, NodeFocus(I + B, 1, 1), BodyMode(Decl.Body));
           finally
             FEvaluator.PopFrame;
           end;
@@ -7668,7 +7726,7 @@ begin
   { a lexical QName, its prefix bound by the calling expression }
   XsltNameArgument(FEvaluator, Args[0], 'XTDE1260', 'key()', '', Uri, Local);
   Name := XsltClarkOf(Uri, Local);
-  K := FC.FindKey(Name);
+  K := CallerPart(FEvaluator).FindKey(Name);
   if K = nil then
     raise ELandrixXmlXPathError.CreateXPath('XTDE1260', 'key(): there is no key ' + LandrixXmlUtf8ToString(Name));
   Strings := KeyStrings(K);
@@ -8071,7 +8129,7 @@ var
   It: TLandrixXmlXPathItem;
   X: TLandrixXmlXPathExpression;
   Ctx: TLandrixXmlXPathStaticContext;
-  Root, K, AddedCount: Integer;
+  Root, GRoot, K, AddedCount: Integer;
   Added: array of TLandrixXmlXPathTree;
   AddedNodes: array of Integer;
   SuppliedKind: Integer;
@@ -8206,15 +8264,19 @@ begin
     if G.Required then
       raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE0050', 'the required parameter ' +
         LandrixXmlUtf8ToString(G.Name) + ' is not supplied', G.Module, G.Line, G.Column);
+    { the globals of a library package have no focus (XSLT 3.0 2.3.2) }
+    GRoot := Root;
+    if G.Part <> nil then
+      GRoot := -1;
     if G.Select <> nil then
     begin
       if G.HasAs then
-        FEvaluator.BindLazyAs(G.Slot, G.Select, Root, G.AsType, GlobalTypeCode[G.IsParam])
+        FEvaluator.BindLazyAs(G.Slot, G.Select, GRoot, G.AsType, GlobalTypeCode[G.IsParam])
       else
-        FEvaluator.BindLazy(G.Slot, G.Select, Root);
+        FEvaluator.BindLazy(G.Slot, G.Select, GRoot);
     end
     else if G.Call <> nil then
-      FEvaluator.BindLazy(G.Slot, G.Call, Root)
+      FEvaluator.BindLazy(G.Slot, G.Call, GRoot)
     else if G.HasAs then
       try
         FEvaluator.BindOwnValue(G.Slot, FEvaluator.ConvertSequence(LandrixXmlXPathEmpty, G.AsType,

@@ -230,6 +230,10 @@ type
     Column: Integer;
     { processed in backwards compatible mode (a version below 2.0) }
     Backwards: Boolean;
+    { the TXsltCompiled of the library package the instruction belongs to
+      (its output definitions and strip rules); nil: the top-level
+      package }
+    Part: TObject;
     { the sequence constructor (TXsltInstr, owned) }
     Body: TObjectList;
     Select: TLandrixXmlXPathExpression;
@@ -481,6 +485,10 @@ type
       static variables (XSLT 3.0 9.6); FindGlobal and the parameter list
       leave it out }
     Shadowed: Boolean;
+    { the TXsltCompiled of the library package that declares it (its
+      value has an absent focus, XSLT 3.0 2.3.2); nil: the top-level
+      package }
+    Part: TObject;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -581,6 +589,25 @@ type
     { the principal module is an xsl:package (XSLT 3.0 3.5): an initial
       mode must be eligible (TXsltMode.Eligible) }
     IsPackage: Boolean;
+    { Library packages (xsl:use-package): the compiled stylesheet is the
+      top-level package and holds what all packages share (Globals,
+      Templates, Rules, Expressions, the function table, ImportLow); each
+      instance of a library package (one per package and override set,
+      TCompiler.Instantiate) has a TXsltCompiled
+      of its own in Parts (owned, PartIndex its index there, Root the
+      top-level one) for the declarations local to it: modes, named
+      templates, attribute sets, keys, decimal formats, output
+      definitions, strip rules. The top-level one: Root is itself,
+      PartIndex -1. }
+    Root: TXsltCompiled;
+    Parts: TObjectList;
+    PartIndex: Integer;
+    { the user functions of the function table the package's expressions
+      see (by function index; empty: all) }
+    FunctionVisible: array of Boolean;
+    { by base index (the per-module functions): the index in Parts of
+      the package instance the module belongs to (-1 the top-level one) }
+    ModuleParts: array of Integer;
     constructor Create;
     destructor Destroy; override;
     { the lookup of each kind of named component, one routine per kind
@@ -634,7 +661,25 @@ function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCo
   2 an XPath expression). Raises ELandrixXmlXsltError. }
 function XsltCompile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
   Resolver: TLandrixXmlXsltResolver; const StaticNames: TLandrixXmlUtf8Array;
-  const StaticKinds: TLandrixXmlXPathIntArray; const StaticValues: TLandrixXmlUtf8Array): TObject;
+  const StaticKinds: TLandrixXmlXPathIntArray; const StaticValues: TLandrixXmlUtf8Array;
+  Packages: TLandrixXmlXsltPackageLibrary): TObject;
+{ The name and package version of the library package whose principal
+  module is Tree (BaseUri its URI): the name and package-version
+  attributes of its xsl:package element or their shadow attributes
+  (Version '1' when absent). Raises ELandrixXmlXsltError: XTSE0150 if the
+  document element is no xsl:package, XTSE0020 for a package-version that
+  is no version (XSLT 3.0 3.5.1); ELandrixXmlError xecInvalidArgument
+  without a name. }
+procedure XsltPackageIdentity(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
+  out Name, Version: TLandrixXmlUtf8);
+{ the order of two package versions (XSLT 3.0 3.5.1; both valid): -1, 0
+  or 1. Trailing zero portions do not count (1 = 1.0 = 1.0.0), integers
+  compare as numbers, a version with a name part comes before the same
+  numbers without one (2.0-beta < 2.0), name parts compare by codepoints }
+function XsltComparePackageVersions(const A, B: TLandrixXmlUtf8): Integer;
+{ whether Value is a package version (XSLT 3.0 3.5.1; white space around
+  it allowed) }
+function XsltIsPackageVersion(const Value: TLandrixXmlUtf8): Boolean;
 function XsltParameterCount(Compiled: TObject): Integer;
 { whether Name (Clark) is a static parameter of the stylesheet (the
   declaration in force) }
@@ -861,9 +906,9 @@ const
     in the XSLT 3.0 series (xsl:map, xsl:map-entry, xsl:on-empty,
     xsl:on-non-empty, xsl:where-populated, xsl:try, xsl:assert,
     xsl:fork, xsl:source-document) and the package elements xsl:package
-    and xsl:expose are not Available until the processor reports version
-    3.0; xsl:use-package, xsl:accept and xsl:override are recognized and
-    not supported (no library packages yet). }
+    and xsl:expose and xsl:use-package are not Available until the
+    processor reports version 3.0; xsl:accept and xsl:override are
+    recognized and not supported yet. }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
     (Name: 'accept'; Kinds: []; Since: 30; Last: 0; Implemented: False; Available: False;
@@ -1013,7 +1058,7 @@ const
       Attributes: ' id input-type-annotations '),
     (Name: 'try'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
       Attributes: ' select rollback-output '),
-    (Name: 'use-package'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
+    (Name: 'use-package'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
       Attributes: ' name package-version '),
     (Name: 'value-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' select separator disable-output-escaping '),
@@ -1232,6 +1277,9 @@ begin
   DecimalFormats := TXsltStringList.Create;
   DecimalFormats.CaseSensitive := True;
   DecimalFormats.AddObject('', TXPathDecimalFormat.Create);
+  Root := Self;
+  Parts := TObjectList.Create;
+  PartIndex := -1;
 end;
 
 destructor TXsltCompiled.Destroy;
@@ -1260,6 +1308,7 @@ begin
   for I := 0 to Integer(DecimalFormats.Count) - 1 do
     DecimalFormats.Objects[I].Free;
   DecimalFormats.Free;
+  Parts.Free;
   inherited Destroy;
 end;
 
@@ -1275,11 +1324,17 @@ end;
 function TXsltCompiled.FindGlobal(const Name: TLandrixXmlUtf8): TXsltGlobal;
 var
   I: Integer;
+  Own: TObject;
 begin
-  for I := 0 to Integer(Globals.Count) - 1 do
-    if (TXsltGlobal(Globals[I]).Name = Name) and not TXsltGlobal(Globals[I]).Shadowed then
+  { the globals of this package (all are in the top-level one's list) }
+  Own := Self;
+  if Root = Self then
+    Own := nil;
+  for I := 0 to Integer(Root.Globals.Count) - 1 do
+    if (TXsltGlobal(Root.Globals[I]).Name = Name) and not TXsltGlobal(Root.Globals[I]).Shadowed and
+      (TXsltGlobal(Root.Globals[I]).Part = Own) then
     begin
-      Result := TXsltGlobal(Globals[I]);
+      Result := TXsltGlobal(Root.Globals[I]);
       Exit;
     end;
   Result := nil;
@@ -1336,14 +1391,40 @@ function TXsltCompiled.FindFunction(const Uri, Local: TLandrixXmlUtf8; Arity: In
 var
   I: Integer;
 begin
-  for I := 0 to Integer(Length(FunctionNames)) - 1 do
-    if (FunctionNames[I] = Local) and (FunctionUris[I] = Uri) and
-      ((Arity < 0) or (FunctionArities[I] = Arity)) and (I <> XfnGlobal) then
+  for I := 0 to Integer(Length(Root.FunctionNames)) - 1 do
+    if (Root.FunctionNames[I] = Local) and (Root.FunctionUris[I] = Uri) and
+      ((Arity < 0) or (Root.FunctionArities[I] = Arity)) and (I <> XfnGlobal) and
+      ((Length(FunctionVisible) = 0) or FunctionVisible[I]) then
     begin
       Result := I;
       Exit;
     end;
   Result := -1;
+end;
+
+{ whether the global I is a parameter a transformer can be asked to set:
+  not shadowed, not a static parameter of a library package, and the
+  first parameter of its name (library packages may declare it too) }
+function SettableParameter(G: TXsltGlobal): Boolean;
+begin
+  Result := G.IsParam and not G.Shadowed and not ((G.Part <> nil) and G.IsStatic);
+end;
+
+function ListedParameter(C: TXsltCompiled; I: Integer): Boolean;
+var
+  G: TXsltGlobal;
+  J: Integer;
+begin
+  G := TXsltGlobal(C.Globals[I]);
+  Result := SettableParameter(G);
+  if not Result then
+    Exit;
+  for J := 0 to I - 1 do
+    if SettableParameter(TXsltGlobal(C.Globals[J])) and (TXsltGlobal(C.Globals[J]).Name = G.Name) then
+    begin
+      Result := False;
+      Exit;
+    end;
 end;
 
 function XsltParameterCount(Compiled: TObject): Integer;
@@ -1354,7 +1435,7 @@ begin
   C := TXsltCompiled(Compiled);
   Result := 0;
   for I := 0 to Integer(C.Globals.Count) - 1 do
-    if TXsltGlobal(C.Globals[I]).IsParam and not TXsltGlobal(C.Globals[I]).Shadowed then
+    if ListedParameter(C, I) then
       Inc(Result);
 end;
 
@@ -1365,7 +1446,7 @@ var
 begin
   C := TXsltCompiled(Compiled);
   for I := 0 to Integer(C.Globals.Count) - 1 do
-    if TXsltGlobal(C.Globals[I]).IsParam and not TXsltGlobal(C.Globals[I]).Shadowed then
+    if ListedParameter(C, I) then
     begin
       if Index = 0 then
       begin
@@ -1390,9 +1471,21 @@ begin
   Result := ParameterAt(Compiled, Index).Name;
 end;
 
+{ required if any parameter of the name (in any package) is }
 function XsltParameterRequired(Compiled: TObject; Index: Integer): Boolean;
+var
+  G: TXsltGlobal;
+  C: TXsltCompiled;
+  I: Integer;
 begin
-  Result := ParameterAt(Compiled, Index).Required;
+  G := ParameterAt(Compiled, Index);
+  Result := G.Required;
+  C := TXsltCompiled(Compiled);
+  for I := 0 to Integer(C.Globals.Count) - 1 do
+    if (TXsltGlobal(C.Globals[I]).Name = G.Name) and TXsltGlobal(C.Globals[I]).IsParam and
+      not TXsltGlobal(C.Globals[I]).Shadowed and not TXsltGlobal(C.Globals[I]).IsStatic and
+      TXsltGlobal(C.Globals[I]).Required then
+      Result := True;
 end;
 
 function XsltOutputProperties(Compiled: TObject): TXPathOutputProperties;
@@ -1687,6 +1780,74 @@ type
     FDeclaredModes: Boolean;
     FModeRefs: TObjectList;
     FRuleModes: TXsltStringList;
+    { Packages (XSLT 3.0 3.5.2): each instance of a library package (one
+      per package and override set; without xsl:override one per package)
+      is compiled by a compiler of its own into the one compiled
+      stylesheet. FAll: that stylesheet (the top-level package's); FC: the
+      TXsltCompiled of the package this compiler compiles (FAll itself or
+      one of its Parts), FPart nil or FC; FTop: the compiler of the
+      top-level package; FMain: the package's principal module. The
+      phases: ReadPackage (modules, use-when, static variables, the used
+      packages), CollectFunctions, AddModuleFunctions (top only, for all),
+      DeclareGlobals, then per package (those it uses first) Link and
+      CompileBodies. }
+    FAll: TXsltCompiled;
+    FTop: TCompiler;
+    FPart: TXsltCompiled;
+    FMain: TModule;
+    { top only: the library, the compilers of the package instances
+      (owned) in the order they were read (a package after the ones it
+      uses), those being read (XTSE3005) and their declarations so far
+      (the limit) }
+    FLibrary: TLandrixXmlXsltPackageLibrary;
+    FInstances: TObjectList;
+    FReading: TList;
+    FComponentCount: Integer;
+    { the library package this compiler compiles (-1: the top-level one)
+      and the key of its overrides ('' none; xsl:override comes later),
+      which with it identifies the instance }
+    FLibIndex: Integer;
+    FOverrideKey: TLandrixXmlUtf8;
+    { the package instances it uses (TCompiler) and the xsl:use-package
+      declarations (TDecl) that name them }
+    FUses: TList;
+    FUseDecls: TList;
+    { the import precedence of the principal module's stylesheet level
+      (XTSE3008 for an xsl:use-package of another one) }
+    FMainPrecedence: Integer;
+    { the first base index of the package's modules (BaseIndex) }
+    FModuleBase: Integer;
+    { the package's stylesheet functions (TXsltTemplate, in the order of
+      FFunctionDecls), every TXsltTemplate it made (Finish) and its
+      global variables (TXsltGlobal) with their declarations (TDecl) }
+    FUserFunctions: TList;
+    FOwnTemplates: TList;
+    FGlobals: TList;
+    FGlobalDecls: TList;
+    { the components accepted from the packages it uses (XSLT 3.0
+      3.5.3.2, public and final ones become private): named templates
+      (Clark name -> TXsltTemplate) and attribute sets (Clark name -> TList
+      of declarations), global variables by slot; functions in
+      FC.FunctionVisible }
+    FAcceptedTemplates: TStringList;
+    FAcceptedSets: TStringList;
+    FGlobalAccepted: array of Boolean;
+    { the package's named components with their visibility
+      (TPackageComponent, owned; made by CheckVisibility): what a package
+      that uses it accepts }
+    FExports: TObjectList;
+    procedure ReadPackage(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8);
+    procedure ReadUses;
+    function FindLibraryPackage(D: TDecl; const Name, Range: TLandrixXmlUtf8): Integer;
+    function Instantiate(LibIndex: Integer; const OverrideKey: TLandrixXmlUtf8; D: TDecl): TCompiler;
+    procedure Link;
+    procedure DeclareGlobals;
+    procedure CompileBodies;
+    procedure AddTemplate(T: TXsltTemplate);
+    function GlobalVisible(G: TXsltGlobal): Boolean;
+    function VisibleGlobal(const Name: TLandrixXmlUtf8): TXsltGlobal;
+    function FindTemplate(const Name: TLandrixXmlUtf8): TXsltTemplate;
+    function FindSet(const Name: TLandrixXmlUtf8): TList;
     function ModeRef(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TXsltMode;
     procedure CheckPackageRoot(M: TModule);
     procedure CheckDeclaredModes;
@@ -1768,7 +1929,7 @@ type
     procedure CompileIterate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CheckTail(M: TModule; E: Integer);
     procedure CompileNextIteration(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
-    procedure CompileGlobals;
+    procedure CompileGlobalBodies;
     procedure CompileTemplate(D: TDecl);
     function IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
     function PatternBranch(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8; Scope: TScope;
@@ -2039,6 +2200,20 @@ begin
   FRuleModes.CaseSensitive := True;
   FRuleModes.Sorted := True;
   FRuleModes.Duplicates := dupIgnore;
+  FLibIndex := -1;
+  FUses := TList.Create;
+  FUseDecls := TList.Create;
+  FUserFunctions := TList.Create;
+  FOwnTemplates := TList.Create;
+  FGlobals := TList.Create;
+  FGlobalDecls := TList.Create;
+  FAcceptedTemplates := TXsltStringList.Create;
+  FAcceptedTemplates.CaseSensitive := True;
+  FAcceptedTemplates.Sorted := True;
+  FAcceptedSets := TXsltStringList.Create;
+  FAcceptedSets.CaseSensitive := True;
+  FAcceptedSets.Sorted := True;
+  FExports := TObjectList.Create;
 end;
 
 destructor TCompiler.Destroy;
@@ -2080,6 +2255,17 @@ begin
   FFunctionDecls.Free;
   FDecls.Free;
   FModules.Free;
+  FInstances.Free;
+  FReading.Free;
+  FUses.Free;
+  FUseDecls.Free;
+  FUserFunctions.Free;
+  FOwnTemplates.Free;
+  FGlobals.Free;
+  FGlobalDecls.Free;
+  FAcceptedTemplates.Free;
+  FAcceptedSets.Free;
+  FExports.Free;
   if FOwnResolver then
     FResolver.Free;
   inherited Destroy;
@@ -2472,13 +2658,14 @@ var
   P, Low: Integer;
 begin
   LoadIncludes(M);
-  Low := FNextPrecedence;
+  { the precedences are numbered across all packages (ImportLow) }
+  Low := FTop.FNextPrecedence;
   ProcessImports(M);
-  P := FNextPrecedence;
-  Inc(FNextPrecedence);
-  if Length(FC.ImportLow) <= P then
-    SetLength(FC.ImportLow, P + 1);
-  FC.ImportLow[P] := Low;
+  P := FTop.FNextPrecedence;
+  Inc(FTop.FNextPrecedence);
+  if Length(FAll.ImportLow) <= P then
+    SetLength(FAll.ImportLow, P + 1);
+  FAll.ImportLow[P] := Low;
   CollectDecls(M, P);
 end;
 
@@ -2920,7 +3107,8 @@ function TCompiler.BaseIndex(M: TModule; E: Integer): Integer;
 var
   B: TLandrixXmlUtf8;
 begin
-  Result := M.Index;
+  { the package's modules, then its xml:base URIs, from FModuleBase }
+  Result := FModuleBase + M.Index;
   if E < 0 then
     Exit;
   B := StaticBase(M, E);
@@ -2928,9 +3116,9 @@ begin
     Exit;
   Result := FBaseUris.IndexOf(LandrixXmlUtf8ToKey(B));
   if Result < 0 then
-    Result := M.Index
+    Result := FModuleBase + M.Index
   else
-    Inc(Result, FModules.Count);
+    Inc(Result, FModuleBase + Integer(FModules.Count));
 end;
 
 function TCompiler.HasXmlBase(M: TModule; E: Integer): Boolean;
@@ -4131,6 +4319,22 @@ begin
     Result := IsNCName8(Copy(S, I + 1, MaxInt));
 end;
 
+{ the attribute Local (no namespace) of E as written, '' if absent }
+function RawAttr(M: TModule; E: Integer; const Local: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
+var
+  A: Integer;
+begin
+  Result := False;
+  Value := '';
+  for A := E + 1 to E + M.Tree.AttributeCount[E] do
+    if (M.Tree.NamespaceUriUtf8(A) = '') and (M.Tree.LocalNameUtf8(A) = Local) then
+    begin
+      Value := M.Tree.ValueUtf8(A);
+      Result := True;
+      Exit;
+    end;
+end;
+
 { The attributes of xsl:package (after use-when and the shadow
   attributes): package-version (XTSE0020 for another syntax) and
   declared-modes (a boolean, default yes). }
@@ -4350,9 +4554,10 @@ end;
   xsl:expose with a visibility the attribute does not allow), XTSE3025
   (xsl:expose makes a component abstract), XTSE3020 (a name in xsl:expose
   matches no component; a function needs its arity, a global parameter
-  never matches) and XTSE3080 (an abstract component). Sets
-  TXsltTemplate.IsPublic of the named templates in force and
-  TXsltMode.Eligible (see there). }
+  never matches) and XTSE3080 (an abstract component of the top-level
+  package). Sets TXsltTemplate.IsPublic of the named templates in force
+  and TXsltMode.Eligible (see there); keeps the components in FExports
+  (for the packages that use this one). }
 procedure TCompiler.CheckVisibility;
 var
   Comps, Tokens: TObjectList;
@@ -4388,7 +4593,7 @@ var
   end;
 
 begin
-  Comps := TObjectList.Create;
+  Comps := FExports;
   Tokens := TObjectList.Create;
   try
     for I := 0 to Integer(FDecls.Count) - 1 do
@@ -4532,7 +4737,7 @@ begin
     for I := 0 to Integer(Comps.Count) - 1 do
     begin
       P := TPackageComponent(Comps[I]);
-      if P.Visibility = 'abstract' then
+      if (P.Visibility = 'abstract') and (FPart = nil) then
         Fail(P.Decl.Module, P.Decl.Element, 'XTSE3080', 'the top-level package has the abstract component ' +
           LandrixXmlUtf8ToString(XsltClarkOf(P.Uri, P.Local)));
     end;
@@ -4572,7 +4777,6 @@ begin
     end;
   finally
     Tokens.Free;
-    Comps.Free;
   end;
 end;
 
@@ -4634,28 +4838,33 @@ begin
       end;
     if FInternalCall then
       Result.AddNamespace('xsl-internal-f', XsltInternalNamespace);
-    { the variables in slot order, named by their expanded names }
-    N := FC.GlobalCount;
+    { the package instance (the run-time lookups of key() and
+      format-number()) }
+    if FPart <> nil then
+      Result.AddNamespace('#pkg:', LandrixXmlStringToUtf8(IntToStr(FPart.PartIndex)));
+    { the variables in slot order, named by their expanded names (those
+      of the package and those it accepted from the packages it uses) }
+    N := FAll.GlobalCount;
     if (Scope <> nil) and (Scope.NextSlot > N) then
       N := Scope.NextSlot;
     SetLength(Names, N);
     for I := 0 to N - 1 do
       Names[I] := '#' + LandrixXmlStringToUtf8(IntToStr(I));
-    for I := 0 to Integer(FC.Globals.Count) - 1 do
+    for I := 0 to Integer(FAll.Globals.Count) - 1 do
     begin
-      G := TXsltGlobal(FC.Globals[I]);
-      if (G.Slot <> FOwnGlobal) and not G.Shadowed then
+      G := TXsltGlobal(FAll.Globals[I]);
+      if (G.Slot <> FOwnGlobal) and not G.Shadowed and GlobalVisible(G) then
         Names[G.Slot] := VarName(G.Name);
     end;
     { a static select sees the static declaration of a name, not the
       non-static one of higher precedence that overrides it }
     if FStaticSelect then
-      for I := 0 to Integer(FC.Globals.Count) - 1 do
+      for I := 0 to Integer(FAll.Globals.Count) - 1 do
       begin
-        G := TXsltGlobal(FC.Globals[I]);
-        if G.Shadowed then
+        G := TXsltGlobal(FAll.Globals[I]);
+        if G.Shadowed and (G.Part = FPart) then
         begin
-          J := FC.FindGlobal(G.Name).Slot;
+          J := VisibleGlobal(G.Name).Slot;
           Names[J] := '#' + LandrixXmlStringToUtf8(IntToStr(J));
           if G.Slot <> FOwnGlobal then
             Names[G.Slot] := VarName(G.Name);
@@ -4665,7 +4874,7 @@ begin
       for I := 0 to Scope.Count - 1 do
       begin
         { a later binding of the same name hides the earlier ones }
-        G := FC.FindGlobal(Scope.Clarks[I]);
+        G := VisibleGlobal(Scope.Clarks[I]);
         if G <> nil then
           Names[G.Slot] := '#' + LandrixXmlStringToUtf8(IntToStr(G.Slot));
         for J := 0 to I - 1 do
@@ -4679,18 +4888,20 @@ begin
     for I := 0 to N - 1 do
       Result.DeclareVariable(Names[I]);
     { the functions; those of a module (doc(), document()) under their
-      own names for the expressions of that module only }
-    for I := 0 to Integer(Length(FC.FunctionNames)) - 1 do
+      own names for the expressions of that module only, the stylesheet
+      functions of other packages only if this one accepted them }
+    for I := 0 to Integer(Length(FAll.FunctionNames)) - 1 do
     begin
       if (I = XfnGlobal) and not FInternalCall then
         { out of reach of the stylesheet's expressions }
-        K := Result.DeclareFunction(XsltInternalNamespace, '#global', FC.FunctionArities[I])
-      else if (FC.FunctionModules[I] >= 0) and (FC.FunctionModules[I] <> Base) then
+        K := Result.DeclareFunction(XsltInternalNamespace, '#global', FAll.FunctionArities[I])
+      else if ((FAll.FunctionModules[I] >= 0) and (FAll.FunctionModules[I] <> Base)) or
+        ((Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[I]) then
         K := Result.DeclareFunction(XsltInternalNamespace, '#m' + LandrixXmlStringToUtf8(IntToStr(I)),
-          FC.FunctionArities[I])
+          FAll.FunctionArities[I])
       else
-        K := Result.DeclareFunction(FC.FunctionUris[I], FC.FunctionNames[I], FC.FunctionArities[I]);
-      Result.SetFunctionFlags(K, FC.FunctionFlags[I]);
+        K := Result.DeclareFunction(FAll.FunctionUris[I], FAll.FunctionNames[I], FAll.FunctionArities[I]);
+      Result.SetFunctionFlags(K, FAll.FunctionFlags[I]);
     end;
   except
     Result.Free;
@@ -4715,7 +4926,7 @@ begin
   finally
     Ctx.Free;
   end;
-  FC.Expressions.Add(Result);
+  FAll.Expressions.Add(Result);
 end;
 
 function TCompiler.CompileAttr(M: TModule; E: Integer; const Local: TLandrixXmlUtf8;
@@ -4774,7 +4985,7 @@ var
 
 begin
   Result := TXsltAvt.Create;
-  FC.Expressions.Add(Result);
+  FAll.Expressions.Add(Result);
   SplitValueTemplate(Text, Parts, Kinds, Error);
   { the parts before an error first (their errors come first) }
   for I := 0 to Integer(Length(Parts)) - 1 do
@@ -4884,6 +5095,7 @@ begin
   Result.Line := M.LineOf(E);
   Result.Column := M.ColumnOf(E);
   Result.Backwards := Backwards(M, E);
+  Result.Part := FPart;
 end;
 
 { xml:space="preserve" on the node or an ancestor (nearest wins) }
@@ -6443,13 +6655,17 @@ begin
   R.Name := Name;
 end;
 
-procedure TCompiler.CompileGlobals;
+{ The global variables and parameters of the package (the declaration in
+  force of each name, and shadowed static ones), each in a slot of its own
+  after those of the packages before it (FGlobals, FGlobalDecls); their
+  values are compiled by CompileGlobalBodies once every package has its
+  slots. }
+procedure TCompiler.DeclareGlobals;
 var
   I, J: Integer;
   D, Best: TDecl;
   G: TXsltGlobal;
   Name, Lexical: TLandrixXmlUtf8;
-  Scope: TScope;
   Found: Boolean;
   V: TLandrixXmlUtf8;
   Names: TStringList;
@@ -6526,7 +6742,11 @@ begin
     begin
       D := TDecl(Decls[I]);
       G := TXsltGlobal.Create;
-      FC.Globals.Add(G);
+      G.Slot := Integer(FAll.Globals.Count);
+      FAll.Globals.Add(G);
+      FGlobals.Add(G);
+      FGlobalDecls.Add(D);
+      G.Part := FPart;
       G.Name := LandrixXmlKeyToUtf8(Names[I]);
       Lexical := Trim8(ReqAttr(D.Module, D.Element, 'name'));
       G.Lexical := Lexical;
@@ -6534,7 +6754,6 @@ begin
       G.BaseUri := StaticBase(D.Module, D.Element);
       G.Line := D.Module.LineOf(D.Element);
       G.Column := D.Module.ColumnOf(D.Element);
-      G.Slot := I;
       G.Shadowed := I >= NameCount;
       G.Precedence := D.Precedence;
       G.IsParam := IsXsl(D.Module, D.Element, 'param');
@@ -6552,51 +6771,59 @@ begin
       if YesNoAttr(D.Module, D.Element, 'tunnel') then
         Fail(D.Module, D.Element, 'XTSE0020', 'a global parameter cannot be a tunnel parameter');
     end;
-    FC.GlobalCount := Integer(FC.Globals.Count);
-    { the values, now that every global has its slot }
-    for I := 0 to Integer(Decls.Count) - 1 do
-    begin
-      D := TDecl(Decls[I]);
-      G := TXsltGlobal(FC.Globals[I]);
-      Scope := TScope.Create;
-      try
-        Scope.NextSlot := FC.GlobalCount;
-        Scope.MaxSlot := FC.GlobalCount;
-        { the variable is out of scope in its own declaration, also in an
-          inline function there (XPST0008) }
-        FOwnGlobal := G.Slot;
-        FStaticSelect := G.IsStatic;
-        try
-          G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
-          G.HasAs := ParseType(D.Module, D.Element, Scope, G.AsType);
-          if G.Select = nil then
-            CompileBody(D.Module, D.Element, Scope, G.Body, -1)
-          else
-            CheckSelectOnly(D.Module, D.Element, 'XTSE0620');
-        finally
-          FOwnGlobal := -1;
-          FStaticSelect := False;
-        end;
-        G.FrameSize := Scope.MaxSlot;
-        if (G.Select = nil) and (G.Body.Count > 0) then
-        begin
-          { the only expression that sees the internal prefix }
-          FInternalCall := True;
-          try
-            G.Call := Compile(D.Module, D.Element, 'xsl-internal-f:global(' +
-              LandrixXmlStringToUtf8(IntToStr(G.Slot)) + ')', nil);
-          finally
-            FInternalCall := False;
-          end;
-        end;
-      finally
-        Scope.Free;
-      end;
-    end;
   finally
     DupDecls.Free;
     Decls.Free;
     Names.Free;
+  end;
+end;
+
+{ the values of the package's globals (DeclareGlobals) }
+procedure TCompiler.CompileGlobalBodies;
+var
+  I: Integer;
+  D: TDecl;
+  G: TXsltGlobal;
+  Scope: TScope;
+begin
+  for I := 0 to Integer(FGlobals.Count) - 1 do
+  begin
+    D := TDecl(FGlobalDecls[I]);
+    G := TXsltGlobal(FGlobals[I]);
+    Scope := TScope.Create;
+    try
+      Scope.NextSlot := FAll.GlobalCount;
+      Scope.MaxSlot := FAll.GlobalCount;
+      { the variable is out of scope in its own declaration, also in an
+        inline function there (XPST0008) }
+      FOwnGlobal := G.Slot;
+      FStaticSelect := G.IsStatic;
+      try
+        G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
+        G.HasAs := ParseType(D.Module, D.Element, Scope, G.AsType);
+        if G.Select = nil then
+          CompileBody(D.Module, D.Element, Scope, G.Body, -1)
+        else
+          CheckSelectOnly(D.Module, D.Element, 'XTSE0620');
+      finally
+        FOwnGlobal := -1;
+        FStaticSelect := False;
+      end;
+      G.FrameSize := Scope.MaxSlot;
+      if (G.Select = nil) and (G.Body.Count > 0) then
+      begin
+        { the only expression that sees the internal prefix }
+        FInternalCall := True;
+        try
+          G.Call := Compile(D.Module, D.Element, 'xsl-internal-f:global(' +
+            LandrixXmlStringToUtf8(IntToStr(G.Slot)) + ')', nil);
+        finally
+          FInternalCall := False;
+        end;
+      end;
+    finally
+      Scope.Free;
+    end;
   end;
 end;
 
@@ -7151,9 +7378,9 @@ begin
           { the functions of the stylesheet's context, in the order
             NewContext declares them }
           K := -1 - N.Op;
-          if (K < Integer(Length(FC.FunctionNames))) and (FC.FunctionUris[K] = LandrixXmlXPathFunctionNamespace) then
+          if (K < Integer(Length(FAll.FunctionNames))) and (FAll.FunctionUris[K] = LandrixXmlXPathFunctionNamespace) then
           begin
-            Name := FC.FunctionNames[K];
+            Name := FAll.FunctionNames[K];
             Result := (Name = 'key') or (Name = 'doc') or (Name = 'id') or (Name = 'root');
           end;
         end;
@@ -7595,7 +7822,7 @@ begin
     LandrixXmlXPathBuiltinExists(Uri, Local, Arity, Evaluator.CallerExpression.Profile);
   if Result then
     Exit;
-  if Length(FC.FunctionNames) = 0 then
+  if Length(FC.Root.FunctionNames) = 0 then
   begin
     if Uri <> LandrixXmlXPathFunctionNamespace then
       Exit;
@@ -7772,8 +7999,8 @@ begin
     { the sequence constructor with the globals in scope }
     Scope := TScope.Create;
     try
-      Scope.NextSlot := FC.GlobalCount;
-      Scope.MaxSlot := FC.GlobalCount;
+      Scope.NextSlot := FAll.GlobalCount;
+      Scope.MaxSlot := FAll.GlobalCount;
       CompileBody(M, E, Scope, Decl.Body, -1);
       Decl.FrameSize := Scope.MaxSlot;
     finally
@@ -7998,7 +8225,7 @@ begin
       if B = '' then
         Fail(D.Module, D.Element, 'XTSE0340', 'an empty pattern');
       R := TXsltRule.Create;
-      FC.Rules.Add(R);
+      FAll.Rules.Add(R);
       R.Template := T;
       R.Precedence := D.Precedence;
       R.Order := D.Order;
@@ -8076,7 +8303,7 @@ begin
         if T.Precedence > D.Precedence then
           Continue;
         { a higher precedence: this declaration instead }
-        K := Integer(FC.UserFunctions.IndexOf(T));
+        K := Integer(FUserFunctions.IndexOf(T));
         FFunctionDecls[K] := D;
         T.Precedence := D.Precedence;
         T.Module := M.Uri;
@@ -8085,7 +8312,7 @@ begin
         Continue;
       end;
       T := TXsltTemplate.Create;
-      FC.Templates.Add(T);
+      AddTemplate(T);
       T.Name := Name;
       T.Module := M.Uri;
       T.Line := M.LineOf(D.Element);
@@ -8094,7 +8321,8 @@ begin
       { the parameters, to count them (CompileFunction compiles them) }
       for C := 1 to Arity do
         T.Params.Add(nil);
-      FC.UserFunctions.Add(T);
+      FAll.UserFunctions.Add(T);
+      FUserFunctions.Add(T);
       FFunctionDecls.Add(D);
       Keys.AddObject(LandrixXmlUtf8ToKey(Key), T);
     end;
@@ -8136,8 +8364,8 @@ begin
   end;
   Scope := TScope.Create;
   try
-    Scope.NextSlot := FC.GlobalCount;
-    Scope.MaxSlot := FC.GlobalCount;
+    Scope.NextSlot := FAll.GlobalCount;
+    Scope.MaxSlot := FAll.GlobalCount;
     T.HasAs := ParseType(M, E, Scope, T.AsType);
     C := M.Tree.FirstChild(E);
     while C >= 0 do
@@ -8271,6 +8499,10 @@ begin
       Fail(M, E, 'XTSE3087', 'the xsl:global-context-item declarations of the stylesheet differ');
     Exit;
   end;
+  { in a library package it is ignored unless it says use="required"
+    (XSLT 3.0 3.5.6) }
+  if (FPart <> nil) and (Use = ContextRequired) then
+    Fail(M, E, 'XTTE0590', 'xsl:global-context-item of a library package says use="required"');
   FGlobalContextDecl := D;
   FC.GlobalContextUse := Use;
   FC.GlobalContextModule := M.Uri;
@@ -8344,7 +8576,7 @@ begin
   M := D.Module;
   E := D.Element;
   T := TXsltTemplate.Create;
-  FC.Templates.Add(T);
+  AddTemplate(T);
   T.Module := M.Uri;
   T.Line := M.LineOf(E);
   T.Column := M.ColumnOf(E);
@@ -8367,8 +8599,8 @@ begin
     Fail(M, E, 'XTSE0500', 'xsl:template with a visibility needs a name attribute');
   Scope := TScope.Create;
   try
-    Scope.NextSlot := FC.GlobalCount;
-    Scope.MaxSlot := FC.GlobalCount;
+    Scope.NextSlot := FAll.GlobalCount;
+    Scope.MaxSlot := FAll.GlobalCount;
     T.HasAs := ParseType(M, E, Scope, T.AsType);
     { xsl:context-item (first), the parameters, then the body after them }
     C := M.Tree.FirstChild(E);
@@ -8518,7 +8750,7 @@ begin
   if not IsQName8(V) and (Copy(V, 1, 2) <> 'Q{') then
     Fail(M, E, 'XTSE0020', 'the name of xsl:attribute-set is not a QName: "' + LandrixXmlUtf8ToString(V) + '"');
   T := TXsltTemplate.Create;
-  FC.Templates.Add(T);
+  AddTemplate(T);
   T.Name := DeclName(M, E, V);
   T.Module := M.Uri;
   T.Line := M.LineOf(E);
@@ -8532,8 +8764,8 @@ begin
   end;
   Scope := TScope.Create;
   try
-    Scope.NextSlot := FC.GlobalCount;
-    Scope.MaxSlot := FC.GlobalCount;
+    Scope.NextSlot := FAll.GlobalCount;
+    Scope.MaxSlot := FAll.GlobalCount;
     C := M.Tree.FirstChild(E);
     while C >= 0 do
     begin
@@ -9054,15 +9286,15 @@ var
 begin
   M := D.Module;
   T := TXsltTemplate.Create;
-  FC.Templates.Add(T);
+  AddTemplate(T);
   T.Module := M.Uri;
   T.Line := M.LineOf(D.Element);
   T.Column := M.ColumnOf(D.Element);
   T.Precedence := D.Precedence;
   Scope := TScope.Create;
   try
-    Scope.NextSlot := FC.GlobalCount;
-    Scope.MaxSlot := FC.GlobalCount;
+    Scope.NextSlot := FAll.GlobalCount;
+    Scope.MaxSlot := FAll.GlobalCount;
     I := CompileLiteral(M, D.Element, Scope);
     T.Body.Add(I);
     T.FrameSize := Scope.MaxSlot;
@@ -9255,7 +9487,7 @@ var
     Instr.Sets := TList.Create;
     for N := 0 to Integer(Length(Instr.SetNames)) - 1 do
     begin
-      L := FC.FindAttributeSet(Instr.SetNames[N]);
+      L := FindSet(Instr.SetNames[N]);
       if L = nil then
         raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTSE0710', 'no attribute set named ' +
           LandrixXmlUtf8ToString(Instr.SetNames[N]), Instr.Module, Instr.Line, Instr.Column);
@@ -9275,7 +9507,7 @@ var
   begin
     if Done.IndexOf(LandrixXmlUtf8ToKey(Name)) >= 0 then
       Exit;
-    L := FC.FindAttributeSet(Name);
+    L := FindSet(Name);
     if L = nil then
       Exit;
     if Path.IndexOf(LandrixXmlUtf8ToKey(Name)) >= 0 then
@@ -9333,7 +9565,7 @@ var
         ResolveSets(Instr.UseSets);
       if Instr.Kind = xskCallTemplate then
       begin
-        Instr.Template := FC.FindNamedTemplate(Instr.VarName);
+        Instr.Template := FindTemplate(Instr.VarName);
         if Instr.Template = nil then
           raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTSE0650', 'no template named ' +
             LandrixXmlUtf8ToString(Instr.VarName), Instr.Module, Instr.Line, Instr.Column);
@@ -9396,14 +9628,15 @@ begin
         ' is not supported', Instr.Module, Instr.Line, Instr.Column);
   end;
   CheckCycles;
-  for I := 0 to Integer(FC.Templates.Count) - 1 do
+  { the package's own templates and globals }
+  for I := 0 to Integer(FOwnTemplates.Count) - 1 do
   begin
-    Resolve(TXsltTemplate(FC.Templates[I]).Body);
-    for J := 0 to Integer(TXsltTemplate(FC.Templates[I]).Params.Count) - 1 do
-      Resolve(TXsltInstr(TXsltTemplate(FC.Templates[I]).Params[J]).Body);
+    Resolve(TXsltTemplate(FOwnTemplates[I]).Body);
+    for J := 0 to Integer(TXsltTemplate(FOwnTemplates[I]).Params.Count) - 1 do
+      Resolve(TXsltInstr(TXsltTemplate(FOwnTemplates[I]).Params[J]).Body);
   end;
-  for I := 0 to Integer(FC.Globals.Count) - 1 do
-    Resolve(TXsltGlobal(FC.Globals[I]).Body);
+  for I := 0 to Integer(FGlobals.Count) - 1 do
+    Resolve(TXsltGlobal(FGlobals[I]).Body);
   for I := 0 to Integer(FC.Keys.Count) - 1 do
     for J := 0 to Integer(TXsltKey(FC.Keys.Objects[I]).Decls.Count) - 1 do
       Resolve(TXsltKeyDecl(TXsltKey(FC.Keys.Objects[I]).Decls[J]).Body);
@@ -9419,76 +9652,741 @@ begin
   end;
 end;
 
+
 { The functions of every static context: the fixed ones, then those of
-  each module. }
+  each module of each package (base index FModuleBase + I of each
+  package, see BaseIndex), then the stylesheet functions of all packages.
+  Called on the compiler of the top-level package. }
 procedure TCompiler.AddModuleFunctions;
 var
-  N, I, K, F, E: Integer;
+  N, I, J, K, F, E, Blocks: Integer;
   T: TXsltTemplate;
   M: TModule;
   B: TLandrixXmlUtf8;
+  All: TList;
+  C: TCompiler;
 
   procedure Add(const Uri, Name: TLandrixXmlUtf8; Arity: Integer; Flags: TLandrixXmlXPathFunctionFlags;
     Module: Integer);
   begin
-    FC.FunctionUris[F] := Uri;
-    FC.FunctionNames[F] := Name;
-    FC.FunctionArities[F] := Arity;
-    FC.FunctionFlags[F] := Flags;
-    FC.FunctionModules[F] := Module;
+    FAll.FunctionUris[F] := Uri;
+    FAll.FunctionNames[F] := Name;
+    FAll.FunctionArities[F] := Arity;
+    FAll.FunctionFlags[F] := Flags;
+    FAll.FunctionModules[F] := Module;
     Inc(F);
   end;
 
 begin
-  { the static base URIs xml:base gives }
-  for I := 0 to Integer(FModules.Count) - 1 do
-  begin
-    M := TModule(FModules[I]);
-    for E := 0 to M.Tree.Count - 1 do
-      if (M.Tree.Kind[E] = xnkElement) and HasXmlBase(M, E) then
+  All := TList.Create;
+  try
+    All.Add(Self);
+    for J := 0 to Integer(FInstances.Count) - 1 do
+      All.Add(FInstances[J]);
+    { the static base URIs xml:base gives, per package }
+    Blocks := 0;
+    for J := 0 to Integer(All.Count) - 1 do
+    begin
+      C := TCompiler(All[J]);
+      C.FModuleBase := Blocks;
+      for I := 0 to Integer(C.FModules.Count) - 1 do
       begin
-        B := StaticBase(M, E);
-        if (B <> M.Uri) and (FBaseUris.IndexOf(LandrixXmlUtf8ToKey(B)) < 0) then
-          FBaseUris.Add(LandrixXmlUtf8ToKey(B));
+        M := TModule(C.FModules[I]);
+        for E := 0 to M.Tree.Count - 1 do
+          if (M.Tree.Kind[E] = xnkElement) and C.HasXmlBase(M, E) then
+          begin
+            B := C.StaticBase(M, E);
+            if (B <> M.Uri) and (C.FBaseUris.IndexOf(LandrixXmlUtf8ToKey(B)) < 0) then
+              C.FBaseUris.Add(LandrixXmlUtf8ToKey(B));
+          end;
       end;
-  end;
-  N := XfnFixedCount + XfnPerModule * (Integer(FModules.Count) + Integer(FBaseUris.Count)) +
-    Integer(FC.UserFunctions.Count);
-  SetLength(FC.FunctionUris, N);
-  SetLength(FC.FunctionNames, N);
-  SetLength(FC.FunctionArities, N);
-  SetLength(FC.FunctionFlags, N);
-  SetLength(FC.FunctionModules, N);
-  F := 0;
-  Add(XsltInternalNamespace, 'global', 1, [], -1);
-  for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
-    Add(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(XsltFixedFunctions[I].Name),
-      XsltFixedFunctions[I].Arity, XsltFixedFunctions[I].Flags, -1);
-  SetLength(FC.ModuleUris, Integer(FModules.Count) + Integer(FBaseUris.Count));
-  for I := 0 to Integer(FModules.Count) - 1 do
-  begin
-    K := TModule(FModules[I]).Index;
-    FC.ModuleUris[K] := TModule(FModules[I]).Uri;
-  end;
-  for I := 0 to Integer(FBaseUris.Count) - 1 do
-    FC.ModuleUris[Integer(FModules.Count) + I] := LandrixXmlKeyToUtf8(FBaseUris[I]);
-  for K := 0 to Integer(Length(FC.ModuleUris)) - 1 do
-    for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
-      Add(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(XsltModuleFunctions[I].Name),
-        XsltModuleFunctions[I].Arity, XsltModuleFunctions[I].Flags, K);
-  { the stylesheet functions, in every module }
-  FC.UserFunctionBase := F;
-  for K := 0 to Integer(FC.UserFunctions.Count) - 1 do
-  begin
-    T := TXsltTemplate(FC.UserFunctions[K]);
-    I := Pos8('}', T.Name);
-    Add(Copy(T.Name, 2, I - 2), Copy(T.Name, I + 1, Length(T.Name) - I), Integer(T.Params.Count), [], -1);
+      Inc(Blocks, Integer(C.FModules.Count) + Integer(C.FBaseUris.Count));
+    end;
+    N := XfnFixedCount + XfnPerModule * Blocks + Integer(FAll.UserFunctions.Count);
+    SetLength(FAll.FunctionUris, N);
+    SetLength(FAll.FunctionNames, N);
+    SetLength(FAll.FunctionArities, N);
+    SetLength(FAll.FunctionFlags, N);
+    SetLength(FAll.FunctionModules, N);
+    F := 0;
+    Add(XsltInternalNamespace, 'global', 1, [], -1);
+    for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
+      Add(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(XsltFixedFunctions[I].Name),
+        XsltFixedFunctions[I].Arity, XsltFixedFunctions[I].Flags, -1);
+    SetLength(FAll.ModuleUris, Blocks);
+    SetLength(FAll.ModuleParts, Blocks);
+    for J := 0 to Integer(All.Count) - 1 do
+    begin
+      C := TCompiler(All[J]);
+      for I := 0 to Integer(C.FModules.Count) - 1 do
+      begin
+        K := C.FModuleBase + TModule(C.FModules[I]).Index;
+        FAll.ModuleUris[K] := TModule(C.FModules[I]).Uri;
+        FAll.ModuleParts[K] := C.FC.PartIndex;
+      end;
+      for I := 0 to Integer(C.FBaseUris.Count) - 1 do
+      begin
+        K := C.FModuleBase + Integer(C.FModules.Count) + I;
+        FAll.ModuleUris[K] := LandrixXmlKeyToUtf8(C.FBaseUris[I]);
+        FAll.ModuleParts[K] := C.FC.PartIndex;
+      end;
+    end;
+    for K := 0 to Blocks - 1 do
+      for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
+        Add(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(XsltModuleFunctions[I].Name),
+          XsltModuleFunctions[I].Arity, XsltModuleFunctions[I].Flags, K);
+    { the stylesheet functions, in every module }
+    FAll.UserFunctionBase := F;
+    for K := 0 to Integer(FAll.UserFunctions.Count) - 1 do
+    begin
+      T := TXsltTemplate(FAll.UserFunctions[K]);
+      I := Pos8('}', T.Name);
+      Add(Copy(T.Name, 2, I - 2), Copy(T.Name, I + 1, Length(T.Name) - I), Integer(T.Params.Count), [], -1);
+    end;
+  finally
+    All.Free;
   end;
 end;
 
-function TCompiler.Run(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8): TXsltCompiled;
+{ --- package versions (XSLT 3.0 3.5.1) ---------------------------------------- }
+
+{ a valid version's integers (without leading zeros, '0' for zero) and
+  its name part ('' none) }
+procedure SplitVersion(const Value: TLandrixXmlUtf8; out Numbers: TLandrixXmlUtf8Array; out NamePart: TLandrixXmlUtf8);
 var
-  Main: TModule;
+  S, D: TLandrixXmlUtf8;
+  I, N: Integer;
+begin
+  Numbers := nil;
+  NamePart := '';
+  S := Trim8(Value);
+  I := 1;
+  N := 0;
+  while I <= Length(S) do
+  begin
+    D := '';
+    while (I <= Length(S)) and (S[I] in ['0'..'9']) do
+    begin
+      if (D <> '') or (S[I] <> '0') then
+        D := D + Copy(S, I, 1);
+      Inc(I);
+    end;
+    if D = '' then
+      D := '0';
+    SetLength(Numbers, N + 1);
+    Numbers[N] := D;
+    Inc(N);
+    if (I <= Length(S)) and (S[I] = '-') then
+    begin
+      NamePart := Copy(S, I + 1, MaxInt);
+      Exit;
+    end;
+    { the dot }
+    Inc(I);
+  end;
+end;
+
+{ two integers without leading zeros, by value }
+function CompareDigits(const A, B: TLandrixXmlUtf8): Integer;
+begin
+  if Length(A) <> Length(B) then
+  begin
+    if Length(A) < Length(B) then
+      Result := -1
+    else
+      Result := 1;
+  end
+  else if A = B then
+    Result := 0
+  else if A < B then
+    Result := -1
+  else
+    Result := 1;
+end;
+
+{ the integer I of a version, '0' beyond its last one }
+function DigitsAt(const Numbers: TLandrixXmlUtf8Array; I: Integer): TLandrixXmlUtf8;
+begin
+  if I < Length(Numbers) then
+    Result := Numbers[I]
+  else
+    Result := '0';
+end;
+
+function XsltComparePackageVersions(const A, B: TLandrixXmlUtf8): Integer;
+var
+  NA, NB: TLandrixXmlUtf8Array;
+  PA, PB: TLandrixXmlUtf8;
+  I, L: Integer;
+begin
+  SplitVersion(A, NA, PA);
+  SplitVersion(B, NB, PB);
+  L := Integer(Length(NA));
+  if Integer(Length(NB)) > L then
+    L := Integer(Length(NB));
+  for I := 0 to L - 1 do
+  begin
+    Result := CompareDigits(DigitsAt(NA, I), DigitsAt(NB, I));
+    if Result <> 0 then
+      Exit;
+  end;
+  if PA = PB then
+    Result := 0
+  else if PA = '' then
+    Result := 1
+  else if PB = '' then
+    Result := -1
+  else if PA < PB then
+    Result := -1
+  else
+    Result := 1;
+end;
+
+{ whether Bound is a version prefix ("V.*", V a package version; Value
+  V then) }
+function IsVersionPrefix(const Bound: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
+begin
+  Result := (Length(Bound) > 2) and (Copy(Bound, Length(Bound) - 1, 2) = '.*') and
+    IsPackageVersion(Copy(Bound, 1, Length(Bound) - 2));
+  if Result then
+    Value := Copy(Bound, 1, Length(Bound) - 2)
+  else
+    Value := '';
+end;
+
+{ whether Version matches the version prefix Prefix ("V.*" without the
+  ".*"): its leading portions are those of Prefix (a prefix with a name
+  part matches only that version, as a name portion ends a version) }
+function PrefixMatches(const Version, Prefix: TLandrixXmlUtf8): Boolean;
+var
+  NV, NP: TLandrixXmlUtf8Array;
+  NameV, NameP: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  SplitVersion(Prefix, NP, NameP);
+  if NameP <> '' then
+  begin
+    Result := XsltComparePackageVersions(Version, Prefix) = 0;
+    Exit;
+  end;
+  SplitVersion(Version, NV, NameV);
+  Result := True;
+  for I := 0 to Integer(Length(NP)) - 1 do
+    if CompareDigits(DigitsAt(NV, I), NP[I]) <> 0 then
+      Result := False;
+end;
+
+{ whether Version is at most Bound (a version, or a version prefix: at
+  most some version that matches it); Valid false if Bound is neither }
+function VersionAtMost(const Version, Bound: TLandrixXmlUtf8; out Valid: Boolean): Boolean;
+var
+  Prefix: TLandrixXmlUtf8;
+begin
+  if IsVersionPrefix(Bound, Prefix) then
+  begin
+    Valid := True;
+    Result := PrefixMatches(Version, Prefix) or (XsltComparePackageVersions(Version, Prefix) < 0);
+  end
+  else
+  begin
+    Valid := IsPackageVersion(Bound);
+    Result := Valid and (XsltComparePackageVersions(Version, Bound) <= 0);
+  end;
+end;
+
+{ whether Range is one version range (XSLT 3.0 3.5.1: "*", V, "V.*",
+  "V+", "to B", "V to B" with B a version or "V.*"; white space around
+  the parts) and Version is in it }
+function VersionInOneRange(const Version, Range: TLandrixXmlUtf8; out Valid: Boolean): Boolean;
+var
+  Parts: TLandrixXmlUtf8Array;
+  W, V, Prefix: TLandrixXmlUtf8;
+  I, N, Start: Integer;
+begin
+  Result := False;
+  Valid := False;
+  Parts := nil;
+  W := Range + ' ';
+  N := 0;
+  Start := 1;
+  for I := 1 to Length(W) do
+    if W[I] in [#9, #10, #13, ' '] then
+    begin
+      if I > Start then
+      begin
+        SetLength(Parts, N + 1);
+        Parts[N] := Copy(W, Start, I - Start);
+        Inc(N);
+      end;
+      Start := I + 1;
+    end;
+  if (N = 1) and (Parts[0] = '*') then
+  begin
+    Valid := True;
+    Result := True;
+  end
+  else if N = 1 then
+  begin
+    V := Parts[0];
+    if IsVersionPrefix(V, Prefix) then
+    begin
+      Valid := True;
+      Result := PrefixMatches(Version, Prefix);
+    end
+    else if (Length(V) > 1) and (V[Length(V)] = '+') then
+    begin
+      V := Copy(V, 1, Length(V) - 1);
+      Valid := IsPackageVersion(V);
+      Result := Valid and (XsltComparePackageVersions(Version, V) >= 0);
+    end
+    else
+    begin
+      Valid := IsPackageVersion(V);
+      Result := Valid and (XsltComparePackageVersions(Version, V) = 0);
+    end;
+  end
+  else if (N = 2) and (Parts[0] = 'to') then
+    Result := VersionAtMost(Version, Parts[1], Valid)
+  else if (N = 3) and (Parts[1] = 'to') then
+  begin
+    Result := VersionAtMost(Version, Parts[2], Valid);
+    Valid := Valid and IsPackageVersion(Parts[0]);
+    Result := Valid and Result and (XsltComparePackageVersions(Version, Parts[0]) >= 0);
+  end;
+end;
+
+{ whether Range is a list of version ranges separated by commas (XSLT
+  3.0 3.5.1) and Version is in one of them }
+function VersionInRange(const Version, Range: TLandrixXmlUtf8; out Valid: Boolean): Boolean;
+var
+  I, Start: Integer;
+  One, List: Boolean;
+begin
+  Result := False;
+  Valid := True;
+  Start := 1;
+  { "*" stands alone, not in a list }
+  List := Pos8(',', Range) > 0;
+  for I := 1 to Length(Range) + 1 do
+    if (I > Length(Range)) or (Range[I] = ',') then
+    begin
+      if VersionInOneRange(Version, Copy(Range, Start, I - Start), One) then
+        Result := True;
+      if List and (Trim8(Copy(Range, Start, I - Start)) = '*') then
+        One := False;
+      if not One then
+      begin
+        Valid := False;
+        Result := False;
+        Exit;
+      end;
+      Start := I + 1;
+    end;
+end;
+
+function XsltIsPackageVersion(const Value: TLandrixXmlUtf8): Boolean;
+begin
+  Result := IsPackageVersion(Value);
+end;
+
+{ --- packages: reading, linking, compiling ------------------------------------ }
+
+
+procedure XsltPackageIdentity(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
+  out Name, Version: TLandrixXmlUtf8);
+var
+  C: TCompiler;
+  M: TModule;
+  E: Integer;
+  V: TLandrixXmlUtf8;
+begin
+  Name := '';
+  Version := '';
+  C := TCompiler.Create(nil);
+  try
+    { the static evaluation of a shadow attribute needs a compiled
+      stylesheet (function-available()) }
+    C.FC := TXsltCompiled.Create;
+    C.FAll := C.FC;
+    C.FTop := C;
+    M := TModule.Create;
+    M.Tree := Tree;
+    M.Uri := BaseUri;
+    C.FModules.Add(M);
+    E := Tree.DocumentElement;
+    if (E < 0) or not C.IsXsl(M, E, 'package') then
+      C.Fail(M, E, 'XTSE0150', 'the document element of a library package is no xsl:package');
+    { the shadow attributes see no static variable (none is declared
+      before the element's attributes) }
+    if RawAttr(M, E, '_name', V) then
+      Name := C.StaticAvt(M, E, V)
+    else if RawAttr(M, E, 'name', V) then
+      Name := V;
+    Name := Trim8(Name);
+    if RawAttr(M, E, '_package-version', V) then
+      Version := C.StaticAvt(M, E, V)
+    else if not RawAttr(M, E, 'package-version', Version) then
+      Version := '1';
+    Version := Trim8(Version);
+    if not IsPackageVersion(Version) then
+      C.Fail(M, E, 'XTSE0020', 'the package-version "' + LandrixXmlUtf8ToString(Version) + '" is no version number');
+    if Name = '' then
+      raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a library package needs a name');
+  finally
+    C.FC.Free;
+    C.Free;
+  end;
+end;
+
+procedure TCompiler.AddTemplate(T: TXsltTemplate);
+begin
+  FAll.Templates.Add(T);
+  FOwnTemplates.Add(T);
+end;
+
+{ G is the package's own or accepted from a package it uses }
+function TCompiler.GlobalVisible(G: TXsltGlobal): Boolean;
+begin
+  Result := (G.Part = FPart) or ((G.Slot < Length(FGlobalAccepted)) and FGlobalAccepted[G.Slot]);
+end;
+
+{ the global variable a name refers to in the package, nil if none }
+function TCompiler.VisibleGlobal(const Name: TLandrixXmlUtf8): TXsltGlobal;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(FAll.Globals.Count) - 1 do
+  begin
+    Result := TXsltGlobal(FAll.Globals[I]);
+    if (Result.Name = Name) and not Result.Shadowed and GlobalVisible(Result) then
+      Exit;
+  end;
+  Result := nil;
+end;
+
+function TCompiler.FindTemplate(const Name: TLandrixXmlUtf8): TXsltTemplate;
+var
+  I: Integer;
+begin
+  Result := FC.FindNamedTemplate(Name);
+  if (Result = nil) and FAcceptedTemplates.Find(LandrixXmlUtf8ToKey(Name), I) then
+    Result := TXsltTemplate(FAcceptedTemplates.Objects[I]);
+end;
+
+function TCompiler.FindSet(const Name: TLandrixXmlUtf8): TList;
+var
+  I: Integer;
+begin
+  Result := FC.FindAttributeSet(Name);
+  if (Result = nil) and FAcceptedSets.Find(LandrixXmlUtf8ToKey(Name), I) then
+    Result := TList(FAcceptedSets.Objects[I]);
+end;
+
+{ Reads the package's principal module Tree (its URI BaseUri; owned for a
+  library package), the modules it includes and imports (use-when, static
+  variables) and its declarations, then the packages it uses. }
+procedure TCompiler.ReadPackage(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8);
+begin
+  FMain := TModule.Create;
+  FMain.Tree := Tree;
+  FMain.Owned := FLibIndex >= 0;
+  FMain.Uri := BaseUri;
+  FMain.Index := 0;
+  FModules.Add(FMain);
+  { the stylesheet level of the principal module }
+  SetLength(FLevelOpen, 1);
+  FLevelOpen[0] := True;
+  FLevel := 0;
+  CheckRoot(FMain);
+  CheckModule(FMain);
+  CheckPackageRoot(FMain);
+  Collect(FMain);
+  FMainPrecedence := FTop.FNextPrecedence - 1;
+  ReadUses;
+end;
+
+{ The library package xsl:use-package D names: of those with Name whose
+  version is in Range the highest (XSLT 3.0 3.5.2 leaves the choice to
+  the processor); XTSE0020 for a range that is none, XTSE3000 if no
+  package matches. }
+function TCompiler.FindLibraryPackage(D: TDecl; const Name, Range: TLandrixXmlUtf8): Integer;
+var
+  I: Integer;
+  Valid: Boolean;
+  Lib: TLandrixXmlXsltPackageLibrary;
+begin
+  Result := -1;
+  VersionInRange('1', Range, Valid);
+  if not Valid then
+    Fail(D.Module, D.Element, 'XTSE0020', 'the package-version "' + LandrixXmlUtf8ToString(Range) +
+      '" of xsl:use-package is no version range');
+  Lib := FTop.FLibrary;
+  if Lib <> nil then
+    for I := 0 to Lib.Count - 1 do
+      if (Lib.Names[I] = Name) and VersionInRange(Lib.Versions[I], Range, Valid) and
+        ((Result < 0) or (XsltComparePackageVersions(Lib.Versions[I], Lib.Versions[Result]) > 0)) then
+        Result := I;
+  if Result < 0 then
+    Fail(D.Module, D.Element, 'XTSE3000', 'no library package ' + LandrixXmlUtf8ToString(Name) + ' with a version in "' +
+      LandrixXmlUtf8ToString(Range) + '"');
+end;
+
+{ The xsl:use-package declarations of the package (XSLT 3.0 3.5.2): each
+  in the principal module's stylesheet level (XTSE3008), its package found
+  in the library and read as an instance. xsl:accept and xsl:override are
+  not supported yet. }
+procedure TCompiler.ReadUses;
+var
+  I, C: Integer;
+  D: TDecl;
+  M: TModule;
+  Name, Range: TLandrixXmlUtf8;
+begin
+  for I := 0 to Integer(FDecls.Count) - 1 do
+  begin
+    D := TDecl(FDecls[I]);
+    M := D.Module;
+    if D.Simplified or not IsXsl(M, D.Element, 'use-package') then
+      Continue;
+    Name := Trim8(ReqAttr(M, D.Element, 'name'));
+    if D.Precedence <> FMainPrecedence then
+      Fail(M, D.Element, 'XTSE3008', 'xsl:use-package is in a module the principal module imports');
+    C := M.Tree.FirstChild(D.Element);
+    while C >= 0 do
+    begin
+      if IsXsl(M, C, 'accept') or IsXsl(M, C, 'override') then
+        Unsupported(M, C, DisplayName(M, C))
+      else if M.Tree.Kind[C] = xnkElement then
+        Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:use-package')
+      else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
+        Fail(M, D.Element, 'XTSE0010', 'xsl:use-package has no text content');
+      C := M.Tree.NextSibling[C];
+    end;
+    if not Attr(M, D.Element, 'package-version', Range) then
+      Range := '*';
+    FUses.Add(Instantiate(FindLibraryPackage(D, Name, Range), '', D));
+    FUseDecls.Add(D);
+  end;
+end;
+
+const
+  { the most package instances and declarations of library packages one
+    stylesheet may have (xecLimit beyond) }
+  XsltMaxPackageInstances = 1000;
+  XsltMaxPackageDeclarations = 1000000;
+
+{ The instance of library package LibIndex with the overrides OverrideKey
+  for the use D: the one made already for the same package and overrides,
+  else a new one, read with ReadPackage. XTSE3005 for a package that
+  depends on itself. }
+function TCompiler.Instantiate(LibIndex: Integer; const OverrideKey: TLandrixXmlUtf8; D: TDecl): TCompiler;
+var
+  I: Integer;
+  C: TCompiler;
+  Content, Base: TLandrixXmlUtf8;
+  Tree: TLandrixXmlXPathTree;
+  Stream: TMemoryStream;
+  Reader: TLandrixXmlReader;
+begin
+  for I := 0 to Integer(FTop.FReading.Count) - 1 do
+    if TCompiler(FTop.FReading[I]).FLibIndex = LibIndex then
+      Fail(D.Module, D.Element, 'XTSE3005', 'the package ' + LandrixXmlUtf8ToString(FTop.FLibrary.Names[LibIndex]) +
+        ' depends on itself');
+  for I := 0 to Integer(FTop.FInstances.Count) - 1 do
+  begin
+    Result := TCompiler(FTop.FInstances[I]);
+    if (Result.FLibIndex = LibIndex) and (Result.FOverrideKey = OverrideKey) then
+      Exit;
+  end;
+  { also the instances still being read (nested uses) }
+  if FAll.Parts.Count >= XsltMaxPackageInstances then
+    raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'more than ' + IntToStr(XsltMaxPackageInstances) +
+      ' package instances', D.Module.Uri, D.Module.LineOf(D.Element), D.Module.ColumnOf(D.Element));
+  FTop.FLibrary.GetPackage(LibIndex, Content, Base);
+  C := TCompiler.Create(FResolver);
+  try
+    C.FTop := FTop;
+    C.FAll := FAll;
+    C.FLibIndex := LibIndex;
+    C.FOverrideKey := OverrideKey;
+    C.FC := TXsltCompiled.Create;
+    FAll.Parts.Add(C.FC);
+    C.FC.Root := FAll;
+    C.FC.PartIndex := Integer(FAll.Parts.Count) - 1;
+    C.FPart := C.FC;
+    FTop.FLibrary.GetStaticParameters(LibIndex, C.FSuppliedNames, C.FSuppliedKinds, C.FSuppliedValues);
+    { the document read when it was added to the library }
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      Stream := TMemoryStream.Create;
+      Reader := TLandrixXmlReader.Create;
+      try
+        if Content <> '' then
+          Stream.WriteBuffer(PAnsiChar(Content)^, Length(Content));
+        Stream.Position := 0;
+        Reader.LoadFromStream(Stream);
+        Tree.LoadFromReader(Reader);
+        Tree.BaseUri := Base;
+      finally
+        Reader.Free;
+        Stream.Free;
+      end;
+    except
+      Tree.Free;
+      raise;
+    end;
+    FTop.FReading.Add(C);
+    C.ReadPackage(Tree, Base);
+    FTop.FReading.Delete(FTop.FReading.IndexOf(C));
+  except
+    if FTop.FReading.IndexOf(C) >= 0 then
+      FTop.FReading.Delete(FTop.FReading.IndexOf(C));
+    C.Free;
+    raise;
+  end;
+  FTop.FInstances.Add(C);
+  Inc(FTop.FComponentCount, Integer(C.FDecls.Count));
+  if FTop.FComponentCount > XsltMaxPackageDeclarations then
+    raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'more than ' + IntToStr(XsltMaxPackageDeclarations) +
+      ' declarations in library packages', D.Module.Uri, D.Module.LineOf(D.Element), D.Module.ColumnOf(D.Element));
+  Result := C;
+end;
+
+{ The components the package accepts from the packages it uses (XSLT 3.0
+  3.5.3.2, without xsl:accept): those public or final there become
+  private here, the others hidden. XTSE3050 for two components of one
+  kind and name (functions: and arity) visible in the package, its own
+  or accepted. Sets FC.FunctionVisible, FGlobalAccepted,
+  FAcceptedTemplates and FAcceptedSets. Modes of used packages are not
+  accepted yet. }
+procedure TCompiler.Link;
+var
+  I, J, K, A, C: Integer;
+  U: TCompiler;
+  D, UseDecl: TDecl;
+  X: TPackageComponent;
+  Names, Given: TXsltStringList;
+  Key, Clark, V: TLandrixXmlUtf8;
+  Elem: TXsltElementId;
+  T: TXsltTemplate;
+  G: TXsltGlobal;
+  M: TModule;
+begin
+  if FTop.FInstances.Count = 0 then
+    Exit;
+  SetLength(FGlobalAccepted, FAll.Globals.Count);
+  SetLength(FC.FunctionVisible, Length(FAll.FunctionNames));
+  for I := 0 to Integer(Length(FAll.FunctionNames)) - 1 do
+    FC.FunctionVisible[I] := (I < FAll.UserFunctionBase) or
+      (FUserFunctions.IndexOf(FAll.UserFunctions[I - FAll.UserFunctionBase]) >= 0);
+  if FUses.Count = 0 then
+    Exit;
+  Names := TXsltStringList.Create;
+  Given := TXsltStringList.Create;
+  try
+    Names.CaseSensitive := True;
+    Names.Sorted := True;
+    Names.Duplicates := dupIgnore;
+    Given.CaseSensitive := True;
+    Given.Sorted := True;
+    Given.Duplicates := dupIgnore;
+    { the package's own named components (kind letter, Clark name, the
+      arity of a function) }
+    for I := 0 to Integer(FDecls.Count) - 1 do
+    begin
+      D := TDecl(FDecls[I]);
+      M := D.Module;
+      if D.Simplified or (M.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace) then
+        Continue;
+      Elem := XsltElementOf(M.Tree.LocalNameUtf8(D.Element));
+      Key := '';
+      if (Elem = xelTemplate) and Attr(M, D.Element, 'name', V) then
+        Key := 'T' + QNameToClark(M, D.Element, V, False)
+      else if (Elem = xelVariable) or (Elem = xelParam) then
+        Key := 'V' + QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False)
+      else if Elem = xelAttributeSet then
+        Key := 'A' + QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False)
+      else if Elem = xelFunction then
+      begin
+        A := 0;
+        C := M.Tree.FirstChild(D.Element);
+        while C >= 0 do
+        begin
+          if IsXsl(M, C, 'param') then
+            Inc(A);
+          C := M.Tree.NextSibling[C];
+        end;
+        Key := 'F' + QNameToClark(M, D.Element, Trim8(ReqAttr(M, D.Element, 'name')), False) + '#' +
+          LandrixXmlStringToUtf8(IntToStr(A));
+      end;
+      if Key <> '' then
+        Names.Add(LandrixXmlUtf8ToKey(Key));
+    end;
+    for I := 0 to Integer(FUses.Count) - 1 do
+    begin
+      U := TCompiler(FUses[I]);
+      UseDecl := TDecl(FUseDecls[I]);
+      { one component per name of the package (an attribute set may have
+        several declarations) }
+      Given.Clear;
+      for J := 0 to Integer(U.FExports.Count) - 1 do
+      begin
+        X := TPackageComponent(U.FExports[J]);
+        if ((X.Visibility <> 'public') and (X.Visibility <> 'final')) or (X.Kind = 'M') then
+          Continue;
+        Clark := XsltClarkOf(X.Uri, X.Local);
+        if X.Kind = 'P' then
+          Key := 'V' + Clark
+        else if X.Kind = 'F' then
+          Key := 'F' + Clark + '#' + LandrixXmlStringToUtf8(IntToStr(X.Arity))
+        else
+          Key := X.Kind + Clark;
+        if Given.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0 then
+          Continue;
+        Given.Add(LandrixXmlUtf8ToKey(Key));
+        if Names.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0 then
+          Fail(UseDecl.Module, UseDecl.Element, 'XTSE3050', 'the package ' +
+            LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]) + ' gives a component ' +
+            LandrixXmlUtf8ToString(Clark) + ' the package has already');
+        Names.Add(LandrixXmlUtf8ToKey(Key));
+        if X.Kind = 'T' then
+        begin
+          T := U.FC.FindNamedTemplate(Clark);
+          if T <> nil then
+            FAcceptedTemplates.AddObject(LandrixXmlUtf8ToKey(Clark), T);
+        end
+        else if X.Kind = 'A' then
+        begin
+          if U.FC.FindAttributeSet(Clark) <> nil then
+            FAcceptedSets.AddObject(LandrixXmlUtf8ToKey(Clark), U.FC.FindAttributeSet(Clark));
+        end
+        else if X.Kind = 'F' then
+        begin
+          for K := 0 to Integer(U.FUserFunctions.Count) - 1 do
+          begin
+            T := TXsltTemplate(U.FUserFunctions[K]);
+            if (T.Name = Clark) and (T.Params.Count = X.Arity) then
+              FC.FunctionVisible[FAll.UserFunctionBase + FAll.UserFunctions.IndexOf(T)] := True;
+          end;
+        end
+        else
+        begin
+          G := U.FC.FindGlobal(Clark);
+          if G <> nil then
+            FGlobalAccepted[G.Slot] := True;
+        end;
+      end;
+    end;
+  finally
+    Given.Free;
+    Names.Free;
+  end;
+end;
+
+{ The bodies of the package's declarations (its global variables, templates,
+  functions, ...), then the checks that need all of them. }
+procedure TCompiler.CompileBodies;
+var
   I, J: Integer;
   D: TDecl;
   L: TLandrixXmlUtf8;
@@ -9496,132 +10394,138 @@ var
   Kept: TXsltTemplate;
   Msg: string;
 begin
-  FC := TXsltCompiled.Create;
-  try
-    { the fixed functions }
-    Main := TModule.Create;
-    Main.Tree := Tree;
-    Main.Uri := BaseUri;
-    Main.Index := 0;
-    FModules.Add(Main);
-    { the stylesheet level of the principal module }
-    SetLength(FLevelOpen, 1);
-    FLevelOpen[0] := True;
-    FLevel := 0;
-    CheckRoot(Main);
-    CheckModule(Main);
-    CheckPackageRoot(Main);
-    Collect(Main);
-    CollectFunctions;
-    AddModuleFunctions;
-    CompileGlobals;
-    for I := 0 to Integer(FDecls.Count) - 1 do
+  CompileGlobalBodies;
+  for I := 0 to Integer(FDecls.Count) - 1 do
+  begin
+    D := TDecl(FDecls[I]);
+    if D.Simplified then
     begin
-      D := TDecl(FDecls[I]);
-      if D.Simplified then
-      begin
-        CompileSimplified(D);
-        Continue;
-      end;
-      if D.Module.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace then
-        Continue;
-      L := D.Module.Tree.LocalNameUtf8(D.Element);
-      Elem := XsltElementOf(L);
-      if Elem = xelTemplate then
-        CompileTemplate(D)
-      else if Elem = xelOutput then
-        CompileOutput(D)
-      else if Elem = xelAttributeSet then
-        CompileAttributeSet(D)
-      else if Elem = xelCharacterMap then
-        CompileCharacterMap(D)
-      else if Elem = xelNamespaceAlias then
-        CompileNamespaceAlias(D)
-      else if Elem = xelKey then
-        CompileKey(D)
-      else if Elem = xelDecimalFormat then
-        CompileDecimalFormat(D)
-      else if (Elem = xelStripSpace) or (Elem = xelPreserveSpace) then
-        CompileSpace(D, Elem = xelStripSpace)
-      else if (Elem = xelVariable) or (Elem = xelParam) or (Elem = xelImport) or (Elem = xelInclude) or
-        (Elem = xelFunction) then
-        { done }
-      else if Elem = xelMode then
-        FModeDecls.Add(D)
-      else if Elem = xelGlobalContextItem then
-        CompileGlobalContextItem(D)
-      else if Elem = xelExpose then
-      begin
-        { read by CheckVisibility; a child of xsl:package only (not of a
-          stylesheet module the package includes or imports) }
-        if not FPackage or (D.Module <> Main) then
-          Fail(D.Module, D.Element, 'XTSE0010', 'xsl:expose is allowed in xsl:package only');
-      end
-      else if Elem = xelUsePackage then
-      begin
-        { library packages are not supplied: not supported (its name is
-          required all the same) }
-        ReqAttr(D.Module, D.Element, 'name');
-        Unsupported(D.Module, D.Element, 'xsl:use-package');
-      end
-      else if (xekDeclaration in XsltElements[Elem].Kinds) and not XsltElements[Elem].Implemented then
-        Unsupported(D.Module, D.Element, 'xsl:' + LandrixXmlUtf8ToString(L))
-      else if IgnoredDeclaration(D.Module, D.Element) then
-        { forwards compatible: ignored }
-      else
-        Fail(D.Module, D.Element, 'XTSE0010', 'unknown declaration xsl:' + LandrixXmlUtf8ToString(L));
+      CompileSimplified(D);
+      Continue;
     end;
-    for I := 0 to Integer(FDupTemplates.Count) - 1 do
+    if D.Module.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace then
+      Continue;
+    L := D.Module.Tree.LocalNameUtf8(D.Element);
+    Elem := XsltElementOf(L);
+    if Elem = xelTemplate then
+      CompileTemplate(D)
+    else if Elem = xelOutput then
+      CompileOutput(D)
+    else if Elem = xelAttributeSet then
+      CompileAttributeSet(D)
+    else if Elem = xelCharacterMap then
+      CompileCharacterMap(D)
+    else if Elem = xelNamespaceAlias then
+      CompileNamespaceAlias(D)
+    else if Elem = xelKey then
+      CompileKey(D)
+    else if Elem = xelDecimalFormat then
+      CompileDecimalFormat(D)
+    else if (Elem = xelStripSpace) or (Elem = xelPreserveSpace) then
+      CompileSpace(D, Elem = xelStripSpace)
+    else if (Elem = xelVariable) or (Elem = xelParam) or (Elem = xelImport) or (Elem = xelInclude) or
+      (Elem = xelFunction) or (Elem = xelUsePackage) then
+      { done }
+    else if Elem = xelMode then
+      FModeDecls.Add(D)
+    else if Elem = xelGlobalContextItem then
+      CompileGlobalContextItem(D)
+    else if Elem = xelExpose then
     begin
-      Kept := FC.FindNamedTemplate(TXsltTemplate(FDupTemplates[I]).Name);
-      if (Kept <> nil) and (Kept.Precedence = TXsltTemplate(FDupTemplates[I]).Precedence) then
-        Fail(TDecl(FDupTemplateDecls[I]).Module, TDecl(FDupTemplateDecls[I]).Element, 'XTSE0660',
-          'two templates named ' + LandrixXmlUtf8ToString(TXsltTemplate(FDupTemplates[I]).Name));
-    end;
-    for I := 0 to Integer(FC.UserFunctions.Count) - 1 do
-      CompileFunction(TXsltTemplate(FC.UserFunctions[I]), TDecl(FFunctionDecls[I]));
-    for I := 0 to Integer(FOutputSeen.Count) - 1 do
-      if TOutputSeen(FOutputSeen[I]).Conflict <> nil then
-        Fail(TOutputSeen(FOutputSeen[I]).Conflict.Module, TOutputSeen(FOutputSeen[I]).Conflict.Element, 'XTSE1560',
-          'two xsl:output declarations of one import precedence give different values of ' +
-          LandrixXmlUtf8ToString(Copy(TOutputSeen(FOutputSeen[I]).Key,
-          Pos8(' ', TOutputSeen(FOutputSeen[I]).Key) + 1, MaxInt)));
-    { properties the method does not go with (each output definition as
-      all its xsl:output declarations make it) }
-    for I := -1 to Integer(FC.NamedOutputs.Count) - 1 do
+      { read by CheckVisibility; a child of xsl:package only (not of a
+        stylesheet module the package includes or imports) }
+      if not FPackage or (D.Module <> FMain) then
+        Fail(D.Module, D.Element, 'XTSE0010', 'xsl:expose is allowed in xsl:package only');
+    end
+    else if (xekDeclaration in XsltElements[Elem].Kinds) and not XsltElements[Elem].Implemented then
+      Unsupported(D.Module, D.Element, 'xsl:' + LandrixXmlUtf8ToString(L))
+    else if IgnoredDeclaration(D.Module, D.Element) then
+      { forwards compatible: ignored }
+    else
+      Fail(D.Module, D.Element, 'XTSE0010', 'unknown declaration xsl:' + LandrixXmlUtf8ToString(L));
+  end;
+  for I := 0 to Integer(FDupTemplates.Count) - 1 do
+  begin
+    Kept := FC.FindNamedTemplate(TXsltTemplate(FDupTemplates[I]).Name);
+    if (Kept <> nil) and (Kept.Precedence = TXsltTemplate(FDupTemplates[I]).Precedence) then
+      Fail(TDecl(FDupTemplateDecls[I]).Module, TDecl(FDupTemplateDecls[I]).Element, 'XTSE0660',
+        'two templates named ' + LandrixXmlUtf8ToString(TXsltTemplate(FDupTemplates[I]).Name));
+  end;
+  for I := 0 to Integer(FUserFunctions.Count) - 1 do
+    CompileFunction(TXsltTemplate(FUserFunctions[I]), TDecl(FFunctionDecls[I]));
+  for I := 0 to Integer(FOutputSeen.Count) - 1 do
+    if TOutputSeen(FOutputSeen[I]).Conflict <> nil then
+      Fail(TOutputSeen(FOutputSeen[I]).Conflict.Module, TOutputSeen(FOutputSeen[I]).Conflict.Element, 'XTSE1560',
+        'two xsl:output declarations of one import precedence give different values of ' +
+        LandrixXmlUtf8ToString(Copy(TOutputSeen(FOutputSeen[I]).Key,
+        Pos8(' ', TOutputSeen(FOutputSeen[I]).Key) + 1, MaxInt)));
+  { properties the method does not go with (each output definition as
+    all its xsl:output declarations make it) }
+  for I := -1 to Integer(FC.NamedOutputs.Count) - 1 do
+  begin
+    if I < 0 then
+      Msg := XsltOutputConflict(FC.Output)
+    else
+      Msg := XsltOutputConflict(TXPathOutputProperties(FC.NamedOutputs.Objects[I]));
+    if Msg <> '' then
     begin
+      { reported at the xsl:output that gave the property (the one of
+        the highest import precedence) }
       if I < 0 then
-        Msg := XsltOutputConflict(FC.Output)
+        L := ''
       else
-        Msg := XsltOutputConflict(TXPathOutputProperties(FC.NamedOutputs.Objects[I]));
-      if Msg <> '' then
-      begin
-        { reported at the xsl:output that gave the property (the one of
-          the highest import precedence) }
-        if I < 0 then
-          L := ''
-        else
-          L := LandrixXmlKeyToUtf8(FC.NamedOutputs[I]);
-        if Copy(Msg, 1, 14) = 'item-separator' then
-          L := L + ' item-separator'
-        else
-          L := L + ' build-tree';
-        for J := 0 to Integer(FOutputSeen.Count) - 1 do
-          if TOutputSeen(FOutputSeen[J]).Key = L then
-            Unsupported(TOutputSeen(FOutputSeen[J]).Decl.Module, TOutputSeen(FOutputSeen[J]).Decl.Element,
-              'xsl:output ' + Msg);
-        raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:output ' + Msg +
-          ' is not supported', Main.Uri, 0, 0);
-      end;
+        L := LandrixXmlKeyToUtf8(FC.NamedOutputs[I]);
+      if Copy(Msg, 1, 14) = 'item-separator' then
+        L := L + ' item-separator'
+      else
+        L := L + ' build-tree';
+      for J := 0 to Integer(FOutputSeen.Count) - 1 do
+        if TOutputSeen(FOutputSeen[J]).Key = L then
+          Unsupported(TOutputSeen(FOutputSeen[J]).Decl.Module, TOutputSeen(FOutputSeen[J]).Decl.Element,
+            'xsl:output ' + Msg);
+      raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:output ' + Msg +
+        ' is not supported', FMain.Uri, 0, 0);
     end;
-    CompileModes;
-    { the initial mode when none is given }
-    FC.DefaultMode := DefaultModeOf(Main, Main.Tree.DocumentElement);
-    ModeOf(FC.DefaultMode);
-    FC.IsPackage := FPackage;
-    CheckDeclaredModes;
-    CheckVisibility;
-    Finish;
+  end;
+  CompileModes;
+  { the initial mode when none is given }
+  FC.DefaultMode := DefaultModeOf(FMain, FMain.Tree.DocumentElement);
+  ModeOf(FC.DefaultMode);
+  FC.IsPackage := FPackage;
+  CheckDeclaredModes;
+  CheckVisibility;
+  Finish;
+end;
+
+function TCompiler.Run(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8): TXsltCompiled;
+var
+  I: Integer;
+begin
+  FC := TXsltCompiled.Create;
+  FAll := FC;
+  FTop := Self;
+  FInstances := TObjectList.Create;
+  FReading := TList.Create;
+  try
+    { read: the top-level package and the packages it uses }
+    ReadPackage(Tree, BaseUri);
+    { declare: functions, the function table, the globals' slots }
+    CollectFunctions;
+    for I := 0 to Integer(FInstances.Count) - 1 do
+      TCompiler(FInstances[I]).CollectFunctions;
+    AddModuleFunctions;
+    DeclareGlobals;
+    for I := 0 to Integer(FInstances.Count) - 1 do
+      TCompiler(FInstances[I]).DeclareGlobals;
+    FAll.GlobalCount := Integer(FAll.Globals.Count);
+    { link and compile: a package after those it uses }
+    for I := 0 to Integer(FInstances.Count) - 1 do
+    begin
+      TCompiler(FInstances[I]).Link;
+      TCompiler(FInstances[I]).CompileBodies;
+    end;
+    Link;
+    CompileBodies;
     Result := FC;
     FC := nil;
   except
@@ -9633,7 +10537,8 @@ end;
 
 function XsltCompile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
   Resolver: TLandrixXmlXsltResolver; const StaticNames: TLandrixXmlUtf8Array;
-  const StaticKinds: TLandrixXmlXPathIntArray; const StaticValues: TLandrixXmlUtf8Array): TObject;
+  const StaticKinds: TLandrixXmlXPathIntArray; const StaticValues: TLandrixXmlUtf8Array;
+  Packages: TLandrixXmlXsltPackageLibrary): TObject;
 var
   C: TCompiler;
 begin
@@ -9642,6 +10547,7 @@ begin
     C.FSuppliedNames := StaticNames;
     C.FSuppliedKinds := StaticKinds;
     C.FSuppliedValues := StaticValues;
+    C.FLibrary := Packages;
     Result := C.Run(Tree, BaseUri);
   finally
     C.Free;

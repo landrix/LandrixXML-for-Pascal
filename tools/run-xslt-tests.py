@@ -23,9 +23,12 @@ environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
 stylesheet, an initial template or mode and parameters (static ones are
 supplied before the stylesheet is loaded; the principal stylesheet may
-be a package (xsl:package, also a test package with role principal), but
-no library packages are supplied (a secondary package, of the test or
-the environment, is not provided); no initial function, no parameters
+be a package (xsl:package, also a package with role principal), the
+library packages (role secondary, of the test or the environment) go
+into the helper's package library, which reads their names and versions
+from the files (some catalog entries name them wrongly); the highest
+matching version is taken (package_version_resolution highest_version);
+no initial function, no parameters
 of the initial template in an XSLT 3.0 case, no output file or result
 variable). Left out one by one: the cases of ACCIDENTAL.
 
@@ -91,7 +94,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "7"
+HARNESS_VERSION = "8"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -220,6 +223,8 @@ class Case:
         self.xslt30 = False
         self.mode = ""
         self.params = []
+        # the library packages (files)
+        self.packages = []
         # xsl:assert evaluated (enable_assertions; the case's dependency
         # after the test set's)
         self.assertions = False
@@ -265,6 +270,11 @@ def dependency_problem(dep, case):
         if (value.strip().lower() in UNPARSED_TEXT_ENCODINGS) != satisfied:
             return kind + " " + value + ("" if satisfied else " (not)")
         return None
+    if kind == "package_version_resolution":
+        # the highest version that matches (the package library)
+        if (value.strip() == "highest_version") != satisfied:
+            return kind + " " + value + ("" if satisfied else " (not)")
+        return None
     if kind == "default_html_version":
         return None if value.strip() == "5" else "default_html_version " + value
     return kind + " " + value
@@ -281,6 +291,13 @@ def add_param(case, ch):
     except ValueError as e:
         return str(e)
     return None
+
+
+def add_package(case, path):
+    """Adds the library package file path to case (once)."""
+    path = os.path.normpath(path)
+    if path not in case.packages:
+        case.packages.append(path)
 
 
 def environment_problem(env, case):
@@ -317,6 +334,14 @@ def environment_problem(env, case):
         elif tag == "stylesheet":
             if case.stylesheet is None:
                 case.stylesheet = os.path.join(base, ch.get("file"))
+        elif tag == "package":
+            if ch.get("role") in (None, "principal"):
+                if case.stylesheet is None:
+                    case.stylesheet = os.path.join(base, ch.get("file"))
+            elif ch.get("role") == "secondary":
+                add_package(case, os.path.join(base, ch.get("file")))
+            else:
+                return "package role " + ch.get("role")
         elif tag == "param":
             problem = add_param(case, ch)
             if problem:
@@ -387,12 +412,14 @@ def plan(case, el, set_deps, envs):
             if ch.get("xml-version"):
                 return "stylesheet xml-version"
         elif tag == "package":
-            # a package as the principal stylesheet; library packages
-            # (xsl:use-package) are not supplied yet
+            # a package as the principal stylesheet, or a library package
+            # (xsl:use-package)
             if ch.get("role") in (None, "principal"):
                 case.stylesheet = os.path.join(case.dir, ch.get("file"))
+            elif ch.get("role") == "secondary":
+                add_package(case, os.path.join(case.dir, ch.get("file")))
             else:
-                return "secondary package"
+                return "package role " + ch.get("role")
         elif tag == "initial-template":
             # its parameters are not passed yet: an XSLT 3.0 case needs
             # them (an XSLT 2.0 case expects XTDE0060 for a required one,
@@ -502,6 +529,8 @@ def run_case(exe, case):
     stem = os.path.join(work, case.name)
     serialize, xml, checks = needs(case.result)
     lines = ["stylesheet " + esc(case.stylesheet)]
+    for p in case.packages:
+        lines.append("package " + esc(p))
     if case.inline_source is not None:
         with open(stem + ".source.xml", "w", encoding="utf-8", newline="") as f:
             f.write(case.inline_source)

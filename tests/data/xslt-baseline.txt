@@ -1,6 +1,8 @@
 # W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 7; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 8; written by tools/run-xslt-tests.py --update-baseline
+accept/accept-020 pass
+accept/accept-913 pass
 accessor/accessor-002 pass
 accessor/accessor-012 pass
 accessor/accessor-016 pass
@@ -1937,7 +1939,13 @@ expose/expose-001 pass
 expose/expose-001a pass
 expose/expose-001b pass
 expose/expose-001c pass
+expose/expose-002 pass
+expose/expose-003 pass
+expose/expose-004 pass
+expose/expose-006 pass
 expose/expose-007 pass
+expose/expose-008 pass
+expose/expose-009 pass
 expose/expose-901 pass
 expose/expose-902 pass
 expose/expose-903 pass
@@ -2291,6 +2299,7 @@ function-available/function-available-1017 pass
 function-lookup/function-lookup-001 pass
 function-lookup/function-lookup-002 pass
 function-lookup/function-lookup-003 pass
+function-lookup/function-lookup-004 pass
 function-lookup/function-lookup-007 pass
 function/function-0001 pass
 function/function-0002 pass
@@ -2378,6 +2387,8 @@ global-context-item/glob-cxt-item-006 pass
 global-context-item/glob-cxt-item-006err pass
 global-context-item/glob-cxt-item-007 pass
 global-context-item/glob-cxt-item-008 pass
+global-context-item/glob-cxt-item-009 pass
+global-context-item/glob-cxt-item-010 pass
 global-context-item/glob-cxt-item-011 pass
 global-context-item/glob-cxt-item-012 pass
 global-context-item/glob-cxt-item-013 pass
@@ -3869,6 +3880,11 @@ output/output-0715 pass
 output/output-0716 pass
 output/output-0717 pass
 output/output-0723 pass
+override/override-f-022 pass
+override/override-f-023 pass
+override/override-f-030 pass
+override/override-v-011 pass
+override/override-v-012 pass
 package-version/package-version-001 pass
 package-version/package-version-002 pass
 package-version/package-version-003 pass
@@ -3886,6 +3902,10 @@ package-version/package-version-016 pass
 package-version/package-version-017 pass
 package-version/package-version-018 pass
 package-version/package-version-019 pass
+package-version/package-version-101 pass
+package-version/package-version-102 pass
+package-version/package-version-103 pass
+package-version/package-version-104 pass
 package-version/package-version-900 pass
 package-version/package-version-901 pass
 package-version/package-version-902 pass
@@ -3903,6 +3923,7 @@ package/package-001 pass
 package/package-001a pass
 package/package-001b pass
 package/package-002 pass
+package/package-200 wrong-code
 package/package-902 pass
 package/package-903 pass
 package/package-904 pass
@@ -7047,6 +7068,7 @@ template/template-004 pass
 template/template-005 pass
 template/template-006 pass
 transform/transform-001 wrong-code
+transform/transform-007 wrong-code
 try/try-001 pass
 try/try-002 pass
 try/try-003 pass
@@ -7204,6 +7226,40 @@ unparsed-text-lines/unparsed-text-lines-005 pass
 unparsed-text-lines/unparsed-text-lines-006 pass
 unparsed-text/unparsed-text-17 pass
 unparsed-text/unparsed-text-19 pass
+use-package/use-package-001 pass
+use-package/use-package-002 pass
+use-package/use-package-003 pass
+use-package/use-package-004 pass
+use-package/use-package-005 pass
+use-package/use-package-006 pass
+use-package/use-package-007 pass
+use-package/use-package-101 pass
+use-package/use-package-102 pass
+use-package/use-package-103 pass
+use-package/use-package-104 pass
+use-package/use-package-105 pass
+use-package/use-package-106 pass
+use-package/use-package-107 pass
+use-package/use-package-108 pass
+use-package/use-package-108b pass
+use-package/use-package-174 pass
+use-package/use-package-176 pass
+use-package/use-package-201 pass
+use-package/use-package-202 pass
+use-package/use-package-203a pass
+use-package/use-package-204a pass
+use-package/use-package-205 pass
+use-package/use-package-206a pass
+use-package/use-package-207 pass
+use-package/use-package-208 pass
+use-package/use-package-209 pass
+use-package/use-package-210a pass
+use-package/use-package-211 pass
+use-package/use-package-212 pass
+use-package/use-package-291 pass
+use-package/use-package-292 pass
+use-package/use-package-293 pass
+use-package/use-package-294 pass
 use-package/use-package-296 pass
 use-when/use-when-0101 pass
 use-when/use-when-0102 pass

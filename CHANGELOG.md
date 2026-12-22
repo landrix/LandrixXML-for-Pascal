@@ -55,9 +55,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   processor reports XSLT 3.0; before, they were rejected as unsupported.
 - The W3C XSLT test runner enables assertions for the cases that depend
   on them (`enable_assertions`).
-- `xsl:package` as the stylesheet itself (XSLT 3.0 section 3.5; using
-  other packages with `xsl:use-package` is not supported yet and is
-  rejected as unsupported): `name`, `package-version` (its syntax is
+- `xsl:package` as the stylesheet itself (XSLT 3.0 section 3.5): `name`, `package-version` (its syntax is
   checked, `XTSE0020`) and `declared-modes` (every mode a template rule,
   `xsl:apply-templates` or `default-mode` names must then be declared
   with `xsl:mode`, `XTSE3085`). Templates, functions, variables,
@@ -74,9 +72,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xsl:expose` until the processor reports XSLT 3.0.
 - The transformer's `InitialMode` takes `#default` (the default mode)
   and `#unnamed` (the unnamed mode).
+- `xsl:use-package` (XSLT 3.0 section 3.5.2) with the new class
+  `TLandrixXmlXsltPackageLibrary` (`AddFile`, `AddStream`, `AddUtf8`,
+  `Clear`, `Count`, `Names`, `Versions`, static parameters per package
+  name and exact version with `SetStaticParameter`,
+  `SetStaticParameterXPath` and `ClearStaticParameters`) and the
+  stylesheet property `Packages`, set before loading; the stylesheet
+  keeps nothing of the library after loading. The highest version in the
+  `package-version` range is used (ranges and version order of section
+  3.5.1; `XTSE3000` if none matches, `XTSE0020` for a range that is
+  none). A used package is compiled as an instance of its own (one per
+  package, also when several packages use it), with
+  its own keys, decimal formats, output definitions, character maps,
+  `xsl:strip-space`, unnamed mode and global context item; its global
+  variables have no context item. Its public and final templates,
+  functions, variables, parameters and attribute sets become private
+  components of the using package (`XTSE3050` for another component of
+  the same kind and name, for a function also the same arity), the others are hidden. Also `XTSE3005` (a package that
+  uses itself) and `XTSE3008` (`xsl:use-package` outside the principal
+  module and the modules it includes). The parameters of library
+  packages are set with `SetParameter` and listed in `ParameterNames`
+  (once per name; not their static ones). Not supported yet: modes shared
+  between packages, `xsl:accept` and `xsl:override` (rejected as
+  unsupported) and the error `XTDE3052` for a call of an abstract
+  component of a library package. `element-available()` answers false
+  for `xsl:use-package` until the processor reports XSLT 3.0. Stylesheets that do not
+  use packages compile and run as before.
 - The W3C XSLT test runner runs the cases whose stylesheet is a package
-  and that need no other package (unless the harness leaves them out
-  for another reason, as before).
+  and the cases that use library packages (harness 8: they go into a
+  package library, whose names and versions come from the files; a case
+  that needs another choice among versions than the highest is left
+  out), unless the harness leaves them out for another reason, as
+  before.
 
 ### Changed
 

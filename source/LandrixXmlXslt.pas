@@ -62,7 +62,7 @@ type
   { Where the resources of a stylesheet come from. Resolve gets the base
     URI of the referring module or node and the reference as written; it
     returns the absolute URI (the identity of the resource: one load per
-    URI and run) and a stream the caller frees, or False if there is no
+    URI and run, per package where packages strip space differently) and a stream the caller frees, or False if there is no
     such resource. The default resolves Href against BaseUri, then looks
     the URI up in the catalog (AddFile, AddUtf8), then reads a file: URI
     from disk (for unparsed-text() and the other text functions not one
@@ -133,14 +133,89 @@ type
     property Tree: TLandrixXmlXPathTree read FTree;
   end;
 
+  { Library packages (XSLT 3.0 xsl:package) that the xsl:use-package
+    declarations of a stylesheet can name (see
+    TLandrixXmlXsltStylesheet.Packages). Add reads the principal module of
+    a package and takes its name and version from its xsl:package element
+    (the name and package-version attributes or their shadow attributes;
+    version 1 when absent); its includes, imports, use-when and static
+    variables are processed when a stylesheet that uses it is loaded,
+    with the resolver of that load, and it is compiled again for each
+    stylesheet that uses it. When several versions match an
+    xsl:use-package, the highest is used (XSLT 3.0 3.5.1 order: 1 = 1.0 =
+    1.0.0, 2.0-beta before 2.0). A stylesheet does not own the library and
+    keeps nothing of it after loading: the library may be changed or
+    freed then. Several stylesheets may load from one library at the same
+    time if it is not changed meanwhile. }
+  TLandrixXmlXsltPackageLibrary = class
+  private
+    FNames: TLandrixXmlUtf8Array;
+    FVersions: TLandrixXmlUtf8Array;
+    FBaseUris: TLandrixXmlUtf8Array;
+    FContents: TLandrixXmlUtf8Array;
+    FStaticNames: array of TLandrixXmlUtf8Array;
+    FStaticKinds: array of TLandrixXmlXPathIntArray;
+    FStaticValues: array of TLandrixXmlUtf8Array;
+    FCount: Integer;
+    procedure Add(const Content, BaseUri: TLandrixXmlUtf8);
+    function IndexOfPackage(const PackageName, PackageVersion: TLandrixXmlUtf8): Integer;
+    procedure SetStatic(const PackageName, PackageVersion, Name: TLandrixXmlUtf8; Kind: Integer;
+      const Value: TLandrixXmlUtf8);
+    function GetName(Index: Integer): TLandrixXmlUtf8;
+    function GetVersion(Index: Integer): TLandrixXmlUtf8;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    { Adds a package. Raises ELandrixXmlError for a document that is not
+      well-formed (as TLandrixXmlXsltStylesheet.LoadFromFile),
+      ELandrixXmlXsltError XTSE0150 if its document element is no
+      xsl:package and XTSE0020 for a package-version that is no version
+      number, xecInvalidArgument for a package without a name or with the
+      name and an equal version of a package added before. }
+    procedure AddFile(const FileName: string);
+    { the stream is read from its position, not freed }
+    procedure AddStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
+    procedure AddUtf8(const S, BaseUri: TLandrixXmlUtf8);
+    { removes every package (with its static parameters) }
+    procedure Clear;
+    { Static parameters (xsl:param static="yes") of the package with this
+      name and version (as Names and Versions give them; an equal version
+      in the order above counts; another raises xecInvalidArgument), used
+      whenever a stylesheet that uses this package is loaded. Names in
+      Clark notation; a name the package does not declare as a static
+      parameter is ignored. A string parameter: an xs:untypedAtomic
+      value. The static parameters of the stylesheet itself
+      (TLandrixXmlXsltStylesheet.SetStaticParameter) do not reach its
+      library packages. }
+    procedure SetStaticParameter(const PackageName, PackageVersion, Name, Value: TLandrixXmlUtf8);
+    { the value of an XPath expression (Saxon profile, no focus, the
+      namespaces xml, xs and fn) }
+    procedure SetStaticParameterXPath(const PackageName, PackageVersion, Name, Expression: TLandrixXmlUtf8);
+    procedure ClearStaticParameters(const PackageName, PackageVersion: TLandrixXmlUtf8);
+    property Count: Integer read FCount;
+    { the name (a URI) and the version (as written, '1' when absent) of
+      package Index }
+    property Names[Index: Integer]: TLandrixXmlUtf8 read GetName;
+    property Versions[Index: Integer]: TLandrixXmlUtf8 read GetVersion;
+    { internal (LandrixXmlXsltCompiler): the document of package Index as
+      added and its base URI, its static parameters (kind 0 a string, 2
+      an XPath expression) }
+    procedure GetPackage(Index: Integer; out Content, BaseUri: TLandrixXmlUtf8);
+    procedure GetStaticParameters(Index: Integer; out Names: TLandrixXmlUtf8Array;
+      out Kinds: TLandrixXmlXPathIntArray; out Values: TLandrixXmlUtf8Array);
+  end;
+
   TLandrixXmlXsltStylesheet = class
   private
     FCompiled: TObject;
+    FPackages: TLandrixXmlXsltPackageLibrary;
     FStaticNames: TLandrixXmlUtf8Array;
     { 0 a string (xs:untypedAtomic), 2 an XPath expression }
     FStaticKinds: TLandrixXmlXPathIntArray;
     FStaticValues: TLandrixXmlUtf8Array;
     procedure CheckUnloaded;
+    procedure SetPackages(Value: TLandrixXmlXsltPackageLibrary);
+    procedure Compile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8; Resolver: TLandrixXmlXsltResolver);
     procedure SetStatic(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8);
     function GetParameterCount: Integer;
     function GetParameterName(Index: Integer): TLandrixXmlUtf8;
@@ -169,8 +244,16 @@ type
       and again at the start of each run }
     procedure SetStaticParameterXPath(const Name, Expression: TLandrixXmlUtf8);
     procedure ClearStaticParameters;
-    { the global parameters (after import precedence, static ones too),
-      Clark names }
+    { The library packages xsl:use-package can name (XSLT 3.0 3.5.2), set
+      before loading (afterwards xecInvalidOperation); nil: none (a valid
+      xsl:use-package declaration is XTSE3000). Not owned; the stylesheet keeps
+      nothing of it after loading (the property is nil again after every load,
+      also a failed one). }
+    property Packages: TLandrixXmlXsltPackageLibrary read FPackages write SetPackages;
+    { the global parameters (after import precedence, static ones too;
+      also the parameters of library packages, once per name, without
+      their static ones), Clark names; Required if any parameter of the
+      name is required }
     property ParameterCount: Integer read GetParameterCount;
     property ParameterNames[Index: Integer]: TLandrixXmlUtf8 read GetParameterName;
     property ParameterRequired[Index: Integer]: Boolean read GetParameterRequired;
@@ -532,6 +615,208 @@ begin
   FColumn := AColumn;
 end;
 
+{ --- TLandrixXmlXsltPackageLibrary ----------------------------------------- }
+
+constructor TLandrixXmlXsltPackageLibrary.Create;
+begin
+  inherited Create;
+end;
+
+destructor TLandrixXmlXsltPackageLibrary.Destroy;
+begin
+  Clear;
+  inherited Destroy;
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.Add(const Content, BaseUri: TLandrixXmlUtf8);
+var
+  Tree: TLandrixXmlXPathTree;
+  Reader: TLandrixXmlReader;
+  Stream: TMemoryStream;
+  Name, Version: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Reader := TLandrixXmlReader.Create;
+    Stream := TMemoryStream.Create;
+    try
+      if Content <> '' then
+        Stream.WriteBuffer(PAnsiChar(Content)^, Length(Content));
+      Stream.Position := 0;
+      Reader.LoadFromStream(Stream);
+      Tree.LoadFromReader(Reader);
+      Tree.BaseUri := BaseUri;
+    finally
+      Stream.Free;
+      Reader.Free;
+    end;
+    XsltPackageIdentity(Tree, BaseUri, Name, Version);
+  finally
+    Tree.Free;
+  end;
+  for I := 0 to FCount - 1 do
+    if (FNames[I] = Name) and (XsltComparePackageVersions(FVersions[I], Version) = 0) then
+      raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: the library has the package ' +
+        LandrixXmlUtf8ToString(Name) + ' version ' + LandrixXmlUtf8ToString(Version) + ' already');
+  if FCount = Length(FNames) then
+  begin
+    SetLength(FNames, 2 * FCount + 4);
+    SetLength(FVersions, 2 * FCount + 4);
+    SetLength(FBaseUris, 2 * FCount + 4);
+    SetLength(FContents, 2 * FCount + 4);
+    SetLength(FStaticNames, 2 * FCount + 4);
+    SetLength(FStaticKinds, 2 * FCount + 4);
+    SetLength(FStaticValues, 2 * FCount + 4);
+  end;
+  FNames[FCount] := Name;
+  FVersions[FCount] := Version;
+  FBaseUris[FCount] := BaseUri;
+  FContents[FCount] := Content;
+  FStaticNames[FCount] := nil;
+  FStaticKinds[FCount] := nil;
+  FStaticValues[FCount] := nil;
+  Inc(FCount);
+end;
+
+{ the bytes of Stream from its position to its end }
+function StreamBytes(Stream: TStream): TLandrixXmlUtf8;
+var
+  N: Integer;
+begin
+  Result := '';
+  N := Integer(Stream.Size - Stream.Position);
+  if N <= 0 then
+    Exit;
+  SetLength(Result, N);
+  Stream.ReadBuffer(PAnsiChar(Result)^, N);
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.AddFile(const FileName: string);
+var
+  F: TFileStream;
+  Content: TLandrixXmlUtf8;
+begin
+  F := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
+  try
+    Content := StreamBytes(F);
+  finally
+    F.Free;
+  end;
+  Add(Content, LandrixXmlFileUri(FileName));
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.AddStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
+begin
+  Add(StreamBytes(Stream), BaseUri);
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.AddUtf8(const S, BaseUri: TLandrixXmlUtf8);
+begin
+  Add(S, BaseUri);
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.Clear;
+begin
+  FNames := nil;
+  FVersions := nil;
+  FBaseUris := nil;
+  FContents := nil;
+  FStaticNames := nil;
+  FStaticKinds := nil;
+  FStaticValues := nil;
+  FCount := 0;
+end;
+
+function TLandrixXmlXsltPackageLibrary.IndexOfPackage(const PackageName, PackageVersion: TLandrixXmlUtf8): Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to FCount - 1 do
+    if (FNames[I] = PackageName) and XsltIsPackageVersion(PackageVersion) and
+      (XsltComparePackageVersions(FVersions[I], PackageVersion) = 0) then
+    begin
+      Result := I;
+      Exit;
+    end;
+  raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: the library has no package ' +
+    LandrixXmlUtf8ToString(PackageName) + ' version ' + LandrixXmlUtf8ToString(PackageVersion));
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.SetStatic(const PackageName, PackageVersion, Name: TLandrixXmlUtf8;
+  Kind: Integer; const Value: TLandrixXmlUtf8);
+var
+  P, I: Integer;
+  N: TLandrixXmlUtf8;
+begin
+  P := IndexOfPackage(PackageName, PackageVersion);
+  N := LandrixXmlXsltClark(Name);
+  if N = '' then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter needs a name');
+  I := 0;
+  while (I < Integer(Length(FStaticNames[P]))) and (FStaticNames[P][I] <> N) do
+    Inc(I);
+  if I = Integer(Length(FStaticNames[P])) then
+  begin
+    SetLength(FStaticNames[P], I + 1);
+    SetLength(FStaticKinds[P], I + 1);
+    SetLength(FStaticValues[P], I + 1);
+  end;
+  FStaticNames[P][I] := N;
+  FStaticKinds[P][I] := Kind;
+  FStaticValues[P][I] := Value;
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.SetStaticParameter(const PackageName, PackageVersion, Name,
+  Value: TLandrixXmlUtf8);
+begin
+  SetStatic(PackageName, PackageVersion, Name, 0, Value);
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.SetStaticParameterXPath(const PackageName, PackageVersion, Name,
+  Expression: TLandrixXmlUtf8);
+begin
+  SetStatic(PackageName, PackageVersion, Name, 2, Expression);
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.ClearStaticParameters(const PackageName, PackageVersion: TLandrixXmlUtf8);
+var
+  P: Integer;
+begin
+  P := IndexOfPackage(PackageName, PackageVersion);
+  FStaticNames[P] := nil;
+  FStaticKinds[P] := nil;
+  FStaticValues[P] := nil;
+end;
+
+function TLandrixXmlXsltPackageLibrary.GetName(Index: Integer): TLandrixXmlUtf8;
+begin
+  if (Index < 0) or (Index >= FCount) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: no package with this index');
+  Result := FNames[Index];
+end;
+
+function TLandrixXmlXsltPackageLibrary.GetVersion(Index: Integer): TLandrixXmlUtf8;
+begin
+  if (Index < 0) or (Index >= FCount) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: no package with this index');
+  Result := FVersions[Index];
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.GetPackage(Index: Integer; out Content, BaseUri: TLandrixXmlUtf8);
+begin
+  Content := FContents[Index];
+  BaseUri := FBaseUris[Index];
+end;
+
+procedure TLandrixXmlXsltPackageLibrary.GetStaticParameters(Index: Integer; out Names: TLandrixXmlUtf8Array;
+  out Kinds: TLandrixXmlXPathIntArray; out Values: TLandrixXmlUtf8Array);
+begin
+  Names := FStaticNames[Index];
+  Kinds := FStaticKinds[Index];
+  Values := FStaticValues[Index];
+end;
+
 { --- TLandrixXmlXsltStylesheet --------------------------------------------- }
 
 destructor TLandrixXmlXsltStylesheet.Destroy;
@@ -546,6 +831,19 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'XSLT: the stylesheet is already loaded');
 end;
 
+procedure TLandrixXmlXsltStylesheet.SetPackages(Value: TLandrixXmlXsltPackageLibrary);
+begin
+  CheckUnloaded;
+  FPackages := Value;
+end;
+
+{ the compiled form of the principal module Tree; the LoadFrom* routines drop the library }
+procedure TLandrixXmlXsltStylesheet.Compile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
+  Resolver: TLandrixXmlXsltResolver);
+begin
+  FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues, FPackages);
+end;
+
 procedure TLandrixXmlXsltStylesheet.LoadFromFile(const FileName: string; Resolver: TLandrixXmlXsltResolver);
 var
   Tree: TLandrixXmlXPathTree;
@@ -554,8 +852,9 @@ begin
   Tree := TLandrixXmlXPathTree.Create;
   try
     Tree.LoadFromFile(FileName);
-    FCompiled := XsltCompile(Tree, Tree.BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues);
+    Compile(Tree, Tree.BaseUri, Resolver);
   finally
+    FPackages := nil;
     Tree.Free;
   end;
 end;
@@ -573,8 +872,9 @@ begin
     Reader.LoadFromStream(Stream);
     Tree.LoadFromReader(Reader);
     Tree.BaseUri := BaseUri;
-    FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues);
+    Compile(Tree, BaseUri, Resolver);
   finally
+    FPackages := nil;
     Reader.Free;
     Tree.Free;
   end;
@@ -590,8 +890,9 @@ begin
   try
     Tree.LoadFromUtf8(S);
     Tree.BaseUri := BaseUri;
-    FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues);
+    Compile(Tree, BaseUri, Resolver);
   finally
+    FPackages := nil;
     Tree.Free;
   end;
 end;
