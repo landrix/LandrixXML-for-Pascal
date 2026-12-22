@@ -98,7 +98,10 @@ const
   XfnUnparsedEntityUri2 = 30;
   XfnUnparsedEntityPublicId1 = 31;
   XfnUnparsedEntityPublicId2 = 32;
-  XfnFixedCount = 33;
+  { accumulator-before#1, accumulator-after#1 (XSLT 3.0 18.2.6, 18.2.7) }
+  XfnAccumulatorBefore = 33;
+  XfnAccumulatorAfter = 34;
+  XfnFixedCount = 35;
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
     document#2, static-base-uri#0, resolve-uri#1, unparsed-text#1/#2,
@@ -329,6 +332,8 @@ type
     NoEscape: Boolean;
     { xsl:copy, xsl:copy-of: copy-namespaces="no" }
     NoNamespaces: Boolean;
+    { xsl:copy-of: copy-accumulators="yes" (XSLT 3.0 18.2.10) }
+    CopyAccumulators: Boolean;
     { xskText: a text value template (expand-text="yes"; nil for literal
       text, which is Text) }
     TextAvt: TXsltAvt;
@@ -356,7 +361,9 @@ type
       it uses (an xskUseAttributeSets, owned; nil if none);
       xskUseAttributeSets: the names (Clark) and, resolved, the
       xsl:attribute-set declarations they expand to in order (TXsltTemplate
-      each, not owned) }
+      each, not owned); xskSourceDocument: Sets holds the accumulators of
+      its use-accumulators (TXsltAccumulator each, not owned), Text their
+      names (see TCompiler.UseAccumulators) }
     { a literal result element: the namespaces exclude-result-prefixes
       left out (an aliased one is copied all the same) }
     ExPrefixes: TLandrixXmlUtf8Array;
@@ -476,6 +483,11 @@ type
       attribute of the declaration in force ('' none) }
     IsDeclared: Boolean;
     DeclaredVisibility: TLandrixXmlUtf8;
+    { use-accumulators of its xsl:mode (XSLT 3.0 18.2.2): the
+      accumulators applicable to the documents of the initial match
+      selection when it is the initial mode (TXsltAccumulator each, not
+      owned; none without the attribute) }
+    Accumulators: TList;
     { the rules whose pattern names an element or attribute (by kind and
       Clark name: "e" or "a" before the Clark name), each a TList of TXsltRule
       in the order they are tried; the others in Others }
@@ -555,6 +567,43 @@ type
     destructor Destroy; override;
   end;
 
+  { one xsl:accumulator-rule (XSLT 3.0 18.2): the branches of its match
+    pattern, its phase (Post: "end", the second visit of a node) and the
+    new value: Select, or the sequence constructor in Body (TXsltInstr,
+    owned); neither: the empty sequence }
+  TXsltAccumulatorRule = class
+  public
+    Patterns: array of TLandrixXmlXPathExpression;
+    Relative: array of Boolean;
+    Post: Boolean;
+    Select: TLandrixXmlXPathExpression;
+    Body: TObjectList;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+  { an xsl:accumulator declaration (XSLT 3.0 18.2): its initial value,
+    its type (HasAs) and its rules in declaration order (the last one
+    that matches a node in a phase gives the new value); the rules run
+    in a frame of FrameSize slots with the value so far ($value) in
+    ValueSlot }
+  TXsltAccumulator = class
+  public
+    Name: TLandrixXmlUtf8;
+    Precedence: Integer;
+    Initial: TLandrixXmlXPathExpression;
+    HasAs: Boolean;
+    AsType: TLandrixXmlXPathSequenceType;
+    Rules: TObjectList;
+    ValueSlot: Integer;
+    FrameSize: Integer;
+    { a rule with phase "start" or "end" (HasPost): without one no
+      pattern is tried in that phase }
+    HasPre, HasPost: Boolean;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   TXsltCompiled = class
   public
     Globals: TObjectList;
@@ -607,6 +656,14 @@ type
     UserFunctionBase: Integer;
     { key name (Clark) -> TXsltKey, owned }
     Keys: TStringList;
+    { the accumulators of the package (XSLT 3.0 18.2; they belong to the
+      package that declares them): name (Clark) -> TXsltAccumulator, the
+      declaration of the highest import precedence; AccumulatorList holds
+      every declaration (owned). HasAccumulators (the top-level one
+      only): a package of the stylesheet declares an accumulator }
+    Accumulators: TStringList;
+    AccumulatorList: TObjectList;
+    HasAccumulators: Boolean;
     { decimal format name ('' the default) -> TXPathDecimalFormat, owned }
     DecimalFormats: TStringList;
     { the name tests of xsl:strip-space and xsl:preserve-space: kind 0 a
@@ -673,6 +730,7 @@ type
     { the declarations of the attribute set (see AttributeSets) }
     function FindAttributeSet(const Name: TLandrixXmlUtf8): TList;
     function FindKey(const Name: TLandrixXmlUtf8): TXsltKey;
+    function FindAccumulator(const Name: TLandrixXmlUtf8): TXsltAccumulator;
     { '' the default decimal format }
     function FindDecimalFormat(const Name: TLandrixXmlUtf8): TXPathDecimalFormat;
     { a named output definition }
@@ -794,6 +852,30 @@ constructor TXsltKey.Create;
 begin
   inherited Create;
   Decls := TObjectList.Create;
+end;
+
+constructor TXsltAccumulatorRule.Create;
+begin
+  inherited Create;
+  Body := TObjectList.Create;
+end;
+
+destructor TXsltAccumulatorRule.Destroy;
+begin
+  Body.Free;
+  inherited Destroy;
+end;
+
+constructor TXsltAccumulator.Create;
+begin
+  inherited Create;
+  Rules := TObjectList.Create;
+end;
+
+destructor TXsltAccumulator.Destroy;
+begin
+  Rules.Free;
+  inherited Destroy;
 end;
 
 destructor TXsltKey.Destroy;
@@ -924,7 +1006,9 @@ const
     (Name: 'unparsed-entity-uri'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
     (Name: 'unparsed-entity-uri'; Arity: 2; Flags: []; UseWhen: False; Available: False),
     (Name: 'unparsed-entity-public-id'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
-    (Name: 'unparsed-entity-public-id'; Arity: 2; Flags: []; UseWhen: False; Available: False));
+    (Name: 'unparsed-entity-public-id'; Arity: 2; Flags: []; UseWhen: False; Available: False),
+    (Name: 'accumulator-before'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False),
+    (Name: 'accumulator-after'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False));
   { the XSLT functions of the part per static base URI, by index (XfnDoc
     ...) }
   XsltModuleFunctions: array[0..XfnPerModule - 1] of TXsltFunctionInfo = (
@@ -959,7 +1043,7 @@ type
   { the XSLT elements the compiler knows, in order of their local names
     (CompareStr, for the binary search in XsltElementOf) }
   TXsltElementId = (xelNone,
-    xelAccept, xelAccumulator, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelArray, xelAssert, xelAttribute,
+    xelAccept, xelAccumulator, xelAccumulatorRule, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelArray, xelAssert, xelAttribute,
     xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCatch, xelCharacterMap, xelChoose, xelComment,
     xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelExpose, xelFallback,
     xelForEach, xelForEachGroup, xelFork, xelFunction, xelGlobalContextItem, xelIf, xelImport,
@@ -996,14 +1080,16 @@ const
     xsl:on-non-empty, xsl:where-populated, xsl:try, xsl:assert,
     xsl:fork, xsl:source-document) and the package elements xsl:package
     and xsl:expose and xsl:use-package are not Available until the
-    processor reports version 3.0 (xsl:accept and xsl:override too; a
-    template rule in xsl:override is not supported yet). }
+    processor reports version 3.0 (xsl:accept and xsl:override too), nor
+    are xsl:accumulator and xsl:accumulator-rule. }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
     (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
     (Name: 'accept'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
       Attributes: ' component names visibility '),
-    (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' name initial-value as streamable '),
+    (Name: 'accumulator-rule'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' match phase select '),
     (Name: 'analyze-string'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
       Attributes: ' select regex flags '),
     (Name: 'apply-imports'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -1314,6 +1400,7 @@ begin
   Named.Sorted := True;
   Named.Duplicates := dupError;
   Others := TList.Create;
+  Accumulators := TList.Create;
 end;
 
 destructor TXsltMode.Destroy;
@@ -1324,6 +1411,7 @@ begin
     Named.Objects[I].Free;
   Named.Free;
   Others.Free;
+  Accumulators.Free;
   inherited Destroy;
 end;
 
@@ -1375,6 +1463,9 @@ begin
   UserFunctions := TList.Create;
   Keys := TXsltStringList.Create;
   Keys.CaseSensitive := True;
+  Accumulators := TXsltStringList.Create;
+  Accumulators.CaseSensitive := True;
+  AccumulatorList := TObjectList.Create;
   DecimalFormats := TXsltStringList.Create;
   DecimalFormats.CaseSensitive := True;
   DecimalFormats.AddObject('', TXPathDecimalFormat.Create);
@@ -1410,6 +1501,8 @@ begin
   for I := 0 to Integer(Keys.Count) - 1 do
     Keys.Objects[I].Free;
   Keys.Free;
+  Accumulators.Free;
+  AccumulatorList.Free;
   for I := 0 to Integer(DecimalFormats.Count) - 1 do
     DecimalFormats.Objects[I].Free;
   DecimalFormats.Free;
@@ -1473,6 +1566,16 @@ begin
   I := Keys.IndexOf(LandrixXmlUtf8ToKey(Name));
   if I >= 0 then
     Result := TXsltKey(Keys.Objects[I]);
+end;
+
+function TXsltCompiled.FindAccumulator(const Name: TLandrixXmlUtf8): TXsltAccumulator;
+var
+  I: Integer;
+begin
+  Result := nil;
+  I := Accumulators.IndexOf(LandrixXmlUtf8ToKey(Name));
+  if I >= 0 then
+    Result := TXsltAccumulator(Accumulators.Objects[I]);
 end;
 
 function TXsltCompiled.FindDecimalFormat(const Name: TLandrixXmlUtf8): TXPathDecimalFormat;
@@ -2024,6 +2127,11 @@ type
       TDecl made for each xsl:accept (owned) }
     FAcceptTokens: TObjectList;
     FAcceptDecls: TObjectList;
+    { the xsl:accumulator declarations of the package (TDecl) and the
+      accumulator of each (TXsltAccumulator, owned by
+      FC.AccumulatorList), made by DeclareAccumulators }
+    FAccumulatorDecls: TList;
+    FAccumulators: TList;
     procedure ReadPackage(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8);
     procedure ReadUses;
     function FindLibraryPackage(D: TDecl; const Name, Range: TLandrixXmlUtf8): Integer;
@@ -2065,7 +2173,10 @@ type
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
     function ModeDeclValue(D: TDecl; const Local: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
     procedure CompileModes;
-    procedure CheckUseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8);
+    function UseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+    procedure AccumulatorsOf(const Names: TLandrixXmlUtf8; List: TList);
+    procedure DeclareAccumulators;
+    procedure CompileAccumulator(D: TDecl);
     function ContextUseOf(M: TModule; E: Integer): Integer;
     procedure CompileContextItem(M: TModule; E: Integer; Scope: TScope; T: TXsltTemplate);
     procedure CompileGlobalContextItem(D: TDecl);
@@ -2428,6 +2539,8 @@ begin
   FAccepted := TObjectList.Create;
   FAcceptTokens := TObjectList.Create;
   FAcceptDecls := TObjectList.Create;
+  FAccumulatorDecls := TList.Create;
+  FAccumulators := TList.Create;
   FOverrides := TObjectList.Create;
   FEnvDirect := TList.Create;
   FEnvForwarded := TList.Create;
@@ -2496,6 +2609,8 @@ begin
   FAccepted.Free;
   FAcceptTokens.Free;
   FAcceptDecls.Free;
+  FAccumulatorDecls.Free;
+  FAccumulators.Free;
   FReboundTemplates.Free;
   FReboundSets.Free;
   FEnvDirect.Free;
@@ -4476,41 +4591,15 @@ begin
   else if Local = 'visibility' then
     Check('public private final')
   else if Local = 'use-accumulators' then
-  begin
-    V := Collapse8(V);
-    CheckUseAccumulators(D.Module, D.Element, V);
-  end;
+    V := UseAccumulators(D.Module, D.Element, V);
   Value := V;
-end;
-
-{ A use-accumulators attribute (xsl:mode, xsl:source-document; Value
-  with collapsed white space): no accumulator is declared
-  (xsl:accumulator is not supported), so the first name is XTSE3300,
-  XTSE0280 if its prefix is undeclared (as in Saxon); #all and none are
-  the same then. }
-procedure TCompiler.CheckUseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8);
-var
-  B: TLandrixXmlUtf8;
-  K: Integer;
-begin
-  if (Value = '') or (Value = '#all') then
-    Exit;
-  B := Value;
-  K := Pos8(' ', B);
-  if K > 0 then
-    B := Copy(B, 1, K - 1);
-  K := Pos8(':', B);
-  if (Copy(B, 1, 2) <> 'Q{') and (K > 0) and IsNCName8(Copy(B, 1, K - 1)) and
-    IsNCName8(Copy(B, K + 1, MaxInt)) then
-    QNameToClark(M, E, B, False);
-  Fail(M, E, 'XTSE3300', 'no accumulator is declared: "' + LandrixXmlUtf8ToString(Value) + '"');
 end;
 
 { The xsl:mode declarations (XSLT 3.0): each attribute of a mode from the
   declaration of the highest import precedence that has it (XTSE0545 for
-  two of that precedence with different values, except streamable and
-  use-accumulators, which change nothing here: Saxon HE does not stream
-  and no accumulator is declared). An xsl:mode is empty (XTSE0260, white
+  two of that precedence with different values, except streamable, which
+  changes nothing here: nothing is streamed; use-accumulators is compared
+  as the set of names). An xsl:mode is empty (XTSE0260, white
   space xml:space keeps counts); the unnamed mode is private (XTSE0020).
   An initial mode must not say visibility="private" (Saxon; the default
   visibility does not restrict it); typed="strict" is typed="yes" without
@@ -4589,7 +4678,7 @@ begin
             end;
         end;
       Name := LandrixXmlKeyToUtf8(Names[I]);
-      for K := 2 to AttrCount - 1 do
+      for K := 1 to AttrCount - 1 do
         if Conflicts[K] <> nil then
           Fail(Conflicts[K].Module, Conflicts[K].Element, 'XTSE0545', 'two xsl:mode declarations of one import ' +
             'precedence give the mode "' + LandrixXmlUtf8ToString(Name) + '" different values of ' + AttrNames[K]);
@@ -4600,6 +4689,8 @@ begin
       Mode.NoMatchGiven := Values[2] <> '';
       Mode.FailOnMultiple := Values[3] = 'fail';
       Mode.Typed := (Values[6] = 'yes') or (Values[6] = 'lax') or (Values[6] = 'strict');
+      Mode.Accumulators.Clear;
+      AccumulatorsOf(Values[1], Mode.Accumulators);
       if Values[2] = 'deep-copy' then
         Mode.OnNoMatch := xnmDeepCopy
       else if Values[2] = 'shallow-copy' then
@@ -6936,8 +7027,12 @@ begin
       Result.HrefAvt := CompileAvt(M, E, ReqAttr(M, E, 'href'), Scope);
       if Attr(M, E, 'streamable', V) then
         YesNoAttr(M, E, 'streamable');
+      Result.Sets := TList.Create;
       if Attr(M, E, 'use-accumulators', V) then
-        CheckUseAccumulators(M, E, Collapse8(V));
+      begin
+        Result.Text := UseAccumulators(M, E, V);
+        AccumulatorsOf(Result.Text, Result.Sets);
+      end;
       if Attr(M, E, 'validation', V) then
       begin
         V := Trim8(V);
@@ -6964,6 +7059,7 @@ begin
       Result.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
       CheckSelectOnly(M, E, 'XTSE0260');
       Result.NoNamespaces := Attr(M, E, 'copy-namespaces', V) and not YesNoAttr(M, E, 'copy-namespaces');
+      Result.CopyAccumulators := YesNoAttr(M, E, 'copy-accumulators');
     end
     else if Elem = xelCopy then
     begin
@@ -8570,6 +8666,245 @@ begin
       Fail(M, E, 'XTSE0340', 'an empty pattern');
     Decl.Patterns[I] := PatternBranch(M, E, Branches[I], nil, Decl.Relative[I]);
   end;
+end;
+
+{ A use-accumulators attribute (xsl:mode, xsl:source-document; XSLT 3.0
+  18.2.2) in one form for every spelling: the names (Clark) of the
+  accumulators in codepoint order, each followed by #1; #all gives those
+  of all accumulators of the package (two xsl:mode declarations that
+  name the same accumulators do not conflict, as in Saxon:
+  tests/data/xslt mode-accumulators-equivalent). XTSE3300 for a token
+  that is no name, a name twice, #all beside a name and a name no
+  accumulator of the package has; XTSE0280 for a prefix that is not
+  declared. }
+function TCompiler.UseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  Names: TXsltStringList;
+  S, Token, Clark: TLandrixXmlUtf8;
+  K, I: Integer;
+begin
+  Result := '';
+  S := Collapse8(Value);
+  Names := TXsltStringList.Create;
+  try
+    Names.CaseSensitive := True;
+    if S = '#all' then
+    begin
+      S := '';
+      for I := 0 to Integer(FC.Accumulators.Count) - 1 do
+        Names.Add(FC.Accumulators[I]);
+    end;
+    while S <> '' do
+    begin
+      K := Pos8(' ', S);
+      if K > 0 then
+      begin
+        Token := Copy(S, 1, K - 1);
+        S := Copy(S, K + 1, MaxInt);
+      end
+      else
+      begin
+        Token := S;
+        S := '';
+      end;
+      if Token = '#all' then
+        Fail(M, E, 'XTSE3300', 'use-accumulators: #all stands alone');
+      if Copy(Token, 1, 2) = 'Q{' then
+      begin
+        K := Pos8('}', Token);
+        if (K = 0) or not IsNCName8(Copy(Token, K + 1, MaxInt)) then
+          Fail(M, E, 'XTSE3300', 'use-accumulators: not a name: "' + LandrixXmlUtf8ToString(Token) + '"');
+        Clark := XsltClarkOf(Copy(Token, 3, K - 3), Copy(Token, K + 1, MaxInt));
+      end
+      else
+      begin
+        if not IsQName8(Token) then
+          Fail(M, E, 'XTSE3300', 'use-accumulators: not a name: "' + LandrixXmlUtf8ToString(Token) + '"');
+        Clark := QNameToClark(M, E, Token, False);
+      end;
+      if Names.IndexOf(LandrixXmlUtf8ToKey(Clark)) >= 0 then
+        Fail(M, E, 'XTSE3300', 'use-accumulators names ' + LandrixXmlUtf8ToString(Token) + ' twice');
+      if FC.FindAccumulator(Clark) = nil then
+        Fail(M, E, 'XTSE3300', 'use-accumulators: the package has no accumulator ' +
+          LandrixXmlUtf8ToString(Token));
+      Names.Add(LandrixXmlUtf8ToKey(Clark));
+    end;
+    Names.Sort;
+    for I := 0 to Integer(Names.Count) - 1 do
+      Result := Result + LandrixXmlKeyToUtf8(Names[I]) + #1;
+  finally
+    Names.Free;
+  end;
+end;
+
+{ the accumulators of a use-accumulators value (as UseAccumulators gives
+  it) added to List }
+procedure TCompiler.AccumulatorsOf(const Names: TLandrixXmlUtf8; List: TList);
+var
+  S: TLandrixXmlUtf8;
+  K: Integer;
+  A: TXsltAccumulator;
+begin
+  S := Names;
+  while S <> '' do
+  begin
+    K := Pos8(#1, S);
+    A := FC.FindAccumulator(Copy(S, 1, K - 1));
+    if A <> nil then
+      List.Add(A);
+    S := Copy(S, K + 1, MaxInt);
+  end;
+end;
+
+{ The xsl:accumulator declarations of the package, before anything
+  refers to them (use-accumulators): the one of the highest import
+  precedence counts for a name (XSLT 3.0 18.2.8); XTSE3350 for two of
+  the same name and precedence unless one of a higher precedence
+  replaces both. }
+procedure TCompiler.DeclareAccumulators;
+var
+  I, K: Integer;
+  D: TDecl;
+  A, Old: TXsltAccumulator;
+  V: TLandrixXmlUtf8;
+  Dups: TList;
+begin
+  Dups := TList.Create;
+  try
+    for I := 0 to Integer(FDecls.Count) - 1 do
+    begin
+      D := TDecl(FDecls[I]);
+      if D.Simplified or not IsXsl(D.Module, D.Element, 'accumulator') then
+        Continue;
+      V := Trim8(ReqAttr(D.Module, D.Element, 'name'));
+      if not IsQName8(V) and (Copy(V, 1, 2) <> 'Q{') then
+        Fail(D.Module, D.Element, 'XTSE0020', 'the name of xsl:accumulator is not a QName: "' +
+          LandrixXmlUtf8ToString(V) + '"');
+      A := TXsltAccumulator.Create;
+      FC.AccumulatorList.Add(A);
+      FAccumulatorDecls.Add(D);
+      FAccumulators.Add(A);
+      A.Name := DeclName(D.Module, D.Element, V);
+      A.Precedence := D.Precedence;
+      K := Integer(FC.Accumulators.IndexOf(LandrixXmlUtf8ToKey(A.Name)));
+      if K < 0 then
+      begin
+        FC.Accumulators.AddObject(LandrixXmlUtf8ToKey(A.Name), A);
+        Dups.Add(nil);
+      end
+      else
+      begin
+        Old := TXsltAccumulator(FC.Accumulators.Objects[K]);
+        if A.Precedence > Old.Precedence then
+        begin
+          FC.Accumulators.Objects[K] := A;
+          Dups[K] := nil;
+        end
+        else if (A.Precedence = Old.Precedence) and (Dups[K] = nil) then
+          Dups[K] := D;
+      end;
+    end;
+    for K := 0 to Integer(Dups.Count) - 1 do
+      if Dups[K] <> nil then
+        Fail(TDecl(Dups[K]).Module, TDecl(Dups[K]).Element, 'XTSE3350', 'two accumulators named ' +
+          LandrixXmlUtf8ToString(LandrixXmlKeyToUtf8(FC.Accumulators[K])) + ' have the same import precedence');
+  finally
+    Dups.Free;
+  end;
+  if FC.Accumulators.Count > 0 then
+    FAll.HasAccumulators := True;
+end;
+
+{ xsl:accumulator (XSLT 3.0 18.2.1): the initial value and the rules
+  (xsl:accumulator-rule children only, at least one: XTSE0010). The
+  initial value, the patterns and the new values see the global
+  variables; a new value also $value, the value so far (not the
+  pattern: XPST0008). A rule has select or content (both: XTSE0010);
+  phase is start or end (XTSE0020). streamable changes nothing (nothing
+  is streamed). }
+procedure TCompiler.CompileAccumulator(D: TDecl);
+var
+  M: TModule;
+  E, C, B, I: Integer;
+  A: TXsltAccumulator;
+  R: TXsltAccumulatorRule;
+  V: TLandrixXmlUtf8;
+  Scope: TScope;
+  Branches: TLandrixXmlUtf8Array;
+  HasSelect, HasBody: Boolean;
+begin
+  M := D.Module;
+  E := D.Element;
+  Branches := nil;
+  A := TXsltAccumulator(FAccumulators[FAccumulatorDecls.IndexOf(D)]);
+  YesNoAttr(M, E, 'streamable');
+  A.HasAs := ParseType(M, E, nil, A.AsType);
+  A.Initial := Compile(M, E, ReqAttr(M, E, 'initial-value'), nil);
+  A.ValueSlot := FAll.GlobalCount;
+  A.FrameSize := FAll.GlobalCount + 1;
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'accumulator-rule') then
+    begin
+      R := TXsltAccumulatorRule.Create;
+      A.Rules.Add(R);
+      if Attr(M, C, 'phase', V) then
+      begin
+        V := Trim8(V);
+        if V = 'end' then
+          R.Post := True
+        else if V <> 'start' then
+          Fail(M, C, 'XTSE0020', 'phase is start or end, not "' + LandrixXmlUtf8ToString(V) + '"');
+      end;
+      if R.Post then
+        A.HasPost := True
+      else
+        A.HasPre := True;
+      HasBody := False;
+      B := M.Tree.FirstChild(C);
+      while B >= 0 do
+      begin
+        if (M.Tree.Kind[B] = xnkElement) or (M.Tree.Kind[B] = xnkText) and
+          ((Trim8(M.Tree.ValueUtf8(B)) <> '') or PreservesSpace(M.Tree, B)) then
+          HasBody := True;
+        B := M.Tree.NextSibling[B];
+      end;
+      HasSelect := Attr(M, C, 'select', V);
+      if HasSelect and HasBody then
+        Fail(M, C, 'XTSE0010', 'xsl:accumulator-rule has select and content');
+      Scope := TScope.Create;
+      try
+        Scope.NextSlot := A.ValueSlot + 1;
+        Scope.MaxSlot := A.ValueSlot + 1;
+        Scope.Add('value', 'value', A.ValueSlot);
+        if HasSelect then
+          R.Select := Compile(M, C, V, Scope)
+        else if HasBody then
+          CompileBody(M, C, Scope, R.Body, -1);
+        if Scope.MaxSlot > A.FrameSize then
+          A.FrameSize := Scope.MaxSlot;
+      finally
+        Scope.Free;
+      end;
+      Branches := SplitPattern(ReqAttr(M, C, 'match'));
+      FSingleBranch := Length(Branches) = 1;
+      SetLength(R.Patterns, Length(Branches));
+      SetLength(R.Relative, Length(Branches));
+      for I := 0 to Integer(Length(Branches)) - 1 do
+      begin
+        if Branches[I] = '' then
+          Fail(M, C, 'XTSE0340', 'an empty pattern');
+        R.Patterns[I] := PatternBranch(M, C, Branches[I], nil, R.Relative[I]);
+      end;
+    end
+    else if (M.Tree.Kind[C] = xnkElement) or (M.Tree.Kind[C] = xnkText) and
+      ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C)) then
+      Fail(M, E, 'XTSE0010', 'xsl:accumulator has xsl:accumulator-rule children only');
+    C := M.Tree.NextSibling[C];
+  end;
+  if A.Rules.Count = 0 then
+    Fail(M, E, 'XTSE0010', 'xsl:accumulator needs an xsl:accumulator-rule');
 end;
 
 { xsl:decimal-format: a name without prefix (format-number() gets it as a
@@ -12301,6 +12636,7 @@ var
 begin
   for I := 0 to Integer(Length(FDefaultModeNames)) - 1 do
     ModeOf(FDefaultModeNames[I]);
+  DeclareAccumulators;
   CompileGlobalBodies;
   for I := 0 to Integer(FDecls.Count) - 1 do
   begin
@@ -12334,6 +12670,8 @@ begin
       CompileNamespaceAlias(D)
     else if Elem = xelKey then
       CompileKey(D)
+    else if Elem = xelAccumulator then
+      CompileAccumulator(D)
     else if Elem = xelDecimalFormat then
       CompileDecimalFormat(D)
     else if (Elem = xelStripSpace) or (Elem = xelPreserveSpace) then

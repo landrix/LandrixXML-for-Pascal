@@ -486,7 +486,8 @@ in Saxon), `unparsed-entity-uri()` and `unparsed-entity-public-id()`
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
 `xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
-`xsl:package`, `xsl:expose`, `xsl:use-package`, `xsl:accept` and `xsl:override` while `xsl:version`
+`xsl:package`, `xsl:expose`, `xsl:use-package`, `xsl:accept`, `xsl:override`,
+`xsl:accumulator` and `xsl:accumulator-rule` while `xsl:version`
 is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
@@ -728,11 +729,68 @@ runs its content with
 the document node as the focus; both without streaming, also with
 `streamable="yes"`, as XSLT 3.0 section 19.10 allows a processor
 without streaming. `validation="strict"` and `type` are not supported
-(no schema awareness); `use-accumulators` naming an accumulator is
-`XTSE3300` (none is declared yet) (cases `context-item`,
+(no schema awareness); `use-accumulators` names the accumulators that
+apply to the document (see the accumulators below) (cases `context-item`,
 `err-context-item-*`, `global-context-item`, `err-global-context-item-*`,
 `assert-disabled`, `fork`, `source-document`,
 `err-source-document-missing`).
+Accumulators (XSLT 3.0 section 18.2, without streaming):
+`xsl:accumulator` (`name`, `initial-value`, `as`; `streamable` is
+checked and ignored) with its `xsl:accumulator-rule` children (`match`,
+`phase` `start` or `end`, `select` or a sequence constructor, the
+variable `$value` in both but not in the pattern), read with
+`accumulator-before()` and `accumulator-after()`. The values of an
+accumulator for a tree are computed with the first call for a node of
+that tree, in one pass over the tree in document order, and kept for
+the run; for a tree no call asks about, no value is computed. Of the rules that
+match a node in one phase the last one counts; of the declarations of
+one name the one of the highest import precedence (two of that
+precedence are `XTSE3350`). The initial value and the value of a rule
+are converted to the type of `as` with the function conversion rules
+(`XPTY0004` when the accumulator is first used for a tree, not when the
+stylesheet is loaded). An accumulator belongs to its package: it has no
+visibility, and one of the same name in another package is another
+accumulator.
+Every accumulator applies to every tree (temporary trees, the documents
+of `doc()` and `document()`, trees given as parameters, the source
+document of a run that starts with an initial template or function),
+with two exceptions (section 18.2.2): to the documents of the initial
+match selection (the source document of a run that starts by applying
+templates, or the trees of `SetInitialMatchSelectionXPath`) apply the
+accumulators of `use-accumulators` on the `xsl:mode` declaration of the
+initial mode (none without it), and to a document read by
+`xsl:source-document` those of its `use-accumulators` (none without
+it; `#all` for all of the package). A call for another accumulator is
+`XTDE3362`. In a stylesheet with accumulators, an `xsl:source-document`
+whose `use-accumulators` does not name all of them reads a document
+node of its own, one per list, not the node `doc()` gives for the URI
+(section 18.1: a different node where `use-accumulators` differ). 
+Two `xsl:mode` declarations of one mode and precedence that
+name the same accumulators (in any order and spelling, or `#all` for
+all of them) do not conflict, as in Saxon (case
+`mode-accumulators-equivalent`); other lists are `XTSE0545` when that
+precedence is the highest one with a `use-accumulators` for the mode
+(a declaration of a higher precedence decides otherwise).
+`copy-of()`, `snapshot()` and `xsl:copy-of` with
+`copy-accumulators="yes"` give copies with the accumulator values of
+their originals, and with the accumulators that apply to the original's
+tree (section 18.2.10), as long as the copy is a tree of its own: a copy
+written into the content of an element or document node is a part of
+that tree and has its values.
+Errors: `XTSE3300` (`use-accumulators` with a name twice, `#all` beside
+a name, or a name no accumulator of the package has), `XTDE3340` (the
+argument is no name or names no accumulator of the package),
+`XTDE3350` (no context item), `XTTE3360` (the context item is an
+attribute or no node), `XTDE3400` (a rule or the
+initial value of an accumulator needs a value of the same accumulator).
+An error in a rule or in the initial value is raised by every call for
+that accumulator and tree, also for a node before the one whose rule
+failed, as in Saxon (case `accumulator-errors`; section 18.2.5 asks for
+the error where the value depends on the failed computation).
+`element-available()` and `function-available()` answer false for the
+two elements and the two functions until the processor reports XSLT 3.0
+(cases `accumulator`, `accumulator-*`, `mode-accumulators-equivalent`,
+`err-accumulator-*`, `err-use-accumulators-*`).
 The functions of XSLT 3.0 `copy-of()` and `snapshot()` (sections 18.3
 and 18.4, without streaming) copy their nodes as `xsl:copy-of` does
 (new trees on every call, namespaces kept, base URIs kept, but a
@@ -744,7 +802,8 @@ relative one counts twice, `.../sub/sub/`, as in Saxon); a
 snapshot also copies the ancestors with their namespaces and
 attributes but no other children, and its base URIs are those of the
 originals. Other items, also arrays with the nodes they hold, are
-returned as they are; there are no accumulator values to copy.
+returned as they are. The copies keep the accumulator values of their
+originals (see the accumulators above).
 `current-output-uri()` (section 25.3.1) is the transformer's
 `BaseOutputUri` (absent if that is empty) or the URI of the
 `xsl:result-document` being evaluated, absent in stylesheet functions,
@@ -987,8 +1046,7 @@ rules. Errors: `XTSE3440` (`mode="#all"`, `#unnamed`, or no mode or
 (`xsl:apply-imports` in such a rule), `XTSE3058` (the used package has
 no mode of that name, of its own or accepted), `XTSE3060` (the mode is
 final or private there).
-Not supported with packages: `xsl:accumulator` (rejected as
-unsupported, in a used package too), a choice among the matching
+Not supported with packages: a choice among the matching
 versions of a package other than the highest, and compiled (exported)
 packages; a package is always read from its XML.
 Static parameters of a library package are set on the
@@ -1244,6 +1302,23 @@ without such a comment and on a comment without an entry.
   with UTF-16LE and the `html` method Saxon writes none (case
   `tests/data/xslt/html-utf16-bom`, our result in its `.ours` file)
   (mark `html-utf16-bom`).
+- `xsl:copy-of` with `copy-accumulators="yes"` gives every copied node
+  the accumulator values of its original, also when `select` gives
+  several nodes (XSLT 3.0 section 18.2.10); for a `select` such as
+  `a, b` Saxon computes the values in the copies (case
+  `tests/data/xslt/copy-accumulators-sequence`, our result in its
+  `.ours` file) (mark `copy-accumulators-sequence`).
+- In a stylesheet with accumulators, `xsl:source-document` whose
+  `use-accumulators` does not name all of them reads a document node of
+  its own, so `. is doc(...)` is false there (XSLT 3.0 section 18.1: a
+  different node where `use-accumulators` differ); Saxon gives the node of `doc()` (case
+  `tests/data/xslt/source-document-accumulator-node`, our result in its
+  `.ours` file) (mark `source-document-accumulator-node`).
+- `snapshot()` of a node in a tree no accumulator applies to gives a
+  copy none applies to either, `XTDE3362` as for the original and for
+  `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case
+  `tests/data/xslt/snapshot-accumulator-applicability`, our result in
+  its `.ours` file) (mark `snapshot-accumulator-applicability`).
 - An initial template whose effective version is below 3.0, started
   without initial template parameters, is `XTDE0060` when it has a
   required parameter (XSLT 2.0 section 2.3; the W3C XSLT 2.0 cases
@@ -2461,7 +2536,7 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,843 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,844 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
   library does not support (schema awareness, streaming, dynamic evaluation,
   the namespace axis, DTDs and the like) and without what the harness
@@ -2476,8 +2551,8 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  8,080 of them pass and 71 more raise an error where one is expected,
-  but with another code. 268 use an instruction or option that is not
+  8,174 of them pass and 64 more raise an error where one is expected,
+  but with another code. 184 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 57 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a

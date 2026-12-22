@@ -1,0 +1,7 @@
+<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:err="http://www.w3.org/2005/xqt-errors"
+  xmlns:a="urn:acc" exclude-result-prefixes="#all">
+<!-- phase is start or end -->
+<xsl:accumulator name="n" initial-value="0"><xsl:accumulator-rule match="fig" phase="middle" select="1"/></xsl:accumulator>
+<xsl:template match="/"><out/></xsl:template>
+</xsl:stylesheet>

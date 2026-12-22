@@ -1672,8 +1672,7 @@ end;
 procedure TestRejected;
 const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
-  Cases: array[0..18] of string = (
-    '<xsl:accumulator name="a" initial-value="0"/><xsl:template match="/"/>',
+  Cases: array[0..17] of string = (
     '<xsl:template match="/"><xsl:result-document method="json" build-tree="yes"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
     '<xsl:key name="k" match="a" use="." collation="http://www.w3.org/2013/collation/UCA"/><xsl:template match="/"/>',
@@ -3617,6 +3616,87 @@ end;
   parameters (tunnel too), the initial match selection, conflicting entry
   points, values of another entry point ignored, XTDE0060 for a version
   2.0 template without parameters. }
+{ accumulators through the API: the values belong to the trees of one run
+  (a transformer used for several sources, a tree given as a parameter),
+  and which accumulators apply to the source depends on how the run
+  starts }
+procedure TestAccumulators;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Two, Three: TLandrixXmlXPathTree;
+
+  function Run(Src: TLandrixXmlXPathTree): string;
+  begin
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Src));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  Two := TLandrixXmlXPathTree.Create;
+  Three := TLandrixXmlXPathTree.Create;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+      ' xmlns:xs="http://www.w3.org/2001/XMLSchema" exclude-result-prefixes="xs">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:param name="p" select="()"/>' +
+      '<xsl:accumulator name="n" as="xs:integer" initial-value="0">' +
+      '<xsl:accumulator-rule match="item" select="$value + 1"/>' +
+      '<xsl:accumulator-rule match="items" phase="end" select="$value * 10"/>' +
+      '</xsl:accumulator>' +
+      '<xsl:accumulator name="m" initial-value="0">' +
+      '<xsl:accumulator-rule match="item" select="$value - 1"/>' +
+      '</xsl:accumulator>' +
+      '<xsl:mode use-accumulators="n"/>' +
+      '<xsl:mode name="none"/>' +
+      '<xsl:template match="/" mode="#all" name="main">' +
+      '<r n="{accumulator-after(''n'')}" last="{(//item)[last()]/accumulator-before(''n'')}"' +
+      ' p="{$p/accumulator-after(''n'')}" pm="{$p/accumulator-after(''m'')}"/>' +
+      '</xsl:template>' +
+      '<xsl:template match="item" mode="#all"><i m="{accumulator-after(''m'')}"/></xsl:template>' +
+      '</xsl:stylesheet>'), U('urn:test'));
+    Two.LoadFromUtf8(U('<items><item/><item/></items>'));
+    Three.LoadFromUtf8(U('<items><item/><item/><item/></items>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckEqualsStr('<r n="20" last="2" p="" pm=""/>', Run(Two), 'the source document');
+    CheckEqualsStr('<r n="30" last="3" p="" pm=""/>', Run(Three), 'another source, the same transformer');
+    CheckEqualsStr('<r n="20" last="2" p="" pm=""/>', Run(Two), 'the first source again');
+    { every accumulator applies to a tree given as a parameter }
+    T.SetParameterTree(U('p'), Three);
+    CheckEqualsStr('<r n="20" last="2" p="30" pm="-3"/>', Run(Two), 'a parameter tree');
+    T.ClearParameters;
+    { an initial mode without use-accumulators: none applies }
+    T.InitialMode := U('none');
+    CheckEqualsStr('error XTDE3362', Run(Two), 'a mode without use-accumulators');
+    T.InitialMode := U('');
+    { an initial template: the source is the global context item only,
+      every accumulator applies }
+    T.InitialTemplate := U('main');
+    T.SetParameterTree(U('p'), Two);
+    CheckEqualsStr('<r n="20" last="2" p="20" pm="-2"/>', Run(Two), 'an initial template');
+    T.ClearParameters;
+    CheckEqualsStr('error XTDE3350', Run(nil), 'no context item');
+    T.InitialTemplate := U('');
+    { an initial match selection: the accumulators of the initial mode for
+      the tree of each selected node }
+    T.SetInitialMatchSelectionXPath(U('//item[2]'));
+    CheckEqualsStr('error XTDE3362', Run(Two), 'a selected node');
+    Check(not XsltElementAvailable(U('accumulator-rule')), 'xsl:accumulator-rule is not reported yet');
+  finally
+    T.Free;
+    Three.Free;
+    Two.Free;
+    Sheet.Free;
+  end;
+end;
+
 procedure TestInvocation;
 var
   Sheet, Old: TLandrixXmlXsltStylesheet;
@@ -3806,6 +3886,7 @@ begin
   RegisterTest('Xslt.Accept', TestAccept);
   RegisterTest('Xslt.Override', TestOverride);
   RegisterTest('Xslt.ModeOverride', TestModeOverride);
+  RegisterTest('Xslt.Accumulators', TestAccumulators);
 end;
 
 end.

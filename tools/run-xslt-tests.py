@@ -99,7 +99,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "10"
+HARNESS_VERSION = "11"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -288,6 +288,9 @@ def dependency_problem(dep, case):
         if (value.strip() == "highest_version") != satisfied:
             return kind + " " + value + ("" if satisfied else " (not)")
         return None
+    if kind == "detect_accumulator_cycles":
+        # an accumulator that needs its own values is XTDE3400
+        return None if satisfied else kind + " (not)"
     if kind == "default_html_version":
         return None if value.strip() == "5" else "default_html_version " + value
     return kind + " " + value

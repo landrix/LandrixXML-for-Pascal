@@ -62,7 +62,9 @@ type
   { Where the resources of a stylesheet come from. Resolve gets the base
     URI of the referring module or node and the reference as written; it
     returns the absolute URI (the identity of the resource: one load per
-    URI and run, per package where packages strip space differently;
+    URI and run, per package where packages strip space differently and
+    once more for each use-accumulators list of xsl:source-document
+    that does not name every accumulator;
     stream-available() and the parameter-document of xsl:result-document,
     read each time the instruction runs, open it outside that cache;
     xrkDocument also for parameter-document, of xsl:output when the

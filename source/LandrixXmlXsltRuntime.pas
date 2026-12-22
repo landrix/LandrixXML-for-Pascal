@@ -269,8 +269,10 @@ type
     A, B, C, D: TLandrixXmlUtf8;
     Item: TLandrixXmlXPathItem;
     { AddItem, CopyItem: copy-namespaces="no" of the instruction that gave
-      the item (TRun.FNoNamespaces), restored when it is passed on }
+      the item (TRun.FNoNamespaces), restored when it is passed on; the
+      same for copy-accumulators="yes" (TRun.FCopyAccumulators) }
     NoNamespaces: Boolean;
+    CopyAccumulators: Boolean;
     { bekCall: the index of an instruction (see TRun.DoConditional) }
     Index: Integer;
   end;
@@ -538,6 +540,23 @@ type
       functions) }
     FDateTypes: array[TXPathDateKind] of TLandrixXmlXPathSequenceType;
     FStringType, FOptionalStringType, FIntegerType: TLandrixXmlXPathSequenceType;
+    { accumulators (XSLT 3.0 18.2): what the run knows about a tree, by
+      the number of the tree (TAccumulatorTree, owned; nil: nothing, all
+      accumulators are applicable and none has values yet); the number
+      of accumulators of all packages; xsl:copy-of
+      copy-accumulators="yes", copy-of() and snapshot(): a node copied at
+      the top of a sequence keeps the values of its original (only set
+      when the stylesheet has accumulators) }
+    FAccumulatorTrees: array of TObject;
+    FAccumulatorCount: Integer;
+    FCopyAccumulators: Boolean;
+    function AccumulatorTree(Number: Integer): TObject;
+    procedure RestrictAccumulators(Node: Integer; Allowed: TList);
+    procedure NoteCopyRange(Copy, Count, Original: Integer);
+    procedure NoteCopy(Copy, Original: Integer);
+    function AccumulatorValues(A: TXsltAccumulator; Root: Integer): TObject;
+    function AccumulatorFunction(After: Boolean; const NameArg: TLandrixXmlXPathSequence;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function FormatDate(Kind: TXPathDateKind; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function AtomKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function ExactNumber(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
@@ -580,7 +599,8 @@ type
     function PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     function OpenResource(Kind: TLandrixXmlXsltResourceKind; const Base, Href: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
-    function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled): Integer;
+    function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled;
+      const KeyPrefix: string = ''): Integer;
     function TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
     function Cached(List: TStringList; const Key: string): TCachedResource;
     function Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
@@ -1741,7 +1761,10 @@ begin
     own through this receiver }
   if not (Tree.Kind[It.Node - B] in [xnkDocument, xnkElement]) then
   begin
+    B := FItems.Count;
     FRun.CopyNode(It.Node, Self);
+    if FRun.FCopyAccumulators and (FItems.Count = B + 1) and (FItems.Items[B].Kind = xikNode) then
+      FRun.NoteCopy(FItems.Items[B].Node, It.Node);
     Exit;
   end;
   { a copy: a new tree (a document stays a document) }
@@ -1767,6 +1790,8 @@ begin
     raise;
   end;
   B := FRun.AddTree(T);
+  if FRun.FCopyAccumulators then
+    FRun.NoteCopy(B, It.Node);
   LandrixXmlXPathAppend(FItems, LandrixXmlXPathNodeItem(B).Items[0]);
 end;
 
@@ -1920,6 +1945,7 @@ begin
     N := Add(bekAddItem);
     FEvents[N].Item := It;
     FEvents[N].NoNamespaces := FRun.FNoNamespaces;
+    FEvents[N].CopyAccumulators := FRun.FCopyAccumulators;
   end;
 end;
 
@@ -1934,6 +1960,7 @@ begin
     N := Add(bekCopyItem);
     FEvents[N].Item := It;
     FEvents[N].NoNamespaces := FRun.FNoNamespaces;
+    FEvents[N].CopyAccumulators := FRun.FCopyAccumulators;
   end;
 end;
 
@@ -2057,7 +2084,7 @@ end;
 
 procedure TBufferReceiver.Replay(I: Integer);
 var
-  Saved: Boolean;
+  Saved, SavedAccumulators: Boolean;
 begin
   case FEvents[I].Kind of
     bekStartElement:
@@ -2081,7 +2108,9 @@ begin
     bekAddItem, bekCopyItem:
       begin
         Saved := FRun.FNoNamespaces;
+        SavedAccumulators := FRun.FCopyAccumulators;
         FRun.FNoNamespaces := FEvents[I].NoNamespaces;
+        FRun.FCopyAccumulators := FEvents[I].CopyAccumulators;
         try
           if FEvents[I].Kind = bekAddItem then
             FTarget.AddItem(FEvents[I].Item)
@@ -2089,6 +2118,7 @@ begin
             FTarget.CopyItem(FEvents[I].Item);
         finally
           FRun.FNoNamespaces := Saved;
+          FRun.FCopyAccumulators := SavedAccumulators;
         end;
       end;
     bekNextBase:
@@ -2453,6 +2483,58 @@ type
     destructor Destroy; override;
   end;
 
+type
+  { the values of an accumulator for the nodes of one tree (XSLT 3.0
+    18.2.4), by the number of the node in the tree (none for an
+    attribute): after the first visit (Pre) and after the second (Post).
+    Building: being computed (a rule that asks for a value of the same
+    accumulator in the tree: XTDE3400). Failed: a rule or the initial
+    value raised an error, which every call for the tree raises again,
+    also for a node before the failing one: as in Saxon
+    (tests/data/xslt accumulator-errors); XSLT 3.0 18.2.5 asks for the
+    error only where the value depends on the failed computation }
+  TAccumulatorValues = class
+  public
+    Accumulator: TXsltAccumulator;
+    Building: Boolean;
+    Failed: Boolean;
+    ErrorCode: TLandrixXmlErrorCode;
+    ErrorXPath: string;
+    ErrorText: string;
+    Pre, Post: array of TLandrixXmlXPathSequence;
+  end;
+
+  { the accumulators of one tree: the values computed so far
+    (TAccumulatorValues, owned); Restricted: only the accumulators in
+    Allowed are applicable (XSLT 3.0 18.2.2; else all are); the nodes
+    copied from another tree with their accumulator values (18.2.10):
+    Counts[I] nodes from Firsts[I] on (numbers in the tree) stand for the
+    nodes from Origins[I] on (a node number of the evaluator) }
+  TAccumulatorTree = class
+  public
+    Values: TObjectList;
+    Restricted: Boolean;
+    Allowed: TList;
+    Firsts, Counts, Origins: array of Integer;
+    RangeCount: Integer;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+constructor TAccumulatorTree.Create;
+begin
+  inherited Create;
+  Values := TObjectList.Create;
+  Allowed := TList.Create;
+end;
+
+destructor TAccumulatorTree.Destroy;
+begin
+  Values.Free;
+  Allowed.Free;
+  inherited Destroy;
+end;
+
 procedure TKeyNodes.Add(Node: Integer);
 begin
   if (Count > 0) and (Nodes[Count - 1] = Node) then
@@ -2555,7 +2637,9 @@ const
     'function(xs:string) as xs:anyURI',
     'function(xs:string, node()) as xs:anyURI',
     'function(xs:string) as xs:string',
-    'function(xs:string, node()) as xs:string');
+    'function(xs:string, node()) as xs:string',
+    'function(xs:string) as item()*',
+    'function(xs:string) as item()*');
   { the same for the functions of each module (doc, document and the
     others resolve against its base URI) }
   XsltModuleSignatures: array[0..XfnPerModule - 1] of string = (
@@ -2759,10 +2843,17 @@ begin
   FEvaluator.ImplicitTimeZone := Settings.ImplicitTimeZone;
   if Settings.HasClock then
     FEvaluator.CurrentDateTime := Settings.Clock;
+  FAccumulatorCount := Integer(FC.Accumulators.Count);
+  for I := 0 to Integer(FC.Parts.Count) - 1 do
+    Inc(FAccumulatorCount, Integer(TXsltCompiled(FC.Parts[I]).Accumulators.Count));
 end;
 
 destructor TRun.Destroy;
+var
+  I: Integer;
 begin
+  for I := 0 to Integer(Length(FAccumulatorTrees)) - 1 do
+    FAccumulatorTrees[I].Free;
   if FOwnResolver then
     FResolver.Free;
   FDocUris.Free;
@@ -2828,7 +2919,9 @@ end;
   shared by every call the resolver answers with that URI (UriKey,
   successes only). A failure (none found, a stream or parse error) and a
   resource under an empty URI stand for their call only. The prefixes
-  keep the two kinds apart. }
+  keep the two kinds apart (and xsl:source-document with a
+  use-accumulators list that is not all accumulators has a prefix of
+  its own, see DoSourceDocument: its document is read again). }
 function CallKey(const Href, Base: TLandrixXmlUtf8): string;
 begin
   Result := 'c' + IntToStr(Length(Base)) + ':' + LandrixXmlUtf8ToKey(Base) + LandrixXmlUtf8ToKey(Href);
@@ -2859,8 +2952,10 @@ end;
 
 { The node number of the document Href (relative to Base), read once per
   call and per URI (see CallKey); -1 if it is not available (Available)
-  or else FODC0002. }
-function TRun.LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled): Integer;
+  or else FODC0002. KeyPrefix: a prefix of the keys, for documents that
+  are trees of their own (xsl:source-document with its accumulators). }
+function TRun.LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled;
+  const KeyPrefix: string = ''): Integer;
 var
   Uri: TLandrixXmlUtf8;
   Call, Prefix: string;
@@ -2873,9 +2968,9 @@ begin
   Content := nil;
   { a library package strips with its own xsl:strip-space (XSLT 3.0
     4.3): its documents are other trees when either side strips }
-  Prefix := '';
+  Prefix := KeyPrefix;
   if (Part <> FC) and (Part.HasStrip or FC.HasStrip) then
-    Prefix := IntToStr(Part.PartIndex) + '|';
+    Prefix := Prefix + IntToStr(Part.PartIndex) + '|';
   Call := Prefix + CallKey(Href, Base);
   Entry := Cached(FDocUris, Call);
   if Entry = nil then
@@ -3271,7 +3366,8 @@ begin
             A[I] := FirstStringSeq(A[I]);
       end;
     XfnSystemProperty, XfnFunctionAvailable1, XfnElementAvailable, XfnFunctionAvailable2, XfnTypeAvailable,
-    XfnUnparsedEntityUri1, XfnUnparsedEntityUri2, XfnUnparsedEntityPublicId1, XfnUnparsedEntityPublicId2:
+    XfnUnparsedEntityUri1, XfnUnparsedEntityUri2, XfnUnparsedEntityPublicId1, XfnUnparsedEntityPublicId2,
+    XfnAccumulatorBefore, XfnAccumulatorAfter:
       A[0] := FirstStringSeq(A[0]);
     XfnStreamAvailable:
       { the URI stays empty if it is }
@@ -3431,6 +3527,8 @@ begin
         Result := StreamAvailable(Evaluator, Args[0]);
     XfnUnparsedEntityUri1, XfnUnparsedEntityUri2, XfnUnparsedEntityPublicId1, XfnUnparsedEntityPublicId2:
       Result := UnparsedEntity(Def.Tag, Args, Focus);
+    XfnAccumulatorBefore, XfnAccumulatorAfter:
+      Result := AccumulatorFunction(Def.Tag = XfnAccumulatorAfter, Args[0], Focus);
     XfnTypeAvailable:
       if High(Args) >= 0 then
       begin
@@ -3969,17 +4067,19 @@ end;
   node copied as xsl:copy-of copies it (copy-namespaces="yes"; a new tree
   per node, also for two copies of one node), for snapshot() with its
   ancestors (SnapshotNode); any other item as it is (an array with the
-  nodes it holds, as xsl:copy-of). No accumulator values are copied (there
-  are no accumulators). }
+  nodes it holds, as xsl:copy-of). The copies have the accumulator values
+  of their originals (XSLT 3.0 18.2.10; NoteCopy). }
 function TRun.CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean): TLandrixXmlXPathSequence;
 var
   Seq: TSequenceReceiver;
   I: Integer;
-  SavedNoNamespaces: Boolean;
+  SavedNoNamespaces, SavedAccumulators: Boolean;
 begin
   Result := LandrixXmlXPathEmpty;
   SavedNoNamespaces := FNoNamespaces;
   FNoNamespaces := False;
+  SavedAccumulators := FCopyAccumulators;
+  FCopyAccumulators := FC.HasAccumulators;
   Seq := TSequenceReceiver.Create(Self);
   try
     { a copied xml:base resolved against the static base URI of the call,
@@ -3995,6 +4095,7 @@ begin
   finally
     Seq.Free;
     FNoNamespaces := SavedNoNamespaces;
+    FCopyAccumulators := SavedAccumulators;
   end;
 end;
 
@@ -4004,12 +4105,16 @@ end;
   returned (of an attribute: the attribute of the parent's copy). A node
   without a parent: a deep copy. The base URIs are those of the
   originals (the tree's, with the xml:base attributes of the copied
-  ancestors). }
+  ancestors), the accumulator values too (of the node and its
+  descendants and of the ancestors), and the accumulators applicable to
+  the original's tree (18.2.10; Saxon gives a value where none is
+  applicable to it. Saxon difference:
+  snapshot-accumulator-applicability). }
 function TRun.SnapshotNode(Node: Integer): Integer;
 var
   Tree, T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
-  B, L, P, I, A, Cur, Levels: Integer;
+  B, L, P, I, A, Cur, Levels, Original: Integer;
   Chain: array of Integer;
   IsDoc: Boolean;
   Prefixes, Uris: TLandrixXmlUtf8Array;
@@ -4067,6 +4172,7 @@ begin
     T.Free;
     raise;
   end;
+  Original := B;
   B := AddTree(T);
   { down the copied ancestors (one child each) to the parent's copy }
   Cur := 0;
@@ -4074,6 +4180,20 @@ begin
     Dec(Levels);
   for I := 1 to Levels do
     Cur := T.FirstChild(Cur);
+  if FC.HasAccumulators then
+  begin
+    { each copied ancestor (the topmost is node 0) stands for its
+      original, the copy of the node for the node }
+    A := 0;
+    for I := Integer(Length(Chain)) - 1 downto 0 do
+    begin
+      if I < Integer(Length(Chain)) - 1 then
+        A := T.FirstChild(A);
+      NoteCopyRange(B + A, 1, Original + Chain[I]);
+    end;
+    if Tree.Kind[L] <> xnkAttribute then
+      NoteCopy(B + T.FirstChild(Cur), Node);
+  end;
   if Tree.Kind[L] = xnkAttribute then
   begin
     for A := Cur + 1 to Cur + T.AttributeCount[Cur] do
@@ -6531,12 +6651,14 @@ procedure TRun.DoSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
 var
   S: TLandrixXmlXPathSequence;
   I: Integer;
-  Saved: Boolean;
+  Saved, SavedAccumulators: Boolean;
 begin
   S := Eval(Instr, Instr.Select, Focus);
   R.SetCopyBase(Instr.BaseUri);
   Saved := FNoNamespaces;
   FNoNamespaces := Instr.NoNamespaces;
+  SavedAccumulators := FCopyAccumulators;
+  FCopyAccumulators := Instr.CopyAccumulators and FC.HasAccumulators;
   try
     for I := 0 to Integer(S.Count) - 1 do
     begin
@@ -6548,6 +6670,7 @@ begin
     end;
   finally
     FNoNamespaces := Saved;
+    FCopyAccumulators := SavedAccumulators;
   end;
 end;
 
@@ -7126,17 +7249,30 @@ procedure TRun.DoSourceDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPath
 var
   Href: TLandrixXmlUtf8;
   N: Integer;
+  Restricted: Boolean;
+  KeyPrefix: string;
 begin
   Href := EvalAvt(Instr, Instr.HrefAvt, Focus);
   N := -1;
+  { the accumulators of use-accumulators are applicable to the document
+    (XSLT 3.0 18.2.2): unless these are all, a tree of its own (per
+    package and list), not the one doc() and document() share (18.1: a
+    different node where use-accumulators differ; Saxon gives the node
+    of doc(). Saxon difference: source-document-accumulator-node) }
+  Restricted := FC.HasAccumulators and (Instr.Sets <> nil) and (Instr.Sets.Count < FAccumulatorCount);
+  KeyPrefix := '';
+  if Restricted then
+    KeyPrefix := 'a' + IntToStr(InstrPart(Instr).PartIndex) + ':' + LandrixXmlUtf8ToKey(Instr.Text) + '|';
   try
-    N := LoadDocument(Href, Instr.BaseUri, False, InstrPart(Instr));
+    N := LoadDocument(Href, Instr.BaseUri, False, InstrPart(Instr), KeyPrefix);
   except
     on E: ELandrixXmlXsltError do
       raise;
     on E: ELandrixXmlXPathError do
       Located(Instr, E);
   end;
+  if Restricted then
+    RestrictAccumulators(N, Instr.Sets);
   Exec(Instr.Body, NodeFocus(N, 1, 1), Mode, R);
 end;
 
@@ -8237,6 +8373,327 @@ begin
     LandrixXmlXPathAppend(Result, LandrixXmlXPathNodeItem(Found[I]).Items[0]);
 end;
 
+{ what the run keeps about the accumulators of the tree with this number
+  (made on first use) }
+function TRun.AccumulatorTree(Number: Integer): TObject;
+begin
+  if Number >= Length(FAccumulatorTrees) then
+    SetLength(FAccumulatorTrees, 2 * Number + 8);
+  if FAccumulatorTrees[Number] = nil then
+    FAccumulatorTrees[Number] := TAccumulatorTree.Create;
+  Result := FAccumulatorTrees[Number];
+end;
+
+{ only the accumulators in Allowed are applicable to the tree of Node
+  (XSLT 3.0 18.2.2) }
+procedure TRun.RestrictAccumulators(Node: Integer; Allowed: TList);
+var
+  T: TAccumulatorTree;
+  I: Integer;
+begin
+  T := TAccumulatorTree(AccumulatorTree(FEvaluator.TreeNumber(Node)));
+  T.Restricted := True;
+  T.Allowed.Clear;
+  for I := 0 to Integer(Allowed.Count) - 1 do
+    T.Allowed.Add(Allowed[I]);
+end;
+
+{ Count nodes from the node Copy on are copies of the nodes from
+  Original on (in document order, attributes included) and have their
+  accumulator values (XSLT 3.0 18.2.10) }
+procedure TRun.NoteCopyRange(Copy, Count, Original: Integer);
+var
+  T: TAccumulatorTree;
+  B: Integer;
+begin
+  FEvaluator.TreeOfNode(Copy, B);
+  T := TAccumulatorTree(AccumulatorTree(FEvaluator.TreeNumber(Copy)));
+  if T.RangeCount = Length(T.Firsts) then
+  begin
+    SetLength(T.Firsts, 2 * T.RangeCount + 2);
+    SetLength(T.Counts, 2 * T.RangeCount + 2);
+    SetLength(T.Origins, 2 * T.RangeCount + 2);
+  end;
+  T.Firsts[T.RangeCount] := Copy - B;
+  T.Counts[T.RangeCount] := Count;
+  T.Origins[T.RangeCount] := Original;
+  Inc(T.RangeCount);
+end;
+
+{ the node Copy is a deep copy of the node Original: node by node, if
+  both subtrees have the same number of nodes (a copy never has another
+  one; if it had, its values would be computed in its own tree). Every
+  node xsl:copy-of copy-accumulators="yes" copies is noted, also when
+  its select gives several (XSLT 3.0 18.2.10; for a select such as
+  "a, b" Saxon computes the values in the copies. Saxon difference:
+  copy-accumulators-sequence) }
+procedure TRun.NoteCopy(Copy, Original: Integer);
+var
+  T, O: TLandrixXmlXPathTree;
+  B, OB, N: Integer;
+begin
+  T := FEvaluator.TreeOfNode(Copy, B);
+  O := FEvaluator.TreeOfNode(Original, OB);
+  N := T.SubtreeEnd[Copy - B] - (Copy - B) + 1;
+  if N = O.SubtreeEnd[Original - OB] - (Original - OB) + 1 then
+    NoteCopyRange(Copy, N, Original);
+end;
+
+{ The values of accumulator A in the tree whose first node is Root
+  (XSLT 3.0 18.2.4), computed on first use in one traversal: the initial
+  value with the root as the focus, then every node that is no attribute
+  twice in document order, before and after its descendants; at each
+  visit the last rule of the phase whose pattern matches the node gives
+  the new value (the node as the focus and as current(), $value the
+  value so far), converted to the type of the accumulator. An error of
+  the initial value or of a rule is kept and raised by every call for
+  the tree, also for a node before the failing one, as in Saxon
+  (tests/data/xslt accumulator-errors; 18.2.5); XTDE3400 for an
+  accumulator that needs its own values. }
+function TRun.AccumulatorValues(A: TXsltAccumulator; Root: Integer): TObject;
+var
+  AT: TAccumulatorTree;
+  V: TAccumulatorValues;
+  T: TLandrixXmlXPathTree;
+  B, I, Depth: Integer;
+  Stack: array of Integer;
+  Value: TLandrixXmlXPathSequence;
+  SavedNode: Integer;
+  SavedCurrent: TLandrixXmlXPathSequence;
+  SavedRegex, SavedGroupActive: Boolean;
+  SavedRule: TXsltRule;
+  Name: string;
+
+  { takes the unfinished values out of the tree's list (and frees them) }
+  procedure Drop;
+  var
+    K: Integer;
+  begin
+    K := Integer(AT.Values.Count) - 1;
+    while (K >= 0) and (AT.Values[K] <> V) do
+      Dec(K);
+    if K >= 0 then
+      AT.Values.Delete(K);
+  end;
+
+  procedure Convert;
+  begin
+    if A.HasAs then
+      Value := FEvaluator.ConvertSequence(Value, A.AsType, 'the accumulator ' + Name);
+  end;
+
+  procedure Visit(Node: Integer; Post: Boolean);
+  var
+    R, P: Integer;
+    Rule: TXsltAccumulatorRule;
+    Matched: Boolean;
+  begin
+    if (Post and A.HasPost) or (not Post and A.HasPre) then
+      for R := Integer(A.Rules.Count) - 1 downto 0 do
+      begin
+        Rule := TXsltAccumulatorRule(A.Rules[R]);
+        if Rule.Post <> Post then
+          Continue;
+        { current() in the pattern and the new value is the node }
+        FEvaluator.CurrentNode := Node + B;
+        FCurrent := LandrixXmlXPathEmpty;
+        Matched := False;
+        for P := 0 to Integer(Length(Rule.Patterns)) - 1 do
+          if PatternMatches(Rule.Patterns[P], Node + B, Rule.Relative[P]) then
+          begin
+            Matched := True;
+            Break;
+          end;
+        if not Matched then
+          Continue;
+        FEvaluator.PushFrame(A.FrameSize);
+        try
+          FEvaluator.BindOwnValue(A.ValueSlot, Value);
+          if Rule.Select <> nil then
+            Value := FEvaluator.EvaluateInFocus(Rule.Select, NodeFocus(Node + B, 1, 1))
+          else if Rule.Body.Count > 0 then
+            Value := TemporarySequence(Rule.Body, NodeFocus(Node + B, 1, 1), BodyMode(Rule.Body))
+          else
+            Value := LandrixXmlXPathEmpty;
+        finally
+          FEvaluator.PopFrame;
+        end;
+        Convert;
+        Break;
+      end;
+    if Post then
+      V.Post[Node] := Value
+    else
+      V.Pre[Node] := Value;
+  end;
+
+begin
+  Stack := nil;
+  Name := LandrixXmlUtf8ToString(A.Name);
+  AT := TAccumulatorTree(AccumulatorTree(FEvaluator.TreeNumber(Root)));
+  for I := 0 to Integer(AT.Values.Count) - 1 do
+  begin
+    V := TAccumulatorValues(AT.Values[I]);
+    if V.Accumulator = A then
+    begin
+      if V.Building then
+        raise ELandrixXmlXPathError.CreateXPath('XTDE3400', 'the accumulator ' + Name +
+          ' needs its own values');
+      if V.Failed then
+        raise ELandrixXmlXPathError.CreateXPathAt(V.ErrorCode, V.ErrorXPath, V.ErrorText, 0, 0);
+      Result := V;
+      Exit;
+    end;
+  end;
+  V := TAccumulatorValues.Create;
+  AT.Values.Add(V);
+  V.Accumulator := A;
+  V.Building := True;
+  Result := V;
+  T := FEvaluator.TreeOfNode(Root, B);
+  SetLength(V.Pre, T.Count);
+  SetLength(V.Post, T.Count);
+  SavedNode := FEvaluator.CurrentNode;
+  SavedCurrent := FCurrent;
+  { as for a key: no captured substrings, no current template rule and
+    no current group in the rules }
+  SavedRegex := FRegexActive;
+  FRegexActive := False;
+  SavedRule := FRule;
+  FRule := nil;
+  SavedGroupActive := FGroupActive;
+  FGroupActive := False;
+  try
+    try
+      FEvaluator.CurrentNode := B;
+      FCurrent := LandrixXmlXPathEmpty;
+      Value := FEvaluator.EvaluateInFocus(A.Initial, NodeFocus(B, 1, 1));
+      Convert;
+      Depth := 0;
+      for I := 0 to T.Count - 1 do
+      begin
+        if T.Kind[I] = xnkAttribute then
+          Continue;
+        { the second visit of the nodes that end before this one }
+        while (Depth > 0) and (T.SubtreeEnd[Stack[Depth - 1]] < I) do
+        begin
+          Dec(Depth);
+          Visit(Stack[Depth], True);
+        end;
+        Visit(I, False);
+        if Depth = Length(Stack) then
+          SetLength(Stack, 2 * Depth + 16);
+        Stack[Depth] := I;
+        Inc(Depth);
+      end;
+      while Depth > 0 do
+      begin
+        Dec(Depth);
+        Visit(Stack[Depth], True);
+      end;
+      V.Building := False;
+    except
+      on E: ELandrixXmlXPathError do
+      begin
+        { a resource limit is no error of the accumulator: not kept }
+        if E.Code = xecLimit then
+          Drop
+        else
+        begin
+          V.Building := False;
+          V.Failed := True;
+          V.ErrorCode := E.Code;
+          V.ErrorXPath := E.XPathCode;
+          V.ErrorText := System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
+          V.Pre := nil;
+          V.Post := nil;
+        end;
+        raise;
+      end;
+      else
+      begin
+        Drop;
+        raise;
+      end;
+    end;
+  finally
+    FEvaluator.CurrentNode := SavedNode;
+    FCurrent := SavedCurrent;
+    FRegexActive := SavedRegex;
+    FRule := SavedRule;
+    FGroupActive := SavedGroupActive;
+  end;
+end;
+
+{ accumulator-before(name) and accumulator-after(name) (XSLT 3.0 18.2.6,
+  18.2.7): the value of the accumulator of the calling package at the
+  context node after its first or second visit. XTDE3340 for a name that
+  is none or names no accumulator, XTDE3350 without a context item,
+  XTTE3360 for one that is no node or an attribute, XTDE3362 for an
+  accumulator that is not applicable to the tree of the node. A node
+  copied with its accumulator values (NoteCopy) has those of its
+  original, and the accumulators applicable to the original's tree. }
+function TRun.AccumulatorFunction(After: Boolean; const NameArg: TLandrixXmlXPathSequence;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  Uri, Local, Clark: TLandrixXmlUtf8;
+  A: TXsltAccumulator;
+  T: TLandrixXmlXPathTree;
+  AT: TAccumulatorTree;
+  V: TAccumulatorValues;
+  Node, B, L, N, I: Integer;
+  Name: string;
+  Found: Boolean;
+begin
+  if After then
+    Name := 'accumulator-after()'
+  else
+    Name := 'accumulator-before()';
+  XsltNameArgument(FEvaluator, NameArg, 'XTDE3340', Name, '', Uri, Local);
+  Clark := XsltClarkOf(Uri, Local);
+  A := CallerPart(FEvaluator).FindAccumulator(Clark);
+  if A = nil then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE3340', Name + ': there is no accumulator ' +
+      LandrixXmlUtf8ToString(Clark));
+  if Focus.Node < 0 then
+  begin
+    if Focus.Item.Count = 0 then
+      raise ELandrixXmlXPathError.CreateXPath('XTDE3350', Name + ': there is no context item');
+    raise ELandrixXmlXPathError.CreateXPath('XTTE3360', Name + ': the context item is no node');
+  end;
+  Node := Focus.Node;
+  T := FEvaluator.TreeOfNode(Node, B);
+  L := Node - B;
+  if T.Kind[L] = xnkAttribute then
+    raise ELandrixXmlXPathError.CreateXPath('XTTE3360', Name + ': the context item is an attribute node');
+  repeat
+    N := FEvaluator.TreeNumber(Node);
+    AT := nil;
+    if N < Length(FAccumulatorTrees) then
+      AT := TAccumulatorTree(FAccumulatorTrees[N]);
+    Found := False;
+    if AT <> nil then
+      for I := 0 to AT.RangeCount - 1 do
+        if (L >= AT.Firsts[I]) and (L < AT.Firsts[I] + AT.Counts[I]) then
+        begin
+          { a copy: on with its original }
+          Node := AT.Origins[I] + (L - AT.Firsts[I]);
+          FEvaluator.TreeOfNode(Node, B);
+          L := Node - B;
+          Found := True;
+          Break;
+        end;
+  until not Found;
+  if (AT <> nil) and AT.Restricted and (AT.Allowed.IndexOf(A) < 0) then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE3362', Name + ': the accumulator ' +
+      LandrixXmlUtf8ToString(Clark) + ' is not applicable to the document of the context node');
+  V := TAccumulatorValues(AccumulatorValues(A, B));
+  if After then
+    Result := V.Post[L]
+  else
+    Result := V.Pre[L];
+end;
+
 { xsl:for-each-group: the groups in the order of their first item, the
   body once per group with its first item as context item }
 procedure TRun.DoForEachGroup(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -8827,6 +9284,21 @@ begin
   FEvaluator.StackBase := PAnsiChar(FStackBase);
   FOutputUri := FSettings.BaseOutputUri;
   FOutputLazyDepth := FEvaluator.LazyDepth;
+  { the source document as the initial match selection: the accumulators
+    of the initial mode are applicable to it (XSLT 3.0 18.2.2; before a
+    global variable asks; a mode that does not exist fails below) }
+  if FC.HasAccumulators and (FEmpty = nil) and (FSettings.InitialFunction = '') and
+    (FSettings.InitialTemplate = '') and not FSettings.HasSelection then
+  begin
+    if (FSettings.InitialMode = '') or (FSettings.InitialMode = '#default') then
+      Mode := FC.FindMode(FC.DefaultMode)
+    else if FSettings.InitialMode = '#unnamed' then
+      Mode := FC.FindMode('')
+    else
+      Mode := FC.FindMode(FSettings.InitialMode);
+    if Mode <> nil then
+      RestrictAccumulators(0, Mode.Accumulators);
+  end;
   BindGlobals;
   Params := nil;
   R := nil;
@@ -8936,6 +9408,12 @@ begin
         Mode := CheckInitialMode;
       Params := SuppliedParams(False);
       FTunnel := SuppliedParams(True);
+      { the documents of an initial match selection that was supplied:
+        the accumulators of the initial mode (XSLT 3.0 18.2.2) }
+      if FC.HasAccumulators and FSettings.HasSelection then
+        for I := 0 to Integer(Selection.Count) - 1 do
+          if Selection.Items[I].Kind = xikNode then
+            RestrictAccumulators(Selection.Items[I].Node, Mode.Accumulators);
       ApplyTemplates(nil, Selection, Mode, Params, Into);
     end;
     if R <> nil then

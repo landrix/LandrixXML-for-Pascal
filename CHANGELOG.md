@@ -9,6 +9,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Accumulators (XSLT 3.0 section 18.2, without streaming):
+  `xsl:accumulator` and `xsl:accumulator-rule`, the functions
+  `accumulator-before()` and `accumulator-after()`, `use-accumulators`
+  on `xsl:mode` and `xsl:source-document` (which accumulators apply to
+  the documents of the initial match selection and to a document read
+  by `xsl:source-document`; `XTDE3362` for another one) and
+  `copy-accumulators` on `xsl:copy-of`; `copy-of()` and `snapshot()`
+  give copies with the accumulator values of their originals. The
+  values for a tree are computed with the first call for one of its
+  nodes, in one pass in document order. An accumulator belongs to its
+  package. Errors `XTSE3300`, `XTSE3350`, `XTDE3340`, `XTDE3350`,
+  `XTTE3360`, `XTDE3362` and `XTDE3400`. `element-available()` and
+  `function-available()` answer false for them until the processor
+  reports XSLT 3.0. Before, `xsl:accumulator` was rejected as
+  unsupported and `use-accumulators` naming an accumulator was
+  `XTSE3300`.
 - How an XSLT run starts (XSLT 3.0 section 2.3), new on
   `TLandrixXmlXsltTransformer`: `InitialFunction` with
   `AddFunctionArgument`, `AddFunctionArgumentTree`,
