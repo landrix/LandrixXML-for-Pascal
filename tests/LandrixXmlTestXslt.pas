@@ -107,15 +107,47 @@ begin
   end;
 end;
 
+{ the library packages of a case (NAME.packages, see
+  tools/gen-xslt-testdata.py: one file of the folder per line), nil
+  without them }
+function CasePackages(const Name: string): TLandrixXmlXsltPackageLibrary;
+var
+  Text, Line: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  Result := nil;
+  if not FileExists(DataFolder + Name + '.packages') then
+    Exit;
+  Result := TLandrixXmlXsltPackageLibrary.Create;
+  try
+    Text := FileBytes(DataFolder + Name + '.packages') + #10;
+    Line := '';
+    for I := 1 to Length(Text) do
+      if Text[I] = #10 then
+      begin
+        if Line <> '' then
+          Result.AddFile(DataFolder + LandrixXmlUtf8ToString(Line));
+        Line := '';
+      end
+      else if Text[I] <> #13 then
+        Line := Line + Copy(Text, I, 1);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 { the output of a case, or "error CODE" }
 function RunCase(const Name: string): TLandrixXmlUtf8;
 var
+  Packages: TLandrixXmlXsltPackageLibrary;
   Sheet: TLandrixXmlXsltStylesheet;
   T: TLandrixXmlXsltTransformer;
   Source: TLandrixXmlXPathTree;
   Output: TMemoryStream;
 begin
   Result := '';
+  Packages := CasePackages(Name);
   Sheet := TLandrixXmlXsltStylesheet.Create;
   T := nil;
   Source := TLandrixXmlXPathTree.Create;
@@ -123,6 +155,7 @@ begin
   try
     try
       SetCaseParameters(Name, Sheet, nil, True);
+      Sheet.Packages := Packages;
       Sheet.LoadFromFile(DataFolder + Name + '.xsl');
       if FileExists(DataFolder + Name + '.xml') then
         Source.LoadFromFile(DataFolder + Name + '.xml')
@@ -143,11 +176,12 @@ begin
     Source.Free;
     T.Free;
     Sheet.Free;
+    Packages.Free;
   end;
 end;
 
 { The cases of tests/data/xslt: NAME.xsl on NAME.xml (or <doc/>) with the
-  parameters of NAME.params, the
+  parameters of NAME.params and the library packages of NAME.packages, the
   result as Saxon gives it in NAME.out (or NAME.err, the error code); a
   case where this library deliberately differs from Saxon (a Saxon
   difference of the README) has its own result in NAME.ours ("error
@@ -3284,6 +3318,137 @@ begin
     '</xsl:override></xsl:use-package>', ''), 'xsl:original of an abstract function');
 end;
 
+{ Modes across packages (XSLT 3.0 3.5.4): a public mode of a used package
+  applied, template rules in xsl:override tried before the used
+  package's rules whatever their priority, xsl:next-match into those
+  rules, rules added through a package between (the outer package
+  first), a second instance of the package without the rules, an
+  accepted mode as initial mode, and the static errors }
+procedure TestModeOverride;
+const
+  { mode m public, f final, p private; the unnamed mode }
+  M = '<xsl:package name="urn:m" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:m="urn:m"><xsl:mode name="m:m" visibility="public"/><xsl:mode name="m:f" visibility="final"/>' +
+    '<xsl:mode name="m:p" visibility="private"/><xsl:mode/>' +
+    '<xsl:template match="a" mode="m:m m:f m:p" priority="10">[ma:<xsl:apply-templates mode="#current"/>]' +
+    '</xsl:template><xsl:template match="b" mode="m:m">[mb]</xsl:template>' +
+    '<xsl:template match="a">[unnamed]</xsl:template>' +
+    '<xsl:function name="m:run" visibility="public"><xsl:param name="n"/>' +
+    '<xsl:apply-templates select="$n" mode="m:m"/></xsl:function></xsl:package>';
+  { urn:m with mode m:m accepted as public and a rule of its own for it }
+  N = '<xsl:package name="urn:n" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:m="urn:m" xmlns:n="urn:n"><xsl:use-package name="urn:m">' +
+    '<xsl:accept component="mode" names="m:m" visibility="public"/>' +
+    '<xsl:accept component="function" names="*" visibility="hidden"/><xsl:override>' +
+    '<xsl:template match="b" mode="m:m">[nb:<xsl:next-match/>]</xsl:template></xsl:override></xsl:use-package>' +
+    '</xsl:package>';
+  { urn:m without overrides, its function passed on }
+  P = '<xsl:package name="urn:p" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:m="urn:m" xmlns:p="urn:p"><xsl:use-package name="urn:m">' +
+    '<xsl:accept component="mode" names="*" visibility="hidden"/></xsl:use-package>' +
+    '<xsl:function name="p:run" visibility="public"><xsl:param name="n"/><xsl:sequence select="m:run($n)"/>' +
+    '</xsl:function></xsl:package>';
+  Head = '<xsl:package name="urn:top" ';
+  Head2 = 'version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:m="urn:m" xmlns:p="urn:p" exclude-result-prefixes="#all"><xsl:output method="text"/>' +
+    '<xsl:variable name="in"><r><a><b/></a></r></xsl:variable>';
+  Tail = '</xsl:package>';
+
+var
+  Extra: string;
+
+  function Run(const Decls, Body, Mode: string): string;
+  var
+    L: TLandrixXmlXsltPackageLibrary;
+    S: TLandrixXmlXsltStylesheet;
+    T: TLandrixXmlXsltTransformer;
+    Source: TLandrixXmlXPathTree;
+  begin
+    L := TLandrixXmlXsltPackageLibrary.Create;
+    S := TLandrixXmlXsltStylesheet.Create;
+    Source := TLandrixXmlXPathTree.Create;
+    T := nil;
+    try
+      L.AddUtf8(U(M), U('urn:m.xsl'));
+      L.AddUtf8(U(N), U('urn:n.xsl'));
+      L.AddUtf8(U(P), U('urn:p.xsl'));
+      S.Packages := L;
+      try
+        S.LoadFromUtf8(U(Head + Extra + Head2 + Decls + '<xsl:template name="main" visibility="public">' + Body +
+          '</xsl:template>' + Tail), U('urn:top.xsl'));
+        T := TLandrixXmlXsltTransformer.Create(S);
+        if Mode = '' then
+        begin
+          T.InitialTemplate := U('main');
+          Result := LandrixXmlUtf8ToString(T.TransformToUtf8(nil));
+        end
+        else
+        begin
+          Source.LoadFromUtf8(U('<a><b/></a>'));
+          T.InitialMode := U(Mode);
+          Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+        end;
+      except
+        on E: ELandrixXmlXsltError do
+          Result := E.XPathCode;
+      end;
+    finally
+      T.Free;
+      Source.Free;
+      S.Free;
+      L.Free;
+    end;
+  end;
+
+  function Over(const Rules: string): string;
+  begin
+    Result := '<xsl:use-package name="urn:m"><xsl:override>' + Rules + '</xsl:override></xsl:use-package>';
+  end;
+
+const
+  Apply = '<xsl:apply-templates select="$in" mode="m:m"/>';
+begin
+  Extra := '';
+  CheckEqualsStr('[ma:[mb]]', Run('<xsl:use-package name="urn:m"/>', Apply, ''), 'a public mode of a used package');
+  CheckEqualsStr('[ta:[mb]]', Run(Over('<xsl:template match="a" mode="m:m" priority="-1">[ta:' +
+    '<xsl:apply-templates mode="#current"/>]</xsl:template>'), Apply, ''),
+    'a rule in xsl:override before a rule of higher priority');
+  CheckEqualsStr('[t2:[t1:[ma:[mb]]]]', Run(Over('<xsl:template match="a" mode="m:m">[t1:<xsl:next-match/>]' +
+    '</xsl:template><xsl:template match="a" mode="m:m">[t2:<xsl:next-match/>]</xsl:template>'), Apply, ''),
+    'the last rule of equal priority first, xsl:next-match into the used package');
+  CheckEqualsStr('[ma:[tb:[nb:[mb]]]]', Run('<xsl:use-package name="urn:n"><xsl:override>' +
+    '<xsl:template match="b" mode="m:m">[tb:<xsl:next-match/>]</xsl:template></xsl:override></xsl:use-package>',
+    Apply, ''), 'rules through a package between');
+  CheckEqualsStr('[ta:[mb]] [ma:[mb]]', Run(Over('<xsl:template match="a" mode="m:m">[ta:' +
+    '<xsl:apply-templates mode="#current"/>]</xsl:template>') + '<xsl:use-package name="urn:p"/>', Apply +
+    '<xsl:text> </xsl:text><xsl:sequence select="p:run($in)"/>', ''), 'another instance of the package without the rules');
+  CheckEqualsStr('[ma:[mb]]', Run('<xsl:use-package name="urn:m"><xsl:accept component="mode" names="m:m" ' +
+    'visibility="final"/></xsl:use-package>', '', '{urn:m}m'), 'an initial mode accepted as final');
+  CheckEqualsStr('XTDE0045', Run('<xsl:use-package name="urn:m"/>', '', '{urn:m}m'),
+    'an initial mode accepted as private');
+  CheckEqualsStr('XTSE3440', Run(Over('<xsl:template match="a" mode="#all"/>'), '', ''), 'mode="#all"');
+  CheckEqualsStr('XTSE3440', Run(Over('<xsl:template match="a"/>'), '', ''), 'the unnamed mode by default');
+  CheckEqualsStr('XTSE3460', Run(Over('<xsl:template match="a" mode="m:m"><xsl:apply-imports/></xsl:template>'),
+    '', ''), 'xsl:apply-imports');
+  CheckEqualsStr('XTSE3060', Run(Over('<xsl:template match="a" mode="m:f"/>'), '', ''), 'a final mode');
+  CheckEqualsStr('XTSE3060', Run(Over('<xsl:template match="a" mode="m:p"/>'), '', ''), 'a private mode');
+  CheckEqualsStr('XTSE3058', Run(Over('<xsl:template match="a" mode="m:none"/>'), '', ''), 'no such mode');
+  CheckEqualsStr('XTSE0010', Run(Over('<xsl:mode name="m:m"/>'), '', ''), 'xsl:mode in xsl:override');
+  CheckEqualsStr('XTSE3050', Run('<xsl:use-package name="urn:m"/><xsl:mode name="m:m"/>', '', ''),
+    'a mode declared again');
+  CheckEqualsStr('XTSE3050', Run('<xsl:use-package name="urn:m"/><xsl:template match="a" mode="m:m"/>', '', ''),
+    'a template rule outside xsl:override');
+  CheckEqualsStr('XTSE3050', Run('<xsl:use-package name="urn:m"/><xsl:use-package name="urn:n"/>', '', ''),
+    'the mode accepted twice');
+  CheckEqualsStr('XTDE0045', Run(Over('<xsl:template match="b" mode="m:m">[ob]</xsl:template>'), '', '{urn:m}m'),
+    'an initial mode named by a rule in xsl:override');
+  Extra := 'declared-modes="no" ';
+  CheckEqualsStr('[ma:[ob]]', Run(Over('<xsl:template match="b" mode="m:m">[ob]</xsl:template>'), '', '{urn:m}m'),
+    'an initial mode named by a rule in xsl:override, declared-modes="no"');
+  CheckEqualsStr('XTDE0045', Run('<xsl:use-package name="urn:m"/>', '', '{urn:m}m'),
+    'an initial mode accepted as private, declared-modes="no"');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.FileUris', TestFileUris);
@@ -3327,6 +3492,7 @@ begin
   RegisterTest('Xslt.Packages', TestPackages);
   RegisterTest('Xslt.Accept', TestAccept);
   RegisterTest('Xslt.Override', TestOverride);
+  RegisterTest('Xslt.ModeOverride', TestModeOverride);
 end;
 
 end.

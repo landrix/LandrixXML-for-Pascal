@@ -719,7 +719,8 @@ of an `xsl:stylesheet`. `package-version` must follow the grammar of section
 3.5.1 (`XTSE0020`; on `xsl:stylesheet` the attribute is `XTSE0090`);
 with `declared-modes="yes"` (the default of a package) every mode a
 template rule, an `xsl:apply-templates` or a `default-mode` names must
-be declared by an `xsl:mode` (`XTSE3085`). In a package the templates,
+be declared by an `xsl:mode` or accepted from a used package
+(`XTSE3085`). In a package the templates,
 functions, global variables, attribute sets and modes are private
 unless their `visibility` or an `xsl:expose` makes them public or final
 (the precedence of section 3.5.3.1; `XTSE3010`, `XTSE3020`,
@@ -800,13 +801,23 @@ the same arity) that are not hidden, at least one of them accepted from
 a used package, are `XTSE3050`; an abstract component accepted into the top-level package is
 `XTSE3080`. Invoking an abstract component of a used package (from that
 package, or after accepting it as abstract) is the dynamic error
-`XTDE3052`. Modes are not shared between packages yet: `xsl:accept`
-checks and passes on their visibility, but a mode of a used package
-cannot be applied, and modes take no part in `XTSE3050`.
+`XTDE3052`. A named mode is a component too (section 3.5.4; the
+unnamed mode stays private to each package): a public or final mode of
+a used package, accepted with a visibility other than hidden, is the
+mode the using package applies with `xsl:apply-templates` under its
+name, with the used package's template rules and `xsl:mode` properties
+(the built-in rules of its `on-no-match`); with `declared-modes="yes"`
+it counts as declared. It can be the `InitialMode` only when it is
+accepted as public or final, is the top-level package's default mode,
+or (with `declared-modes="no"` in the top-level package) a template
+rule in its `xsl:override` names it (else `XTDE0045`). An `xsl:mode` or a
+template rule outside `xsl:override` with the name of an accepted mode
+is `XTSE3050`, and so are two used packages that both give a mode of
+one name (see [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon)).
 `xsl:override` (section 3.5.3.3) in an `xsl:use-package` replaces named
 templates, functions, global variables and parameters and attribute
-sets of the used package; a template rule in `xsl:override` is not
-supported yet (rejected as unsupported), and modes cannot be replaced.
+sets of the used package and adds template rules to its modes (a mode
+itself cannot be replaced: `xsl:mode` in `xsl:override` is `XTSE0010`).
 The component replaced may be one of the used package's own or one it
 accepted from a package it uses. Every reference to it inside the used
 package goes to the override, also from the package it was accepted
@@ -841,6 +852,31 @@ declared types, `new-each-time` of a function, the parameters and
 `xsl:context-item` of a template, `streamable`; section 3.5.3.3) and
 `XTDE0640` for attribute sets that use each other across packages
 through an override (raised when the stylesheet is compiled).
+A template rule in `xsl:override` (section 3.5.4) adds a rule to a mode
+that is public in the used package, one of its own or one it accepted
+as public (accepting it as final in the using package does not stop
+that, W3C case `override-m-016`). The rules of the using package are
+tried before every rule of the used package, whatever their import
+precedence and priority; among themselves by priority, then the last
+one; through several packages the outermost package's rules come first.
+`xsl:next-match` in such a rule goes on to the next rule of the using
+package, then to the used package's rules and the built-in rule of the
+mode; the rule's other references (named templates, functions,
+`xsl:apply-templates` without a mode, which applies the using package's
+unnamed or default mode) are those of the using package. A template
+with a `match` and a `name` in `xsl:override` replaces the named
+template and adds the rule. An `xsl:use-package` with template rules
+gets instances of its own of the package and of the packages the rules
+reach through it, so another use of the same package does not see the
+rules. Errors: `XTSE3440` (`mode="#all"`, `#unnamed`, or no mode or
+`#default` while the default mode is the unnamed mode), `XTSE3460`
+(`xsl:apply-imports` in such a rule), `XTSE3058` (the used package has
+no mode of that name, of its own or accepted), `XTSE3060` (the mode is
+final or private there).
+Not supported with packages: `xsl:accumulator` (rejected as
+unsupported, in a used package too), a choice among the matching
+versions of a package other than the highest, and compiled (exported)
+packages; a package is always read from its XML.
 Static parameters of a library package are set on the
 library, per name and exact version (`SetStaticParameter`,
 `SetStaticParameterXPath`, `ClearStaticParameters`; another version is
@@ -1062,6 +1098,11 @@ without such a comment and on a comment without an entry.
   the elements whose white space text children are always removed);
   Saxon reports `XTSE0010` (case `tests/data/xslt/fork-whitespace`, our
   result in its `.ours` file) (mark `fork-whitespace`).
+- Two used packages that both give a mode of one name (accepted with a
+  visibility other than hidden) are `XTSE3050` (XSLT 3.0 section 3.5.4,
+  as for the other kinds of components); Saxon applies the mode of the
+  first `xsl:use-package` (case `tests/data/xslt/package-mode-clash`,
+  our result in its `.ours` file) (mark `package-mode-clash`).
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
@@ -2281,8 +2322,8 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  7,638 of them pass and 76 more raise an error where one is expected,
-  but with another code. 484 use an instruction or option that is not
+  7,805 of them pass and 76 more raise an error where one is expected,
+  but with another code. 316 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a

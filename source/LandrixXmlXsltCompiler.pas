@@ -407,6 +407,12 @@ type
       pattern are one rule (xsl:next-match does not choose the template
       again, as in Saxon) }
     Explicit: Boolean;
+    { the package instance that declares the rule, as minus its depth in
+      the uses (0 the top-level package): a rule a using package adds
+      to a mode of a used one in xsl:override is tried before the rules
+      of the used package, whatever their import precedence and priority
+      (XSLT 3.0 3.5.4) }
+    Layer: Integer;
   end;
 
 const
@@ -537,6 +543,15 @@ type
       TXsltTemplate (of the used package's part); an initial template
       may be one of them }
     AcceptedTemplates: TStringList;
+    { the modes the package accepts from a package it uses with a
+      visibility other than hidden (XSLT 3.0 3.5.4): Clark name ->
+      TXsltMode (of the used package's part, not owned); FindMode finds
+      them after the package's own. InitialModes: those accepted as
+      public or final and, with declared-modes="no", those a template
+      rule of xsl:override names (eligible as initial modes, XSLT 3.0
+      2.3.3) }
+    AcceptedModes: TStringList;
+    InitialModes: TStringList;
     { attribute set name (Clark) -> TList of its xsl:attribute-set
       declarations (TXsltTemplate each, owned by Templates) in order of
       import precedence, then declaration order; the list is owned }
@@ -1274,6 +1289,12 @@ begin
   AcceptedTemplates := TXsltStringList.Create;
   AcceptedTemplates.CaseSensitive := True;
   AcceptedTemplates.Sorted := True;
+  AcceptedModes := TXsltStringList.Create;
+  AcceptedModes.CaseSensitive := True;
+  AcceptedModes.Sorted := True;
+  InitialModes := TXsltStringList.Create;
+  InitialModes.CaseSensitive := True;
+  InitialModes.Sorted := True;
   AttributeSets := TXsltStringList.Create;
   AttributeSets.CaseSensitive := True;
   AttributeSets.Sorted := True;
@@ -1302,6 +1323,8 @@ begin
   Modes.Free;
   NamedTemplates.Free;
   AcceptedTemplates.Free;
+  AcceptedModes.Free;
+  InitialModes.Free;
   for I := 0 to Integer(AttributeSets.Count) - 1 do
     AttributeSets.Objects[I].Free;
   AttributeSets.Free;
@@ -1330,7 +1353,9 @@ var
 begin
   Result := nil;
   if Modes.Find(LandrixXmlUtf8ToKey(Name), I) then
-    Result := TXsltMode(Modes.Objects[I]);
+    Result := TXsltMode(Modes.Objects[I])
+  else if AcceptedModes.Find(LandrixXmlUtf8ToKey(Name), I) then
+    Result := TXsltMode(AcceptedModes.Objects[I]);
 end;
 
 function TXsltCompiled.FindGlobal(const Name: TLandrixXmlUtf8): TXsltGlobal;
@@ -1883,6 +1908,13 @@ type
     FNoLookup: array of Boolean;
     FOriginal: TOverride;
     FOverrideCount: Integer;
+    { the depth of the instance in the uses (0 the top-level package;
+      TXsltRule.Layer) and whether a template rule in xsl:override is
+      compiled (XTSE3460) }
+    FDepth: Integer;
+    FOverrideRule: Boolean;
+    { the modes [xsl:]default-mode attributes name, made by CompileBodies }
+    FDefaultModeNames: TLandrixXmlUtf8Array;
     { the package instances it uses (TCompiler) and the xsl:use-package
       declarations (TDecl) that name them }
     FUses: TList;
@@ -1931,6 +1963,9 @@ type
     function OwnDecl(const Key: TLandrixXmlUtf8): TDecl;
     function OverrideOf(D: TDecl): TOverride;
     function OverriddenAt(UseIndex: Integer; const Key: TLandrixXmlUtf8): Boolean;
+    function RuleModeNames(M: TModule; E: Integer): TLandrixXmlUtf8Array;
+    function OverrideMode(D: TDecl; U: TCompiler; const Name: TLandrixXmlUtf8): TXsltMode;
+    function IsAcceptedMode(Mode: TXsltMode): Boolean;
     procedure CheckOverrideHomonyms;
     procedure Link;
     procedure AcceptComponents;
@@ -1948,6 +1983,7 @@ type
     function FindTemplate(const Name: TLandrixXmlUtf8): TXsltTemplate;
     function FindSet(const Name: TLandrixXmlUtf8): TList;
     function ModeRef(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TXsltMode;
+    procedure DefaultModeRef(M: TModule; E: Integer; const Name: TLandrixXmlUtf8);
     procedure CheckPackageRoot(M: TModule);
     procedure CheckDeclaredModes;
     procedure ParseExpose(D: TDecl; Tokens: TObjectList);
@@ -3156,13 +3192,15 @@ begin
         '" is neither yes nor no');
     { #unnamed or a mode name (EQName): XTSE0020, XTSE0280 (not in a
       user-defined data element, as in Saxon); a mode of the stylesheet
-      (with the mode="#all" rules), a reference to it in a package }
+      (with the mode="#all" rules), a reference to it in a package; made
+      when the bodies are compiled (CompileBodies: it may be one accepted
+      from a used package) }
     if (L = 'default-mode') and not Data then
     begin
       if V = '#unnamed' then
-        ModeRef(M, E, '')
+        DefaultModeRef(M, E, '')
       else
-        ModeRef(M, E, ModeName(M, E, V));
+        DefaultModeRef(M, E, ModeName(M, E, V));
     end;
     if (L = 'default-validation') or (L = 'input-type-annotations') or
       { inherit-namespaces="no" in any spelling }
@@ -4382,6 +4420,10 @@ begin
       Name := '';
       if Attr(D.Module, D.Element, 'name', V) then
         Name := ModeName(D.Module, D.Element, V);
+      { a mode accepted from a used package (XSLT 3.0 3.5.4) }
+      if (Name <> '') and FC.AcceptedModes.Find(LandrixXmlUtf8ToKey(Name), J) then
+        Fail(D.Module, D.Element, 'XTSE3050', 'the mode ' + LandrixXmlUtf8ToString(Name) +
+          ' is accepted from a used package and cannot be declared again');
       Names.Add(LandrixXmlUtf8ToKey(Name));
       if (Name = '') and Attr(D.Module, D.Element, 'visibility', V) and (Trim8(V) <> 'private') then
         Fail(D.Module, D.Element, 'XTSE0020', 'the unnamed mode is private');
@@ -4510,8 +4552,8 @@ begin
 end;
 
 { XTSE3085 (XSLT 3.0 3.5.4.1): with declared-modes="yes" every mode a
-  package refers to (FModeRefs) has an xsl:mode declaration, the unnamed
-  mode too. }
+  package refers to (FModeRefs) has an xsl:mode declaration or is
+  accepted from a used package, the unnamed mode too. }
 procedure TCompiler.CheckDeclaredModes;
 var
   I: Integer;
@@ -4535,6 +4577,8 @@ begin
       else
         Declared.Add('');
     end;
+    for I := 0 to Integer(FC.AcceptedModes.Count) - 1 do
+      Declared.Add(FC.AcceptedModes[I]);
     for I := 0 to Integer(FModeRefs.Count) - 1 do
     begin
       R := TModeRef(FModeRefs[I]);
@@ -6563,6 +6607,11 @@ begin
       Result := CompileResultDocument(M, E, Scope)
     else if (Elem = xelNextMatch) or (Elem = xelApplyImports) then
     begin
+      { xsl:next-match reaches the rules of the used package (XSLT 3.0
+        6.8) }
+      if (Elem = xelApplyImports) and FOverrideRule then
+        Fail(M, E, 'XTSE3460', 'xsl:apply-imports in a template rule of xsl:override (xsl:next-match calls the ' +
+          'rule it overrides)');
       if Elem = xelNextMatch then
         Result := NewInstr(xskNextMatch, M, E)
       else
@@ -6894,6 +6943,24 @@ var
   R: TModeRef;
 begin
   Result := ModeOf(Name);
+  if not FPackage then
+    Exit;
+  R := TModeRef.Create;
+  FModeRefs.Add(R);
+  R.Module := M;
+  R.Element := E;
+  R.Name := Name;
+end;
+
+{ a reference to the mode at E of M by an [xsl:]default-mode attribute,
+  read with the modules: noted as ModeRef does, the mode made by
+  CompileBodies (when the modes accepted from used packages are known) }
+procedure TCompiler.DefaultModeRef(M: TModule; E: Integer; const Name: TLandrixXmlUtf8);
+var
+  R: TModeRef;
+begin
+  SetLength(FDefaultModeNames, Length(FDefaultModeNames) + 1);
+  FDefaultModeNames[High(FDefaultModeNames)] := Name;
   if not FPackage then
     Exit;
   R := TModeRef.Create;
@@ -7379,8 +7446,11 @@ var
 begin
   A := TXsltRule(Item1);
   B := TXsltRule(Item2);
-  { the rule tried first comes first: precedence, priority, the later one }
-  if A.Precedence <> B.Precedence then
+  { the rule tried first comes first: the package (a using package's
+    rules first), precedence, priority, the later one }
+  if A.Layer <> B.Layer then
+    Result := B.Layer - A.Layer
+  else if A.Precedence <> B.Precedence then
     Result := B.Precedence - A.Precedence
   else if A.Priority > B.Priority then
     Result := -1
@@ -8410,10 +8480,17 @@ var
   R: TXsltRule;
   B, V, W: TLandrixXmlUtf8;
   Prio: Double;
-  HasPrio, All: Boolean;
+  HasPrio, All, Over: Boolean;
   Count: Integer;
   Mode: TXsltMode;
+  U: TCompiler;
 begin
+  { a template rule in xsl:override adds rules to a public mode of the
+    package its xsl:use-package uses (XSLT 3.0 3.5.4) }
+  Over := D.InOverride <> nil;
+  U := nil;
+  if Over then
+    U := TCompiler(FUses[FUseDecls.IndexOf(D.InOverride)]);
   HasPrio := not D.Simplified and Attr(D.Module, D.Element, 'priority', V);
   Prio := 0;
   if HasPrio then
@@ -8438,18 +8515,41 @@ begin
         if B = '' then
           Continue;
         Inc(Count);
-        { XTSE0550: #all alone, no mode twice, no other #token }
+        { XTSE0550: #all alone, no mode twice, no other #token; in
+          xsl:override neither #all nor the unnamed mode (XTSE3440) }
         if B = '#all' then
-          All := True
+        begin
+          if Over then
+            Fail(D.Module, D.Element, 'XTSE3440', 'a template rule in xsl:override cannot have mode="#all"');
+          All := True;
+        end
         { #default: the default mode at the template ([xsl:]default-mode,
           XSLT 3.0); #unnamed (XSLT 3.0) the unnamed mode, in Saxon also
           in 2.0 }
         else if B = '#default' then
-          Mode := ModeRef(D.Module, D.Element, DefaultModeOf(D.Module, D.Element))
+        begin
+          if Over then
+            Mode := OverrideMode(D, U, DefaultModeOf(D.Module, D.Element))
+          else
+            Mode := ModeRef(D.Module, D.Element, DefaultModeOf(D.Module, D.Element));
+        end
         else if B = '#unnamed' then
-          Mode := ModeRef(D.Module, D.Element, '')
+        begin
+          if Over then
+            OverrideMode(D, U, '');
+          Mode := ModeRef(D.Module, D.Element, '');
+        end
         else if (B[1] = '#') or not IsQName8(B) and (Copy(B, 1, 2) <> 'Q{') then
           Fail(D.Module, D.Element, 'XTSE0550', 'the mode ' + LandrixXmlUtf8ToString(B) + ' is not allowed here')
+        else if Over then
+        begin
+          Mode := OverrideMode(D, U, ModeName(D.Module, D.Element, B));
+          { with declared-modes="no" a mode a template rule of the package
+            names is eligible as initial mode (XSLT 3.0 2.3.3), also one
+            of a rule in xsl:override }
+          if not FDeclaredModes then
+            FC.InitialModes.AddObject(LandrixXmlUtf8ToKey(Mode.Name), Mode);
+        end
         else
         begin
           Mode := ModeRef(D.Module, D.Element, ModeName(D.Module, D.Element, B));
@@ -8469,7 +8569,19 @@ begin
     { the default mode (that of a simplified stylesheet's literal result
       element too, the mode it starts in) }
     if Count = 0 then
-      ModeNames.Add(ModeRef(D.Module, D.Element, DefaultModeOf(D.Module, D.Element)));
+    begin
+      if Over then
+        ModeNames.Add(OverrideMode(D, U, DefaultModeOf(D.Module, D.Element)))
+      else
+        ModeNames.Add(ModeRef(D.Module, D.Element, DefaultModeOf(D.Module, D.Element)));
+    end;
+    { a template rule outside xsl:override in a mode accepted from a used
+      package declares a mode of that name in the package (XTSE3050) }
+    if not Over then
+      for J := 0 to Integer(ModeNames.Count) - 1 do
+        if IsAcceptedMode(TXsltMode(ModeNames[J])) then
+          Fail(D.Module, D.Element, 'XTSE3050', 'the mode ' + LandrixXmlUtf8ToString(TXsltMode(ModeNames[J]).Name) +
+            ' is accepted from a used package; template rules for it belong in xsl:override');
     Branches := SplitPattern(Match);
     FSingleBranch := Length(Branches) = 1;
     for I := 0 to Integer(Length(Branches)) - 1 do
@@ -8482,6 +8594,7 @@ begin
       R.Template := T;
       R.Precedence := D.Precedence;
       R.Order := D.Order;
+      R.Layer := -FDepth;
       R.Explicit := HasPrio;
       if HasPrio then
         R.Priority := Prio
@@ -8852,6 +8965,7 @@ begin
   if (T.Name = '') and Attr(M, E, 'visibility', V) then
     Fail(M, E, 'XTSE0500', 'xsl:template with a visibility needs a name attribute');
   Scope := TScope.Create;
+  FOverrideRule := (D.InOverride <> nil) and HasMatch;
   try
     Scope.NextSlot := FAll.GlobalCount;
     Scope.MaxSlot := FAll.GlobalCount;
@@ -8894,6 +9008,7 @@ begin
       MakeAbsent(M, E, T.Body);
     T.FrameSize := Scope.MaxSlot;
   finally
+    FOverrideRule := False;
     Scope.Free;
   end;
   if HasMatch then
@@ -10500,11 +10615,11 @@ end;
 
 { The children of the xsl:override E (XSLT 3.0 3.5.3.3): xsl:template,
   xsl:function, xsl:variable, xsl:param and xsl:attribute-set, else
-  XTSE0010; a template rule (match) is not supported. }
+  XTSE0010 (also xsl:mode: a mode is not overridden, 3.5.4). }
 procedure TCompiler.CheckOverrideContent(M: TModule; E: Integer);
 var
   C: Integer;
-  L, V: TLandrixXmlUtf8;
+  L: TLandrixXmlUtf8;
 begin
   C := M.Tree.FirstChild(E);
   while C >= 0 do
@@ -10515,8 +10630,6 @@ begin
       if (M.Tree.NamespaceUriUtf8(C) <> XsltNamespace) or not ((L = 'template') or (L = 'function') or
         (L = 'variable') or (L = 'param') or (L = 'attribute-set')) then
         Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:override');
-      if (L = 'template') and Attr(M, C, 'match', V) then
-        Unsupported(M, C, 'a template rule in xsl:override');
     end
     else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
       Fail(M, E, 'XTSE0010', 'xsl:override has no text content');
@@ -10607,7 +10720,8 @@ begin
   end;
 end;
 
-{ the override the declaration D of the package is, nil if none }
+{ the override the declaration D of the package is (a named component,
+  not the rules of a template rule), nil if none }
 function TCompiler.OverrideOf(D: TDecl): TOverride;
 var
   I: Integer;
@@ -10616,23 +10730,119 @@ begin
     for I := 0 to Integer(FOverrides.Count) - 1 do
     begin
       Result := TOverride(FOverrides[I]);
-      if Result.Decl = D then
+      if (Result.Decl = D) and (Result.Kind <> 'M') then
         Exit;
     end;
   Result := nil;
 end;
 
 { an xsl:override of the xsl:use-package UseIndex has a declaration with
-  the key }
+  the key (template rules do not replace their mode) }
 function TCompiler.OverriddenAt(UseIndex: Integer; const Key: TLandrixXmlUtf8): Boolean;
 var
   I: Integer;
 begin
   Result := True;
   for I := 0 to Integer(FOverrides.Count) - 1 do
-    if (TOverride(FOverrides[I]).UseIndex = UseIndex) and (OverrideKey(TOverride(FOverrides[I])) = Key) then
+    if (TOverride(FOverrides[I]).UseIndex = UseIndex) and (TOverride(FOverrides[I]).Kind <> 'M') and
+      (OverrideKey(TOverride(FOverrides[I])) = Key) then
       Exit;
   Result := False;
+end;
+
+{ the modes the template rule E names in its mode attribute (the
+  default mode at E when it has none, also for #default), each once;
+  #all, #unnamed and the unnamed mode left out (XTSE3440, AddRules) }
+function TCompiler.RuleModeNames(M: TModule; E: Integer): TLandrixXmlUtf8Array;
+var
+  W, B, Name: TLandrixXmlUtf8;
+  I, J, Start: Integer;
+  Seen: Boolean;
+begin
+  Result := nil;
+  if not Attr(M, E, 'mode', W) then
+    W := '#default';
+  W := W + ' ';
+  Start := 1;
+  for I := 1 to Length(W) do
+    if W[I] in [#9, #10, #13, ' '] then
+    begin
+      B := Copy(W, Start, I - Start);
+      Start := I + 1;
+      if B = '' then
+        Continue;
+      if B = '#default' then
+        Name := DefaultModeOf(M, E)
+      else if (B[1] = '#') or not IsQName8(B) and (Copy(B, 1, 2) <> 'Q{') then
+        Continue
+      else
+        Name := ModeName(M, E, B);
+      if Name = '' then
+        Continue;
+      Seen := False;
+      for J := 0 to Integer(Length(Result)) - 1 do
+        if Result[J] = Name then
+          Seen := True;
+      if Seen then
+        Continue;
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := Name;
+    end;
+end;
+
+{ The mode of the package U (its xsl:use-package has the xsl:override of
+  the template rule D) that a template rule of D in the mode Name adds
+  rules to (XSLT 3.0 3.5.4): its own named mode or one it accepted, of
+  public visibility there. XTSE3440 for the unnamed mode (private),
+  XTSE3058 if U has no such mode, XTSE3060 if it is not public (final or
+  private) in U. }
+function TCompiler.OverrideMode(D: TDecl; U: TCompiler; const Name: TLandrixXmlUtf8): TXsltMode;
+var
+  I: Integer;
+  X: TPackageComponent;
+  Vis: TLandrixXmlUtf8;
+begin
+  if Name = '' then
+    Fail(D.Module, D.Element, 'XTSE3440', 'a template rule in xsl:override cannot be in the unnamed mode, ' +
+      'which is private');
+  Result := nil;
+  Vis := '';
+  for I := 0 to Integer(U.FExports.Count) - 1 do
+  begin
+    X := TPackageComponent(U.FExports[I]);
+    if (X.Kind = 'M') and (XsltClarkOf(X.Uri, X.Local) = Name) then
+    begin
+      Result := X.Mode;
+      Vis := X.Visibility;
+    end;
+  end;
+  if Result = nil then
+    for I := 0 to Integer(U.FAccepted.Count) - 1 do
+    begin
+      X := TPackageComponent(U.FAccepted[I]);
+      if (X.Kind = 'M') and (XsltClarkOf(X.Uri, X.Local) = Name) then
+      begin
+        Result := TXsltMode(X.Target);
+        Vis := X.Visibility;
+      end;
+    end;
+  if Result = nil then
+    Fail(D.Module, D.Element, 'XTSE3058', 'xsl:override has a template rule in the mode ' +
+      LandrixXmlUtf8ToString(Name) + ', which is no mode of the package ' +
+      LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
+  if Vis <> 'public' then
+    Fail(D.Module, D.Element, 'XTSE3060', 'xsl:override has a template rule in the mode ' +
+      LandrixXmlUtf8ToString(Name) + ', which is ' + LandrixXmlUtf8ToString(Vis) + ' in the package ' +
+      LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
+end;
+
+{ the mode is one the package accepts from a used package (not its own) }
+function TCompiler.IsAcceptedMode(Mode: TXsltMode): Boolean;
+var
+  I: Integer;
+begin
+  Result := (Mode.Name <> '') and FC.AcceptedModes.Find(LandrixXmlUtf8ToKey(Mode.Name), I) and
+    (FC.AcceptedModes.Objects[I] = Mode);
 end;
 
 { XTSE3055: a declaration in an xsl:override with the key of another
@@ -10652,6 +10862,9 @@ begin
     if D.InOverride = nil then
       Continue;
     Key := DeclKey(D);
+    { a template rule without a name }
+    if Key = '' then
+      Continue;
     for J := 0 to Integer(FDecls.Count) - 1 do
       if (J <> I) and (DeclKey(TDecl(FDecls[J])) = Key) then
         Fail(D.Module, D.Element, 'XTSE3055', 'the package has another declaration of ' +
@@ -10682,7 +10895,10 @@ var
   Direct, Forwarded: TList;
   Over: TOverride;
   OwnKeys: TXsltStringList;
+  RuleModes: TLandrixXmlUtf8Array;
+  K: Integer;
 begin
+  RuleModes := nil;
   for I := 0 to Integer(FDecls.Count) - 1 do
   begin
     D := TDecl(FDecls[I]);
@@ -10778,18 +10994,41 @@ begin
       for J := 0 to Integer(FDecls.Count) - 1 do
       begin
         A := TDecl(FDecls[J]);
-        if (A.InOverride <> D) or not DeclNameOf(A, Kind, Clark, Arity) then
+        if A.InOverride <> D then
           Continue;
-        Over := TOverride.Create;
-        FOverrides.Add(Over);
-        Over.Kind := Kind;
-        Over.Clark := Clark;
-        Over.Arity := Arity;
-        Over.Decl := A;
-        Over.Provider := Self;
-        Over.UseIndex := Integer(FUses.Count);
-        Over.OriginalName := '#original:' + LandrixXmlStringToUtf8(IntToStr(FOverrides.Count - 1));
-        Direct.Add(Over);
+        if DeclNameOf(A, Kind, Clark, Arity) then
+        begin
+          Over := TOverride.Create;
+          FOverrides.Add(Over);
+          Over.Kind := Kind;
+          Over.Clark := Clark;
+          Over.Arity := Arity;
+          Over.Decl := A;
+          Over.Provider := Self;
+          Over.UseIndex := Integer(FUses.Count);
+          Over.OriginalName := '#original:' + LandrixXmlStringToUtf8(IntToStr(FOverrides.Count - 1));
+          Direct.Add(Over);
+        end;
+        { a template rule (XSLT 3.0 3.5.4): kind M per mode it names,
+          which gives the instances it reaches keys of their own (the
+          rules are added to the mode when the rule is compiled,
+          AddRules) }
+        if IsXsl(A.Module, A.Element, 'template') and Attr(A.Module, A.Element, 'match', V) then
+        begin
+          RuleModes := RuleModeNames(A.Module, A.Element);
+          for K := 0 to Integer(Length(RuleModes)) - 1 do
+          begin
+            Over := TOverride.Create;
+            FOverrides.Add(Over);
+            Over.Kind := 'M';
+            Over.Clark := RuleModes[K];
+            Over.Arity := -1;
+            Over.Decl := A;
+            Over.Provider := Self;
+            Over.UseIndex := Integer(FUses.Count);
+            Direct.Add(Over);
+          end;
+        end;
       end;
       if Integer(FEnvDirect.Count) + Integer(FEnvForwarded.Count) > 0 then
       begin
@@ -10800,9 +11039,14 @@ begin
           OwnKeys.Duplicates := dupIgnore;
           for J := 0 to Integer(FDecls.Count) - 1 do
           begin
-            Key := DeclKey(TDecl(FDecls[J]));
+            A := TDecl(FDecls[J]);
+            Key := DeclKey(A);
             if Key <> '' then
               OwnKeys.Add(LandrixXmlUtf8ToKey(Key));
+            { the package's own named modes: template rules for them stay
+              here }
+            if not A.Simplified and IsXsl(A.Module, A.Element, 'mode') and Attr(A.Module, A.Element, 'name', V) then
+              OwnKeys.Add(LandrixXmlUtf8ToKey('M' + ModeName(A.Module, A.Element, V)));
           end;
           for J := 0 to Integer(FEnvDirect.Count) + Integer(FEnvForwarded.Count) - 1 do
           begin
@@ -10873,6 +11117,7 @@ begin
     C.FAll := FAll;
     C.FLibIndex := LibIndex;
     C.FOverrideKey := OverrideKey;
+    C.FDepth := FDepth + 1;
     for I := 0 to Integer(Direct.Count) - 1 do
       C.FEnvDirect.Add(Direct[I]);
     for I := 0 to Integer(Forwarded.Count) - 1 do
@@ -10997,11 +11242,13 @@ end;
   (functions: and arity) visible in the package, its own or accepted,
   XTSE3080 for an abstract component accepted into the top-level
   package. Sets FC.FunctionVisible, FGlobalAccepted, FAcceptedTemplates,
-  FAcceptedSets, FC.AcceptedTemplates and FAccepted. Modes are accepted
-  (their visibility checked and passed on) but not bound yet: a mode of
-  a used package cannot be applied here, and modes take no part in
-  XTSE3050. A component an xsl:override of the xsl:use-package
-  replaces is not accepted. }
+  FAcceptedSets, FC.AcceptedTemplates, FC.AcceptedModes, FC.InitialModes
+  and FAccepted. An accepted mode is the used package's mode itself
+  (XSLT 3.0 3.5.4): the package applies it, and its xsl:override adds
+  template rules to it; a mode of the package's own of the same name is
+  XTSE3050 (CompileModes, AddRules). A component an xsl:override of the
+  xsl:use-package replaces is not accepted (template rules do not replace
+  their mode). }
 procedure TCompiler.AcceptComponents;
 var
   I, J, K, A: Integer;
@@ -11147,14 +11394,14 @@ begin
         X := TPackageComponent(Cands[J]);
         Clark := XsltClarkOf(X.Uri, X.Local);
         Key := ComponentKey(X);
-        if X.Kind <> 'M' then
-        begin
-          if Names.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0 then
-            Fail(UseDecl.Module, UseDecl.Element, 'XTSE3050', 'the package ' +
-              LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]) + ' gives a component ' +
-              LandrixXmlUtf8ToString(Clark) + ' the package has already');
-          Names.Add(LandrixXmlUtf8ToKey(Key));
-        end;
+        { a mode too (XSLT 3.0 3.5.4): two used packages that give a mode
+          of one name are XTSE3050; Saxon applies the mode of the first
+          xsl:use-package (Saxon difference: package-mode-clash) }
+        if Names.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0 then
+          Fail(UseDecl.Module, UseDecl.Element, 'XTSE3050', 'the package ' +
+            LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]) + ' gives a component ' +
+            LandrixXmlUtf8ToString(Clark) + ' the package has already');
+        Names.Add(LandrixXmlUtf8ToKey(Key));
         if (Vis[J] = 'abstract') and (FPart = nil) then
           Fail(UseDecl.Module, UseDecl.Element, 'XTSE3080', 'the top-level package accepts the abstract component ' +
             LandrixXmlUtf8ToString(Clark));
@@ -11189,7 +11436,13 @@ begin
             FC.FunctionVisible[FAll.UserFunctionBase + A] := True;
         end
         else if (X.Kind = 'V') or (X.Kind = 'P') then
-          FGlobalAccepted[TXsltGlobal(Target).Slot] := True;
+          FGlobalAccepted[TXsltGlobal(Target).Slot] := True
+        else if X.Kind = 'M' then
+        begin
+          FC.AcceptedModes.AddObject(LandrixXmlUtf8ToKey(Clark), Target);
+          if (Vis[J] = 'public') or (Vis[J] = 'final') then
+            FC.InitialModes.AddObject(LandrixXmlUtf8ToKey(Clark), Target);
+        end;
       end;
     end;
   finally
@@ -11251,6 +11504,10 @@ begin
       O := TOverride(FEnvDirect[I])
     else
       O := TOverride(FEnvForwarded[I - Integer(FEnvDirect.Count)]);
+    { template rules: added to the mode by the package that declares
+      them (AddRules) }
+    if O.Kind = 'M' then
+      Continue;
     Key := OverrideKey(O);
     Own := OwnDecl(Key);
     Y := nil;
@@ -11712,6 +11969,8 @@ var
   Kept: TXsltTemplate;
   Msg: string;
 begin
+  for I := 0 to Integer(Length(FDefaultModeNames)) - 1 do
+    ModeOf(FDefaultModeNames[I]);
   CompileGlobalBodies;
   for I := 0 to Integer(FDecls.Count) - 1 do
   begin

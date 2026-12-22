@@ -58,7 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `xsl:package` as the stylesheet itself (XSLT 3.0 section 3.5): `name`, `package-version` (its syntax is
   checked, `XTSE0020`) and `declared-modes` (every mode a template rule,
   `xsl:apply-templates` or `default-mode` names must then be declared
-  with `xsl:mode`, `XTSE3085`). Templates, functions, variables,
+  with `xsl:mode` or accepted from a used package, `XTSE3085`). Templates, functions, variables,
   attribute sets and modes of a package are private unless their
   `visibility` or an `xsl:expose` says otherwise (`XTSE3010`,
   `XTSE3020`, `XTSE3022`, `XTSE3025`); only a public or final named
@@ -94,8 +94,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uses itself) and `XTSE3008` (`xsl:use-package` outside the principal
   module and the modules it includes). The parameters of library
   packages are set with `SetParameter` and listed in `ParameterNames`
-  (once per name; not their static ones). Not supported yet: modes shared
-  between packages.
+  (once per name; not their static ones).
   `element-available()` answers false
   for `xsl:use-package` until the processor reports XSLT 3.0. Stylesheets that do not
   use packages compile and run as before.
@@ -115,8 +114,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xsl:use-package`) and `XTSE3080` (an
   abstract component accepted into the top-level package). Invoking an
   abstract component of a used package that nothing overrides is the
-  dynamic error `XTDE3052` (before, it ran its empty body). Modes take
-  part in the visibility rules but are not yet shared between packages.
+  dynamic error `XTDE3052` (before, it ran its empty body).
 - `xsl:override` (XSLT 3.0 section 3.5.3.3): an `xsl:use-package` replaces
   named templates, functions, global variables and parameters and
   attribute sets of the used package (its own or ones it accepted). The
@@ -134,9 +132,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `function-lookup-005` and `-006` expect. Errors
   `XTSE0010`, `XTSE3055`, `XTSE3058`, `XTSE3060`, `XTSE3070` (the
   compatibility rules of section 3.5.3.3), `XTSE3075`, and `XTDE0640`
-  for attribute sets that use each other across packages. Template
-  rules in `xsl:override` are not supported yet (rejected as
-  unsupported).
+  for attribute sets that use each other across packages.
+- Modes across packages (XSLT 3.0 section 3.5.4): a public or final
+  named mode of a used package is applied in the using package under
+  its name, with the used package's template rules and `xsl:mode`
+  properties, and can be the initial mode when it is accepted as public
+  or final. Template rules in `xsl:override` add rules to a public mode
+  of the used package; they are tried before its rules whatever the
+  import precedence and priority (through several packages the
+  outermost first), and `xsl:next-match` goes on to them. Errors
+  `XTSE3050` (an `xsl:mode` or a template rule outside `xsl:override`
+  for an accepted mode, a mode accepted from two packages: a
+  deliberate difference from Saxon, see the README), `XTSE3440`,
+  `XTSE3460`, `XTSE3058` and `XTSE3060` for such rules; before, a
+  template rule in `xsl:override` was rejected as unsupported and a
+  mode of a used package could not be applied.
+- The XSLT test cases in `tests/data/xslt` can use library packages
+  (`NAME.packages`, passed to Saxon with `-lib`).
 - The W3C XSLT test runner runs the cases whose stylesheet is a package
   and the cases that use library packages (harness 8: they go into a
   package library, whose names and versions come from the files; a case

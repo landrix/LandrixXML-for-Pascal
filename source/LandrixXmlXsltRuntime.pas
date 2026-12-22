@@ -4455,8 +4455,11 @@ var
 
   function Better(X, Y: TXsltRule): Boolean;
   begin
-    { X is tried before Y }
-    if X.Precedence <> Y.Precedence then
+    { X is tried before Y (a rule of a using package first, XSLT 3.0
+      3.5.4) }
+    if X.Layer <> Y.Layer then
+      Result := X.Layer > Y.Layer
+    else if X.Precedence <> Y.Precedence then
       Result := X.Precedence > Y.Precedence
     else if X.Priority <> Y.Priority then
       Result := X.Priority > Y.Priority
@@ -4505,9 +4508,10 @@ begin
       Passed := Cand = After;
       Continue;
     end;
-    { the rules are tried by precedence, then priority: none after a lower
-      one has those of Same }
-    if (Same <> nil) and ((Cand.Precedence <> Same.Precedence) or (Cand.Priority <> Same.Priority)) then
+    { the rules are tried by package, precedence, then priority: none
+      after a lower one has those of Same }
+    if (Same <> nil) and ((Cand.Layer <> Same.Layer) or (Cand.Precedence <> Same.Precedence) or
+      (Cand.Priority <> Same.Priority)) then
       Exit;
     if (Cand.Precedence < Lowest) or (Cand.Precedence > Highest) then
       Continue;
@@ -5088,8 +5092,10 @@ end;
 
 { The initial mode the settings name (#default: the default mode,
   #unnamed: the unnamed mode), XTDE0045 unless eligible: the stylesheet
-  has it, and unless it is the default mode or the unnamed mode, in a
-  package (xsl:package) it is eligible as XSLT 3.0 2.3.3 says
+  has it, and unless it is the default mode or the unnamed mode, a mode
+  accepted from a used package is accepted as public or final or, with
+  declared-modes="no", named by a template rule of xsl:override
+  (FC.InitialModes, XSLT 3.0 2.3.3), else in a package (xsl:package) it is eligible as 2.3.3 says
   (TXsltMode.Eligible), in a stylesheet as in Saxon not private
   (visibility="private" given) and with a template rule or an
   on-no-match (Saxon: "contains no template rules"). }
@@ -5097,6 +5103,7 @@ function TRun.CheckInitialMode: TXsltMode;
 var
   Name: string;
   Clark: TLandrixXmlUtf8;
+  I: Integer;
 begin
   Clark := FSettings.InitialMode;
   if Clark = '#default' then
@@ -5109,6 +5116,13 @@ begin
     Fail(nil, 'XTDE0045', 'the stylesheet has no mode ' + Name);
   if (Clark = FC.DefaultMode) or (Clark = '') then
     Exit;
+  if not FC.Modes.Find(LandrixXmlUtf8ToKey(Clark), I) then
+  begin
+    if not FC.InitialModes.Find(LandrixXmlUtf8ToKey(Clark), I) then
+      Fail(nil, 'XTDE0045', 'the mode ' + Name + ' of a used package is not eligible as initial mode (not ' +
+        'accepted as public or final)');
+    Exit;
+  end;
   if FC.IsPackage then
   begin
     if not Result.Eligible then

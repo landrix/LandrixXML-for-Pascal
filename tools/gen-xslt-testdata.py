@@ -16,6 +16,10 @@ expression), with "static " before a static parameter (the test runner
 sets it before loading the stylesheet; Saxon takes every parameter of
 its command line as static too).
 
+A case may name library packages in NAME.packages, one file of
+tests/data/xslt per line (a module starting with "_"); Saxon gets them
+with -lib, the test runner in a TLandrixXmlXsltPackageLibrary.
+
   python tools/gen-xslt-testdata.py --java PATH/java.exe --saxon validator-1.6.3-standalone.jar
       [--only NAME[,NAME...]]
 
@@ -81,6 +85,11 @@ def main():
                             line = line[len("static "):]
                         if line:
                             params.append(line)
+            packages_file = os.path.join(DATA, case + ".packages")
+            if os.path.isfile(packages_file):
+                with open(packages_file, encoding="utf-8") as f:
+                    libs = [os.path.join(DATA, n.strip()) for n in f.read().splitlines() if n.strip()]
+                params.insert(0, "-lib:" + os.pathsep.join(libs))
             run = subprocess.run([args.java, "-Duser.timezone=UTC", "-cp", args.saxon, "net.sf.saxon.Transform",
                                   "-s:" + source, "-xsl:" + os.path.join(DATA, name), "-o:" + tmp] + params,
                                  capture_output=True)
