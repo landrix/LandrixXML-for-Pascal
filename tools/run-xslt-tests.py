@@ -10,8 +10,9 @@ outcome with the committed baseline tests/data/xslt-baseline.txt.
 
 Applicability: the spec of the case (or its test set) names XSLT 1.0+,
 2.0+, 2.0, 3.0+ or 3.0 (an XSLT 3.0 case, one that names neither 1.0 nor
-2.0, without a source document and an initial template or mode starts
-with xsl:initial-template); an
+2.0; a case without a source document, an initial template or mode, an
+initial function or a match selection starts with xsl:initial-template);
+an
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
 not provided (streaming, schema awareness, XML 1.1, dynamic evaluation, the namespace axis,
@@ -22,15 +23,17 @@ disabled when the dependency is not satisfied). The
 environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
 stylesheet, an initial template or mode and parameters (static ones are
-supplied before the stylesheet is loaded; the principal stylesheet may
+supplied before the stylesheet is loaded), the parameters of the initial
+template or mode (tunnel ones too; an XSLT 2.0 case passes none, it
+expects XTDE0060 for a required one), the initial match selection, an
+initial function with its arguments (the principal stylesheet may
 be a package (xsl:package, also a package with role principal), the
 library packages (role secondary, of the test or the environment) go
 into the helper's package library, which reads their names and versions
 from the files (some catalog entries name them wrongly); the highest
 matching version is taken (package_version_resolution highest_version);
-no initial function, no parameters
-of the initial template in an XSLT 3.0 case, no output file or result
-variable). Left out one by one: the cases of ACCIDENTAL.
+no output file or result variable). Left out one by one: the cases of
+ACCIDENTAL.
 
 Assertions: assert (an XPath expression on the result document, also
 $result; evaluated by the engine itself, as in QT3), assert-xml (the
@@ -96,7 +99,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "9"
+HARNESS_VERSION = "10"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -225,6 +228,14 @@ class Case:
         self.xslt30 = False
         self.mode = ""
         self.params = []
+        # the initial function (Clark name, None: none) and its arguments
+        # (XPath expressions), the initial template or mode parameters
+        # (Clark name, XPath expression, tunnel), the initial match
+        # selection (an XPath expression, None: none)
+        self.function = None
+        self.args = []
+        self.template_params = []
+        self.select = None
         # the library packages (files)
         self.packages = []
         # xsl:assert evaluated (enable_assertions; the case's dependency
@@ -292,6 +303,17 @@ def add_param(case, ch):
         case.params.append((clark(ch.get("name"), ch.ns), select, ch.ns, ch.get("static") == "yes"))
     except ValueError as e:
         return str(e)
+    return None
+
+
+def add_template_params(case, el):
+    """Takes the parameters of the initial template or mode el into case;
+    the reason they are not provided, or None."""
+    for ch in el:
+        if local(ch) != "param":
+            return local(el) + " " + local(ch)
+        case.template_params.append((clark(ch.get("name"), ch.ns), ch.get("select") or "()",
+                                     ch.get("tunnel") in ("yes", "true", "1")))
     return None
 
 
@@ -423,24 +445,37 @@ def plan(case, el, set_deps, envs):
             else:
                 return "package role " + ch.get("role")
         elif tag == "initial-template":
-            # its parameters are not passed yet: an XSLT 3.0 case needs
-            # them (an XSLT 2.0 case expects XTDE0060 for a required one,
-            # as no parameters are passed to the initial template there)
-            if len(ch) and case.xslt30:
-                return "initial-template with parameters"
+            # its parameters are passed in an XSLT 3.0 case only (an XSLT
+            # 2.0 case expects XTDE0060 for a required one, as no
+            # parameters are passed to the initial template there)
             try:
                 case.template = clark(ch.get("name"), ch.ns)
+                if case.xslt30:
+                    problem = add_template_params(case, ch)
+                    if problem:
+                        return problem
             except ValueError as e:
                 return str(e)
         elif tag == "initial-mode":
-            if ch.get("select") is not None:
-                return "initial-mode select"
-            if len(ch):
-                return "initial-mode with parameters"
             try:
-                case.mode = clark(ch.get("name"), ch.ns)
+                if ch.get("name") is not None:
+                    case.mode = clark(ch.get("name"), ch.ns)
+                problem = add_template_params(case, ch)
+                if problem:
+                    return problem
             except ValueError as e:
                 return str(e)
+            if ch.get("select") is not None:
+                case.select = ch.get("select")
+        elif tag == "initial-function":
+            try:
+                case.function = clark(ch.get("name"), ch.ns)
+            except ValueError as e:
+                return str(e)
+            for arg in ch:
+                if local(arg) != "param":
+                    return "initial-function " + local(arg)
+                case.args.append(arg.get("select") or "()")
         elif tag == "param":
             problem = add_param(case, ch)
             if problem:
@@ -466,10 +501,12 @@ def plan(case, el, set_deps, envs):
             return problem
     if case.stylesheet is None:
         return "no stylesheet"
-    # XSLT 3.0 without a source document or an initial template or mode:
-    # the template xsl:initial-template (XSLT 3.0 section 2.3.2)
-    if case.xslt30 and case.source is None and case.inline_source is None and not case.template \
-            and not case.mode:
+    # without a source document or an initial template, mode, function or
+    # match selection: the template xsl:initial-template (XSLT 3.0
+    # section 2.3.4; as an XSLT 3.0 processor does it, also in an XSLT
+    # 1.0 or 2.0 case: without that template it is XTDE0040 as before)
+    if case.source is None and case.inline_source is None and not case.template \
+            and not case.mode and case.function is None and case.select is None:
         case.template = "{http://www.w3.org/1999/XSL/Transform}initial-template"
     if case.result is None:
         return "no result"
@@ -544,6 +581,14 @@ def run_case(exe, case):
         lines.append("template " + esc(case.template))
     if case.mode:
         lines.append("mode " + esc(case.mode))
+    if case.function is not None:
+        lines.append("function " + esc(case.function))
+        for a in case.args:
+            lines.append("arg " + esc(a))
+    for name, select, tunnel in case.template_params:
+        lines.append("%s %s %s" % ("tunnel" if tunnel else "tparam", esc(name, True), esc(select)))
+    if case.select is not None:
+        lines.append("select " + esc(case.select))
     # the base output URI: the principal result's file; the result
     # documents by their URIs resolved against it
     base_output = pathlib.Path(os.path.abspath(stem + ".out")).as_uri()

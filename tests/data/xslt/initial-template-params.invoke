@@ -1,0 +1,5 @@
+template main
+param a 41
+param unknown 'x'
+tunnel Q{urn:p}t 'tunnel'
+tunnel a 'tunnel a'

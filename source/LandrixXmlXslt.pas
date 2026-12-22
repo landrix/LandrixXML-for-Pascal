@@ -265,15 +265,31 @@ type
     property Compiled: TObject read FCompiled;
   end;
 
+  { internal: a value the caller supplies for a run (a stylesheet or
+    initial template parameter, a function argument, the initial match
+    selection) }
+  TXsltSuppliedValue = record
+    { the Clark name of a parameter ('' otherwise) }
+    Name: TLandrixXmlUtf8;
+    { 0 a string (xs:untypedAtomic), 1 a tree (its document node), 2
+      an XPath expression }
+    Kind: Integer;
+    Text: TLandrixXmlUtf8;
+    Tree: TLandrixXmlXPathTree;
+    { an initial template parameter: a tunnel parameter }
+    Tunnel: Boolean;
+  end;
+  TXsltSuppliedValues = array of TXsltSuppliedValue;
+
   TLandrixXmlXsltTransformer = class
   private
     FStylesheet: TLandrixXmlXsltStylesheet;
-    FParamNames: TLandrixXmlUtf8Array;
-    { 0 a string (xs:untypedAtomic), 1 a tree, 2 an XPath expression }
-    FParamKinds: array of Integer;
-    FParamValues: TLandrixXmlUtf8Array;
-    FParamTrees: array of TLandrixXmlXPathTree;
-    FParamCount: Integer;
+    FParams: TXsltSuppliedValues;
+    FInitialFunction: TLandrixXmlUtf8;
+    FFunctionArgs: TXsltSuppliedValues;
+    FTemplateParams: TXsltSuppliedValues;
+    FSelection: TXsltSuppliedValue;
+    FHasSelection: Boolean;
     FOutputNames: TLandrixXmlUtf8Array;
     FOutputValues: TLandrixXmlUtf8Array;
     FInitialMode: TLandrixXmlUtf8;
@@ -294,6 +310,9 @@ type
     function GetResultDocument(Index: Integer): TLandrixXmlXsltResultDocument;
     procedure SetParam(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
       Tree: TLandrixXmlXPathTree);
+    procedure AddArgument(Kind: Integer; const Value: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
+    procedure SetTemplateParam(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
+      Tree: TLandrixXmlXPathTree; Tunnel: Boolean);
     procedure SetImplicitTimeZone(Value: Integer);
     function GetMessageCount: Integer;
     function GetMessage(Index: Integer): TLandrixXmlXsltMessage;
@@ -325,7 +344,9 @@ type
     procedure ClearOutputProperties;
     { Runs the stylesheet on Source (its document node is the initial
       context, also of an InitialTemplate unless xsl:global-context-item
-      says use="absent"; nil only with an InitialTemplate) and writes the principal
+      says use="absent"; nil only with an InitialTemplate, an
+      InitialFunction or an initial match selection; conflicting entry
+      points raise xecInvalidArgument, see there) and writes the principal
       result to Output at its position (UTF-8, UTF-16, UTF-16BE,
       UTF-16LE, US-ASCII or ISO-8859-1; another encoding raises
       xecUnsupported; SESU0007 with the json method, and with the
@@ -348,7 +369,8 @@ type
       of the principal module, else the unnamed mode, as in Saxon) and
       applying templates to the source; '#default' names the default mode
       and '#unnamed' the unnamed mode (XSLT 3.0). An initial mode needs a
-      source document unless an InitialTemplate is set (XTDE0044); in an
+      source document unless an InitialTemplate or an initial match
+      selection is set (XTDE0044); in an
       xsl:package it must be the unnamed mode, the default mode or a
       public or final mode (with declared-modes="no" also a mode a
       template rule names that is not made private; XSLT 3.0 2.3.3;
@@ -356,6 +378,57 @@ type
       (XTDE0040) }
     property InitialMode: TLandrixXmlUtf8 read FInitialMode write FInitialMode;
     property InitialTemplate: TLandrixXmlUtf8 read FInitialTemplate write FInitialTemplate;
+    { The parameters of the initial template, or of the template rules
+      the initial mode starts (XSLT 3.0 2.3.4, 2.3.3), by Clark name and
+      tunnel (a tunnel parameter and an ordinary one of the same name
+      are two parameters); set again: replaced. Converted to the
+      declared type as SetParameter does; a parameter the template does
+      not declare is ignored, a required one not supplied is XTDE0700.
+      An initial template whose effective version is below 3.0 with a
+      required parameter is XTDE0060 (XSLT 2.0) as long as no initial
+      template parameter is set. Ignored with an
+      InitialFunction. }
+    procedure SetInitialTemplateParameter(const Name, Value: TLandrixXmlUtf8; Tunnel: Boolean = False);
+    { a tree: its document node; the tree is not owned }
+    procedure SetInitialTemplateParameterTree(const Name: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree;
+      Tunnel: Boolean = False);
+    { the value of an XPath expression as for SetParameterXPath }
+    procedure SetInitialTemplateParameterXPath(const Name, Expression: TLandrixXmlUtf8;
+      Tunnel: Boolean = False);
+    procedure ClearInitialTemplateParameters;
+    { The initial match selection (XSLT 3.0 2.3.3) instead of the
+      document node of Source: the value of an XPath expression (as for
+      SetParameterXPath, with the document node of Source as the
+      context item, none without a Source), evaluated at the start of
+      each run; the empty sequence applies no template. Source is
+      then only the global context item and may be nil. The initial
+      mode (InitialMode) is applied to it; an atomic value in it is
+      XTTE0520 (XSLT 2.0). With an InitialTemplate or an
+      InitialFunction a selection is xecInvalidArgument when the run
+      starts. }
+    procedure SetInitialMatchSelectionXPath(const Expression: TLandrixXmlUtf8);
+    procedure ClearInitialMatchSelection;
+    { The initial function (XSLT 3.0 2.3.5) as a Clark name: the run
+      calls the stylesheet function of this name whose arity is the
+      number of arguments added, which must be public or final (in an
+      xsl:stylesheet a function is private unless its visibility
+      attribute says otherwise; XTDE0041 if there is no such
+      function). Its result is the principal result: Transform and
+      TransformToUtf8 serialize it as xsl:output says (with json or
+      adaptive the raw result), TransformToTree builds a tree of it.
+      Source is then only the global context item and may be nil.
+      With an InitialTemplate, an InitialMode or a match selection
+      the run raises xecInvalidArgument. '' (the default): none. }
+    property InitialFunction: TLandrixXmlUtf8 read FInitialFunction write FInitialFunction;
+    { the arguments of the initial function, in order (converted to
+      the parameter types as a function call does): a string as
+      xs:untypedAtomic, a tree (its document node; not owned) or the
+      value of an XPath expression as for SetParameterXPath; ignored
+      without an InitialFunction }
+    procedure AddFunctionArgument(const Value: TLandrixXmlUtf8);
+    procedure AddFunctionArgumentTree(Tree: TLandrixXmlXPathTree);
+    procedure AddFunctionArgumentXPath(const Expression: TLandrixXmlUtf8);
+    procedure ClearFunctionArguments;
     { doc(), document(), unparsed-text() and xsl:source-document; nil:
       the default }
     property Resolver: TLandrixXmlXsltResolver read FResolver write FResolver;
@@ -1061,36 +1134,55 @@ begin
   Result := nil;
 end;
 
+{ a supplied value of the kind Kind (see TXsltSuppliedValue) }
+function SuppliedValue(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
+  Tree: TLandrixXmlXPathTree; Tunnel: Boolean): TXsltSuppliedValue;
+begin
+  Result.Name := Name;
+  Result.Kind := Kind;
+  Result.Text := Value;
+  Result.Tree := Tree;
+  Result.Tunnel := Tunnel;
+end;
+
+{ the tree of a parameter or argument: one with a document node }
+procedure CheckSuppliedTree(Tree: TLandrixXmlXPathTree; const What: string);
+begin
+  if (Tree = nil) or (Tree.Count = 0) or (Tree.Kind[0] <> xnkDocument) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: ' + What + ' needs a document node');
+end;
+
+{ a parameter's Clark name ('' is xecInvalidArgument) }
+function SuppliedName(const Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  Result := LandrixXmlXsltClark(Name);
+  if Result = '' then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter needs a name');
+end;
+
+{ Value into Values, replacing the one of the same name and tunnel }
+procedure PutSupplied(var Values: TXsltSuppliedValues; const Value: TXsltSuppliedValue);
+var
+  I: Integer;
+begin
+  I := 0;
+  while (I < Length(Values)) and ((Values[I].Name <> Value.Name) or (Values[I].Tunnel <> Value.Tunnel)) do
+    Inc(I);
+  if I = Length(Values) then
+    SetLength(Values, I + 1);
+  Values[I] := Value;
+end;
+
 procedure TLandrixXmlXsltTransformer.SetParam(const Name: TLandrixXmlUtf8; Kind: Integer;
   const Value: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
 var
-  I: Integer;
   N: TLandrixXmlUtf8;
 begin
-  N := LandrixXmlXsltClark(Name);
-  if N = '' then
-    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter needs a name');
+  N := SuppliedName(Name);
   if (FStylesheet.Compiled <> nil) and XsltIsStaticParameter(FStylesheet.Compiled, N) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: ' + LandrixXmlUtf8ToString(N) +
       ' is a static parameter (TLandrixXmlXsltStylesheet.SetStaticParameter)');
-  I := 0;
-  while (I < FParamCount) and (FParamNames[I] <> N) do
-    Inc(I);
-  if I = FParamCount then
-  begin
-    if FParamCount = Length(FParamNames) then
-    begin
-      SetLength(FParamNames, 2 * FParamCount + 4);
-      SetLength(FParamKinds, 2 * FParamCount + 4);
-      SetLength(FParamValues, 2 * FParamCount + 4);
-      SetLength(FParamTrees, 2 * FParamCount + 4);
-    end;
-    Inc(FParamCount);
-  end;
-  FParamNames[I] := N;
-  FParamKinds[I] := Kind;
-  FParamValues[I] := Value;
-  FParamTrees[I] := Tree;
+  PutSupplied(FParams, SuppliedValue(N, Kind, Value, Tree, False));
 end;
 
 procedure TLandrixXmlXsltTransformer.SetParameter(const Name, Value: TLandrixXmlUtf8);
@@ -1100,8 +1192,7 @@ end;
 
 procedure TLandrixXmlXsltTransformer.SetParameterTree(const Name: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
 begin
-  if (Tree = nil) or (Tree.Kind[0] <> xnkDocument) then
-    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter tree needs a document node');
+  CheckSuppliedTree(Tree, 'a parameter tree');
   SetParam(Name, 1, '', Tree);
 end;
 
@@ -1112,11 +1203,80 @@ end;
 
 procedure TLandrixXmlXsltTransformer.ClearParameters;
 begin
-  FParamNames := nil;
-  FParamKinds := nil;
-  FParamValues := nil;
-  FParamTrees := nil;
-  FParamCount := 0;
+  FParams := nil;
+end;
+
+procedure TLandrixXmlXsltTransformer.SetTemplateParam(const Name: TLandrixXmlUtf8; Kind: Integer;
+  const Value: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree; Tunnel: Boolean);
+begin
+  PutSupplied(FTemplateParams, SuppliedValue(SuppliedName(Name), Kind, Value, Tree, Tunnel));
+end;
+
+procedure TLandrixXmlXsltTransformer.SetInitialTemplateParameter(const Name, Value: TLandrixXmlUtf8;
+  Tunnel: Boolean);
+begin
+  SetTemplateParam(Name, 0, Value, nil, Tunnel);
+end;
+
+procedure TLandrixXmlXsltTransformer.SetInitialTemplateParameterTree(const Name: TLandrixXmlUtf8;
+  Tree: TLandrixXmlXPathTree; Tunnel: Boolean);
+begin
+  CheckSuppliedTree(Tree, 'a parameter tree');
+  SetTemplateParam(Name, 1, '', Tree, Tunnel);
+end;
+
+procedure TLandrixXmlXsltTransformer.SetInitialTemplateParameterXPath(const Name, Expression: TLandrixXmlUtf8;
+  Tunnel: Boolean);
+begin
+  SetTemplateParam(Name, 2, Expression, nil, Tunnel);
+end;
+
+procedure TLandrixXmlXsltTransformer.ClearInitialTemplateParameters;
+begin
+  FTemplateParams := nil;
+end;
+
+procedure TLandrixXmlXsltTransformer.SetInitialMatchSelectionXPath(const Expression: TLandrixXmlUtf8);
+begin
+  FSelection := SuppliedValue('', 2, Expression, nil, False);
+  FHasSelection := True;
+end;
+
+procedure TLandrixXmlXsltTransformer.ClearInitialMatchSelection;
+begin
+  FSelection := SuppliedValue('', 2, '', nil, False);
+  FHasSelection := False;
+end;
+
+procedure TLandrixXmlXsltTransformer.AddArgument(Kind: Integer; const Value: TLandrixXmlUtf8;
+  Tree: TLandrixXmlXPathTree);
+var
+  N: Integer;
+begin
+  N := Integer(Length(FFunctionArgs));
+  SetLength(FFunctionArgs, N + 1);
+  FFunctionArgs[N] := SuppliedValue('', Kind, Value, Tree, False);
+end;
+
+procedure TLandrixXmlXsltTransformer.AddFunctionArgument(const Value: TLandrixXmlUtf8);
+begin
+  AddArgument(0, Value, nil);
+end;
+
+procedure TLandrixXmlXsltTransformer.AddFunctionArgumentTree(Tree: TLandrixXmlXPathTree);
+begin
+  CheckSuppliedTree(Tree, 'a function argument tree');
+  AddArgument(1, '', Tree);
+end;
+
+procedure TLandrixXmlXsltTransformer.AddFunctionArgumentXPath(const Expression: TLandrixXmlUtf8);
+begin
+  AddArgument(2, Expression, nil);
+end;
+
+procedure TLandrixXmlXsltTransformer.ClearFunctionArguments;
+begin
+  FFunctionArgs := nil;
 end;
 
 procedure TLandrixXmlXsltTransformer.SetOutputProperty(const Name, Value: TLandrixXmlUtf8);
@@ -1223,6 +1383,14 @@ begin
   Output := nil;
   FMessages.Clear;
   FResultDocuments.Clear;
+  { one entry point (XSLT 3.0 2.3): a function, else a template, else
+    templates applied to a match selection (with a mode) }
+  if (FInitialFunction <> '') and ((FInitialTemplate <> '') or (FInitialMode <> '') or FHasSelection) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: an InitialFunction excludes an ' +
+      'InitialTemplate, an InitialMode and an initial match selection');
+  if (FInitialTemplate <> '') and FHasSelection then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: an InitialTemplate excludes an initial ' +
+      'match selection');
   Given := nil;
   if Serialize then
   begin
@@ -1236,10 +1404,17 @@ begin
     Settings.OutputProps := Given;
     Settings.OutputNames := FOutputNames;
     Settings.OutputValues := FOutputValues;
-    for I := 0 to FParamCount - 1 do
-      Settings.AddParameter(FParamNames[I], FParamKinds[I], FParamValues[I], FParamTrees[I]);
+    Settings.Params := FParams;
     Settings.InitialMode := LandrixXmlXsltClark(FInitialMode);
     Settings.InitialTemplate := LandrixXmlXsltClark(FInitialTemplate);
+    Settings.InitialFunction := LandrixXmlXsltClark(FInitialFunction);
+    { the values of the entry point chosen }
+    if Settings.InitialFunction <> '' then
+      Settings.FunctionArgs := FFunctionArgs
+    else
+      Settings.TemplateParams := FTemplateParams;
+    Settings.HasSelection := FHasSelection;
+    Settings.Selection := FSelection;
     Settings.Resolver := FResolver;
     Settings.ImplicitTimeZone := FImplicitTimeZone;
     Settings.HasClock := FHasClock;

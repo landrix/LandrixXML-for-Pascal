@@ -16,6 +16,11 @@
     source FILE        the initial context is the document node of FILE
     template CLARK     the initial template
     mode CLARK         the initial mode
+    function CLARK     the initial function
+    arg EXPR           its next argument, the value of EXPR
+    tparam CLARK EXPR  a parameter of the initial template or mode
+    tunnel CLARK EXPR  a tunnel parameter of it
+    select EXPR        the initial match selection
     ns PREFIX URI      for the param and check expressions
     param CLARK EXPR   the stylesheet parameter is the value of EXPR
     staticparam CLARK EXPR  the static parameter is the value of EXPR
@@ -275,9 +280,11 @@ end;
 
 var
   Lines, PackageFiles, ParamNames, ParamExprs, StaticNames, StaticExprs, Checks, DocUris, DocSerialize, DocXml, DocChecks: TLandrixXmlUtf8Array;
+  Args, TParamNames, TParamExprs: TLandrixXmlUtf8Array;
+  TParamTunnels: array of Boolean;
   DocCheckOwners: array of Integer;
   StylesheetFile, SourceFile, SerializeFile, XmlFile: string;
-  Template, Mode, Head, Rest, Name, BaseOutput, Number, SourceBase: TLandrixXmlUtf8;
+  Template, Mode, Head, Rest, Name, BaseOutput, Number, SourceBase, InitialFunction, Selection: TLandrixXmlUtf8;
   Sheet: TLandrixXmlXsltStylesheet;
   PackageLib: TLandrixXmlXsltPackageLibrary;
   Transformer: TLandrixXmlXsltTransformer;
@@ -286,7 +293,7 @@ var
   Doc: TLandrixXmlXsltResultDocument;
   OneChecks: TLandrixXmlUtf8Array;
   I, J, N: Integer;
-  Ok, LastRunOk, Assertions: Boolean;
+  Ok, LastRunOk, Assertions, HasSelection: Boolean;
 
 begin
   if ParamCount <> 2 then
@@ -318,6 +325,13 @@ begin
   Mode := '';
   BaseOutput := '';
   Assertions := False;
+  Args := nil;
+  TParamNames := nil;
+  TParamExprs := nil;
+  TParamTunnels := nil;
+  InitialFunction := '';
+  Selection := '';
+  HasSelection := False;
   for I := 0 to Integer(Length(Lines)) - 1 do
   begin
     Rest := Split(Lines[I], Head);
@@ -333,6 +347,23 @@ begin
       Template := Unesc(Rest)
     else if Head = 'mode' then
       Mode := Unesc(Rest)
+    else if Head = 'function' then
+      InitialFunction := Unesc(Rest)
+    else if Head = 'arg' then
+      Add(Args, Unesc(Rest))
+    else if (Head = 'tparam') or (Head = 'tunnel') then
+    begin
+      Rest := Split(Rest, Name);
+      Add(TParamNames, Unesc(Name));
+      Add(TParamExprs, Unesc(Rest));
+      SetLength(TParamTunnels, Length(TParamTunnels) + 1);
+      TParamTunnels[High(TParamTunnels)] := Head = 'tunnel';
+    end
+    else if Head = 'select' then
+    begin
+      Selection := Unesc(Rest);
+      HasSelection := True;
+    end
     else if Head = 'ns' then
     begin
       Rest := Split(Rest, Name);
@@ -412,6 +443,13 @@ begin
       Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
       Transformer.InitialTemplate := Template;
       Transformer.InitialMode := Mode;
+      Transformer.InitialFunction := InitialFunction;
+      for I := 0 to Integer(Length(Args)) - 1 do
+        Transformer.AddFunctionArgumentXPath(Args[I]);
+      for I := 0 to Integer(Length(TParamNames)) - 1 do
+        Transformer.SetInitialTemplateParameterXPath(TParamNames[I], TParamExprs[I], TParamTunnels[I]);
+      if HasSelection then
+        Transformer.SetInitialMatchSelectionXPath(Selection);
       Transformer.BaseOutputUri := BaseOutput;
       Transformer.EnableAssertions := Assertions;
       for I := 0 to Integer(Length(ParamNames)) - 1 do
@@ -513,4 +551,6 @@ begin
   DocCheckOwners := nil; OneChecks := nil; StylesheetFile := ''; SourceFile := '';
   SerializeFile := ''; XmlFile := ''; Template := ''; Mode := ''; Head := ''; Rest := '';
   Name := ''; BaseOutput := ''; Number := ''; SourceBase := '';
+  Args := nil; TParamNames := nil; TParamExprs := nil; TParamTunnels := nil; InitialFunction := '';
+  Selection := '';
 end.

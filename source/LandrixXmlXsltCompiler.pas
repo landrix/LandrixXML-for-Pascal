@@ -413,6 +413,11 @@ type
       an initial template that is not; every named template of an
       xsl:stylesheet, as XSLT 3.0 3.5 makes them public) }
     IsPublic: Boolean;
+    { the effective version of the xsl:template element (its own
+      version attribute or the nearest one around it) is below 3.0
+      (as an initial template: XTDE0060 for a required parameter when
+      no initial template parameter is supplied, XSLT 2.0) }
+    Before30: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -574,6 +579,11 @@ type
       2.3.3) }
     AcceptedModes: TStringList;
     InitialModes: TStringList;
+    { the stylesheet functions eligible as the initial function (XSLT
+      3.0 2.3.5): those of the top-level package whose visibility is
+      public or final, and those it accepts from a package it uses as
+      public or final; Clark name, '#' and the arity -> TXsltTemplate }
+    InitialFunctions: TStringList;
     { attribute set name (Clark) -> TList of its xsl:attribute-set
       declarations (TXsltTemplate each, owned by Templates) in order of
       import precedence, then declaration order; the list is owned }
@@ -689,6 +699,9 @@ function XsltStripsSpace(C: TXsltCompiled; const NamespaceUri, LocalName: TLandr
   none or has an unbound prefix. }
 procedure XsltNameArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence;
   const Code, FunctionName: string; const DefaultUri: TLandrixXmlUtf8; out Uri, Local: TLandrixXmlUtf8);
+{ a value of a yes-or-no attribute (white space removed): yes, no and
+  the XSLT 3.0 synonyms true, false, 1, 0 }
+function XsltIsYesNo(const V: TLandrixXmlUtf8): Boolean;
 { the value of system-property() for a name }
 function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
 { the second argument of function-available(): the arity, -1 for a
@@ -1342,6 +1355,9 @@ begin
   AcceptedTemplates := TXsltStringList.Create;
   AcceptedTemplates.CaseSensitive := True;
   AcceptedTemplates.Sorted := True;
+  InitialFunctions := TXsltStringList.Create;
+  InitialFunctions.CaseSensitive := True;
+  InitialFunctions.Sorted := True;
   AcceptedModes := TXsltStringList.Create;
   AcceptedModes.CaseSensitive := True;
   AcceptedModes.Sorted := True;
@@ -1376,6 +1392,7 @@ begin
   Modes.Free;
   NamedTemplates.Free;
   AcceptedTemplates.Free;
+  InitialFunctions.Free;
   AcceptedModes.Free;
   InitialModes.Free;
   for I := 0 to Integer(AttributeSets.Count) - 1 do
@@ -1817,9 +1834,6 @@ type
     FNextPrecedence: Integer;
     FNextOrder: Integer;
     FC: TXsltCompiled;
-    { CompileAvt compiles a text value template: an empty expression is
-      the empty sequence }
-    FTextTemplate: Boolean;
     FAllModeTemplates: TList;
     { named templates with a name of the same precedence: XTSE0660 only
       if no template of higher precedence overrides them }
@@ -2998,6 +3012,48 @@ begin
             (Xsl and (M.Tree.NamespaceUriUtf8(K) = '') or not Xsl and (M.Tree.NamespaceUriUtf8(K) = XsltNamespace)) then
           begin
             Result := VersionClass(M.Tree.ValueUtf8(K));
+            Exit;
+          end;
+    end;
+    N := M.Tree.Parent[N];
+  end;
+end;
+
+{ whether E is processed with a version below 3.0 (the nearest version
+  as VersionAt finds it; none: not below) }
+function VersionBelow30(M: TModule; E: Integer): Boolean;
+var
+  N, K: Integer;
+  Xsl: Boolean;
+  S: TLandrixXmlUtf8;
+begin
+  Result := False;
+  N := E;
+  while N >= 0 do
+  begin
+    if M.Tree.Kind[N] = xnkElement then
+    begin
+      Xsl := M.Tree.NamespaceUriUtf8(N) = XsltNamespace;
+      if not (Xsl and (M.Tree.LocalNameUtf8(N) = 'output')) then
+        for K := N + 1 to N + M.Tree.AttributeCount[N] do
+          if (M.Tree.LocalNameUtf8(K) = 'version') and
+            (Xsl and (M.Tree.NamespaceUriUtf8(K) = '') or not Xsl and (M.Tree.NamespaceUriUtf8(K) = XsltNamespace)) then
+          begin
+            S := M.Tree.ValueUtf8(K);
+            case VersionClass(S) of
+              0:
+                Result := True;
+              1:
+                begin
+                  { from 2.0 to 3.0: below 3.0 if the integer part is 2 }
+                  S := Trim8(S);
+                  if (S <> '') and (S[1] = '+') then
+                    Delete(S, 1, 1);
+                  while (Length(S) > 1) and (S[1] = '0') do
+                    Delete(S, 1, 1);
+                  Result := (S <> '') and (S[1] = '2');
+                end;
+            end;
             Exit;
           end;
     end;
@@ -5043,6 +5099,24 @@ begin
         Fail(P.Decl.Module, P.Decl.Element, 'XTSE3080', 'the top-level package has the abstract component ' +
           LandrixXmlUtf8ToString(XsltClarkOf(P.Uri, P.Local)));
     end;
+    { the functions in force that can be the initial function (public
+      or final; in an xsl:stylesheet too, where a function is private
+      unless its visibility attribute says otherwise) }
+    if FPart = nil then
+      for I := 0 to Integer(Comps.Count) - 1 do
+      begin
+        P := TPackageComponent(Comps[I]);
+        if (P.Kind <> 'F') or not ((P.Visibility = 'public') or (P.Visibility = 'final')) then
+          Continue;
+        for J := 0 to Integer(FUserFunctions.Count) - 1 do
+        begin
+          Tpl := TXsltTemplate(FUserFunctions[J]);
+          if (Tpl.Name = XsltClarkOf(P.Uri, P.Local)) and (Integer(Tpl.Params.Count) = P.Arity) and
+            (Tpl.Precedence = P.Decl.Precedence) then
+            FC.InitialFunctions.AddObject(LandrixXmlUtf8ToKey(Tpl.Name + '#' +
+              LandrixXmlStringToUtf8(IntToStr(P.Arity))), Tpl);
+        end;
+      end;
     if not FPackage then
       Exit;
     { the named templates in force (an initial template is public or
@@ -5330,8 +5404,10 @@ begin
       if Error = '' then
         AddPart(Parts[I], nil);
     end
-    { in a text value template empty braces are the empty sequence (Saxon) }
-    else if not FTextTemplate or not OnlyComments(Parts[I]) then
+    { empty braces (white space and comments only) are the empty sequence:
+      in a text value template (Saxon) and, XSLT 3.0 5.6.1, in an
+      attribute value template }
+    else if not OnlyComments(Parts[I]) then
       AddPart('', Compile(M, E, Parts[I], Scope));
   if Error = 'XTSE0350' then
     Fail(M, E, 'XTSE0350', 'an attribute value template without "}"')
@@ -5376,12 +5452,7 @@ var
   I: Integer;
   V: TLandrixXmlUtf8;
 begin
-  FTextTemplate := True;
-  try
-    A := CompileAvt(M, E, Instr.Text, Scope);
-  finally
-    FTextTemplate := False;
-  end;
+  A := CompileAvt(M, E, Instr.Text, Scope);
   if A.IsLiteral then
   begin
     V := '';
@@ -5907,6 +5978,11 @@ end;
 
 { a yes/no attribute (also true/false and 1/0, as Saxon accepts them;
   absent: no) }
+function XsltIsYesNo(const V: TLandrixXmlUtf8): Boolean;
+begin
+  Result := (V = 'yes') or (V = 'no') or (V = 'true') or (V = 'false') or (V = '1') or (V = '0');
+end;
+
 function TCompiler.YesNoAttr(M: TModule; E: Integer; const Local: TLandrixXmlUtf8): Boolean;
 var
   V: TLandrixXmlUtf8;
@@ -6075,7 +6151,8 @@ begin
     if Instr.SortKeys.Count > 1 then
       Fail(M, E, 'XTSE1017', 'stable is allowed on the first xsl:sort only');
     K.Stable := CompileAvt(M, E, V, Scope);
-    if AvtLiteral(K.Stable, Literal) and (Trim8(Literal) <> 'yes') and (Trim8(Literal) <> 'no') then
+    { yes or no, also true, false, 1, 0 (XSLT 3.0) }
+    if AvtLiteral(K.Stable, Literal) and not XsltIsYesNo(Trim8(Literal)) then
       Fail(M, E, 'XTSE0020', 'xsl:sort stable is yes or no');
   end;
 end;
@@ -6192,7 +6269,7 @@ end;
 
 function TCompiler.CompileVariable(M: TModule; E: Integer; Scope: TScope; Param: Boolean): TXsltInstr;
 var
-  Lexical, V: TLandrixXmlUtf8;
+  Lexical: TLandrixXmlUtf8;
 begin
   Result := NewInstr(xskVariable, M, E);
   try
@@ -6201,7 +6278,8 @@ begin
     Result.VarName := DeclName(M, E, Lexical);
     if Param then
     begin
-      Result.Required := Attr(M, E, 'required', V) and (V = 'yes');
+      { yes, true or 1 (XTSE0020 for another value) }
+      Result.Required := YesNoAttr(M, E, 'required');
       Result.Tunnel := YesNoAttr(M, E, 'tunnel');
     end;
     Result.Select := CompileAttr(M, E, 'select', Scope);
@@ -7056,7 +7134,6 @@ var
   G: TXsltGlobal;
   Name, Lexical: TLandrixXmlUtf8;
   Found: Boolean;
-  V: TLandrixXmlUtf8;
   Names: TStringList;
   Decls, DupDecls: TList;
   DupIndex: array of Integer;
@@ -7147,7 +7224,8 @@ begin
       G.Shadowed := I >= NameCount;
       G.Precedence := D.Precedence;
       G.IsParam := IsXsl(D.Module, D.Element, 'param');
-      G.Required := G.IsParam and Attr(D.Module, D.Element, 'required', V) and (V = 'yes');
+      { yes, true or 1 (XTSE0020 for another value) }
+      G.Required := G.IsParam and YesNoAttr(D.Module, D.Element, 'required');
       G.IsStatic := YesNoAttr(D.Module, D.Element, 'static');
       if G.IsStatic and G.IsParam then
       begin
@@ -7788,7 +7866,9 @@ begin
 end;
 
 { A branch of a pattern as the expression MatchesPattern takes: "//"
-  before a relative path (Relative), rooted ones as they are,
+  before a relative path (Relative), rooted ones as they are (also one
+  that starts with a variable reference, XSLT 3.0 5.5.2, so that it
+  matches in a tree without document node),
   document-node(...) as the root tested. }
 function TCompiler.PatternBranch(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8; Scope: TScope;
   out Relative: Boolean): TLandrixXmlXPathExpression;
@@ -7805,7 +7885,8 @@ begin
     B := '/'
   else if Copy(StripSpace(B), 1, 14) = 'document-node(' then
     B := '/self::' + B;
-  if (B[1] = '/') or (Copy(B, 1, 3) = 'id(') or (Copy(B, 1, 4) = 'key(') or (Copy(B, 1, 4) = 'doc(') then
+  if (B[1] = '/') or (B[1] = '$') or (Copy(B, 1, 3) = 'id(') or (Copy(B, 1, 4) = 'key(') or
+    (Copy(B, 1, 4) = 'doc(') then
   begin
     Text := B;
     Relative := False;
@@ -8865,7 +8946,7 @@ begin
   M := D.Module;
   E := D.Element;
   T.Params.Clear;
-  if Attr(M, E, 'override', V) and (Trim8(V) <> 'yes') and (Trim8(V) <> 'no') then
+  if Attr(M, E, 'override', V) and not XsltIsYesNo(Trim8(V)) then
     Fail(M, E, 'XTSE0020', 'override must be yes or no');
   T.Cache := YesNoAttr(M, E, 'cache');
   { new-each-time: yes, no or maybe; "no" (deterministic) as cache="yes" }
@@ -9099,6 +9180,7 @@ begin
   T.Precedence := D.Precedence;
   if Attr(M, E, 'name', V) then
     T.Name := DeclName(M, E, V);
+  T.Before30 := VersionBelow30(M, E);
   Match := '';
   HasMatch := Attr(M, E, 'match', Match);
   if not HasMatch and (T.Name = '') then
@@ -11679,6 +11761,9 @@ begin
           A := Integer(FAll.UserFunctions.IndexOf(Target));
           if A >= 0 then
             FC.FunctionVisible[FAll.UserFunctionBase + A] := True;
+          if (FPart = nil) and ((Vis[J] = 'public') or (Vis[J] = 'final')) then
+            FC.InitialFunctions.AddObject(LandrixXmlUtf8ToKey(Clark + '#' +
+              LandrixXmlStringToUtf8(IntToStr(X.Arity))), Target);
         end
         else if (X.Kind = 'V') or (X.Kind = 'P') then
           FGlobalAccepted[TXsltGlobal(Target).Slot] := True

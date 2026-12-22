@@ -46,12 +46,18 @@ uses
 type
   TXsltRunSettings = class
   public
-    ParamNames: TLandrixXmlUtf8Array;
-    ParamKinds: array of Integer;
-    ParamValues: TLandrixXmlUtf8Array;
-    ParamTrees: array of TLandrixXmlXPathTree;
+    { the stylesheet parameters }
+    Params: TXsltSuppliedValues;
     InitialMode: TLandrixXmlUtf8;
     InitialTemplate: TLandrixXmlUtf8;
+    { XSLT 3.0 2.3: the initial function ('' none) with its arguments,
+      the parameters of the initial template or mode, the initial match
+      selection (an XPath expression, HasSelection) }
+    InitialFunction: TLandrixXmlUtf8;
+    FunctionArgs: TXsltSuppliedValues;
+    TemplateParams: TXsltSuppliedValues;
+    HasSelection: Boolean;
+    Selection: TXsltSuppliedValue;
     Resolver: TLandrixXmlXsltResolver;
     ImplicitTimeZone: Integer;
     HasClock: Boolean;
@@ -85,8 +91,6 @@ type
     OutputValues: TLandrixXmlUtf8Array;
     { xsl:assert is evaluated (XSLT 3.0; else it does nothing) }
     EnableAssertions: Boolean;
-    procedure AddParameter(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
-      Tree: TLandrixXmlXPathTree);
   end;
 
 { Whether S has a URI scheme (RFC 3986: a letter, then letters, digits,
@@ -412,6 +416,12 @@ type
     { the stack address at the start of the run (MaxStackBytes) }
     FStackBase: Pointer;
     FParamExprs: TObjectList;
+    { the trees supplied as values (TXsltSuppliedValue) and their
+      document nodes in the evaluator: one tree given twice, the same
+      nodes }
+    FAdded: array of TLandrixXmlXPathTree;
+    FAddedNodes: array of Integer;
+    FAddedCount: Integer;
     { current(): an atomic item of the instruction (a node: CurrentNode) }
     FCurrent: TLandrixXmlXPathSequence;
     FResolver: TLandrixXmlXsltResolver;
@@ -702,6 +712,10 @@ type
       R: TReceiver);
     procedure CheckAmbiguous(Instr: TXsltInstr; Mode: TXsltMode; Node: Integer; Rule: TXsltRule);
     function CheckInitialMode: TXsltMode;
+    function SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus):
+      TLandrixXmlXPathSequence;
+    function SuppliedParams(Tunnel: Boolean): TSuppliedArray;
+    procedure StartFunction(R: TReceiver);
     procedure BindGlobals;
   public
     constructor Create(Compiled: TXsltCompiled; Settings: TXsltRunSettings; Source: TLandrixXmlXPathTree);
@@ -822,24 +836,6 @@ begin
       Result := Result + ' ';
     Inc(I);
   end;
-end;
-
-{ --- TXsltRunSettings -------------------------------------------------------- }
-
-procedure TXsltRunSettings.AddParameter(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8;
-  Tree: TLandrixXmlXPathTree);
-var
-  N: Integer;
-begin
-  N := Integer(Length(ParamNames));
-  SetLength(ParamNames, N + 1);
-  SetLength(ParamKinds, N + 1);
-  SetLength(ParamValues, N + 1);
-  SetLength(ParamTrees, N + 1);
-  ParamNames[N] := Name;
-  ParamKinds[N] := Kind;
-  ParamValues[N] := Value;
-  ParamTrees[N] := Tree;
 end;
 
 { --- receivers ------------------------------------------------------------------ }
@@ -6131,7 +6127,7 @@ begin
     begin
       { the sort is stable either way }
       S := Trim8(EvalAvt(Where, Key.Stable, Focus));
-      if (S <> 'yes') and (S <> 'no') then
+      if not XsltIsYesNo(S) then
         Fail(Where, 'XTDE0030', 'xsl:sort stable is yes or no');
     end;
     if Key.Collation <> nil then
@@ -8578,25 +8574,118 @@ begin
   end;
 end;
 
+{ the value of a supplied parameter, argument or selection: a string
+  as xs:untypedAtomic, a tree's document node (the source's own one if
+  it is the source), an XPath expression (Saxon profile, the namespaces
+  xml, xs and fn) evaluated with Focus }
+function TRun.SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus):
+  TLandrixXmlXPathSequence;
+var
+  It: TLandrixXmlXPathItem;
+  X: TLandrixXmlXPathExpression;
+  Ctx: TLandrixXmlXPathStaticContext;
+  K: Integer;
+begin
+  case V.Kind of
+    0:
+      begin
+        It.Kind := xikUntypedAtomic;
+        It.Node := -1;
+        It.Bits := 0;
+        It.Text := V.Text;
+        It.Payload := nil;
+        Result := LandrixXmlXPathEmpty;
+        LandrixXmlXPathAppend(Result, It);
+      end;
+    1:
+      if (V.Tree = FSource) or (V.Tree = FGivenSource) then
+        Result := LandrixXmlXPathNodeItem(0)
+      else
+      begin
+        { one tree given twice: the same nodes }
+        K := 0;
+        while (K < FAddedCount) and (FAdded[K] <> V.Tree) do
+          Inc(K);
+        if K = FAddedCount then
+        begin
+          if FAddedCount = Length(FAdded) then
+          begin
+            SetLength(FAdded, 2 * FAddedCount + 4);
+            SetLength(FAddedNodes, 2 * FAddedCount + 4);
+          end;
+          FAdded[K] := V.Tree;
+          FAddedNodes[K] := FEvaluator.AddTree(V.Tree);
+          Inc(FAddedCount);
+        end;
+        Result := LandrixXmlXPathNodeItem(FAddedNodes[K]);
+      end;
+  else
+    begin
+      Ctx := TLandrixXmlXPathStaticContext.Create;
+      try
+        Ctx.Profile := xppSaxon;
+        X := TLandrixXmlXPathExpression.Create(V.Text, Ctx);
+      finally
+        Ctx.Free;
+      end;
+      FParamExprs.Add(X);
+      Result := FEvaluator.EvaluateInFocus(X, Focus);
+    end;
+  end;
+end;
+
+{ the initial template or mode parameters of the run, the tunnel ones or
+  the others, evaluated (no focus) }
+function TRun.SuppliedParams(Tunnel: Boolean): TSuppliedArray;
+var
+  I, N: Integer;
+begin
+  Result := nil;
+  N := 0;
+  for I := 0 to Integer(Length(FSettings.TemplateParams)) - 1 do
+    if FSettings.TemplateParams[I].Tunnel = Tunnel then
+    begin
+      SetLength(Result, N + 1);
+      Result[N].Name := FSettings.TemplateParams[I].Name;
+      Result[N].Value := SuppliedSequence(FSettings.TemplateParams[I], NoFocus);
+      Inc(N);
+    end;
+end;
+
+{ The initial function (XSLT 3.0 2.3.5): a public or final stylesheet
+  function of the name and arity (XTDE0041 if there is none), called with
+  the arguments supplied; its result goes to R as the principal result. }
+procedure TRun.StartFunction(R: TReceiver);
+var
+  I, N: Integer;
+  T: TXsltTemplate;
+  Args: TSequenceArray;
+  Items: TLandrixXmlXPathSequence;
+begin
+  N := Integer(Length(FSettings.FunctionArgs));
+  if not FC.InitialFunctions.Find(LandrixXmlUtf8ToKey(FSettings.InitialFunction + '#' +
+    LandrixXmlStringToUtf8(IntToStr(N))), I) then
+    Fail(nil, 'XTDE0041', 'no public or final stylesheet function ' +
+      LandrixXmlUtf8ToString(FSettings.InitialFunction) + ' with ' + IntToStr(N) + ' parameters');
+  T := TXsltTemplate(FC.InitialFunctions.Objects[I]);
+  Args := nil;
+  SetLength(Args, N);
+  for I := 0 to N - 1 do
+    Args[I] := SuppliedSequence(FSettings.FunctionArgs[I], NoFocus);
+  Items := CallFunction(T, Args);
+  for I := 0 to Integer(Items.Count) - 1 do
+    R.Item(Items.Items[I], False);
+end;
+
 procedure TRun.BindGlobals;
 var
   I, J: Integer;
   G: TXsltGlobal;
   Found: Boolean;
   V: TLandrixXmlXPathSequence;
-  It: TLandrixXmlXPathItem;
-  X: TLandrixXmlXPathExpression;
-  Ctx: TLandrixXmlXPathStaticContext;
-  Root, GRoot, K, AddedCount: Integer;
-  Added: array of TLandrixXmlXPathTree;
-  AddedNodes: array of Integer;
-  SuppliedKind: Integer;
-  SuppliedValue: TLandrixXmlUtf8;
-  SuppliedTree: TLandrixXmlXPathTree;
+  Root, GRoot: Integer;
+  Supplied: TXsltSuppliedValue;
 begin
-  Added := nil;
-  AddedNodes := nil;
-  AddedCount := 0;
   FEvaluator.SetGlobalCount(FC.GlobalCount);
   { the context item of the globals: the source's document node, none
     without a source (a use of the context is XPDY0002) or with
@@ -8635,75 +8724,30 @@ begin
     { the value supplied: for a static parameter before loading (the
       run-time parameters do not set it), else for the run }
     Found := False;
-    SuppliedKind := 0;
-    SuppliedValue := '';
-    SuppliedTree := nil;
+    Supplied.Name := G.Name;
+    Supplied.Kind := 0;
+    Supplied.Text := '';
+    Supplied.Tree := nil;
+    Supplied.Tunnel := False;
     if G.IsParam and G.IsStatic then
     begin
       if G.StaticKind >= 0 then
       begin
         Found := True;
-        SuppliedKind := G.StaticKind;
-        SuppliedValue := G.StaticValue;
+        Supplied.Kind := G.StaticKind;
+        Supplied.Text := G.StaticValue;
       end;
     end
     else if G.IsParam then
-      for J := 0 to Integer(Length(FSettings.ParamNames)) - 1 do
-        if FSettings.ParamNames[J] = G.Name then
+      for J := 0 to Integer(Length(FSettings.Params)) - 1 do
+        if FSettings.Params[J].Name = G.Name then
         begin
           Found := True;
-          SuppliedKind := FSettings.ParamKinds[J];
-          SuppliedValue := FSettings.ParamValues[J];
-          SuppliedTree := FSettings.ParamTrees[J];
+          Supplied := FSettings.Params[J];
         end;
     if Found then
     begin
-      case SuppliedKind of
-        0:
-          begin
-            It.Kind := xikUntypedAtomic;
-            It.Node := -1;
-            It.Bits := 0;
-            It.Text := SuppliedValue;
-            It.Payload := nil;
-            V := LandrixXmlXPathEmpty;
-            LandrixXmlXPathAppend(V, It);
-          end;
-        1:
-          if (SuppliedTree = FSource) or (SuppliedTree = FGivenSource) then
-            V := LandrixXmlXPathNodeItem(0)
-          else
-          begin
-            { one tree given for two parameters: the same nodes }
-            K := 0;
-            while (K < AddedCount) and (Added[K] <> SuppliedTree) do
-              Inc(K);
-            if K = AddedCount then
-            begin
-              if AddedCount = Length(Added) then
-              begin
-                SetLength(Added, 2 * AddedCount + 4);
-                SetLength(AddedNodes, 2 * AddedCount + 4);
-              end;
-              Added[K] := SuppliedTree;
-              AddedNodes[K] := FEvaluator.AddTree(SuppliedTree);
-              Inc(AddedCount);
-            end;
-            V := LandrixXmlXPathNodeItem(AddedNodes[K]);
-          end;
-      else
-        begin
-          Ctx := TLandrixXmlXPathStaticContext.Create;
-          try
-            Ctx.Profile := xppSaxon;
-            X := TLandrixXmlXPathExpression.Create(SuppliedValue, Ctx);
-          finally
-            Ctx.Free;
-          end;
-          FParamExprs.Add(X);
-          V := FEvaluator.EvaluateInFocus(X, NoFocus);
-        end;
-      end;
+      V := SuppliedSequence(Supplied, NoFocus);
       if G.HasAs then
         try
           V := FEvaluator.ConvertSequence(V, G.AsType, '$' + LandrixXmlUtf8ToString(G.Name));
@@ -8774,7 +8818,7 @@ var
   I: Integer;
   Params: TSuppliedArray;
   Written, Accepted, Raw, Separated: Boolean;
-  Items: TLandrixXmlXPathSequence;
+  Items, Selection: TLandrixXmlXPathSequence;
   Msg: string;
   SepProps: TXPathOutputProperties;
   Separator: TLandrixXmlUtf8;
@@ -8826,7 +8870,9 @@ begin
   FImplicitReceiver := R;
   FImplicitSeq := Seq;
   try
-    if FSettings.InitialTemplate <> '' then
+    if FSettings.InitialFunction <> '' then
+      StartFunction(Into)
+    else if FSettings.InitialTemplate <> '' then
     begin
       { the initial mode first (Saxon) }
       if FSettings.InitialMode <> '' then
@@ -8842,11 +8888,18 @@ begin
       if not T.IsPublic and not Accepted then
         Fail(nil, 'XTDE0040', 'the template ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate) +
           ' is neither public nor final');
-      { XSLT 2.0: the initial template has no required parameter }
-      for I := 0 to Integer(T.Params.Count) - 1 do
-        if TXsltInstr(T.Params[I]).Required then
-          Fail(TXsltInstr(T.Params[I]), 'XTDE0060', 'the initial template has the required parameter ' +
-            LandrixXmlUtf8ToString(TXsltInstr(T.Params[I]).VarName));
+      { XSLT 2.0 (a template whose effective version is below 3.0 and
+        no initial template parameter supplied): the initial template
+        has no required parameter (XTDE0060); else the parameters are
+        bound as by xsl:call-template (XTDE0700 for a required one not
+        supplied). Saxon difference: initial-template-xtde0060 }
+      if T.Before30 and (Length(FSettings.TemplateParams) = 0) then
+        for I := 0 to Integer(T.Params.Count) - 1 do
+          if TXsltInstr(T.Params[I]).Required then
+            Fail(TXsltInstr(T.Params[I]), 'XTDE0060', 'the initial template has the required parameter ' +
+              LandrixXmlUtf8ToString(TXsltInstr(T.Params[I]).VarName));
+      Params := SuppliedParams(False);
+      FTunnel := SuppliedParams(True);
       { the current mode of the initial template: the unnamed mode, also
         with an initial mode (checked above), as in Saxon }
       Mode := FC.FindMode('');
@@ -8859,16 +8912,31 @@ begin
     end
     else
     begin
-      if (FEmpty <> nil) and (FSettings.InitialMode <> '') then
-        Fail(nil, 'XTDE0044', 'an initial mode without a source document');
-      if FEmpty <> nil then
-        Fail(nil, 'XTDE0040', 'neither a source document nor an initial template');
+      if FSettings.HasSelection then
+      begin
+        { the initial match selection, with the source's document node
+          as the focus }
+        if FEmpty = nil then
+          Selection := SuppliedSequence(FSettings.Selection, NodeFocus(0, 1, 1))
+        else
+          Selection := SuppliedSequence(FSettings.Selection, NoFocus);
+      end
+      else
+      begin
+        if (FEmpty <> nil) and (FSettings.InitialMode <> '') then
+          Fail(nil, 'XTDE0044', 'an initial mode without a source document');
+        if FEmpty <> nil then
+          Fail(nil, 'XTDE0040', 'neither a source document nor an initial template');
+        Selection := LandrixXmlXPathNodeItem(0);
+      end;
       { none given: the default mode, else an eligible one }
       if FSettings.InitialMode = '' then
         Mode := FC.FindMode(FC.DefaultMode)
       else
         Mode := CheckInitialMode;
-      ApplyTemplates(nil, LandrixXmlXPathNodeItem(0), Mode, Params, Into);
+      Params := SuppliedParams(False);
+      FTunnel := SuppliedParams(True);
+      ApplyTemplates(nil, Selection, Mode, Params, Into);
     end;
     if R <> nil then
     begin

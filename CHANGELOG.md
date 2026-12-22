@@ -9,6 +9,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- How an XSLT run starts (XSLT 3.0 section 2.3), new on
+  `TLandrixXmlXsltTransformer`: `InitialFunction` with
+  `AddFunctionArgument`, `AddFunctionArgumentTree`,
+  `AddFunctionArgumentXPath` and `ClearFunctionArguments` (a public or
+  final stylesheet function as the entry point, its result the
+  principal result; `XTDE0041` if there is none), the parameters of the
+  initial template or the initial mode with
+  `SetInitialTemplateParameter`, `SetInitialTemplateParameterTree`,
+  `SetInitialTemplateParameterXPath` (tunnel ones too) and
+  `ClearInitialTemplateParameters` (a required one not supplied is
+  `XTDE0700`), and the initial match selection with
+  `SetInitialMatchSelectionXPath` and `ClearInitialMatchSelection`.
+  With an initial function or a match selection the source document may
+  be nil; conflicting entry points raise `xecInvalidArgument`. Before,
+  an initial template could have no parameters (a required one was
+  always `XTDE0060`, which stays for a template whose effective version
+  is below 3.0, started without parameters).
 - XSLT 3.0 output properties (section 26.1): `html-version` (the
   `xhtml` method writes XHTML5 for 5: the HTML5 void elements as
   `<br/>`, `<!DOCTYPE html>`, no prefixes for the XHTML, SVG and MathML
@@ -198,6 +215,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- XSLT: a pattern that starts with a variable reference (`$v`,
+  `$v/c`) matches the variable's nodes also in a tree without a
+  document node (an element of a variable with `as`); before, such a
+  node never matched. An attribute value template may have an empty
+  expression (only white space and comments, XSLT 3.0 5.6.1): a
+  zero-length string, as in a text value template; before, `XPST0003`.
+  `stable` of `xsl:sort` and `override` of `xsl:function` take the XSLT
+  3.0 values `true`, `false`, `1` and `0`; before, `XTSE0020` (or
+  `XTDE0030` for `stable` as an attribute value template).
+  `required="true"` and `required="1"` make a parameter of a template
+  or a global parameter required; before, only `yes` did there (static
+  parameters took all three already; another value than the six is
+  `XTSE0020` now).
+- The W3C XSLT test runner starts `xsl:initial-template` for every case
+  without a source document and another entry point, also in an XSLT
+  1.0 or 2.0 case, and passes the initial function, the initial
+  template and mode parameters and the initial match selection
+  (harness 10).
 - The `xhtml` output method (XHTML 1.0) writes an empty `embed`
   element in the XHTML namespace as `<embed />`, as Saxon does; before,
   as `<embed></embed>`.

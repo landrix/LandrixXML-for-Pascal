@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 9; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 10; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -391,6 +391,8 @@ avt/avt-1801 pass
 avt/avt-1901 pass
 avt/avt-2001 pass
 avt/avt-2101 pass
+avt/avt-2102 pass
+avt/avt-2103 pass
 avt/avt-2201 pass
 avt/avt-3201 pass
 axes/axes-001 pass
@@ -627,6 +629,7 @@ backwards/backwards-042 pass
 backwards/backwards-043 pass
 backwards/backwards-044 pass
 backwards/backwards-045 pass
+backwards/backwards-046 pass
 base-uri/base-uri-001 pass
 base-uri/base-uri-002 pass
 base-uri/base-uri-003 pass
@@ -954,6 +957,7 @@ choose/choose-0104 pass
 choose/choose-0105 pass
 choose/choose-0106 pass
 choose/choose-0201 pass
+choose/choose-0202 pass
 choose/choose-0301 pass
 choose/choose-0401 pass
 choose/choose-0402 pass
@@ -1276,6 +1280,7 @@ core-function/core-function-088 pass
 core-function/core-function-089 pass
 core-function/core-function-090 pass
 current-output-uri/current-output-uri-001 pass
+current-output-uri/current-output-uri-007 pass
 current-output-uri/current-output-uri-901 pass
 data-manipulation/data-manipulation-001 pass
 data-manipulation/data-manipulation-002 pass
@@ -1450,6 +1455,7 @@ disable-output-escaping/doe-0405 pass
 disable-output-escaping/doe-0406 pass
 disable-output-escaping/doe-0407 pass
 disable-output-escaping/doe-0408 pass
+disable-output-escaping/doe-0409 pass
 document/document-0105 pass
 document/document-0106 pass
 document/document-0107 pass
@@ -1597,6 +1603,7 @@ error/error-0020j pass
 error/error-0020k pass
 error/error-0030a pass
 error/error-0040a pass
+error/error-0041a pass
 error/error-0044a pass
 error/error-0044aa pass
 error/error-0044ab pass
@@ -1758,7 +1765,7 @@ error/error-0670d pass
 error/error-0680a pass
 error/error-0690a pass
 error/error-0700a pass
-error/error-0700b wrong-code
+error/error-0700b pass
 error/error-0710a pass
 error/error-0710b pass
 error/error-0710c pass
@@ -2460,12 +2467,17 @@ function/function-0101 pass
 function/function-0102 pass
 function/function-0103 pass
 function/function-0104 pass
+function/function-0105 pass
+function/function-0106 pass
+function/function-0107 pass
+function/function-0108 pass
 function/function-0109 pass
 function/function-0110 pass
 function/function-0111 pass
 function/function-0112 pass
 function/function-0113 pass
 function/function-0114 pass
+function/function-0116 pass
 function/function-0118 pass
 function/function-0119a wrong-code
 function/function-0120a wrong-code
@@ -2670,13 +2682,33 @@ include/include-0701 pass
 include/include-0702a pass
 include/include-0702c pass
 include/include-0801 pass
+initial-function/initial-function-001 pass
+initial-function/initial-function-102a pass
+initial-function/initial-function-102b pass
+initial-function/initial-function-102d pass
+initial-function/initial-function-102e pass
+initial-function/initial-function-102f pass
+initial-function/initial-function-102g pass
+initial-function/initial-function-102h pass
+initial-function/initial-function-102i pass
+initial-function/initial-function-102j pass
+initial-function/initial-function-102k pass
+initial-function/initial-function-901 pass
+initial-function/initial-function-902 pass
+initial-function/initial-function-903 pass
+initial-function/initial-function-904 pass
+initial-function/initial-function-905 pass
 initial-mode/initial-mode-001 pass
 initial-mode/initial-mode-002 pass
 initial-mode/initial-mode-003 pass
+initial-mode/initial-mode-004 pass
 initial-template/initial-template-001 pass
+initial-template/initial-template-002 pass
 initial-template/initial-template-002a pass
+initial-template/initial-template-003 pass
 initial-template/initial-template-003a pass
 initial-template/initial-template-901 pass
+initial-template/initial-template-902 pass
 initial-template/initial-template-902a pass
 innermost/innermost-001 pass
 innermost/innermost-901 pass
@@ -3075,6 +3107,7 @@ match/match-258 pass
 match/match-259 pass
 match/match-260 wrong-code
 match/match-261 pass
+match/match-264 pass
 match/match-272 pass
 match/match-283 pass
 math/math-0101 pass
@@ -4120,6 +4153,9 @@ output/output-0720 pass
 output/output-0721 pass
 output/output-0722 pass
 output/output-0723 pass
+output/output-0724 pass
+output/output-0725 pass
+output/output-0726 pass
 override/override-as-001 pass
 override/override-as-002 pass
 override/override-as-003 pass
@@ -4253,6 +4289,13 @@ package-version/package-version-912a wrong-code
 package/package-001 pass
 package/package-001a pass
 package/package-001b pass
+package/package-001c pass
+package/package-001i pass
+package/package-001j pass
+package/package-001l pass
+package/package-001m pass
+package/package-001n pass
+package/package-001t pass
 package/package-002 pass
 package/package-200 wrong-code
 package/package-902 pass
@@ -4285,6 +4328,7 @@ param/param-0115 pass
 param/param-0116 pass
 param/param-0117 pass
 param/param-0118 pass
+param/param-0119 pass
 param/param-0120 pass
 param/param-0201 pass
 param/param-0401 pass
@@ -7189,6 +7233,10 @@ sort/sort-070 pass
 sort/sort-071 pass
 sort/sort-072 pass
 sort/sort-073 pass
+sort/sort-074 pass
+sort/sort-075 pass
+sort/sort-076 pass
+sort/sort-077 pass
 sort/sort-078 pass
 sort/sort-080 pass
 static/static-001 pass

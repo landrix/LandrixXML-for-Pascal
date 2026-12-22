@@ -556,7 +556,9 @@ method, and the `adaptive` method once it writes a node, `SESU0007`) only when a
 `version="3.0"` is run with these rules (Saxon runs it as XSLT 3.0; the
 XSLT 3.0 instructions not named below are rejected); XSLT 3.0 is to follow step by step.
 Of XSLT 3.0, `[xsl:]expand-text` (text value templates in sequence
-constructors and `xsl:text`) and `xsl:iterate` (with `xsl:param`,
+constructors and `xsl:text`; braces with only white space and comments
+are the empty sequence there and a zero-length string in an attribute
+value template) and `xsl:iterate` (with `xsl:param`,
 `xsl:next-iteration`, `xsl:break` and `xsl:on-completion`; not
 streamed) are supported, also in a stylesheet with `version="2.0"`, as
 Saxon runs them. `xsl:break` and `xsl:next-iteration` outside a tail
@@ -781,10 +783,51 @@ Saxon HE); conflicting declarations of the same import precedence are
 and template rules without a `mode` (also on the element itself), and
 `InitialMode = ''` (or `#default`) starts in the principal module's
 default mode, as Saxon does, `#unnamed` in the unnamed mode; an initial
-mode without a source document and without an `InitialTemplate` is
+mode without a source document, an `InitialTemplate` and an initial
+match selection is
 `XTDE0044`; an initial template
 starts in the unnamed mode, also with an `InitialMode` (which must
 exist), as in Saxon.
+How a run starts (XSLT 3.0 section 2.3): besides the source document
+with an `InitialMode` and an `InitialTemplate`, the transformer has an
+`InitialFunction` (a Clark name; its arity is the number of arguments
+added with `AddFunctionArgument` (a string, `xs:untypedAtomic`),
+`AddFunctionArgumentTree` (a document node) and
+`AddFunctionArgumentXPath`, in order; `ClearFunctionArguments`). The
+public or final stylesheet function of that name and arity is called
+(in an `xsl:stylesheet` a function without a `visibility` attribute is
+private; none is `XTDE0041`), the arguments converted as in a function
+call, in temporary output state (`xsl:result-document` is `XTDE1480`,
+`current-output-uri()` empty), and its result is the principal result:
+`Transform` and `TransformToUtf8` serialize it as `xsl:output` says
+(the `json` and `adaptive` methods the raw result), `TransformToTree`
+builds a tree of it (adjacent atomic values separated by a space, or
+by the `item-separator` when one is set).
+`SetInitialTemplateParameter`, `SetInitialTemplateParameterTree` and
+`SetInitialTemplateParameterXPath` (name, value and `Tunnel`, default
+false; `ClearInitialTemplateParameters`) give parameters to the initial
+template, or to the template rules the initial mode starts (tunnel ones
+reach the templates called from there): they are converted to the
+declared type, one the template does not declare is ignored, and a
+required parameter not supplied is `XTDE0700`. An initial template
+whose effective version is below 3.0 keeps the `XTDE0060` of XSLT 2.0
+for a required parameter as long as no initial template parameter is
+set (see the list of Saxon differences).
+`SetInitialMatchSelectionXPath` (`ClearInitialMatchSelection`) applies
+the templates of the initial mode to the value of an XPath expression
+(evaluated with the source's document node as the context item, without
+one if there is no source) instead of the source's document node: the
+empty sequence applies no template, an atomic value is still
+`XTTE0520` (XSLT 2.0). With an initial function or a match selection
+the source is only the global context item and may be nil. An initial
+function together with an initial template, an initial mode or a match
+selection, or an initial template with a match selection, raises
+`xecInvalidArgument` when the run starts; values that belong to another
+entry point (function arguments without an initial function, template
+parameters with one) are ignored. The XPath forms use the Saxon profile
+with the namespaces `xml`, `xs` and `fn`, as `SetParameterXPath`
+(cases `initial-function*`, `initial-template-params`,
+`initial-mode-params`, `initial-match-selection*`, `err-initial-*`).
 The stylesheet may be an `xsl:package` (XSLT 3.0 section 3.5) instead
 of an `xsl:stylesheet`. `package-version` must follow the grammar of section
 3.5.1 (`XTSE0020`; on `xsl:stylesheet` the attribute is `XTSE0090`);
@@ -1201,6 +1244,12 @@ without such a comment and on a comment without an entry.
   with UTF-16LE and the `html` method Saxon writes none (case
   `tests/data/xslt/html-utf16-bom`, our result in its `.ours` file)
   (mark `html-utf16-bom`).
+- An initial template whose effective version is below 3.0, started
+  without initial template parameters, is `XTDE0060` when it has a
+  required parameter (XSLT 2.0 section 2.3; the W3C XSLT 2.0 cases
+  expect it); Saxon reports `XTDE0700` as XSLT 3.0 does (case
+  `tests/data/xslt/initial-template-xtde0060`, our result in its
+  `.ours` file) (mark `initial-template-xtde0060`).
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
@@ -2402,33 +2451,39 @@ Differences from Xerces, also on purpose:
   Java and the validator jar.
 - The XSLT cases in `tests/data/xslt` hold the output (or the error
   code) of Saxon HE for each stylesheet, generated with
-  `tools/gen-xslt-testdata.py`, and are compared byte for byte.
+  `tools/gen-xslt-testdata.py` (a case that starts with an initial
+  function, initial template parameters or a match selection, given in
+  its `NAME.invoke`, through Saxon's s9api with
+  `tools/XsltInvokeOracle.java`), and are compared byte for byte.
 - Every tool that writes or compares reference data with Saxon checks
   the jar it is given against `tests/data/saxon-oracle.txt` (Saxon HE
   12.9, by SHA-256), so data from another Saxon is not mixed in by
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,780 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,843 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
   library does not support (schema awareness, streaming, dynamic evaluation,
   the namespace axis, DTDs and the like) and without what the harness
-  cannot set up yet (an initial function,
-  parameters of the initial template of an XSLT 3.0 case, an output
-  file or a result variable;
+  cannot set up yet (an output file or a result variable; the
+  parameters of the initial template are passed in an XSLT 3.0 case
+  only, an XSLT 2.0 case expects `XTDE0060` for a required one;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
-  the last matching rule; an XSLT 3.0 case without a source document and
-  an initial template or mode starts with the template
-  `xsl:initial-template`; static parameters are set before the
+  the last matching rule; a case without a source document, an initial
+  template or mode, an initial function and a match selection starts
+  with the template `xsl:initial-template`, as an XSLT 3.0 processor
+  does it, also in an XSLT 1.0 or 2.0 case; static parameters are set before the
   stylesheet is loaded; assertions are enabled for the cases that need
   them; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  8,031 of them pass and 72 more raise an error where one is expected,
+  8,080 of them pass and 71 more raise an error where one is expected,
   but with another code. 268 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
-  such, and 38 expect a result the harness cannot check (an assertion on
+  such, and 57 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a
-  result, which are not run, or an assertion on the namespace axis, which
+  result, which are not run, an assertion on the raw result of an
+  initial function (`assert-eq`, `assert-count`, `assert-deep-eq`,
+  `assert-type`), which the transformer gives only serialized or as a tree, or an assertion on the namespace axis, which
   the library's XPath does not have; such a case counts only if its other
   assertions pass). The test set `unicode-90` is left out: its cases never pass
   the parameter the stylesheet needs. The passing cases are a baseline

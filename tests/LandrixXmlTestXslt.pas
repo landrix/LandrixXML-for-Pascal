@@ -137,6 +137,74 @@ begin
   end;
 end;
 
+{ a name of NAME.invoke (an EQName with Q and the URI in braces, or a name in no namespace)
+  in Clark notation }
+function InvokeName(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  Result := S;
+  if Copy(Result, 1, 2) = 'Q{' then
+    Delete(Result, 1, 1);
+end;
+
+{ how a case starts (NAME.invoke, see tools/gen-xslt-testdata.py and
+  tools/XsltInvokeOracle.java): set on T; whether the case runs without
+  its source (nosource) }
+function SetCaseInvocation(const Name: string; T: TLandrixXmlXsltTransformer): Boolean;
+var
+  Text, Line, Head, Rest, PName: TLandrixXmlUtf8;
+  I: Integer;
+
+  { the text before the first space of S (Head) and after it }
+  function Split(const S: TLandrixXmlUtf8; out Head: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  var
+    P: Integer;
+  begin
+    P := 1;
+    while (P <= Length(S)) and (S[P] <> ' ') do
+      Inc(P);
+    Head := Copy(S, 1, P - 1);
+    Result := Copy(S, P + 1, MaxInt);
+  end;
+
+begin
+  Result := False;
+  if not FileExists(DataFolder + Name + '.invoke') then
+    Exit;
+  Text := FileBytes(DataFolder + Name + '.invoke') + #10;
+  Line := '';
+  for I := 1 to Length(Text) do
+  begin
+    if Text[I] = #13 then
+      Continue;
+    if Text[I] <> #10 then
+    begin
+      Line := Line + Copy(Text, I, 1);
+      Continue;
+    end;
+    Rest := Split(Line, Head);
+    if Head = 'function' then
+      T.InitialFunction := InvokeName(Rest)
+    else if Head = 'arg' then
+      T.AddFunctionArgumentXPath(Rest)
+    else if Head = 'template' then
+      T.InitialTemplate := InvokeName(Rest)
+    else if Head = 'mode' then
+      T.InitialMode := InvokeName(Rest)
+    else if (Head = 'param') or (Head = 'tunnel') then
+    begin
+      Rest := Split(Rest, PName);
+      T.SetInitialTemplateParameterXPath(InvokeName(PName), Rest, Head = 'tunnel');
+    end
+    else if Head = 'select' then
+      T.SetInitialMatchSelectionXPath(Rest)
+    else if Head = 'nosource' then
+      Result := True
+    else if Line <> '' then
+      raise Exception.Create(Name + '.invoke: unknown directive ' + LandrixXmlUtf8ToString(Head));
+    Line := '';
+  end;
+end;
+
 { the output of a case, or "error CODE" }
 function RunCase(const Name: string): TLandrixXmlUtf8;
 var
@@ -145,6 +213,7 @@ var
   T: TLandrixXmlXsltTransformer;
   Source: TLandrixXmlXPathTree;
   Output: TMemoryStream;
+  NoSource: Boolean;
 begin
   Result := '';
   Packages := CasePackages(Name);
@@ -165,7 +234,11 @@ begin
       { as Saxon writes the output to a file NAME.out (current-output-uri) }
       T.BaseOutputUri := U('file:///out/' + Name + '.out');
       SetCaseParameters(Name, Sheet, T, False);
-      T.Transform(Source, Output);
+      NoSource := SetCaseInvocation(Name, T);
+      if NoSource then
+        T.Transform(nil, Output)
+      else
+        T.Transform(Source, Output);
       SetLength(Result, Output.Size);
       if Output.Size > 0 then
         Move(Output.Memory^, Result[1], Integer(Output.Size));
@@ -3539,8 +3612,157 @@ begin
     'an initial mode accepted as private, declared-modes="no"');
 end;
 
+{ The invocation API of XSLT 3.0 2.3: the initial function with its
+  arguments (string, tree, XPath), the initial template and mode
+  parameters (tunnel too), the initial match selection, conflicting entry
+  points, values of another entry point ignored, XTDE0060 for a version
+  2.0 template without parameters. }
+procedure TestInvocation;
+var
+  Sheet, Old: TLandrixXmlXsltStylesheet;
+  T, T2: TLandrixXmlXsltTransformer;
+  Source, Doc, Target: TLandrixXmlXPathTree;
+
+  function Run(Tr: TLandrixXmlXsltTransformer; Src: TLandrixXmlXPathTree): string;
+  begin
+    try
+      Result := LandrixXmlUtf8ToString(Tr.TransformToUtf8(Src));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+      on E: ELandrixXmlError do
+        if E.Code = xecInvalidArgument then
+          Result := 'invalid'
+        else
+          raise;
+    end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Old := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  T2 := nil;
+  Source := TLandrixXmlXPathTree.Create;
+  Doc := TLandrixXmlXPathTree.Create;
+  Target := TLandrixXmlXPathTree.Create;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' +
+      ' xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:function name="f:f" visibility="public"><xsl:param name="s"/><xsl:param name="d"/>' +
+      '<xsl:param name="n" as="xs:integer"/>' +
+      '<r s="{$s}" type="{$s instance of xs:untypedAtomic}" d="{$d/*/@v}" n="{$n + 1}"/>' +
+      '</xsl:function>' +
+      '<xsl:function name="f:p"><xsl:sequence select="1"/></xsl:function>' +
+      '<xsl:variable name="g" select="name(/*)"/>' +
+      '<xsl:function name="f:g" visibility="public"><xsl:sequence select="$g"/></xsl:function>' +
+      '<xsl:function name="f:seq" visibility="final" as="xs:integer*"><xsl:sequence select="1, 2"/></xsl:function>' +
+      '<xsl:template name="main"><xsl:param name="a" required="yes"/><xsl:param name="t" tunnel="yes"/>' +
+      '<m a="{$a}" t="{$t}"/></xsl:template>' +
+      '<xsl:template match="/"><root/></xsl:template>' +
+      '<xsl:template match="item" mode="m"><xsl:param name="a" select="0"/>' +
+      '<i n="{@n}" a="{$a}"/></xsl:template>' +
+      '</xsl:stylesheet>'), U('urn:test'));
+    Source.LoadFromUtf8(U('<items><item n="1"/><item n="2"/></items>'));
+    Doc.LoadFromUtf8(U('<d v="tree"/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    { the initial function: three kinds of arguments, the source as the
+      global context item }
+    T.InitialFunction := U('{urn:f}f');
+    T.AddFunctionArgument(U('str'));
+    T.AddFunctionArgumentTree(Doc);
+    T.AddFunctionArgumentXPath(U('41'));
+    CheckEqualsStr('<r s="str" type="true" d="tree" n="42"/>', Run(T, Source), 'an initial function');
+    CheckEqualsStr('<r s="str" type="true" d="tree" n="42"/>', Run(T, nil), 'without a source');
+    { TransformToTree builds the tree of the result }
+    T.TransformToTree(Source, Target);
+    CheckEqualsUtf8(U('r'), Target.LocalNameUtf8(Target.DocumentElement), 'TransformToTree');
+    { values of another entry point are ignored }
+    T.SetInitialTemplateParameter(U('a'), U('x'));
+    CheckEqualsStr('<r s="str" type="true" d="tree" n="42"/>', Run(T, Source),
+      'initial template parameters ignored');
+    { conflicting entry points }
+    T.InitialTemplate := U('main');
+    CheckEqualsStr('invalid', Run(T, Source), 'a function and a template');
+    T.InitialTemplate := '';
+    T.InitialMode := U('m');
+    CheckEqualsStr('invalid', Run(T, Source), 'a function and a mode');
+    T.InitialMode := '';
+    T.SetInitialMatchSelectionXPath(U('//item'));
+    CheckEqualsStr('invalid', Run(T, Source), 'a function and a selection');
+    T.ClearInitialMatchSelection;
+    { the arity is the number of arguments }
+    T.ClearFunctionArguments;
+    CheckEqualsStr('error XTDE0041', Run(T, Source), 'another arity');
+    { a private function, a function in no namespace, a final one }
+    T.InitialFunction := U('{urn:f}p');
+    CheckEqualsStr('error XTDE0041', Run(T, Source), 'a private function');
+    T.InitialFunction := U('f');
+    CheckEqualsStr('error XTDE0041', Run(T, Source), 'no namespace');
+    T.InitialFunction := U('{urn:f}g');
+    CheckEqualsStr('items', Run(T, Source), 'the source as the global context item');
+    CheckEqualsStr('error XPDY0002', Run(T, nil), 'no global context item');
+    T.InitialFunction := U('{urn:f}seq');
+    CheckEqualsStr('1 2', Run(T, Source), 'a final function, atomic values');
+    T.InitialFunction := '';
+    { the initial template with a required and a tunnel parameter; the
+      function arguments are ignored }
+    T.AddFunctionArgument(U('ignored'));
+    T.InitialTemplate := U('main');
+    T.ClearInitialTemplateParameters;
+    T.SetInitialTemplateParameter(U('a'), U('tunnel'), True);
+    CheckEqualsStr('error XTDE0700', Run(T, Source), 'a required parameter set for the template only as tunnel');
+    T.SetInitialTemplateParameter(U('a'), U('1'));
+    T.SetInitialTemplateParameterXPath(U('t'), U('1 + 1'), True);
+    CheckEqualsStr('<m a="1" t="2"/>', Run(T, nil), 'template parameters');
+    T.SetInitialTemplateParameterTree(U('a'), Doc);
+    CheckEqualsStr('<m a="" t="2"/>', Run(T, nil), 'a tree replaces the string');
+    T.SetInitialMatchSelectionXPath(U('//item'));
+    CheckEqualsStr('invalid', Run(T, Source), 'a template and a selection');
+    T.ClearInitialMatchSelection;
+    T.InitialTemplate := '';
+    { the initial mode with a selection and a parameter }
+    T.InitialMode := U('m');
+    T.ClearInitialTemplateParameters;
+    T.SetInitialTemplateParameter(U('a'), U('A'));
+    T.SetInitialMatchSelectionXPath(U('//item[@n = 2], //item[@n = 1]'));
+    CheckEqualsStr('<i n="2" a="A"/><i n="1" a="A"/>', Run(T, Source), 'a selection');
+    T.SetInitialMatchSelectionXPath(U('()'));
+    CheckEqualsStr('', Run(T, nil), 'an empty selection without a source');
+    T.SetInitialMatchSelectionXPath(U('1'));
+    CheckEqualsStr('error XTTE0520', Run(T, Source), 'an atomic value (XSLT 2.0)');
+    T.ClearInitialMatchSelection;
+    CheckEqualsStr('<i n="1" a="A"/><i n="2" a="A"/>', Run(T, Source), 'the mode on the source');
+    { XSLT 2.0: a required parameter of the initial template is XTDE0060
+      while no initial template parameter is given }
+    Old.LoadFromUtf8(U(
+      '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:template name="main"><xsl:param name="a" required="yes"/><o a="{$a}"/></xsl:template>' +
+      '</xsl:stylesheet>'), U('urn:old'));
+    T2 := TLandrixXmlXsltTransformer.Create(Old);
+    T2.InitialTemplate := U('main');
+    CheckEqualsStr('error XTDE0060', Run(T2, nil), 'version 2.0 without parameters');
+    T2.SetInitialTemplateParameter(U('b'), U('1'));
+    CheckEqualsStr('error XTDE0700', Run(T2, nil), 'version 2.0 with another parameter');
+    T2.SetInitialTemplateParameter(U('a'), U('1'));
+    CheckEqualsStr('<o a="1"/>', Run(T2, nil), 'version 2.0 with the parameter');
+  finally
+    T2.Free;
+    T.Free;
+    Target.Free;
+    Doc.Free;
+    Source.Free;
+    Old.Free;
+    Sheet.Free;
+  end;
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt.Invocation', TestInvocation);
   RegisterTest('Xslt.FileUris', TestFileUris);
   RegisterTest('Xslt.MatchLimit', TestMatchLimit);
   RegisterTest('Xslt.InitialMode', TestInitialMode);

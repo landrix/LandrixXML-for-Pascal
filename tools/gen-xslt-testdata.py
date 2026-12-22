@@ -22,6 +22,14 @@ A case may name library packages in NAME.packages, one file of
 tests/data/xslt per line (a module starting with "_"); Saxon gets them
 with -lib, the test runner in a TLandrixXmlXsltPackageLibrary.
 
+A case may say how the run starts in NAME.invoke (an initial function
+with its arguments, initial template or mode parameters, tunnel ones, an
+initial match selection, no source; see tools/XsltInvokeOracle.java for
+the directives): such a case runs through s9api with tools/XsltInvokeOracle.java (Java source-file mode,
+the Saxon jar on the class path), the test runner with the transformer's
+InitialFunction, AddFunctionArgumentXPath, SetInitialTemplateParameterXPath
+and SetInitialMatchSelectionXPath.
+
   python tools/gen-xslt-testdata.py --java PATH/java.exe --saxon validator-1.6.3-standalone.jar
       [--only NAME[,NAME...]]
 
@@ -92,9 +100,19 @@ def main():
                 with open(packages_file, encoding="utf-8") as f:
                     libs = [os.path.join(DATA, n.strip()) for n in f.read().splitlines() if n.strip()]
                 params.insert(0, "-lib:" + os.pathsep.join(libs))
-            run = subprocess.run([args.java, "-Duser.timezone=UTC", "-cp", args.saxon, "net.sf.saxon.Transform",
-                                  "-s:" + source, "-xsl:" + os.path.join(DATA, name), "-o:" + tmp] + params,
-                                 capture_output=True)
+            invoke_file = os.path.join(DATA, case + ".invoke")
+            if os.path.isfile(invoke_file):
+                if os.path.isfile(packages_file):
+                    sys.exit("%s: NAME.invoke and NAME.packages together are not supported" % case)
+                run = subprocess.run([args.java, "-Duser.timezone=UTC", "-cp", args.saxon,
+                                      os.path.join(ROOT, "tools", "XsltInvokeOracle.java"),
+                                      os.path.join(DATA, name), source, tmp,
+                                      params_file if os.path.isfile(params_file) else "-", invoke_file],
+                                     capture_output=True)
+            else:
+                run = subprocess.run([args.java, "-Duser.timezone=UTC", "-cp", args.saxon, "net.sf.saxon.Transform",
+                                      "-s:" + source, "-xsl:" + os.path.join(DATA, name), "-o:" + tmp] + params,
+                                     capture_output=True)
             if run.returncode == 0:
                 with open(tmp, "rb") as f:
                     data = f.read()
