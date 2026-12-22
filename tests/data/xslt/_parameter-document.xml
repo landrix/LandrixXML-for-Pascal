@@ -1,0 +1,9 @@
+<output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">
+  <output:indent value="yes"/>
+  <output:method value="xml"/>
+  <output:omit-xml-declaration value="yes"/>
+  <output:item-separator value="!"/>
+  <output:use-character-maps>
+    <output:character-map character="x" map-string="X"/>
+  </output:use-character-maps>
+</output:serialization-parameters>

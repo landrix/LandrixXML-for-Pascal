@@ -9,6 +9,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- XSLT 3.0 output properties (section 26.1): `html-version` (the
+  `xhtml` method writes XHTML5 for 5: the HTML5 void elements as
+  `<br/>`, `<!DOCTYPE html>`, no prefixes for the XHTML, SVG and MathML
+  namespaces; the `html` method takes 5 in any decimal form, SESU0013
+  for another version but 4.0 and 4.01, which stay unsupported),
+  `item-separator` with the `xml`, `html`, `xhtml` and `text` methods
+  (the items of the result separated by the string, also `#absent`),
+  `parameter-document` on `xsl:output` and `xsl:result-document`
+  (serialization parameters from an `output:serialization-parameters`
+  document; not through `SetOutputProperty`), `build-tree="no"` with
+  the tree methods, and the encodings UTF-16, UTF-16BE and UTF-16LE for
+  the XSLT output (with `byte-order-mark`). Before, they were rejected
+  as unsupported. `fn:serialize` with the `xhtml` method and
+  `html-version` 5 (the default of the map form) writes XHTML5 instead
+  of raising an unsupported error.
 - `xsl:on-empty`, `xsl:on-non-empty` and `xsl:where-populated` (XSLT 3.0
   section 8.4): `xsl:on-empty` gives the result of its sequence
   constructor when the other instructions give only vacuous items (which
@@ -183,6 +198,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The `xhtml` output method (XHTML 1.0) writes an empty `embed`
+  element in the XHTML namespace as `<embed />`, as Saxon does; before,
+  as `<embed></embed>`.
 - `function-available()` in `use-when` answers false for `current()`,
   `current-group()`, `current-grouping-key()`, `key()`, `regex-group()`
   and `document()` (one and two arguments), as Saxon does; before, it

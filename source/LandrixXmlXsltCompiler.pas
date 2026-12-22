@@ -145,16 +145,20 @@ function XsltCDataNames(const Value: TLandrixXmlUtf8; const Prefixes, Uris: TLan
 { XPathOutputPropertyStatus for the output definitions of XSLT
   (xsl:output, xsl:result-document): also the XSLT 3.0 methods json and
   adaptive, allow-duplicate-names and build-tree (yes or no, also true,
-  false, 1, 0), json-node-output-method (xml, xhtml, html or text) and
-  item-separator (any value, not trimmed) }
+  false, 1, 0), json-node-output-method (xml, xhtml, html or text),
+  item-separator (any value, not trimmed), parameter-document (a URI)
+  and any encoding (checked when serializing) }
 function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8): TXPathOutputStatus;
 
 { '' if the properties of an output definition go together, else the one
-  that is not supported with the method: item-separator other than with
-  the json and adaptive methods (they serialize the raw result, the
-  others a tree), build-tree="yes" with them, build-tree="no" with the
-  others }
+  that is not supported with the method: build-tree="yes" with the json
+  and adaptive methods (they serialize the raw result) }
 function XsltOutputConflict(Props: TXPathOutputProperties): string;
+
+{ The serialization parameters of a parameter document (Tree, its
+  document element output:serialization-parameters, else SEPM0017) read
+  into Props (fn:serialize's checks: SEPM0017, SEPM0018, SEPM0019) }
+procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties);
 
 { How a collation URI is treated: 0 the Unicode codepoint collation (the
   only one supported), 1 a collation Saxon recognizes (UCA, Saxon's own,
@@ -1874,6 +1878,11 @@ type
     { the xsl:mode declarations (TDecl, not owned) }
     FModeDecls: TList;
     FOutputSeen: TObjectList;
+    { parameter-document of xsl:output: the parameters read (owned) and
+      the output definitions they go to, applied by Finish after the
+      character maps }
+    FParamDocs: TObjectList;
+    FParamTargets: TList;
     { the static parameters supplied before loading (Clark names; kind 0
       a string, 2 an XPath expression, as for the run-time parameters) }
     FSuppliedNames: TLandrixXmlUtf8Array;
@@ -2129,6 +2138,7 @@ type
       HasModes: Boolean);
     function ModeOf(const Name: TLandrixXmlUtf8): TXsltMode;
     procedure CompileOutput(D: TDecl);
+    function ReadParameterDocument(M: TModule; E: Integer; const Href: TLandrixXmlUtf8): TXPathOutputProperties;
     procedure OutputSeen(D: TDecl; const Key, Value: TLandrixXmlUtf8);
     procedure CheckRoot(M: TModule);
     procedure CompileSimplified(D: TDecl);
@@ -2376,6 +2386,8 @@ begin
   FModeDecls := TList.Create;
   FGlobalContextModules := TList.Create;
   FOutputSeen := TObjectList.Create;
+  FParamDocs := TObjectList.Create;
+  FParamTargets := TList.Create;
   FStatics := TObjectList.Create;
   FStaticInForce := TXsltStringList.Create;
   FStaticInForce.CaseSensitive := True;
@@ -2432,6 +2444,8 @@ begin
   FRuleModes.Free;
   FGlobalContextModules.Free;
   FOutputSeen.Free;
+  FParamDocs.Free;
+  FParamTargets.Free;
   { the values first: they may hold items of the evaluator, whose
     function items refer to the expressions }
   FStaticInForce.Free;
@@ -8030,7 +8044,10 @@ end;
 
 function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8): TXPathOutputStatus;
 begin
-  if Name = 'item-separator' then
+  { encoding: any name, an encoding the serializer does not write raises
+    when it serializes (an xsl:output of lower precedence may name one
+    that is never used, and TransformToTree does not serialize) }
+  if (Name = 'item-separator') or (Name = 'parameter-document') or (Name = 'encoding') then
     Result := xosSupported
   else if (Name = 'method') and ((Value = 'json') or (Value = 'adaptive')) then
     Result := xosSupported
@@ -8056,15 +8073,28 @@ begin
     Result := XPathOutputPropertyStatus(Name, Value);
 end;
 
+procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties);
+var
+  E: Integer;
+begin
+  E := Tree.DocumentElement;
+  if (E < 0) or (Tree.NamespaceUriUtf8(E) <> 'http://www.w3.org/2010/xslt-xquery-serialization') or
+    (Tree.LocalNameUtf8(E) <> 'serialization-parameters') then
+    raise ELandrixXmlXPathError.CreateXPath('SEPM0017', 'the document element is no ' +
+      'output:serialization-parameters element');
+  LandrixXmlXPathReadSerializationParameters(Tree, E, Props);
+end;
+
 function XsltOutputConflict(Props: TXPathOutputProperties): string;
 var
   Raw: Boolean;
 begin
   Result := '';
   Raw := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive');
-  if Props.Has('item-separator') and not Raw then
-    Result := 'item-separator with the method ' + LandrixXmlUtf8ToString(Props.Value('method', 'xml'))
-  else if Props.Has('build-tree') and (Raw = (Props.Value('build-tree', '') = 'yes')) then
+  { build-tree="no" with a tree method changes nothing here: the
+    serialized result is the same (sequence normalization), and
+    TransformToTree builds the tree in any case }
+  if Props.Has('build-tree') and Raw and (Props.Value('build-tree', '') = 'yes') then
     Result := 'build-tree="' + LandrixXmlUtf8ToString(Props.Value('build-tree', '')) + '" with the method ' +
       LandrixXmlUtf8ToString(Props.Value('method', 'xml'));
 end;
@@ -9842,6 +9872,14 @@ begin
       Continue;
     if L = 'name' then
       Continue;
+    if L = 'parameter-document' then
+    begin
+      { read now (XSLT 3.0 26.1: during static analysis), applied when
+        the character maps are known (Finish) }
+      FParamTargets.Add(Target);
+      FParamDocs.Add(ReadParameterDocument(M, D.Element, Trim8(M.Tree.ValueUtf8(I))));
+      Continue;
+    end;
     if L = 'use-character-maps' then
     begin
       { the maps of every xsl:output are used, in declaration order }
@@ -9861,9 +9899,18 @@ begin
       Target.AddElementNames(L, V);
       Continue;
     end;
-    { item-separator as it is (white space counts) }
+    { item-separator as it is (white space counts); "#absent" makes it
+      absent (XSLT 3.0 26.1) }
     if L = 'item-separator' then
-      V := M.Tree.ValueUtf8(I)
+    begin
+      V := M.Tree.ValueUtf8(I);
+      if V = '#absent' then
+      begin
+        Target.Remove(L);
+        OutputSeen(D, Name + ' ' + L, V);
+        Continue;
+      end;
+    end
     else
       V := Trim8(M.Tree.ValueUtf8(I));
     case XsltOutputPropertyStatus(L, V) of
@@ -9886,6 +9933,77 @@ begin
       properties only }
     Target.SetValue(L, V);
     OutputSeen(D, Name + ' ' + L, Target.Value(L, V));
+  end;
+end;
+
+{ The serialization parameters of the parameter document Href (an
+  output:serialization-parameters element, Serialization 3.1 section
+  3.1) of the xsl:output E (xsl:result-document: TRun.ReadParameterDocument
+  when it runs), resolved against the element's base URI: read as fn:serialize reads them
+  (SEPM0017, SEPM0018, SEPM0019; another element SEPM0017); a document
+  that cannot be read or is not well-formed FODC0002 (XSLT 3.0 26.1 says
+  an attribute whose document is not found should be ignored; here it
+  is an error, the same for xsl:result-document). }
+function TCompiler.ReadParameterDocument(M: TModule; E: Integer; const Href: TLandrixXmlUtf8): TXPathOutputProperties;
+var
+  Uri: TLandrixXmlUtf8;
+  Content: TStream;
+  Reader: TLandrixXmlReader;
+  Tree: TLandrixXmlXPathTree;
+  Found: Boolean;
+begin
+  Content := nil;
+  try
+    Found := FResolver.Resolve(xrkDocument, StaticBase(M, E), Href, Uri, Content);
+  except
+    on EStreamError do
+      Found := False;
+    on EInOutError do
+      Found := False;
+  end;
+  if not Found then
+    Fail(M, E, 'FODC0002', 'the parameter document ' + LandrixXmlUtf8ToString(Href) + ' cannot be read');
+  Result := TXPathOutputProperties.Create;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    try
+      Reader := TLandrixXmlReader.Create;
+      try
+        try
+          Reader.LoadFromStream(Content);
+          Tree.LoadFromReader(Reader);
+        except
+          on X: ELandrixXmlXsltError do
+            raise;
+          on X: ELandrixXmlXPathError do
+            raise;
+          on X: ELandrixXmlError do
+          begin
+            if X.Code = xecLimit then
+              raise;
+            Fail(M, E, 'FODC0002', 'the parameter document ' + LandrixXmlUtf8ToString(Uri) +
+              ' is not well-formed: ' + X.Message);
+          end;
+        end;
+      finally
+        Reader.Free;
+      end;
+      try
+        XsltReadParameters(Tree, Result);
+      except
+        on X: ELandrixXmlXsltError do
+          raise;
+        on X: ELandrixXmlXPathError do
+          Fail(M, E, X.XPathCode, 'the parameter document ' + LandrixXmlUtf8ToString(Uri) + ': ' +
+            Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
+      end;
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Tree.Free;
+    Content.Free;
   end;
 end;
 
@@ -10084,6 +10202,14 @@ var
 
 begin
   FinishCharacterMaps;
+  { the parameter documents of xsl:output: their parameters applied after
+    the declaration's attributes, so they take precedence over them
+    (XSLT 3.0 26.1); cdata-section-elements and suppress-indentation are
+    merged with the declaration's (TakeValues); for cdata-section-elements
+    Saxon takes only the document's (Saxon difference:
+    parameter-document-cdata-merge) }
+  for I := 0 to Integer(FParamDocs.Count) - 1 do
+    TXPathOutputProperties(FParamTargets[I]).TakeValues(TXPathOutputProperties(FParamDocs[I]));
   for I := 0 to Integer(FAliases.Count) - 1 do
     if TNamespaceAlias(FAliases.Objects[I]).Conflict then
       Fail(TNamespaceAlias(FAliases.Objects[I]).Module, TNamespaceAlias(FAliases.Objects[I]).Element,

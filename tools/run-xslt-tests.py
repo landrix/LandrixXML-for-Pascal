@@ -38,7 +38,9 @@ serialized result and the expected XML compared as events, see
 tools/run-qt3.py), assert-string-value (after normalizing white space
 unless normalize-space is false), serialization-matches (a Python
 regular expression), assert-serialization (the text, or after
-normalizing white space), error (the code, or any), all-of, any-of,
+normalizing white space), error (the code, or any), assert-serialization-error
+(as error: the helper serializes the result, so the code of a serialization
+error is the error of the run), all-of, any-of,
 not, assert-result-document (the same assertions on a result document).
 The others (messages, warnings, typed results) count as
 assertion-unsupported, and so does a case that passes only if the
@@ -94,7 +96,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "8"
+HARNESS_VERSION = "9"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -120,8 +122,8 @@ EXCLUDED_SETS = {"unicode-90": "suite defect (charclass parameter not passed)"}
 # static-declaration cases of series 5 slice 0 run since slice 2)
 ACCIDENTAL = {}
 SUPPORTED_ASSERTIONS = {"assert", "assert-xml", "assert-string-value", "serialization-matches",
-                        "assert-serialization", "error", "all-of", "any-of", "not",
-                        "assert-result-document"}
+                        "assert-serialization", "error", "assert-serialization-error", "all-of",
+                        "any-of", "not", "assert-result-document"}
 
 
 def qt3_module():
@@ -507,7 +509,7 @@ def needs(el, top=True):
         tag = local(e)
         if tag == "assert-xml":
             xml = True
-        elif tag in ("serialization-matches", "assert-serialization"):
+        elif tag in ("serialization-matches", "assert-serialization", "assert-serialization-error"):
             serialize = True
         elif tag == "assert":
             checks.append(e)
@@ -705,8 +707,21 @@ def document_events(events):
 
 
 def decode_output(data):
-    """data as text: ISO-8859-1 if its XML declaration names US-ASCII or
-    ISO-8859-1, else strict UTF-8; None if it is not valid in that"""
+    """data as text: UTF-16 after its byte order mark (or "<" as the first
+    character in UTF-16 without one); ISO-8859-1 if its XML declaration
+    names US-ASCII or ISO-8859-1, else strict UTF-8; None if it is not
+    valid in that"""
+    try:
+        if data.startswith(b"\xfe\xff"):
+            return data[2:].decode("utf-16-be")
+        if data.startswith(b"\xff\xfe"):
+            return data[2:].decode("utf-16-le")
+        if data.startswith(b"\x00<"):
+            return data.decode("utf-16-be")
+        if data.startswith(b"<\x00"):
+            return data.decode("utf-16-le")
+    except UnicodeDecodeError:
+        return None
     m = re.match(rb'<\?xml[^>]*encoding\s*=\s*[\"\']([A-Za-z0-9._-]+)', data)
     if m and m.group(1).decode("ascii").lower() in ("us-ascii", "ascii", "iso-8859-1", "latin1"):
         return data.decode("latin-1")
@@ -725,7 +740,7 @@ def check(el, r, case):
         return any(check(e, r, case) for e in el)
     if tag == "not":
         return not all(check(e, r, case) for e in el)
-    if tag == "error":
+    if tag in ("error", "assert-serialization-error"):
         return False
     if tag == "assert-result-document":
         sub = r.get("docs", {}).get(id(el))
@@ -782,7 +797,7 @@ def check(el, r, case):
 def expected_codes(el):
     """The error codes that would pass ("*": any)."""
     tag = local(el)
-    if tag == "error":
+    if tag in ("error", "assert-serialization-error"):
         return {el.get("code", "*")}
     if tag == "any-of":
         codes = set()

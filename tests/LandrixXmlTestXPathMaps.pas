@@ -1848,7 +1848,9 @@ begin
     Code('error SEPM0016', 'serialize(1, map{''doctype-public'':codepoints-to-string(9)})', 'a tab in a public id');
     Code('error SESU0013', 'serialize(1, map{''method'':''html'', ''html-version'':4})', 'HTML 4');
     Code('1', 'serialize(1, map{''method'':''json'', ''html-version'':4})', 'html-version is not for json');
-    Code('unsupported', 'serialize(1, map{''method'':''xhtml''})', 'XHTML5 (the default html-version)');
+    Code('1', 'serialize(1, map{''method'':''xhtml''})', 'XHTML5 (the default html-version)');
+    Code('<!DOCTYPE html><html></html>', 'serialize(parse-xml(''<html/>''), map{''method'':''xhtml''})',
+      'XHTML5: the document type');
     Code('<html></html>', 'serialize(parse-xml(''<html/>''), map{''method'':''xhtml'', ''html-version'':4})',
       'XHTML 1 with html-version 4');
     Code('error SESU0013', 'serialize(1, map{''version'':''1.2''})', 'XML 1.2');

@@ -1012,6 +1012,13 @@ function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequen
   method json or adaptive), as characters (UTF-8). }
 function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;
   const Values: TLandrixXmlXPathSequence; Props: TObject): TLandrixXmlUtf8;
+{ For the XSLT units (parameter-document of xsl:output and
+  xsl:result-document), not part of the documented API: the
+  serialization parameters of the output:serialization-parameters
+  element E of Tree read into Props (a TXPathOutputProperties) as
+  fn:serialize reads them (SEPM0017, SEPM0018, SEPM0019, XPTY0004 for
+  another element). }
+procedure LandrixXmlXPathReadSerializationParameters(Tree: TLandrixXmlXPathTree; E: Integer; Props: TObject);
 { Checks of the storage of maps and arrays for the tests, of what XPath
   cannot show: the form of maps and arrays (flat, trie, vector, view),
   colliding keys, the work of the functions of the map and array
@@ -8340,6 +8347,14 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathSerializeSequence: no evaluator or ' +
       'no output properties');
   Result := Evaluator.SerializeRaw(Values, Props);
+end;
+
+procedure LandrixXmlXPathReadSerializationParameters(Tree: TLandrixXmlXPathTree; E: Integer; Props: TObject);
+begin
+  if (Tree = nil) or not (Props is TXPathOutputProperties) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathReadSerializationParameters: no tree or ' +
+      'no output properties');
+  ReadSerializationParams(Tree, E, TXPathOutputProperties(Props));
 end;
 
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;

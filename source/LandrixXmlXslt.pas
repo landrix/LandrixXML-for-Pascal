@@ -63,7 +63,10 @@ type
     URI of the referring module or node and the reference as written; it
     returns the absolute URI (the identity of the resource: one load per
     URI and run, per package where packages strip space differently;
-    stream-available() opens it outside that cache) and a stream the caller frees, or False if there is no
+    stream-available() and the parameter-document of xsl:result-document,
+    read each time the instruction runs, open it outside that cache;
+    xrkDocument also for parameter-document, of xsl:output when the
+    stylesheet is loaded) and a stream the caller frees, or False if there is no
     such resource. The default resolves Href against BaseUri, then looks
     the URI up in the catalog (AddFile, AddUtf8), then reads a file: URI
     from disk (for unparsed-text() and the other text functions not one
@@ -312,19 +315,21 @@ type
       cdata-section-elements and suppress-indentation as Clark names, the
       namespace URI in braces before the local name, separated by spaces,
       as in JAXP; method json or adaptive serializes the raw result,
-      item-separator only goes with them); raises for what xsl:output
-      does not accept
+      item-separator also goes with the tree methods); raises for what
+      xsl:output does not accept and for parameter-document
       (xecUnsupported, and xecInvalidArgument for a name xsl:output does
       not define); a property that does not go with the method in effect
-      (item-separator with a tree method) raises xecUnsupported when
+      (build-tree="yes" with json or adaptive) raises xecUnsupported when
       Transform or TransformToUtf8 runs }
     procedure SetOutputProperty(const Name, Value: TLandrixXmlUtf8);
     procedure ClearOutputProperties;
     { Runs the stylesheet on Source (its document node is the initial
       context, also of an InitialTemplate unless xsl:global-context-item
       says use="absent"; nil only with an InitialTemplate) and writes the principal
-      result to Output at its position (UTF-8, US-ASCII or ISO-8859-1;
-      another encoding raises xecUnsupported). A serialization error
+      result to Output at its position (UTF-8, UTF-16, UTF-16BE,
+      UTF-16LE, US-ASCII or ISO-8859-1; another encoding raises
+      xecUnsupported; SESU0007 with the json method, and with the
+      adaptive method once it writes a node). A serialization error
       (for example a character the encoding lacks in a name) can come
       after part of the result was written: Output then holds an
       incomplete document, as with Saxon. With the json and adaptive
@@ -333,9 +338,11 @@ type
     procedure Transform(Source: TLandrixXmlXPathTree; Output: TStream);
     { the result serialized as UTF-8, whatever xsl:output says }
     function TransformToUtf8(Source: TLandrixXmlXPathTree): TLandrixXmlUtf8;
-    { the principal result as a tree (with a document node); xsl:output
-      does not matter: also with the json and adaptive methods the tree is
-      built (a map or function item at its top is SENR0001) }
+    { the principal result as a tree (with a document node); of
+      xsl:output only item-separator matters (written between the items
+      as the tree is built, XSLT 3.0 2.3.6.1): also with the json and
+      adaptive methods the tree is built (a map or function item at its
+      top is SENR0001, XTDE0450 with an item-separator) }
     procedure TransformToTree(Source, Target: TLandrixXmlXPathTree);
     { Clark names; '' = the stylesheet's default mode (the default-mode
       of the principal module, else the unnamed mode, as in Saxon) and
@@ -1120,6 +1127,10 @@ begin
   if ((Name = 'cdata-section-elements') or (Name = 'suppress-indentation')) and not XPathClarkNamesOk(Value) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetOutputProperty: ' + LandrixXmlUtf8ToString(Name) +
       '="' + LandrixXmlUtf8ToString(Value) + '" is not a list of Clark names');
+  { a parameter document is read from the stylesheet only }
+  if Name = 'parameter-document' then
+    raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property parameter-document ' +
+      'is not supported by SetOutputProperty', '', 0, 0);
   { the checks of xsl:output }
   case XsltOutputPropertyStatus(Name, Value) of
     xosUnsupported:

@@ -494,8 +494,10 @@ this library's) and `format-date()`, `format-time()` and
 ordinals, names, widths);
 output methods xml, html (HTML5), xhtml (XHTML 1.0 elements with the
 HTML indentation, as Saxon writes it; also the default for an `html`
-root element in the XHTML namespace, as in Saxon), text, and json and
-adaptive of XSLT 3.0 (see below) in UTF-8, US-ASCII or
+root element in the XHTML namespace, as in Saxon; XHTML5 with
+`html-version="5"`, see below), text, and json and
+adaptive of XSLT 3.0 (see below) in UTF-8, UTF-16 (also UTF-16BE and
+UTF-16LE), US-ASCII or
 ISO-8859-1 (with xml, html and xhtml a character of text or an attribute
 value the encoding does not have is a character reference, as in Saxon;
 in a name, and with method text, it is the error SERE0008, raised as
@@ -503,7 +505,35 @@ in a name, and with method text, it is the error SERE0008, raised as
 `cdata-section-elements` (xml and xhtml; CDATA sections as Saxon writes
 them), `doctype-system`, `doctype-public` and `normalization-form` (NFC, NFD,
 NFKC, NFKD; applied after the character map, as in Saxon) and
-`byte-order-mark` (written for UTF-8 only, as in Saxon). Where XSLT 2.0 and
+`byte-order-mark` (UTF-8, UTF-16BE and UTF-16LE only with `yes`, UTF-16
+big endian with a byte order mark unless `no`). XSLT 3.0
+output properties (section 26.1): `html-version` (an `xs:decimal`; the
+`html` method writes HTML5 for 5 in any decimal form and raises an
+unsupported error for 4.0 and 4.01, HTML 4, the `xhtml` method writes
+XHTML5 for 5 and XHTML 1 for any other version, another value with the
+`html` method is SESU0013, as in Saxon). XHTML5 as Saxon writes it
+(Serialization 3.1 section 6): the void elements of HTML5 as `<br/>`,
+`<!DOCTYPE html>` before an `html` document element in no namespace or
+the XHTML namespace when there is no `doctype-system` (also after text
+before it, as Saxon; white space before the first element is dropped),
+the prefixes of the XHTML, SVG and MathML namespaces removed from
+element names. `item-separator` (also `#absent` on `xsl:output` and
+`xsl:result-document`) with the `xml`, `html`, `xhtml` and `text`
+methods and in the tree of `TransformToTree` (XSLT 3.0 section
+2.3.6.1): the items of the result, arrays flattened, are written into
+the tree with the separator as text between them (an attribute node
+`SENR0001`, a map `XTDE0450`, as in Saxon); the `json` and `adaptive`
+methods use it as `fn:serialize` does (see below). `parameter-document` (on `xsl:output` read when the stylesheet
+is compiled, on `xsl:result-document` an attribute value template read
+when it runs; through the document resolver, a missing or ill-formed
+document `FODC0002`, another document element `SEPM0017`):
+its parameters take precedence over the attributes of the same element
+(`cdata-section-elements` and `suppress-indentation` merged, the
+character map replaced), and the attributes of `xsl:result-document`
+over its output definition, also over that definition's parameter
+document (XSLT 3.0 sections 25.1 and 26.1);
+`SetOutputProperty` does not take it (unsupported). `build-tree` `no`
+with a tree method writes the same output. Where XSLT 2.0 and
 Saxon (which runs XSLT 2.0 stylesheets as XSLT 3.0) differ, Saxon is
 followed (`xsl:analyze-string` of an empty sequence, regular expressions
 with `(?:...)` and the flag `q`); the exceptions are listed under
@@ -519,7 +549,10 @@ Anything else is rejected when the stylesheet is loaded
 (`xecUnsupported`), never run differently; only a serialization
 attribute of `xsl:result-document` computed at run time can ask for an
 unsupported value, and a computed collation another collation, which
-raise `xecUnsupported` when the instruction is evaluated. A stylesheet with
+raise `xecUnsupported` when the instruction is evaluated; an `encoding`
+the serializer does not write raises `xecUnsupported` (with the `json`
+method, and the `adaptive` method once it writes a node, `SESU0007`) only when a result is serialized in it (an
+`xsl:output` of lower import precedence may name one). A stylesheet with
 `version="3.0"` is run with these rules (Saxon runs it as XSLT 3.0; the
 XSLT 3.0 instructions not named below are rejected); XSLT 3.0 is to follow step by step.
 Of XSLT 3.0, `[xsl:]expand-text` (text value templates in sequence
@@ -600,12 +633,11 @@ or comment written by the adaptive method gets an XML declaration, as
 in Saxon), with
 `allow-duplicate-names`, `json-node-output-method`, `indent`, the
 character map, `normalization-form` and `item-separator`; `build-tree`
-may be `no` with them and `yes` with the other methods, and
-`item-separator` with the other methods is not supported (cases
+may be `no` with them and `yes` with the other methods (cases
 `output-json*`, `output-adaptive`, `result-document-json`,
 `result-document-adaptive`). `TransformToTree` builds the principal
 result as a tree also with these methods (a map at its top is
-`SENR0001`); a result document of these methods holds its serialization
+`SENR0001`, `XTDE0450` with an `item-separator`); a result document of these methods holds its serialization
 as one text node in `Tree`. With `encoding="us-ascii"`, a comment
 holding a character the encoding does not have is `SERE0008` in the
 adaptive output as with the xml method; Saxon
@@ -999,7 +1031,11 @@ with a `.ours` file, see the list of Saxon differences below). Errors
 raise `ELandrixXmlXsltError` with the W3C code, the stylesheet module and
 the line of the instruction. An error the serializer reports while it
 writes a result (an `SE` code) has no module and line (with the tree
-methods it is an `ELandrixXmlXPathError`, the parent class), except one
+methods it is an `ELandrixXmlXPathError`, the parent class), and so has
+an error met while the items of the implicit principal result (the one
+no `xsl:result-document` makes) are joined by `item-separator`
+(`SENR0001`, `XTDE0450`; in an `xsl:result-document` it has the line of
+that instruction), except one
 an `xsl:result-document` of the `json` or `adaptive` method meets while
 it turns its items into text (then the line of that instruction; a
 character the encoding lacks in a string of the `adaptive` method is
@@ -1029,12 +1065,15 @@ serializer within `LandrixXmlDefaultMaxStackBytes` (4 MB where that is
 Without a resolver of its own (`TLandrixXmlXsltResolver`), a stylesheet
 reads any `file:` URI it names, with `xsl:include`, `xsl:import`,
 `doc()`, `document()`, `unparsed-text()` and `json-doc()` (and the other
-text functions) and `xsl:source-document`, as XSLT processors do. For
+text functions), `xsl:source-document` and `parameter-document`, as
+XSLT processors do. For
 a stylesheet you do not trust, pass a resolver that only returns what it
 may read, both to `LoadFromFile`/`LoadFromStream`/`LoadFromUtf8`
-(`xsl:include`, `xsl:import`) and to `TLandrixXmlXsltTransformer.Resolver`
-(`doc()`, `document()`, `unparsed-text()`, `json-doc()`,
-`xsl:source-document`). A `file:`
+(`xsl:include`, `xsl:import`, `parameter-document` of `xsl:output`) and
+to `TLandrixXmlXsltTransformer.Resolver` (`doc()`, `document()`,
+`unparsed-text()`, `json-doc()`, `xsl:source-document`,
+`parameter-document` of `xsl:result-document`, read each time the
+instruction runs, outside the document cache). A `file:`
 URI with a host other than `localhost` (`file://server/share/x.xsl`) is
 not read: it would be a network path. For stylesheets on a network share,
 let your resolver map such URIs.
@@ -1146,6 +1185,22 @@ without such a comment and on a comment without an entry.
   as for the other kinds of components); Saxon applies the mode of the
   first `xsl:use-package` (case `tests/data/xslt/package-mode-clash`,
   our result in its `.ours` file) (mark `package-mode-clash`).
+- The `cdata-section-elements` of a `parameter-document` of
+  `xsl:output` are merged with those of the declaration (XSLT 3.0
+  section 26.1, as `suppress-indentation`); Saxon takes only the
+  document's
+  (case `tests/data/xslt/parameter-document-cdata-merge`, our result in
+  its `.ours` file) (mark `parameter-document-cdata-merge`).
+- An attribute of `xsl:result-document` takes precedence over its
+  output definition, also over the parameters of that definition's
+  `parameter-document` (XSLT 3.0 section 25.1); Saxon lets the document
+  win (case `tests/data/xslt/parameter-document-precedence`, our result
+  in its `.ours` file) (mark `parameter-document-precedence`).
+- `byte-order-mark="yes"` with UTF-16BE or UTF-16LE writes a byte order
+  mark with every method (Serialization 3.1 section 7.4.11 for `html`);
+  with UTF-16LE and the `html` method Saxon writes none (case
+  `tests/data/xslt/html-utf16-bom`, our result in its `.ours` file)
+  (mark `html-utf16-bom`).
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
@@ -1286,9 +1341,8 @@ without such a comment and on a comment without an entry.
 - `serialize` with an options map has `html-version` 5 by default (F&O
   3.1 section 14.7.3): the `html` method writes HTML5 also with
   `version` 4.0 (the requested HTML version is `html-version`,
-  Serialization 3.1 section 7.4.1), and the `xhtml` method asks for
-  XHTML5, which this library does not write (FOER0000, unsupported);
-  Saxon writes HTML 4 and XHTML 1 then (cases in
+  Serialization 3.1 section 7.4.1), and the `xhtml` method writes
+  XHTML5; Saxon writes HTML 4 and XHTML 1 then (cases in
   `tests/data/xpath/serializejson/ours.txt`) (mark
   `serialize-map-html-version`).
 - The `json` output method raises SESU0007 for an encoding it does not
@@ -1389,7 +1443,8 @@ without such a comment and on a comment without an entry.
   (Serialization 3.1 section 5.1.1).
 - **Output as a string** (`serialize`, `TransformToUtf8`,
   `SerializeToUtf8`) is limited to 1 GB (`xecLimit`); the stream and
-  file forms (`Transform`, `Serialize`, `SaveToFile`) have no limit.
+  file forms (`Transform`, `Serialize`, `SaveToFile`) have no limit (in
+  UTF-16, the XSLT output is first held in memory as UTF-8).
 - **Nesting depth** is limited to 256 by default (`MaxDepth`).
 - **Nesting of XPath expressions** is limited to 3000 levels, or to
   256 KB of stack while parsing (about 125 levels of parentheses with
@@ -1782,22 +1837,24 @@ Differences from Xerces, also on purpose:
   element (checked as Saxon checks it: SEPM0017, SEPM0018, SEPM0019,
   XPTY0004, and with some checks of the schema of Serialization 3.1
   appendix B, see the list "XSLT: the specification, not Saxon"), with
-  the output properties the XSLT output supports (but `build-tree`) plus
+  the output properties the XSLT output supports (but `build-tree` and
+  `parameter-document`) plus
   `item-separator` and `html-version` (the `html` method writes HTML5 only, another version
   SESU0013, a `version` of 5 written in any decimal form; the `xhtml`
-  method writes XHTML 1 for an `html-version` below 5 and raises an
-  unsupported error for 5, XHTML5). The XML `version` of the `xml` and
+  method writes XHTML5 for 5 and XHTML 1 for another version). The XML `version` of the `xml` and
   `xhtml` methods is 1.0 (another one, 1.1 too, SESU0013; in the map
   form a value that is no VersionNum of XML is SEPM0016). An
   encoding is a name of the schema (element form, SEPM0017) or printable
   ASCII (map, SEPM0016), one the method does not write SESU0007; UTF-16
-  only with the `json` method (an unsupported error with the others). In the
+  only with the `json` and `adaptive` methods (an unsupported error with
+  the others). In the
   `xppSaxon` profile the parameters may
   also be a map (F&O 3.1 section 14.7.3): each entry converted to the
   type of its parameter (XPTY0004), a value the serialization rules do
   not allow SEPM0016, the empty sequence the default, other keys
   ignored, `indent` no and `html-version` 5 by default for every
-  method (so `xhtml` needs an `html-version` below 5 there); and the method
+  method (so `xhtml` writes XHTML5 there unless `html-version` is
+  another version); and the method
   `json` (Serialization 3.1 section 9, also in the element form) writes
   maps, arrays and atomic values without recursion (any depth), nodes by `json-node-output-method`, with
   `indent`, `allow-duplicate-names`, a character map, the encodings
@@ -1841,8 +1898,9 @@ Differences from Xerces, also on purpose:
   `xsl:result-document` whatever the stylesheet's `version`. The XSLT 3.0
   properties of the json and adaptive methods (`allow-duplicate-names`,
   `json-node-output-method`, `item-separator`, `build-tree` as the
-  method goes, see the XSLT section) are accepted too; the others
-  (`parameter-document`, `html-version`, ...) raise an unsupported error. Of XPath 3.1 the union type `xs:numeric` (xs:double,
+  method goes, see the XSLT section), `html-version`, `item-separator`
+  with the tree methods and `parameter-document` are accepted too (see
+  the XSLT section). Of XPath 3.1 the union type `xs:numeric` (xs:double,
   xs:float, xs:decimal and the types derived from them) in sequence
   types, `cast as`, `castable as` and its constructor function: a
   number keeps its type, anything else is cast to xs:double (FORG0001
@@ -2365,11 +2423,11 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  7,952 of them pass and 72 more raise an error where one is expected,
-  but with another code. 319 use an instruction or option that is not
+  8,031 of them pass and 72 more raise an error where one is expected,
+  but with another code. 268 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
-  such, and 75 expect a result the harness cannot check (an assertion on
-  a serialization error, on messages or warnings, or on the type of a
+  such, and 38 expect a result the harness cannot check (an assertion on
+  messages or warnings, or on the type of a
   result, which are not run, or an assertion on the namespace axis, which
   the library's XPath does not have; such a case counts only if its other
   assertions pass). The test set `unicode-90` is left out: its cases never pass

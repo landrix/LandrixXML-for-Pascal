@@ -329,7 +329,7 @@ begin
       T.TransformToUtf8(Source), 'an output property set by the caller');
     Raised := '';
     try
-      T.SetOutputProperty(U('html-version'), U('5'));
+      T.SetOutputProperty(U('parameter-document'), U('p.xml'));
     except
       on E: ELandrixXmlError do
         Raised := IntToStr(Ord(E.Code));
@@ -1116,7 +1116,7 @@ end;
   serialization of the raw result by TransformToUtf8 (also with the method
   set by SetOutputProperty), the tree of TransformToTree, a secondary
   result document holding its serialization as text, item-separator with
-  a method that builds a tree rejected. }
+  a method that builds a tree, build-tree="yes" with json rejected. }
 procedure TestRawOutput;
 const
   Json = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
@@ -1131,19 +1131,25 @@ const
     '<xsl:template name="dupes"><xsl:result-document method="json"><xsl:map>' +
     '<xsl:map-entry key="1" select="1"/><xsl:map-entry key="''1''" select="2"/>' +
     '</xsl:map></xsl:result-document></xsl:template></xsl:stylesheet>';
+  Items = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:template match="/"><xsl:sequence select="1 to 3"/></xsl:template>' +
+    '<xsl:template name="rd"><xsl:result-document><xsl:sequence select="1 to 3"/>' +
+    '</xsl:result-document></xsl:template></xsl:stylesheet>';
 var
-  Sheet, Sheet2: TLandrixXmlXsltStylesheet;
-  T, T2: TLandrixXmlXsltTransformer;
+  Sheet, Sheet2, Sheet3: TLandrixXmlXsltStylesheet;
+  T, T2, T3: TLandrixXmlXsltTransformer;
   Source, Target: TLandrixXmlXPathTree;
   Doc: TLandrixXmlXsltResultDocument;
   Code: string;
 begin
   Sheet := TLandrixXmlXsltStylesheet.Create;
   Sheet2 := TLandrixXmlXsltStylesheet.Create;
+  Sheet3 := TLandrixXmlXsltStylesheet.Create;
   Source := TLandrixXmlXPathTree.Create;
   Target := TLandrixXmlXPathTree.Create;
   T := nil;
   T2 := nil;
+  T3 := nil;
   try
     Sheet.LoadFromUtf8(U(Json), U('urn:test'));
     Source.LoadFromUtf8(U('<doc/>'));
@@ -1169,6 +1175,10 @@ begin
     CheckEqualsUtf8(U('"<r\/>"'), T2.TransformToUtf8(Source), 'json set by SetOutputProperty');
     T2.SetOutputProperty(U('method'), U('xml'));
     T2.SetOutputProperty(U('item-separator'), U('|'));
+    CheckEqualsUtf8(U('<?xml version="1.0" encoding="UTF-8"?><r/>'), T2.TransformToUtf8(Source),
+      'item-separator with the xml method');
+    T2.SetOutputProperty(U('build-tree'), U('yes'));
+    T2.SetOutputProperty(U('method'), U('json'));
     Code := 'none';
     try
       T2.TransformToUtf8(Source);
@@ -1176,7 +1186,7 @@ begin
       on E: ELandrixXmlError do
         Code := IntToStr(Ord(E.Code));
     end;
-    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'item-separator with the xml method');
+    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'build-tree="yes" with the json method');
     T2.ClearOutputProperties;
     T2.InitialTemplate := U('dupes');
     Code := 'none';
@@ -1190,11 +1200,24 @@ begin
     T2.SetOutputProperty(U('allow-duplicate-names'), U('yes'));
     CheckEqualsUtf8(U('{"1":1,"1":2}'), T2.TransformToUtf8(nil),
       'json result document: an output property set by the caller');
+    { TransformToTree takes the caller's item-separator, for the implicit
+      principal result and for one of xsl:result-document }
+    Sheet3.LoadFromUtf8(U(Items), U('urn:test3'));
+    T3 := TLandrixXmlXsltTransformer.Create(Sheet3);
+    T3.SetOutputProperty(U('item-separator'), U('-'));
+    T3.TransformToTree(Source, Target);
+    CheckEqualsUtf8(U('1-2-3'), Target.StringValueUtf8(0), 'TransformToTree: item-separator set by the caller');
+    T3.InitialTemplate := U('rd');
+    T3.TransformToTree(Source, Target);
+    CheckEqualsUtf8(U('1-2-3'), Target.StringValueUtf8(0),
+      'TransformToTree: item-separator set by the caller, xsl:result-document');
   finally
+    T3.Free;
     T2.Free;
     T.Free;
     Target.Free;
     Source.Free;
+    Sheet3.Free;
     Sheet2.Free;
     Sheet.Free;
   end;
@@ -1576,18 +1599,16 @@ end;
 procedure TestRejected;
 const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
-  Cases: array[0..20] of string = (
+  Cases: array[0..18] of string = (
     '<xsl:accumulator name="a" initial-value="0"/><xsl:template match="/"/>',
-    '<xsl:template match="/"><xsl:result-document method="xml" item-separator="|"/></xsl:template>',
-    '<xsl:output html-version="5"/><xsl:template match="/"/>',
-    '<xsl:output encoding="UTF-16"/><xsl:template match="/"/>',
+    '<xsl:template match="/"><xsl:result-document method="json" build-tree="yes"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
     '<xsl:key name="k" match="a" use="." collation="http://www.w3.org/2013/collation/UCA"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:merge/></xsl:template>',
     '<xsl:import-schema namespace="urn:x"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:result-document validation="strict"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
-    '<xsl:output build-tree="no"/><xsl:template match="/"/>',
+    '<xsl:output method="adaptive" build-tree="yes"/><xsl:template match="/"/>',
     '<xsl:template match="/"><r xsl:type="x"/></xsl:template>',
     { inherit-namespaces="no" in each spelling, on xsl:copy, xsl:element
       and a literal result element }
@@ -1649,7 +1670,7 @@ begin
   try
     Code := '';
     try
-      Sheet.LoadFromUtf8(U(Head + #10 + '<xsl:output method="xml"/>' + #10 + '<xsl:output item-separator="|"/>' +
+      Sheet.LoadFromUtf8(U(Head + #10 + '<xsl:output method="json"/>' + #10 + '<xsl:output build-tree="yes"/>' +
         '<xsl:template match="/"/></xsl:stylesheet>'), U('urn:module'));
     except
       on E: ELandrixXmlXsltError do
@@ -1660,7 +1681,7 @@ begin
         CheckEqualsUtf8(U('urn:module'), E.ModuleUri, 'the module of the xsl:output');
       end;
     end;
-    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'item-separator with the xml method');
+    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'build-tree="yes" with the json method');
   finally
     Sheet.Free;
   end;

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml">
+   <head>
+      <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+      <title>t</title>
+      <meta name="a" content="b"/>
+   </head>
+   <body xmlns:h="http://www.w3.org/1999/xhtml" h:a="1">
+      <p h:class="c">x<br/>y</p>
+      <p></p><img src="a bé.png"/><img src="c%C3%A9.png"/><script></script><div><span xmlns:h="http://www.w3.org/1999/xhtml" h:b="2">s</span></div>
+      <hr/><input type="checkbox" checked="checked"/><textarea></textarea><wbr/><embed/><basefont></basefont><keygen/>
+      <source/>
+      <track/><svg xmlns="http://www.w3.org/2000/svg" xmlns:xl="http://www.w3.org/1999/xlink">
+         <rect></rect><a xl:href="#x"></a></svg><math xmlns="http://www.w3.org/1998/Math/MathML">
+         <mi>x</mi></math><o:x xmlns="" xmlns:o="urn:o"><br xmlns="http://www.w3.org/1999/xhtml"/><o:y></o:y>
+      </o:x><BR></BR><Img></Img></body>
+</html>

@@ -16,10 +16,15 @@
   indents as Saxon's indenter does, byte for byte (see
   TSerializer.Element). html writes HTML5 as Saxon's HTML emitter and
   HTML indenter do (see THtmlSerializer); xhtml as its XHTML
-  serializer does (XML syntax, the HTML indentation). Encodings UTF-8, US-ASCII and
+  serializer does (XML syntax, the HTML indentation), XHTML5 with
+  html-version 5. Encodings UTF-8, US-ASCII and
   ISO-8859-1: a character the encoding does not have is a hexadecimal
   character reference in text and attribute values and SERE0008 elsewhere,
-  as in Saxon; another encoding raises xecUnsupported. The json and
+  as in Saxon; UTF-16, UTF-16BE and UTF-16LE for the stream and byte
+  forms (XPathSerialize, XPathSerializeToBytes; written as UTF-8 into
+  memory, then converted) and in XPathSerializeToString (the declaration
+  names UTF-16, the result is UTF-8); another encoding raises
+  xecUnsupported. The json and
   adaptive methods of XSLT 3.0 write the text of a tree the XSLT run made
   (it serialized its raw result with the evaluator) as it is. }
 
@@ -66,9 +71,15 @@ type
     { the raw parts of Source (replacing these) }
     procedure TakeRaw(Source: TXPathOutputProperties);
     procedure SetValue(const Name, AValue: TLandrixXmlUtf8);
+    { the property Name made absent }
+    procedure Remove(const Name: TLandrixXmlUtf8);
     { maps Code to S (replacing an earlier mapping of Code) }
     procedure AddMapping(Code: Cardinal; const S: TLandrixXmlUtf8);
     procedure AddMappings(Source: TXPathOutputProperties);
+    { the properties of Source replacing these (cdata-section-elements
+      and suppress-indentation: the union) and its character map
+      replacing this one if it has one (parameter-document, as Saxon) }
+    procedure TakeValues(Source: TXPathOutputProperties);
     { adds Clark names (separated by spaces) to cdata-section-elements (the
       union of every definition) }
     procedure AddCDataElements(const Names: TLandrixXmlUtf8);
@@ -122,8 +133,10 @@ type
   AValue; true, 1, false, 0 and surrounding white space allowed for yes
   and no as in Saxon) is one this serializer does:
   unknown for a name XSLT 2.0 does not define, unsupported for one it does
-  not do (other methods and encodings, doctype and so on, the XSLT 3.0
-  properties but suppress-indentation; use-character-maps as a value: the
+  not do (other methods and encodings, the XSLT 3.0 properties of the
+  json and adaptive methods and of xsl:output itself; html-version is
+  checked as an xs:decimal here and by value when serializing;
+  use-character-maps as a value: the
   compiler composes the maps into MapChars and MapStrings). The values of
   cdata-section-elements and suppress-indentation are Clark names
   separated by spaces (not checked here: XPathClarkNamesOk). }
@@ -160,8 +173,8 @@ function XPathSerializeToString(Tree: TLandrixXmlXPathTree; Props: TXPathOutputP
   Props, a character the encoding does not have as a character reference;
   read back as characters as XPathSerializeToString does (the adaptive
   method of fn:serialize), after the checks the xml method makes of
-  Props (SEPM0009, SEPM0010). An encoding other than UTF-8, US-ASCII and
-  ISO-8859-1 raises xecUnsupported, an unknown normalization form
+  Props (SEPM0009, SEPM0010). An encoding other than UTF-8, UTF-16,
+  US-ASCII and ISO-8859-1 raises xecUnsupported, an unknown normalization form
   SESU0011, more than 1 GB of output xecLimit. Prepared: made from Props
   (nil: made here). }
 function XPathSerializeAttribute(const Name, Value: TLandrixXmlUtf8; Props: TXPathOutputProperties;
@@ -266,6 +279,32 @@ begin
   Result := A and Q;
 end;
 
+{ whether S is a lexical xs:decimal (an optional sign, digits with an
+  optional fraction, at least one digit) }
+function IsDecimalLexical(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Digits: Integer;
+  Dot: Boolean;
+begin
+  Result := False;
+  I := 1;
+  if (I <= Length(S)) and (S[I] in ['+', '-']) then
+    Inc(I);
+  Digits := 0;
+  Dot := False;
+  while I <= Length(S) do
+  begin
+    if S[I] in ['0'..'9'] then
+      Inc(Digits)
+    else if (S[I] = '.') and not Dot then
+      Dot := True
+    else
+      Exit;
+    Inc(I);
+  end;
+  Result := Digits > 0;
+end;
+
 function XPathOutputPropertyStatus(const Name, AValue: TLandrixXmlUtf8): TXPathOutputStatus;
 var
   Value: TLandrixXmlUtf8;
@@ -290,7 +329,14 @@ begin
       (EncodingMaxChar(Value) = 0) then
       Result := xosUnsupported;
   end
-  else if (Name = 'item-separator') or (Name = 'html-version') or
+  else if Name = 'html-version' then
+  begin
+    { an xs:decimal; which versions a method writes is decided when
+      serializing }
+    if not IsDecimalLexical(Value) then
+      Result := xosInvalid;
+  end
+  else if (Name = 'item-separator') or
     (Name = 'build-tree') or (Name = 'parameter-document') or (Name = 'json-node-output-method') or
     (Name = 'allow-duplicate-names') then
     Result := xosUnsupported
@@ -337,6 +383,22 @@ begin
   SetLength(FValues, I + 1);
   FNames[I] := Name;
   FValues[I] := V;
+end;
+
+procedure TXPathOutputProperties.Remove(const Name: TLandrixXmlUtf8);
+var
+  I, K: Integer;
+begin
+  K := 0;
+  for I := 0 to Integer(Length(FNames)) - 1 do
+    if FNames[I] <> Name then
+    begin
+      FNames[K] := FNames[I];
+      FValues[K] := FValues[I];
+      Inc(K);
+    end;
+  SetLength(FNames, K);
+  SetLength(FValues, K);
 end;
 
 function TXPathOutputProperties.Value(const Name, Default: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -395,6 +457,22 @@ var
 begin
   for I := 0 to Integer(Length(Source.MapChars)) - 1 do
     AddMapping(Source.MapChars[I], Source.MapStrings[I]);
+end;
+
+procedure TXPathOutputProperties.TakeValues(Source: TXPathOutputProperties);
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(Length(Source.FNames)) - 1 do
+    if (Source.FNames[I] = 'cdata-section-elements') or (Source.FNames[I] = 'suppress-indentation') then
+      AddElementNames(Source.FNames[I], Source.FValues[I])
+    else
+      SetValue(Source.FNames[I], Source.FValues[I]);
+  if Length(Source.MapChars) > 0 then
+  begin
+    MapChars := Copy(Source.MapChars, 0, Length(Source.MapChars));
+    MapStrings := Copy(Source.MapStrings, 0, Length(Source.MapStrings));
+  end;
 end;
 
 procedure TXPathOutputProperties.AddCDataElements(const Names: TLandrixXmlUtf8);
@@ -582,6 +660,9 @@ end;
 
 const
   XhtmlNamespace = 'http://www.w3.org/1999/xhtml';
+  { the namespaces of prefix normalization (XHTML5) }
+  SvgNamespace = 'http://www.w3.org/2000/svg';
+  MathMLNamespace = 'http://www.w3.org/1998/Math/MathML';
 
 function IsWhiteSpace(const S: TLandrixXmlUtf8): Boolean; forward;
 function CompareBytes8(const A, B: TLandrixXmlUtf8): Integer; forward;
@@ -1783,16 +1864,22 @@ const
     'object+datasrc select+datasrc span+datasrc table+datasrc textarea+datasrc script+for a+href a+name ' +
     'area+href link+href base+href img+longdesc frame+longdesc iframe+longdesc head+profile script+src ' +
     'input+src frame+src iframe+src img+src img+usemap input+usemap object+usemap ';
-  { the elements of XHTML 1.0 with empty content: <br /> (method xhtml) }
-  XhtmlEmpty = ' area base basefont br col frame hr img input isindex link meta param ';
+  { the elements of XHTML 1.0 with empty content: <br /> (method xhtml;
+    the list of Serialization 3.1 section 6, as Saxon) }
+  XhtmlEmpty = ' area base basefont br col embed frame hr img input isindex link meta param ';
+  { the void elements of HTML5: <br/> (method xhtml with html-version 5) }
+  Xhtml5Void = ' area base br col embed hr img input keygen link meta param source track wbr ';
 
 type
   { Writes a tree as Saxon HE's HTML5 serializer and HTML indenter do;
     with FXhtml as its XHTML serializer (XML names, namespaces and
-    escaping, <br /> for the empty XHTML elements, the HTML indentation) }
+    escaping, <br /> for the empty XHTML elements, the HTML indentation);
+    with FXhtml5 too as its XHTML5 serializer (html-version 5: prefix
+    normalization, <!DOCTYPE html>, <br/> for the void elements) }
   THtmlSerializer = class(TSerializer)
   private
     FXhtml: Boolean;
+    FXhtml5: Boolean;
     FHtmlLevel: Integer;
     FSameLine: Boolean;
     FAfterInline: Boolean;
@@ -1825,6 +1912,7 @@ type
     procedure ContentTypeMeta(const Prefix: TLandrixXmlUtf8; IsHtml: Boolean);
     procedure XhtmlStartTag(const Name, Local: TLandrixXmlUtf8; I: Integer);
     procedure XhtmlEndTag(const Name, Local: TLandrixXmlUtf8; XhtmlElement: Boolean);
+    procedure Xhtml5Declarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
     procedure HtmlNode(I: Integer);
   end;
 
@@ -2259,9 +2347,27 @@ var
 begin
   CloseTag;
   Put('<' + Name);
+  if FXhtml5 then
+  begin
+    { the namespaces of the output per open element (Xhtml5Declarations) }
+    if FNsDepth >= Length(FDefaults) then
+    begin
+      SetLength(FDefaults, 2 * FNsDepth + 8);
+      SetLength(FXhtmlPrefixes, 2 * FNsDepth + 8);
+    end;
+    if FNsDepth > 0 then
+      FDefaults[FNsDepth] := FDefaults[FNsDepth - 1]
+    else
+      FDefaults[FNsDepth] := '';
+    FXhtmlPrefixes[FNsDepth] := ' ';
+    Inc(FNsDepth);
+  end;
   if I >= 0 then
   begin
-    FTree.GetDeclarations(I, Prefixes, Uris);
+    if FXhtml5 then
+      Xhtml5Declarations(I, Prefixes, Uris)
+    else
+      FTree.GetDeclarations(I, Prefixes, Uris);
     SortDeclarations(Prefixes, Uris);
     for K := 0 to Integer(Length(Prefixes)) - 1 do
     begin
@@ -2276,9 +2382,11 @@ begin
     begin
       V := FTree.ValueUtf8(K);
       { by the names in lower case, in any namespace; an element with a
-        prefix is not escaped (Saxon) }
+        prefix in the tree is not escaped, also when XHTML5 drops the
+        prefix (Saxon) }
       if FEscapeUris and (FTree.NamespaceUriUtf8(K) = '') and
-        InList(HtmlUri, Lower8(Local) + '+' + Lower8(FTree.LocalNameUtf8(K))) and not Pos8Byte(':', Name) then
+        InList(HtmlUri, Lower8(Local) + '+' + Lower8(FTree.LocalNameUtf8(K))) and
+        not Pos8Byte(':', FTree.NameUtf8(I)) then
       begin
         { an escaped URI gets no character map (Saxon) }
         V := EscapeHtmlUri(V);
@@ -2298,16 +2406,101 @@ end;
   empty element with an end tag }
 procedure THtmlSerializer.XhtmlEndTag(const Name, Local: TLandrixXmlUtf8; XhtmlElement: Boolean);
 begin
+  if FXhtml5 then
+    Dec(FNsDepth);
   if FOpenTag then
   begin
     FOpenTag := False;
-    if XhtmlElement and InList(XhtmlEmpty, Local) then
+    { XHTML5: a void element (by its name as written, in the XHTML
+      namespace or in no namespace, as Saxon) as <br/> }
+    if FXhtml5 and XhtmlElement and InList(Xhtml5Void, Local) then
+      Put('/>')
+    else if not FXhtml5 and XhtmlElement and InList(XhtmlEmpty, Local) then
       Put(' />')
     else
       Put('></' + Name + '>');
   end
   else
     Put('</' + Name + '>');
+end;
+
+{ whether Uri is one of the namespaces of prefix normalization (XHTML,
+  SVG, MathML) }
+function IsNormalizedNamespace(const Uri: TLandrixXmlUtf8): Boolean;
+begin
+  Result := (Uri = XhtmlNamespace) or (Uri = SvgNamespace) or (Uri = MathMLNamespace);
+end;
+
+{ XHTML5 (Serialization 3.1 section 6, prefix normalization): the
+  namespace declarations of the start tag of the element I, which
+  XhtmlStartTag pushed on the stack of the output's namespaces. An
+  element in the XHTML, SVG or MathML namespace is written without
+  prefix (HtmlNode) in its namespace as the default one; another keeps
+  the default namespace it has in the tree unless that is one of these
+  three. The declarations of prefixes for these namespaces are dropped;
+  an attribute in one of them keeps its prefix, declared unless the
+  parent has an attribute with that prefix too (as Saxon); the default
+  namespace is declared where the output's differs. }
+procedure THtmlSerializer.Xhtml5Declarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
+var
+  K, J: Integer;
+  AName, V, Default, Target, Parent, Mine: TLandrixXmlUtf8;
+begin
+  FTree.GetDeclarations(I, Prefixes, Uris);
+  K := 0;
+  for J := 0 to Integer(Length(Prefixes)) - 1 do
+    if (Prefixes[J] <> '') and not IsNormalizedNamespace(Uris[J]) then
+    begin
+      Prefixes[K] := Prefixes[J];
+      Uris[K] := Uris[J];
+      Inc(K);
+    end;
+  SetLength(Prefixes, K);
+  SetLength(Uris, K);
+  if FNsDepth > 1 then
+  begin
+    Parent := FXhtmlPrefixes[FNsDepth - 2];
+    Default := FDefaults[FNsDepth - 2];
+  end
+  else
+  begin
+    Parent := '';
+    Default := '';
+  end;
+  Mine := ' ';
+  for J := I + 1 to I + FTree.AttributeCount[I] do
+    if IsNormalizedNamespace(FTree.NamespaceUriUtf8(J)) then
+    begin
+      AName := FTree.PrefixUtf8(J);
+      V := '';
+      for K := 0 to Integer(Length(Prefixes)) - 1 do
+        if Prefixes[K] = AName then
+          V := AName;
+      if (AName <> '') and not HasWord(Mine, AName) then
+        Mine := Mine + AName + ' ';
+      if (AName <> '') and (V = '') and not HasWord(Parent, AName) then
+      begin
+        K := Integer(Length(Prefixes));
+        SetLength(Prefixes, K + 1);
+        SetLength(Uris, K + 1);
+        Prefixes[K] := AName;
+        Uris[K] := FTree.NamespaceUriUtf8(J);
+      end;
+    end;
+  if IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
+    Target := FTree.NamespaceUriUtf8(I)
+  else if not FTree.LookupNamespace(I, '', Target) or IsNormalizedNamespace(Target) then
+    Target := '';
+  if Target <> Default then
+  begin
+    K := Integer(Length(Prefixes));
+    SetLength(Prefixes, K + 1);
+    SetLength(Uris, K + 1);
+    Prefixes[K] := '';
+    Uris[K] := Target;
+  end;
+  FDefaults[FNsDepth - 1] := Target;
+  FXhtmlPrefixes[FNsDepth - 1] := Mine;
 end;
 
 { include-content-type: <meta http-equiv="Content-Type" ...> as the first
@@ -2360,10 +2553,15 @@ begin
         Name := FTree.NameUtf8(I);
         if (FTree.NamespaceUriUtf8(I) = XhtmlNamespace) and not FXhtml then
           Name := FTree.LocalNameUtf8(I);
+        { XHTML5: prefix normalization }
+        if FXhtml5 and IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
+          Name := FTree.LocalNameUtf8(I);
         Local := Lower8(FTree.LocalNameUtf8(I));
         IsHtml := (FTree.NamespaceUriUtf8(I) = '') or (FTree.NamespaceUriUtf8(I) = XhtmlNamespace);
-        { xhtml: the content type only in an XHTML head }
-        Meta := FContentType and (not FXhtml or (FTree.NamespaceUriUtf8(I) = XhtmlNamespace));
+        { xhtml: the content type only in an XHTML head (XHTML5: also in
+          a head in no namespace) }
+        Meta := FContentType and (not FXhtml or (FTree.NamespaceUriUtf8(I) = XhtmlNamespace) or
+          FXhtml5 and (FTree.NamespaceUriUtf8(I) = ''));
         { xhtml: names as they are (Saxon: HEAD is no head, BR no br); the
           indentation still by the lower case names }
         Exact := Local;
@@ -2376,9 +2574,11 @@ begin
           (FTree.Parent[FTree.Parent[I]] >= 0) and
           ((FTree.Parent[FTree.Parent[FTree.Parent[I]]] < 0) or
           (FTree.Kind[FTree.Parent[FTree.Parent[FTree.Parent[I]]]] = xnkDocument)) or
-          { xhtml: a head in the XHTML namespace at any depth (Saxon) }
+          { xhtml: a head in the XHTML namespace at any depth (Saxon);
+            XHTML5: also in no namespace }
           FXhtml and (FTree.LocalNameUtf8(FTree.Parent[I]) = 'head') and
-          (FTree.NamespaceUriUtf8(FTree.Parent[I]) = XhtmlNamespace)) then
+          ((FTree.NamespaceUriUtf8(FTree.Parent[I]) = XhtmlNamespace) or
+          FXhtml5 and (FTree.NamespaceUriUtf8(FTree.Parent[I]) = ''))) then
         begin
           Skip := False;
           for K := I + 1 to I + FTree.AttributeCount[I] do
@@ -2405,7 +2605,15 @@ begin
               if FDocNewline then
                 Put(#10);
               PutDocType(Name);
-            end;
+            end
+            { XHTML5 (Serialization 3.1 section 6.1.7): <!DOCTYPE html>
+              before a first element html (without regard to case) in no
+              namespace or the XHTML namespace, the name as written; as
+              Saxon also after text that is not white space (the
+              specification: only after white space) }
+            else if FXhtml5 and IsHtml and (Local = 'html') and (FTree.Parent[I] >= 0) and
+              (FTree.Kind[FTree.Parent[I]] = xnkDocument) then
+              Put('<!DOCTYPE ' + FTree.LocalNameUtf8(I) + '>');
           end
           else if (FDocSystem <> '') or (FDocPublic <> '') then
             PutDocType('html')
@@ -2448,7 +2656,9 @@ begin
         if Meta and (Exact = 'head') and (FTree.Parent[I] >= 0) and (FXhtml or
           (FTree.Parent[FTree.Parent[I]] < 0) or (FTree.Kind[FTree.Parent[FTree.Parent[I]]] = xnkDocument)) then
         begin
-          if FXhtml then
+          if FXhtml5 then
+            ContentTypeMeta('', True)
+          else if FXhtml then
             ContentTypeMeta(FTree.PrefixUtf8(I), True)
           else if FTree.NamespaceUriUtf8(I) = XhtmlNamespace then
             ContentTypeMeta('', True)
@@ -2479,7 +2689,8 @@ begin
         else
           Formatted := False;
         if FXhtml then
-          XhtmlEndTag(Name, Exact, FTree.NamespaceUriUtf8(I) = XhtmlNamespace)
+          XhtmlEndTag(Name, Exact, (FTree.NamespaceUriUtf8(I) = XhtmlNamespace) or
+            FXhtml5 and (FTree.NamespaceUriUtf8(I) = ''))
         else
           EndTag(Name, Local, IsHtml);
         if FIndent then
@@ -2494,6 +2705,10 @@ begin
     xnkText:
       begin
         V := FTree.ValueUtf8(I);
+        { XHTML5: white space before the first element is dropped (as
+          Saxon) }
+        if FXhtml5 and not FStarted and IsWhiteSpace(V) then
+          Exit;
         TopText(I, V);
         WriteTextNode(I, V);
       end;
@@ -2794,11 +3009,64 @@ begin
   Result := -1;
 end;
 
+{ whether S is an xs:decimal (optional sign, digits with an optional
+  fraction) whose value is 5 }
+function DecimalIsFive(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Digits: Integer;
+  Five: Boolean;
+begin
+  Result := False;
+  I := 1;
+  if (I <= Length(S)) and (S[I] = '+') then
+    Inc(I);
+  { the significant digits of the integer part: exactly one, a 5 }
+  Digits := 0;
+  Five := False;
+  while (I <= Length(S)) and (S[I] in ['0'..'9']) do
+  begin
+    if (Digits > 0) or (S[I] <> '0') then
+    begin
+      Inc(Digits);
+      Five := S[I] = '5';
+    end;
+    Inc(I);
+  end;
+  if (Digits <> 1) or not Five then
+    Exit;
+  if (I <= Length(S)) and (S[I] = '.') then
+  begin
+    Inc(I);
+    while (I <= Length(S)) and (S[I] = '0') do
+      Inc(I);
+  end;
+  Result := I > Length(S);
+end;
+
+{ the form of UTF-16 the encoding Name names (case ignored, white space
+  around it allowed): 1 UTF-16 (big endian, with a byte order mark unless
+  byte-order-mark is no, as Saxon), 2 UTF-16BE, 3 UTF-16LE (a byte order
+  mark only with byte-order-mark yes); 0 another encoding }
+function Utf16Kind(const Name: TLandrixXmlUtf8): Integer;
+var
+  S: TLandrixXmlUtf8;
+begin
+  S := Lower8(Trim8Ws(Name));
+  if (S = 'utf-16') or (S = 'utf16') then
+    Result := 1
+  else if (S = 'utf-16be') or (S = 'utf16be') then
+    Result := 2
+  else if (S = 'utf-16le') or (S = 'utf16le') then
+    Result := 3
+  else
+    Result := 0;
+end;
+
 { XPathSerialize with a stack budget (0: the serializer's default) }
 procedure SerializeTreeWith(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
-  ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64);
+  ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64; Utf16: Boolean);
 var
-  Method, Encoding, DeclEncoding: TLandrixXmlUtf8;
+  Method, Encoding, DeclEncoding, HtmlVersion: TLandrixXmlUtf8;
   S: TSerializer;
   H: THtmlSerializer;
   E, C: Integer;
@@ -2837,6 +3105,9 @@ begin
   if ForceUtf8 then
     Encoding := 'UTF-8';
   MaxChar := EncodingMaxChar(Encoding);
+  { UTF-16: written as UTF-8 here, the caller (SerializeTree) converts it }
+  if Utf16 then
+    MaxChar := $10FFFF;
   { the XML declaration names utf8 UTF-8 (Saxon) }
   DeclEncoding := Encoding;
   if Lower8(Encoding) = 'utf8' then
@@ -2845,7 +3116,7 @@ begin
     CheckXmlParameters(Props);
   if MaxChar = 0 then
     raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: the encoding ' +
-      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, US-ASCII and ISO-8859-1 only)');
+      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII and ISO-8859-1 only)');
   { byte-order-mark: as Saxon only for UTF-8 (the encoding asked for, also
     when the result is returned as UTF-8 anyway); written once the settings
     are checked }
@@ -2882,12 +3153,22 @@ begin
   end;
   if (Method = 'html') or (Method = 'xhtml') then
   begin
-    { html-version (fn:serialize) decides over version, as in Saxon }
-    if (Method = 'html') and Props.Has('version') and not Props.Has('html-version') and
-      (Props.Value('version', '') <> '5') and
-      (Props.Value('version', '') <> '5.0') then
-      raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: HTML version ' +
-        LandrixXmlUtf8ToString(Props.Value('version', '')) + ' is not supported (HTML5 only)');
+    { html: html-version decides over version, as in Saxon; 5 in any
+      decimal form is HTML5, 4.0 and 4.01 HTML 4 (Saxon writes it, not
+      supported here), another version SESU0013 (as Saxon) }
+    if Method = 'html' then
+    begin
+      if Props.Has('html-version') then
+        HtmlVersion := Trim8Ws(Props.Value('html-version', ''))
+      else
+        HtmlVersion := Trim8Ws(Props.Value('version', '5'));
+      if (HtmlVersion = '4.0') or (HtmlVersion = '4.01') then
+        raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: HTML version ' +
+          LandrixXmlUtf8ToString(HtmlVersion) + ' is not supported (HTML5 only)');
+      if not DecimalIsFive(HtmlVersion) then
+        raise ELandrixXmlXPathError.CreateXPath('SESU0013', 'serialization: HTML version ' +
+          LandrixXmlUtf8ToString(HtmlVersion) + ' is not supported');
+    end;
     if (Method = 'xhtml') and (Props.Has('version') and (Props.Value('version', '') <> '1.0') or
       (Props.Value('undeclare-prefixes', 'no') = 'yes')) then
       raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: xhtml with a version other than 1.0 or ' +
@@ -2900,6 +3181,10 @@ begin
         H.FStackBudget := StackBudget;
       H.FLimit := Limit;
       H.FXhtml := Method = 'xhtml';
+      { xhtml: html-version 5 (in any decimal form) is XHTML5, another
+        one (or none) XHTML 1.0, as Saxon }
+      H.FXhtml5 := H.FXhtml and Props.Has('html-version') and
+        DecimalIsFive(Trim8Ws(Props.Value('html-version', '')));
       H.FMapRefs := not H.FXhtml;
       H.FInScript := -1000000;
       H.FEscapeUris := Props.Value('escape-uri-attributes', 'yes') = 'yes';
@@ -2911,11 +3196,11 @@ begin
       { cdata-section-elements: not for html }
       if H.FXhtml then
         H.FUseCData := True;
-      { xhtml: html-version 5 (XHTML5) is not supported, so the rules of
-        a requested version other than 5.0 (Saxon difference:
-        suppress-indentation-xhtml, Saxon also lets a name in no
-        namespace match an element in the XHTML namespace) }
-      if H.FXhtml then
+      { xhtml without html-version 5: the rules of a requested version
+        other than 5.0 (Saxon difference: suppress-indentation-xhtml,
+        Saxon also lets a name in no namespace match an element in the
+        XHTML namespace); XHTML5 as html }
+      if H.FXhtml and not H.FXhtml5 then
         H.SetSuppress(1)
       else
         H.SetSuppress(2);
@@ -2980,21 +3265,121 @@ begin
   end;
 end;
 
-{ SerializeTreeWith with Prep made from Props if nil }
+{ The UTF-8 bytes of M written to Stream in UTF-16 (Kind: Utf16Kind),
+  with a byte order mark if Bom }
+procedure WriteUtf16(M: TMemoryStream; Stream: TStream; Kind: Integer; Bom: Boolean);
+const
+  { bytes of UTF-16 written at a time }
+  Chunk = 65536;
+var
+  P: PAnsiChar;
+  Rest: Int64;
+  N, W: Integer;
+  Code: Cardinal;
+  Buf: TLandrixXmlUtf8;
+
+  procedure Unit16(U: Cardinal);
+  begin
+    if Kind = 3 then
+    begin
+      Buf[W + 1] := AnsiChar(U and $FF);
+      Buf[W + 2] := AnsiChar(U shr 8);
+    end
+    else
+    begin
+      Buf[W + 1] := AnsiChar(U shr 8);
+      Buf[W + 2] := AnsiChar(U and $FF);
+    end;
+    Inc(W, 2);
+  end;
+
+begin
+  P := PAnsiChar(M.Memory);
+  Rest := M.Size;
+  Buf := '';
+  SetLength(Buf, Chunk + 8);
+  W := 0;
+  if Bom then
+    Unit16($FEFF);
+  while Rest > 0 do
+  begin
+    Code := Ord(P^);
+    N := 1;
+    if Code >= $80 then
+    begin
+      if Rest < 4 then
+        N := LandrixXmlDecodeUtf8(P, Integer(Rest), Code)
+      else
+        N := LandrixXmlDecodeUtf8(P, 4, Code);
+      if N = 0 then
+      begin
+        N := 1;
+        Code := $FFFD;
+      end;
+    end;
+    if Code >= $10000 then
+    begin
+      Unit16($D800 + ((Code - $10000) shr 10));
+      Unit16($DC00 + ((Code - $10000) and $3FF));
+    end
+    else
+      Unit16(Code);
+    Inc(P, N);
+    Dec(Rest, N);
+    if W >= Chunk then
+    begin
+      Stream.WriteBuffer(Buf[1], W);
+      W := 0;
+    end;
+  end;
+  if W > 0 then
+    Stream.WriteBuffer(Buf[1], W);
+end;
+
+{ SerializeTreeWith with Prep made from Props if nil; Utf16: whether the
+  encoding may be a form of UTF-16: 0 no, 1 written in UTF-16 (the XSLT
+  output), 2 written in UTF-8 with the declaration of UTF-16 (a result
+  read back as characters, a node of the adaptive method) }
 procedure SerializeTree(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
-  ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64);
+  ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64; Utf16: Integer);
 var
   Own: TXPathOutputPrepared;
+  Kind: Integer;
+  M: TMemoryStream;
+  Bom: Boolean;
 begin
   Own := nil;
+  M := nil;
   try
     if Prep = nil then
     begin
       Own := TXPathOutputPrepared.Create(Props);
       Prep := Own;
     end;
-    SerializeTreeWith(Tree, Props, Stream, ForceUtf8, StackBudget, Prep, Limit);
+    Kind := 0;
+    if (Utf16 > 0) and not ForceUtf8 then
+      Kind := Utf16Kind(Props.Value('encoding', 'UTF-8'));
+    if Kind = 0 then
+      SerializeTreeWith(Tree, Props, Stream, ForceUtf8, StackBudget, Prep, Limit, False)
+    else if Utf16 = 2 then
+      { read back as characters: UTF-8 with the declaration of UTF-16 }
+      SerializeTreeWith(Tree, Props, Stream, False, StackBudget, Prep, Limit, True)
+    else
+    begin
+      M := TMemoryStream.Create;
+      SerializeTreeWith(Tree, Props, M, False, StackBudget, Prep, Limit, True);
+      { UTF-16: big endian with a byte order mark unless no (as Saxon);
+        UTF-16BE and UTF-16LE: one only with yes, for every method; with
+        UTF-16LE and the html method Saxon writes none (Saxon difference:
+        html-utf16-bom) }
+      if Kind = 1 then
+        Bom := Props.Value('byte-order-mark', 'yes') = 'yes'
+      else
+        Bom := Props.Value('byte-order-mark', 'no') = 'yes';
+      WriteUtf16(M, Stream, Kind, Bom);
+    end;
   finally
+    M.Free;
     Own.Free;
   end;
 end;
@@ -3002,7 +3387,7 @@ end;
 procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
   ForceUtf8: Boolean);
 begin
-  SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, 0);
+  SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, 0, 1);
 end;
 
 function XPathSerializeToBytes(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
@@ -3013,7 +3398,7 @@ begin
   Result := '';
   M := TMemoryStream.Create;
   try
-    SerializeTree(Tree, Props, M, ForceUtf8, 0, nil, MaxSerialOutput);
+    SerializeTree(Tree, Props, M, ForceUtf8, 0, nil, MaxSerialOutput, 1);
     if M.Size > MaxSerialOutput then
       OutputTooLarge;
     SetLength(Result, Integer(M.Size));
@@ -3036,7 +3421,7 @@ begin
   Bytes := '';
   M := TMemoryStream.Create;
   try
-    SerializeTree(Tree, Props, M, False, StackBudget, Prepared, MaxSerialOutput);
+    SerializeTree(Tree, Props, M, False, StackBudget, Prepared, MaxSerialOutput, 2);
     if M.Size > MaxSerialOutput then
       OutputTooLarge;
     SetLength(Bytes, Integer(M.Size));
@@ -3064,9 +3449,9 @@ begin
   ReadNormalization(Props, Normalize, Form);
   CheckXmlParameters(Props);
   Encoding := Trim8Ws(Props.Value('encoding', 'UTF-8'));
-  if EncodingMaxChar(Encoding) = 0 then
+  if (EncodingMaxChar(Encoding) = 0) and (Utf16Kind(Encoding) = 0) then
     raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: the encoding ' +
-      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, US-ASCII and ISO-8859-1 only)');
+      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII and ISO-8859-1 only)');
   Own := nil;
   M := TMemoryStream.Create;
   try
@@ -3080,7 +3465,10 @@ begin
       S.FLimit := MaxSerialOutput;
       S.FNormalize := Normalize;
       S.FNormForm := Form;
-      S.FMaxChar := EncodingMaxChar(Encoding);
+      if Utf16Kind(Encoding) > 0 then
+        S.FMaxChar := $10FFFF
+      else
+        S.FMaxChar := EncodingMaxChar(Encoding);
       S.SetMap(Prepared);
       S.PutAttr(Name, Value);
       S.Flush;

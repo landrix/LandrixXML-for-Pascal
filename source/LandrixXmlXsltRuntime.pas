@@ -639,6 +639,9 @@ type
     procedure DoNextIteration(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     procedure DoSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
     function ImplicitWritten: Boolean;
+    procedure ReadParameterDocument(Instr: TXsltInstr; const Href: TLandrixXmlUtf8; Props: TXPathOutputProperties);
+    procedure SeparatedTree(const Items: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8;
+      Tree: TLandrixXmlXPathTree; RawProps: TXPathOutputProperties);
     procedure DoMap(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoMapEntry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function Vacuous(const It: TLandrixXmlXPathItem): Boolean;
@@ -5512,6 +5515,98 @@ begin
   Tree.EndBuild;
 end;
 
+{ parameter-document of xsl:result-document (XSLT 3.0 25.1): the
+  parameters of the document Href (resolved against the instruction's
+  static base URI) replace those of Props (XsltReadParameters; a document
+  that cannot be read or is not well-formed FODC0002, as the compiler
+  for xsl:output) }
+procedure TRun.ReadParameterDocument(Instr: TXsltInstr; const Href: TLandrixXmlUtf8; Props: TXPathOutputProperties);
+var
+  Uri: TLandrixXmlUtf8;
+  Content: TStream;
+  Reader: TLandrixXmlReader;
+  Tree: TLandrixXmlXPathTree;
+  Doc: TXPathOutputProperties;
+begin
+  if not OpenResource(xrkDocument, Instr.BaseUri, Href, Uri, Content) then
+    Fail(Instr, 'FODC0002', 'the parameter document ' + LandrixXmlUtf8ToString(Href) + ' cannot be read');
+  Doc := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Reader := TLandrixXmlReader.Create;
+    try
+      try
+        Reader.LoadFromStream(Content);
+        Tree.LoadFromReader(Reader);
+      except
+        on X: ELandrixXmlXPathError do
+          raise;
+        on X: ELandrixXmlError do
+        begin
+          if X.Code = xecLimit then
+            raise;
+          Fail(Instr, 'FODC0002', 'the parameter document ' + LandrixXmlUtf8ToString(Uri) +
+            ' is not well-formed: ' + X.Message);
+        end;
+      end;
+    finally
+      Reader.Free;
+    end;
+    Doc := TXPathOutputProperties.Create;
+    try
+      XsltReadParameters(Tree, Doc);
+    except
+      on X: ELandrixXmlXsltError do
+        raise;
+      on X: ELandrixXmlXPathError do
+        Located(Instr, X);
+    end;
+    Props.TakeValues(Doc);
+  finally
+    Doc.Free;
+    Tree.Free;
+    Content.Free;
+  end;
+end;
+
+{ Tree (new) made a final result tree of Items by sequence normalization
+  with the item-separator Separator (Serialization 3.1 section 2): arrays
+  flattened, the separator between every two items; RawProps: where the
+  raw text parts go }
+procedure TRun.SeparatedTree(const Items: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8;
+  Tree: TLandrixXmlXPathTree; RawProps: TXPathOutputProperties);
+var
+  R: TTreeReceiver;
+  Flat: TLandrixXmlXPathSequence;
+  I, Base: Integer;
+  T: TLandrixXmlXPathTree;
+begin
+  Flat := LandrixXmlXPathFlattenArrays(FEvaluator, Items);
+  { an attribute node cannot be serialized (SENR0001, also
+    Saxon); a function item or map is XTDE0450 as in a tree (Saxon) }
+  for I := 0 to Flat.Count - 1 do
+    if Flat.Items[I].Kind = xikNode then
+    begin
+      T := FEvaluator.TreeOfNode(Flat.Items[I].Node, Base);
+      if T.Kind[Flat.Items[I].Node - Base] = xnkAttribute then
+        raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'an attribute node cannot be serialized');
+    end;
+  Tree.BeginBuild(True);
+  R := TTreeReceiver.Create(Self, Tree, True);
+  try
+    R.FRawProps := RawProps;
+    for I := 0 to Flat.Count - 1 do
+    begin
+      if I > 0 then
+        R.Characters(Separator);
+      R.AddItem(Flat.Items[I]);
+    end;
+    R.Finish;
+  finally
+    R.Free;
+  end;
+end;
+
 { something was written to the implicit principal result (a node or an
   atomic value, also an empty string; a node being built) }
 function TRun.ImplicitWritten: Boolean;
@@ -5531,8 +5626,9 @@ var
   Seq: TSequenceReceiver;
   I, Index: Integer;
   Principal, Added: Boolean;
-  SavedOutputUri: TLandrixXmlUtf8;
+  SavedOutputUri, DocHref: TLandrixXmlUtf8;
 begin
+  DocHref := '';
   { also inside xsl:attribute (Saxon: XTDE1490). Saxon difference:
     result-document-in-attribute }
   if FTemporary then
@@ -5554,6 +5650,10 @@ begin
       Named := InstrPart(Instr).FindOutput(XsltFormatClark(Name, Instr.ScopePrefixes, Instr.ScopeUris));
       if Named = nil then
         Fail(Instr, 'XTDE1460', 'no xsl:output named ' + LandrixXmlUtf8ToString(Name));
+      { the format's parameter document was applied to Named when it was
+        compiled: the attributes below take precedence over it (XSLT 3.0
+        25.1); Saxon lets that document win over them (Saxon difference:
+        parameter-document-precedence) }
       Props := Named.Clone;
     end
     else
@@ -5587,8 +5687,21 @@ begin
     begin
       { item-separator as it is (white space counts) }
       V := EvalAvt(Instr, Instr.OutputAvts[I], Focus);
+      if Instr.OutputNames[I] = 'parameter-document' then
+      begin
+        { read after the attributes: its parameters take precedence }
+        DocHref := Trim8(V);
+        Continue;
+      end;
       if Instr.OutputNames[I] <> 'item-separator' then
-        V := Trim8(V);
+        V := Trim8(V)
+      else if V = '#absent' then
+      begin
+        { no item-separator, also not the output definition's (XSLT 3.0
+          section 25.1) }
+        Props.Remove('item-separator');
+        Continue;
+      end;
       case XsltOutputPropertyStatus(Instr.OutputNames[I], V) of
         xosUnsupported:
           raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
@@ -5603,6 +5716,8 @@ begin
       end;
       Props.SetValue(Instr.OutputNames[I], V);
     end;
+    if DocHref <> '' then
+      ReadParameterDocument(Instr, DocHref, Props);
     { the URI: href resolved against the base output URI }
     Principal := Href = '';
     if Principal then
@@ -5615,12 +5730,16 @@ begin
       Uri := LandrixXmlXPathResolveUri(Href, FSettings.BaseOutputUri);
       Principal := Uri = FSettings.BaseOutputUri;
     end;
-    { the principal result serialized by the caller: with the output
-      properties the caller set (before a json or adaptive result is
-      serialized here) }
+    { the principal result: with the output properties the caller set
+      (before a json or adaptive result is serialized here); for
+      TransformToTree only its item-separator, which shapes the tree }
     if Principal and (FSettings.OutputProps <> nil) then
       for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
-        Props.SetValue(FSettings.OutputNames[I], FSettings.OutputValues[I]);
+        Props.SetValue(FSettings.OutputNames[I], FSettings.OutputValues[I])
+    else if Principal then
+      for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
+        if FSettings.OutputNames[I] = 'item-separator' then
+          Props.SetValue(FSettings.OutputNames[I], FSettings.OutputValues[I]);
     V := LandrixXmlStringToUtf8(XsltOutputConflict(Props));
     if V <> '' then
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
@@ -5661,6 +5780,19 @@ begin
           Seq.Free;
         end;
         TextTree(T, V);
+      end
+      else if Props.Has('item-separator') then
+      begin
+        { a tree method with item-separator: the raw result, then the tree
+          by sequence normalization with the separator }
+        Seq := TSequenceReceiver.Create(Self);
+        try
+          Seq.BaseUri := Instr.BaseUri;
+          Exec(Instr.Body, Focus, Mode, Seq);
+          SeparatedTree(Seq.Items, Props.Value('item-separator', ''), T, Props);
+        finally
+          Seq.Free;
+        end;
       end
       else
       begin
@@ -8641,9 +8773,11 @@ var
   T: TXsltTemplate;
   I: Integer;
   Params: TSuppliedArray;
-  Written, Accepted: Boolean;
+  Written, Accepted, Raw, Separated: Boolean;
   Items: TLandrixXmlXPathSequence;
   Msg: string;
+  SepProps: TXPathOutputProperties;
+  Separator: TLandrixXmlUtf8;
 begin
   FStackBase := @R;
   FEvaluator.StackBase := PAnsiChar(FStackBase);
@@ -8654,9 +8788,28 @@ begin
   R := nil;
   Seq := nil;
   Items := LandrixXmlXPathEmpty;
-  if (FSettings.OutputProps <> nil) and IsRawMethod(TXPathOutputProperties(FSettings.OutputProps)) then
+  { the output definition of the result tree: the one the caller
+    serializes with, else xsl:output (TransformToTree: the tree is made
+    with its item-separator, XSLT 3.0 2.3.6.1) }
+  SepProps := TXPathOutputProperties(FSettings.OutputProps);
+  if SepProps = nil then
+    SepProps := FC.Output;
+  Raw := (FSettings.OutputProps <> nil) and IsRawMethod(TXPathOutputProperties(FSettings.OutputProps));
+  Separated := not Raw and SepProps.Has('item-separator');
+  Separator := SepProps.Value('item-separator', '');
+  { TransformToTree: the caller's item-separator (SetOutputProperty) too }
+  if FSettings.OutputProps = nil then
+    for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
+      if FSettings.OutputNames[I] = 'item-separator' then
+      begin
+        Separated := True;
+        Separator := FSettings.OutputValues[I];
+      end;
+  if Raw or Separated then
   begin
-    { the json and adaptive methods: the raw result, serialized below }
+    { the json and adaptive methods: the raw result, serialized below;
+      a tree method with item-separator: the raw result, made a tree
+      below }
     Seq := TSequenceReceiver.Create(Self);
     Seq.BaseUri := FSettings.BaseOutputUri;
     Into := Seq;
@@ -8737,7 +8890,10 @@ begin
     (an implicit one besides it is XTDE1490, also an empty string) }
   if FPrincipal <> nil then
   begin
-    if (Target.Count > 1) or Written then
+    { Target holds the implicit result only when it was built into it
+      (not with a raw or separated result, which leaves Target as the
+      caller gave it) }
+    if (not (Raw or Separated) and (Target.Count > 1)) or Written then
       Fail(nil, 'XTDE1490', 'the principal result is written by xsl:result-document and by the templates');
     T2 := FPrincipal;
     FPrincipal := nil;
@@ -8757,7 +8913,7 @@ begin
   else
   begin
     { the implicit result with properties that do not go with its method
-      (the caller's item-separator with a tree method) }
+      (the caller's build-tree="yes" with json or adaptive) }
     if FSettings.OutputProps <> nil then
     begin
       Msg := XsltOutputConflict(TXPathOutputProperties(FSettings.OutputProps));
@@ -8765,7 +8921,10 @@ begin
         raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property ' + Msg +
           ' is not supported', '', 0, 0);
     end;
-    if R = nil then
+    if Separated then
+      SeparatedTree(Items, Separator, Target,
+        TXPathOutputProperties(FSettings.PrincipalRaw))
+    else if R = nil then
       TextTree(Target, LandrixXmlXPathSerializeSequence(FEvaluator, Items,
         TXPathOutputProperties(FSettings.OutputProps)));
     { the implicit result is one with an empty href: the base output URI }

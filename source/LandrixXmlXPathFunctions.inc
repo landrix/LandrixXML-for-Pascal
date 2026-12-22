@@ -2544,8 +2544,10 @@ end;
   does not write is SESU0007 (Serialization 3.1 sections 5.1.3 and 9.1.3;
   Saxon difference: json-encoding-check, Saxon accepts any encoding with
   the json method); UTF-16, which every serializer must support, is not
-  supported here by the other methods (FOER0000) }
-procedure CheckOutputSettings(Props: TXPathOutputProperties; const Method: TLandrixXmlUtf8; FromMap: Boolean);
+  supported here by the other methods (FOER0000) unless Utf16 (a node of
+  the adaptive method, whose output is read back as characters) }
+procedure CheckOutputSettings(Props: TXPathOutputProperties; const Method: TLandrixXmlUtf8; FromMap: Boolean;
+  Utf16: Boolean = False);
 var
   S: TLandrixXmlUtf8;
   Supported: Boolean;
@@ -2563,6 +2565,8 @@ begin
   begin
     if Method = 'json' then
       Supported := JsonEncodingMaxChar(Props.Value('encoding', '')) > 0
+    else if Utf16 and IsUtf16Name(Props.Value('encoding', '')) then
+      Supported := True
     else
       Supported := XPathOutputPropertyStatus('encoding', Trimmed(Props.Value('encoding', ''))) = xosSupported;
     if not Supported and IsUtf16Name(Props.Value('encoding', '')) then
@@ -2943,7 +2947,7 @@ var
   begin
     if Checked then
       Exit;
-    CheckOutputSettings(Props, 'xml', FromMap);
+    CheckOutputSettings(Props, 'xml', FromMap, True);
     Checked := True;
   end;
 
@@ -3236,15 +3240,12 @@ begin
         LandrixXmlDecimalFromInt64(5));
       { the html method writes HTML5 only: another requested version is
         SESU0013 (Serialization 3.1 section 7.4.1); the xhtml method
-        writes the rules of XHTML 1, not those of XHTML5 (html-version 5,
-        also the default of the map form: Saxon difference:
-        serialize-map-html-version, Saxon writes XHTML 1 then) }
+        writes XHTML5 for html-version 5 (also the default of the map
+        form: Saxon difference: serialize-map-html-version, Saxon writes
+        XHTML 1 then), XHTML 1 for another version }
       if (Method = 'html') and (Version <> 0) then
         Fail('SESU0013', 'serialize(): HTML version ' + LandrixXmlUtf8ToString(Props.Value('html-version', '')) +
           ' is not supported (HTML5 only)');
-      if (Method = 'xhtml') and (Version >= 0) then
-        raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
-          'serialize(): the xhtml method with html-version 5 (XHTML5) is not supported', 0, 0);
     end
     else if (Method = 'html') and Props.Has('version') then
     begin
