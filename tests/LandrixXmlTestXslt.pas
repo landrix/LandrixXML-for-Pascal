@@ -3147,6 +3147,143 @@ begin
     '</xsl:override></xsl:use-package>', CallF, 'main'), 'an accepted name in xsl:override');
 end;
 
+{ xsl:override (XSLT 3.0 3.5.3.3): a function, named template, variable,
+  parameter and attribute set replaced, the references of the used
+  package going to the override (also through a package between them),
+  xsl:original, fn:function-lookup finding the replaced function, an
+  abstract component implemented, a second instance of the package
+  without the overrides, and the static errors }
+procedure TestOverride;
+const
+  B = '<xsl:package name="urn:b" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:b="urn:b">' +
+    '<xsl:function name="b:f" visibility="public"><xsl:sequence select="''bf''"/></xsl:function>' +
+    '<xsl:function name="b:g" visibility="public">' +
+    '<xsl:sequence select="b:f() || ''/'' || function-lookup(xs:QName(''b:f''), 0)()"/></xsl:function>' +
+    '<xsl:function name="b:abs" visibility="abstract" as="xs:string"/>' +
+    '<xsl:function name="b:callabs" visibility="public"><xsl:sequence select="b:abs()"/></xsl:function>' +
+    '<xsl:function name="b:fin" visibility="final"><xsl:sequence select="1"/></xsl:function>' +
+    '<xsl:function name="b:priv" visibility="private"><xsl:sequence select="1"/></xsl:function>' +
+    '<xsl:template name="b:t" visibility="public">bt</xsl:template>' +
+    '<xsl:template name="b:callt" visibility="public"><xsl:call-template name="b:t"/></xsl:template>' +
+    '<xsl:variable name="b:v" visibility="public" select="''bv''"/>' +
+    '<xsl:function name="b:show" visibility="public"><xsl:sequence select="$b:v"/></xsl:function>' +
+    '<xsl:attribute-set name="b:as" visibility="public"><xsl:attribute name="a" select="''b''"/>' +
+    '</xsl:attribute-set>' +
+    '<xsl:template name="b:elem" visibility="public"><e xsl:use-attribute-sets="b:as"/></xsl:template>' +
+    '</xsl:package>';
+  { the abstract function of urn:b accepted as abstract }
+  D = '<xsl:package name="urn:d" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:b="urn:b" xmlns:d="urn:d"><xsl:use-package name="urn:b">' +
+    '<xsl:accept component="function" names="b:abs#0" visibility="abstract"/></xsl:use-package>' +
+    '<xsl:function name="d:call" visibility="public"><xsl:sequence select="b:callabs()"/></xsl:function>' +
+    '</xsl:package>';
+  { urn:b once more, with an override of the abstract function only }
+  C = '<xsl:package name="urn:c" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:b="urn:b" xmlns:c="urn:c"><xsl:use-package name="urn:b"><xsl:override>' +
+    '<xsl:function name="b:abs" as="xs:string" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema"><xsl:sequence select="''c''"/></xsl:function>' +
+    '</xsl:override></xsl:use-package>' +
+    '<xsl:function name="c:g" visibility="public"><xsl:sequence select="b:g()"/></xsl:function>' +
+    '</xsl:package>';
+  { a required parameter of a type that needs a value }
+  E = '<xsl:package name="urn:e" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:e="urn:e" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xsl:param name="e:p" required="yes" ' +
+    'as="xs:string"/>' +
+    '<xsl:function name="e:show" visibility="public"><xsl:sequence select="$e:p"/></xsl:function></xsl:package>';
+  Head = '<xsl:package name="urn:top" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:b="urn:b" xmlns:c="urn:c" xmlns:d="urn:d" xmlns:e="urn:e" ' +
+    'exclude-result-prefixes="#all"><xsl:output method="text"/>';
+  Tail = '</xsl:package>';
+  Abs = '<xsl:function name="b:abs" as="xs:string"><xsl:sequence select="''impl''"/></xsl:function>';
+
+  function Run(const Decls, Body: string): string;
+  var
+    L: TLandrixXmlXsltPackageLibrary;
+    S: TLandrixXmlXsltStylesheet;
+    T: TLandrixXmlXsltTransformer;
+  begin
+    L := TLandrixXmlXsltPackageLibrary.Create;
+    S := TLandrixXmlXsltStylesheet.Create;
+    T := nil;
+    try
+      L.AddUtf8(U(B), U('urn:b.xsl'));
+      L.AddUtf8(U(C), U('urn:c.xsl'));
+      L.AddUtf8(U(D), U('urn:d.xsl'));
+      L.AddUtf8(U(E), U('urn:e.xsl'));
+      S.Packages := L;
+      try
+        S.LoadFromUtf8(U(Head + Decls + '<xsl:template name="main" visibility="public">' + Body +
+          '</xsl:template>' + Tail), U('urn:top.xsl'));
+        T := TLandrixXmlXsltTransformer.Create(S);
+        T.InitialTemplate := U('main');
+        Result := LandrixXmlUtf8ToString(T.TransformToUtf8(nil));
+      except
+        on E: ELandrixXmlXsltError do
+          Result := E.XPathCode;
+      end;
+    finally
+      T.Free;
+      S.Free;
+      L.Free;
+    end;
+  end;
+
+  function Over(const Decls: string): string;
+  begin
+    Result := '<xsl:use-package name="urn:b"><xsl:override>' + Abs + Decls + '</xsl:override></xsl:use-package>';
+  end;
+
+begin
+  CheckEqualsStr('bf/bf', Run(Over(''), '<xsl:value-of select="b:g()"/>'), 'nothing of b:f replaced');
+  CheckEqualsStr('top+bf/bf', Run(Over('<xsl:function name="b:f"><xsl:sequence select="''top+'' || ' +
+    'xsl:original()"/></xsl:function>'), '<xsl:value-of select="b:g()"/>'),
+    'a function replaced: xsl:original, fn:function-lookup finds the replaced one');
+  CheckEqualsStr('ref+bf/bf', Run(Over('<xsl:function name="b:f"><xsl:sequence select="''ref+'' || ' +
+    'xsl:original#0()"/></xsl:function>'), '<xsl:value-of select="b:g()"/>'), 'a reference xsl:original#0');
+  CheckEqualsStr('b:f {urn:b}f/bf', Run(Over('<xsl:function name="b:f"><xsl:variable name="o" ' +
+    'select="function-name(xsl:original#0)"/><xsl:sequence select="string($o) || '' {'' || ' +
+    'namespace-uri-from-QName($o) || ''}'' || local-name-from-QName($o)"/></xsl:function>'),
+    '<xsl:value-of select="b:g()"/>'), 'the name of xsl:original#0 is that of the function replaced');
+  CheckEqualsStr('impl', Run(Over(''), '<xsl:value-of select="b:callabs()"/>'), 'an abstract function implemented');
+  CheckEqualsStr('tt-bt', Run(Over('<xsl:template name="b:t">tt-<xsl:call-template name="xsl:original"/>' +
+    '</xsl:template>'), '<xsl:call-template name="b:callt"/>'), 'a named template replaced');
+  CheckEqualsStr('tv+bv', Run(Over('<xsl:variable name="b:v" select="''tv+'' || $xsl:original"/>'),
+    '<xsl:value-of select="b:show()"/>'), 'a variable replaced');
+  CheckEqualsStr('ep', Run('<xsl:use-package name="urn:e"><xsl:override><xsl:param name="e:p" as="xs:string" select="''ep''"/>' +
+    '</xsl:override></xsl:use-package>', '<xsl:value-of select="e:show()"/>'), 'a required parameter replaced');
+  CheckEqualsStr('a=b c=t', Run(Over('<xsl:attribute-set name="b:as" use-attribute-sets="xsl:original">' +
+    '<xsl:attribute name="c" select="''t''"/></xsl:attribute-set>'), '<xsl:variable name="x">' +
+    '<xsl:call-template name="b:elem"/></xsl:variable><xsl:value-of select="$x/e/@*/(name() || ''='' || .)"/>'),
+    'an attribute set replaced');
+  CheckEqualsStr('top+bf/bf bf/bf', Run(Over('<xsl:function name="b:f"><xsl:sequence select="''top+'' || ' +
+    'xsl:original()"/></xsl:function>') + '<xsl:use-package name="urn:c"/>', '<xsl:value-of select="b:g(), c:g()"/>'),
+    'another instance of the package without the override');
+  CheckEqualsStr('impl', Run('<xsl:use-package name="urn:d"><xsl:override>' + Abs +
+    '</xsl:override></xsl:use-package>', '<xsl:value-of select="d:call()"/>'),
+    'a component accepted by the used package replaced in the package it comes from');
+  CheckEqualsStr('XTDE0050', Run('<xsl:use-package name="urn:e"/>', '<xsl:value-of select="e:show()"/>'),
+    'the required parameter not replaced');
+  CheckEqualsStr('XTSE3058', Run(Over('<xsl:function name="b:none"><xsl:sequence select="1"/></xsl:function>'), ''),
+    'no such component');
+  CheckEqualsStr('XTSE3058', Run(Over('<xsl:function name="b:f" xmlns:xs="http://www.w3.org/2001/XMLSchema">' +
+    '<xsl:param name="x"/><xsl:sequence select="1"/></xsl:function>'), ''), 'another arity');
+  CheckEqualsStr('XTSE3060', Run(Over('<xsl:function name="b:priv"><xsl:sequence select="1"/></xsl:function>'), ''),
+    'a private component');
+  CheckEqualsStr('XTSE3060', Run(Over('<xsl:function name="b:fin"><xsl:sequence select="1"/></xsl:function>'), ''),
+    'a final component');
+  CheckEqualsStr('XTSE3070', Run(Over('<xsl:function name="b:f" as="xs:string"><xsl:sequence select="''x''"/>' +
+    '</xsl:function>'), ''), 'another result type');
+  CheckEqualsStr('XTSE3070', Run(Over('<xsl:template name="b:t"><xsl:param name="q" required="yes"/></xsl:template>'),
+    ''), 'a required parameter the replaced template does not have');
+  CheckEqualsStr('XTSE3055', Run(Over('<xsl:template name="b:t">x</xsl:template>') +
+    '<xsl:template name="b:t">y</xsl:template>', ''), 'another declaration of the name');
+  CheckEqualsStr('XTSE0010', Run(Over('<xsl:key name="k" match="x" use="."/>'), ''), 'xsl:key in xsl:override');
+  CheckEqualsStr('XTSE3075', Run('<xsl:use-package name="urn:b"><xsl:override>' +
+    '<xsl:function name="b:abs" as="xs:string"><xsl:sequence select="xsl:original()"/></xsl:function>' +
+    '</xsl:override></xsl:use-package>', ''), 'xsl:original of an abstract function');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.FileUris', TestFileUris);
@@ -3189,6 +3326,7 @@ begin
   RegisterTest('Xslt.BindWithoutCopy', TestBindWithoutCopy);
   RegisterTest('Xslt.Packages', TestPackages);
   RegisterTest('Xslt.Accept', TestAccept);
+  RegisterTest('Xslt.Override', TestOverride);
 end;
 
 end.

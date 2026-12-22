@@ -95,7 +95,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module and the modules it includes). The parameters of library
   packages are set with `SetParameter` and listed in `ParameterNames`
   (once per name; not their static ones). Not supported yet: modes shared
-  between packages and `xsl:override` (rejected as unsupported).
+  between packages.
   `element-available()` answers false
   for `xsl:use-package` until the processor reports XSLT 3.0. Stylesheets that do not
   use packages compile and run as before.
@@ -103,18 +103,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a used package gets in the using package (public, private, final,
   abstract or hidden) by component kind and name, name test or function
   name with arity, the best match chosen as for `xsl:expose`. Components
-  accepted with a visibility other than hidden are passed on with that
-  visibility to the packages that use the package, an initial template
-  can be one accepted as public or final; hidden components
+  accepted with a visibility other than hidden become components of the
+  using package with that visibility, which a package that uses it
+  accepts in turn by the same rules (a component accepted as private is
+  hidden there); an initial template can be one accepted as public or
+  final; hidden components
   cannot be named and do not clash. Errors `XTSE3030` (a name that
   matches no component), `XTSE3032` (`component="*"` with a name),
   `XTSE3040` (a visibility the used one does not allow), `XTSE3050`,
   `XTSE3051` (a name also declared in the `xsl:override` of the same
-  `xsl:use-package`, which is still unsupported) and `XTSE3080` (an
+  `xsl:use-package`) and `XTSE3080` (an
   abstract component accepted into the top-level package). Invoking an
   abstract component of a used package that nothing overrides is the
   dynamic error `XTDE3052` (before, it ran its empty body). Modes take
   part in the visibility rules but are not yet shared between packages.
+- `xsl:override` (XSLT 3.0 section 3.5.3.3): an `xsl:use-package` replaces
+  named templates, functions, global variables and parameters and
+  attribute sets of the used package (its own or ones it accepted). The
+  package is then compiled as an instance of its own for that use, and
+  its references to the component go to the override, also from the
+  package the component was accepted from, and on to an override of the
+  override further up. The override is a component of the using package
+  with its own `visibility` (private by default, a parameter public);
+  the component replaced is not accepted. `xsl:original` refers to the
+  component replaced (`xsl:call-template`, `use-attribute-sets`,
+  function calls and references, `$xsl:original`; `function-name()` of
+  `xsl:original#N` is the name of the function replaced);
+  `fn:function-lookup` in the used package still finds the function
+  replaced (unless it is abstract), not the override, as the W3C cases
+  `function-lookup-005` and `-006` expect. Errors
+  `XTSE0010`, `XTSE3055`, `XTSE3058`, `XTSE3060`, `XTSE3070` (the
+  compatibility rules of section 3.5.3.3), `XTSE3075`, and `XTDE0640`
+  for attribute sets that use each other across packages. Template
+  rules in `xsl:override` are not supported yet (rejected as
+  unsupported).
 - The W3C XSLT test runner runs the cases whose stylesheet is a package
   and the cases that use library packages (harness 8: they go into a
   package library, whose names and versions come from the files; a case

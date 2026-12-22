@@ -216,8 +216,12 @@ type
     beyond its arguments (for the XSLT units, not part of the documented
     API yet): xffFocus on the context item, position or size, xffVolatile
     on anything else (current-group(), a counter). The evaluator keeps no
-    value of a call that depends on them. }
-  TLandrixXmlXPathFunctionFlag = (xffFocus, xffVolatile);
+    value of a call that depends on them. Two flags say which lookup finds
+    a function: xffNoLookup, static calls and named function references
+    only (fn:function-lookup does not find it); xffLookupOnly,
+    fn:function-lookup only (FindFunction does not find it). A function
+    with one of them may share its name with another one. }
+  TLandrixXmlXPathFunctionFlag = (xffFocus, xffVolatile, xffNoLookup, xffLookupOnly);
   TLandrixXmlXPathFunctionFlags = set of TLandrixXmlXPathFunctionFlag;
 
   TLandrixXmlXPathAstNode = record
@@ -1204,10 +1208,17 @@ end;
 
 function TLandrixXmlXPathStaticContext.DeclareFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8;
   Arity: Integer): Integer;
+var
+  I: Integer;
 begin
-  Result := FindFunction(NamespaceUri, LocalName, Arity);
-  if Result >= 0 then
-    Exit;
+  { again: the same index, unless the earlier one has a lookup flag }
+  for I := 0 to Integer(Length(FFunctions)) - 1 do
+    if (FFunctions[I].LocalName = LocalName) and (FFunctions[I].NamespaceUri = NamespaceUri) and
+      (FFunctions[I].Arity = Arity) and (FFunctions[I].Flags * [xffNoLookup, xffLookupOnly] = []) then
+    begin
+      Result := I;
+      Exit;
+    end;
   SetLength(FFunctions, Length(FFunctions) + 1);
   Result := Integer(High(FFunctions));
   FFunctions[Result].NamespaceUri := NamespaceUri;
@@ -1230,7 +1241,7 @@ var
 begin
   for I := 0 to Integer(Length(FFunctions)) - 1 do
     if (FFunctions[I].LocalName = LocalName) and (FFunctions[I].NamespaceUri = NamespaceUri) and
-      (FFunctions[I].Arity = Arity) then
+      (FFunctions[I].Arity = Arity) and not (xffLookupOnly in FFunctions[I].Flags) then
     begin
       Result := I;
       Exit;
@@ -4123,7 +4134,7 @@ begin
   Node.Position := 1;
   for I := 0 to Integer(Length(FUserFunctions)) - 1 do
     if (FUserFunctions[I].LocalName = LocalName) and (FUserFunctions[I].NamespaceUri = NamespaceUri) and
-      (FUserFunctions[I].Arity = Arity) then
+      (FUserFunctions[I].Arity = Arity) and not (xffNoLookup in FUserFunctions[I].Flags) then
     begin
       Node.Op := -1 - I;
       Node.FunctionFlags := FUserFunctions[I].Flags;

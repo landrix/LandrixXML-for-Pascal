@@ -8270,9 +8270,16 @@ begin
     end;
     if Found then
       Continue;
-    if G.Required then
+    if G.Required and not G.Overridden then
       raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE0050', 'the required parameter ' +
         LandrixXmlUtf8ToString(G.Name) + ' is not supplied', G.Module, G.Line, G.Column);
+    { replaced by an xsl:override and without a value of its own: read
+      through xsl:original only, as the empty sequence }
+    if G.Overridden and (G.Select = nil) and (G.Call = nil) then
+    begin
+      FEvaluator.BindOwnValue(G.Slot, LandrixXmlXPathEmpty);
+      Continue;
+    end;
     { the globals of a library package have no focus (XSLT 3.0 2.3.2) }
     GRoot := Root;
     if G.Part <> nil then

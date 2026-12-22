@@ -476,7 +476,7 @@ resources), `function-available()`,
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
 `xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
-`xsl:package`, `xsl:expose`, `xsl:use-package` and `xsl:accept` while `xsl:version`
+`xsl:package`, `xsl:expose`, `xsl:use-package`, `xsl:accept` and `xsl:override` while `xsl:version`
 is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
@@ -769,7 +769,8 @@ highest version in its `package-version` range is used (section 3.5.1:
 and the modules it includes (`XTSE3008`); a package that uses itself,
 also through others, is `XTSE3005`. A used package is compiled as an
 instance of its own (one instance per package, also when several
-packages use it): its keys, decimal formats, output definitions,
+packages use it; an `xsl:use-package` with overrides, see below, gets an
+instance of its own): its keys, decimal formats, output definitions,
 character maps, `xsl:strip-space` (for the documents it reads with
 `doc()`, `document()` and `xsl:source-document`), unnamed and default
 mode and its global context item (ignored unless `use="required"`,
@@ -788,9 +789,13 @@ last one of each); a visibility the table of the section does not allow
 is `XTSE3040` for a name and makes a wildcard not match, a name that
 matches no component is `XTSE3030`, `component="*"` with a name
 `XTSE3032`. A parameter of a used package is public and never matched.
-Components accepted with a visibility other than hidden are passed on
-with that visibility to the packages that use this one; an initial template may be one accepted as public or
-final. Two components of the same kind and name (for a function also
+Components accepted with a visibility other than hidden become
+components of the using package with that visibility; a package that
+uses it in turn accepts them by the same rules as the package's own
+components (by default a public or final one becomes private, a private
+or abstract one hidden), so a component accepted as private is hidden
+in the package above (no `xsl:accept` can change that). An
+initial template may be one accepted as public or final. Two components of the same kind and name (for a function also
 the same arity) that are not hidden, at least one of them accepted from
 a used package, are `XTSE3050`; an abstract component accepted into the top-level package is
 `XTSE3080`. Invoking an abstract component of a used package (from that
@@ -798,9 +803,45 @@ package, or after accepting it as abstract) is the dynamic error
 `XTDE3052`. Modes are not shared between packages yet: `xsl:accept`
 checks and passes on their visibility, but a mode of a used package
 cannot be applied, and modes take no part in `XTSE3050`.
-`xsl:override` is not supported (rejected as unsupported, after
-`XTSE3051` for a name an `xsl:accept` of the same `xsl:use-package`
-gives too). Static parameters of a library package are set on the
+`xsl:override` (section 3.5.3.3) in an `xsl:use-package` replaces named
+templates, functions, global variables and parameters and attribute
+sets of the used package; a template rule in `xsl:override` is not
+supported yet (rejected as unsupported), and modes cannot be replaced.
+The component replaced may be one of the used package's own or one it
+accepted from a package it uses. Every reference to it inside the used
+package goes to the override, also from the package it was accepted
+from, and to the override of the override when a package further up
+replaces that in turn; an abstract component replaced is no longer
+`XTDE3052`, and a required parameter replaced needs no value. The
+overriding declaration is a component of the using package with the
+visibility of its `visibility` attribute, private without one (a
+parameter public); `xsl:expose` does not apply to it. The component it
+replaces is not accepted by the using package; only the override is
+its component, with the override's own visibility (a package that uses
+it accepts the override by the rules above). Inside the override `xsl:original`
+is the component it replaces: `xsl:call-template name="xsl:original"`,
+`use-attribute-sets="xsl:original"`, a call `xsl:original(...)` or a
+reference `xsl:original#N` (its `function-name()` is the name of the
+function replaced), `$xsl:original`; for an abstract one it is
+`XTSE3075`. `fn:function-lookup` inside the used package finds the
+function replaced (not an abstract one), not the override, and
+`xsl:original` is not found by it (sections 3.5.3.4 and 3.5.3.6; W3C
+cases `function-lookup-005`, `-006`). In the using package the name is
+the override's, also for `fn:function-lookup`. Errors:
+`XTSE0010` (another element or text in `xsl:override`), `XTSE3051` (a
+name an `xsl:accept` of the same `xsl:use-package` gives too),
+`XTSE3055` (another declaration of the kind and name in the using
+package, of any import precedence, another override too; two functions
+of one name, arity and import precedence are `XTSE0770` first),
+`XTSE3058` (no component of
+the kind, name and arity in the used package, of its own or accepted
+with a visibility other than hidden), `XTSE3060` (the component is
+neither public nor abstract there), `XTSE3070` (not compatible: the
+declared types, `new-each-time` of a function, the parameters and
+`xsl:context-item` of a template, `streamable`; section 3.5.3.3) and
+`XTDE0640` for attribute sets that use each other across packages
+through an override (raised when the stylesheet is compiled).
+Static parameters of a library package are set on the
 library, per name and exact version (`SetStaticParameter`,
 `SetStaticParameterXPath`, `ClearStaticParameters`; another version is
 `xecInvalidArgument`); the stylesheet's own static parameters do not
