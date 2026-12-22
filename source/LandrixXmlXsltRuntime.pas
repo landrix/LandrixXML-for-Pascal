@@ -4827,6 +4827,10 @@ begin
     raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'templates nested deeper than ' +
       IntToStr(FSettings.MaxTemplateDepth), T.Module, T.Line, T.Column);
   CheckStack(@T, T.Module, T.Line, T.Column);
+  { an abstract template that no package overrides (MakeAbsent): XTDE3052
+    before its context item and parameters are looked at }
+  if (T.Body.Count = 1) and (TXsltInstr(T.Body[0]).Kind = xskAbsent) then
+    Exec(T.Body, Focus, Mode, R);
   { xsl:context-item: the focus the body sees }
   if (T.ContextUse <> ContextOptional) or (T.ContextTest <> nil) then
     InvokeIn(T, ContextChecked(T, Focus), Mode, Params, R)
@@ -8067,6 +8071,11 @@ begin
       DoAssert(Instr, Focus, Mode);
     xskSourceDocument:
       DoSourceDocument(Instr, Focus, Mode, R);
+    xskAbsent:
+      { the body of an abstract component that no package overrides
+        (XSLT 3.0 3.5.3.2) }
+      Fail(Instr, 'XTDE3052', 'the abstract component ' + LandrixXmlUtf8ToString(Instr.Text) +
+        ' is invoked and has no implementation');
     xskDocument:
       DoDocument(Instr, Focus, Mode, R);
     xskApplyTemplates:
@@ -8308,7 +8317,7 @@ var
   T: TXsltTemplate;
   I: Integer;
   Params: TSuppliedArray;
-  Written: Boolean;
+  Written, Accepted: Boolean;
   Items: TLandrixXmlXPathSequence;
   Msg: string;
 begin
@@ -8344,10 +8353,14 @@ begin
       if FSettings.InitialMode <> '' then
         CheckInitialMode;
       T := FC.FindNamedTemplate(FSettings.InitialTemplate);
+      { one the package accepts from a package it uses as public or final }
+      Accepted := (T = nil) and FC.AcceptedTemplates.Find(LandrixXmlUtf8ToKey(FSettings.InitialTemplate), I);
+      if Accepted then
+        T := TXsltTemplate(FC.AcceptedTemplates.Objects[I]);
       if T = nil then
         Fail(nil, 'XTDE0040', 'no template named ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate));
       { a named template of a package that is neither public nor final }
-      if not T.IsPublic then
+      if not T.IsPublic and not Accepted then
         Fail(nil, 'XTDE0040', 'the template ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate) +
           ' is neither public nor final');
       { XSLT 2.0: the initial template has no required parameter }

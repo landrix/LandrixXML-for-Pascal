@@ -476,7 +476,7 @@ resources), `function-available()`,
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
 `xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
-`xsl:package`, `xsl:expose` and `xsl:use-package` while `xsl:version`
+`xsl:package`, `xsl:expose`, `xsl:use-package` and `xsl:accept` while `xsl:version`
 is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
@@ -775,13 +775,32 @@ character maps, `xsl:strip-space` (for the documents it reads with
 mode and its global context item (ignored unless `use="required"`,
 which is `XTTE0590`) stay local to it; its global variables and
 parameters have no context item. Its public and final templates,
-functions, variables, parameters and attribute sets become private
-components of the using package (another component of the same kind
-and name, for a function also the same arity, there is `XTSE3050`); the others are hidden. Modes are not shared
-between packages yet, `xsl:accept` and `xsl:override` are not
-supported (rejected as unsupported), and an abstract component of a used
-package is compiled as it is written (calling it is not yet the error
-`XTDE3052`). Static parameters of a library package are set on the
+functions, variables and attribute sets become private
+components of the using package, its private ones hidden (no
+`xsl:accept` can change that) and its abstract ones hidden unless an
+`xsl:accept` accepts them as abstract; its global parameters are public there. `xsl:accept` (section 3.5.3.2) changes
+this per component: `component` (`template`, `function`, `variable`,
+`attribute-set`, `mode` or `*`), `names` (names, `prefix:*`, `*:local`,
+`Q{uri}*`, `*`; a function as `name#arity`) and `visibility` (`public`,
+`private`, `final`, `abstract` or `hidden`), the best match chosen as
+for `xsl:expose` (a name before `prefix:*` and `*:local` before `*`, the
+last one of each); a visibility the table of the section does not allow
+is `XTSE3040` for a name and makes a wildcard not match, a name that
+matches no component is `XTSE3030`, `component="*"` with a name
+`XTSE3032`. A parameter of a used package is public and never matched.
+Components accepted with a visibility other than hidden are passed on
+with that visibility to the packages that use this one; an initial template may be one accepted as public or
+final. Two components of the same kind and name (for a function also
+the same arity) that are not hidden, at least one of them accepted from
+a used package, are `XTSE3050`; an abstract component accepted into the top-level package is
+`XTSE3080`. Invoking an abstract component of a used package (from that
+package, or after accepting it as abstract) is the dynamic error
+`XTDE3052`. Modes are not shared between packages yet: `xsl:accept`
+checks and passes on their visibility, but a mode of a used package
+cannot be applied, and modes take no part in `XTSE3050`.
+`xsl:override` is not supported (rejected as unsupported, after
+`XTSE3051` for a name an `xsl:accept` of the same `xsl:use-package`
+gives too). Static parameters of a library package are set on the
 library, per name and exact version (`SetStaticParameter`,
 `SetStaticParameterXPath`, `ClearStaticParameters`; another version is
 `xecInvalidArgument`); the stylesheet's own static parameters do not

@@ -3040,6 +3040,113 @@ begin
   CheckEqualsStr('', Code(StringReplace(Main, '1.0 to 2.5', 'to 2.0.*', []), True), 'up to a prefix');
 end;
 
+{ xsl:accept (XSLT 3.0 3.5.3.2): the default acceptance, a name and
+  wildcards, hidden components, re-exported ones, an accepted initial
+  template, abstract components (XTDE3052 when invoked, XTSE3080 in the
+  top-level package) and the static errors }
+procedure TestAccept;
+const
+  Q = '<xsl:package name="urn:q" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:q="urn:q">' +
+    '<xsl:function name="q:f" visibility="public"><xsl:sequence select="''qf''"/></xsl:function>' +
+    '<xsl:function name="q:g" visibility="public"><xsl:sequence select="''qg''"/></xsl:function>' +
+    '<xsl:function name="q:abs" visibility="abstract"/>' +
+    '<xsl:function name="q:callabs" visibility="public"><xsl:sequence select="q:abs()"/></xsl:function>' +
+    '<xsl:variable name="q:v" visibility="final" select="''qv''"/>' +
+    '<xsl:template name="q:t" visibility="public">qt</xsl:template>' +
+    '<xsl:template name="q:p" visibility="private">qp</xsl:template>' +
+    '</xsl:package>';
+  Q2 = '<xsl:package name="urn:q2" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:q="urn:q"><xsl:function name="q:f" visibility="public"><xsl:sequence select="''q2f''"/>' +
+    '</xsl:function></xsl:package>';
+  R = '<xsl:package name="urn:r" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:q="urn:q"><xsl:use-package name="urn:q">' +
+    '<xsl:accept component="function" names="q:f#0" visibility="public"/></xsl:use-package></xsl:package>';
+  Head = '<xsl:package name="urn:top" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:q="urn:q"><xsl:output method="text"/>';
+  Tail = '</xsl:package>';
+  UseQ = '<xsl:use-package name="urn:q"/>';
+  CallF = '<xsl:value-of select="q:f()"/>';
+
+  { the result of the initial template Initial, or the error code raised
+    while loading or running }
+  function Run(const Decls, Body, Initial: string): string;
+  var
+    L: TLandrixXmlXsltPackageLibrary;
+    S: TLandrixXmlXsltStylesheet;
+    T: TLandrixXmlXsltTransformer;
+  begin
+    L := TLandrixXmlXsltPackageLibrary.Create;
+    S := TLandrixXmlXsltStylesheet.Create;
+    T := nil;
+    try
+      L.AddUtf8(U(Q), U('urn:q.xsl'));
+      L.AddUtf8(U(Q2), U('urn:q2.xsl'));
+      L.AddUtf8(U(R), U('urn:r.xsl'));
+      S.Packages := L;
+      try
+        S.LoadFromUtf8(U(Head + Decls + '<xsl:template name="main" visibility="public">' + Body +
+          '</xsl:template>' + Tail), U('urn:top.xsl'));
+        T := TLandrixXmlXsltTransformer.Create(S);
+        T.InitialTemplate := U(Initial);
+        Result := LandrixXmlUtf8ToString(T.TransformToUtf8(nil));
+      except
+        on E: ELandrixXmlXsltError do
+          Result := E.XPathCode;
+      end;
+    finally
+      T.Free;
+      S.Free;
+      L.Free;
+    end;
+  end;
+
+  function Accept(const Attributes: string): string;
+  begin
+    Result := '<xsl:use-package name="urn:q"><xsl:accept ' + Attributes + '/></xsl:use-package>';
+  end;
+
+begin
+  CheckEqualsStr('qf qv', Run(UseQ, '<xsl:value-of select="q:f(), $q:v"/>', 'main'),
+    'public and final become private');
+  CheckEqualsStr('XTSE0650', Run(UseQ, '<xsl:call-template name="q:p"/>', 'main'), 'a private template is hidden');
+  CheckEqualsStr('XPST0017', Run(Accept('component="function" names="q:f#0" visibility="hidden"'), CallF, 'main'),
+    'a function accepted as hidden');
+  CheckEqualsStr('qg', Run('<xsl:use-package name="urn:q"><xsl:accept component="function" names="*" ' +
+    'visibility="hidden"/><xsl:accept component="function" names="q:g#0" visibility="private"/></xsl:use-package>',
+    '<xsl:value-of select="q:g()"/>', 'main'), 'a name before a wildcard');
+  CheckEqualsStr('qv', Run(Accept('component="*" names="*" visibility="public"'), '<xsl:value-of select="$q:v"/>',
+    'main'), 'a wildcard the visibility does not allow does not match');
+  CheckEqualsStr('XTSE3030', Run(Accept('component="function" names="q:f" visibility="private"'), CallF, 'main'),
+    'a function name without its arity matches nothing');
+  CheckEqualsStr('XTSE3040', Run(Accept('component="variable" names="q:v" visibility="public"'), CallF, 'main'),
+    'a final variable accepted as public');
+  CheckEqualsStr('XTSE3040', Run(Accept('component="template" names="q:p" visibility="hidden"'), CallF, 'main'),
+    'a private template accepted by name');
+  CheckEqualsStr('XTSE3032', Run(Accept('component="*" names="q:f#0" visibility="private"'), CallF, 'main'),
+    'component="*" with a name');
+  CheckEqualsStr('XTSE0020', Run(Accept('component="function" names="*" visibility="absent"'), CallF, 'main'),
+    'an unknown visibility');
+  CheckEqualsStr('XTSE0090', Run(Accept('component="function" names="*" visibility="private" other="x"'), CallF,
+    'main'), 'an unknown attribute');
+  CheckEqualsStr('XTSE3050', Run(UseQ + '<xsl:use-package name="urn:q2"/>', CallF, 'main'), 'two functions q:f#0');
+  CheckEqualsStr('q2f', Run(Accept('component="function" names="q:f#0" visibility="hidden"') +
+    '<xsl:use-package name="urn:q2"/>', CallF, 'main'), 'one of them hidden');
+  CheckEqualsStr('qf', Run('<xsl:use-package name="urn:r"/>', CallF, 'main'), 'accepted as public by the used package');
+  CheckEqualsStr('XPST0017', Run('<xsl:use-package name="urn:r"/>', '<xsl:value-of select="q:g()"/>', 'main'),
+    'not passed on by the used package');
+  CheckEqualsStr('XTDE3052', Run(UseQ, '<xsl:value-of select="q:callabs()"/>', 'main'), 'an abstract function invoked');
+  CheckEqualsStr('', Run(UseQ, '', 'main'), 'an abstract function not invoked');
+  CheckEqualsStr('XTSE3080', Run(Accept('component="function" names="q:abs#0" visibility="abstract"'), '', 'main'),
+    'an abstract function accepted by the top-level package');
+  CheckEqualsStr('qt', Run(Accept('component="template" names="q:t" visibility="final"'), '', '{urn:q}t'),
+    'an accepted initial template');
+  CheckEqualsStr('XTDE0040', Run(UseQ, '', '{urn:q}t'), 'an initial template accepted as private');
+  CheckEqualsStr('XTSE3051', Run('<xsl:use-package name="urn:q"><xsl:accept component="function" names="q:f#0" ' +
+    'visibility="private"/><xsl:override><xsl:function name="q:f"><xsl:sequence select="1"/></xsl:function>' +
+    '</xsl:override></xsl:use-package>', CallF, 'main'), 'an accepted name in xsl:override');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.FileUris', TestFileUris);
@@ -3081,6 +3188,7 @@ begin
   RegisterTest('Xslt.StaticErrors', TestStaticErrors);
   RegisterTest('Xslt.BindWithoutCopy', TestBindWithoutCopy);
   RegisterTest('Xslt.Packages', TestPackages);
+  RegisterTest('Xslt.Accept', TestAccept);
 end;
 
 end.

@@ -86,18 +86,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its own keys, decimal formats, output definitions, character maps,
   `xsl:strip-space`, unnamed mode and global context item; its global
   variables have no context item. Its public and final templates,
-  functions, variables, parameters and attribute sets become private
-  components of the using package (`XTSE3050` for another component of
-  the same kind and name, for a function also the same arity), the others are hidden. Also `XTSE3005` (a package that
+  functions, variables and attribute sets become private
+  components of the using package, its global parameters public ones (`XTSE3050` for another component of
+  the same kind and name, for a function also the same arity), the others are hidden
+  (an abstract one unless an `xsl:accept` accepts it as abstract; see
+  `xsl:accept` below). Also `XTSE3005` (a package that
   uses itself) and `XTSE3008` (`xsl:use-package` outside the principal
   module and the modules it includes). The parameters of library
   packages are set with `SetParameter` and listed in `ParameterNames`
   (once per name; not their static ones). Not supported yet: modes shared
-  between packages, `xsl:accept` and `xsl:override` (rejected as
-  unsupported) and the error `XTDE3052` for a call of an abstract
-  component of a library package. `element-available()` answers false
+  between packages and `xsl:override` (rejected as unsupported).
+  `element-available()` answers false
   for `xsl:use-package` until the processor reports XSLT 3.0. Stylesheets that do not
   use packages compile and run as before.
+- `xsl:accept` (XSLT 3.0 section 3.5.3.2): the visibility a component of
+  a used package gets in the using package (public, private, final,
+  abstract or hidden) by component kind and name, name test or function
+  name with arity, the best match chosen as for `xsl:expose`. Components
+  accepted with a visibility other than hidden are passed on with that
+  visibility to the packages that use the package, an initial template
+  can be one accepted as public or final; hidden components
+  cannot be named and do not clash. Errors `XTSE3030` (a name that
+  matches no component), `XTSE3032` (`component="*"` with a name),
+  `XTSE3040` (a visibility the used one does not allow), `XTSE3050`,
+  `XTSE3051` (a name also declared in the `xsl:override` of the same
+  `xsl:use-package`, which is still unsupported) and `XTSE3080` (an
+  abstract component accepted into the top-level package). Invoking an
+  abstract component of a used package that nothing overrides is the
+  dynamic error `XTDE3052` (before, it ran its empty body). Modes take
+  part in the visibility rules but are not yet shared between packages.
 - The W3C XSLT test runner runs the cases whose stylesheet is a package
   and the cases that use library packages (harness 8: they go into a
   package library, whose names and versions come from the files; a case
@@ -112,7 +129,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   initial template).
 - `package-version` on `xsl:stylesheet` is `XTSE0090` (it belongs to
   `xsl:package`; before, it was ignored); a `visibility` value other
-  than public, private, final and abstract is `XTSE0020`; an abstract
+  than public, private, final and abstract (for `xsl:accept` also
+  hidden) is `XTSE0020`; an abstract
   component in a stylesheet is `XTSE3080`; `xsl:expose` outside a
   package is `XTSE0010`; `visibility` on a template without a name is
   `XTSE0500`.

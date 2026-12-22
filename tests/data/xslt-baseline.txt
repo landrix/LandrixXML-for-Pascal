@@ -1,8 +1,39 @@
 # W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another
 # error code)
 # suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 8; written by tools/run-xslt-tests.py --update-baseline
+accept/accept-001 pass
+accept/accept-001a pass
+accept/accept-002 pass
+accept/accept-003 pass
+accept/accept-004 pass
+accept/accept-005 pass
+accept/accept-006 pass
+accept/accept-007a pass
+accept/accept-008 pass
+accept/accept-009 pass
+accept/accept-010 pass
+accept/accept-011 pass
+accept/accept-012 pass
 accept/accept-020 pass
+accept/accept-021 pass
+accept/accept-022 pass
+accept/accept-023 pass
+accept/accept-901 pass
+accept/accept-902 pass
+accept/accept-903 pass
+accept/accept-904 pass
+accept/accept-905 pass
+accept/accept-906 pass
+accept/accept-907 pass
+accept/accept-908 pass
+accept/accept-909 pass
+accept/accept-910 pass
+accept/accept-911 pass
+accept/accept-912 pass
 accept/accept-913 pass
+accept/accept-914 pass
+accept/accept-915 pass
+accept/accept-916 pass
 accessor/accessor-002 pass
 accessor/accessor-012 pass
 accessor/accessor-016 pass
@@ -1785,8 +1816,15 @@ error/error-1580a pass
 error/error-1590a pass
 error/error-1600a pass
 error/error-1665a pass
+error/error-3000a pass
 error/error-3010a pass
 error/error-3020a pass
+error/error-3030a pass
+error/error-3040a pass
+error/error-3050a pass
+error/error-3051a pass
+error/error-3051b pass
+error/error-3052a pass
 error/error-3080a pass
 error/error-3085a pass
 error/error-3090a pass
@@ -7242,6 +7280,7 @@ use-package/use-package-106 pass
 use-package/use-package-107 pass
 use-package/use-package-108 pass
 use-package/use-package-108b pass
+use-package/use-package-160 pass
 use-package/use-package-174 pass
 use-package/use-package-176 pass
 use-package/use-package-201 pass
@@ -7260,6 +7299,7 @@ use-package/use-package-291 pass
 use-package/use-package-292 pass
 use-package/use-package-293 pass
 use-package/use-package-294 pass
+use-package/use-package-295 pass
 use-package/use-package-296 pass
 use-when/use-when-0101 pass
 use-when/use-when-0102 pass
