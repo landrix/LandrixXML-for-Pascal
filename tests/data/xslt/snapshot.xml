@@ -1,0 +1,1 @@
+<doc xmlns:a="urn:a" xml:base="http://example.com/base/"><p:e xmlns:p="urn:p" id="1" a:x="y"><b>text<!--c--><?pi d?></b><c/></p:e><f xml:base="sub/">two</f></doc>

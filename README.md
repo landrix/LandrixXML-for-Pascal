@@ -441,8 +441,12 @@ other than that of the W3C codes is named in front of the message),
 `xsl:function`, `xsl:for-each-group`,
 `use-when` (and `xsl:use-when` on literal result elements; evaluated
 when the stylesheet is loaded, with `system-property()`,
-`function-available()`, `element-available()`, `static-base-uri()` and
-the static variables and parameters declared before it, see below),
+`function-available()`, `element-available()`, `type-available()`,
+`available-system-properties()`, `static-base-uri()` and
+the static variables and parameters declared before it, see below;
+there `function-available()` answers false for `current()`,
+`current-group()`, `current-grouping-key()`, `key()`, `regex-group()`
+and `document()`, as Saxon does: case `function-available-use-when`),
 `xsl:strip-space` and `xsl:preserve-space` (for the source and the
 documents `doc()` and `document()` read), `xsl:sort` (in `xsl:for-each`, `xsl:apply-templates`,
 `xsl:for-each-group` and `xsl:perform-sort`; the codepoint collation,
@@ -471,7 +475,13 @@ extension instruction is known: their `xsl:fallback` runs, without one
 `unparsed-text()`, `unparsed-text-lines()`, `unparsed-text-available()`
 and `json-doc()` (UTF-8, UTF-16, UTF-32, ISO-8859-1; another encoding
 raises FOUT1190; decoded as the XPath evaluator decodes its text
-resources), `function-available()`,
+resources), `type-available()` (true for the built-in types of XML
+Schema the XPath units know and `xs:numeric`; an unprefixed name is in
+no namespace; a string that is no name and has no colon gives false, as
+in Saxon), `unparsed-entity-uri()` and `unparsed-entity-public-id()`
+(no DTD is read, so they give the zero-length string; `XTDE1370` and
+`XTDE1380` when the context node's root is no document node),
+`function-available()` (false for the functions of XSLT 3.0 below),
 `element-available()` (true for what this subset translates, but
 false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
@@ -689,6 +699,35 @@ without streaming. `validation="strict"` and `type` are not supported
 `err-context-item-*`, `global-context-item`, `err-global-context-item-*`,
 `assert-disabled`, `fork`, `source-document`,
 `err-source-document-missing`).
+The functions of XSLT 3.0 `copy-of()` and `snapshot()` (sections 18.3
+and 18.4, without streaming) copy their nodes as `xsl:copy-of` does
+(new trees on every call, namespaces kept, base URIs kept, but a
+copied attribute, text node, comment or processing instruction without
+its parent has none; as for
+`xsl:copy-of`, an item that is an element with an `xml:base` of its own gets
+the static base URI of the call with that `xml:base` applied, so a
+relative one counts twice, `.../sub/sub/`, as in Saxon); a
+snapshot also copies the ancestors with their namespaces and
+attributes but no other children, and its base URIs are those of the
+originals. Other items, also arrays with the nodes they hold, are
+returned as they are; there are no accumulator values to copy.
+`current-output-uri()` (section 25.3.1) is the transformer's
+`BaseOutputUri` (absent if that is empty) or the URI of the
+`xsl:result-document` being evaluated, absent in stylesheet functions,
+inline functions, global variables and parameters and patterns (a
+named reference such as `current-output-uri#0` called in a template
+gives it, as Saxon does).
+`available-system-properties()` (section 20.4.5) names the
+`system-property()` names in the XSLT namespace. `stream-available()`
+(section 18.1.3) is true when the resource can be parsed up to the start
+tag of its first element, as in Saxon (a later XML error does not
+count); the resource is loaded and decoded whole, outside the
+one-load-per-URI cache of `doc()`.
+`function-available()` answers false for these functions and for the
+two-argument forms of the `unparsed-entity` functions until the
+processor reports XSLT 3.0 (cases `copy-of-function`, `snapshot`,
+`current-output-uri`, `available-system-properties`, `stream-available`,
+`type-available`, `unparsed-entity`).
 Shadow attributes (an attribute `_name` on an XSLT element, XSLT 3.0
 section 3.13.2) are static value templates evaluated when the stylesheet
 is loaded; the value replaces the attribute `name` (which is then
@@ -954,8 +993,7 @@ Not yet: a call of an unknown function is a static error (XSLT 2.0
 reports it only when the call is evaluated), and the default output
 method for an XHTML `html` element stays `xhtml` (XSLT 3.0: `xml` when
 the principal stylesheet module has version 1.0).
-`unparsed-entity-uri()` and `unparsed-entity-public-id()` are unknown
-functions (`XPST0017`). Work in progress: the cases in
+Work in progress: the cases in
 `tests/data/xslt` give the output Saxon gives, byte for byte (but those
 with a `.ours` file, see the list of Saxon differences below). Errors
 raise `ELandrixXmlXsltError` with the W3C code, the stylesheet module and
@@ -1098,6 +1136,11 @@ without such a comment and on a comment without an entry.
   the elements whose white space text children are always removed);
   Saxon reports `XTSE0010` (case `tests/data/xslt/fork-whitespace`, our
   result in its `.ours` file) (mark `fork-whitespace`).
+- `snapshot()` of a node under a relative `xml:base` gives copies with
+  the base URIs of the originals (XSLT 3.0 section 18.4); Saxon applies
+  the relative `xml:base` twice (case
+  `tests/data/xslt/snapshot-relative-base`, our result in its `.ours`
+  file) (mark `snapshot-relative-base`).
 - Two used packages that both give a mode of one name (accepted with a
   visibility other than hidden) are `XTSE3050` (XSLT 3.0 section 3.5.4,
   as for the other kinds of components); Saxon applies the mode of the
@@ -2322,8 +2365,8 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  7,805 of them pass and 76 more raise an error where one is expected,
-  but with another code. 316 use an instruction or option that is not
+  7,952 of them pass and 72 more raise an error where one is expected,
+  but with another code. 319 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 75 expect a result the harness cannot check (an assertion on
   a serialization error, on messages or warnings, or on the type of a

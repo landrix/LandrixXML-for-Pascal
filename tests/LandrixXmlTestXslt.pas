@@ -162,6 +162,8 @@ begin
       else
         Source.LoadFromUtf8(U('<doc/>'));
       T := TLandrixXmlXsltTransformer.Create(Sheet);
+      { as Saxon writes the output to a file NAME.out (current-output-uri) }
+      T.BaseOutputUri := U('file:///out/' + Name + '.out');
       SetCaseParameters(Name, Sheet, T, False);
       T.Transform(Source, Output);
       SetLength(Result, Output.Size);
@@ -181,7 +183,8 @@ begin
 end;
 
 { The cases of tests/data/xslt: NAME.xsl on NAME.xml (or <doc/>) with the
-  parameters of NAME.params and the library packages of NAME.packages, the
+  parameters of NAME.params and the library packages of NAME.packages
+  (base output URI file:///out/NAME.out), the
   result as Saxon gives it in NAME.out (or NAME.err, the error code); a
   case where this library deliberately differs from Saxon (a Saxon
   difference of the README) has its own result in NAME.ours ("error
@@ -624,6 +627,72 @@ begin
     T.InitialTemplate := U('main');
     CheckEqualsUtf8(U('2.0|Landrix Software|https://github.com/landrix/LandrixXML-for-Pascal|LandrixXML|' +
       LandrixXmlVersion + '|yes'), T.TransformToUtf8(nil), 'system-property()');
+  finally
+    T.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ The functions of XSLT 3.0 (copy-of, snapshot, current-output-uri,
+  available-system-properties, stream-available, the two-argument
+  unparsed-entity functions) are called but not reported by
+  function-available() until the processor reports version 3.0, also in
+  use-when; available-system-properties() names the eight properties
+  system-property() answers; current-output-uri() is the base output URI
+  (absent without one) or the URI of xsl:result-document; copy-of() keeps
+  its sequence in backwards compatible processing. }
+procedure TestXslt30Functions;
+const
+  Text = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output method="text"/>' +
+    '<xsl:template name="main"><xsl:value-of separator="|" select="function-available(''copy-of''),' +
+    ' function-available(''snapshot'', 1), function-available(''current-output-uri''),' +
+    ' function-available(''available-system-properties''), function-available(''stream-available''),' +
+    ' function-available(''unparsed-entity-uri'', 2), function-available(''unparsed-entity-uri'', 1),' +
+    ' function-available(''type-available''), count(available-system-properties()),' +
+    ' string(current-output-uri())"/>' +
+    '<xsl:text use-when="function-available(''copy-of'')">|static</xsl:text>' +
+    '<xsl:result-document href="r.xml" method="text"><xsl:value-of select="current-output-uri()"/>' +
+    '</xsl:result-document></xsl:template>' +
+    '<xsl:template name="compat" version="1.0"><xsl:variable name="v"><a/><b/></xsl:variable>' +
+    '<xsl:value-of select="count(copy-of($v/*))"/></xsl:template>' +
+    '</xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Doc: TLandrixXmlXsltResultDocument;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(Text), U('urn:test'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.InitialTemplate := U('main');
+    T.BaseOutputUri := U('file:///out/main.txt');
+    CheckEqualsUtf8(U('false|false|false|false|false|false|true|true|8|file:///out/main.txt'),
+      T.TransformToUtf8(nil), 'function-available() and current-output-uri()');
+    Doc := T.FindResultDocument(U('file:///out/r.xml'));
+    Check(Doc <> nil, 'the result document');
+    if Doc <> nil then
+      CheckEqualsUtf8(U('file:///out/r.xml'), Doc.SerializeToUtf8, 'current-output-uri() in xsl:result-document');
+    T.InitialTemplate := U('compat');
+    CheckEqualsUtf8(U('2'), T.TransformToUtf8(nil), 'copy-of() in backwards compatible processing');
+  finally
+    T.Free;
+    Sheet.Free;
+  end;
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U('<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+      '<xsl:output method="text"/><xsl:template name="main">' +
+      '<xsl:value-of select="empty(current-output-uri()), copy-of#0 instance of function() as item(),' +
+      ' snapshot#0 instance of function() as item(), copy-of#1 instance of function(item()*) as item()"/>' +
+      '</xsl:template></xsl:stylesheet>'), U('urn:test'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.InitialTemplate := U('main');
+    CheckEqualsUtf8(U('true true true false'), T.TransformToUtf8(nil),
+      'no base output URI: no current output URI; the signatures of copy-of() and snapshot()');
   finally
     T.Free;
     Sheet.Free;
@@ -3466,6 +3535,7 @@ begin
   RegisterTest('Xslt.MapArrayMessagesAndParameters', TestMapArrayMessagesAndParameters);
   RegisterTest('Xslt.Messages', TestMessages);
   RegisterTest('Xslt.SystemProperty', TestSystemProperty);
+  RegisterTest('Xslt.Xslt30Functions', TestXslt30Functions);
   RegisterTest('Xslt.ElementTable', TestElementTable);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
   RegisterTest('Xslt.ResultDocuments', TestResultDocuments);

@@ -62,7 +62,8 @@ type
   { Where the resources of a stylesheet come from. Resolve gets the base
     URI of the referring module or node and the reference as written; it
     returns the absolute URI (the identity of the resource: one load per
-    URI and run, per package where packages strip space differently) and a stream the caller frees, or False if there is no
+    URI and run, per package where packages strip space differently;
+    stream-available() opens it outside that cache) and a stream the caller frees, or False if there is no
     such resource. The default resolves Href against BaseUri, then looks
     the URI up in the catalog (AddFile, AddUtf8), then reads a file: URI
     from disk (for unparsed-text() and the other text functions not one

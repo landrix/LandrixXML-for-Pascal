@@ -80,7 +80,25 @@ const
   XfnElementAvailable = 19;
   { regex-group#1 }
   XfnRegexGroup = 20;
-  XfnFixedCount = 21;
+  { the XSLT 3.0 functions: copy-of#0/#1, snapshot#0/#1 (18.3, 18.4),
+    current-output-uri#0 (25.3.1), available-system-properties#0
+    (20.4.5), stream-available#1 (18.1.3); and type-available#1 (XSLT 2.0,
+    XSLT 3.0 24.1.4) }
+  XfnCopyOf0 = 21;
+  XfnCopyOf1 = 22;
+  XfnSnapshot0 = 23;
+  XfnSnapshot1 = 24;
+  XfnCurrentOutputUri = 25;
+  XfnAvailableSystemProperties = 26;
+  XfnStreamAvailable = 27;
+  XfnTypeAvailable = 28;
+  { unparsed-entity-uri#1/#2, unparsed-entity-public-id#1/#2 (XSLT 3.0
+    20.4.2, 20.4.3; no DTD is read, so there is no unparsed entity) }
+  XfnUnparsedEntityUri1 = 29;
+  XfnUnparsedEntityUri2 = 30;
+  XfnUnparsedEntityPublicId1 = 31;
+  XfnUnparsedEntityPublicId2 = 32;
+  XfnFixedCount = 33;
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
     document#2, static-base-uri#0, resolve-uri#1, unparsed-text#1/#2,
@@ -674,10 +692,23 @@ function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
 function XsltArityArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Integer;
 { function-available(): an XPath function of the calling expression's
   profile or a function of the stylesheet's table (not the internal
-  global()); while the table is still
-  empty (use-when) the XSLT functions of this processor; Arity -1: any }
+  global(), not the XSLT 3.0 functions until the processor reports
+  version 3.0); while the table is still empty (use-when) the XSLT
+  functions of this processor whose UseWhen is set, else an XPath
+  function; Arity -1: any }
 function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCompiled;
   const Uri, Local: TLandrixXmlUtf8; Arity: Integer): Boolean;
+{ type-available() (XSLT 3.0 24.1.4): whether the type of the name in Arg
+  (a lexical QName with the namespaces of the calling expression, no
+  prefix: no namespace; or an EQName) is a built-in type the XPath units
+  know (those element(*, T) accepts, and xs:numeric). A prefix that is
+  not declared or a name with two colons raises XTDE1428; another string
+  that is no name gives False (as Saxon: tests/data/xslt
+  type-available). }
+function XsltTypeAvailable(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Boolean;
+{ available-system-properties() (XSLT 3.0 20.4.5): the names of the
+  system properties in the XSLT namespace (prefix xsl) }
+function XsltAvailableSystemProperties: TLandrixXmlXPathSequence;
 
 { Compiles the stylesheet whose principal module is Tree (BaseUri its
   URI) with the static parameters supplied (Clark names; kind 0 a string,
@@ -815,8 +846,13 @@ type
     Arity: Integer;
     Flags: TLandrixXmlXPathFunctionFlags;
     { function-available() answers True in use-when (while the function
-      table is still empty) }
+      table is still empty; the functions a static expression cannot
+      call, as Saxon answers: tests/data/xslt
+      function-available-use-when) }
     UseWhen: Boolean;
+    { function-available() answers True (the functions of XSLT 3.0 are
+      called but not reported until the processor reports version 3.0) }
+    Available: Boolean;
   end;
 
 const
@@ -839,46 +875,59 @@ const
   { the XSLT functions of the fixed part of the function table, by index
     (XfnCurrent ...; index XfnGlobal is the internal global()) }
   XsltFixedFunctions: array[XfnCurrent..XfnFixedCount - 1] of TXsltFunctionInfo = (
-    (Name: 'current'; Arity: 0; Flags: [xffVolatile]; UseWhen: True),
-    (Name: 'format-dateTime'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'format-dateTime'; Arity: 5; Flags: []; UseWhen: True),
-    (Name: 'format-date'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'format-date'; Arity: 5; Flags: []; UseWhen: True),
-    (Name: 'format-time'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'format-time'; Arity: 5; Flags: []; UseWhen: True),
-    (Name: 'current-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: True),
-    (Name: 'current-grouping-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: True),
-    (Name: 'generate-id'; Arity: 0; Flags: [xffFocus]; UseWhen: True),
-    (Name: 'generate-id'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'key'; Arity: 2; Flags: [xffFocus]; UseWhen: True),
-    (Name: 'key'; Arity: 3; Flags: []; UseWhen: True),
-    (Name: 'format-number'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'format-number'; Arity: 3; Flags: []; UseWhen: True),
-    (Name: 'system-property'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'function-available'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'function-available'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'element-available'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'regex-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: True));
+    (Name: 'current'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: True),
+    (Name: 'format-dateTime'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'format-dateTime'; Arity: 5; Flags: []; UseWhen: True; Available: True),
+    (Name: 'format-date'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'format-date'; Arity: 5; Flags: []; UseWhen: True; Available: True),
+    (Name: 'format-time'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'format-time'; Arity: 5; Flags: []; UseWhen: True; Available: True),
+    (Name: 'current-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: True),
+    (Name: 'current-grouping-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: True),
+    (Name: 'generate-id'; Arity: 0; Flags: [xffFocus]; UseWhen: True; Available: True),
+    (Name: 'generate-id'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'key'; Arity: 2; Flags: [xffFocus]; UseWhen: False; Available: True),
+    (Name: 'key'; Arity: 3; Flags: []; UseWhen: False; Available: True),
+    (Name: 'format-number'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'format-number'; Arity: 3; Flags: []; UseWhen: True; Available: True),
+    (Name: 'system-property'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'function-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'function-available'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'element-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'regex-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: True),
+    { every call makes new nodes: no value kept }
+    (Name: 'copy-of'; Arity: 0; Flags: [xffFocus, xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'copy-of'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'snapshot'; Arity: 0; Flags: [xffFocus, xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'snapshot'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'current-output-uri'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: False),
+    (Name: 'available-system-properties'; Arity: 0; Flags: []; UseWhen: False; Available: False),
+    (Name: 'stream-available'; Arity: 1; Flags: []; UseWhen: False; Available: False),
+    (Name: 'type-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-entity-uri'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
+    (Name: 'unparsed-entity-uri'; Arity: 2; Flags: []; UseWhen: False; Available: False),
+    (Name: 'unparsed-entity-public-id'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
+    (Name: 'unparsed-entity-public-id'; Arity: 2; Flags: []; UseWhen: False; Available: False));
   { the XSLT functions of the part per static base URI, by index (XfnDoc
-    ...); document#2 is not answered in use-when so far }
+    ...) }
   XsltModuleFunctions: array[0..XfnPerModule - 1] of TXsltFunctionInfo = (
-    (Name: 'doc'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'doc-available'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'document'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'document'; Arity: 2; Flags: []; UseWhen: False),
-    (Name: 'static-base-uri'; Arity: 0; Flags: []; UseWhen: True),
-    (Name: 'resolve-uri'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'unparsed-text'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'unparsed-text'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'unparsed-text-available'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'unparsed-text-available'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'unparsed-text-lines'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'unparsed-text-lines'; Arity: 2; Flags: []; UseWhen: True),
-    (Name: 'json-doc'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'doc'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'doc-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'document'; Arity: 1; Flags: []; UseWhen: False; Available: True),
+    (Name: 'document'; Arity: 2; Flags: []; UseWhen: False; Available: True),
+    (Name: 'static-base-uri'; Arity: 0; Flags: []; UseWhen: True; Available: True),
+    (Name: 'resolve-uri'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-text'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-text'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-text-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-text-available'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-text-lines'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'unparsed-text-lines'; Arity: 2; Flags: []; UseWhen: True; Available: True),
+    (Name: 'json-doc'; Arity: 1; Flags: []; UseWhen: True; Available: True),
     { the options may hold a fallback function, which may give another
       value at every call: as the built-in json-doc, no value kept and no
       key index (a fallback that makes nodes is found anyway) }
-    (Name: 'json-doc'; Arity: 2; Flags: [xffVolatile]; UseWhen: True));
+    (Name: 'json-doc'; Arity: 2; Flags: [xffVolatile]; UseWhen: True; Available: True));
 
 { --- the XSLT elements ------------------------------------------------------- }
 
@@ -3349,13 +3398,15 @@ procedure TCompiler.StartUseWhen;
 const
   { the signatures of the functions below as function items (as at run
     time, see XsltSignatures), by tag }
-  Signatures: array[0..5] of string = (
+  Signatures: array[0..7] of string = (
     'function(xs:string) as xs:string',
     'function(xs:string) as xs:boolean',
     'function(xs:string, xs:integer) as xs:boolean',
     'function(xs:string) as xs:boolean',
     'function() as xs:anyURI?',
-    'function(xs:string?) as xs:anyURI?');
+    'function(xs:string?) as xs:anyURI?',
+    'function(xs:string) as xs:boolean',
+    'function() as xs:QName*');
 var
   Ctx: TLandrixXmlXPathStaticContext;
   I, J, N: Integer;
@@ -3371,7 +3422,7 @@ begin
   Ctx := TLandrixXmlXPathStaticContext.Create;
   try
     Ctx.Profile := xppSaxon;
-    for I := 0 to 5 do
+    for I := Low(Signatures) to High(Signatures) do
     begin
       Def := TLandrixXmlXPathFunctionDef.Create;
       Def.Host := UseWhenHost;
@@ -3449,6 +3500,8 @@ begin
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'element-available', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'static-base-uri', 0);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'resolve-uri', 1);
+    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'type-available', 1);
+    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'available-system-properties', 0);
     Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     FUseWhenModule := M;
     FUseWhenBase := StaticBase(M, E);
@@ -3865,6 +3918,13 @@ begin
       begin
         XsltNameArgument(Evaluator, Arg0, 'XTDE1440', 'element-available()', '#', Uri, Local);
         Found := (Uri = XsltNamespace) and XsltElementAvailable(Local);
+      end;
+    6:
+      Found := XsltTypeAvailable(Evaluator, Arg0);
+    7:
+      begin
+        Result := XsltAvailableSystemProperties;
+        Exit;
       end;
   else
     XsltNameArgument(Evaluator, Arg0, 'XTDE1400', 'function-available()', LandrixXmlXPathFunctionNamespace,
@@ -8132,38 +8192,97 @@ end;
 
 function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCompiled;
   const Uri, Local: TLandrixXmlUtf8; Arity: Integer): Boolean;
+var
+  Named, Listed: Boolean;
 
-  function Listed(const F: TXsltFunctionInfo): Boolean;
+  procedure Check(const F: TXsltFunctionInfo);
   begin
-    Result := F.UseWhen and (LandrixXmlStringToUtf8(F.Name) = Local) and ((Arity < 0) or (F.Arity = Arity));
+    if (LandrixXmlStringToUtf8(F.Name) = Local) and ((Arity < 0) or (F.Arity = Arity)) then
+    begin
+      Named := True;
+      if F.UseWhen and F.Available then
+        Listed := True;
+    end;
   end;
 
 var
   I: Integer;
 begin
+  if Length(FC.Root.FunctionNames) = 0 then
+  begin
+    { use-when: the XSLT functions of the tables (also where the XPath
+      units have a function of the name: current, document) }
+    if Uri = LandrixXmlXPathFunctionNamespace then
+    begin
+      Named := False;
+      Listed := False;
+      for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
+        Check(XsltFixedFunctions[I]);
+      for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
+        Check(XsltModuleFunctions[I]);
+      if Named then
+      begin
+        Result := Listed;
+        Exit;
+      end;
+    end;
+    Result := (Evaluator.CallerExpression <> nil) and
+      LandrixXmlXPathBuiltinExists(Uri, Local, Arity, Evaluator.CallerExpression.Profile);
+    Exit;
+  end;
   Result := (Evaluator.CallerExpression <> nil) and
     LandrixXmlXPathBuiltinExists(Uri, Local, Arity, Evaluator.CallerExpression.Profile);
   if Result then
     Exit;
-  if Length(FC.Root.FunctionNames) = 0 then
+  I := FC.FindFunction(Uri, Local, Arity);
+  { the functions of XSLT 3.0 not reported yet }
+  Result := (I >= 0) and not ((I >= XfnCurrent) and (I < XfnFixedCount) and not XsltFixedFunctions[I].Available);
+end;
+
+function XsltTypeAvailable(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Boolean;
+var
+  S, Uri, Local: TLandrixXmlUtf8;
+  Ctx: TLandrixXmlXPathStaticContext;
+begin
+  Result := False;
+  S := Trim8(Evaluator.ItemString(Evaluator.ConvertSequence(Arg, LandrixXmlXPathParseSequenceType('xs:string', nil),
+    'type-available()').Items[0]));
+  { no prefix and no name (Saxon: False, not XTDE1428) }
+  if (Pos8(':', S) = 0) and not ((Length(S) > 2) and (S[1] = 'Q') and (S[2] = '{')) and not IsNCName8(S) then
+    Exit;
+  XsltNameArgument(Evaluator, Arg, 'XTDE1428', 'type-available()', '', Uri, Local);
+  if Uri <> LandrixXmlXPathSchemaNamespace then
+    Exit;
+  { the names element(*, T) takes, and xs:numeric }
+  if Local = 'numeric' then
   begin
-    if Uri <> LandrixXmlXPathFunctionNamespace then
-      Exit;
-    for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
-      if Listed(XsltFixedFunctions[I]) then
-      begin
-        Result := True;
-        Exit;
-      end;
-    for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
-      if Listed(XsltModuleFunctions[I]) then
-      begin
-        Result := True;
-        Exit;
-      end;
+    Result := True;
     Exit;
   end;
-  Result := FC.FindFunction(Uri, Local, Arity) >= 0;
+  Ctx := TLandrixXmlXPathStaticContext.Create;
+  try
+    Ctx.Profile := xppSaxon;
+    try
+      LandrixXmlXPathParseSequenceType('element(*, Q{' + LandrixXmlXPathSchemaNamespace + '}' + Local + ')', Ctx);
+      Result := True;
+    except
+      on E: ELandrixXmlXPathError do
+        if E.Code = xecLimit then
+          raise;
+    end;
+  finally
+    Ctx.Free;
+  end;
+end;
+
+function XsltAvailableSystemProperties: TLandrixXmlXPathSequence;
+var
+  I: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  for I := Low(XsltSystemProperties) to High(XsltSystemProperties) do
+    LandrixXmlXPathAppend(Result, LandrixXmlXPathQNameItem(XsltNamespace, 'xsl',
+      LandrixXmlStringToUtf8(XsltSystemProperties[I].Name)).Items[0]);
 end;
 
 { xsl:strip-space or xsl:preserve-space: its elements attribute, a list

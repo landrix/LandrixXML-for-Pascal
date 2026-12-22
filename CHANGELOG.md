@@ -155,9 +155,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that needs another choice among versions than the highest is left
   out), unless the harness leaves them out for another reason, as
   before.
+- The functions `copy-of()` and `snapshot()` (XSLT 3.0 sections 18.3 and
+  18.4, without streaming): copies of nodes in new trees, for a snapshot
+  with the ancestors (their namespaces and attributes, no other
+  children); other items are returned as they are.
+- `current-output-uri()` (XSLT 3.0 section 25.3.1): the base output URI
+  or the URI of the `xsl:result-document` being evaluated; absent in
+  stylesheet functions, inline functions, global variables and
+  parameters and patterns.
+- `available-system-properties()` (XSLT 3.0 section 20.4.5) and
+  `stream-available()` (section 18.1.3: true when the resource can be
+  parsed up to the start tag of its first element; a later XML error
+  does not count).
+- `type-available()` (XSLT 2.0; XSLT 3.0 section 24.1.4) for the built-in
+  types, also in `use-when`, and `unparsed-entity-uri()` and
+  `unparsed-entity-public-id()` (XSLT 3.0 sections 20.4.2 and 20.4.3,
+  one and two arguments; no DTD is read, so they give the zero-length
+  string); before, these XSLT 1.0 and 2.0 functions were unknown.
+- `function-available()` answers false for `copy-of()`, `snapshot()`,
+  `current-output-uri()`, `available-system-properties()`,
+  `stream-available()` and the two-argument forms of the
+  `unparsed-entity` functions until the processor reports XSLT 3.0
+  (at run time true for `type-available()` and the one-argument
+  `unparsed-entity` functions); they can be called in any stylesheet.
+- The XSLT test cases run with the base output URI
+  `file:///out/NAME.out`.
 
 ### Changed
 
+- `function-available()` in `use-when` answers false for `current()`,
+  `current-group()`, `current-grouping-key()`, `key()`, `regex-group()`
+  and `document()` (one and two arguments), as Saxon does; before, it
+  answered true for them except `document#2`.
 - An initial mode without a source document and without an initial
   template is the error `XTDE0044` (before `XTDE0040`, as for no
   initial template).

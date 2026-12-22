@@ -480,6 +480,14 @@ type
       reads): current() without a current item is XTDE1360 there, as Saxon,
       XPDY0002 elsewhere }
     FInFunction: Boolean;
+    { the current output URI (XSLT 3.0 5.3.4: the base output URI, the URI
+      of the xsl:result-document being evaluated; '' when absent: in
+      stylesheet functions, inline functions, global variables and
+      parameters and patterns) and the lazy depth it was set at (a global
+      evaluated lazily has none) }
+    FOutputUri: TLandrixXmlUtf8;
+    FOutputLazyDepth: Integer;
+    FAnyUriExpr: TLandrixXmlXPathExpression;
     { set by HostCompatible and HostConverted for the Host call they make
       with the converted arguments }
     FArgumentsConverted: Boolean;
@@ -532,6 +540,12 @@ type
     function GenerateId(Node: Integer): TLandrixXmlUtf8;
     function Availability(Evaluator: TLandrixXmlXPathEvaluator; Kind: Integer;
       const NameArg, ArityArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean): TLandrixXmlXPathSequence;
+    function SnapshotNode(Node: Integer): Integer;
+    function StreamAvailable(Evaluator: TLandrixXmlXPathEvaluator;
+      const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function UnparsedEntity(Kind: Integer; const Args: array of TLandrixXmlXPathSequence;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function FormatNumber(const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function UnparsedText(Kind: Integer; const Base: TLandrixXmlUtf8;
       const HrefArg, OtherArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -2530,7 +2544,19 @@ const
     'function(xs:string) as xs:boolean',
     'function(xs:string, xs:integer) as xs:boolean',
     'function(xs:string) as xs:boolean',
-    'function(xs:integer) as xs:string');
+    'function(xs:integer) as xs:string',
+    'function() as item()',
+    'function(item()*) as item()*',
+    'function() as item()',
+    'function(item()*) as item()*',
+    'function() as xs:anyURI?',
+    'function() as xs:QName*',
+    'function(xs:string?) as xs:boolean',
+    'function(xs:string) as xs:boolean',
+    'function(xs:string) as xs:anyURI',
+    'function(xs:string, node()) as xs:anyURI',
+    'function(xs:string) as xs:string',
+    'function(xs:string, node()) as xs:string');
   { the same for the functions of each module (doc, document and the
     others resolve against its base URI) }
   XsltModuleSignatures: array[0..XfnPerModule - 1] of string = (
@@ -2670,6 +2696,7 @@ begin
   end;
   FEvaluator := TLandrixXmlXPathEvaluator.Create(FSource);
   FTrue := TLandrixXmlXPathExpression.Create('true()', nil);
+  FAnyUriExpr := TLandrixXmlXPathExpression.Create('xs:anyURI(.)', nil);
   FNumberExpr := TLandrixXmlXPathExpression.Create('number(.)', nil);
   FDoubleExpr := TLandrixXmlXPathExpression.Create('xs:double(.)', nil);
   FTimes100Expr := TLandrixXmlXPathExpression.Create('. * 100', nil);
@@ -2746,6 +2773,7 @@ begin
   FMemoEntries.Free;
   FEvaluator.Free;
   FTrue.Free;
+  FAnyUriExpr.Free;
   FRoundExpr.Free;
   FNumberExpr.Free;
   FDoubleExpr.Free;
@@ -3226,9 +3254,11 @@ begin
       A);
     Exit;
   end;
-  { every argument a single item, except the values of key() }
+  { every argument a single item, except the values of key() and the
+    sequence of copy-of() and snapshot() }
   for I := 0 to Integer(High(A)) do
-    if not (((Def.Tag = XfnKey2) or (Def.Tag = XfnKey3)) and (I = 1)) then
+    if not (((Def.Tag = XfnKey2) or (Def.Tag = XfnKey3)) and (I = 1)) and (Def.Tag <> XfnCopyOf1) and
+      (Def.Tag <> XfnSnapshot1) then
       A[I] := FirstOf(A[I]);
   case Def.Tag of
     XfnKey2, XfnKey3:
@@ -3241,8 +3271,13 @@ begin
           if (I = 1) or (A[I].Count > 0) then
             A[I] := FirstStringSeq(A[I]);
       end;
-    XfnSystemProperty, XfnFunctionAvailable1, XfnElementAvailable, XfnFunctionAvailable2:
+    XfnSystemProperty, XfnFunctionAvailable1, XfnElementAvailable, XfnFunctionAvailable2, XfnTypeAvailable,
+    XfnUnparsedEntityUri1, XfnUnparsedEntityUri2, XfnUnparsedEntityPublicId1, XfnUnparsedEntityPublicId2:
       A[0] := FirstStringSeq(A[0]);
+    XfnStreamAvailable:
+      { the URI stays empty if it is }
+      if A[0].Count > 0 then
+        A[0] := FirstStringSeq(A[0]);
     XfnFormatDateTime2, XfnFormatDateTime5, XfnFormatDate2, XfnFormatDate5, XfnFormatTime2, XfnFormatTime5:
       { the picture a string; language, calendar and place too, but they
         stay empty if they are }
@@ -3296,6 +3331,7 @@ var
   SavedRegex, SavedInFunction: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
+  SavedOutputUri: TLandrixXmlUtf8;
 begin
   SavedTunnel := nil;
   Result := LandrixXmlXPathEmpty;
@@ -3366,6 +3402,44 @@ begin
       end;
     XfnKey2, XfnKey3:
       Result := KeyFunction(Args, Focus);
+    XfnCopyOf0, XfnSnapshot0:
+      begin
+        { the context item }
+        if Focus.Node >= 0 then
+          Arg := LandrixXmlXPathNodeItem(Focus.Node)
+        else if Focus.Item.Count > 0 then
+          Arg := Focus.Item
+        else if Def.Tag = XfnCopyOf0 then
+          raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'copy-of(): there is no context item')
+        else
+          raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'snapshot(): there is no context item');
+        Result := CopyOf(Arg, Def.Tag = XfnSnapshot0);
+      end;
+    XfnCopyOf1, XfnSnapshot1:
+      if High(Args) >= 0 then
+        Result := CopyOf(Args[0], Def.Tag = XfnSnapshot1);
+    XfnCurrentOutputUri:
+      { absent in the body of an inline function and in a global variable
+        evaluated lazily (stylesheet functions, global variables with a
+        sequence constructor and patterns clear FOutputUri) }
+      if (FOutputUri <> '') and not Evaluator.InlineHostCall and (Evaluator.LazyDepth = FOutputLazyDepth) then
+        Result := FEvaluator.EvaluateInFocus(FAnyUriExpr,
+          ItemFocus(LandrixXmlXPathStringItem(FOutputUri).Items[0], 1, 1));
+    XfnAvailableSystemProperties:
+      Result := XsltAvailableSystemProperties;
+    XfnStreamAvailable:
+      if High(Args) >= 0 then
+        Result := StreamAvailable(Evaluator, Args[0]);
+    XfnUnparsedEntityUri1, XfnUnparsedEntityUri2, XfnUnparsedEntityPublicId1, XfnUnparsedEntityPublicId2:
+      Result := UnparsedEntity(Def.Tag, Args, Focus);
+    XfnTypeAvailable:
+      if High(Args) >= 0 then
+      begin
+        if XsltTypeAvailable(Evaluator, Args[0]) then
+          Result := Evaluator.EvaluateInFocus(FTrue, NoFocus)
+        else
+          Result := Evaluator.EvaluateInFocus(FFalse, NoFocus);
+      end;
     { the arguments one by one (see UnparsedText) }
     XfnFunctionAvailable2:
       Result := Availability(Evaluator, Def.Tag, Args[0], Args[1]);
@@ -3428,6 +3502,8 @@ begin
         FRegexActive := False;
         SavedInFunction := FInFunction;
         FInFunction := False;
+        SavedOutputUri := FOutputUri;
+        FOutputUri := '';
         SavedRule := FRule;
         FRule := nil;
         SavedTunnel := FTunnel;
@@ -3442,6 +3518,7 @@ begin
           FCurrent := SavedCurrent;
           FRegexActive := SavedRegex;
           FInFunction := SavedInFunction;
+          FOutputUri := SavedOutputUri;
           FRule := SavedRule;
           FTunnel := SavedTunnel;
         end;
@@ -3882,6 +3959,215 @@ begin
       Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, XsltArityArgument(Evaluator, ArityArg))
     else
       Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, -1);
+  end;
+  if Found then
+    Result := Evaluator.EvaluateInFocus(FTrue, NoFocus)
+  else
+    Result := Evaluator.EvaluateInFocus(FFalse, NoFocus);
+end;
+
+{ copy-of() and snapshot() (XSLT 3.0 18.3, 18.4, without streaming): a
+  node copied as xsl:copy-of copies it (copy-namespaces="yes"; a new tree
+  per node, also for two copies of one node), for snapshot() with its
+  ancestors (SnapshotNode); any other item as it is (an array with the
+  nodes it holds, as xsl:copy-of). No accumulator values are copied (there
+  are no accumulators). }
+function TRun.CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean): TLandrixXmlXPathSequence;
+var
+  Seq: TSequenceReceiver;
+  I: Integer;
+  SavedNoNamespaces: Boolean;
+begin
+  Result := LandrixXmlXPathEmpty;
+  SavedNoNamespaces := FNoNamespaces;
+  FNoNamespaces := False;
+  Seq := TSequenceReceiver.Create(Self);
+  try
+    { a copied xml:base resolved against the static base URI of the call,
+      as for xsl:copy-of (see TSequenceReceiver.CopyItem) }
+    if FEvaluator.CallerExpression <> nil then
+      Seq.SetCopyBase(FEvaluator.CallerExpression.BaseUri);
+    for I := 0 to Input.Count - 1 do
+      if Snapshot and (Input.Items[I].Kind = xikNode) then
+        Seq.AddItem(LandrixXmlXPathNodeItem(SnapshotNode(Input.Items[I].Node)).Items[0])
+      else
+        Seq.Item(Input.Items[I], True);
+    Result := Seq.Items;
+  finally
+    Seq.Free;
+    FNoNamespaces := SavedNoNamespaces;
+  end;
+end;
+
+{ snapshot() of one node (XSLT 3.0 18.4): a new tree with a copy of each
+  ancestor (its name, namespaces and attributes, no other children) and a
+  deep copy of the node below its parent's copy; the copy of the node
+  returned (of an attribute: the attribute of the parent's copy). A node
+  without a parent: a deep copy. The base URIs are those of the
+  originals (the tree's, with the xml:base attributes of the copied
+  ancestors). }
+function TRun.SnapshotNode(Node: Integer): Integer;
+var
+  Tree, T: TLandrixXmlXPathTree;
+  R: TTreeReceiver;
+  B, L, P, I, A, Cur, Levels: Integer;
+  Chain: array of Integer;
+  IsDoc: Boolean;
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+  Copied: TLandrixXmlXPathSequence;
+begin
+  Tree := FEvaluator.TreeOfNode(Node, B);
+  L := Node - B;
+  P := Tree.Parent[L];
+  if P < 0 then
+  begin
+    Copied := CopyOf(LandrixXmlXPathNodeItem(Node), False);
+    Result := Copied.Items[0].Node;
+    Exit;
+  end;
+  Chain := nil;
+  while P >= 0 do
+  begin
+    SetLength(Chain, Length(Chain) + 1);
+    Chain[High(Chain)] := P;
+    P := Tree.Parent[P];
+  end;
+  IsDoc := Tree.Kind[Chain[High(Chain)]] = xnkDocument;
+  T := TLandrixXmlXPathTree.Create;
+  try
+    T.BeginBuild(IsDoc);
+    R := TTreeReceiver.Create(Self, T, IsDoc);
+    try
+      Levels := 0;
+      for I := Integer(Length(Chain)) - 1 downto 0 do
+      begin
+        A := Chain[I];
+        if Tree.Kind[A] <> xnkElement then
+          Continue;
+        R.StartElement(Tree.NamespaceUriUtf8(A), Tree.PrefixUtf8(A), Tree.LocalNameUtf8(A));
+        Inc(Levels);
+        Tree.InScopeNamespacesUtf8(A, Prefixes, Uris);
+        for P := 0 to Integer(Length(Prefixes)) - 1 do
+          if Prefixes[P] <> 'xml' then
+            R.NamespaceNode(Prefixes[P], Uris[P]);
+        for P := A + 1 to A + Tree.AttributeCount[A] do
+          R.Attribute(Tree.NamespaceUriUtf8(P), Tree.PrefixUtf8(P), Tree.LocalNameUtf8(P), Tree.ValueUtf8(P));
+      end;
+      if Tree.Kind[L] <> xnkAttribute then
+        CopyNode(Node, R);
+      for I := 1 to Levels do
+        R.EndElement;
+      R.Finish;
+    finally
+      R.Free;
+    end;
+    { the base URIs of the originals (XSLT 3.0 18.4). Saxon difference:
+      snapshot-relative-base }
+    T.BaseUri := Tree.BaseUri;
+  except
+    T.Free;
+    raise;
+  end;
+  B := AddTree(T);
+  { down the copied ancestors (one child each) to the parent's copy }
+  Cur := 0;
+  if not IsDoc then
+    Dec(Levels);
+  for I := 1 to Levels do
+    Cur := T.FirstChild(Cur);
+  if Tree.Kind[L] = xnkAttribute then
+  begin
+    for A := Cur + 1 to Cur + T.AttributeCount[Cur] do
+      if (T.LocalNameUtf8(A) = Tree.LocalNameUtf8(L)) and (T.NamespaceUriUtf8(A) = Tree.NamespaceUriUtf8(L)) then
+      begin
+        Result := B + A;
+        Exit;
+      end;
+    raise ELandrixXmlError.CreateCode(xecGeneral, 'snapshot(): the copied attribute was not found');
+  end;
+  Result := B + T.FirstChild(Cur);
+end;
+
+{ unparsed-entity-uri() and unparsed-entity-public-id() (XSLT 3.0
+  20.4.2, 20.4.3): the document is the root of the context node or of
+  the second argument (XTDE1370, XTDE1380 if it is no document node or
+  there is no context node); no DTD is read, so no document has an
+  unparsed entity: the zero-length xs:anyURI or string }
+function TRun.UnparsedEntity(Kind: Integer; const Args: array of TLandrixXmlXPathSequence;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  Node, B: Integer;
+  Code, Name: string;
+  Tree: TLandrixXmlXPathTree;
+begin
+  if (Kind = XfnUnparsedEntityUri1) or (Kind = XfnUnparsedEntityUri2) then
+  begin
+    Code := 'XTDE1370';
+    Name := 'unparsed-entity-uri()';
+  end
+  else
+  begin
+    Code := 'XTDE1380';
+    Name := 'unparsed-entity-public-id()';
+  end;
+  Node := -1;
+  if (Kind = XfnUnparsedEntityUri2) or (Kind = XfnUnparsedEntityPublicId2) then
+  begin
+    if (High(Args) >= 1) and (Args[1].Count = 1) and (Args[1].Items[0].Kind = xikNode) then
+      Node := Args[1].Items[0].Node;
+  end
+  else
+    Node := Focus.Node;
+  if Node < 0 then
+    raise ELandrixXmlXPathError.CreateXPath(Code, Name + ': there is no context node');
+  Tree := FEvaluator.TreeOfNode(Node, B);
+  if Tree.Kind[0] <> xnkDocument then
+    raise ELandrixXmlXPathError.CreateXPath(Code, Name + ': the root of the node is no document node');
+  if Code = 'XTDE1370' then
+    Result := FEvaluator.EvaluateInFocus(FAnyUriExpr, ItemFocus(LandrixXmlXPathStringItem('').Items[0], 1, 1))
+  else
+    Result := LandrixXmlXPathStringItem('');
+end;
+
+{ stream-available() (XSLT 3.0 18.1.3): True if the resource can be read
+  as XML up to the start tag of its first element (a later error in it
+  does not count; as Saxon: tests/data/xslt stream-available), the URI
+  resolved against the static base URI of the call; False for the empty
+  sequence }
+function TRun.StreamAvailable(Evaluator: TLandrixXmlXPathEvaluator;
+  const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Href, Base, Uri: TLandrixXmlUtf8;
+  Content: TStream;
+  Reader: TLandrixXmlReader;
+  Found: Boolean;
+begin
+  Found := False;
+  if Arg.Count > 0 then
+  begin
+    Href := Evaluator.ItemString(Arg.Items[0]);
+    Base := '';
+    if Evaluator.CallerExpression <> nil then
+      Base := Evaluator.CallerExpression.BaseUri;
+    if OpenResource(xrkDocument, Base, Href, Uri, Content) then
+      try
+        Reader := TLandrixXmlReader.Create;
+        try
+          try
+            Reader.LoadFromStream(Content);
+            while not Found and Reader.Read do
+              Found := Reader.TokenType = xttStartElement;
+          except
+            on E: ELandrixXmlError do
+              if E.Code = xecLimit then
+                raise;
+          end;
+        finally
+          Reader.Free;
+        end;
+      finally
+        Content.Free;
+      end;
   end;
   if Found then
     Result := Evaluator.EvaluateInFocus(FTrue, NoFocus)
@@ -4667,6 +4953,7 @@ var
   SavedTunnel: TSuppliedArray;
   Key: string;
   Entry: TMemoEntry;
+  SavedOutputUri: TLandrixXmlUtf8;
 begin
   if FTemplateDepth >= FSettings.MaxTemplateDepth then
     raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'templates and functions nested deeper than ' +
@@ -4689,6 +4976,8 @@ begin
   FTemporary := True;
   SavedInFunction := FInFunction;
   FInFunction := True;
+  SavedOutputUri := FOutputUri;
+  FOutputUri := '';
   SavedTunnel := FTunnel;
   FTunnel := nil;
   FEvaluator.PushFrame(T.FrameSize);
@@ -4778,6 +5067,7 @@ begin
     FRule := SavedRule;
     FTemporary := SavedTemporary;
     FInFunction := SavedInFunction;
+    FOutputUri := SavedOutputUri;
     FTunnel := SavedTunnel;
     Dec(FTemplateDepth);
   end;
@@ -5241,6 +5531,7 @@ var
   Seq: TSequenceReceiver;
   I, Index: Integer;
   Principal, Added: Boolean;
+  SavedOutputUri: TLandrixXmlUtf8;
 begin
   { also inside xsl:attribute (Saxon: XTDE1490). Saxon difference:
     result-document-in-attribute }
@@ -5343,42 +5634,49 @@ begin
     { in the order the instructions start (a nested one comes after) }
     Index := Integer(FResults.Count);
     T := TLandrixXmlXPathTree.Create;
-    if IsRawMethod(Props) and (not Principal or (FSettings.OutputProps <> nil)) then
-    begin
-      { the json and adaptive methods: the raw result serialized now (maps
-        and arrays need the evaluator), the tree holds the text (not for
-        the principal result of TransformToTree, a tree as the implicit
-        one) }
-      Seq := TSequenceReceiver.Create(Self);
-      try
-        Seq.BaseUri := Instr.BaseUri;
-        Exec(Instr.Body, Focus, Mode, Seq);
-        { a serialization error at the xsl:result-document }
+    { the current output URI of the body (XSLT 3.0 5.3.4) }
+    SavedOutputUri := FOutputUri;
+    FOutputUri := Uri;
+    try
+      if IsRawMethod(Props) and (not Principal or (FSettings.OutputProps <> nil)) then
+      begin
+        { the json and adaptive methods: the raw result serialized now (maps
+          and arrays need the evaluator), the tree holds the text (not for
+          the principal result of TransformToTree, a tree as the implicit
+          one) }
+        Seq := TSequenceReceiver.Create(Self);
         try
-          V := LandrixXmlXPathSerializeSequence(FEvaluator, Seq.Items, Props);
-        except
-          on E: ELandrixXmlXsltError do
-            raise;
-          on E: ELandrixXmlXPathError do
-            Located(Instr, E);
+          Seq.BaseUri := Instr.BaseUri;
+          Exec(Instr.Body, Focus, Mode, Seq);
+          { a serialization error at the xsl:result-document }
+          try
+            V := LandrixXmlXPathSerializeSequence(FEvaluator, Seq.Items, Props);
+          except
+            on E: ELandrixXmlXsltError do
+              raise;
+            on E: ELandrixXmlXPathError do
+              Located(Instr, E);
+          end;
+        finally
+          Seq.Free;
         end;
-      finally
-        Seq.Free;
+        TextTree(T, V);
+      end
+      else
+      begin
+        T.BeginBuild(True);
+        R := TTreeReceiver.Create(Self, T, True);
+        try
+          R.FRawProps := Props;
+          R.FFinalTree := True;
+          Exec(Instr.Body, Focus, Mode, R);
+          R.Finish;
+        finally
+          R.Free;
+        end;
       end;
-      TextTree(T, V);
-    end
-    else
-    begin
-      T.BeginBuild(True);
-      R := TTreeReceiver.Create(Self, T, True);
-      try
-        R.FRawProps := Props;
-        R.FFinalTree := True;
-        Exec(Instr.Body, Focus, Mode, R);
-        R.Finish;
-      finally
-        R.Free;
-      end;
+    finally
+      FOutputUri := SavedOutputUri;
     end;
     T.BaseUri := Uri;
     if Principal then
@@ -5939,13 +6237,18 @@ end;
 function TRun.PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
 var
   Saved: Boolean;
+  SavedOutputUri: TLandrixXmlUtf8;
 begin
   Saved := FRegexActive;
   FRegexActive := False;
+  { no current output URI in a pattern (XSLT 3.0 5.3.4) }
+  SavedOutputUri := FOutputUri;
+  FOutputUri := '';
   try
     Result := FEvaluator.MatchesPattern(Expr, Node, Relative);
   finally
     FRegexActive := Saved;
+    FOutputUri := SavedOutputUri;
   end;
 end;
 
@@ -8344,6 +8647,8 @@ var
 begin
   FStackBase := @R;
   FEvaluator.StackBase := PAnsiChar(FStackBase);
+  FOutputUri := FSettings.BaseOutputUri;
+  FOutputLazyDepth := FEvaluator.LazyDepth;
   BindGlobals;
   Params := nil;
   R := nil;

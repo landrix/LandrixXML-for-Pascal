@@ -8,7 +8,9 @@ writes the output to NAME.out, or the error code to NAME.err. The time zone
 is UTC, as the processor's default implicit time zone. The replacement
 <doc/> lies in a temporary folder and the test runner loads it without a
 base URI, so a case without NAME.xml must not show the base URI of its
-source document (base-uri(/), document-uri(/)).
+source document (base-uri(/), document-uri(/)). Saxon writes the output
+to a file NAME.out, the test runner gives file:///out/NAME.out as the
+base output URI: a case shows only the end of current-output-uri().
 
 A case may have parameters in NAME.params, one per line in Saxon's
 command line form: NAME=VALUE (a string) or ?NAME=EXPR (an XPath
