@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `tools/xslt-crosscheck.py` takes the Peppol examples from the Peppol
+  BIS Billing release 3.1.0; the configuration that validates them is
+  still 3.0.21, the newest one.
+
 ## Releases
 
 - [0.6.4](docs/changelog/0.6.4.md) - 2026-12-23

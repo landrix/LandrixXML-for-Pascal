@@ -30,7 +30,7 @@ The configurations and their documents (all pinned by SHA-256):
   xrechnung  validator-configuration-xrechnung 2026-08-31 and the KoSIT
              XRechnung test suite (both from tools/run-kosit-suite.py)
   bis        validator-configuration-bis 3.0.21 and the examples of
-             peppol-bis-invoice-3 (the commit of the Peppol rules)
+             peppol-bis-invoice-3 release 3.1.0
   zugferd    validator-configuration-zugferd 2.6 and the CII instances
              of the KoSIT test suite with the XRechnung profile replaced by
              ZUGFeRD's EN16931 (Comfort) and Extended profiles in turn
@@ -101,15 +101,15 @@ CONFIGS = {
 }
 CONFIG_NAMES = ("xrechnung", "bis", "zugferd")
 PEPPOL = ("https://raw.githubusercontent.com/OpenPEPPOL/peppol-bis-invoice-3/"
-          "806866bd2bd91d7e9623b68f08164e8fbe9e67a0/rules/examples/")
+          "35f81dfd97a01043af84e4c546686fd6ff824877/rules/examples/")
 PEPPOL_EXAMPLES = [
     ("Allowance-example.xml", "aa3df18eb8c634624637eb229891d989c5cfb7cd0d08894ff8e58c58f247ea5b"),
     ("Vat-category-S.xml", "59f96ae9a77ed3eda4ac17f499994fbd1b050432edf3bb8c117d7f3bca8d5f95"),
-    ("base-creditnote-correction.xml", "08e0ad82e0dbe7e16d7533c01761843343a56954ea24881d0f7f1cce06f8879e"),
-    ("base-example.xml", "1b7cc3ff1834c8963f2c93f30f171b58002cbf0b2c52dc8765e7e83aebb9f7c9"),
-    ("base-example_profile02.xml", "97e9dd5fc1747a9a2447b38bae8d1de3317d2636714369bdd99ba7dd1fb0ee1a"),
-    ("base-negative-inv-correction.xml", "000781ee8cb7794a140bb1308f7f7a2c9ded3623571b4297aef38423971ab5a4"),
-    ("sales-order-example.xml", "cdb84e4ce1a770f6e4a8949dcbe37493bc37aeded5232b592a1a48feb221a504"),
+    ("base-creditnote-correction.xml", "f21ceeb2e900c5674c3267576e34c99683554a078b480a155f11aa764bb04697"),
+    ("base-example.xml", "3a906a0ae772cd5d4273397516437622f85e6af755c1024de4994435f5edfb2d"),
+    ("base-example_profile02.xml", "68b949549a9f87806028f537bd0ab2c31b2f890c598cddabdacb5ba234805842"),
+    ("base-negative-inv-correction.xml", "3a44aa023e7a597d4ab5e6c7cb2271a5f54f6f591e236f45bbc96b2808c8eae9"),
+    ("sales-order-example.xml", "566312b61eeeb7b82c1462eeeae9dc1a8dabfde4c08d42a1980dcaf506eaea2d"),
     ("vat-category-E.xml", "4f2f20de65a8c088bba6c43177c75b5066bf30f54b996bc1729a82097a6591db"),
     ("vat-category-O.xml", "212c4eede960a775f8e79dca6cd6430e6f8c105560fbfdeaa03d5e6587eaa1ec"),
     ("vat-category-Z.xml", "fed3f3f393591e1c628f2da4a3aa77e8c66e4ed8ed4368e18837782beab60daa"),
