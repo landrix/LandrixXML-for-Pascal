@@ -7,6 +7,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- XPath 3.1 (profile `xppSaxon`, so also XSLT and Schematron): the
+  functions `fn:apply` (FOAP0001 if the array has not as many members as
+  the function has parameters), `fn:parse-ietf-date` (the grammar of
+  F&O 3.1 section 9.9.1, FORG0010 for other input), `fn:collation-key`
+  (code point collation only, FOCH0002 for another one; the key is the
+  UTF-8 form of the string as `xs:base64Binary`), `fn:element-with-id`
+  (as `fn:id`: the IDs are the `xml:id` attributes; also as the start of
+  an XSLT pattern), `fn:default-language` (always `en`, no locale is
+  read), `fn:environment-variable` and
+  `fn:available-environment-variables` (the environment of the process
+  is never shown: the empty sequence), `fn:uri-collection` (no
+  collections, the errors of `fn:collection`), and `fn:nilled` and
+  `fn:document-uri` without an argument (the context item). All of
+  them also as named function references and through
+  `fn:function-lookup`. `parse-ietf-date` follows the grammar where
+  Saxon does not: seconds with a fraction may end the input, and the
+  year `0000` is FORG0010 (no year 0 in `xs:dateTime` here; Saxon gives
+  the year -0001). Cases checked with Saxon:
+  `tests/data/xpath/functions31`.
+
 ### Changed
 
 - `tools/xslt-crosscheck.py` takes the Peppol examples from the Peppol

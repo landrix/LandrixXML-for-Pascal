@@ -1,0 +1,26 @@
+; Saxon difference: ietf-date-fraction. Seconds with a fraction may end
+; the input (F&O 3.1 section 9.9.1, the production "seconds");
+; expected.txt holds Saxon's result, FORG0010.
+# parse-ietf-date('01 sep 2023 17:00:00.5')
+xs:dateTime 2023-09-01T17:00:00.5Z
+# parse-ietf-date('01 sep 2023 17:00:00.5 ')
+xs:dateTime 2023-09-01T17:00:00.5Z
+# parse-ietf-date('01 sep 2023 24:00:00.000')
+xs:dateTime 2023-09-02T00:00:00Z
+# parse-ietf-date('01 sep 2023 23:59:59.999999999')
+xs:dateTime 2023-09-01T23:59:59.999999999Z
+# parse-ietf-date('1 feb 2024 23:59:59.100')
+xs:dateTime 2024-02-01T23:59:59.1Z
+; Saxon difference: ietf-date-year-zero. The year 0000 is treated as
+; given, and xs:dateTime has no year 0 here: FORG0010; expected.txt
+; holds Saxon's results, the year -0001.
+# parse-ietf-date('1 feb 0000 23:59')
+error FORG0010
+# parse-ietf-date('28 feb 0000 23:59 EST')
+error FORG0010
+# parse-ietf-date('1 jan 0000 00:00')
+error FORG0010
+# year-from-dateTime(parse-ietf-date('1 jan 0000 00:00'))
+error FORG0010
+# parse-ietf-date('31 dec 0000 24:00')
+error FORG0010

@@ -18,10 +18,6 @@
 # Parameter names are those of F&O 3.1 in both profiles (also in the
 # xpath20 rows, which differ in types, result or properties).
 
-# not implemented yet
-omit	fn:document-uri#0
-omit	fn:nilled#0
-
 # forms new in XPath 3.0 or 3.1
 saxon	fn:round#2
 saxon	fn:string-join#1
@@ -29,6 +25,8 @@ saxon	fn:node-name#0
 saxon	fn:trace#1
 saxon	fn:tokenize#1
 saxon	fn:data#0
+saxon	fn:document-uri#0
+saxon	fn:nilled#0
 
 # functions new in XPath 3.0 or 3.1
 saxon	fn:format-number
@@ -107,6 +105,14 @@ saxon	fn:json-doc
 saxon	fn:json-to-xml
 saxon	fn:xml-to-json
 saxon	fn:random-number-generator
+saxon	fn:apply
+saxon	fn:default-language
+saxon	fn:environment-variable
+saxon	fn:available-environment-variables
+saxon	fn:element-with-id
+saxon	fn:collation-key
+saxon	fn:parse-ietf-date
+saxon	fn:uri-collection
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-

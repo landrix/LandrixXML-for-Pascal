@@ -8905,7 +8905,8 @@ begin
           if not (X.Nodes[N.Children[J]].Kind in [xakString, xakInteger, xakDecimal, xakDouble, xakVariable]) then
             Exit;
         if N.Op >= 0 then
-          Result := (N.Op = Ord(xfnId)) or (N.Op = Ord(xfnRoot)) or (N.Op = Ord(xfnDoc))
+          Result := (N.Op = Ord(xfnId)) or (N.Op = Ord(xfnElementWithId)) or (N.Op = Ord(xfnRoot)) or
+            (N.Op = Ord(xfnDoc))
         else
         begin
           { the functions of the stylesheet's context, in the order
@@ -8949,7 +8950,7 @@ begin
   else if Copy(StripSpace(B), 1, 14) = 'document-node(' then
     B := '/self::' + B;
   if (B[1] = '/') or (B[1] = '$') or (Copy(B, 1, 3) = 'id(') or (Copy(B, 1, 4) = 'key(') or
-    (Copy(B, 1, 4) = 'doc(') or (Copy(B, 1, 5) = 'root(') then
+    (Copy(B, 1, 4) = 'doc(') or (Copy(B, 1, 5) = 'root(') or (Copy(B, 1, 16) = 'element-with-id(') then
   begin
     Text := B;
     Relative := False;

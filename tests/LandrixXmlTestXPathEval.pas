@@ -298,10 +298,11 @@ var
   SR: TSearchRec;
   Names: TStringList;
   I, Checked, CheckedMaps, CheckedArrays, CheckedJson, CheckedSerialize, CheckedParams: Integer;
-  CheckedAdaptive, CheckedSuppress, CheckedValues, CheckedCase: Integer;
+  CheckedAdaptive, CheckedSuppress, CheckedValues, CheckedCase, CheckedIetf: Integer;
 begin
   CheckedValues := 0;
   CheckedCase := 0;
+  CheckedIetf := 0;
   CheckedMaps := 0;
   CheckedSerialize := 0;
   CheckedParams := 0;
@@ -345,6 +346,8 @@ begin
         CheckedValues := RunFolder(Names[I])
       else if Names[I] = 'regexcase' then
         CheckedCase := RunFolder(Names[I])
+      else if Names[I] = 'functions31' then
+        CheckedIetf := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -371,6 +374,8 @@ begin
     CheckEquals(24, CheckedValues, 'exactvalues: the cases of ours.txt checked (marks double-to-integer, ' +
       'float-rounding, seconds-component)');
     CheckEquals(12, CheckedCase, 'regexcase: the cases of ours.txt checked (mark regex-class-case)');
+    CheckEquals(10, CheckedIetf, 'functions31: the cases of ours.txt checked (marks ietf-date-fraction, ' +
+      'ietf-date-year-zero)');
   finally
     Names.Free;
   end;
@@ -2433,6 +2438,75 @@ begin
     end;
   finally
     Evaluator.Free;
+    Tree.Free;
+  end;
+end;
+
+{ The XPath 3.1 functions whose results are implementation-defined or
+  where this library has a limit of its own (tests/data/xpath/functions31
+  holds the cases checked with Saxon): the default language is always
+  'en', no environment variable is shown, the fractional seconds of
+  parse-ietf-date() are kept as those of xs:dateTime, and the context
+  item forms are evaluated again for every context node. }
+procedure TestFunctions31;
+const
+  Cases: array[0..15, 0..1] of string = (
+    ('default-language()', 'xs:language en'),
+    ('default-language#0()', 'xs:language en'),
+    ('function-lookup(QName("http://www.w3.org/2005/xpath-functions", "default-language"), 0)()', 'xs:language en'),
+    ('count(environment-variable("PATH"))', 'xs:integer 0'),
+    ('count(environment-variable("Path"))', 'xs:integer 0'),
+    ('count(environment-variable#1("PATH"))', 'xs:integer 0'),
+    ('environment-variable(())', 'error XPTY0004'),
+    ('count(available-environment-variables())', 'xs:integer 0'),
+    ('count(available-environment-variables#0())', 'xs:integer 0'),
+    ('parse-ietf-date("1 feb 2024 10:00:00.1234567890123 GMT")', 'xs:dateTime 2024-02-01T10:00:00.1234567890123Z'),
+    ('parse-ietf-date("29 feb 0000 10:00")', 'error FORG0010'),
+    ('collation-key("a", "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive")',
+    'error FOCH0002'),
+    ('uri-collection("http://example.com/c")', 'error FODC0002'),
+    ('count(//*[nilled() = false()])', 'xs:integer 3'),
+    ('for $n in //* return count($n/element-with-id("x"))', 'xs:integer 1 | xs:integer 1 | xs:integer 1'),
+    ('apply(function($x) { $x }, [.]) is /', 'xs:boolean true'));
+  NewForms: array[0..9] of string = ('nilled()', 'document-uri()', 'apply(1, 2)', 'default-language()',
+    'environment-variable("a")', 'available-environment-variables()', 'element-with-id("x")',
+    'collation-key("a")', 'parse-ietf-date("1 feb 2024 10:00")', 'uri-collection()');
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Expr: TLandrixXmlXPathExpression;
+  I: Integer;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Evaluator := nil;
+  Expr := nil;
+  try
+    Tree.LoadFromUtf8('<r xml:id="r"><a xml:id="x"/><b/></r>');
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    for I := 0 to High(Cases) do
+      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppSaxon, Evaluator), Cases[I][0]);
+    { XPath 3.0 and 3.1 only }
+    for I := 0 to High(NewForms) do
+      CheckEqualsUtf8('error XPST0017', ProfileResult(U(NewForms[I]), xppXPath20, Evaluator), NewForms[I] + ' (XPath 2.0)');
+    { one expression on the document node (0) and on r (1): no value of
+      the first evaluation is kept for the second }
+    Context.Profile := xppSaxon;
+    Expr := TLandrixXmlXPathExpression.Create('count(nilled()), count(element-with-id("x")/..[. is root()/*])',
+      Context);
+    CheckEqualsStr('0 1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'nilled() of the document node');
+    CheckEqualsStr('1 1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 1)), 'nilled() of an element');
+    CheckEqualsStr('0 1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'nilled() of the document again');
+    Expr.Free;
+    Expr := nil;
+    Expr := TLandrixXmlXPathExpression.Create('let $f := nilled#0 return count($f())', Context);
+    CheckEqualsStr('0', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'nilled#0 of the document node');
+    CheckEqualsStr('1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 1)), 'nilled#0 of an element');
+  finally
+    Expr.Free;
+    Evaluator.Free;
+    Context.Free;
     Tree.Free;
   end;
 end;
@@ -5227,6 +5301,7 @@ begin
   RegisterTest('XPathEval.MixedProfiles', TestMixedProfiles);
   RegisterTest('XPathEval.Profiles', TestProfiles);
   RegisterTest('XPathEval.SameInBothProfiles', TestSameInBothProfiles);
+  RegisterTest('XPathEval.Functions31', TestFunctions31);
   RegisterTest('XPathEval.XPath10Compatible', TestXPath10Compatible);
   RegisterTest('XPathEval.ReviewEdges', TestEvaluatorReviewEdges);
   RegisterTest('XPathEval.FunctionReviewEdges', TestFunctionReviewEdges);

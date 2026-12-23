@@ -65,6 +65,7 @@ accessor/accessor-029 pass
 accessor/accessor-030 pass
 accessor/accessor-031 pass
 accessor/accessor-032 pass
+accessor/accessor-033 pass
 accessor/accessor-035 pass
 accessor/accessor-036 pass
 accumulator/accumulator-001 pass
@@ -2572,6 +2573,7 @@ function-available/function-available-1011 pass
 function-available/function-available-1015 pass
 function-available/function-available-1016 pass
 function-available/function-available-1017 pass
+function-available/function-available-1018 pass
 function-lookup/function-lookup-001 pass
 function-lookup/function-lookup-002 pass
 function-lookup/function-lookup-003 pass
@@ -2579,6 +2581,7 @@ function-lookup/function-lookup-004 pass
 function-lookup/function-lookup-005 pass
 function-lookup/function-lookup-006 pass
 function-lookup/function-lookup-007 pass
+function-lookup/function-lookup-008 pass
 function/function-0001 pass
 function/function-0002 pass
 function/function-0003 pass
@@ -2652,6 +2655,9 @@ function/function-1101 pass
 function/function-1201 pass
 function/function-1301 pass
 function/function-1401 pass
+function/function-1501 pass
+function/function-1601 pass
+function/function-2001 pass
 function/function-2101 pass
 function/function-2102 pass
 function/function-2103 pass

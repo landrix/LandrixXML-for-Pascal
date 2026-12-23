@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <with-id>x</with-id>
+   <child>one</child>
+   <other>two</other>
+   <a/>
+   <descendant>three</descendant>
+   <a/>
+   <other>four</other>
+</out>

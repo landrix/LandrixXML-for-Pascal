@@ -3643,6 +3643,341 @@ begin
     Result := SingleSeq(FunctionRefItem(Node, Context, Position, Size, ContextItem));
 end;
 
+{ fn:collation-key for the code point collation: the octets of the UTF-8
+  form as xs:base64Binary. Two keys are equal exactly for equal strings
+  and compare as the code points of the strings do. }
+function CodepointCollationKey(const S: TLandrixXmlUtf8): TLandrixXmlXPathItem;
+const
+  HexDigits: array[0..15] of AnsiChar = '0123456789ABCDEF';
+var
+  Hex: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  Hex := '';
+  SetLength(Hex, 2 * Length(S));
+  for I := 1 to Length(S) do
+  begin
+    Hex[2 * I - 1] := HexDigits[Ord(S[I]) shr 4];
+    Hex[2 * I] := HexDigits[Ord(S[I]) and 15];
+  end;
+  Result := StringItem(xikBase64Binary, HexToBase64(Hex));
+end;
+
+{ fn:parse-ietf-date (F&O 3.1 section 9.9.1): the formats of RFC 822,
+  RFC 850, RFC 1123 and of asctime() as one grammar,
+
+    input    ::= S? (dayname ","? S)? ((datespec S time) | asctime) S?
+    datespec ::= daynum dsep monthname dsep year
+    asctime  ::= monthname dsep daynum S time S year
+    dsep     ::= S | (S? "-" S?)
+    time     ::= hours ":" minutes (":" seconds ("." digit+)?)? (S? timezone)?
+    timezone ::= tzname | tzoffset (S? "(" S? tzname S? ")")?
+    tzoffset ::= ("+" | "-") digit digit? ":"? (digit digit)?
+
+  with names in any case; the day name is not compared with the date, a
+  year of two digits is one of 1900 to 1999, no time zone means UTC.
+  FORG0010 for anything else. Seconds with a fraction may end the input
+  (the production "seconds"; Saxon raises FORG0010 for them at the end
+  of the datespec form. Saxon difference: ietf-date-fraction). The year
+  0000 is "treated as given", and xs:dateTime has no year 0 here:
+  FORG0010 (Saxon gives the year -0001. Saxon difference:
+  ietf-date-year-zero). }
+function ParseIetfDate(const S: TLandrixXmlUtf8): TLandrixXmlXPathItem;
+const
+  DayNames: array[0..13] of string = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'monday', 'tuesday',
+    'wednesday', 'thursday', 'friday', 'saturday', 'sunday');
+  MonthNames: array[1..12] of string = ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct',
+    'nov', 'dec');
+  ZoneNames: array[0..10] of string = ('ut', 'utc', 'gmt', 'est', 'edt', 'cst', 'cdt', 'mst', 'mdt', 'pst', 'pdt');
+  ZoneHours: array[0..10] of Integer = (0, 0, 0, -5, -4, -6, -5, -7, -6, -8, -7);
+var
+  P, L, I, N, Day, Month, Year, Hour, Minute, Second, Zone, ZoneMinutes: Integer;
+  First, Fraction, Text: TLandrixXmlUtf8;
+  HasZone, Asctime: Boolean;
+
+  procedure Invalid;
+  begin
+    Fail('FORG0010', 'parse-ietf-date(): ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no date and time');
+  end;
+
+  { white space is skipped; True if there was some }
+  function Space: Boolean;
+  begin
+    Result := False;
+    while (P <= L) and (S[P] in [#9, #10, #13, ' ']) do
+    begin
+      Inc(P);
+      Result := True;
+    end;
+  end;
+
+  function Next: AnsiChar;
+  begin
+    if P <= L then
+      Result := S[P]
+    else
+      Result := #0;
+  end;
+
+  procedure Expect(C: AnsiChar);
+  begin
+    if Next <> C then
+      Invalid;
+    Inc(P);
+  end;
+
+  { the letters from P on in lower case }
+  function Letters: TLandrixXmlUtf8;
+  var
+    Start, J: Integer;
+  begin
+    Start := P;
+    while (P <= L) and (S[P] in ['A'..'Z', 'a'..'z']) do
+      Inc(P);
+    Result := Copy(S, Start, P - Start);
+    for J := 1 to Length(Result) do
+      if Result[J] in ['A'..'Z'] then
+        Result[J] := AnsiChar(Ord(Result[J]) + 32);
+  end;
+
+  { the number of Min to Max digits from P on (every digit there counts) }
+  function Number(Min, Max: Integer; out Count: Integer): Integer;
+  begin
+    Result := 0;
+    Count := 0;
+    while (P <= L) and (S[P] in ['0'..'9']) do
+    begin
+      Inc(Count);
+      if Count > Max then
+        Invalid;
+      Result := Result * 10 + Ord(S[P]) - Ord('0');
+      Inc(P);
+    end;
+    if Count < Min then
+      Invalid;
+  end;
+
+  procedure Separator;
+  var
+    Some: Boolean;
+  begin
+    Some := Space;
+    if Next = '-' then
+    begin
+      Inc(P);
+      Space;
+    end
+    else if not Some then
+      Invalid;
+  end;
+
+  procedure MonthName(const Name: TLandrixXmlUtf8);
+  var
+    J: Integer;
+  begin
+    Month := 0;
+    for J := 1 to 12 do
+      if LandrixXmlStringToUtf8(MonthNames[J]) = Name then
+        Month := J;
+    if Month = 0 then
+      Invalid;
+  end;
+
+  procedure YearNumber;
+  begin
+    Year := Number(2, 4, N);
+    if N = 3 then
+      Invalid;
+    if N = 2 then
+      Inc(Year, 1900);
+  end;
+
+  function ZoneName(const Name: TLandrixXmlUtf8): Integer;
+  var
+    J: Integer;
+  begin
+    Result := -1;
+    for J := 0 to High(ZoneNames) do
+      if LandrixXmlStringToUtf8(ZoneNames[J]) = Name then
+        Result := J;
+    if Result < 0 then
+      Invalid;
+  end;
+
+  { the time zone at P, if there is one }
+  procedure TimeZone;
+  var
+    Negative: Boolean;
+    Saved, H, M: Integer;
+  begin
+    if Next in ['A'..'Z', 'a'..'z'] then
+    begin
+      Zone := 60 * ZoneHours[ZoneName(Letters)];
+      HasZone := True;
+    end
+    else if Next in ['+', '-'] then
+    begin
+      Negative := Next = '-';
+      Inc(P);
+      H := Number(1, 4, N);
+      M := 0;
+      if N > 2 then
+      begin
+        M := H mod 100;
+        H := H div 100;
+      end
+      else if Next = ':' then
+      begin
+        Inc(P);
+        if Next in ['0'..'9'] then
+          M := Number(2, 2, N);
+      end;
+      if (M > 59) or (H * 60 + M > 14 * 60) then
+        Invalid;
+      Zone := H * 60 + M;
+      if Negative then
+        Zone := -Zone;
+      HasZone := True;
+      { the name in parentheses says nothing more }
+      Saved := P;
+      Space;
+      if Next = '(' then
+      begin
+        Inc(P);
+        Space;
+        ZoneName(Letters);
+        Space;
+        Expect(')');
+      end
+      else
+        P := Saved;
+    end;
+  end;
+
+  procedure ClockTime;
+  var
+    Saved: Integer;
+  begin
+    Hour := Number(1, 2, N);
+    Expect(':');
+    Minute := Number(2, 2, N);
+    Second := 0;
+    Fraction := '';
+    if Next = ':' then
+    begin
+      Inc(P);
+      Second := Number(2, 2, N);
+      if Next = '.' then
+      begin
+        Inc(P);
+        Saved := P;
+        while (P <= L) and (S[P] in ['0'..'9']) do
+          Inc(P);
+        if P = Saved then
+          Invalid;
+        Fraction := Copy(S, Saved, P - Saved);
+      end;
+    end;
+    HasZone := False;
+    Zone := 0;
+    Saved := P;
+    Space;
+    TimeZone;
+    if not HasZone then
+      P := Saved;
+  end;
+
+  function Digits(Value, Width: Integer): TLandrixXmlUtf8;
+  begin
+    Result := LandrixXmlStringToUtf8(IntToStr(Value));
+    while Length(Result) < Width do
+      Result := '0' + Result;
+  end;
+
+begin
+  P := 1;
+  L := Length(S);
+  Space;
+  Asctime := False;
+  if Next in ['A'..'Z', 'a'..'z'] then
+  begin
+    First := Letters;
+    N := -1;
+    for I := 0 to High(DayNames) do
+      if LandrixXmlStringToUtf8(DayNames[I]) = First then
+        N := I;
+    if N >= 0 then
+    begin
+      if Next = ',' then
+        Inc(P);
+      if not Space then
+        Invalid;
+      if Next in ['A'..'Z', 'a'..'z'] then
+      begin
+        Asctime := True;
+        First := Letters;
+      end;
+    end
+    else
+      Asctime := True;
+  end;
+  if Asctime then
+  begin
+    MonthName(First);
+    Separator;
+    Day := Number(1, 2, N);
+    if not Space then
+      Invalid;
+    ClockTime;
+    if not Space then
+      Invalid;
+    YearNumber;
+  end
+  else
+  begin
+    Day := Number(1, 2, N);
+    Separator;
+    MonthName(Letters);
+    Separator;
+    YearNumber;
+    if not Space then
+      Invalid;
+    ClockTime;
+  end;
+  Space;
+  if P <= L then
+    Invalid;
+  if (Year = 0) or (Day < 1) or (Day > DaysInMonth(Year, Month)) or (Minute > 59) or (Second > 59) then
+    Invalid;
+  { 24:00:00 is the start of the next day }
+  if Hour = 24 then
+  begin
+    if (Minute <> 0) or (Second <> 0) then
+      Invalid;
+    for I := 1 to Length(Fraction) do
+      if Fraction[I] <> '0' then
+        Invalid;
+    Fraction := '';
+  end
+  else if Hour > 23 then
+    Invalid;
+  Text := Digits(Year, 4) + '-' + Digits(Month, 2) + '-' + Digits(Day, 2) + 'T' + Digits(Hour, 2) + ':' +
+    Digits(Minute, 2) + ':' + Digits(Second, 2);
+  if Fraction <> '' then
+    Text := Text + '.' + Fraction;
+  if Zone = 0 then
+    Text := Text + 'Z'
+  else
+  begin
+    ZoneMinutes := Abs(Zone);
+    if Zone < 0 then
+      Text := Text + '-'
+    else
+      Text := Text + '+';
+    Text := Text + Digits(ZoneMinutes div 60, 2) + ':' + Digits(ZoneMinutes mod 60, 2);
+  end;
+  Result := ParseDateKind(Text, xikDateTime, False);
+end;
 
 function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -5097,7 +5432,10 @@ begin
         { the URI of a document added with AddDocument, or given to
           AddTree; the evaluator's own document has its base URI
           (LoadFromFile: the file URI) }
-        A := Arg(0);
+        if ArgCount = 0 then
+          A := ContextSeq
+        else
+          A := Arg(0);
         if Xp10 then
           A := FirstOnly(A);
         if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
@@ -5116,7 +5454,10 @@ begin
         { the tree has no type annotations: an element is never nilled
           (also with xsi:nil="true", as untyped in Saxon); () for the
           other nodes }
-        A := Arg(0);
+        if ArgCount = 0 then
+          A := ContextSeq
+        else
+          A := Arg(0);
         if Xp10 then
           A := FirstOnly(A);
         if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
@@ -5128,11 +5469,12 @@ begin
             Result := BooleanSeq(False);
         end;
       end;
-    xfnId, xfnIdref:
+    xfnId, xfnIdref, xfnElementWithId:
       begin
         { the tree has no DTD or schema types: the IDs are the xml:id
           attributes (their values with white space collapsed), there
-          are no IDREF attributes, so idref() is always empty }
+          are no IDREF attributes, so idref() is always empty, and no
+          element has a child of type xs:ID, so element-with-id() is id() }
         if ArgCount > 1 then
           A := Arg(1)
         else
@@ -5199,7 +5541,7 @@ begin
                 end;
               end;
       end;
-    xfnCollection:
+    xfnCollection, xfnUriCollection:
       begin
         { no collections are available (no default collection either):
           FODC0004 for an invalid URI, else FODC0002 }
@@ -5431,6 +5773,44 @@ begin
           Result := SortSequence(A, SigArg(2))
         else
           Result := SortSequence(A, LandrixXmlXPathEmpty);
+      end;
+    xfnApply:
+      begin
+        { the members of the array are the arguments (converted as in a
+          dynamic call) }
+        A := SigArg(0);
+        B := SigArg(1);
+        Len := ItemArray(B.Items[0]).Count;
+        if Len <> ItemArity(A.Items[0]) then
+          Fail('FOAP0001', Name + ': the array has ' + IntToStr(Len) + ' members, the function ' +
+            ItemFunctionName(A.Items[0]) + ' takes ' + IntToStr(ItemArity(A.Items[0])) + ' arguments');
+        MapArgs := nil;
+        SetLength(MapArgs, Len);
+        for I := 0 to Len - 1 do
+          MapArgs[I] := ArrayMember(ItemArray(B.Items[0]), I);
+        Result := CallFunctionItem(A.Items[0], MapArgs);
+      end;
+    xfnDefaultLanguage:
+      { no locale is read: always English }
+      Result := SingleSeq(StringItem(xikLanguage, 'en'));
+    xfnEnvironmentVariable:
+      { the environment of the process is not shown: no variable exists }
+      ReqStrArg(0);
+    xfnAvailableEnvironmentVariables:
+      { none }
+      ;
+    xfnCollationKey:
+      begin
+        S := ReqStrArg(0);
+        CheckCollation(1);
+        Result := SingleSeq(CodepointCollationKey(S));
+      end;
+    xfnParseIetfDate:
+      if OptStr(0, Item) then
+      begin
+        if not IsStringLike(Item.Kind) then
+          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+        Result := SingleSeq(ParseIetfDate(Item.Text));
       end;
     xfnFunctionLookup:
       begin

@@ -478,11 +478,7 @@ width modifiers and format tokens of `format-date()`,
 text in a temporary tree or a node built in a sequence (see below),
 collations other than the codepoint
 collation, the functions
-`fn:apply`, `fn:transform`, `fn:load-xquery-module`, `fn:collation-key`,
-`fn:uri-collection`, `fn:environment-variable`,
-`fn:available-environment-variables`, `fn:default-language`,
-`fn:parse-ietf-date` and `fn:element-with-id`, `fn:nilled` and
-`fn:document-uri` without an argument, the types `xs:dateTimeStamp` and
+`fn:transform` and `fn:load-xquery-module`, the types `xs:dateTimeStamp` and
 `xs:error`, and the constructor functions `xs:NMTOKENS()`, `xs:IDREFS()`
 and `xs:ENTITIES()` (all these are missing in XPath outside XSLT too,
 and there also `fn:generate-id`, which only XSLT has). Apart from
@@ -638,7 +634,8 @@ an array and follow the `on-no-match` of the mode. Patterns match them
 with `.` and predicates (`match=".[. instance of xs:integer]"`); node
 patterns take `union` (or `|`), `intersect`, `except`, parentheses and
 XPath comments, every axis from the child axis down, a call of
-`root()`, `id()`, `key()` or `doc()` or a variable as their start; also
+`root()`, `id()`, `element-with-id()`, `key()` or `doc()` or a variable
+as their start; also
 `group-starting-with` and `group-ending-with` match any items (cases
 `apply-templates-items-*`, `pattern-set-operators`,
 `group-pattern-atomic`). `xsl:sequence` has a `select` attribute or a
@@ -2000,6 +1997,17 @@ without such a comment and on a comment without an entry.
   that follows an element (cases in
   `tests/data/xpath/suppressindent/ours.txt`) (mark
   `suppress-indentation-comment`).
+- `parse-ietf-date()` takes seconds with a fraction at the end of the
+  input (`01 Sep 2023 17:00:00.5`; F&O 3.1 section 9.9.1, the
+  production `seconds`); Saxon raises FORG0010 there in the form that
+  begins with the day, and takes the fraction before a time zone and
+  in the asctime form (cases in
+  `tests/data/xpath/functions31/ours.txt`) (mark `ietf-date-fraction`).
+- `parse-ietf-date()` raises FORG0010 for the year `0000` (F&O 3.1
+  section 9.9.1: a year "is to be treated as given", and `xs:dateTime`
+  has no year 0 in this library); Saxon gives the year -0001 (cases in
+  `tests/data/xpath/functions31/ours.txt`) (mark
+  `ietf-date-year-zero`).
 
 ## Limitations
 
@@ -2350,7 +2358,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,382 pass today. The XPath 3.0 parts it has so far:
+  20,585 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -2905,6 +2913,30 @@ Differences from Xerces, also on purpose:
   tested); a call of `next` or `permute` counts towards `MaxDepth` and
   `MaxStackBytes` as other calls of function items. The generator and
   its functions belong to no evaluator. Not for cryptographic use.
+  `apply` calls a function item with the members of an array as its
+  arguments (FOAP0001 if their number is not its arity). `nilled()` and
+  `document-uri()` without an argument take the context item.
+  `default-language()` is always `en`: the library reads no locale (the
+  value is implementation-defined). `environment-variable()` returns
+  the empty sequence for every name and
+  `available-environment-variables()` no name: a document or stylesheet
+  never sees the environment of the process (F&O 3.1 leaves the set
+  of variables to the implementation).
+  `uri-collection()` fails as `collection()` does, as there are no
+  collections (FODC0002, FODC0004 for an invalid URI).
+  `element-with-id()` is `id()`: the trees have no type annotations, so
+  the IDs are the `xml:id` attributes. `collation-key()` takes the code
+  point collation only (FOCH0002 for another one); a key is the UTF-8
+  form of the string as `xs:base64Binary`, so keys are equal for equal
+  strings and compare as the code points do (the value itself is
+  implementation-dependent). `parse-ietf-date()` reads the grammar of
+  F&O 3.1 section 9.9.1 (day and month names in any case, years of two
+  or four digits, the time zone names UT, UTC, GMT, EST, EDT, CST, CDT,
+  MST, MDT, PST and PDT, offsets, `24:00:00`; FORG0010 otherwise) and
+  keeps every fraction digit of the seconds, as `xs:dateTime` does. An
+  offset may end with its colon (`+01:`, as the grammar says). Cases:
+  `tests/data/xpath/functions31`; two differences from Saxon are in the
+  list "XSLT: the specification, not Saxon".
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of
@@ -3007,7 +3039,7 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,498 of them pass and 14 more raise an error where one is expected,
+  7,504 of them pass and 14 more raise an error where one is expected,
   but with another code. 91 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on

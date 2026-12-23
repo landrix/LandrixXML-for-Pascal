@@ -298,11 +298,11 @@ doc	saxon	1
 doc-available	xpath20	1
 doc-available	saxon	1
 document-uri	xpath20	1
-document-uri	saxon	1
+document-uri	saxon	0 1
 normalize-unicode	xpath20	1 2
 normalize-unicode	saxon	1 2
 nilled	xpath20	1
-nilled	saxon	1
+nilled	saxon	0 1
 static-base-uri	xpath20	0
 static-base-uri	saxon	0
 base-uri	xpath20	0 1
@@ -465,3 +465,19 @@ xml-to-json	xpath20	-
 xml-to-json	saxon	1 2
 random-number-generator	xpath20	-
 random-number-generator	saxon	0 1
+apply	xpath20	-
+apply	saxon	2
+default-language	xpath20	-
+default-language	saxon	0
+environment-variable	xpath20	-
+environment-variable	saxon	1
+available-environment-variables	xpath20	-
+available-environment-variables	saxon	0
+element-with-id	xpath20	-
+element-with-id	saxon	1 2
+collation-key	xpath20	-
+collation-key	saxon	1 2
+parse-ietf-date	xpath20	-
+parse-ietf-date	saxon	1
+uri-collection	xpath20	-
+uri-collection	saxon	0 1

@@ -2233,12 +2233,13 @@ const
 
 const
   ContextFunctions = [xfnString, xfnStringLength, xfnNormalizeSpace, xfnNumber, xfnName, xfnLocalName,
-    xfnNamespaceUri, xfnRoot, xfnNodeName, xfnBaseUri, xfnHasChildren, xfnPath, xfnData];
+    xfnNamespaceUri, xfnRoot, xfnNodeName, xfnBaseUri, xfnHasChildren, xfnPath, xfnData, xfnNilled,
+    xfnDocumentUri];
   { the built-ins that call function items (or make them from the static
     context): what they do is not known, as for a dynamic call }
   CallbackFunctions = [xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort,
     xfnFunctionLookup, xfnMapForEach, xfnArrayForEach, xfnArrayFilter, xfnArrayFoldLeft, xfnArrayFoldRight,
-    xfnArrayForEachPair, xfnArraySort,
+    xfnArrayForEachPair, xfnArraySort, xfnApply,
     { the option fallback }
     xfnParseJson, xfnJsonDoc, xfnJsonToXml];
   { the built-ins that use the static base URI }
@@ -2337,9 +2338,10 @@ begin
     if (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op >= 0) then
     begin
       Id := TLandrixXmlXPathFunctionId(Nodes[Index].Op);
-      { lang(), id() and idref() with one argument read the context node }
+      { lang(), id(), idref() and element-with-id() with one argument
+        read the context node }
       if (Id = xfnPosition) or (Id = xfnLast) or ((Id in ContextFunctions) and (Length(Nodes[Index].Children) = 0)) or
-        ((Id in [xfnLang, xfnId, xfnIdref]) and (Length(Nodes[Index].Children) = 1)) then
+        ((Id in [xfnLang, xfnId, xfnIdref, xfnElementWithId]) and (Length(Nodes[Index].Children) = 1)) then
         Include(Deps, xdFocus)
       else if Id = xfnCurrent then
         Include(Deps, xdOther);
@@ -5676,7 +5678,7 @@ begin
           MayReturnContext(Nodes, Nodes[Index].Children[2]))
       { a value of a map, a member of an array, a result of a callback }
       else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnMapGet, xfnMapForEach, xfnArrayGet, xfnArrayHead,
-        xfnArrayFlatten, xfnArrayFoldLeft, xfnArrayFoldRight] then
+        xfnArrayFlatten, xfnArrayFoldLeft, xfnArrayFoldRight, xfnApply] then
         Result := True;
     xakVariable:
       { a let binding of "." }
@@ -5718,7 +5720,7 @@ const
     xfnYearFromDate .. xfnDayFromDate, xfnHoursFromTime .. xfnSecondsFromTime, xfnMathPi .. xfnMathAtan2,
     xfnXsNumeric, xfnFunctionArity,
     { the results of a callback; function-lookup as a dynamic call }
-    xfnForEach, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnFunctionLookup,
+    xfnForEach, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnFunctionLookup, xfnApply,
     { the size, the keys and values of a map; map:find gives an array,
       which atomizes to its members }
     xfnMapSize, xfnMapKeys, xfnMapGet, xfnMapFind, xfnMapForEach,

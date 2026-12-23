@@ -338,7 +338,10 @@ type
     xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnParseJson, xfnJsonDoc,
     xfnJsonToXml, xfnXmlToJson,
     { XPath 3.1: random numbers }
-    xfnRandomNumberGenerator
+    xfnRandomNumberGenerator,
+    { XPath 3.0 and 3.1: the functions added last }
+    xfnApply, xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables,
+    xfnElementWithId, xfnCollationKey, xfnParseIetfDate, xfnUriCollection
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -920,7 +923,15 @@ const
     (Name: 'json-doc'; Xs: False),
     (Name: 'json-to-xml'; Xs: False),
     (Name: 'xml-to-json'; Xs: False),
-    (Name: 'random-number-generator'; Xs: False)
+    (Name: 'random-number-generator'; Xs: False),
+    (Name: 'apply'; Xs: False),
+    (Name: 'default-language'; Xs: False),
+    (Name: 'environment-variable'; Xs: False),
+    (Name: 'available-environment-variables'; Xs: False),
+    (Name: 'element-with-id'; Xs: False),
+    (Name: 'collation-key'; Xs: False),
+    (Name: 'parse-ietf-date'; Xs: False),
+    (Name: 'uri-collection'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -3701,7 +3712,10 @@ const
   StaticContextFunctions = [xfnXsQName, xfnDefaultCollation, xfnStaticBaseUri, xfnCompare, xfnContains,
     xfnContainsToken, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnResolveUri,
     xfnFormatNumber, xfnFormatInteger, xfnFormatDate, xfnFormatTime, xfnFormatDateTime, xfnParseXml,
-    xfnParseXmlFragment, xfnJsonToXml];
+    xfnParseXmlFragment, xfnJsonToXml,
+    { constants here: the default language, no environment variables,
+      the code point collation as the only one }
+    xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables, xfnCollationKey];
 
 { The reference to the built-in function Uri:Local#Arity of Profile:
   Op, AtomicType, Text (the prefix function-name gives it) and
