@@ -13,6 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   BIS Billing release 3.1.0; the configuration that validates them is
   still 3.0.21, the newest one.
 
+### Fixed
+
+- XSLT: grouping keys (`xsl:for-each-group`) and key values (`xsl:key`,
+  `key()`) that are `xs:dateTime`, `xs:date`, `xs:time` or Gregorian values
+  without a time zone are compared in the implicit time zone, as `eq`
+  compares them: `xs:dateTime('2026-01-01T12:00:00')` and
+  `xs:dateTime('2026-01-01T12:00:00Z')` are one group with the implicit
+  time zone UTC (they were two, and `key()` did not find the node). Two
+  `xs:time` values are the same key only at the same point of one day:
+  `23:00:00-05:00` and `04:00:00Z` are two groups (they were one).
+
 ## Releases
 
 - [0.6.4](docs/changelog/0.6.4.md) - 2026-12-23

@@ -3193,10 +3193,27 @@ begin
   FTimes1000Expr := TLandrixXmlXPathExpression.Create('. * 1000', nil);
   FKeyNormExpr := TLandrixXmlXPathExpression.Create(
     'if (. instance of xs:QName) then concat(''{'', namespace-uri-from-QName(.), ''}'', local-name-from-QName(.)) ' +
-    'else if (. instance of xs:dateTime and exists(timezone-from-dateTime(.))) ' +
-    'then string(adjust-dateTime-to-timezone(., xs:dayTimeDuration(''PT0S''))) ' +
-    'else if (. instance of xs:time and exists(timezone-from-time(.))) ' +
-    'then string(adjust-time-to-timezone(., xs:dayTimeDuration(''PT0S''))) else string(.)', nil);
+    { a value without a time zone has the implicit one, as in eq; a time
+      is compared as a dateTime of one day (23:00:00-05:00 is not 04:00:00Z) }
+    'else if (. instance of xs:dateTime) ' +
+    'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(.), xs:dayTimeDuration(''PT0S''))) ' +
+    'else if (. instance of xs:date) ' +
+    'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(xs:dateTime(.)), ' +
+    'xs:dayTimeDuration(''PT0S''))) ' +
+    'else if (. instance of xs:time) ' +
+    'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(dateTime(xs:date(''1972-12-31''), .)), ' +
+    'xs:dayTimeDuration(''PT0S''))) ' +
+    { a Gregorian value: the dateTime it starts at (F&O 3.1 9.4: the year
+      1972, its December for a day) }
+    'else string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(xs:dateTime(' +
+    'if (. instance of xs:gYear) then replace(string(.), ''^(-?[0-9]+)(.*)$'', ''$1-01-01T00:00:00$2'') ' +
+    'else if (. instance of xs:gYearMonth) ' +
+    'then replace(string(.), ''^(-?[0-9]+-[0-9][0-9])(.*)$'', ''$1-01T00:00:00$2'') ' +
+    'else if (. instance of xs:gMonthDay) ' +
+    'then replace(string(.), ''^--([0-9][0-9]-[0-9][0-9])(.*)$'', ''1972-$1T00:00:00$2'') ' +
+    'else if (. instance of xs:gDay) then replace(string(.), ''^---([0-9][0-9])(.*)$'', ''1972-12-$1T00:00:00$2'') ' +
+    'else replace(string(.), ''^--([0-9][0-9])(.*)$'', ''1972-$1-01T00:00:00$2''))), ' +
+    'xs:dayTimeDuration(''PT0S'')))', nil);
   FKeyIndexes := TObjectList.Create;
   FRoundExpr := TLandrixXmlXPathExpression.Create(
     'if (number(.) != number(.) or round(number(.)) lt 0) then -1 ' +
@@ -9659,7 +9676,7 @@ begin
       end;
     xikBoolean:
       Result := 'b' + FEvaluator.ItemString(It);
-    xikQName, xikDateTime, xikTime:
+    xikQName, xikDate, xikDateTime, xikTime, xikGYearMonth .. xikGMonth:
       Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(It.Kind))) + ':' +
         FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr, ItemFocus(It, 1, 1)).Items[0]);
   else

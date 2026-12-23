@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <dateTime>
+      <group key="2026-01-01T12:00:00" count="3"/>
+      <group key="2026-01-02T00:00:00" count="2"/>
+      <adjacent count="3"/>
+      <adjacent count="2"/>
+   </dateTime>
+   <date>
+      <group key="2026-01-01" count="2"/>
+      <group key="2026-01-01+14:00" count="1"/>
+      <group key="2026-01-01-10:00" count="1"/>
+      <adjacent count="2"/>
+      <adjacent count="1"/>
+      <adjacent count="1"/>
+   </date>
+   <time>
+      <group key="04:00:00Z" count="4"/>
+      <group key="23:00:00-05:00" count="1"/>
+      <adjacent count="1"/>
+      <adjacent count="1"/>
+      <adjacent count="3"/>
+   </time>
+   <gregorian>
+      <group key="2026" count="2"/>
+      <group key="2026+01:00" count="1"/>
+      <group key="--01-01" count="2"/>
+      <group key="2026-01" count="2"/>
+      <group key="---30-12:00" count="2"/>
+      <group key="---31" count="1"/>
+      <group key="--02-29+14:00" count="2"/>
+      <group key="--12" count="2"/>
+      <group key="-0044" count="2"/>
+      <adjacent count="2"/>
+      <adjacent count="1"/>
+      <adjacent count="2"/>
+      <adjacent count="2"/>
+      <adjacent count="2"/>
+      <adjacent count="1"/>
+      <adjacent count="2"/>
+      <adjacent count="2"/>
+      <adjacent count="2"/>
+   </gregorian>
+   <keys at="2" at-none="2" on="2" on-zone="2"/>
+</out>
