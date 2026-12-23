@@ -1,0 +1,10 @@
+<staff>
+ <emp id="1"><first>Tim</first><last>Lee</last><n>1</n><n>2</n><d>2026-01-01</d></emp>
+ <emp id="2"><first>Ann</first><last>Lee</last><n>1.0</n><n>2e0</n><d>2026-01-01Z</d></emp>
+ <emp id="3"><first>Tim</first><last>Ray</last><n>NaN</n><n>2</n><d>2026-01-01+00:00</d></emp>
+ <emp id="4"><first>Tim</first><last>Lee</last><d>2026-01-02</d></emp>
+ <emp id="5"><first>Lee</first><last>Tim</last></emp>
+ <emp id="6"><first>Tim</first></emp>
+ <emp id="7"/>
+ <ref first="Ann" last="Lee"/>
+</staff>

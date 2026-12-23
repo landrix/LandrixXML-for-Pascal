@@ -1,0 +1,12 @@
+<cities>
+ <city name="Paris" country="FR" pop="2100000" founded="-52"/>
+ <city name="Paris" country="US" pop="25000"/>
+ <city name="Lyon" country="FR" pop="520000" founded="-43"/>
+ <city name="Paris" country="FR" pop="100" founded="-52.0"/>
+ <city name="Paris" country="US" pop="24000"/>
+ <city name="FR" country="Paris" pop="1"/>
+ <city name="Lyon" pop="2"/>
+ <city pop="3"/>
+ <city pop="4" founded="x"/>
+ <city pop="5" founded="y"/>
+</cities>

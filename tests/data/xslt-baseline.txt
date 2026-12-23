@@ -1879,6 +1879,7 @@ error/error-0975d pass
 error/error-0980a pass
 error/error-0990a pass
 error/error-1000a pass
+error/error-1001a pass
 error/error-1015a pass
 error/error-1017a pass
 error/error-1020a pass
@@ -1908,6 +1909,7 @@ error/error-1205b pass
 error/error-1210a pass
 error/error-1210b pass
 error/error-1220a pass
+error/error-1222a pass
 error/error-1260a pass
 error/error-1260b pass
 error/error-1260c pass
@@ -2380,6 +2382,9 @@ for-each-group/for-each-group-039 pass
 for-each-group/for-each-group-040 pass
 for-each-group/for-each-group-041 pass
 for-each-group/for-each-group-042 pass
+for-each-group/for-each-group-043 pass
+for-each-group/for-each-group-044 pass
+for-each-group/for-each-group-045 pass
 for-each-group/for-each-group-046a pass
 for-each-group/for-each-group-047 pass
 for-each-group/for-each-group-048 pass
@@ -2400,7 +2405,10 @@ for-each-group/for-each-group-064 pass
 for-each-group/for-each-group-065 pass
 for-each-group/for-each-group-066 pass
 for-each-group/for-each-group-067 pass
+for-each-group/for-each-group-069 pass
+for-each-group/for-each-group-070 pass
 for-each-group/for-each-group-071 pass
+for-each-group/for-each-group-072 pass
 for-each-group/for-each-group-073 pass
 for-each-group/for-each-group-074 pass
 for-each-group/for-each-group-075 pass
@@ -3028,8 +3036,14 @@ key/key-083 pass
 key/key-084 pass
 key/key-085a pass
 key/key-085b pass
+key/key-086 pass
 key/key-088 pass
 key/key-089 pass
+key/key-093 pass
+key/key-094 pass
+key/key-095 pass
+key/key-096 pass
+key/key-097 pass
 key/key-098 pass
 key/key-099 pass
 lre/lre-001 pass
@@ -3942,6 +3956,14 @@ normalize-unicode/normalize-unicode-016 pass
 normalize-unicode/normalize-unicode-017 pass
 normalize-unicode/normalize-unicode-018 pass
 number/number-0101 pass
+number/number-0102 pass
+number/number-0103 pass
+number/number-0104 pass
+number/number-0105 pass
+number/number-0106 pass
+number/number-0107 pass
+number/number-0108 pass
+number/number-0109 pass
 number/number-0110 pass
 number/number-0201 pass
 number/number-0202 pass

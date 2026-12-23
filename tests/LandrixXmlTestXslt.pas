@@ -1777,7 +1777,7 @@ end;
 procedure TestRejected;
 const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
-  Cases: array[0..17] of string = (
+  Cases: array[0..14] of string = (
     '<xsl:template match="/"><xsl:result-document method="json" build-tree="yes"/></xsl:template>',
     '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
     '<xsl:key name="k" match="a" use="." collation="http://www.w3.org/2013/collation/UCA"/><xsl:template match="/"/>',
@@ -1795,12 +1795,7 @@ const
     '<xsl:template match="/"><xsl:copy inherit-namespaces=" 0 "/></xsl:template>',
     '<xsl:template match="/"><xsl:element name="e" inherit-namespaces="false"/></xsl:template>',
     '<xsl:template match="/"><r xsl:inherit-namespaces="0"/></xsl:template>',
-    '<xsl:template match="/"><r xsl:inherit-namespaces="false"/></xsl:template>',
-    { composite="yes" (XSLT 3.0) }
-    '<xsl:key name="k" match="a" use="@b, @c" composite="yes"/><xsl:template match="/"/>',
-    '<xsl:template match="/"><xsl:for-each-group select="1" group-by="1, 2" composite="yes"/></xsl:template>',
-    '<xsl:template match="/"><xsl:for-each-group select="1" group-adjacent="1, 2" composite=" true "/>' +
-      '</xsl:template>');
+    '<xsl:template match="/"><r xsl:inherit-namespaces="false"/></xsl:template>');
 var
   Sheet: TLandrixXmlXsltStylesheet;
   I: Integer;

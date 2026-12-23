@@ -384,6 +384,9 @@ type
       2 group-starting-with, 3 group-ending-with (the pattern in
       CountPatterns) }
     GroupKind: Integer;
+    { xsl:for-each-group composite="yes" (XSLT 3.0 14.1): the whole key
+      of an item is one grouping key }
+    GroupComposite: Boolean;
     CountPatterns: array of TLandrixXmlXPathExpression;
     CountRelative: array of Boolean;
     { xsl:number: every branch of count is an element name (namespace URI
@@ -401,6 +404,8 @@ type
     NumberLang, NumberOrdinal, LetterValue: TXsltAvt;
     GroupingSeparator: TXsltAvt;
     GroupingSize: TXsltAvt;
+    { xsl:number start-at (XSLT 3.0 12.1; nil if absent) }
+    StartAt: TXsltAvt;
     { xsl:for-each-group: the collation (nil if absent) }
     CollationAvt: TXsltAvt;
     { xsl:text, xsl:value-of: disable-output-escaping="yes" }
@@ -647,6 +652,10 @@ type
   public
     Name: TLandrixXmlUtf8;
     Index: Integer;
+    { composite="yes" (XSLT 3.0 20.2.1): the whole value of the key
+      specifier is one key value; the same in every declaration of the
+      name (XTSE1222) }
+    Composite: Boolean;
     Decls: TObjectList;
     constructor Create;
     destructor Destroy; override;
@@ -858,6 +867,11 @@ procedure XsltNameArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLan
 { a value of a yes-or-no attribute (white space removed): yes, no and
   the XSLT 3.0 synonyms true, false, 1, 0 }
 function XsltIsYesNo(const V: TLandrixXmlUtf8): Boolean;
+{ The integers of an xsl:number start-at value (XSLT 3.0 12.1: integers,
+  each with an optional minus sign, separated by white space, none
+  around them). 0: Starts has them; 1: the value has another form; 2: an
+  integer beyond 32 bits. }
+function XsltParseStartAt(const Value: TLandrixXmlUtf8; out Starts: TLandrixXmlXPathIntArray): Integer;
 { the value of system-property() for a name; supports-dynamic-evaluation
   is AllowEvaluate (see XsltElementAvailable) }
 function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8; AllowEvaluate: Boolean): TLandrixXmlUtf8;
@@ -6418,6 +6432,54 @@ begin
   end;
 end;
 
+function XsltParseStartAt(const Value: TLandrixXmlUtf8; out Starts: TLandrixXmlXPathIntArray): Integer;
+var
+  I, Count, Digits: Integer;
+  Negative: Boolean;
+  N: Int64;
+begin
+  Result := 1;
+  Starts := nil;
+  Count := 0;
+  I := 1;
+  repeat
+    Negative := (I <= Length(Value)) and (Value[I] = '-');
+    if Negative then
+      Inc(I);
+    N := 0;
+    Digits := 0;
+    while (I <= Length(Value)) and (Value[I] in ['0'..'9']) do
+    begin
+      if N <= MaxInt then
+        N := N * 10 + Ord(Value[I]) - Ord('0');
+      Inc(Digits);
+      Inc(I);
+    end;
+    if Digits = 0 then
+      Exit;
+    if N > MaxInt then
+    begin
+      Result := 2;
+      Exit;
+    end;
+    SetLength(Starts, Count + 1);
+    if Negative then
+      Starts[Count] := -Integer(N)
+    else
+      Starts[Count] := Integer(N);
+    Inc(Count);
+    if I > Length(Value) then
+      Break;
+    { white space before the next integer }
+    Digits := I;
+    while (I <= Length(Value)) and (Value[I] in [' ', #9, #10, #13]) do
+      Inc(I);
+    if I = Digits then
+      Exit;
+  until False;
+  Result := 0;
+end;
+
 { a yes/no attribute (also true/false and 1/0, as Saxon accepts them;
   absent: no) }
 function XsltIsYesNo(const V: TLandrixXmlUtf8): Boolean;
@@ -8982,16 +9044,18 @@ begin
     Fail(M, E, 'XTSE0340', 'not a pattern: "' + LandrixXmlUtf8ToString(Branch) + '"');
 end;
 
-{ xsl:number (XSLT 2.0 12): value or the place of the selected node
-  (level, count, from), the format, lang, ordinal, letter-value and the
-  grouping as templates. }
+{ xsl:number (XSLT 3.0 12): value or the place of the selected node
+  (level, count, from), the format, lang, ordinal, letter-value, the
+  grouping and start-at as templates. }
 procedure TCompiler.CompileNumber(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   V: TLandrixXmlUtf8;
   Branches: TLandrixXmlUtf8Array;
+  Starts: TLandrixXmlXPathIntArray;
   I: Integer;
 begin
   Branches := nil;
+  Starts := nil;
   for I := E + 1 to E + M.Tree.AttributeCount[E] do
     if M.Tree.NamespaceUriUtf8(I) = '' then
     begin
@@ -9004,8 +9068,6 @@ begin
         (V <> 'default-collation') and (V <> 'default-validation') and (V <> 'default-mode') and
         (V <> 'input-type-annotations') and not Forwards(M, E) then
         Fail(M, E, 'XTSE0090', 'xsl:number has no attribute ' + LandrixXmlUtf8ToString(V));
-      if V = 'start-at' then
-        Unsupported(M, E, 'xsl:number start-at (XSLT 3.0)');
     end;
   I := M.Tree.FirstChild(E);
   while I >= 0 do
@@ -9075,6 +9137,18 @@ begin
     Instr.GroupingSeparator := CompileAvt(M, E, V, Scope);
   if Attr(M, E, 'grouping-size', V) then
     Instr.GroupingSize := CompileAvt(M, E, V, Scope);
+  { a literal start-at is checked here (XTSE0020), a computed one when
+    it is evaluated (XTDE0030) }
+  if Attr(M, E, 'start-at', V) then
+  begin
+    Instr.StartAt := CompileAvt(M, E, V, Scope);
+    if AvtLiteral(Instr.StartAt, V) then
+      case XsltParseStartAt(V, Starts) of
+        1: Fail(M, E, 'XTSE0020', 'start-at must be integers separated by white space: "' +
+          LandrixXmlUtf8ToString(V) + '"');
+        2: Unsupported(M, E, 'xsl:number start-at with an integer beyond 32 bits');
+      end;
+  end;
 end;
 
 { xsl:for-each-group: the population, one of group-by, group-adjacent,
@@ -9122,13 +9196,13 @@ begin
     if AvtLiteral(Instr.CollationAvt, V) then
       CheckCollation(Self, M, E, Trim8(V), 'XTDE1110');
   end;
-  { composite="yes": the whole key one value (XSLT 3.0), not supported;
-    with a pattern XTSE1090 as in Saxon (composite="no" passes) }
+  { composite="yes": the whole key one value (XSLT 3.0 14.1); with a
+    pattern XTSE1090 as in Saxon (composite="no" passes) }
   if YesNoAttr(M, E, 'composite') then
   begin
     if Instr.GroupKind >= 2 then
       Fail(M, E, 'XTSE1090', 'composite="yes" only with group-by or group-adjacent');
-    Unsupported(M, E, 'xsl:for-each-group composite="yes" (XSLT 3.0)');
+    Instr.GroupComposite := True;
   end;
   if Instr.GroupKind >= 2 then
   begin
@@ -9598,7 +9672,7 @@ var
   Branches: TLandrixXmlUtf8Array;
   K: TXsltKey;
   Decl: TXsltKeyDecl;
-  HasUse, HasBody: Boolean;
+  HasUse, HasBody, Composite: Boolean;
   Scope: TScope;
 begin
   M := D.Module;
@@ -9610,9 +9684,8 @@ begin
   Name := DeclName(M, E, V);
   if Attr(M, E, 'collation', V) then
     CheckCollation(Self, M, E, Trim8(V), 'XTSE1210');
-  { composite="yes": the whole key one value (XSLT 3.0), not supported }
-  if YesNoAttr(M, E, 'composite') then
-    Unsupported(M, E, 'xsl:key composite="yes" (XSLT 3.0)');
+  { composite="yes": the whole key one value (XSLT 3.0 20.2.1) }
+  Composite := YesNoAttr(M, E, 'composite');
   HasUse := Attr(M, E, 'use', V);
   I := M.Tree.FirstChild(E);
   HasBody := False;
@@ -9633,8 +9706,12 @@ begin
     K := TXsltKey.Create;
     K.Name := Name;
     K.Index := Integer(FC.Keys.Count);
+    K.Composite := Composite;
     FC.Keys.AddObject(LandrixXmlUtf8ToKey(Name), K);
-  end;
+  end
+  else if K.Composite <> Composite then
+    Fail(M, E, 'XTSE1222', 'the declarations of the key ' + LandrixXmlUtf8ToString(Name) +
+      ' differ in composite');
   Decl := TXsltKeyDecl.Create;
   K.Decls.Add(Decl);
   Decl.Backwards := Backwards(M, E);

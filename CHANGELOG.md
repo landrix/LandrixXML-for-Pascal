@@ -28,6 +28,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   year `0000` is FORG0010 (no year 0 in `xs:dateTime` here; Saxon gives
   the year -0001). Cases checked with Saxon:
   `tests/data/xpath/functions31`.
+- XSLT 3.0: composite keys. `xsl:key composite="yes"` makes the whole
+  value of the key one key value, and `key()` then takes its second
+  argument as one value (`key('emp', ('Tim', 'Lee'))`); declarations of
+  one name that differ in `composite` are `XTSE1222`.
+  `xsl:for-each-group composite="yes"` with `group-by` or
+  `group-adjacent` makes the whole value one grouping key (the empty
+  sequence too; `group-adjacent` may then give any number of values)
+  and `current-grouping-key()` gives the sequence. The parts are
+  compared as single keys are: numbers by value, dates and times
+  without a time zone in the implicit one. Both were rejected as
+  unsupported before. Cases checked with Saxon:
+  `tests/data/xslt/key-composite` and `group-composite`.
+- XSLT 3.0: `xsl:number start-at`, an attribute value template with the
+  integers the numbers start at instead of 1, one per level and the
+  last one for the further levels, also with `value` (`XTSE0020` for a
+  literal value of another form, `XTDE0030` for a computed one). It was
+  rejected as unsupported before. Case checked with Saxon:
+  `tests/data/xslt/number-start-at`.
 
 ### Changed
 

@@ -689,6 +689,7 @@ type
     function FormatDate(Kind: TXPathDateKind; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function AtomKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function ExactNumber(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function CompositeKey(const Values: TLandrixXmlXPathSequence; out HasNaN: Boolean): TLandrixXmlUtf8;
     { a declaration of K in backwards compatible mode: all values of K
       are compared as strings (XSLT 2.0 section 16.3.1) }
     function KeyStrings(K: TXsltKey): Boolean;
@@ -9111,6 +9112,10 @@ begin
     Result := Result + XPathOrdinalSuffix(N);
 end;
 
+const
+  { the number xsl:number formats as NaN }
+  NumberNaN = -MaxInt - 1;
+
 { Numbers formatted as XSLT 2.0 12.3 says: the alphanumeric tokens of the
   format and the separators between them (prefix and suffix kept; the
   last token and separator for further numbers). }
@@ -9182,8 +9187,12 @@ begin
       Token := Tokens[I]
     else
       Token := Tokens[High(Tokens)];
-    if Numbers[I] < 0 then
+    if Numbers[I] = NumberNaN then
       Result := Result + 'NaN'
+    else if Numbers[I] < 0 then
+      { a number start-at moved below 0: the plain integer, whatever
+        the token (as Saxon: tests/data/xslt number-start-at) }
+      Result := Result + LandrixXmlStringToUtf8(IntToStr(Numbers[I]))
     else
       Result := Result + NumberToken(Numbers[I], Token, GroupSep, GroupSize, Ordinal, Alphabetic);
   end;
@@ -9200,6 +9209,7 @@ var
   GroupSize: Integer;
   Big: Int64;
   Chain: array of Integer;
+  Starts: TLandrixXmlXPathIntArray;
   Ordinal, Alphabetic, FromFound: Boolean;
 
   procedure Add(N: Integer);
@@ -9231,6 +9241,7 @@ var
 begin
   Numbers := nil;
   Chain := nil;
+  Starts := nil;
   { lang, ordinal and letter-value first (Saxon: a bad lang before an
     empty select). Saxon HE numbers in English whatever the language;
     any ordinal value but the empty string is an ordinal. }
@@ -9274,7 +9285,10 @@ begin
       else if K < 0 then
         Fail(Instr, 'XTDE0980', 'xsl:number: ' + LandrixXmlUtf8ToString(FEvaluator.ItemString(S.Items[I])) +
           ' is no number from 0 on');
-      Add(K);
+      if K < 0 then
+        Add(NumberNaN)
+      else
+        Add(K);
     end;
   end
   else
@@ -9348,6 +9362,32 @@ begin
           Add(C);
       end;
     end;
+  end;
+  { start-at (XSLT 3.0 12.1): the numbers, those of value too, start at
+    its integers instead of 1, the last one for the further numbers; NaN
+    stays }
+  if Instr.StartAt <> nil then
+  begin
+    V := EvalAvt(Instr, Instr.StartAt, Focus);
+    case XsltParseStartAt(V, Starts) of
+      1: Fail(Instr, 'XTDE0030', 'xsl:number: start-at must be integers separated by white space: "' +
+        LandrixXmlUtf8ToString(V) + '"');
+      2: raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:number: a start-at integer ' +
+        'beyond 32 bits is not supported', Instr.Module, Instr.Line, Instr.Column);
+    end;
+    for I := 0 to Integer(High(Numbers)) do
+      if Numbers[I] <> NumberNaN then
+      begin
+        if I < Length(Starts) then
+          Big := Starts[I]
+        else
+          Big := Starts[High(Starts)];
+        Big := Big + Numbers[I] - 1;
+        if (Big > MaxInt) or (Big < -MaxInt) then
+          raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:number: a number beyond ' +
+            IntToStr(MaxInt) + ' is not supported', Instr.Module, Instr.Line, Instr.Column);
+        Numbers[I] := Integer(Big);
+      end;
   end;
   GroupSep := '';
   GroupSize := 0;
@@ -9702,6 +9742,28 @@ begin
   end;
 end;
 
+{ The value a composite key (xsl:key and xsl:for-each-group with
+  composite="yes", XSLT 3.0) is compared by: the AtomKey of every item
+  of the atomized sequence Values, each with its length before it, so
+  that two sequences have the same value only item by item. A composite
+  key is not processed in backwards compatible mode (XSLT 3.0 section
+  20.2.2). HasNaN: one of the items is NaN. }
+function TRun.CompositeKey(const Values: TLandrixXmlXPathSequence; out HasNaN: Boolean): TLandrixXmlUtf8;
+var
+  I: Integer;
+  Part: TLandrixXmlUtf8;
+begin
+  Result := 'c';
+  HasNaN := False;
+  for I := 0 to Integer(Values.Count) - 1 do
+  begin
+    Part := AtomKey(Values.Items[I]);
+    if Part = 'nNaN' then
+      HasNaN := True;
+    Result := Result + LandrixXmlStringToUtf8(IntToStr(Length(Part))) + ':' + Part;
+  end;
+end;
+
 { Grouping as Saxon: items with the same AtomKey are compared with eq
   against the key that made the group, so two integers or decimals are
   equal only when they are (an xs:double or xs:float, '' here, is equal
@@ -9785,9 +9847,24 @@ var
   Nodes: TKeyNodes;
   SavedNode: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
-  Matched, SavedRegex, SavedGroupActive, SavedMerge, Strings: Boolean;
+  Matched, SavedRegex, SavedGroupActive, SavedMerge, Strings, HasNaN: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
+
+  { the node I under Value }
+  procedure AddNode;
+  begin
+    P := Index.Map.IndexOf(Value);
+    if P >= 0 then
+      Nodes := TKeyNodes(Index.Map.Objects[P])
+    else
+    begin
+      Nodes := TKeyNodes.Create;
+      Index.Map.AddObject(Value, Nodes);
+    end;
+    Nodes.Add(I + B);
+  end;
+
 begin
   SavedTunnel := nil;
   Strings := KeyStrings(K);
@@ -9859,6 +9936,16 @@ begin
         end;
         { atomized first: an array gives its members }
         V := FEvaluator.DataOf(V);
+        if K.Composite then
+        begin
+          { the whole value is one key value, the empty sequence too; one
+            with NaN is found by no value (as in Saxon: tests/data/xslt
+            key-composite) }
+          Value := LandrixXmlUtf8ToKey(CompositeKey(V, HasNaN));
+          if not HasNaN then
+            AddNode;
+          Continue;
+        end;
         for J := 0 to Integer(V.Count) - 1 do
         begin
           { a declaration of the key in backwards compatible mode: all
@@ -9870,15 +9957,7 @@ begin
           { NaN is equal to no value }
           if Value = 'nNaN' then
             Continue;
-          P := Index.Map.IndexOf(Value);
-          if P >= 0 then
-            Nodes := TKeyNodes(Index.Map.Objects[P])
-          else
-          begin
-            Nodes := TKeyNodes.Create;
-            Index.Map.AddObject(Value, Nodes);
-          end;
-          Nodes.Add(I + B);
+          AddNode;
         end;
       end;
     Index.Building := False;
@@ -9914,15 +9993,15 @@ begin
 end;
 
 { key(name, values[, top]): the nodes of the tree of top (the context
-  node) that have one of the values under the key, inside top, in
-  document order }
+  node) that have one of the values under the key (a composite key: the
+  values as one value), inside top, in document order }
 function TRun.KeyFunction(const Args: array of TLandrixXmlXPathSequence;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   Name, Uri, Local: TLandrixXmlUtf8;
-  I, J, Top, Root, B, N, X: Integer;
+  I, J, Top, Root, B, N, X, Lookups: Integer;
   K: TXsltKey;
-  Strings: Boolean;
+  Strings, HasNaN: Boolean;
   Index: TKeyIndex;
   T: TLandrixXmlXPathTree;
   Found: array of Integer;
@@ -9967,9 +10046,18 @@ begin
   Count := 0;
   { an array gives its members (also in XPath 1.0 compatibility mode) }
   Values := LandrixXmlXPathFlattenArrays(FEvaluator, Args[1]);
-  for I := 0 to Integer(Values.Count) - 1 do
+  Lookups := Values.Count;
+  if K.Composite then
+    Lookups := 1;
+  for I := 0 to Lookups - 1 do
   begin
-    if Strings then
+    if K.Composite then
+    begin
+      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(CompositeKey(Values, HasNaN)));
+      if HasNaN then
+        J := -1;
+    end
+    else if Strings then
       J := Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Values.Items[I])))
     else
       J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(Values.Items[I])));
@@ -10439,10 +10527,15 @@ var
   Groups, GroupKeys: TSequenceArray;
   Order, LastItem: TSortOrder;
   GroupExact: TLandrixXmlUtf8Array;
+  { composite keys: the exact numbers of the parts of each group's key,
+    and the next group whose key has the same AtomKeys (-1: none) }
+  GroupParts: array of TLandrixXmlUtf8Array;
+  GroupNext: TSortOrder;
+  Parts: TLandrixXmlUtf8Array;
   Map: TXsltStringList;
   I, J, G, P, Count: Integer;
   Key, Previous, Exact: TLandrixXmlUtf8;
-  Starts, Matched: Boolean;
+  Starts, Matched, HasNaN: Boolean;
   SavedGroup, SavedKey: TLandrixXmlXPathSequence;
   SavedActive, SavedHasKey: Boolean;
   SavedLazy: Integer;
@@ -10488,6 +10581,49 @@ var
     Result := (E = '') or (GroupExact[G] = '') or (GroupExact[G] = E);
   end;
 
+  { composite keys: the exact numbers of the parts of the key in Keys }
+  procedure ExactParts;
+  var
+    X: Integer;
+  begin
+    SetLength(Parts, Keys.Count);
+    for X := 0 to Integer(Keys.Count) - 1 do
+      Parts[X] := ExactNumber(Keys.Items[X]);
+  end;
+
+  { whether the key with the exact numbers Parts is equal to group G's
+    (both have the same AtomKeys) }
+  function SameParts(G: Integer): Boolean;
+  var
+    X: Integer;
+  begin
+    Result := True;
+    for X := 0 to Integer(High(Parts)) do
+      if (Parts[X] <> '') and (GroupParts[G][X] <> '') and (GroupParts[G][X] <> Parts[X]) then
+        Result := False;
+  end;
+
+  { a group for the composite key in Keys with the item It }
+  procedure NewCompositeGroup(const It: TLandrixXmlXPathItem);
+  var
+    X: Integer;
+  begin
+    SetLength(Groups, Count + 1);
+    SetLength(GroupKeys, Count + 1);
+    SetLength(GroupParts, Count + 1);
+    SetLength(GroupNext, Count + 1);
+    SetLength(LastItem, Count + 1);
+    Groups[Count] := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Groups[Count], It);
+    GroupKeys[Count] := LandrixXmlXPathEmpty;
+    for X := 0 to Integer(Keys.Count) - 1 do
+      LandrixXmlXPathAppend(GroupKeys[Count], KeyValue(Keys.Items[X]));
+    GroupParts[Count] := Copy(Parts, 0, Length(Parts));
+    GroupNext[Count] := -1;
+    LastItem[Count] := -1;
+    Inc(Count);
+  end;
+
   procedure NewGroup(const It: TLandrixXmlXPathItem; const K: TLandrixXmlXPathSequence);
   begin
     SetLength(Groups, Count + 1);
@@ -10506,6 +10642,9 @@ begin
   Groups := nil;
   GroupKeys := nil;
   GroupExact := nil;
+  GroupParts := nil;
+  GroupNext := nil;
+  Parts := nil;
   LastItem := nil;
   Count := 0;
   { a computed unknown collation: XTDE1110 as for a literal one (XSLT 3.0
@@ -10525,6 +10664,32 @@ begin
             { atomized first: an array gives its members }
             Keys := FEvaluator.DataOf(Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1,
               Population.Count)));
+            if Instr.GroupComposite then
+            begin
+              { one key, the whole sequence (the empty one too), equal as
+                deep-equal has it: item by item, NaN equal to NaN; the
+                first group whose key is equal }
+              Key := '1' + CompositeKey(Keys, HasNaN);
+              ExactParts;
+              G := GroupOf(Key);
+              P := -1;
+              while (G >= 0) and not SameParts(G) do
+              begin
+                P := G;
+                G := GroupNext[G];
+              end;
+              if G >= 0 then
+                LandrixXmlXPathAppend(Groups[G], Population.Items[I])
+              else
+              begin
+                NewCompositeGroup(Population.Items[I]);
+                if P >= 0 then
+                  GroupNext[P] := Count - 1
+                else
+                  Remember(Key, Count - 1);
+              end;
+              Continue;
+            end;
             for J := 0 to Integer(Keys.Count) - 1 do
             begin
               Key := AtomKey(Keys.Items[J]);
@@ -10567,6 +10732,18 @@ begin
           begin
             Keys := FEvaluator.DataOf(Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1,
               Population.Count)));
+            if Instr.GroupComposite then
+            begin
+              { any number of values, compared as with group-by }
+              Key := CompositeKey(Keys, HasNaN);
+              ExactParts;
+              if (Count > 0) and (Key = Previous) and SameParts(Count - 1) then
+                LandrixXmlXPathAppend(Groups[Count - 1], Population.Items[I])
+              else
+                NewCompositeGroup(Population.Items[I]);
+              Previous := Key;
+              Continue;
+            end;
             if Keys.Count <> 1 then
               Fail(Instr, 'XTTE1100', 'xsl:for-each-group: group-adjacent must give one value');
             Key := AtomKey(Keys.Items[0]);

@@ -470,8 +470,7 @@ is processed as a tree), schema awareness (`xsl:import-schema`,
 and `input-type-annotations`), the namespace axis,
 `namespace-node()` and namespace nodes in a sequence, DTD entities,
 `inherit-namespaces="no"`,
-`composite="yes"` on `xsl:key` and `xsl:for-each-group`, `start-at` on
-`xsl:number`, `lang` on `xsl:sort`, on `xsl:decimal-format` a name with
+`lang` on `xsl:sort`, on `xsl:decimal-format` a name with
 a prefix, a `zero-digit` other than `0` and `exponent-separator`, some
 width modifiers and format tokens of `format-date()`,
 `format-dateTime()` and `format-time()`, `disable-output-escaping` for
@@ -508,8 +507,19 @@ meaning no namespace; a value that is neither leaves `XTMM9000`; the
 `XPathCode` of the error is the EQName `Q{uri}local` for a code outside
 the namespace of the W3C codes, as for `fn:error`),
 `xsl:number` (also English words, ordinals, `lang` and
-`letter-value`; Saxon HE numbers in English whatever the language),
-`xsl:function`, `xsl:for-each-group`,
+`letter-value`; Saxon HE numbers in English whatever the language; the
+`start-at` of XSLT 3.0: integers separated by white space, one per
+level, the last one for the further levels, also with `value`;
+`XTSE0020` for a literal value of another form, white space around the
+integers included, `XTDE0030` for a computed one; a number that
+`start-at` moves below 0 is written as the plain integer, as in Saxon:
+case `tests/data/xslt/number-start-at`; an integer beyond 32 bits is
+rejected as unsupported),
+`xsl:function`, `xsl:for-each-group` (with `composite="yes"` the whole
+value of `group-by` or `group-adjacent` is one grouping key, the empty
+sequence too, and `current-grouping-key()` gives the sequence; two keys
+are equal item by item, numbers by value and `NaN` equal to `NaN`: case
+`tests/data/xslt/group-composite`),
 `use-when` (and `xsl:use-when` on literal result elements; evaluated
 when the stylesheet is loaded, with `system-property()`,
 `function-available()`, `element-available()`, `type-available()`,
@@ -540,7 +550,12 @@ module), `xpath-default-namespace` (expressions, patterns, sequence
 types and the names of `xsl:strip-space` and `xsl:preserve-space`), `xml:base` in a
 stylesheet (the static base URI of the instructions below it, of the
 `href` of `xsl:include` and `xsl:import`, and of temporary trees),
-`xsl:key` and `xsl:decimal-format`, `extension-element-prefixes` (no
+`xsl:key` (with `composite="yes"` the whole value of the key is one
+key value and `key()` takes its second argument as one value; a node
+whose key has `NaN` is found by no value, as in Saxon: case
+`tests/data/xslt/key-composite`; `XTSE1222` for declarations of one
+name that differ in `composite`) and `xsl:decimal-format`,
+`extension-element-prefixes` (no
 extension instruction is known: their `xsl:fallback` runs, without one
 `XTDE1450` when evaluated); `key()`, `generate-id()`, `regex-group()`,
 `current-group()`, `current-grouping-key()`, `format-number()`,
@@ -1360,8 +1375,6 @@ as in Saxon (cases `tests/data/xslt/map-*`, `array-*`, `json-*` and
 text resources (implementation-defined): `doc-available()` is false
 there and `doc()`, `json-doc()` and `unparsed-text()` fail
 (`FODC0002` for documents, `FOUT1170` for text resources).
-`composite="yes"` on `xsl:key` and `xsl:for-each-group` is rejected as
-unsupported.
 A version above 3.0 means forwards compatible processing as in Saxon (an
 unknown declaration is ignored with its attributes, also a nested
 `xsl:stylesheet` or `xsl:transform`, an unknown instruction runs its
@@ -1656,9 +1669,11 @@ without such a comment and on a comment without an entry.
   result in its `.ours` file) (mark `merge-key-string`).
 - `current-grouping-key()` gives a grouping key that was
   `xs:untypedAtomic` after atomization as `xs:string` (XSLT 3.0 section
-  14.2.2), with `group-by` and with `group-adjacent`; Saxon gives
-  `xs:untypedAtomic` (case `tests/data/xslt/grouping-key-string`, our
-  result in its `.ours` file) (mark `grouping-key-string`).
+  14.2.2), with `group-by` and with `group-adjacent`, also each part of
+  a composite key; Saxon gives `xs:untypedAtomic` (cases
+  `tests/data/xslt/grouping-key-string` and
+  `grouping-key-string-composite`, our results in their `.ours` files)
+  (mark `grouping-key-string`).
 - A template called from an `xsl:attribute-set` or an `xsl:key` gets no
   tunnel parameters but those the call gives (XSLT 3.0 section 10.1.3:
   the base set is empty where the instruction is in no `xsl:template`);
