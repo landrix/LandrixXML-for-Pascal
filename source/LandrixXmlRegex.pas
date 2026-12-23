@@ -49,9 +49,7 @@
   removed outside character class expressions before parsing), i (a
   character or range also matches its case variants, those of Saxon
   (LandrixXmlCaseVariantsData.inc), added before negation and
-  subtraction; \p, \P and the multi-character escapes are unchanged;
-  in xrmXPath, as Saxon, not for a character directly before "-]", "-["
-  or "--[")
+  subtraction; \p, \P and the multi-character escapes are unchanged)
   and, in xrmXPath only, q (every character literal; Replace then takes
   the replacement literally). XSD patterns match the whole string, take
   no flags, and ^ and $ are ordinary characters there.
@@ -1349,7 +1347,10 @@ begin
     raise ELandrixXmlError.CreateCode(xecLimit, 'Regular expression nested too deeply');
 end;
 
-{ The characters Lo .. Hi, with their case variants under the flag i. }
+{ The characters Lo .. Hi, with their case variants under the flag i: of
+  every character and range of a class, also of one before a hyphen that
+  ends the group ("[a-]", "[a-[x]]"; F&O 3.1 section 5.6.2). Saxon
+  difference: regex-class-case }
 function TLandrixXmlRegex.CharSet(Lo, Hi: Integer): TLandrixXmlRegexSet;
 begin
   if FCaseless then
@@ -1940,13 +1941,6 @@ begin
       PlainHyphen := C = Ord('-');
       Part := CharSet(C, C);
     end;
-    { Saxon (xrmXPath): a character directly before "-]", "-[" or "--["
-      gets no case variants; F&O 2.0 (xrmXPath20) gives them to every
-      character }
-    if FCaseless and (FMode = xrmXPath) and (Lo >= 0) and (Peek = Ord('-')) and
-      ((PeekAt(1) = Ord(']')) or (PeekAt(1) = Ord('[')) or
-      ((PeekAt(1) = Ord('-')) and (PeekAt(2) = Ord('[')))) then
-      Part := SetRange(Lo, Lo);
     { XPath, as Saxon: an unescaped hyphen may only be followed by
       another one that starts a subtraction }
     if (FMode = xrmXPath) and PlainHyphen and (Peek = Ord('-')) and (PeekAt(1) <> Ord('[')) then

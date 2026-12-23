@@ -14,10 +14,12 @@ KoSIT validator) and the script stops on the first difference:
   python tools/gen-double-testdata.py --java PATH/java.exe --saxon PATH/saxon-he-12.9.jar
 
 Two documented deviations are not compared with Saxon: the string value of
-subnormal doubles and xs:integer() of doubles >= 2^53. Saxon uses Java's
-Double.toString for both, which on Java 17 (bundled with the KoSIT
-validator) is not always the shortest form; this library and this script
-use the shortest digits there.
+subnormal doubles, for which Saxon uses Java's Double.toString (on Java
+17, bundled with the KoSIT validator, not always the shortest form; this
+library and this script use the shortest digits), and the whole numbers
+of LandrixXmlDoubleToInteger for doubles >= 2^53 (the shortest digits
+padded with zeros; the XPath cast to xs:integer takes the exact value,
+see tests/data/xpath/exactvalues).
 
 Line format (TAB separated): op, a, b, expected. Doubles are written as 16
 hex digits of their bit pattern.
@@ -211,9 +213,8 @@ def py_mod(a, b):
 
 
 def to_integer(x):
-    """The cast xs:integer(double): exact below 2^53, else the shortest
-    digits padded with zeros (Saxon uses Java 17's Double.toString there,
-    which sometimes has one digit more; see LandrixXmlDoubleToInteger)."""
+    """LandrixXmlDoubleToInteger: exact below 2^53, else the shortest
+    digits padded with zeros (not the cast of the XPath evaluator)."""
     if abs(x) < 2.0 ** 53:
         return plain_decimal(Decimal(x).to_integral_value("ROUND_DOWN"))
     digits, k = shortest_digits(x)

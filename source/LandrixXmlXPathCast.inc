@@ -90,53 +90,38 @@ begin
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:double');
 end;
 
-{ An xs:decimal as xs:float (casts and the promotion of a decimal next to
-  a float): XPath 2.0 rounds once to the nearest float, Saxon through the
-  nearest double. }
-function DecimalToFloat(const D: TLandrixXmlDecimal; Xp20: Boolean): TLandrixXmlDouble;
-begin
-  if Xp20 then
-    Result := LandrixXmlDoubleFloatFromDecimal(D)
-  else
-    Result := LandrixXmlDoubleRoundToFloat(LandrixXmlDoubleFromDecimal(D));
-end;
-
-{ A number other than xs:double as xs:float. }
-function ToFloat(const Item: TLandrixXmlXPathItem; Xp20: Boolean): TLandrixXmlDouble;
+{ A number other than xs:double as xs:float (casts and the promotion of
+  a decimal next to a float): the nearest float, rounded once and not
+  through the nearest double. Saxon difference: float-rounding }
+function ToFloat(const Item: TLandrixXmlXPathItem): TLandrixXmlDouble;
 begin
   if Item.Kind in [xikDouble, xikFloat] then
     Result := LandrixXmlDoubleRoundToFloat(ItemDouble(Item))
   else
-    Result := DecimalToFloat(ItemDecimal(Item), Xp20);
+    Result := LandrixXmlDoubleFloatFromDecimal(ItemDecimal(Item));
 end;
 
-{ untypedAtomic or a string as xs:float: XPath 2.0 rounds once (and has
-  no "+INF"), Saxon reads a double and rounds it again. }
+{ untypedAtomic or a string as xs:float: the float nearest to the number
+  written, rounded once (Saxon difference: float-rounding); XPath 2.0
+  has no "+INF". }
 function ParseFloat(const S: TLandrixXmlUtf8; Xp20: Boolean): TLandrixXmlDouble;
-var
-  Ok: Boolean;
 begin
-  if Xp20 then
-    Ok := LandrixXmlDoubleTryParseFloat(Trimmed(S), Result) and (Trimmed(S) <> '+INF')
-  else
-  begin
-    Ok := LandrixXmlDoubleTryParse(Trimmed(S), Result);
-    Result := LandrixXmlDoubleRoundToFloat(Result);
-  end;
-  if not Ok then
+  if not LandrixXmlDoubleTryParseFloat(Trimmed(S), Result) or (Xp20 and (Trimmed(S) = '+INF')) then
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:float');
 end;
 
 { fn:round and its relatives on an xs:float: the exact value rounded to
-  Precision fraction digits, then the nearest float (Saxon: the nearest
-  double, then the nearest float); a zero keeps the sign of A. }
-function RoundFloat(const A: TLandrixXmlDouble; Precision: Integer; Mode: TLandrixXmlDecimalRounding;
-  Xp20: Boolean): TLandrixXmlDouble;
+  Precision fraction digits, then the nearest float, not through the
+  nearest double (F&O 3.1 section 4.4.4: the xs:decimal is cast back to
+  xs:float; Saxon difference: float-rounding); a zero keeps the sign of
+  A. }
+function RoundFloat(const A: TLandrixXmlDouble; Precision: Integer;
+  Mode: TLandrixXmlDecimalRounding): TLandrixXmlDouble;
 var
   R: TLandrixXmlDecimal;
 begin
   { a float has at most 149 fraction digits }
-  if not Xp20 or (Precision > 160) or LandrixXmlDoubleIsNaN(A) or LandrixXmlDoubleIsInfinite(A) or
+  if (Precision > 160) or LandrixXmlDoubleIsNaN(A) or LandrixXmlDoubleIsInfinite(A) or
     LandrixXmlDoubleIsZero(A) then
   begin
     Result := LandrixXmlDoubleRoundToFloat(LandrixXmlDoubleRound(A, Precision, Mode));
@@ -341,12 +326,12 @@ end;
 
 { Numbers compared in their common type: xs:double, else xs:float, else
   xs:decimal. }
-function CompareNumbers(const A, B: TLandrixXmlXPathItem; Xp20: Boolean): Integer;
+function CompareNumbers(const A, B: TLandrixXmlXPathItem): Integer;
 begin
   if (A.Kind = xikDouble) or (B.Kind = xikDouble) then
     Result := LandrixXmlDoubleCompare(ToDouble(A), ToDouble(B))
   else if (A.Kind = xikFloat) or (B.Kind = xikFloat) then
-    Result := LandrixXmlDoubleCompare(ToFloat(A, Xp20), ToFloat(B, Xp20))
+    Result := LandrixXmlDoubleCompare(ToFloat(A), ToFloat(B))
   else
     Result := LandrixXmlDecimalCompare(ItemDecimal(A), ItemDecimal(B));
   if Result = LandrixXmlDoubleUnordered then
@@ -871,7 +856,7 @@ begin
   else
     Result := 1;
 end;
-function DoubleToInteger(const D: TLandrixXmlDouble; Xp20: Boolean): TLandrixXmlDecimal; forward;
+function DoubleToInteger(const D: TLandrixXmlDouble): TLandrixXmlDecimal; forward;
 
 { Outside CompareAtomic, so that its message is no temporary there }
 procedure FailCompare(AKind, BKind: TLandrixXmlXPathItemKind);
@@ -887,7 +872,7 @@ var
   Order: Integer;
 begin
   if IsNumeric(A.Kind) and IsNumeric(B.Kind) then
-    Order := CompareNumbers(A, B, Xp20)
+    Order := CompareNumbers(A, B)
   else if IsStringLike(A.Kind) and IsStringLike(B.Kind) then
     Order := CompareStrings(A.Text, B.Text)
   else if (A.Kind = xikBoolean) and (B.Kind = xikBoolean) then
@@ -1223,8 +1208,8 @@ begin
     Float := (A.Kind <> xikDouble) and (B.Kind <> xikDouble);
     if Float then
     begin
-      DA := ToFloat(A, Xp20);
-      DB := ToFloat(B, Xp20);
+      DA := ToFloat(A);
+      DB := ToFloat(B);
     end
     else
     begin
@@ -1249,7 +1234,7 @@ begin
           Fail('FOAR0002', 'idiv of NaN or infinity');
         if LandrixXmlDoubleIsNaN(Q) or LandrixXmlDoubleIsInfinite(Q) then
           Fail('FOCA0002', 'the quotient of idiv is too large');
-        Result := IntegerItem(DoubleToInteger(Q, Xp20));
+        Result := IntegerItem(DoubleToInteger(Q));
         Exit;
       end;
     end;
@@ -1337,32 +1322,12 @@ begin
     LandrixXmlXPathAppend(Result, IntegerItemOf(Lo + I));
 end;
 
-{ Saxon converts a double below 2^63 with Java's (long) cast (the exact
-  value truncated, 2^63 saturates to 2^63 - 1), larger ones through the
-  shortest digits. }
-function DoubleToIntegerAsSaxon(const D: TLandrixXmlDouble): TLandrixXmlDecimal;
-var
-  Limit, Exact: TLandrixXmlDecimal;
+{ A double or float as xs:integer: the exact value truncated (F&O 3.1
+  section 19.1.2.4), also from 2^63 on. Saxon difference:
+  double-to-integer }
+function DoubleToInteger(const D: TLandrixXmlDouble): TLandrixXmlDecimal;
 begin
-  Limit := LandrixXmlDecimalAdd(LandrixXmlDecimalFromInt64(High(Int64)), LandrixXmlDecimalFromInt64(1));
-  Exact := LandrixXmlDoubleToDecimal(D);
-  if LandrixXmlDecimalCompare(LandrixXmlDecimalAbs(Exact), Limit) <= 0 then
-  begin
-    Result := LandrixXmlDecimalRound(Exact, 0, xdrDown);
-    if LandrixXmlDecimalCompare(Result, Limit) >= 0 then
-      Result := LandrixXmlDecimalFromInt64(High(Int64));
-  end
-  else
-    Result := LandrixXmlDoubleToInteger(D);
-end;
-
-{ A double as xs:integer: XPath 2.0 truncates the exact value. }
-function DoubleToInteger(const D: TLandrixXmlDouble; Xp20: Boolean): TLandrixXmlDecimal;
-begin
-  if Xp20 then
-    Result := LandrixXmlDecimalRound(LandrixXmlDoubleToDecimal(D), 0, xdrDown)
-  else
-    Result := DoubleToIntegerAsSaxon(D);
+  Result := LandrixXmlDecimalRound(LandrixXmlDoubleToDecimal(D), 0, xdrDown);
 end;
 
 { An xs:anyURI as XML Schema 1.0 allows it: every "%" starts an escape of
@@ -1753,7 +1718,7 @@ begin
           begin
             if LandrixXmlDoubleIsNaN(ItemDouble(Item)) or LandrixXmlDoubleIsInfinite(ItemDouble(Item)) then
               Fail('FOCA0002', 'cannot convert NaN or infinity to xs:integer');
-            Result := IntegerItem(DoubleToInteger(ItemDouble(Item), Xp20));
+            Result := IntegerItem(DoubleToInteger(ItemDouble(Item)));
           end;
         xikBoolean:
           Result := IntegerItemOf(Ord(ItemBoolean(Item)));
@@ -1793,7 +1758,7 @@ begin
         xikDouble:
           Result := FloatItem(ItemDouble(Item));
         xikInteger, xikDecimal:
-          Result := FloatItem(DecimalToFloat(ItemDecimal(Item), Xp20));
+          Result := FloatItem(LandrixXmlDoubleFloatFromDecimal(ItemDecimal(Item)));
         xikBoolean:
           Result := FloatItem(LandrixXmlDoubleFromInt64(Ord(ItemBoolean(Item))));
       else

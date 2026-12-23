@@ -95,13 +95,12 @@ function LandrixXmlDoubleFormat(const A: TLandrixXmlDouble): TLandrixXmlUtf8;
   0.1e0 gives 0.1000000000000000055511151231257827021181583404541015625).
   Raises xecConversion for NaN and infinity. }
 function LandrixXmlDoubleToDecimal(const A: TLandrixXmlDouble): TLandrixXmlDecimal;
-{ The cast to xs:integer: truncated towards zero. Raises xecConversion for
-  NaN and infinity. Saxon truncates the decimal digits of Java's
-  Double.toString instead of the exact value; below 2^53 that is the same.
-  Above, this function uses the shortest round-trip digits (2^130 gives
-  1361129467683754 followed by zeros), while Java 17, as bundled with the
-  KoSIT validator, sometimes writes one digit more
-  (13611294676837539...). }
+{ A truncated towards zero: the exact value below 2^53, above the shortest
+  digits that read back as A, filled up with zeros (2^130 gives
+  1361129467683754 followed by zeros). The cast to xs:integer of the XPath
+  evaluator truncates the exact value of every double instead
+  (LandrixXmlDoubleToDecimal). Raises xecConversion for NaN and
+  infinity. }
 function LandrixXmlDoubleToInteger(const A: TLandrixXmlDouble): TLandrixXmlDecimal;
 { The double nearest to A (ties to even), as for xs:double(decimal). }
 function LandrixXmlDoubleFromDecimal(const A: TLandrixXmlDecimal): TLandrixXmlDouble;

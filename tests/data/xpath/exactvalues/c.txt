@@ -1,0 +1,32 @@
+ns xs http://www.w3.org/2001/XMLSchema
+expr xs:integer(xs:double('9.223372036854775808E18'))
+expr xs:integer(xs:double('-9.223372036854775808E18'))
+expr xs:integer(xs:double('9.223372036854774784E18'))
+expr xs:double('9.223372036854775808E18') idiv 1
+expr xs:double('1E20') idiv 3
+expr xs:integer(xs:float('1e20'))
+expr xs:integer(xs:double('1.0E23'))
+expr xs:integer(xs:double('1.7976931348623157E308')) mod 1000
+expr xs:long(xs:double('9.223372036854775808E18'))
+expr xs:unsignedLong(xs:double('9.223372036854775808E18'))
+expr xs:float('1.00000005960464477539062500000001')
+expr xs:float(1.00000005960464477539062500000001)
+expr xs:float(xs:untypedAtomic('1.00000005960464477539062500000001'))
+expr xs:float('1.0000001') eq 1.00000005960464477539062500000001
+expr xs:float('0') + 1.00000005960464477539062500000001
+expr sum((xs:float('0'), 1.00000005960464477539062500000001))
+expr max((xs:float('0'), 1.00000005960464477539062500000001))
+expr distinct-values((xs:float('1.0000001'), 1.00000005960464477539062500000001))
+expr function($x as xs:float) { $x }(1.00000005960464477539062500000001)
+expr string(xs:float('7.0385307E-26'))
+expr xs:decimal(xs:float('7.0385307E-26'))
+expr xs:decimal(xs:float('7.0385313E-26'))
+expr round(xs:float('7.0385307E-26'), 32)
+expr round-half-to-even(xs:float('7.0385307E-26'), 32)
+expr round(xs:float('7.0385313E-26'), 32)
+expr seconds-from-time(xs:time('10:00:00.0000005'))
+expr seconds-from-time(xs:time('10:00:00.0000004'))
+expr seconds-from-dateTime(xs:dateTime('2020-01-01T10:00:59.9999999'))
+expr seconds-from-dateTime(xs:dateTime('2020-01-01T10:00:12.123456789'))
+expr string(xs:time('10:00:00.0000005'))
+expr seconds-from-duration(xs:dayTimeDuration('PT0.0000005S'))

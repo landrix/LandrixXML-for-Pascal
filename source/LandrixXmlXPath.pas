@@ -357,7 +357,8 @@ type
     xppSaxon: Saxon HE 12 as the KoSIT validator runs XPath 2.0 rule sets
     (it applies XPath 3.1 rules: round and string-join with other
     arities, string-join on any atomic values, XML Schema 1.1 lexical
-    forms, Java's conversion of large doubles to integers). }
+    forms); where the README list "XSLT: the specification, not Saxon"
+    says so, it follows the specification instead. }
   TLandrixXmlXPathProfile = (xppXPath20, xppSaxon);
   TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
 

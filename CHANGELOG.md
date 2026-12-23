@@ -273,8 +273,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   children); other items are returned as they are.
 - `current-output-uri()` (XSLT 3.0 section 25.3.1): the base output URI
   or the URI of the `xsl:result-document` being evaluated; absent in
-  stylesheet functions, inline functions, global variables and
-  parameters and patterns.
+  stylesheet functions, inline functions, calls of a function item,
+  global variables and parameters and patterns.
 - `available-system-properties()` (XSLT 3.0 section 20.4.5) and
   `stream-available()` (section 18.1.3: true when the resource can be
   parsed up to the start tag of its first element; a later XML error
@@ -318,6 +318,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `xsl:array`, which is no element of XSLT 3.0, is an unknown
     instruction (`XTSE0010`, or its `xsl:fallback` in a stylesheet with
     a version above 3.0); before, it was rejected as unsupported.
+- **Error codes of XSLT 3.0 instead of Saxon's** (change a caller that
+  compares `XPathCode`, or a stylesheet that catches the old code):
+  - an invalid computed `regex` of `xsl:analyze-string` is `XTDE1140`
+    (before `FORX0002`), invalid computed `flags` are `XTDE1145` (before
+    `FORX0001`);
+  - an unknown computed `collation` of `xsl:for-each-group` is
+    `XTDE1110` (before `FOCH0002`);
+  - a global parameter without a value and a default whose declared type
+    needs one is `XTDE0050`, static or not (before `XTDE0700`, which
+    stays the code for template parameters);
+  - a static variable whose value does not match its type is `XTTE0570`,
+    a static parameter whose default does not match `XTTE0590` (before
+    `XTDE0050`).
+- XSLT: a function item such as `current-group#0`, also one found by
+  `function-lookup()` or made by a partial application, sees no current
+  group, merge group, merge key or output URI when it is called (XSLT
+  3.0 section 5.3.4). `current-group#0` and `current-grouping-key#0` no
+  longer fail where they are written, only when they are called.
+- XPath, also in XSLT and Schematron (profile `xppSaxon`): some values
+  follow the specification instead of Saxon, as the profile `xppXPath20`
+  did already: an `xs:double` or `xs:float` from 2^63 on becomes the
+  `xs:integer` of exactly its value; text and `xs:decimal` values become
+  the nearest `xs:float`, rounded once (so `round` of an `xs:float` does
+  too); `seconds-from-dateTime` and
+  `seconds-from-time` give all digits instead of microseconds; with the
+  flag `i` a character before a closing hyphen of a character class
+  (`[a-]`) matches its case variants too.
 - The W3C XSLT test runner leaves out the 1,119 cases for processors
   older than XSLT 3.0 (harness 14).
 - **Breaking for callers that compare error codes of their own:**

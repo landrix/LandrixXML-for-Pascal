@@ -1,0 +1,55 @@
+<out>
+   <group>
+      <direct>1: 1 3</direct>
+      <argument>10 30</argument>
+      <arity>err:XTDE1061</arity>
+      <arity>err:XTDE1071</arity>
+      <lookup>err:XTDE1061</lookup>
+      <called>err:XTDE1061</called>
+      <called>err:XTDE1071</called>
+      <called>err:XTDE1071</called>
+   </group>
+   <group>
+      <direct>0: 2</direct>
+      <argument>20</argument>
+      <arity>err:XTDE1061</arity>
+      <arity>err:XTDE1071</arity>
+      <lookup>err:XTDE1061</lookup>
+      <called>err:XTDE1061</called>
+      <called>err:XTDE1071</called>
+      <called>err:XTDE1071</called>
+   </group>
+   <merge>
+      <direct>1: 1 1</direct>
+      <argument>10</argument>
+      <arity>0 1 0</arity>
+      <called>1</called>
+      <called>err:XTDE3490</called>
+      <called>1</called>
+      <partial>err:XTDE3490</partial>
+      <lookup>err:XTDE3510</lookup>
+   </merge>
+   <merge>
+      <direct>2: 2 2</direct>
+      <argument>20</argument>
+      <arity>0 1 0</arity>
+      <called>2</called>
+      <called>err:XTDE3490</called>
+      <called>2</called>
+      <partial>err:XTDE3490</partial>
+      <lookup>err:XTDE3510</lookup>
+   </merge>
+   <uri>
+      <direct>1</direct>
+      <argument>true</argument>
+      <called>1</called>
+      <lookup>1</lookup>
+   </uri>
+   <regex>
+      <direct>[b]</direct>
+      <called>[]</called>
+      <partial>[]</partial>
+      <lookup>[]</lookup>
+      <each>[]</each>
+   </regex>
+</out>

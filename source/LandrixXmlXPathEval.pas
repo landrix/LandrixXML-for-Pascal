@@ -17,8 +17,9 @@
   Two profiles (TLandrixXmlXPathStaticContext.Profile, kept by every
   compiled expression): xppXPath20 follows XPath 2.0 and XML Schema 1.0
   where Saxon applies XPath 3.1 rules; xppSaxon behaves as Saxon HE 12
-  does in the KoSIT validator (LandrixXmlSchematron uses it). The tested
-  differences are listed in tests/data/xpath/profiles.txt.
+  does in the KoSIT validator (LandrixXmlSchematron uses it), but for the
+  differences marked "Saxon difference" (see the README). The tested
+  differences of the profiles are listed in tests/data/xpath/profiles.txt.
 
   Like Saxon the evaluator does not evaluate what it does not need: "and"
   and "or" decide on either operand (an error in one operand does not
@@ -249,7 +250,8 @@ type
     Host: TLandrixXmlXPathHostFunction;
     Tag: Integer;
     { a host function as a named function reference (name#N): the error
-      code raised when the reference is evaluated ('' for none) }
+      code raised when the reference is evaluated ('', the default, for
+      none; the functions of XSLT have none) }
     ReferenceError: string;
     constructor Create;
     { a number no other definition of the process has (a function item

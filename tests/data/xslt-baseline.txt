@@ -1786,7 +1786,7 @@ error/error-0580b pass
 error/error-0590a pass
 error/error-0600a pass
 error/error-0610b pass
-error/error-0610d pass
+error/error-0610d wrong-code
 error/error-0620a pass
 error/error-0620b pass
 error/error-0630a pass
@@ -6614,9 +6614,9 @@ static/static-010a pass
 static/static-011 pass
 static/static-011a pass
 static/static-011b pass
-static/static-012 pass
+static/static-012 wrong-code
 static/static-012a pass
-static/static-013 pass
+static/static-013 wrong-code
 static/static-013a pass
 static/static-013b pass
 static/static-014 pass

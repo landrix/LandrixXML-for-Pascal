@@ -11,8 +11,6 @@ xs:untypedAtomic('+INF') = xs:double('INF')	error FORG0001	xs:boolean true	the s
 xs:anyURI('%gg')	error FORG0001	xs:anyURI %gg	XML Schema 1.0 anyURI: % starts an escape of two hex digits; Saxon does not check
 xs:anyURI(':/')	error FORG0001	xs:anyURI :/	XML Schema 1.0 anyURI: a colon ends a scheme, which must not be empty
 xs:anyURI('http://example.com/a%2')	error FORG0001	xs:anyURI http://example.com/a%2	an escape cut short
-xs:integer(xs:double('9.223372036854775808E18'))	xs:integer 9223372036854775808	xs:integer 9223372036854775807	Saxon converts through Java's long, which saturates at 2^63 - 1
-xs:double('9.223372036854775808E18') idiv 1	xs:integer 9223372036854775808	xs:integer 9223372036854775807	the same in idiv
 matches('input', '[0-9-.]*/')	error FORX0002	xs:boolean false	XPath 2.0 regexes use the XML Schema 1.0 character classes: a hyphen after a range must be escaped
 matches('a', '(?:a)')	error FORX0002	xs:boolean true	non-capturing groups are XPath 3.0
 floor(xs:long(5))	xs:integer 5	xs:long 5	F&O 2.0 6.4: for a type derived from xs:integer the result is an xs:integer; Saxon returns the argument when the value stays
@@ -24,12 +22,7 @@ xs:yearMonthDuration('P178956970Y8M')	error FODT0002	error FORG0001	more months 
 xs:yearMonthDuration('P1M') div 2.00000000000000001	xs:yearMonthDuration P0M	xs:yearMonthDuration P1M	the exact quotient rounds down; Saxon divides as xs:double, where the divisor is 2
 xs:yearMonthDuration('P3M') * xs:double('0.16666666666666666')	xs:yearMonthDuration P0M	xs:yearMonthDuration P1M	the shortest digits times 3 are below 0.5; Saxon multiplies months as xs:double, which gives 0.5
 xs:date('99999999999-02-30')	error FORG0001	error FODT0001	an invalid date (February 30) with a year beyond the limit: Saxon reports the year first
-seconds-from-time(xs:time('10:00:00.0000005'))	xs:decimal 0.0000005	xs:decimal 0.000001	Saxon rounds the seconds component to microseconds
-xs:float('1.00000005960464477539062500000001')	xs:float 1.0000001	xs:float 1	XML Schema: the float nearest to the number written; Saxon reads a double, then rounds it to float again
-xs:float(1.00000005960464477539062500000001)	xs:float 1.0000001	xs:float 1	the same for the cast from xs:decimal
-xs:float('1.0000001') eq 1.00000005960464477539062500000001	xs:boolean true	xs:boolean false	the same when a decimal is promoted next to a float
 xs:float('+INF')	error FORG0001	xs:float INF	+INF is an XML Schema 1.1 lexical form
-xs:integer(xs:float('1e20'))	xs:integer 100000002004087734272	xs:integer 100000002004087730000	as for xs:double: Saxon truncates the shortest digits of the double from 2^63 on
 xs:hexBinary('ab') lt xs:hexBinary('ac')	error XPTY0004	xs:boolean true	XPath 2.0 has eq and ne on the binary types; XPath 3.0 (Saxon) orders them octet by octet
 max((xs:hexBinary('ab'), xs:hexBinary('cd')))	error FORG0006	xs:hexBinary CD	the same in max
 min(xs:base64Binary('AQID'))	error FORG0006	xs:base64Binary AQID	the same in min, also for a single value
@@ -47,8 +40,6 @@ error(())	error XPTY0004	error FOER0000	F&O 2.0 fn:error with one argument takes
 trace(1)	error XPST0017	xs:integer 1	trace with one argument is XPath 3.0
 doc-available('%gg')	error FODC0005	xs:boolean false	F&O 2.0: doc-available raises FODC0005 for an invalid URI; Saxon returns false
 matches('a.b', 'a.b', 'q')	error FORX0001	xs:boolean true	the flag q (literal pattern) is XPath 3.0
-matches('A', '^[a-]$', 'i')	xs:boolean true	xs:boolean false	F&O 2.0: every character of a class gets its case variants; Saxon not a character before -] or -[
-matches('A', '^[a-[x]]$', 'i')	xs:boolean true	xs:boolean false	the same before a subtraction
 'a' || 'b'	error XPST0003	xs:string ab	the string concatenation operator is XPath 3.0 (functions.xsl of the KoSIT visualization uses it)
 1 || () || 2.5	error XPST0003	xs:string 12.5	the same; an empty operand is the empty string
 ('a', 'b') || 'c'	error XPST0003	error XPTY0004	the same; every operand is at most one item, as in concat

@@ -1,0 +1,58 @@
+; Saxon difference: double-to-integer. A double or float is truncated
+; exactly (F&O 3.1 section 19.1.2.4); expected.txt holds Saxon's results,
+; which end at 2^63 - 1 for 2^63 and take the shortest digits above.
+# xs:integer(xs:double('9.223372036854775808E18'))
+xs:integer 9223372036854775808
+# xs:double('9.223372036854775808E18') idiv 1
+xs:integer 9223372036854775808
+# xs:double('1E20') idiv 3
+xs:integer 33333333333333331968
+# xs:integer(xs:float('1e20'))
+xs:integer 100000002004087734272
+# xs:integer(xs:double('1.0E23'))
+xs:integer 99999999999999991611392
+# xs:integer(xs:double('1.7976931348623157E308')) mod 1000
+xs:integer 368
+# xs:long(xs:double('9.223372036854775808E18'))
+error FORG0001
+# xs:unsignedLong(xs:double('9.223372036854775808E18'))
+xs:unsignedLong 9223372036854775808
+; Saxon difference: float-rounding. A number written, an xs:decimal and
+; the decimal result of fn:round become the nearest xs:float, rounded
+; once (XML Schema; F&O 3.1 sections 19.1.2.1 and 4.4.4); Saxon rounds to
+; xs:double first.
+# xs:float('1.00000005960464477539062500000001')
+xs:float 1.0000001
+# xs:float(1.00000005960464477539062500000001)
+xs:float 1.0000001
+# xs:float(xs:untypedAtomic('1.00000005960464477539062500000001'))
+xs:float 1.0000001
+# xs:float('1.0000001') eq 1.00000005960464477539062500000001
+xs:boolean true
+# xs:float('0') + 1.00000005960464477539062500000001
+xs:float 1.0000001
+# sum((xs:float('0'), 1.00000005960464477539062500000001))
+xs:float 1.0000001
+# max((xs:float('0'), 1.00000005960464477539062500000001))
+xs:float 1.0000001
+# distinct-values((xs:float('1.0000001'), 1.00000005960464477539062500000001))
+xs:float 1.0000001
+# function($x as xs:float) { $x }(1.00000005960464477539062500000001)
+xs:float 1.0000001
+# round(xs:float('7.0385307E-26'), 32)
+xs:float 7.038531E-26
+# round-half-to-even(xs:float('7.0385307E-26'), 32)
+xs:float 7.038531E-26
+# round(xs:float('7.0385313E-26'), 32)
+xs:float 7.038531E-26
+; Saxon difference: seconds-component. The seconds of a value with all
+; their digits (F&O 3.1 sections 9.5.6 and 9.5.14); Saxon rounds them to
+; microseconds, also to 60.
+# seconds-from-time(xs:time('10:00:00.0000005'))
+xs:decimal 0.0000005
+# seconds-from-time(xs:time('10:00:00.0000004'))
+xs:decimal 0.0000004
+# seconds-from-dateTime(xs:dateTime('2020-01-01T10:00:59.9999999'))
+xs:decimal 59.9999999
+# seconds-from-dateTime(xs:dateTime('2020-01-01T10:00:12.123456789'))
+xs:decimal 12.123456789

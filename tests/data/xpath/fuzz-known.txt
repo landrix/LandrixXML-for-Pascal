@@ -67,6 +67,12 @@ json-indent-layout ^serialize\(.*, map \{ 'method' : 'json', 'indent' : true\(\)
 # substring() with a fractional start: '' (substring('ax', 2.2)) or a Java
 # exception (substring('10', 0.1)) in Saxon; and an infinite length
 # (substring('abc', 2, xs:double('INF'))), also a Java exception there.
+# Not listed, as the generator makes no such values (no doubles from 2^63
+# on, no decimals that round differently as xs:float, no seconds beyond
+# microseconds, no class like [a-] with the flag i): the Saxon differences
+# double-to-integer, float-rounding, seconds-component and
+# regex-class-case (README list; cases in tests/data/xpath/exactvalues and
+# regexcase). If a run finds one, add a narrow entry here.
 # The evaluator evaluates the map or array constructor of an instance-of
 # test (generated as "(CONSTRUCTOR instance of TYPE)"), so an error in its
 # content is raised, where Saxon gives a boolean; XPath 3.1 section 2.3.4

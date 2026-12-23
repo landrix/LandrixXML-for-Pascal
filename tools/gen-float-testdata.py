@@ -21,8 +21,8 @@ difference:
 
 Saxon converts a string and an xs:decimal to xs:float through xs:double
 (rounding twice): its parse results are compared with that model, while
-parse and fromdecimal hold the single rounding of XPath 2.0 and XML
-Schema (as Xerces).
+parse and fromdecimal hold the single rounding of XML Schema (as
+Xerces), which the evaluator uses.
 
 Line format (TAB separated, as cases.txt): op, a, b, expected; values as
 16 hex digits of the double bit pattern.

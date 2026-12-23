@@ -10,10 +10,10 @@ and the component functions. The expected results are computed here from
 F&O 2.0 (sections 10.4 to 10.8): the calendar is Python's proleptic
 Gregorian date.toordinal, the seconds are exact decimals; a value
 without a time zone is in the implicit time zone, UTC (the evaluator's
-default). expected.txt holds the results of the XPath 2.0 profile,
-expected-saxon.txt those of the Saxon profile, which differ in one point:
-Saxon rounds the result of seconds-from-dateTime and seconds-from-time
-to microseconds (ties up, so 59.9999996 gives 60). Saxon's text of an
+default). expected.txt holds the results of both profiles. Saxon differs
+in one point: it rounds the result of seconds-from-dateTime and
+seconds-from-time to microseconds (ties up, so 59.9999996 gives 60; the
+evaluator does not); --saxon compares with a model of that. Saxon's text of an
 xs:time moved by a duration of millions of days is garbage; such cases
 are not generated.
 
@@ -296,10 +296,9 @@ def main():
     with open(os.path.join(OUT, "c.txt"), "w", encoding="utf-8", newline="\n") as f:
         for expr, _, _ in data:
             f.write("expr " + expr + "\n")
-    for name, column in (("expected.txt", 1), ("expected-saxon.txt", 2)):
-        with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
-            for row in data:
-                f.write("# " + row[0] + "\n" + row[column] + "\n")
+    with open(os.path.join(OUT, "expected.txt"), "w", encoding="utf-8", newline="\n") as f:
+        for expr, result, _ in data:
+            f.write("# " + expr + "\n" + result + "\n")
     print("%d cases" % len(data))
     if args.saxon:
         # the pinned jar first: no other Saxon from the classes folder

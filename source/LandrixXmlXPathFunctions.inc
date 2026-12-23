@@ -163,7 +163,7 @@ begin
               Ok := Item.Kind = xikDouble;
           xikFloat:
             if BasicKind(Item.Kind) in [xikInteger, xikDecimal] then
-              Item := FloatItem(DecimalToFloat(ItemDecimal(Item), AsXPath20))
+              Item := FloatItem(LandrixXmlDoubleFloatFromDecimal(ItemDecimal(Item)))
             else
               Ok := Item.Kind = xikFloat;
           xikDate: Ok := Item.Kind = xikDate;
@@ -236,9 +236,10 @@ begin
 end;
 
 { year-from-dateTime() ... seconds-from-time(): a component of the value
-  as it is written (no time zone applied). Saxon rounds the seconds to
-  microseconds (ties up). }
-function DateComponent(const V: TLandrixXmlXPathItem; Id: TLandrixXmlXPathFunctionId; Xp20: Boolean): TLandrixXmlXPathItem;
+  as it is written (no time zone applied); the seconds with all their
+  fraction digits (F&O 3.1 sections 9.5.6 and 9.5.14). Saxon difference:
+  seconds-component }
+function DateComponent(const V: TLandrixXmlXPathItem; Id: TLandrixXmlXPathFunctionId): TLandrixXmlXPathItem;
 var
   D: TLandrixXmlXsdDateTime;
 begin
@@ -250,10 +251,7 @@ begin
     xfnHoursFromDateTime, xfnHoursFromTime: Result := IntegerItemOf(D.Hour);
     xfnMinutesFromDateTime, xfnMinutesFromTime: Result := IntegerItemOf(D.Minute);
   else
-    if Xp20 then
-      Result := DecimalItem(D.Second)
-    else
-      Result := DecimalItem(LandrixXmlDecimalRound(D.Second, 6, xdrHalfCeiling));
+    Result := DecimalItem(D.Second);
   end;
 end;
 
@@ -4045,7 +4043,7 @@ var
         Result := NaNEqual;
         Exit;
       end;
-      Result := CompareNumbers(P, Q, Xp20) = 0;
+      Result := CompareNumbers(P, Q) = 0;
     end
     else if IsStringLike(P.Kind) and IsStringLike(Q.Kind) then
       Result := P.Text = Q.Text
@@ -4506,7 +4504,7 @@ begin
                 else if HasDouble and IsNumeric(A.Items[I].Kind) and (A.Items[I].Kind <> xikDouble) then
                   A.Items[I] := DoubleItem(ToDouble(A.Items[I]))
                 else if not HasDouble and IsNumeric(A.Items[I].Kind) and (A.Items[I].Kind <> xikFloat) then
-                  A.Items[I] := FloatItem(ToFloat(A.Items[I], Xp20));
+                  A.Items[I] := FloatItem(ToFloat(A.Items[I]));
             end;
           end;
           Acc := NumericOperand(A.Items[0], Xp20);
@@ -4577,7 +4575,7 @@ begin
             if HasDouble and (A.Items[I].Kind <> xikDouble) then
               A.Items[I] := DoubleItem(ToDouble(A.Items[I]))
             else if HasFloat and not HasDouble and (A.Items[I].Kind <> xikFloat) then
-              A.Items[I] := FloatItem(ToFloat(A.Items[I], Xp20));
+              A.Items[I] := FloatItem(ToFloat(A.Items[I]));
           end;
         K := 0;
         for I := 1 to A.Count - 1 do
@@ -4898,11 +4896,11 @@ begin
         if Item.Kind = xikFloat then
           case Id of
             xfnAbs: Item := FloatItem(LandrixXmlDoubleAbs(ItemDouble(Item)));
-            xfnRound: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfCeiling, Xp20));
-            xfnRoundHalfToEven: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfEven, Xp20));
-            xfnFloor: Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrFloor, Xp20));
+            xfnRound: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfCeiling));
+            xfnRoundHalfToEven: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfEven));
+            xfnFloor: Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrFloor));
           else
-            Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrCeiling, Xp20));
+            Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrCeiling));
           end
         else if Item.Kind = xikDouble then
           case Id of
@@ -5783,7 +5781,7 @@ begin
               LandrixXmlDecimalFromInt64(Int64(ItemDateTime(Item).TimeZone) * 60)));
         end
         else
-          Result := SingleSeq(DateComponent(Item, Id, Xp20));
+          Result := SingleSeq(DateComponent(Item, Id));
       end;
     xfnAdjustDateTimeToTimezone, xfnAdjustDateToTimezone, xfnAdjustTimeToTimezone:
       if OptAtom(0, Item) then

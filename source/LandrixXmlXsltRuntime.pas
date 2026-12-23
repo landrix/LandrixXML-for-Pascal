@@ -2977,12 +2977,6 @@ begin
     Def.Name := LandrixXmlUtf8ToString(XsltClarkOf(FC.FunctionUris[I], FC.FunctionNames[I]));
     Def.Host := Host;
     Def.Tag := I;
-    { current-group#0 and current-grouping-key#0 fail where they are
-      evaluated, as in Saxon (current#0 fails when called, see Host) }
-    if I = XfnCurrentGroup then
-      Def.ReferenceError := 'XTDE1061'
-    else if I = XfnCurrentGroupingKey then
-      Def.ReferenceError := 'XTDE1071';
     SetSignature(Def, I);
     FDefs.Add(Def);
     FFunctions.Add(Def);
@@ -3634,6 +3628,20 @@ const
   { an xsl:iterate parameter: its content or its select default }
   IterateTypeCode: array[Boolean] of string = ('XTTE0570', 'XTTE0600');
 
+{ In a host function: the call is a dynamic one, through a function item
+  (name#N, function-lookup(), a partial application) or in the body of an
+  inline function. A function item keeps the XPath context but not the
+  additions of XSLT, which every dynamic call sees cleared (XSLT 3.0
+  5.3.4): no current group, grouping key, merge group and merge key (an
+  error), no current output URI (the empty sequence), no captured
+  substrings (regex-group() is '') and no current item (20.4.1). The
+  reference itself is no error. Saxon difference:
+  context-function-items }
+function ContextCleared(Evaluator: TLandrixXmlXPathEvaluator): Boolean;
+begin
+  Result := Evaluator.DynamicHostCall or Evaluator.InlineHostCall;
+end;
+
 function TRun.Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
@@ -3681,15 +3689,14 @@ begin
   case Def.Tag of
     XfnCurrentGroup:
       begin
-        { none in the body of an inline function (as in Saxon) }
-        if not FGroupActive or (Evaluator.LazyDepth <> FGroupLazyDepth) or Evaluator.InlineHostCall then
+        if not FGroupActive or (Evaluator.LazyDepth <> FGroupLazyDepth) or ContextCleared(Evaluator) then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1061', 'there is no current group');
         Result := FGroup;
       end;
     XfnCurrentGroupingKey:
       begin
         if not FGroupActive or not FGroupHasKey or (Evaluator.LazyDepth <> FGroupLazyDepth) or
-          Evaluator.InlineHostCall then
+          ContextCleared(Evaluator) then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1071', 'there is no current grouping key');
         Result := FGroupKey;
       end;
@@ -3731,10 +3738,10 @@ begin
       if High(Args) >= 0 then
         Result := CopyOf(Args[0], Def.Tag = XfnSnapshot1);
     XfnCurrentOutputUri:
-      { absent in the body of an inline function and in a global variable
-        evaluated lazily (stylesheet functions, global variables with a
-        sequence constructor and patterns clear FOutputUri) }
-      if (FOutputUri <> '') and not Evaluator.InlineHostCall and (Evaluator.LazyDepth = FOutputLazyDepth) then
+      { absent in a dynamic call and in a global variable evaluated
+        lazily (stylesheet functions, global variables with a sequence
+        constructor and patterns clear FOutputUri) }
+      if (FOutputUri <> '') and not ContextCleared(Evaluator) and (Evaluator.LazyDepth = FOutputLazyDepth) then
         Result := FEvaluator.EvaluateInFocus(FAnyUriExpr,
           ItemFocus(LandrixXmlXPathStringItem(FOutputUri).Items[0], 1, 1));
     XfnAvailableSystemProperties:
@@ -3755,7 +3762,7 @@ begin
       begin
         { as the current merge group (see MergeGroup) }
         if not FMergeActive or (FTemplateDepth <> FMergeDepth) or (Evaluator.LazyDepth <> FMergeLazyDepth) or
-      Evaluator.InlineHostCall then
+          ContextCleared(Evaluator) then
           raise ELandrixXmlXPathError.CreateXPath('XTDE3510', 'there is no current merge key');
         Result := FMergeKey;
       end;
@@ -3775,10 +3782,9 @@ begin
     XfnFormatNumber2, XfnFormatNumber3:
       Result := FormatNumber(Args);
     XfnRegexGroup:
-      { through a function item or in the body of an inline function:
-        the argument converted, but no captured groups (the empty
-        string, as in Saxon) }
-      if Evaluator.DynamicHostCall or Evaluator.InlineHostCall then
+      { in a dynamic call: the argument converted, but no captured
+        groups, so the empty string }
+      if ContextCleared(Evaluator) then
       begin
         FEvaluator.ConvertSequence(Args[0], FIntegerType, 'regex-group()');
         Result := LandrixXmlXPathStringItem('');
@@ -7039,10 +7045,7 @@ end;
   their order or those of the source Name (XTDE3490 for a name no
   xsl:merge-source of the instruction has). XTDE3480 where there is no
   current merge group: outside an xsl:merge-action, in a template or
-  function it calls and in the body of an inline function. A function
-  item current-merge-group#0 called in the xsl:merge-action gives the
-  group (XSLT 3.0: XTDE3480; as in Saxon: tests/data/xslt
-  merge-function-items). }
+  function it calls and in a dynamic call (see ContextCleared). }
 function TRun.MergeGroup(Evaluator: TLandrixXmlXPathEvaluator; Named: Boolean;
   const Name: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
@@ -7051,7 +7054,7 @@ var
 begin
   Result := LandrixXmlXPathEmpty;
   if not FMergeActive or (FTemplateDepth <> FMergeDepth) or (Evaluator.LazyDepth <> FMergeLazyDepth) or
-      Evaluator.InlineHostCall then
+    ContextCleared(Evaluator) then
     raise ELandrixXmlXPathError.CreateXPath('XTDE3480', 'there is no current merge group');
   if Named then
   begin
@@ -7086,6 +7089,7 @@ var
   Slots, Count, Position, I, J, Last, SavedLazy: Integer;
   SavedText, SavedGroups: TLandrixXmlCodePoints;
   SavedActive: Boolean;
+  Msg: string;
 
   procedure Piece(Lo, Hi: Integer; Match: Boolean);
   var
@@ -7118,14 +7122,22 @@ begin
   Flags := '';
   if Instr.FlagsAvt <> nil then
     Flags := EvalAvt(Instr, Instr.FlagsAvt, Focus);
-  { a computed regex or flags that are invalid: FORX0002 and FORX0001 as
-    in Saxon (XSLT 2.0 says XTDE1140 and XTDE1145, as for literal ones) }
+  { a computed regex or flags that are invalid: XTDE1140 and XTDE1145 as
+    for literal ones (XSLT 3.0 17.1). Saxon difference:
+    computed-attribute-codes }
   Regex := nil;
   try
     Regex := FEvaluator.CompiledRegex(Pattern, Flags, False);
   except
     on E: ELandrixXmlXPathError do
+    begin
+      Msg := System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
+      if E.XPathCode = 'FORX0002' then
+        Fail(Instr, 'XTDE1140', Msg)
+      else if E.XPathCode = 'FORX0001' then
+        Fail(Instr, 'XTDE1145', Msg);
       Located(Instr, E);
+    end;
   end;
 
   Found := Regex.Analyze(S, Text);
@@ -9972,10 +9984,10 @@ begin
   GroupExact := nil;
   LastItem := nil;
   Count := 0;
-  { a computed unknown collation: FOCH0002 as Saxon (XTDE1110 in the
-    specification; Saxon raises that for a literal one) }
+  { a computed unknown collation: XTDE1110 as for a literal one (XSLT 3.0
+    14.1). Saxon difference: computed-attribute-codes }
   if Instr.CollationAvt <> nil then
-    CheckCollation(Instr, Trim8(EvalAvt(Instr, Instr.CollationAvt, Focus)), 'FOCH0002');
+    CheckCollation(Instr, Trim8(EvalAvt(Instr, Instr.CollationAvt, Focus)), 'XTDE1110');
   Population := Eval(Instr, Instr.Select, Focus);
   Map := TXsltStringList.Create;
   try
@@ -10450,11 +10462,13 @@ begin
         FEvaluator.BindOwnValue(G.Slot, FEvaluator.ConvertSequence(LandrixXmlXPathEmpty, G.AsType,
           '$' + LandrixXmlUtf8ToString(G.Name)));
       except
-        { a parameter without a default whose type needs a value XTDE0700,
-          a variable without a value XTTE0570 (as Saxon) }
+        { a parameter without a default whose type needs a value is
+          implicitly mandatory (XSLT 3.0 9.2.2): XTDE0050 as with
+          required="yes" (Saxon difference: implicitly-mandatory); a
+          variable without a value XTTE0570 }
         on E: ELandrixXmlXPathError do
           if G.IsParam then
-            raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), 'XTDE0700', 'the parameter ' +
+            raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), 'XTDE0050', 'the parameter ' +
               LandrixXmlUtf8ToString(G.Name) + ' needs a value: ' + System.Copy(E.Message, Length(E.XPathCode) + 3,
               MaxInt), G.Module, G.Line, G.Column)
           else

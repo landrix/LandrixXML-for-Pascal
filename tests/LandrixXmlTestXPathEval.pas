@@ -298,8 +298,10 @@ var
   SR: TSearchRec;
   Names: TStringList;
   I, Checked, CheckedMaps, CheckedArrays, CheckedJson, CheckedSerialize, CheckedParams: Integer;
-  CheckedAdaptive, CheckedSuppress: Integer;
+  CheckedAdaptive, CheckedSuppress, CheckedValues, CheckedCase: Integer;
 begin
+  CheckedValues := 0;
+  CheckedCase := 0;
   CheckedMaps := 0;
   CheckedSerialize := 0;
   CheckedParams := 0;
@@ -339,6 +341,10 @@ begin
         CheckedAdaptive := RunFolder(Names[I])
       else if Names[I] = 'suppressindent' then
         CheckedSuppress := RunFolder(Names[I])
+      else if Names[I] = 'exactvalues' then
+        CheckedValues := RunFolder(Names[I])
+      else if Names[I] = 'regexcase' then
+        CheckedCase := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -362,6 +368,9 @@ begin
       'serialize-item-separator-absent)');
     CheckEquals(4, CheckedSuppress, 'suppressindent: the cases of ours.txt checked (marks ' +
       'suppress-indentation-xhtml, suppress-indentation-comment)');
+    CheckEquals(24, CheckedValues, 'exactvalues: the cases of ours.txt checked (marks double-to-integer, ' +
+      'float-rounding, seconds-component)');
+    CheckEquals(12, CheckedCase, 'regexcase: the cases of ours.txt checked (mark regex-class-case)');
   finally
     Names.Free;
   end;
@@ -369,7 +378,8 @@ end;
 
 { tests/data/xpath-oracle/durations and dates: generated cases with the
   results of independent oracles (tools/gen-duration-testdata.py,
-  tools/gen-date-testdata.py) for both profiles. }
+  tools/gen-date-testdata.py) for both profiles; the dates have one
+  expected.txt, as the profiles do not differ there. }
 procedure TestOracleCases;
 var
   Folder: string;
@@ -381,7 +391,7 @@ begin
   Folder := IncludeTrailingPathDelimiter(RepositoryRoot) + 'tests' + PathDelim + 'data' + PathDelim +
     'xpath-oracle' + PathDelim + 'dates' + PathDelim;
   RunCases(Folder, 'dates', 'expected.txt', 'oracle', xppXPath20);
-  RunCases(Folder, 'dates (Saxon)', 'expected-saxon.txt', 'oracle', xppSaxon);
+  RunCases(Folder, 'dates (Saxon profile)', 'expected.txt', 'oracle', xppSaxon);
 end;
 
 { variables declared on the static context as EQNames (Q, the namespace
@@ -2382,6 +2392,45 @@ begin
         CheckEqualsUtf8(F[2], ProfileResult(F[0], xppSaxon, Evaluator), Where + ' (Saxon)');
       end;
     Check(Count >= 10, 'rows present');
+  finally
+    Evaluator.Free;
+    Tree.Free;
+  end;
+end;
+
+{ Values the profiles agree on although Saxon has others (the marks
+  double-to-integer, float-rounding, seconds-component and
+  regex-class-case; tests/data/xpath/exactvalues and regexcase check the
+  Saxon profile against Saxon) }
+procedure TestSameInBothProfiles;
+const
+  Cases: array[0..8, 0..1] of string = (
+    ('xs:integer(xs:double(''9.223372036854775808E18''))', 'xs:integer 9223372036854775808'),
+    ('xs:double(''9.223372036854775808E18'') idiv 1', 'xs:integer 9223372036854775808'),
+    ('xs:integer(xs:float(''1e20''))', 'xs:integer 100000002004087734272'),
+    ('xs:float(''1.00000005960464477539062500000001'')', 'xs:float 1.0000001'),
+    ('xs:float(1.00000005960464477539062500000001)', 'xs:float 1.0000001'),
+    ('xs:float(''1.0000001'') eq 1.00000005960464477539062500000001', 'xs:boolean true'),
+    ('seconds-from-time(xs:time(''10:00:00.0000005''))', 'xs:decimal 0.0000005'),
+    ('matches(''A'', ''^[a-]$'', ''i'')', 'xs:boolean true'),
+    ('matches(''A'', ''^[a-[x]]$'', ''i'')', 'xs:boolean true'));
+var
+  Tree: TLandrixXmlXPathTree;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  I: Integer;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Evaluator := nil;
+  try
+    Tree.LoadFromUtf8('<r/>');
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    for I := 0 to High(Cases) do
+    begin
+      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppXPath20, Evaluator),
+        Cases[I][0] + ' (XPath 2.0)');
+      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppSaxon, Evaluator),
+        Cases[I][0] + ' (Saxon profile)');
+    end;
   finally
     Evaluator.Free;
     Tree.Free;
@@ -5177,6 +5226,7 @@ begin
   RegisterTest('XPathEval.DateContext', TestDateContext);
   RegisterTest('XPathEval.MixedProfiles', TestMixedProfiles);
   RegisterTest('XPathEval.Profiles', TestProfiles);
+  RegisterTest('XPathEval.SameInBothProfiles', TestSameInBothProfiles);
   RegisterTest('XPathEval.XPath10Compatible', TestXPath10Compatible);
   RegisterTest('XPathEval.ReviewEdges', TestEvaluatorReviewEdges);
   RegisterTest('XPathEval.FunctionReviewEdges', TestFunctionReviewEdges);

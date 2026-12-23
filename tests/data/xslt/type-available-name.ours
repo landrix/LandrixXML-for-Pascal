@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><out><t name="xs:int">true</t><t name="int">false</t><t name="1x">err:XTDE1428</t><t name="">err:XTDE1428</t><t name="a b">err:XTDE1428</t><t name="xs:">err:XTDE1428</t><t name="xs:int:x">err:XTDE1428</t><t name="Q{http://www.w3.org/2001/XMLSchema}1x">err:XTDE1428</t><t name="nosuch:int">err:XTDE1428</t></out>

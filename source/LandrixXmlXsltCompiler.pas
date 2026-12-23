@@ -859,10 +859,9 @@ function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCo
 { type-available() (XSLT 3.0 24.1.4): whether the type of the name in Arg
   (a lexical QName with the namespaces of the calling expression, no
   prefix: no namespace; or an EQName) is a built-in type the XPath units
-  know (those element(*, T) accepts, and xs:numeric). A prefix that is
-  not declared or a name with two colons raises XTDE1428; another string
-  that is no name gives False (as Saxon: tests/data/xslt
-  type-available). }
+  know (those element(*, T) accepts, and xs:numeric). A string that is no
+  EQName and a prefix that is not declared raise XTDE1428. Saxon
+  difference: type-available-name }
 function XsltTypeAvailable(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Boolean;
 { available-system-properties() (XSLT 3.0 20.4.5): the names of the
   system properties in the XSLT namespace (prefix xsl) }
@@ -3973,7 +3972,7 @@ var
   Value: TLandrixXmlXPathSequence;
   K, I: Integer;
   SV, Old: TStaticVar;
-  Code: string;
+  Code, TypeCode: string;
 begin
   Value := LandrixXmlXPathEmpty;
   if not Attr(M, E, 'static', S) then
@@ -4012,11 +4011,24 @@ begin
   K := -1;
   if IsParam then
     K := SuppliedIndex(Name);
-  if K >= 0 then
+  if (K < 0) and Required then
+    Fail(M, E, 'XTDE0050', 'no value is supplied for the required static parameter $' +
+      LandrixXmlUtf8ToString(Name));
+  if (K >= 0) or HasSelect then
   begin
-    Value := SuppliedStatic(M, E, K);
-    { converted as a run-time parameter is }
+    if K >= 0 then
+      Value := SuppliedStatic(M, E, K)
+    else
+      Value := StaticEvaluate(M, E, Sel, True);
+    { converted as the value of a global variable or parameter that is
+      not static: a value that does not match the type is XTTE0590 for a
+      parameter (also its default, XSLT 3.0 9.2.1) and XTTE0570 for a
+      variable (9.1). Saxon difference: static-value-type }
     if HasAs then
+    begin
+      TypeCode := 'XTTE0570';
+      if IsParam then
+        TypeCode := 'XTTE0590';
       try
         Value := FUseWhenEvaluator.ConvertSequence(Value, T, '$' + LandrixXmlUtf8ToString(Name));
       except
@@ -4024,31 +4036,13 @@ begin
         begin
           if X.Code = xecLimit then
             raise;
-          Code := 'XTTE0590';
+          Code := TypeCode;
           if (X is ELandrixXmlXPathCoercionError) or (X.XPathCode = 'FOTY0013') then
             Code := X.XPathCode;
           Fail(M, E, Code, Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
         end;
       end;
-  end
-  else if Required then
-    Fail(M, E, 'XTDE0050', 'no value is supplied for the required static parameter $' +
-      LandrixXmlUtf8ToString(Name))
-  else if HasSelect then
-  begin
-    Value := StaticEvaluate(M, E, Sel, True);
-    { a value that does not match the type: XTDE0050 (as Saxon) }
-    if HasAs then
-      try
-        Value := FUseWhenEvaluator.ConvertSequence(Value, T, '$' + LandrixXmlUtf8ToString(Name));
-      except
-        on X: ELandrixXmlXPathError do
-        begin
-          if X.Code = xecLimit then
-            raise;
-          Fail(M, E, 'XTDE0050', Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
-        end;
-      end;
+    end;
   end
   else if HasAs then
   begin
@@ -4056,12 +4050,14 @@ begin
     try
       Value := FUseWhenEvaluator.ConvertSequence(LandrixXmlXPathEmpty, T, '$' + LandrixXmlUtf8ToString(Name));
     except
-      { a parameter without a default whose type needs a value }
+      { a parameter without a default whose type needs a value is
+        implicitly mandatory (XSLT 3.0 9.2.2), so XTDE0050 as with
+        required="yes" (2.3.2). Saxon difference: implicitly-mandatory }
       on X: ELandrixXmlXPathError do
       begin
         if X.Code = xecLimit then
           raise;
-        Fail(M, E, 'XTDE0700', 'the parameter $' + LandrixXmlUtf8ToString(Name) + ' needs a value: ' +
+        Fail(M, E, 'XTDE0050', 'the parameter $' + LandrixXmlUtf8ToString(Name) + ' needs a value: ' +
           Copy(X.Message, Length(X.XPathCode) + 3, MaxInt));
       end;
     end;
@@ -6939,8 +6935,9 @@ end;
   (added when the instruction runs, see TXsltCompiled.EvaluateFunctions).
   The other functions of XSLT (current, key, document,
   system-property ...) are not there (XTDE3160), but fn:function-lookup
-  finds them and the private stylesheet functions (as Saxon HE 12.9,
-  tests/data/xslt evaluate-function-lookup; XSLT 3.0 10.4.2 allows
+  finds them and the private stylesheet functions (as Saxon HE 12.9 but
+  for current-group#0 and current-grouping-key#0, whose lookup fails
+  there: tests/data/xslt evaluate-function-lookup; XSLT 3.0 10.4.2 allows
   functions that are available dynamically only). static-base-uri and
   resolve-uri#1 are those of XPath (the static base URI of the
   expression). }
@@ -9210,15 +9207,10 @@ end;
 
 function XsltTypeAvailable(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Boolean;
 var
-  S, Uri, Local: TLandrixXmlUtf8;
+  Uri, Local: TLandrixXmlUtf8;
   Ctx: TLandrixXmlXPathStaticContext;
 begin
   Result := False;
-  S := Trim8(Evaluator.ItemString(Evaluator.ConvertSequence(Arg, LandrixXmlXPathParseSequenceType('xs:string', nil),
-    'type-available()').Items[0]));
-  { no prefix and no name (Saxon: False, not XTDE1428) }
-  if (Pos8(':', S) = 0) and not ((Length(S) > 2) and (S[1] = 'Q') and (S[2] = '{')) and not IsNCName8(S) then
-    Exit;
   XsltNameArgument(Evaluator, Arg, 'XTDE1428', 'type-available()', '', Uri, Local);
   if Uri <> LandrixXmlXPathSchemaNamespace then
     Exit;

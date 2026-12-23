@@ -1570,3 +1570,14 @@ xs:boolean true
 xs:boolean true
 # matches('B', '^[ab-]$', 'i')
 xs:boolean false
+# matches('a-B', '^[a-z-]+$', 'i')
+xs:boolean true
+# replace('A-b', '[a-]', '', 'i')
+xs:string Ab
+# tokenize('1X2x3', '[x-]', 'i')
+xs:string 1X2
+xs:string 3
+# matches('A', '^[ba-]$', 'i')
+xs:boolean false
+# matches('B', '^[ba-]$', 'i')
+xs:boolean true

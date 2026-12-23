@@ -2,9 +2,8 @@
   xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f"
   xmlns:err="http://www.w3.org/2005/xqt-errors" exclude-result-prefixes="xs f err">
 <!-- current-merge-group() and current-merge-key() as function items and in
-     inline functions: a function item called in the xsl:merge-action
-     gives the group or key (XTDE3490 for a wrong name), the body of an
-     inline function has none (XTDE3480, XTDE3510) -->
+     inline functions: a dynamic call has no current merge group and key,
+     the body of an inline function neither (XTDE3480, XTDE3510) -->
 <xsl:output omit-xml-declaration="yes" indent="yes"/>
 <xsl:template match="/">
 <out>

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- current-output-uri() (XSLT 3.0 25.3.1): the base output URI or the
      URI of the xsl:result-document being evaluated; absent in stylesheet
-     functions, inline functions, global variables and parameters and
-     patterns, present in a temporary tree (xsl:document) and through a
-     named function reference; r1 is written to secondary.xml, which the
+     functions, inline functions, dynamic calls (a named function
+     reference), global variables and parameters and patterns, present in
+     a temporary tree (xsl:document); r1 is written to secondary.xml, which the
      case does not compare -->
 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
     xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">

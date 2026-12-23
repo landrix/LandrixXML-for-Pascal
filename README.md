@@ -547,8 +547,7 @@ and `json-doc()` (UTF-8, UTF-16, UTF-32, ISO-8859-1; another encoding
 raises FOUT1190; decoded as the XPath evaluator decodes its text
 resources), `type-available()` (true for the built-in types of XML
 Schema the XPath units know and `xs:numeric`; an unprefixed name is in
-no namespace; a string that is no name and has no colon gives false, as
-in Saxon), `unparsed-entity-uri()` and `unparsed-entity-public-id()`
+no namespace; a string that is no name is `XTDE1428`), `unparsed-entity-uri()` and `unparsed-entity-public-id()`
 (no DTD is read, so they give the zero-length string; `XTDE1370` and
 `XTDE1380` when the context node's root is no document node),
 `function-available()`, `element-available()` (true for every XSLT
@@ -677,8 +676,10 @@ its own declaration, and a static expression sees no other variable
 `TLandrixXmlXsltStylesheet.SetStaticParameter` or
 `SetStaticParameterXPath` before loading (a transformer cannot set it,
 `xecInvalidArgument`). When loading, a parameter with `required="yes"`
-and no value is `XTDE0050`, one without a value and without `select`
-whose declared type needs a value `XTDE0700`. In a run they are
+and no value is `XTDE0050`, and so is one without a value and without
+`select` whose declared type needs a value. A supplied value or the
+`select` of a parameter that does not match the declared type is
+`XTTE0590`, the `select` of a variable `XTTE0570`. In a run they are
 evaluated once more as ordinary global variables (from their `select` or
 the supplied value), so a function item or a node in their value belongs
 to that run; the `select` of a static declaration still sees only the
@@ -695,8 +696,7 @@ different types and different nodes with the same content count as the
 same), with two exceptions: two parameters whose values were both
 supplied before loading are not compared (they have the same value),
 and otherwise a value with a function item (maps and arrays too) is
-always inconsistent. As in Saxon, a `select` value that does not match the
-declared type is `XTDE0050`, a static declaration has no content besides
+always inconsistent. As in Saxon, a static declaration has no content besides
 white space (`XTSE0010`; `XTSE0620` with a `select` attribute), a static
 variable needs a `select` and a required parameter has none (both
 `XTSE0010`), and `static` on a local variable or parameter is `XTSE0090`
@@ -845,13 +845,14 @@ templates; case `merge-key-compatible`, `err-merge-key-*`);
 `current-merge-key()` gives the key values as they were atomized
 (`xs:untypedAtomic` stays, `data-type="number"` converts nothing; case
 `merge-sort`); a merge key has no current merge group, not that of an
-`xsl:merge` around it either (case `err-merge-key-group`); a function
-item such as `current-merge-group#0` called in the `xsl:merge-action`
-gives the group, the body of an inline function has none (case
-`merge-function-items`); `use-accumulators` and `streamable` are
+`xsl:merge` around it either (case `err-merge-key-group`);
+`use-accumulators` and `streamable` are
 accepted without `for-each-source` and change nothing there (case
 `merge-attributes`); `xsl:next-match` in an `xsl:merge-action` goes on
 from the current template rule (case `merge-nested`).
+A function item such as `current-merge-group#0` or `current-merge-key#0`
+and the body of an inline function have no current merge group and key:
+their call is `XTDE3480` or `XTDE3510` (case `merge-function-items`).
 Not supported: a `collation` other than the codepoint collation, `lang`
 on `xsl:merge-key`, `validation` other than `strip` and `preserve`, and
 `type` (no schema awareness). `last()` in a merge key is 1 (section
@@ -911,10 +912,9 @@ namespace; a name with a prefix is not supported), `generate-id()`,
 `regex-group()`, the accumulator functions and so on) are unknown in it,
 as in Saxon. `function-lookup()` in the target expression finds those
 functions and the private stylesheet functions all the same, as in
-Saxon (the lookup of `current-group#0` and `current-grouping-key#0`
-fails there with `XTDE1061` and `XTDE1071`, as a target expression
-never has a current group; cases `evaluate-functions`,
-`evaluate-function-lookup`). The target expression and a function it
+Saxon, and also `current-group#0` and `current-grouping-key#0`, whose
+lookup fails in Saxon (here only their call does, with `XTDE1061` or
+`XTDE1071`; cases `evaluate-functions`, `evaluate-function-lookup`). The target expression and a function it
 calls have no current group, merge group, captured substrings or
 current output URI of the instruction's surroundings.
 `schema-aware` is checked (`yes`, `no`, `true`, `false`, `1`, `0`) and
@@ -1020,9 +1020,8 @@ originals (see the accumulators above).
 `current-output-uri()` (section 25.3.1) is the transformer's
 `BaseOutputUri` (absent if that is empty) or the URI of the
 `xsl:result-document` being evaluated, absent in stylesheet functions,
-inline functions, global variables and parameters and patterns (a
-named reference such as `current-output-uri#0` called in a template
-gives it, as Saxon does).
+inline functions, calls of a function item (`current-output-uri#0`),
+global variables and parameters and patterns.
 `available-system-properties()` (section 20.4.5) names the
 `system-property()` names in the XSLT namespace. `stream-available()`
 (section 18.1.3) is true when the resource can be parsed up to the start
@@ -1610,6 +1609,52 @@ without such a comment and on a comment without an entry.
   `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case
   `tests/data/xslt/snapshot-accumulator-applicability`, our result in
   its `.ours` file) (mark `snapshot-accumulator-applicability`).
+- A static variable whose value does not match its declared type is
+  `XTTE0570`, a static parameter whose default value does not match
+  `XTTE0590` (XSLT 3.0 sections 9.2.1 and 9.1, as for other variables
+  and parameters); Saxon reports `XTDE0050` for both, and `FORG0001`
+  for an untyped value it cannot cast (cases
+  `tests/data/xslt/err-static-type`, `err-static-param-default-type` and
+  `err-static-untyped-value`, our results in their `.ours` files); the
+  W3C case `static-013` expects `XTDE0050` for the default value (mark
+  `static-value-type`).
+- A global parameter, static or not, without a value and a default whose
+  declared type needs one is `XTDE0050`, as with `required="yes"`: it is
+  implicitly mandatory (XSLT 3.0 sections 2.3.2 and 9.2.2); Saxon
+  reports `XTDE0700`, the code for template parameters (cases
+  `tests/data/xslt/err-global-param-required` and
+  `err-static-param-type`, our results in their `.ours` files); the W3C
+  cases `error-0610d` and `static-012` expect `XTDE0700` (mark
+  `implicitly-mandatory`).
+- An invalid `regex` or `flags` of `xsl:analyze-string` and an unknown
+  `collation` of `xsl:for-each-group` have the codes `XTDE1140`,
+  `XTDE1145` and `XTDE1110` (XSLT 3.0 sections 17.1 and 14.1) also when
+  an attribute value template computes them; Saxon then reports
+  `FORX0002`, `FORX0001` and `FOCH0002` (cases
+  `tests/data/xslt/err-analyze-regex-avt`, `err-analyze-flags-avt` and
+  `err-collation-group-avt`, our results in their `.ours` files) (mark
+  `computed-attribute-codes`).
+- `type-available()` with a string that is no EQName (`'1x'`, `''`) is
+  `XTDE1428` (XSLT 3.0 section 24.1.4), also in `use-when`; Saxon gives
+  false when the string has no colon (cases
+  `tests/data/xslt/type-available-name` and
+  `err-type-available-name-static`, our results in their `.ours` files)
+  (mark `type-available-name`).
+- A function item (`current-group#0`, one found by `function-lookup()`,
+  a partial application) has none of the additions of XSLT to the
+  dynamic context when it is called (XSLT 3.0 section 5.3.4): no current
+  group and grouping key (`XTDE1061`, `XTDE1071`), no current merge
+  group and merge key (`XTDE3480`, `XTDE3510`), no current output URI
+  (the empty sequence). Making the item is no error. Saxon fails where
+  `current-group#0` and `current-grouping-key#0` are written, also when
+  nothing calls them or `function-lookup()` finds them, and
+  `current-merge-group#0`, `current-merge-key#0` and
+  `current-output-uri#0`, made and called in the same place, give the
+  value a direct call gives there (cases
+  `tests/data/xslt/context-function-items`, `merge-function-items`,
+  `current-output-uri`, `evaluate-function-lookup`,
+  `err-function-item-*` and `err-function-lookup-current-group`, our
+  results in their `.ours` files) (mark `context-function-items`).
 
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
@@ -1617,6 +1662,30 @@ without such a comment and on a comment without an entry.
   `lang#1` does (F&O 3.1 section 1.7.4); Saxon uses the focus of the
   later call (cases in `tests/data/xpath/partialapply/ours.txt`) (mark
   `partial-application-focus`).
+- An `xs:double` or `xs:float` becomes an `xs:integer` (cast, `idiv`) by
+  dropping its fraction and nothing else (F&O 3.1 section 19.1.2.4), so
+  `xs:integer(xs:double('9.223372036854775808E18'))` is
+  9223372036854775808; Saxon gives 9223372036854775807 there and above
+  2^63 the shortest digits of the value filled up with zeros (cases in
+  `tests/data/xpath/exactvalues/ours.txt`) (mark `double-to-integer`).
+- A number written as text, an `xs:decimal` and the decimal result of
+  `round` and `round-half-to-even` become the nearest `xs:float`,
+  rounded once (F&O 3.1 sections 19.1.2.1 and 4.4.4, XML Schema); Saxon
+  rounds to an `xs:double` first, so
+  `xs:float('1.00000005960464477539062500000001')` is 1 there and
+  1.0000001 here (cases in `tests/data/xpath/exactvalues/ours.txt`)
+  (mark `float-rounding`).
+- `seconds-from-dateTime` and `seconds-from-time` give the seconds with
+  all their digits (F&O 3.1 sections 9.5.6 and 9.5.14); Saxon rounds
+  them to microseconds, 59.9999999 to 60 (cases in
+  `tests/data/xpath/exactvalues/ours.txt`) (mark `seconds-component`).
+- With the flag `i` every character of a regex character class matches
+  its case variants (F&O 3.1 section 5.6.2), so
+  `matches('A', '[a-]', 'i')` is true; Saxon leaves out the case variants
+  of a character directly before a hyphen that ends the group (`[a-]`,
+  `[a-[x]]`), the character itself matches
+  (cases in `tests/data/xpath/regexcase/ours.txt`) (mark
+  `regex-class-case`).
 - A key function of `sort` or `array:sort` that returns a map or a
   function item that is no array raises FOTY0013 (its result is
   atomized, F&O 3.1 section 2.1, and only an array can be: to its
@@ -2177,8 +2246,9 @@ Differences from Xerces, also on purpose:
   (`TLandrixXmlXPathStaticContext.Profile`): `xppXPath20` (the default)
   follows XPath 2.0 where Saxon, which runs XPath 2.0 rule sets as XPath
   3.1, differs, e.g. `round` with two arguments is an error;
-  `xppSaxon` behaves as Saxon in the KoSIT validator and is what the
-  Schematron validator uses; it also accepts the XPath 3.0 string
+  `xppSaxon` behaves as Saxon in the KoSIT validator (but for the
+  differences in the list "XSLT: the specification, not Saxon") and is
+  what the Schematron validator uses; it also accepts the XPath 3.0 string
   concatenation operator `||`, which XSLT 2.0 stylesheets run by Saxon
   use. Both profiles have a QT3 baseline; the differences are tested in
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
@@ -2366,11 +2436,11 @@ Differences from Xerces, also on purpose:
   Schematron rule context may contain `current#0` (it is no use of
   `current()`, which a rule context does not support). A dynamic call of an
   XSLT stylesheet function converts its arguments as XPath 2.0 does,
-  also in a backwards compatible stylesheet; `current-group#0` and
-  `current-grouping-key#0` raise XTDE1061 and XTDE1071 where the
-  reference is evaluated (as Saxon, also when it is never called), and
-  `regex-group#1` called through the item converts its argument and
-  gives the empty string (as Saxon). The other XSLT functions (`doc`,
+  also in a backwards compatible stylesheet. A function item sees no
+  addition of XSLT to the dynamic context when it is called:
+  `current-group#0` and `current-grouping-key#0` raise XTDE1061 and
+  XTDE1071 then (the reference itself is no error), and `regex-group#1`
+  converts its argument and gives the empty string. The other XSLT functions (`doc`,
   `doc-available`, `document`, `key`, `format-number`, `unparsed-text`
   and the rest) convert their arguments to their signature as XPath 2.0
   does in a static call outside backwards compatible processing, in a
@@ -2842,7 +2912,7 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,501 of them pass and 11 more raise an error where one is expected,
+  7,498 of them pass and 14 more raise an error where one is expected,
   but with another code. 91 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on
