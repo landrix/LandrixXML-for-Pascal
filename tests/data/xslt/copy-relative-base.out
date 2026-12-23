@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="UTF-8"?><out with="http://example.com/base/sub/sub/" inner="http://example.com/base/sub/sub/" without="http://example.com/base/sub/" absolute="http://other/x/" shallow="http://example.com/base/sub/sub/"/>

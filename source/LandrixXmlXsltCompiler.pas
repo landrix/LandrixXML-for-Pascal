@@ -597,6 +597,12 @@ type
     IsStatic: Boolean;
     StaticKind: Integer;
     StaticValue: TLandrixXmlUtf8;
+    { a static declaration whose value at load time has only atomic
+      values (HasStaticItems): each run binds that value; one with nodes
+      or function items, which belong to the evaluator that made them, is
+      evaluated again }
+    HasStaticItems: Boolean;
+    StaticItems: TLandrixXmlXPathSequence;
     { a static declaration overridden by a non-static one of higher
       import precedence: kept in a slot of its own (after the other
       globals) for the selects of the static declarations, which see only
@@ -1797,18 +1803,28 @@ end;
 
 { required if any parameter of the name (in any package) is }
 function XsltParameterRequired(Compiled: TObject; Index: Integer): Boolean;
+
+  { required="yes", or implicitly mandatory: no default and a type that
+    does not take the empty sequence (XSLT 3.0 9.2.2) }
+  function NeedsValue(G: TXsltGlobal): Boolean;
+  begin
+    Result := not G.Overridden and (G.Required or
+      (G.Select = nil) and (G.Call = nil) and G.HasAs and (G.AsType.Kind <> xtkEmpty) and
+      (G.AsType.Occurrence in [xocOne, xocOneOrMore]));
+  end;
+
 var
   G: TXsltGlobal;
   C: TXsltCompiled;
   I: Integer;
 begin
   G := ParameterAt(Compiled, Index);
-  Result := G.Required and not G.Overridden;
+  Result := NeedsValue(G);
   C := TXsltCompiled(Compiled);
   for I := 0 to Integer(C.Globals.Count) - 1 do
     if (TXsltGlobal(C.Globals[I]).Name = G.Name) and TXsltGlobal(C.Globals[I]).IsParam and
       not TXsltGlobal(C.Globals[I]).Shadowed and not TXsltGlobal(C.Globals[I]).IsStatic and
-      TXsltGlobal(C.Globals[I]).Required and not TXsltGlobal(C.Globals[I]).Overridden then
+      NeedsValue(TXsltGlobal(C.Globals[I])) then
       Result := True;
 end;
 
@@ -2206,6 +2222,10 @@ type
       compiled (XTSE3460) }
     FDepth: Integer;
     FOverrideRule: Boolean;
+    { the package that made the instance and the index of its
+      xsl:use-package there (its only one if the instance has overrides) }
+    FUser: TCompiler;
+    FUserIndex: Integer;
     { the modes [xsl:]default-mode attributes name, made by CompileBodies }
     FDefaultModeNames: TLandrixXmlUtf8Array;
     { the package instances it uses (TCompiler) and the xsl:use-package
@@ -2285,7 +2305,10 @@ type
     procedure CheckPackageRoot(M: TModule);
     procedure CheckDeclaredModes;
     procedure ParseExpose(D: TDecl; Tokens: TObjectList);
+    procedure SetVisibility(P: TPackageComponent; Tokens: TObjectList);
     procedure CheckVisibility;
+    function OverrideApplies(O: TOverride): Boolean;
+    function SameType(MA: TModule; A: Integer; MB: TModule; B: Integer; const Default: TLandrixXmlUtf8): Boolean;
     procedure NoteEvaluateFunctions;
     function VarName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -2373,6 +2396,7 @@ type
     procedure CheckTail(M: TModule; E: Integer);
     procedure CompileNextIteration(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileEvaluate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure KeepStaticItems(G: TXsltGlobal);
     procedure CompileGlobalBodies;
     procedure CompileTemplate(D: TDecl);
     function IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
@@ -2389,7 +2413,8 @@ type
       HasModes: Boolean);
     function ModeOf(const Name: TLandrixXmlUtf8): TXsltMode;
     procedure CompileOutput(D: TDecl);
-    function ReadParameterDocument(M: TModule; E: Integer; const Href: TLandrixXmlUtf8): TXPathOutputProperties;
+    function ReadParameterDocument(M: TModule; E: Integer; const Href: TLandrixXmlUtf8;
+      out Uri: TLandrixXmlUtf8): TXPathOutputProperties;
     procedure OutputSeen(D: TDecl; const Key, Value: TLandrixXmlUtf8);
     procedure CheckRoot(M: TModule);
     procedure CompileSimplified(D: TDecl);
@@ -5132,6 +5157,98 @@ begin
     Result := X.Kind + Clark;
 end;
 
+{ whether the name test of an xsl:expose or xsl:accept matches X (the kind
+  too) }
+function TokenMatches(T: TExposeToken; X: TPackageComponent): Boolean;
+begin
+  Result := Pos8(X.Kind, T.Kinds) > 0;
+  if Result then
+    case T.Test of
+      0: Result := (T.Uri = X.Uri) and (T.Local = X.Local) and (T.Arity = X.Arity);
+      1: Result := T.Uri = X.Uri;
+      3: Result := T.Local = X.Local;
+    else
+      { "*" }
+    end;
+end;
+
+{ The visibility of the component P of the package: a declaration in
+  xsl:override has that of its visibility attribute, else private (a
+  parameter public; xsl:expose does not apply, XSLT 3.0 3.5.3.3); for
+  another one see CheckVisibility. Tokens: those of the xsl:expose
+  elements. }
+procedure TCompiler.SetVisibility(P: TPackageComponent; Tokens: TObjectList);
+var
+  J: Integer;
+  T: TExposeToken;
+  Partial, All: TLandrixXmlUtf8;
+  PartialBy, AllBy: TDecl;
+begin
+  if (P.Decl <> nil) and (P.Decl.InOverride <> nil) then
+  begin
+    if P.Kind = 'P' then
+      P.Visibility := 'public'
+    else if P.Declared <> '' then
+      P.Visibility := P.Declared
+    else
+      P.Visibility := 'private';
+    Exit;
+  end;
+  Partial := '';
+  PartialBy := nil;
+  All := '';
+  AllBy := nil;
+  if P.Kind <> 'P' then
+    for J := 0 to Integer(Tokens.Count) - 1 do
+    begin
+      T := TExposeToken(Tokens[J]);
+      if not TokenMatches(T, P) then
+        Continue;
+      case T.Test of
+        0:
+          begin
+            T.Matched := True;
+            P.Explicit := T.Visibility;
+            P.ExplicitBy := T.Decl;
+          end;
+        2:
+          begin
+            All := T.Visibility;
+            AllBy := T.Decl;
+          end;
+      else
+        Partial := T.Visibility;
+        PartialBy := T.Decl;
+      end;
+    end;
+  if P.Kind = 'P' then
+    P.Visibility := 'public'
+  else if P.Explicit <> '' then
+  begin
+    P.Visibility := P.Explicit;
+    P.VisibilityBy := P.ExplicitBy;
+  end
+  else if P.Declared <> '' then
+    P.Visibility := P.Declared
+  else if Partial <> '' then
+  begin
+    P.Visibility := Partial;
+    P.VisibilityBy := PartialBy;
+  end
+  else if All <> '' then
+  begin
+    P.Visibility := All;
+    P.VisibilityBy := AllBy;
+  end
+  else if not FPackage and ((P.Kind = 'T') or (P.Kind = 'M')) then
+    P.Visibility := 'public'
+  else
+  begin
+    P.Visibility := 'private';
+    P.Defaulted := True;
+  end;
+end;
+
 { The visibility of the named components of the top-level package (XSLT
   3.0 3.5.3.1): an xsl:expose that names it (the last one), its
   visibility attribute, an xsl:expose with "prefix:*" or "*:local", one
@@ -5160,9 +5277,7 @@ var
   T: TExposeToken;
   Tpl: TXsltTemplate;
   Mode: TXsltMode;
-  V, Partial, All: TLandrixXmlUtf8;
-  PartialBy, AllBy: TDecl;
-  Matches: Boolean;
+  V: TLandrixXmlUtf8;
 
   function Add(const Kind: TLandrixXmlUtf8; const Name: TLandrixXmlUtf8; Decl: TDecl): TPackageComponent;
   var
@@ -5284,84 +5399,7 @@ begin
       P.Declared := Mode.DeclaredVisibility;
     end;
     for I := 0 to Integer(Comps.Count) - 1 do
-    begin
-      P := TPackageComponent(Comps[I]);
-      { a declaration in xsl:override: its visibility attribute, else
-        private (a parameter public); xsl:expose does not apply (XSLT
-        3.0 3.5.3.3) }
-      if (P.Decl <> nil) and (P.Decl.InOverride <> nil) then
-      begin
-        if P.Kind = 'P' then
-          P.Visibility := 'public'
-        else if P.Declared <> '' then
-          P.Visibility := P.Declared
-        else
-          P.Visibility := 'private';
-        Continue;
-      end;
-      Partial := '';
-      PartialBy := nil;
-      All := '';
-      AllBy := nil;
-      if P.Kind <> 'P' then
-        for J := 0 to Integer(Tokens.Count) - 1 do
-        begin
-          T := TExposeToken(Tokens[J]);
-          if Pos8(P.Kind, T.Kinds) = 0 then
-            Continue;
-          case T.Test of
-            0: Matches := (T.Uri = P.Uri) and (T.Local = P.Local) and (T.Arity = P.Arity);
-            1: Matches := T.Uri = P.Uri;
-            3: Matches := T.Local = P.Local;
-          else
-            Matches := True;
-          end;
-          if not Matches then
-            Continue;
-          case T.Test of
-            0:
-              begin
-                T.Matched := True;
-                P.Explicit := T.Visibility;
-                P.ExplicitBy := T.Decl;
-              end;
-            2:
-              begin
-                All := T.Visibility;
-                AllBy := T.Decl;
-              end;
-          else
-            Partial := T.Visibility;
-            PartialBy := T.Decl;
-          end;
-        end;
-      if P.Kind = 'P' then
-        P.Visibility := 'public'
-      else if P.Explicit <> '' then
-      begin
-        P.Visibility := P.Explicit;
-        P.VisibilityBy := P.ExplicitBy;
-      end
-      else if P.Declared <> '' then
-        P.Visibility := P.Declared
-      else if Partial <> '' then
-      begin
-        P.Visibility := Partial;
-        P.VisibilityBy := PartialBy;
-      end
-      else if All <> '' then
-      begin
-        P.Visibility := All;
-        P.VisibilityBy := AllBy;
-      end
-      else if not FPackage and ((P.Kind = 'T') or (P.Kind = 'M')) then
-        P.Visibility := 'public'
-      else
-      begin
-        P.Visibility := 'private';
-        P.Defaulted := True;
-      end;
-    end;
+      SetVisibility(TPackageComponent(Comps[I]), Tokens);
     for I := 0 to Integer(Comps.Count) - 1 do
     begin
       P := TPackageComponent(Comps[I]);
@@ -5470,6 +5508,17 @@ begin
   Result := '#v' + LandrixXmlStringToUtf8(IntToStr(I)) + ':' + Local;
 end;
 
+{ whether function I of the function table is one a static expression has
+  too: no stylesheet function (XSLT 3.0 9.7), so also not for
+  fn:function-lookup }
+function StaticFunction(All: TXsltCompiled; I: Integer): Boolean;
+begin
+  if (I >= XfnCurrent) and (I < XfnFixedCount) then
+    Result := XsltFixedFunctions[I].UseWhen
+  else
+    Result := (All.FunctionModules[I] >= 0) and (All.FunctionNames[I] <> 'document');
+end;
+
 { The name and flags function I of the function table has in a static
   context of the package whose per-module functions are those of the
   base index Base; Original: the function xsl:original stands for (-1
@@ -5495,6 +5544,8 @@ begin
     Name := 'original';
     Flags := Flags + [xffNoLookup];
   end
+  else if FStaticSelect and not StaticFunction(FAll, I) then
+    Hidden := True
   else if (FAll.FunctionModules[I] >= 0) and (FAll.FunctionModules[I] <> Base) then
     Hidden := True
   else if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[I] then
@@ -5553,9 +5604,10 @@ begin
       end;
     if FInternalCall then
       Result.AddNamespace('xsl-internal-f', XsltInternalNamespace);
-    { the select of a static variable, evaluated again by every run: what
-      system-property() and the like answer is the answer of a static
-      expression (XsltStaticCaller) }
+    { the select of a static variable, evaluated again by every run
+      unless its value was kept (KeepStaticItems): what system-property() and
+      the like answer is the answer of a static expression
+      (XsltStaticCaller) }
     if FStaticSelect then
       Result.AddNamespace('#static:', '1');
     { the package instance (the run-time lookups of key() and
@@ -5848,33 +5900,67 @@ begin
   Body.Add(A);
 end;
 
-{ xml:space="preserve" on the node or an ancestor (nearest wins) }
+{ whether the white space text node N of a stylesheet module stays (XSLT
+  3.0 4.3): xml:space="preserve" on an ancestor (nearest wins), unless
+  its parent is one of the elements whose white space text children always
+  go, it comes before xsl:param, xsl:sort, xsl:context-item or
+  xsl:on-completion or after xsl:catch (comments and processing
+  instructions are removed first, so white space beside them counts as
+  one text node). Saxon difference: preserve-stripping }
 function PreservesSpace(T: TLandrixXmlXPathTree; N: Integer): Boolean;
+
+  { the local name of the XSLT element E, '' for another node }
+  function XslName(E: Integer): TLandrixXmlUtf8;
+  begin
+    Result := '';
+    if (E >= 0) and (T.Kind[E] = xnkElement) and (T.NamespaceUriUtf8(E) = XsltNamespace) then
+      Result := T.LocalNameUtf8(E);
+  end;
+
+const
+  Stripped: TLandrixXmlUtf8 = ' accumulator analyze-string apply-imports apply-templates attribute-set ' +
+    'call-template character-map choose evaluate fork merge merge-source mode next-iteration next-match ' +
+    'override package stylesheet transform use-package ';
 var
   I, D: Integer;
+  L: TLandrixXmlUtf8;
 begin
   Result := False;
-  { white space before xsl:param, xsl:sort or xsl:context-item goes
-    whatever xml:space says (XSLT 3.0 4.3; comments and processing
-    instructions are removed first) }
-  D := T.NextSibling[N];
-  while (D >= 0) and (T.Kind[D] in [xnkComment, xnkProcessingInstruction]) do
-    D := T.NextSibling[D];
-  if (D >= 0) and (T.Kind[D] = xnkElement) and (T.NamespaceUriUtf8(D) = XsltNamespace) and
-    ((T.LocalNameUtf8(D) = 'param') or (T.LocalNameUtf8(D) = 'sort') or
-    (T.LocalNameUtf8(D) = 'context-item')) then
-    Exit;
-  while N >= 0 do
+  D := N;
+  while (D >= 0) and not Result do
   begin
-    if T.Kind[N] = xnkElement then
-      for I := N + 1 to N + T.AttributeCount[N] do
+    if T.Kind[D] = xnkElement then
+      for I := D + 1 to D + T.AttributeCount[D] do
         if (T.NamespaceUriUtf8(I) = LandrixXmlNamespaceXml) and (T.LocalNameUtf8(I) = 'space') then
         begin
-          Result := T.ValueUtf8(I) = 'preserve';
-          Exit;
+          if T.ValueUtf8(I) <> 'preserve' then
+            Exit;
+          Result := True;
         end;
-    N := T.Parent[N];
+    D := T.Parent[D];
   end;
+  if not Result then
+    Exit;
+  Result := False;
+  L := XslName(T.Parent[N]);
+  if (L <> '') and (Pos8(' ' + L + ' ', Stripped) > 0) then
+    Exit;
+  D := T.NextSibling[N];
+  while (D >= 0) and (T.Kind[D] in [xnkText, xnkComment, xnkProcessingInstruction]) do
+    D := T.NextSibling[D];
+  L := XslName(D);
+  if (L = 'param') or (L = 'sort') or (L = 'context-item') or (L = 'on-completion') then
+    Exit;
+  { the element before N }
+  I := -1;
+  D := T.FirstChild(T.Parent[N]);
+  while (D >= 0) and (D <> N) do
+  begin
+    if T.Kind[D] = xnkElement then
+      I := D;
+    D := T.NextSibling[D];
+  end;
+  Result := XslName(I) <> 'catch';
 end;
 
 { The sequence constructor of Parent's children from First on (-1: all);
@@ -7910,6 +7996,8 @@ begin
           G.StaticValue := FSuppliedValues[J];
         end;
       end;
+      if G.IsStatic then
+        KeepStaticItems(G);
       if YesNoAttr(D.Module, D.Element, 'tunnel') then
         Fail(D.Module, D.Element, 'XTSE0020', 'a global parameter cannot be a tunnel parameter');
     end;
@@ -7918,6 +8006,25 @@ begin
     Decls.Free;
     Names.Free;
   end;
+end;
+
+{ the value the static global G got at load time, if each run can use it:
+  that of the static declaration in force at the end, which is the one of
+  the highest import precedence, as G is }
+procedure TCompiler.KeepStaticItems(G: TXsltGlobal);
+var
+  I, J: Integer;
+  V: TStaticVar;
+begin
+  I := FStaticInForce.IndexOf(LandrixXmlUtf8ToKey(G.Name));
+  if I < 0 then
+    Exit;
+  V := TStaticVar(FStaticInForce.Objects[I]);
+  for J := 0 to V.Value.Count - 1 do
+    if (V.Value.Items[J].Kind = xikNode) or (V.Value.Items[J].Kind in LandrixXmlXPathFunctionItemKinds) then
+      Exit;
+  G.StaticItems := V.Value;
+  G.HasStaticItems := True;
 end;
 
 { the values of the package's globals (DeclareGlobals) }
@@ -11114,7 +11221,7 @@ var
   I, K: Integer;
   M: TModule;
   L, V, Name, Bad: TLandrixXmlUtf8;
-  Target: TXPathOutputProperties;
+  Target, Doc: TXPathOutputProperties;
   Prefixes, Uris: TLandrixXmlUtf8Array;
 begin
   M := D.Module;
@@ -11157,9 +11264,21 @@ begin
     if L = 'parameter-document' then
     begin
       { read now (XSLT 3.0 26.1: during static analysis), applied when
-        the character maps are known (Finish) }
-      FParamTargets.Add(Target);
-      FParamDocs.Add(ReadParameterDocument(M, D.Element, Trim8(M.Tree.ValueUtf8(I))));
+        the character maps are known (Finish). One document per output
+        definition, as for any other attribute: that of the highest
+        import precedence (the declarations come in ascending order);
+        two documents at one precedence are XTSE1560 unless one of a
+        higher precedence replaces them }
+      Doc := ReadParameterDocument(M, D.Element, Trim8(M.Tree.ValueUtf8(I)), V);
+      OutputSeen(D, Name + ' ' + L, V);
+      K := Integer(FParamTargets.IndexOf(Target));
+      if K >= 0 then
+        FParamDocs[K] := Doc
+      else
+      begin
+        FParamTargets.Add(Target);
+        FParamDocs.Add(Doc);
+      end;
       Continue;
     end;
     if L = 'use-character-maps' then
@@ -11225,10 +11344,10 @@ end;
   (SEPM0017, SEPM0018, SEPM0019; another element SEPM0017); a document
   that cannot be read or is not well-formed FODC0002 (XSLT 3.0 26.1 says
   an attribute whose document is not found should be ignored; here it
-  is an error, the same for xsl:result-document). }
-function TCompiler.ReadParameterDocument(M: TModule; E: Integer; const Href: TLandrixXmlUtf8): TXPathOutputProperties;
+  is an error, the same for xsl:result-document). Uri: its URI. }
+function TCompiler.ReadParameterDocument(M: TModule; E: Integer; const Href: TLandrixXmlUtf8;
+  out Uri: TLandrixXmlUtf8): TXPathOutputProperties;
 var
-  Uri: TLandrixXmlUtf8;
   Content: TStream;
   Reader: TLandrixXmlReader;
   Tree: TLandrixXmlXPathTree;
@@ -12004,6 +12123,148 @@ begin
   Result := nil;
 end;
 
+{ whether a component with visibility Used in a used package may be
+  accepted with visibility Accepted (XSLT 3.0 3.5.3.2, the table of the
+  visibility in xsl:accept and in the used package): a public one as
+  anything but abstract, a final one as private, final or hidden, an
+  abstract one as abstract or hidden, a private one not at all }
+function AcceptAllowed(const Used, Accepted: TLandrixXmlUtf8): Boolean;
+begin
+  if Used = 'public' then
+    Result := Accepted <> 'abstract'
+  else if Used = 'final' then
+    Result := (Accepted = 'private') or (Accepted = 'final') or (Accepted = 'hidden')
+  else if Used = 'abstract' then
+    Result := (Accepted = 'abstract') or (Accepted = 'hidden')
+  else
+    Result := False;
+end;
+
+{ The visibility the component X of a used package, which has the
+  visibility Used there, gets in the package whose xsl:accept elements are
+  Tokens (see TCompiler.AcceptComponents). Explicit: the token that names
+  it (nil if none), whose visibility may be one not allowed (XTSE3040). }
+function AcceptedVisibility(X: TPackageComponent; const Used: TLandrixXmlUtf8; Tokens: TObjectList;
+  out Explicit: TExposeToken): TLandrixXmlUtf8;
+var
+  K: Integer;
+  Tok: TExposeToken;
+  Partial, All: TLandrixXmlUtf8;
+begin
+  Explicit := nil;
+  Partial := '';
+  All := '';
+  if X.Kind <> 'P' then
+    for K := 0 to Integer(Tokens.Count) - 1 do
+    begin
+      Tok := TExposeToken(Tokens[K]);
+      if not TokenMatches(Tok, X) then
+        Continue;
+      if Tok.Test = 0 then
+      begin
+        Tok.Matched := True;
+        Explicit := Tok;
+      end
+      else if AcceptAllowed(Used, Tok.Visibility) then
+      begin
+        if Tok.Test = 2 then
+          All := Tok.Visibility
+        else
+          Partial := Tok.Visibility;
+      end;
+    end;
+  if X.Kind = 'P' then
+    Result := 'public'
+  else if Explicit <> nil then
+    Result := Explicit.Visibility
+  else if Partial <> '' then
+    Result := Partial
+  else if All <> '' then
+    Result := All
+  else if (Used = 'public') or (Used = 'final') then
+    Result := 'private'
+  else
+    Result := 'hidden';
+end;
+
+{ the key of an override (as ComponentKey) }
+function OverrideKey(O: TOverride): TLandrixXmlUtf8;
+begin
+  Result := O.Kind + O.Clark;
+  if O.Kind = 'F' then
+    Result := Result + '#' + LandrixXmlStringToUtf8(IntToStr(O.Arity));
+end;
+
+{ Whether the override O that reached this instance (FEnvDirect,
+  FEnvForwarded) is for its component of O's name: always one for its own
+  xsl:use-package; one passed on only if the package that uses the
+  instance accepted the component from it, and that package's own one is
+  replaced by O in turn (XSLT 3.0 3.5.3.5: another component of the name,
+  private or hidden there, stays. Saxon difference:
+  override-hidden-component) }
+function TCompiler.OverrideApplies(O: TOverride): Boolean;
+var
+  X: TPackageComponent;
+  Tokens: TObjectList;
+  Tok: TExposeToken;
+  Own: TDecl;
+  Key, V: TLandrixXmlUtf8;
+  C: TCompiler;
+  I: Integer;
+begin
+  Result := FEnvDirect.IndexOf(O) >= 0;
+  if Result then
+    Exit;
+  Key := OverrideKey(O);
+  Own := OwnDecl(Key);
+  X := TPackageComponent.Create;
+  try
+    X.Kind := O.Kind;
+    X.Arity := O.Arity;
+    I := Pos8('}', O.Clark);
+    X.Uri := Copy(O.Clark, 2, I - 2);
+    X.Local := Copy(O.Clark, I + 1, MaxInt);
+    if Own <> nil then
+    begin
+      X.Decl := Own;
+      if IsXsl(Own.Module, Own.Element, 'param') then
+        X.Kind := 'P'
+      else if Attr(Own.Module, Own.Element, 'visibility', V) then
+        X.Declared := Trim8(V);
+      Tokens := TObjectList.Create;
+      try
+        if FPackage then
+          for I := 0 to Integer(FDecls.Count) - 1 do
+            if not TDecl(FDecls[I]).Simplified and IsXsl(TDecl(FDecls[I]).Module, TDecl(FDecls[I]).Element,
+              'expose') then
+              ParseExpose(TDecl(FDecls[I]), Tokens);
+        SetVisibility(X, Tokens);
+      finally
+        Tokens.Free;
+      end;
+    end
+    else
+      for I := 0 to Integer(FAccepted.Count) - 1 do
+        if ComponentKey(TPackageComponent(FAccepted[I])) = Key then
+        begin
+          X.Kind := TPackageComponent(FAccepted[I]).Kind;
+          X.Visibility := TPackageComponent(FAccepted[I]).Visibility;
+        end;
+    C := Self;
+    repeat
+      if X.Visibility = '' then
+        Exit;
+      X.Visibility := AcceptedVisibility(X, X.Visibility, TObjectList(C.FUser.FAcceptTokens[C.FUserIndex]), Tok);
+      if X.Visibility = 'hidden' then
+        Exit;
+      C := C.FUser;
+    until C.FEnvDirect.IndexOf(O) >= 0;
+    Result := True;
+  finally
+    X.Free;
+  end;
+end;
+
 { the override that finally replaces what O replaces: O, or the one
   that replaces O's declaration in turn in O's provider (given by the
   package that uses the provider, or passed on to the provider because
@@ -12025,7 +12286,8 @@ begin
         E := TOverride(P.FEnvDirect[I])
       else
         E := TOverride(P.FEnvForwarded[I - Integer(P.FEnvDirect.Count)]);
-      if (E <> Result) and (E.Kind = Result.Kind) and (E.Clark = Result.Clark) and (E.Arity = Result.Arity) then
+      if (E <> Result) and (E.Kind = Result.Kind) and (E.Clark = Result.Clark) and (E.Arity = Result.Arity) and
+        P.OverrideApplies(E) then
         Found := E;
     end;
     if Found <> nil then
@@ -12239,14 +12501,6 @@ begin
   Result := Kind + Clark;
   if Kind = 'F' then
     Result := Result + '#' + LandrixXmlStringToUtf8(IntToStr(Arity));
-end;
-
-{ the key of an override (as ComponentKey) }
-function OverrideKey(O: TOverride): TLandrixXmlUtf8;
-begin
-  Result := O.Kind + O.Clark;
-  if O.Kind = 'F' then
-    Result := Result + '#' + LandrixXmlStringToUtf8(IntToStr(O.Arity));
 end;
 
 { the package's own declaration with the key of the highest import
@@ -12638,8 +12892,6 @@ var
   C: TCompiler;
   Content, Base: TLandrixXmlUtf8;
   Tree: TLandrixXmlXPathTree;
-  Stream: TMemoryStream;
-  Reader: TLandrixXmlReader;
 begin
   for I := 0 to Integer(FTop.FReading.Count) - 1 do
     if TCompiler(FTop.FReading[I]).FLibIndex = LibIndex then
@@ -12663,6 +12915,8 @@ begin
     C.FLibIndex := LibIndex;
     C.FOverrideKey := OverrideKey;
     C.FDepth := FDepth + 1;
+    C.FUser := Self;
+    C.FUserIndex := Integer(FUses.Count);
     for I := 0 to Integer(Direct.Count) - 1 do
       C.FEnvDirect.Add(Direct[I]);
     for I := 0 to Integer(Forwarded.Count) - 1 do
@@ -12676,19 +12930,8 @@ begin
     { the document read when it was added to the library }
     Tree := TLandrixXmlXPathTree.Create;
     try
-      Stream := TMemoryStream.Create;
-      Reader := TLandrixXmlReader.Create;
-      try
-        if Content <> '' then
-          Stream.WriteBuffer(PAnsiChar(Content)^, Length(Content));
-        Stream.Position := 0;
-        Reader.LoadFromStream(Stream);
-        Tree.LoadFromReader(Reader);
-        Tree.BaseUri := Base;
-      finally
-        Reader.Free;
-        Stream.Free;
-      end;
+      Tree.LoadFromUtf8(Content);
+      Tree.BaseUri := Base;
     except
       Tree.Free;
       raise;
@@ -12708,23 +12951,6 @@ begin
     raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'more than ' + IntToStr(XsltMaxPackageDeclarations) +
       ' declarations in library packages', D.Module.Uri, D.Module.LineOf(D.Element), D.Module.ColumnOf(D.Element));
   Result := C;
-end;
-
-{ whether a component with visibility Used in a used package may be
-  accepted with visibility Accepted (XSLT 3.0 3.5.3.2, the table of the
-  visibility in xsl:accept and in the used package): a public one as
-  anything but abstract, a final one as private, final or hidden, an
-  abstract one as abstract or hidden, a private one not at all }
-function AcceptAllowed(const Used, Accepted: TLandrixXmlUtf8): Boolean;
-begin
-  if Used = 'public' then
-    Result := Accepted <> 'abstract'
-  else if Used = 'final' then
-    Result := (Accepted = 'private') or (Accepted = 'final') or (Accepted = 'hidden')
-  else if Used = 'abstract' then
-    Result := (Accepted = 'abstract') or (Accepted = 'hidden')
-  else
-    Result := False;
 end;
 
 { what the component X of the package U is: its Target if accepted there,
@@ -12786,14 +13012,13 @@ var
   D, UseDecl: TDecl;
   X, Y: TPackageComponent;
   Names, Given: TXsltStringList;
-  Key, Clark, V, Explicit, Partial, All: TLandrixXmlUtf8;
+  Key, Clark, V: TLandrixXmlUtf8;
   Vis: TLandrixXmlUtf8Array;
   Elem: TXsltElementId;
   M: TModule;
   Tokens: TObjectList;
   Cands: TList;
   Tok, ExplTok: TExposeToken;
-  Matches: Boolean;
   Target: TObject;
 begin
   Vis := nil;
@@ -12858,57 +13083,13 @@ begin
       for J := 0 to Integer(Cands.Count) - 1 do
       begin
         X := TPackageComponent(Cands[J]);
-        Explicit := '';
-        ExplTok := nil;
-        Partial := '';
-        All := '';
-        if X.Kind <> 'P' then
-          for K := 0 to Integer(Tokens.Count) - 1 do
-          begin
-            Tok := TExposeToken(Tokens[K]);
-            if Pos8(X.Kind, Tok.Kinds) = 0 then
-              Continue;
-            case Tok.Test of
-              0: Matches := (Tok.Uri = X.Uri) and (Tok.Local = X.Local) and (Tok.Arity = X.Arity);
-              1: Matches := Tok.Uri = X.Uri;
-              3: Matches := Tok.Local = X.Local;
-            else
-              Matches := True;
-            end;
-            if not Matches then
-              Continue;
-            if Tok.Test = 0 then
-            begin
-              Tok.Matched := True;
-              ExplTok := Tok;
-              Explicit := Tok.Visibility;
-            end
-            else if AcceptAllowed(X.Visibility, Tok.Visibility) then
-            begin
-              if Tok.Test = 2 then
-                All := Tok.Visibility
-              else
-                Partial := Tok.Visibility;
-            end;
-          end;
+        Vis[J] := AcceptedVisibility(X, X.Visibility, Tokens, ExplTok);
         { XTSE3040 for the best (last) explicit match only }
         if (ExplTok <> nil) and not AcceptAllowed(X.Visibility, ExplTok.Visibility) then
           Fail(ExplTok.Decl.Module, ExplTok.Decl.Element, 'XTSE3040', 'xsl:accept makes ' +
             LandrixXmlUtf8ToString(XsltClarkOf(X.Uri, X.Local)) + ' ' + LandrixXmlUtf8ToString(ExplTok.Visibility) +
             ', which is ' + LandrixXmlUtf8ToString(X.Visibility) + ' in the package ' +
             LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
-        if X.Kind = 'P' then
-          Vis[J] := 'public'
-        else if Explicit <> '' then
-          Vis[J] := Explicit
-        else if Partial <> '' then
-          Vis[J] := Partial
-        else if All <> '' then
-          Vis[J] := All
-        else if (X.Visibility = 'public') or (X.Visibility = 'final') then
-          Vis[J] := 'private'
-        else
-          Vis[J] := 'hidden';
       end;
       for K := 0 to Integer(Tokens.Count) - 1 do
       begin
@@ -13068,7 +13249,8 @@ end;
 { The overrides of the package that uses this instance (XSLT 3.0 3.5.3.3, 3.5.3.5):
   each replaces the package's own component of its kind and name (and
   arity) or one it accepted (XTSE3058 if there is none; an override
-  passed on by that package that matches nothing is left out). Every
+  passed on by that package that matches nothing, or a component of the
+  name that package did not accept, is left out). Every
   reference here to the component goes to the override from now on (to
   the one that replaces the override in turn, if any): a function (the
   replaced one stays for fn:function-lookup unless it is abstract, the
@@ -13105,7 +13287,7 @@ begin
       for J := 0 to Integer(FAccepted.Count) - 1 do
         if ComponentKey(TPackageComponent(FAccepted[J])) = Key then
           Y := TPackageComponent(FAccepted[J]);
-    if (Own = nil) and (Y = nil) then
+    if (Own = nil) and (Y = nil) or not OverrideApplies(O) then
     begin
       if Direct then
         Fail(O.Decl.Module, O.Decl.Element, 'XTSE3058', 'xsl:override declares ' + LandrixXmlUtf8ToString(O.Clark) +
@@ -13222,38 +13404,49 @@ begin
   end;
 end;
 
-{ the declared type (as attribute) of E as a normalized text, Default if
-  it has none }
-function DeclaredTypeKey(M: TModule; E: Integer; const Default: TLandrixXmlUtf8): TLandrixXmlUtf8;
-var
-  V, Uri: TLandrixXmlUtf8;
-  Prefixes: TLandrixXmlUtf8Array;
-  I: Integer;
-  Ctx: TLandrixXmlXPathStaticContext;
-begin
-  Prefixes := nil;
-  if not RawAttr(M, E, 'as', V) then
+{ whether the declared types (as attributes, Default without one) of A
+  in MA and B in MB are identical (XSLT 3.0 3.5.3.3); a type with an error
+  is not compared (its declaration reports the error) }
+function TCompiler.SameType(MA: TModule; A: Integer; MB: TModule; B: Integer; const Default: TLandrixXmlUtf8): Boolean;
+
+  function TypeOf(M: TModule; E: Integer): TLandrixXmlXPathSequenceType;
+  var
+    V, Uri: TLandrixXmlUtf8;
+    Prefixes: TLandrixXmlUtf8Array;
+    I: Integer;
+    Ctx: TLandrixXmlXPathStaticContext;
   begin
-    Result := Default;
-    Exit;
-  end;
-  Result := Trim8(V);
-  Ctx := TLandrixXmlXPathStaticContext.Create;
-  try
-    Prefixes := M.Tree.InScopePrefixesUtf8(E);
-    for I := 0 to Integer(Length(Prefixes)) - 1 do
-      if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and
-        (Uri <> '') then
-        Ctx.AddNamespace(Prefixes[I], Uri);
-    try
-      Result := LandrixXmlStringToUtf8(LandrixXmlXPathSequenceTypeName(LandrixXmlXPathParseSequenceType(Result, Ctx)));
-    except
-      on ELandrixXmlXPathError do
-        { compared as written (the declaration's own compilation reports
-          the error) }
+    Prefixes := nil;
+    if (E < 0) or not RawAttr(M, E, 'as', V) then
+    begin
+      Result := LandrixXmlXPathParseSequenceType(Default, nil);
+      Exit;
     end;
-  finally
-    Ctx.Free;
+    Ctx := TLandrixXmlXPathStaticContext.Create;
+    try
+      Ctx.Profile := xppSaxon;
+      Prefixes := M.Tree.InScopePrefixesUtf8(E);
+      for I := 0 to Integer(Length(Prefixes)) - 1 do
+        if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and
+          (Uri <> '') then
+          Ctx.AddNamespace(Prefixes[I], Uri);
+      Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
+      Result := LandrixXmlXPathParseSequenceType(V, Ctx);
+    finally
+      Ctx.Free;
+    end;
+  end;
+
+begin
+  try
+    Result := LandrixXmlXPathTypesIdentical(TypeOf(MA, A), TypeOf(MB, B));
+  except
+    on X: ELandrixXmlXPathError do
+    begin
+      if X.Code = xecLimit then
+        raise;
+      Result := True;
+    end;
   end;
 end;
 
@@ -13318,25 +13511,36 @@ var
       Result := 'no';
   end;
 
-  function ContextItem(M: TModule; E: Integer): TLandrixXmlUtf8;
-  var
-    K: Integer;
-    U: TLandrixXmlUtf8;
+  { the xsl:context-item of the template E (-1: none) and its use }
+  function ContextItem(M: TModule; E: Integer; out Use: TLandrixXmlUtf8): Integer;
   begin
-    Result := 'optional item()';
-    K := M.Tree.FirstChild(E);
-    while K >= 0 do
+    Use := 'optional';
+    Result := M.Tree.FirstChild(E);
+    while Result >= 0 do
     begin
-      if (M.Tree.Kind[K] = xnkElement) and (M.Tree.NamespaceUriUtf8(K) = XsltNamespace) and
-        (M.Tree.LocalNameUtf8(K) = 'context-item') then
+      if (M.Tree.Kind[Result] = xnkElement) and (M.Tree.NamespaceUriUtf8(Result) = XsltNamespace) and
+        (M.Tree.LocalNameUtf8(Result) = 'context-item') then
       begin
-        if not RawAttr(M, K, 'use', U) then
-          U := 'optional';
-        Result := Trim8(U) + ' ' + DeclaredTypeKey(M, K, 'item()');
+        if RawAttr(M, Result, 'use', Use) then
+          Use := Trim8(Use)
+        else
+          Use := 'optional';
         Exit;
       end;
-      K := M.Tree.NextSibling[K];
+      Result := M.Tree.NextSibling[Result];
     end;
+  end;
+
+  { the same xsl:context-item, one without it as use="optional"
+    as="item()" }
+  function SameContextItem: Boolean;
+  var
+    A, B: Integer;
+    UseA, UseB: TLandrixXmlUtf8;
+  begin
+    A := ContextItem(OM, OE, UseA);
+    B := ContextItem(NM, NE, UseB);
+    Result := (UseA = UseB) and SameType(OM, A, NM, B, 'item()');
   end;
 
   function IsParam(M: TModule; E: Integer): Boolean;
@@ -13354,10 +13558,10 @@ begin
   NE := O.Decl.Element;
   Ok := (YesNoValue(OM, OE, 'streamable', 0) = 0) or (YesNoValue(NM, NE, 'streamable', 0) = 1);
   if Ok and (O.Kind = 'V') then
-    Ok := DeclaredTypeKey(OM, OE, 'item()*') = DeclaredTypeKey(NM, NE, 'item()*')
+    Ok := SameType(OM, OE, NM, NE, 'item()*')
   else if Ok and (O.Kind = 'F') then
   begin
-    Ok := (DeclaredTypeKey(OM, OE, 'item()*') = DeclaredTypeKey(NM, NE, 'item()*')) and
+    Ok := (SameType(OM, OE, NM, NE, 'item()*')) and
       (NewEachTime(OM, OE) = NewEachTime(NM, NE));
     { the parameters in order (the arities are the same) }
     C := OM.Tree.FirstChild(OE);
@@ -13370,15 +13574,15 @@ begin
         X := NM.Tree.NextSibling[X];
       if (C < 0) or (X < 0) then
         Break;
-      Ok := DeclaredTypeKey(OM, C, 'item()*') = DeclaredTypeKey(NM, X, 'item()*');
+      Ok := SameType(OM, C, NM, X, 'item()*');
       C := OM.Tree.NextSibling[C];
       X := NM.Tree.NextSibling[X];
     end;
   end
   else if Ok and (O.Kind = 'T') then
   begin
-    Ok := (DeclaredTypeKey(OM, OE, 'item()*') = DeclaredTypeKey(NM, NE, 'item()*')) and
-      (ContextItem(OM, OE) = ContextItem(NM, NE));
+    Ok := (SameType(OM, OE, NM, NE, 'item()*')) and
+      SameContextItem;
     { the parameters of the replaced template }
     C := OM.Tree.FirstChild(OE);
     while Ok and (C >= 0) do
@@ -13399,10 +13603,10 @@ begin
         end;
         if YesNoValue(OM, C, 'tunnel', 0) = 1 then
           Ok := not Found or ((YesNoValue(NM, X, 'tunnel', 0) = 1) and
-            (DeclaredTypeKey(OM, C, 'item()*') = DeclaredTypeKey(NM, X, 'item()*')))
+            (SameType(OM, C, NM, X, 'item()*')))
         else
           Ok := Found and (YesNoValue(NM, X, 'tunnel', 0) = 0) and
-            (DeclaredTypeKey(OM, C, 'item()*') = DeclaredTypeKey(NM, X, 'item()*')) and
+            (SameType(OM, C, NM, X, 'item()*')) and
             (YesNoValue(OM, C, 'required', 0) = YesNoValue(NM, X, 'required', 0));
       end;
       C := OM.Tree.NextSibling[C];

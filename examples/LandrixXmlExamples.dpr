@@ -417,6 +417,61 @@ begin
   end;
 end;
 
+{ --- the raw result of an XSLT function --------------------------------- }
+
+const
+  TotalsXsl =
+    '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:t="urn:totals">' +
+    '<xsl:function name="t:totals" visibility="public"><xsl:param name="order"/>' +
+    '<xsl:sequence select="map { ''count'': count($order//Item), ''sum'': sum($order//Qty/xs:decimal(.)) }" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema"/></xsl:function></xsl:stylesheet>';
+
+procedure SumOrder;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  Source: TLandrixXmlXPathTree;
+  T: TLandrixXmlXsltTransformer;
+  Raw, Key, Value: TLandrixXmlXPathResult;
+  I: Integer;
+  Lines: string;
+begin
+  Lines := '';
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := nil;
+  T := nil;
+  try
+    Source := TLandrixXmlXPathTree.Create;
+    Sheet.LoadFromUtf8(LandrixXmlStringToUtf8(TotalsXsl), '');
+    Source.LoadFromUtf8(LandrixXmlStringToUtf8(
+      '<Order><Item><Qty>2</Qty></Item><Item><Qty>1.5</Qty></Item></Order>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.InitialFunction := '{urn:totals}totals';
+    T.AddFunctionArgumentTree(Source);
+    Raw := T.TransformToRaw(nil);               { a TLandrixXmlXPathResult, one item: the map }
+    try
+      for I := 0 to Raw.MapSize(0) - 1 do
+      begin
+        Key := Raw.MapKey(0, I);
+        Value := Raw.MapValue(0, I);
+        try
+          Lines := Lines + LandrixXmlUtf8ToString(Key.StringValueUtf8(0)) + ': ' +
+            LandrixXmlUtf8ToString(Value.StringValueUtf8(0)) + ' ' + Value.TypeName(0) + ';';
+        finally
+          Value.Free;
+          Key.Free;
+        end;
+      end;
+    finally
+      Raw.Free;
+    end;                                        { count: 2 xs:integer;sum: 3.5 xs:decimal; }
+    Expect(Lines = 'count: 2 xs:integer;sum: 3.5 xs:decimal;', 'raw result');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
 { --- errors ------------------------------------------------------------- }
 
 procedure HandleErrors;
@@ -456,6 +511,7 @@ begin
   ValidateOrder;
   QueryOrder;
   TransformOrder;
+  SumOrder;
   HandleErrors;
   if Failures = 0 then
     WriteLn('all examples ok');

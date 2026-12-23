@@ -465,6 +465,7 @@ type
     FSlotFailure: string;
     FRaisedValue: TLandrixXmlXPathSequence;
     FRaisedMessage: string;
+    FRaisedDescription: TLandrixXmlUtf8;
     FRaisedCodeUri: TLandrixXmlUtf8;
     FRaisedCodePrefix: TLandrixXmlUtf8;
     FRaisedCodeLocal: TLandrixXmlUtf8;
@@ -801,16 +802,16 @@ type
       decided from the node upwards when Expr is a path of child and
       attribute steps and "//" (the predicates of a step are evaluated on
       the node's siblings) or has other downward axes, parenthesized
-      unions, intersect, except and filters without a position; otherwise
-      and after a dynamic error in a path of the first kind through
+      unions, intersect, except and filters without a position (in a tree
+      without document node also with one, variables and functions);
+      otherwise and after a dynamic error in a path of the first kind through
       EvaluatePattern (which has no intersect and except). A predicate that cannot read the position is
       evaluated for the node alone: a dynamic error in it means no match.
       Relative: Expr is "//" followed by a relative pattern (the caller
       gives patterns starting with "/" or document-node() as rooted
       paths); then a node without parent matches the first step, as in
-      XSLT 3.0. In a tree without document node a pattern that needs
-      EvaluatePattern (a positional predicate with a dynamic error) does
-      not match. current() is CurrentNode, as the caller sets it. }
+      XSLT 3.0. In a tree without document node a positional predicate
+      with a dynamic error does not match. current() is CurrentNode, as the caller sets it. }
     function MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     { MatchesPattern for the context item of Focus, which may be any item:
       one that is no node matches only a predicate pattern of XSLT 3.0,
@@ -945,13 +946,15 @@ type
       XSLT units, not part of the documented API) }
     property SlotFailure: string read FSlotFailure write FSlotFailure;
     { the third argument of the last fn:error call, the message of the
-      error it raised and the namespace URI, prefix and local name of its code
-      (err:value and err:code of xsl:catch; the names here are UTF-8, a
-      string of Delphi 6 and 7 may lose characters; for the XSLT units,
+      error it raised, its description and the namespace URI, prefix and
+      local name of its code (err:value, err:description and err:code of
+      xsl:catch; the description and the names here are UTF-8, a string of
+      Delphi 6 and 7 may lose characters; for the XSLT units,
       not part of the documented API). Written when a kept error is raised
       again. }
     property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue write FRaisedValue;
     property RaisedMessage: string read FRaisedMessage write FRaisedMessage;
+    property RaisedDescription: TLandrixXmlUtf8 read FRaisedDescription write FRaisedDescription;
     property RaisedCodeUri: TLandrixXmlUtf8 read FRaisedCodeUri write FRaisedCodeUri;
     property RaisedCodePrefix: TLandrixXmlUtf8 read FRaisedCodePrefix write FRaisedCodePrefix;
     property RaisedCodeLocal: TLandrixXmlUtf8 read FRaisedCodeLocal write FRaisedCodeLocal;
@@ -1022,6 +1025,10 @@ function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLand
 { The base URI of node Node of Tree (as fn:base-uri: xml:base included),
   False for none; for the XSLT units, not part of the documented API yet. }
 function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; out Uri: TLandrixXmlUtf8): Boolean;
+{ Whether each of the two sequence types is a subtype of the other (XSLT
+  3.0 3.5.3.3: identical types); for the XSLT units, not part of the
+  documented API yet. }
+function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 { The name the fn:function-lookup call at node Index of Expr looks up, if
   its first argument is a literal (xs:QName('...') or QName('...', '...')
   with string literals), resolved as the call resolves it (white space
@@ -3178,6 +3185,11 @@ begin
     Result := ItemTypeSubtype(A, B);
 end;
 
+function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := SequenceSubtype(A, B) and SequenceSubtype(B, A);
+end;
+
 { The signature S within the function test T (T.Parts set): the same
   number of parameters, each of T's within S's, S's result within T's. }
 function SignatureSubtype(const S: TFunctionSignature; const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -5251,7 +5263,9 @@ begin
     begin
       HasExcept := False;
       HasCalls := False;
-      if Structural(PathIndex) and (HasExcept or not HasCalls) then
+      { a tree without document node: EvaluatePattern has no root to
+        start from }
+      if Structural(PathIndex) and (HasExcept or not HasCalls or (KindOf(RootOf(Node)) <> xnkDocument)) then
         try
           Result := Selected;
         except

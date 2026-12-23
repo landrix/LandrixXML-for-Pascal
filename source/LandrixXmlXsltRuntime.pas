@@ -88,6 +88,9 @@ type
       collects the raw result and puts its serialization into the target
       as text }
     OutputProps: TObject;
+    { the caller serializes the principal result as UTF-8 whatever its
+      encoding property says: the json and adaptive text is made so }
+    ForceUtf8: Boolean;
     { TransformToRaw: the run collects the raw principal result and no
       output property applies to it (OutputProps, PrincipalRaw and
       PrincipalProperties are nil) }
@@ -151,10 +154,12 @@ type
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); virtual;
     { a namespace node declared even where the scope has it already }
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); virtual;
-    { the base URI of the next node made at the top of a sequence, and the
-      static base URI of the xsl:copy-of whose items are copied (see
-      TSequenceReceiver; ignored by the others) }
-    procedure SetNextBase(const Uri: TLandrixXmlUtf8); virtual;
+    { the base URI of the next node made at the top of a sequence and, if
+      that is an element that gets an xml:base attribute, the one to
+      resolve it against (AttributeBase); and the static base URI of the
+      xsl:copy-of whose items are copied (see TSequenceReceiver; ignored
+      by the others) }
+    procedure SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8); virtual;
     procedure SetCopyBase(const Uri: TLandrixXmlUtf8); virtual;
     { the items end up in a sequence (a TSequenceReceiver), not in a tree }
     function KeepsItems: Boolean; virtual;
@@ -240,9 +245,9 @@ type
     FItems: TLandrixXmlXPathSequence;
     { the base URI of the next node of its own (xsl:copy: the original's;
       FHasNextBase), else BaseUri }
-    FNextBase: TLandrixXmlUtf8;
+    FNextBase, FNextAttributeBase: TLandrixXmlUtf8;
     FHasNextBase: Boolean;
-    FTreeBase: TLandrixXmlUtf8;
+    FTreeBase, FTreeAttributeBase: TLandrixXmlUtf8;
     { the static base URI of the xsl:copy-of whose items are copied }
     CopyBase: TLandrixXmlUtf8;
     { the base URI of the trees of the nodes made at the top (the static
@@ -270,7 +275,7 @@ type
     procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
-    procedure SetNextBase(const Uri: TLandrixXmlUtf8); override;
+    procedure SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8); override;
     procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
     function KeepsItems: Boolean; override;
     property Items: TLandrixXmlXPathSequence read FItems;
@@ -298,8 +303,8 @@ type
   { Keeps the events of a receiver to pass them on to Target later
     (Commit) or to drop them (Discard); while Passing, every event goes to
     Target at once. The base of the receivers of xsl:on-empty and
-    xsl:on-non-empty (TConditionalReceiver) and xsl:where-populated
-    (TPopulatedReceiver), and of xsl:try itself (TRun.DoTry); a sequence
+    xsl:on-non-empty (TConditionalReceiver), xsl:where-populated
+    (TPopulatedReceiver) and xsl:try (TTryReceiver); a sequence
     constructor without these instructions runs without one. }
   TBufferReceiver = class(TReceiver)
   private
@@ -324,7 +329,7 @@ type
     procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
-    procedure SetNextBase(const Uri: TLandrixXmlUtf8); override;
+    procedure SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8); override;
     procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
     function KeepsItems: Boolean; override;
     { a place for the instruction with this index (kept, never passed on;
@@ -386,6 +391,38 @@ type
     procedure AddItem(const It: TLandrixXmlXPathItem); override;
     procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
+    procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
+  end;
+
+  { xsl:try (XSLT 3.0 8.3): an error in the content of an element that is
+    built in it belongs to it, so it is raised as the event comes, not
+    when it is passed on (the errors TTreeReceiver raises: an attribute
+    or namespace node after content, two bindings of a prefix, a default
+    namespace for an element in no namespace, a function item). At the
+    top nothing is checked: where the result goes to decides. }
+  TTryReceiver = class(TBufferReceiver)
+  private
+    { the innermost open element has no content yet: it is in no namespace,
+      its namespace nodes (Count), whether its last content was an atomic
+      value }
+    FEmpty: Boolean;
+    FNoNamespace: Boolean;
+    FNsPrefixes, FNsUris: TLandrixXmlUtf8Array;
+    FNsCount: Integer;
+    FLastAtomic: Boolean;
+    procedure CheckItem(const It: TLandrixXmlXPathItem);
+    procedure CheckNamespace(const Prefix, Uri: TLandrixXmlUtf8);
+  public
+    procedure StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8); override;
+    procedure NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8); override;
+    procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
+    procedure Characters(const S: TLandrixXmlUtf8); override;
+    procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure Comment(const S: TLandrixXmlUtf8); override;
+    procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
+    procedure EndElement; override;
+    procedure AddItem(const It: TLandrixXmlXPathItem); override;
+    procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
   end;
 
@@ -601,9 +638,11 @@ type
     FRawItems: TLandrixXmlXPathSequence;
     FPrincipalMade: Boolean;
     { xsl:message terminate="yes": the message (err:value of xsl:catch)
-      and the message of the error it raised }
+      and the message of the error it raised, also without its code and
+      place (err:description) }
     FMessageValue: TLandrixXmlXPathSequence;
     FMessageError: string;
+    FMessageDescription: TLandrixXmlUtf8;
     FMessageCodeUri: TLandrixXmlUtf8;
     FMessageCodeLocal: TLandrixXmlUtf8;
     { per module: static-base-uri() and resolve-uri(.) with its URI }
@@ -1016,7 +1055,7 @@ end;
   {$WARN 5024 OFF}
 {$ENDIF}
 
-procedure TReceiver.SetNextBase(const Uri: TLandrixXmlUtf8);
+procedure TReceiver.SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8);
 begin
 end;
 
@@ -1705,6 +1744,17 @@ begin
   Result := False;
 end;
 
+{ the base URI of the parent of node N of T, else that of T: what the
+  xml:base of a node the built-in rules copy is resolved against (no
+  instruction gives a static one) }
+function ParentBaseUri(T: TLandrixXmlXPathTree; N: Integer): TLandrixXmlUtf8;
+begin
+  if T.Parent[N] < 0 then
+    Result := T.BaseUri
+  else if not LandrixXmlXPathNodeBaseUri(T, T.Parent[N], Result) then
+    Result := '';
+end;
+
 constructor TSequenceReceiver.Create(ARun: TRun);
 begin
   inherited Create(ARun);
@@ -1719,11 +1769,12 @@ begin
 end;
 
 { a node at the top: a tree of its own }
-procedure TSequenceReceiver.SetNextBase(const Uri: TLandrixXmlUtf8);
+procedure TSequenceReceiver.SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8);
 begin
   if FInner <> nil then
     Exit;
   FNextBase := Uri;
+  FNextAttributeBase := AttributeBase;
   FHasNextBase := True;
 end;
 
@@ -1740,8 +1791,12 @@ end;
 procedure TSequenceReceiver.StartNode;
 begin
   FTreeBase := BaseUri;
+  FTreeAttributeBase := BaseUri;
   if FHasNextBase then
+  begin
     FTreeBase := FNextBase;
+    FTreeAttributeBase := FNextAttributeBase;
+  end;
   FHasNextBase := False;
   FInnerTree := TLandrixXmlXPathTree.Create;
   FInnerTree.BeginBuild(False);
@@ -1752,6 +1807,7 @@ end;
 procedure TSequenceReceiver.EndNode;
 var
   Base: Integer;
+  U: TLandrixXmlUtf8;
   T: TLandrixXmlXPathTree;
 begin
   FInner.Finish;
@@ -1762,7 +1818,14 @@ begin
   { a parentless attribute, text, comment or processing instruction has
     no base URI }
   if (T.Count > 0) and (T.Kind[0] in [xnkElement, xnkDocument]) then
-    T.BaseUri := FTreeBase;
+    { an element of xsl:copy with an xml:base attribute: that value resolved
+      against the static base URI of the xsl:copy (XSLT 3.0 11.9.1), not
+      against the base URI of the original; base-uri() does it (Saxon
+      difference: copy-relative-base) }
+    if (T.Kind[0] = xnkElement) and (FTreeAttributeBase <> FTreeBase) and XmlBaseOf(T, 0, U) then
+      T.BaseUri := FTreeAttributeBase
+    else
+      T.BaseUri := FTreeBase;
   Base := FRun.AddTree(T);
   LandrixXmlXPathAppend(FItems, LandrixXmlXPathNodeItem(Base).Items[0]);
 end;
@@ -2079,16 +2142,17 @@ begin
   end;
 end;
 
-procedure TBufferReceiver.SetNextBase(const Uri: TLandrixXmlUtf8);
+procedure TBufferReceiver.SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8);
 var
   N: Integer;
 begin
   if FPassing then
-    FTarget.SetNextBase(Uri)
+    FTarget.SetNextBase(Uri, AttributeBase)
   else
   begin
     N := Add(bekNextBase);
     FEvents[N].A := Uri;
+    FEvents[N].B := AttributeBase;
   end;
 end;
 
@@ -2239,7 +2303,7 @@ begin
         end;
       end;
     bekNextBase:
-      FTarget.SetNextBase(FEvents[I].A);
+      FTarget.SetNextBase(FEvents[I].A, FEvents[I].B);
     bekCopyBase:
       FTarget.SetCopyBase(FEvents[I].A);
   else
@@ -2260,6 +2324,163 @@ procedure TBufferReceiver.Discard;
 begin
   FEvents := nil;
   FCount := 0;
+end;
+
+{ --- xsl:try -------------------------------------------------------------------- }
+
+procedure AttributeAfterContent;
+begin
+  raise ELandrixXmlXPathError.CreateXPath('XTDE0410', 'an attribute after the content of an element');
+end;
+
+{ the checks of TTreeReceiver.NamespaceNode }
+procedure TTryReceiver.CheckNamespace(const Prefix, Uri: TLandrixXmlUtf8);
+var
+  I: Integer;
+begin
+  if not FEmpty then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE0410', 'a namespace node after the content of an element');
+  if Prefix = 'xml' then
+    Exit;
+  if (Prefix = '') and (Uri <> '') and FNoNamespace then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE0440', 'a default namespace for an element in no namespace');
+  for I := 0 to FNsCount - 1 do
+    if FNsPrefixes[I] = Prefix then
+    begin
+      if FNsUris[I] <> Uri then
+        raise ELandrixXmlXPathError.CreateXPath('XTDE0430', 'two namespace nodes with the prefix "' +
+          LandrixXmlUtf8ToString(Prefix) + '"');
+      Exit;
+    end;
+  if FNsCount = Length(FNsPrefixes) then
+  begin
+    SetLength(FNsPrefixes, 2 * FNsCount + 8);
+    SetLength(FNsUris, 2 * FNsCount + 8);
+  end;
+  FNsPrefixes[FNsCount] := Prefix;
+  FNsUris[FNsCount] := Uri;
+  Inc(FNsCount);
+end;
+
+{ the checks of TTreeReceiver.AddItem, and whether the item is content }
+procedure TTryReceiver.CheckItem(const It: TLandrixXmlXPathItem);
+var
+  T: TLandrixXmlXPathTree;
+  Members: TLandrixXmlXPathSequence;
+  B, I: Integer;
+begin
+  if It.Kind = xikArray then
+  begin
+    Members := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Members, It);
+    Members := LandrixXmlXPathFlattenArrays(FRun.Evaluator, Members);
+    for I := 0 to Members.Count - 1 do
+      CheckItem(Members.Items[I]);
+  end
+  else if It.Kind in LandrixXmlXPathFunctionItemKinds then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE0450', 'a function item or map cannot be added to a tree')
+  else if It.Kind = xikNode then
+  begin
+    T := FRun.Evaluator.TreeOfNode(It.Node, B);
+    FLastAtomic := False;
+    case T.Kind[It.Node - B] of
+      xnkAttribute:
+        if not FEmpty then
+          AttributeAfterContent;
+      xnkDocument:
+        if T.FirstChild(It.Node - B) >= 0 then
+          FEmpty := False;
+    else
+      FEmpty := False;
+    end;
+  end
+  else if FEmpty then
+  begin
+    { two atomic values are separated by a space }
+    if FLastAtomic or (FRun.Evaluator.ItemString(It) <> '') then
+      FEmpty := False;
+    FLastAtomic := True;
+  end;
+end;
+
+procedure TTryReceiver.StartElement(const Uri, Prefix, Local: TLandrixXmlUtf8);
+begin
+  inherited StartElement(Uri, Prefix, Local);
+  FEmpty := True;
+  FNoNamespace := Uri = '';
+  FNsCount := 0;
+  FLastAtomic := False;
+end;
+
+procedure TTryReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
+begin
+  if FDepth > 0 then
+    CheckNamespace(Prefix, Uri);
+  inherited NamespaceNode(Prefix, Uri);
+end;
+
+procedure TTryReceiver.ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8);
+begin
+  if FDepth > 0 then
+    CheckNamespace(Prefix, Uri);
+  inherited ForceNamespace(Prefix, Uri);
+end;
+
+procedure TTryReceiver.Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8);
+begin
+  if (FDepth > 0) and not FEmpty then
+    AttributeAfterContent;
+  FLastAtomic := False;
+  inherited Attribute(Uri, Prefix, Local, Value);
+end;
+
+procedure TTryReceiver.Characters(const S: TLandrixXmlUtf8);
+begin
+  FLastAtomic := False;
+  if S <> '' then
+    FEmpty := False;
+  inherited Characters(S);
+end;
+
+procedure TTryReceiver.RawCharacters(const S: TLandrixXmlUtf8);
+begin
+  FLastAtomic := False;
+  if S <> '' then
+    FEmpty := False;
+  inherited RawCharacters(S);
+end;
+
+procedure TTryReceiver.Comment(const S: TLandrixXmlUtf8);
+begin
+  FEmpty := False;
+  inherited Comment(S);
+end;
+
+procedure TTryReceiver.ProcessingInstruction(const Target, S: TLandrixXmlUtf8);
+begin
+  FEmpty := False;
+  inherited ProcessingInstruction(Target, S);
+end;
+
+procedure TTryReceiver.EndElement;
+begin
+  { the element is content of its parent }
+  FEmpty := False;
+  inherited EndElement;
+end;
+
+procedure TTryReceiver.AddItem(const It: TLandrixXmlXPathItem);
+begin
+  if FDepth > 0 then
+    CheckItem(It);
+  inherited AddItem(It);
+end;
+
+procedure TTryReceiver.CopyItem(const It: TLandrixXmlXPathItem);
+begin
+  if FDepth > 0 then
+    CheckItem(It);
+  inherited CopyItem(It);
 end;
 
 { the first non-vacuous item at the top: the events kept so far (vacuous
@@ -2674,6 +2895,7 @@ type
       FMessageError and so on of the run) }
     ErrorRaised, ErrorOfMessage: Boolean;
     RaisedMessage: string;
+    RaisedDescription: TLandrixXmlUtf8;
     RaisedCodeUri, RaisedCodePrefix, RaisedCodeLocal: TLandrixXmlUtf8;
     RaisedValue: TLandrixXmlXPathSequence;
     Pre, Post: array of TLandrixXmlXPathSequence;
@@ -4266,7 +4488,7 @@ var
   A: TXsltAttributeTemplate;
 begin
   { an element at the top of a sequence: the instruction's static base }
-  R.SetNextBase(Instr.BaseUri);
+  R.SetNextBase(Instr.BaseUri, Instr.BaseUri);
   R.StartElement(Instr.NamespaceUri, Instr.Prefix, Instr.LocalName);
   for I := 0 to Integer(Length(Instr.NsPrefixes)) - 1 do
     R.NamespaceNode(Instr.NsPrefixes[I], Instr.NsUris[I]);
@@ -5053,12 +5275,13 @@ begin
     xnkElement:
       begin
         { a copy at the top of a sequence has the original's base URI (none
-          if it has none) }
+          if it has none), one with an xml:base attribute the static base
+          URI of the xsl:copy for it }
         if R.KeepsItems then
         begin
           if not LandrixXmlXPathNodeBaseUri(T, I, Uri) then
             Uri := '';
-          R.SetNextBase(Uri);
+          R.SetNextBase(Uri, Instr.BaseUri);
         end;
         R.StartElement(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I));
         { copy-namespaces="no": only the namespaces the names need }
@@ -5751,7 +5974,7 @@ begin
         begin
           if not LandrixXmlXPathNodeBaseUri(T, I, Uri) then
             Uri := '';
-          R.SetNextBase(Uri);
+          R.SetNextBase(Uri, ParentBaseUri(T, I));
         end;
         R.StartElement(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I));
         T.InScopeNamespacesUtf8(I, Prefixes, Uris);
@@ -5798,7 +6021,6 @@ var
   T: TLandrixXmlXPathTree;
   Base: Integer;
   Kind: TLandrixXmlXPathNodeKind;
-  Uri: TLandrixXmlUtf8;
 begin
   if Focus.Node < 0 then
   begin
@@ -5816,17 +6038,7 @@ begin
           the original's parent (no instruction gives a static one): the
           copy has the base URI of the original }
         if R.KeepsItems then
-        begin
-          Uri := '';
-          if T.Parent[Focus.Node - Base] >= 0 then
-          begin
-            if not LandrixXmlXPathNodeBaseUri(T, T.Parent[Focus.Node - Base], Uri) then
-              Uri := '';
-          end
-          else
-            Uri := T.BaseUri;
-          R.SetCopyBase(Uri);
-        end;
+          R.SetCopyBase(ParentBaseUri(T, Focus.Node - Base));
         R.Item(LandrixXmlXPathNodeItem(Focus.Node).Items[0], True);
       end;
     xnmShallowCopy:
@@ -5992,6 +6204,40 @@ begin
 end;
 
 { Tree (new) made a document of the text S (none if S is empty) }
+{ whether the encoding property of Props is UTF-8 }
+function IsUtf8Output(Props: TXPathOutputProperties): Boolean;
+var
+  V: string;
+begin
+  V := LowerCase(LandrixXmlUtf8ToString(Trim8(Props.Value('encoding', 'UTF-8'))));
+  Result := (V = 'utf-8') or (V = 'utf8');
+end;
+
+{ the raw result Items serialized by the json or adaptive method of Props;
+  AsUtf8: for a result written as UTF-8 whatever the encoding is (which
+  the declaration of a node of the adaptive method names, and whose
+  missing characters are escaped or an error); the byte order mark is
+  that of the encoding asked for }
+function RawOutput(Evaluator: TLandrixXmlXPathEvaluator; const Items: TLandrixXmlXPathSequence;
+  Props: TXPathOutputProperties; AsUtf8: Boolean): TLandrixXmlUtf8;
+var
+  Copied: TXPathOutputProperties;
+begin
+  if not AsUtf8 or IsUtf8Output(Props) then
+  begin
+    Result := LandrixXmlXPathSerializeSequence(Evaluator, Items, Props);
+    Exit;
+  end;
+  Copied := Props.Clone;
+  try
+    Copied.SetValue('encoding', 'UTF-8');
+    Copied.SetValue('byte-order-mark', 'no');
+    Result := LandrixXmlXPathSerializeSequence(Evaluator, Items, Copied);
+  finally
+    Copied.Free;
+  end;
+end;
+
 procedure TextTree(Tree: TLandrixXmlXPathTree; const S: TLandrixXmlUtf8);
 begin
   Tree.BeginBuild(True);
@@ -6110,10 +6356,13 @@ var
   R: TTreeReceiver;
   Seq: TSequenceReceiver;
   I, Index: Integer;
-  Principal, Added: Boolean;
-  SavedOutputUri, DocHref: TLandrixXmlUtf8;
+  Principal, Added, HasUtf8: Boolean;
+  SavedOutputUri, DocHref, Utf8Text: TLandrixXmlUtf8;
+  Document: TLandrixXmlXsltResultDocument;
 begin
   DocHref := '';
+  Utf8Text := '';
+  HasUtf8 := False;
   if FTemporary then
     Fail(Instr, 'XTDE1480', 'xsl:result-document in a temporary output state');
   Href := '';
@@ -6275,7 +6524,11 @@ begin
           Exec(Instr.Body, Focus, Mode, Seq);
           { a serialization error at the xsl:result-document }
           try
-            V := LandrixXmlXPathSerializeSequence(FEvaluator, Seq.Items, Props);
+            { a secondary document can be asked for as UTF-8 later }
+            HasUtf8 := not Principal and not IsUtf8Output(Props);
+            if HasUtf8 then
+              Utf8Text := RawOutput(FEvaluator, Seq.Items, Props, True);
+            V := RawOutput(FEvaluator, Seq.Items, Props, Principal and FSettings.ForceUtf8);
           except
             on E: ELandrixXmlXsltError do
               raise;
@@ -6327,7 +6580,10 @@ begin
     else
     begin
       T.BaseUri := Uri;
-      FResults.Insert(Index, TLandrixXmlXsltResultDocument.Create(Uri, T, Props));
+      Document := TLandrixXmlXsltResultDocument.Create(Uri, T, Props);
+      if HasUtf8 then
+        Document.SetUtf8Text(Utf8Text);
+      FResults.Insert(Index, Document);
     end;
   except
     { not written: the URI is free again (an xsl:catch may write it) }
@@ -6768,6 +7024,9 @@ var
 begin
   Result := nil;
   N := Items.Count;
+  { the current mode in the body of xsl:sort is the unnamed mode of the
+    package (XSLT 3.0 6.6). Saxon difference: sort-current-mode }
+  Mode := InstrPart(Instr).FindMode('');
   Keys := TSortKeys.Create(Self, Instr.SortKeys, Focus, nil);
   try
     Keys.SetCount(N);
@@ -7445,7 +7704,8 @@ begin
 end;
 
 { the values of all xsl:with-param first (with the parameters as they
-  are), then the parameters set, converted to their types (XTTE0590) }
+  are), converted to the types of the parameters (XTTE0590), then the
+  parameters set: an error an xsl:try catches changes none }
 procedure TRun.DoNextIteration(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
   I: Integer;
@@ -7473,8 +7733,9 @@ begin
             raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0590'),
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), Instr.Module, Instr.Line, Instr.Column);
       end;
-    FEvaluator.BindOwnValue(P.Target.Slot, Values[I]);
   end;
+  for I := 0 to Integer(Instr.Params.Count) - 1 do
+    FEvaluator.BindOwnValue(TXsltWithParam(Instr.Params[I]).Target.Slot, Values[I]);
 end;
 
 procedure TRun.DoSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
@@ -7747,12 +8008,13 @@ end;
   of the exception may lose characters on Delphi 6 and 7, else the
   properties of the exception), Prefix: that of the xs:QName given to
   fn:error, else 'err' in the W3C error namespace; Description: the message
-  without the code and the module; Value: the third argument of fn:error
-  or the message of xsl:message. }
+  without the code and the module (as given to fn:error or xsl:message,
+  for the same reason); Value: the third argument of fn:error or the
+  message of xsl:message. }
 function TRun.CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Prefix, Local, Description: TLandrixXmlUtf8;
   out Value: TLandrixXmlXPathSequence): TXsltInstr;
 var
-  Msg, Tail: string;
+  Msg: string;
   I, J: Integer;
   C: TXsltInstr;
   Raised: Boolean;
@@ -7772,10 +8034,9 @@ begin
     (Copy(Msg, 1, Length(FEvaluator.RaisedMessage)) = FEvaluator.RaisedMessage);
   if (E.XPathCode = 'FOER0000') and not Raised then
     Exit;
-  Tail := MessageText(E);
-  Description := LandrixXmlStringToUtf8(Tail);
   if Raised then
   begin
+    Description := FEvaluator.RaisedDescription;
     Uri := FEvaluator.RaisedCodeUri;
     Prefix := FEvaluator.RaisedCodePrefix;
     Local := FEvaluator.RaisedCodeLocal;
@@ -7783,10 +8044,13 @@ begin
   end
   else if (FMessageError <> '') and (Copy(Msg, 1, Length(FMessageError)) = FMessageError) then
   begin
+    Description := FMessageDescription;
     Uri := FMessageCodeUri;
     Local := FMessageCodeLocal;
     Value := FMessageValue;
-  end;
+  end
+  else
+    Description := LandrixXmlStringToUtf8(MessageText(E));
   if not Raised and (Uri = XsltErrorNamespace) then
     Prefix := 'err';
   for I := 0 to Integer(Instr.Branches.Count) - 1 do
@@ -7803,7 +8067,7 @@ begin
 end;
 
 { xsl:try (XSLT 3.0 8.3): the value of select or of the sequence
-  constructor goes through a TBufferReceiver and is passed on when it is
+  constructor goes through a TTryReceiver and is passed on when it is
   complete; an error the first matching xsl:catch takes (CatchOf) drops
   it, and that xsl:catch runs instead with the err:* variables bound.
   rollback-output="no" is the same (the output can always be dropped).
@@ -7813,7 +8077,7 @@ end;
   xsl:try. }
 procedure TRun.DoTry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
-  B: TBufferReceiver;
+  B: TTryReceiver;
   Catch: TXsltInstr;
   Uri, Prefix, Local, Description, Module: TLandrixXmlUtf8;
   Value, SavedCurrent, Number: TLandrixXmlXPathSequence;
@@ -7835,7 +8099,7 @@ begin
   SavedDepth := FTemplateDepth;
   SavedNode := FEvaluator.CurrentNode;
   FEvaluator.SlotFailure := '';
-  B := TBufferReceiver.Create(Self, R);
+  B := TTryReceiver.Create(Self, R);
   try
     try
       if Instr.Select <> nil then
@@ -7937,7 +8201,7 @@ var
   Uri, Prefix, Local: TLandrixXmlUtf8;
 begin
   ComputedName(Instr, Focus, True, Uri, Prefix, Local);
-  R.SetNextBase(Instr.BaseUri);
+  R.SetNextBase(Instr.BaseUri, Instr.BaseUri);
   R.StartElement(Uri, Prefix, Local);
   if Instr.UseSets <> nil then
     DoUseAttributeSets(Instr.UseSets, Focus, Mode, R);
@@ -8050,6 +8314,7 @@ begin
   FMessageCodeLocal := Code;
   FMessageValue := Doc;
   FMessageError := X.Message;
+  FMessageDescription := Name + Text;
   raise X;
 end;
 
@@ -8599,9 +8864,18 @@ procedure TRun.DoUseAttributeSets(Instr: TXsltInstr; const Focus: TLandrixXmlXPa
   R: TReceiver);
 var
   I: Integer;
+  Saved: TSuppliedArray;
 begin
-  for I := 0 to Integer(Instr.Sets.Count) - 1 do
-    Invoke(TXsltTemplate(Instr.Sets[I]), Focus, Mode, nil, R);
+  { a call in an attribute set inherits no tunnel parameters (XSLT 3.0
+    10.1.3). Saxon difference: attribute-set-tunnel }
+  Saved := FTunnel;
+  FTunnel := nil;
+  try
+    for I := 0 to Integer(Instr.Sets.Count) - 1 do
+      Invoke(TXsltTemplate(Instr.Sets[I]), Focus, Mode, nil, R);
+  finally
+    FTunnel := Saved;
+  end;
 end;
 
 { whether the value of Instr is written in the stylesheet: select is a
@@ -9478,7 +9752,9 @@ var
   SavedCurrent: TLandrixXmlXPathSequence;
   Matched, SavedRegex, SavedGroupActive, SavedMerge, Strings: Boolean;
   SavedRule: TXsltRule;
+  SavedTunnel: TSuppliedArray;
 begin
+  SavedTunnel := nil;
   Strings := KeyStrings(K);
   for I := 0 to Integer(FKeyIndexes.Count) - 1 do
   begin
@@ -9508,12 +9784,15 @@ begin
     XTDE0560 (Saxon runs it. Saxon difference: key-rule) }
   SavedRule := FRule;
   FRule := nil;
-  { and no current group (XTDE1061) or merge group: the index does not
-    depend on its first caller }
+  { and no current group (XTDE1061), merge group or tunnel parameters
+    (XSLT 3.0 10.1.3; Saxon difference: attribute-set-tunnel): the index
+    does not depend on its first caller }
   SavedGroupActive := FGroupActive;
   FGroupActive := False;
   SavedMerge := FMergeActive;
   FMergeActive := False;
+  SavedTunnel := FTunnel;
+  FTunnel := nil;
   try
     for I := 0 to T.Count - 1 do
       for D := 0 to Integer(K.Decls.Count) - 1 do
@@ -9577,6 +9856,7 @@ begin
     FRule := SavedRule;
     FGroupActive := SavedGroupActive;
     FMergeActive := SavedMerge;
+    FTunnel := SavedTunnel;
     raise;
   end;
   FEvaluator.CurrentNode := SavedNode;
@@ -9585,6 +9865,7 @@ begin
   FRule := SavedRule;
   FGroupActive := SavedGroupActive;
   FMergeActive := SavedMerge;
+  FTunnel := SavedTunnel;
 end;
 
 function TRun.KeyStrings(K: TXsltKey): Boolean;
@@ -9804,6 +10085,7 @@ var
   SavedCurrent: TLandrixXmlXPathSequence;
   SavedRegex, SavedGroupActive, SavedMerge: Boolean;
   SavedRule: TXsltRule;
+  SavedTunnel: TSuppliedArray;
   Name, SavedFailure: string;
   { the visit that is being computed (-1: the initial value) }
   AtNode: Integer;
@@ -9876,6 +10158,7 @@ var
 
 begin
   Stack := nil;
+  SavedTunnel := nil;
   Name := LandrixXmlUtf8ToString(A.Name);
   AT := TAccumulatorTree(AccumulatorTree(FEvaluator.TreeNumber(Root)));
   for I := 0 to Integer(AT.Values.Count) - 1 do
@@ -9900,8 +10183,8 @@ begin
   SetLength(V.Post, T.Count);
   SavedNode := FEvaluator.CurrentNode;
   SavedCurrent := FCurrent;
-  { as for a key: no captured substrings, no current template rule and
-    no current group or merge group in the rules }
+  { as for a key: no captured substrings, no current template rule, no
+    current group or merge group and no tunnel parameters in the rules }
   SavedRegex := FRegexActive;
   FRegexActive := False;
   SavedRule := FRule;
@@ -9910,6 +10193,8 @@ begin
   FGroupActive := False;
   SavedMerge := FMergeActive;
   FMergeActive := False;
+  SavedTunnel := FTunnel;
+  FTunnel := nil;
   { the error of a rule is raised by the calls (AccumulatorFunction),
     also when a global variable failed in the rule: an xsl:try around a
     call catches it, the evaluator's SlotFailure stays what it was }
@@ -9977,6 +10262,7 @@ begin
         if V.ErrorRaised then
         begin
           V.RaisedMessage := FEvaluator.RaisedMessage;
+          V.RaisedDescription := FEvaluator.RaisedDescription;
           V.RaisedCodeUri := FEvaluator.RaisedCodeUri;
           V.RaisedCodePrefix := FEvaluator.RaisedCodePrefix;
           V.RaisedCodeLocal := FEvaluator.RaisedCodeLocal;
@@ -9985,6 +10271,7 @@ begin
         else if V.ErrorOfMessage then
         begin
           V.RaisedMessage := FMessageError;
+          V.RaisedDescription := FMessageDescription;
           V.RaisedCodeUri := FMessageCodeUri;
           V.RaisedCodeLocal := FMessageCodeLocal;
           V.RaisedValue := FMessageValue;
@@ -10004,6 +10291,7 @@ begin
     FRule := SavedRule;
     FGroupActive := SavedGroupActive;
     FMergeActive := SavedMerge;
+    FTunnel := SavedTunnel;
   end;
 end;
 
@@ -10081,6 +10369,7 @@ begin
       if V.ErrorRaised then
       begin
         FEvaluator.RaisedMessage := V.RaisedMessage;
+        FEvaluator.RaisedDescription := V.RaisedDescription;
         FEvaluator.RaisedCodeUri := V.RaisedCodeUri;
         FEvaluator.RaisedCodePrefix := V.RaisedCodePrefix;
         FEvaluator.RaisedCodeLocal := V.RaisedCodeLocal;
@@ -10089,6 +10378,7 @@ begin
       else if V.ErrorOfMessage then
       begin
         FMessageError := V.RaisedMessage;
+        FMessageDescription := V.RaisedDescription;
         FMessageCodeUri := V.RaisedCodeUri;
         FMessageCodeLocal := V.RaisedCodeLocal;
         FMessageValue := V.RaisedValue;
@@ -10123,18 +10413,15 @@ var
   SavedLazy: Integer;
   One: TLandrixXmlXPathFocus;
 
-  { an atomic key: a node as its string value }
-  function Atomic(const It: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+  { what current-grouping-key() gives for the atomic key It: an
+    xs:untypedAtomic value as xs:string (XSLT 3.0 14.2.2). Saxon
+    difference: grouping-key-string }
+  function KeyValue(const It: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
   begin
-    Result := It;
-    if It.Kind = xikNode then
-    begin
-      Result.Kind := xikUntypedAtomic;
-      Result.Text := FEvaluator.ItemString(It);
-      Result.Node := -1;
-      Result.Bits := 0;
-      Result.Payload := nil;
-    end;
+    if It.Kind = xikUntypedAtomic then
+      Result := LandrixXmlXPathStringItem(FEvaluator.ItemString(It)).Items[0]
+    else
+      Result := It;
   end;
 
   { the group remembered under K (the first), -1 if none }
@@ -10230,7 +10517,7 @@ begin
                 NewGroup(Population.Items[I], LandrixXmlXPathEmpty);
                 G := Count - 1;
                 GroupExact[G] := Exact;
-                LandrixXmlXPathAppend(GroupKeys[G], Atomic(Keys.Items[J]));
+                LandrixXmlXPathAppend(GroupKeys[G], KeyValue(Keys.Items[J]));
                 Remember('1' + Key, G);
                 { the doubles of a number key, for the exact ones }
                 if Exact <> '' then
@@ -10255,7 +10542,7 @@ begin
             begin
               NewGroup(Population.Items[I], LandrixXmlXPathEmpty);
               GroupExact[Count - 1] := Exact;
-              LandrixXmlXPathAppend(GroupKeys[Count - 1], Atomic(Keys.Items[0]));
+              LandrixXmlXPathAppend(GroupKeys[Count - 1], KeyValue(Keys.Items[0]));
             end;
             Previous := Key;
           end;
@@ -10614,6 +10901,11 @@ begin
   for I := 0 to Integer(FC.Globals.Count) - 1 do
   begin
     G := TXsltGlobal(FC.Globals[I]);
+    if G.HasStaticItems then
+    begin
+      FEvaluator.BindOwnValue(G.Slot, G.StaticItems);
+      Continue;
+    end;
     { the value supplied: for a static parameter before loading (the
       run-time parameters do not set it), else for the run }
     Found := False;
@@ -10910,8 +11202,8 @@ begin
       SeparatedTree(Items, Separator, Target,
         TXPathOutputProperties(FSettings.PrincipalRaw))
     else if R = nil then
-      TextTree(Target, LandrixXmlXPathSerializeSequence(FEvaluator, Items,
-        TXPathOutputProperties(FSettings.OutputProps)));
+      TextTree(Target, RawOutput(FEvaluator, Items, TXPathOutputProperties(FSettings.OutputProps),
+        FSettings.ForceUtf8));
     { the implicit result is one with an empty href: the base output URI }
     Target.BaseUri := FSettings.BaseOutputUri;
   end;

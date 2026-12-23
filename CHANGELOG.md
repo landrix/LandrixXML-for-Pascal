@@ -132,8 +132,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (the items of the result separated by the string, also `#absent`),
   `parameter-document` on `xsl:output` and `xsl:result-document`
   (serialization parameters from an `output:serialization-parameters`
-  document; not through `SetOutputProperty`), `build-tree="no"` with
-  the tree methods, and the encodings UTF-16, UTF-16BE and UTF-16LE for
+  document; of several `xsl:output` declarations of one name the
+  document of the highest import precedence, two different ones of one
+  precedence are `XTSE1560` unless one of a higher precedence replaces
+  them; not through `SetOutputProperty`), `build-tree="no"` with the
+  tree methods, and the encodings UTF-16, UTF-16BE and UTF-16LE for
   the XSLT output (with `byte-order-mark`). Before, they were rejected
   as unsupported. `fn:serialize` with the `xhtml` method and
   `html-version` 5 (the default of the map form) writes XHTML5 instead
@@ -246,7 +249,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   package is then compiled as an instance of its own for that use, and
   its references to the component go to the override, also from the
   package the component was accepted from, and on to an override of the
-  override further up. The override is a component of the using package
+  override further up; a component of the same name that is private or
+  hidden in another package stays. The override is a component of the using package
   with its own `visibility` (private by default, a parameter public);
   the component replaced is not accepted. `xsl:original` refers to the
   component replaced (`xsl:call-template`, `use-attribute-sets`,
@@ -354,7 +358,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   resolved once, against the static base URI of the `xsl:copy-of` (XSLT
   3.0 section 11.9.2) or, for the built-in rule, as in the original;
   before, as in Saxon, the relative value was applied twice
-  (`.../sub/sub/`).
+  (`.../sub/sub/`). The same for an element that `xsl:copy` makes and
+  that gets a relative `xml:base` (the static base URI of the
+  `xsl:copy`, section 11.9.1), and for `on-no-match="shallow-copy"`.
+- XSLT: four more points follow the specification instead of Saxon
+  (README, "XSLT: the specification, not Saxon"):
+  - `current-grouping-key()` gives a key taken from a node as
+    `xs:string` (XSLT 3.0 section 14.2.2; before `xs:untypedAtomic`, so
+    a comparison such as `current-grouping-key() = 5` now needs
+    `xs:integer(current-grouping-key())` or `number()`);
+  - a template called from an `xsl:attribute-set` or an `xsl:key` no
+    longer receives the tunnel parameters of the calling template
+    (section 10.1.3);
+  - `mode="#current"` in the content of an `xsl:sort` is the unnamed mode
+    (section 6.6);
+  - white space in `xsl:mode` under `xml:space="preserve"` is removed
+    (section 4.3); before, `XTSE0260`.
+- The `html` output method writes elements in the SVG and MathML
+  namespaces without their prefix, with the namespace as the default one
+  (`<svg xmlns="http://www.w3.org/2000/svg">`), as Saxon does; before,
+  only for the XHTML namespace.
 - XSLT: a function item such as `current-group#0`, also one found by
   `function-lookup()` or made by a partial application, sees no current
   group, merge group, merge key or output URI when it is called (XSLT
@@ -426,9 +449,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `current-group()`, `current-grouping-key()`, `key()`, `regex-group()`
   and `document()` (one and two arguments), as Saxon does; before, it
   answered true for them except `document#2`.
-- An initial mode without a source document and without an initial
-  template is the error `XTDE0044` (before `XTDE0040`, as for no
-  initial template).
+- An initial mode without a source document, an initial template and an
+  initial match selection is the error `XTDE0044` (before `XTDE0040`, as
+  for no initial template).
 - `package-version` on `xsl:stylesheet` is `XTSE0090` (it belongs to
   `xsl:package`; before, it was ignored); a `visibility` value other
   than public, private, final and abstract (for `xsl:accept` also
@@ -448,8 +471,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gives its URI; before, the empty sequence.
 - XSLT: `xsl:namespace` whose computed URI is white space only writes no
   namespace node; before, `XTDE0930` (which a literal one still is).
-- XSLT: `err:code` in `xsl:catch` keeps characters outside the code page
-  on Delphi 6 and 7 for the codes of `fn:error` and `xsl:message`.
+- XSLT: `err:code` and `err:description` in `xsl:catch` keep characters
+  outside the code page on Delphi 6 and 7 for the errors of `fn:error`
+  and `xsl:message`.
+- XSLT: a static variable or parameter of atomic values has the same
+  value when the stylesheet runs as in `use-when` and static
+  expressions; before, it was evaluated again, so that
+  `function-lookup()` could find a stylesheet function in it.
+- `ParameterRequired` of `TLandrixXmlXsltStylesheet` is true also for a
+  global parameter that is implicitly mandatory: without a default value
+  and with a declared type that does not allow the empty sequence (XSLT
+  3.0 section 9.2.2; the run raised `XTDE0050` or, before, `XTDE0700`
+  for it already).
+- `TransformToUtf8` and `SerializeToUtf8` with the `json` or `adaptive`
+  method and an encoding other than UTF-8: characters the encoding lacks
+  are written as they are, and the XML declaration of a node names UTF-8;
+  before, they were escaped for that encoding or an error.
 
 ## Releases
 

@@ -47,6 +47,7 @@ uses
   Classes,
   Contnrs,
   LandrixXmlBase,
+  LandrixXmlReader,
   LandrixXmlXsdTypes,
   LandrixXmlXPathTree,
   LandrixXmlXPath,
@@ -124,10 +125,16 @@ type
     FUri: TLandrixXmlUtf8;
     FTree: TLandrixXmlXPathTree;
     FProperties: TObject;
+    { the json and adaptive methods with another encoding than UTF-8: the
+      text SerializeToUtf8 gives }
+    FUtf8Text: TLandrixXmlUtf8;
+    FHasUtf8Text: Boolean;
   public
     { internal: made by the run, which hands over the tree and the
       output properties }
     constructor Create(const AUri: TLandrixXmlUtf8; ATree: TLandrixXmlXPathTree; AProperties: TObject);
+    { internal, as Create }
+    procedure SetUtf8Text(const Text: TLandrixXmlUtf8);
     destructor Destroy; override;
     { the output property in effect (xsl:output, the format and the
       attributes of the instruction); '' if not set }
@@ -170,7 +177,7 @@ type
     FStaticKinds: array of TLandrixXmlXPathIntArray;
     FStaticValues: array of TLandrixXmlUtf8Array;
     FCount: Integer;
-    procedure Add(const Content, BaseUri: TLandrixXmlUtf8);
+    procedure Add(Reader: TLandrixXmlReader; const BaseUri: TLandrixXmlUtf8);
     function IndexOfPackage(const PackageName, PackageVersion: TLandrixXmlUtf8): Integer;
     procedure SetStatic(const PackageName, PackageVersion, Name: TLandrixXmlUtf8; Kind: Integer;
       const Value: TLandrixXmlUtf8);
@@ -188,6 +195,7 @@ type
     procedure AddFile(const FileName: string);
     { the stream is read from its position, not freed }
     procedure AddStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
+    { S is UTF-8 whatever the encoding in its XML declaration says }
     procedure AddUtf8(const S, BaseUri: TLandrixXmlUtf8);
     { removes every package (with its static parameters) }
     procedure Clear;
@@ -265,8 +273,10 @@ type
     property Packages: TLandrixXmlXsltPackageLibrary read FPackages write SetPackages;
     { the global parameters (after import precedence, static ones too;
       also the parameters of library packages, once per name, without
-      their static ones), Clark names; Required if any parameter of the
-      name is required }
+      their static ones), Clark names; Required if a parameter of the
+      name needs a value (XTDE0050 without one): required="yes", or no
+      default and a type that does not take the empty sequence (XSLT 3.0
+      section 9.2.2) }
     property ParameterCount: Integer read GetParameterCount;
     property ParameterNames[Index: Integer]: TLandrixXmlUtf8 read GetParameterName;
     property ParameterRequired[Index: Integer]: Boolean read GetParameterRequired;
@@ -326,7 +336,7 @@ type
     procedure SetImplicitTimeZone(Value: Integer);
     function GetMessageCount: Integer;
     function GetMessage(Index: Integer): TLandrixXmlXsltMessage;
-    procedure Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject; Serialize: Boolean);
+    procedure Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject; Serialize, ForceUtf8: Boolean);
   public
     { the stylesheet is not owned and must stay loaded }
     constructor Create(Stylesheet: TLandrixXmlXsltStylesheet);
@@ -528,10 +538,14 @@ function LandrixXmlXsltUriToFileName(const Uri: TLandrixXmlUtf8): string;
 implementation
 
 uses
-  LandrixXmlReader,
   LandrixXmlXsltCompiler,
   LandrixXmlXsltRuntime,
   LandrixXmlXPathSerialize;
+
+{$IFDEF FPC}
+  { again below the uses clause (see LandrixXmlDom): note 6058 for Move }
+  {$WARN 6058 OFF}
+{$ENDIF}
 
 { the byte index of Sub in S (0 if none), without a conversion to string }
 function Pos8(const Sub, S: TLandrixXmlUtf8): Integer;
@@ -762,29 +776,24 @@ begin
   inherited Destroy;
 end;
 
-procedure TLandrixXmlXsltPackageLibrary.Add(const Content, BaseUri: TLandrixXmlUtf8);
+{ adds the package a reader has loaded, kept as the UTF-8 text it is
+  decoded to }
+procedure TLandrixXmlXsltPackageLibrary.Add(Reader: TLandrixXmlReader; const BaseUri: TLandrixXmlUtf8);
 var
   Tree: TLandrixXmlXPathTree;
-  Reader: TLandrixXmlReader;
-  Stream: TMemoryStream;
-  Name, Version: TLandrixXmlUtf8;
+  Content, Name, Version: TLandrixXmlUtf8;
   I: Integer;
 begin
+  Content := '';
+  if Reader.Input.Size > 0 then
+  begin
+    SetLength(Content, Reader.Input.Size);
+    Move(Reader.Input.Data^, PAnsiChar(Content)^, Reader.Input.Size);
+  end;
   Tree := TLandrixXmlXPathTree.Create;
   try
-    Reader := TLandrixXmlReader.Create;
-    Stream := TMemoryStream.Create;
-    try
-      if Content <> '' then
-        Stream.WriteBuffer(PAnsiChar(Content)^, Length(Content));
-      Stream.Position := 0;
-      Reader.LoadFromStream(Stream);
-      Tree.LoadFromReader(Reader);
-      Tree.BaseUri := BaseUri;
-    finally
-      Stream.Free;
-      Reader.Free;
-    end;
+    Tree.LoadFromReader(Reader);
+    Tree.BaseUri := BaseUri;
     XsltPackageIdentity(Tree, BaseUri, Name, Version);
   finally
     Tree.Free;
@@ -813,41 +822,42 @@ begin
   Inc(FCount);
 end;
 
-{ the bytes of Stream from its position to its end }
-function StreamBytes(Stream: TStream): TLandrixXmlUtf8;
-var
-  N: Integer;
-begin
-  Result := '';
-  N := Integer(Stream.Size - Stream.Position);
-  if N <= 0 then
-    Exit;
-  SetLength(Result, N);
-  Stream.ReadBuffer(PAnsiChar(Result)^, N);
-end;
-
 procedure TLandrixXmlXsltPackageLibrary.AddFile(const FileName: string);
 var
   F: TFileStream;
-  Content: TLandrixXmlUtf8;
 begin
   F := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
   try
-    Content := StreamBytes(F);
+    AddStream(F, LandrixXmlFileUri(FileName));
   finally
     F.Free;
   end;
-  Add(Content, LandrixXmlFileUri(FileName));
 end;
 
 procedure TLandrixXmlXsltPackageLibrary.AddStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
+var
+  Reader: TLandrixXmlReader;
 begin
-  Add(StreamBytes(Stream), BaseUri);
+  Reader := TLandrixXmlReader.Create;
+  try
+    Reader.LoadFromStream(Stream);
+    Add(Reader, BaseUri);
+  finally
+    Reader.Free;
+  end;
 end;
 
 procedure TLandrixXmlXsltPackageLibrary.AddUtf8(const S, BaseUri: TLandrixXmlUtf8);
+var
+  Reader: TLandrixXmlReader;
 begin
-  Add(S, BaseUri);
+  Reader := TLandrixXmlReader.Create;
+  try
+    Reader.LoadFromUtf8(S);
+    Add(Reader, BaseUri);
+  finally
+    Reader.Free;
+  end;
 end;
 
 procedure TLandrixXmlXsltPackageLibrary.Clear;
@@ -1118,9 +1128,18 @@ begin
   XPathSerialize(FTree, TXPathOutputProperties(FProperties), Output, False);
 end;
 
+procedure TLandrixXmlXsltResultDocument.SetUtf8Text(const Text: TLandrixXmlUtf8);
+begin
+  FUtf8Text := Text;
+  FHasUtf8Text := True;
+end;
+
 function TLandrixXmlXsltResultDocument.SerializeToUtf8: TLandrixXmlUtf8;
 begin
-  Result := XPathSerializeToBytes(FTree, TXPathOutputProperties(FProperties), True);
+  if FHasUtf8Text then
+    Result := FUtf8Text
+  else
+    Result := XPathSerializeToBytes(FTree, TXPathOutputProperties(FProperties), True);
 end;
 
 procedure TLandrixXmlXsltResultDocument.SaveToFile(const FileName: string);
@@ -1472,9 +1491,10 @@ end;
 { One run into Target; Output: the output properties in effect (a
   TXPathOutputProperties the caller frees). Serialize: the caller
   serializes Target with them (the json and adaptive methods then give
-  Target as the text of their serialization) }
+  Target as the text of their serialization), ForceUtf8: as UTF-8
+  whatever the encoding property says }
 procedure TLandrixXmlXsltTransformer.Run(Source, Target: TLandrixXmlXPathTree; out Output: TObject;
-  Serialize: Boolean);
+  Serialize, ForceUtf8: Boolean);
 var
   Settings: TXsltRunSettings;
   I: Integer;
@@ -1492,6 +1512,7 @@ begin
         Given.SetValue(FOutputNames[I], FOutputValues[I]);
     end;
     Settings.OutputProps := Given;
+    Settings.ForceUtf8 := ForceUtf8;
     Settings.OutputNames := FOutputNames;
     Settings.OutputValues := FOutputValues;
     Settings.PrincipalRaw := TXPathOutputProperties.Create;
@@ -1528,7 +1549,7 @@ var
 begin
   if Target = nil then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: TransformToTree needs a target tree');
-  Run(Source, Target, Props, False);
+  Run(Source, Target, Props, False, False);
   Props.Free;
 end;
 
@@ -1552,7 +1573,7 @@ begin
   Target := TLandrixXmlXPathTree.Create;
   Props := nil;
   try
-    Run(Source, Target, Props, True);
+    Run(Source, Target, Props, True, False);
     try
       XPathSerialize(Target, TXPathOutputProperties(Props), Output, False);
     except
@@ -1575,7 +1596,7 @@ begin
   Target := TLandrixXmlXPathTree.Create;
   Props := nil;
   try
-    Run(Source, Target, Props, True);
+    Run(Source, Target, Props, True, True);
     try
       Result := XPathSerializeToBytes(Target, TXPathOutputProperties(Props), True);
     except

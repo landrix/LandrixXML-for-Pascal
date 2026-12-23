@@ -2145,6 +2145,7 @@ begin
   if L = 'use-character-maps' then
   begin
     ReadCharacterMaps(Source, P, Props);
+    Props.MapGiven := True;
     Exit;
   end;
   { the other parameters have empty content in the schema of
@@ -5339,6 +5340,7 @@ begin
           LandrixXmlUtf8ToString(FRaisedCodeUri), LandrixXmlUtf8ToString(FRaisedCodeLocal)),
           LandrixXmlUtf8ToString(T));
         FRaisedMessage := Raised.Message;
+        FRaisedDescription := T;
         raise Raised;
       end;
     xfnResolveQName:

@@ -53,8 +53,8 @@ DOM and locale-independent conversion helpers for XML Schema values.
 | `LandrixXmlXsdSchemaLoader` | loads XML Schema documents (include, import, redefine), optional validation unit |
 | `LandrixXmlXsdValidator` | validates documents (reader or DOM) against a loaded schema, optional validation unit |
 | `LandrixXmlXPathTree` | read-only document tree for XPath (from reader or DOM), optional validation unit |
-| `LandrixXmlXPath` | XPath 2.0 parser and static context (profile `xppSaxon`: also parts of XPath 3.0/3.1), optional validation unit |
-| `LandrixXmlXPathEval` | evaluates XPath 2.0 expressions on the tree, as XPath 2.0 specifies or as Saxon HE runs them (two profiles), optional validation unit |
+| `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppSaxon`: XPath 3.1), optional validation unit |
+| `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies or XPath 3.1 as Saxon HE runs it (two profiles), optional validation unit |
 | `LandrixXmlSchematron` | Schematron validation (EN16931, XRechnung, Peppol BIS, Factur-X), SVRL output, optional validation unit |
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
 | `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules |
@@ -477,10 +477,16 @@ width modifiers and format tokens of `format-date()`,
 `format-dateTime()` and `format-time()`, `disable-output-escaping` for
 text in a temporary tree or a node built in a sequence (see below),
 collations other than the codepoint
-collation, and the functions
-`fn:apply`, `fn:transform`, `fn:collation-key`, `fn:uri-collection` and
-`fn:available-environment-variables`. Apart from streaming they are
-rejected, never run differently.
+collation, the functions
+`fn:apply`, `fn:transform`, `fn:load-xquery-module`, `fn:collation-key`,
+`fn:uri-collection`, `fn:environment-variable`,
+`fn:available-environment-variables`, `fn:default-language`,
+`fn:parse-ietf-date` and `fn:element-with-id`, `fn:nilled` and
+`fn:document-uri` without an argument, the types `xs:dateTimeStamp` and
+`xs:error`, and the constructor functions `xs:NMTOKENS()`, `xs:IDREFS()`
+and `xs:ENTITIES()` (all these are missing in XPath outside XSLT too,
+and there also `fn:generate-id`, which only XSLT has). Apart from
+streaming they are rejected, never run differently.
 
 Supported are templates with match patterns, modes and priorities,
 named templates, parameters (also tunnel parameters), global and local
@@ -587,7 +593,7 @@ XHTML5 for 5 and XHTML 1 for any other version, another value with the
 the XHTML namespace when there is no `doctype-system` (also after text
 before it, as Saxon; white space before the first element is dropped),
 the prefixes of the XHTML, SVG and MathML namespaces removed from
-element names. `item-separator` (also `#absent` on `xsl:output` and
+element names (so also with the `html` method). `item-separator` (also `#absent` on `xsl:output` and
 `xsl:result-document`) with the `xml`, `html`, `xhtml` and `text`
 methods and in the tree of `TransformToTree` (XSLT 3.0 section
 2.3.6.1): the items of the result, arrays flattened, are written into
@@ -599,8 +605,11 @@ when it runs; through the document resolver, a missing or ill-formed
 document `FODC0002`, another document element `SEPM0017`):
 its parameters take precedence over the attributes of the same element
 (`cdata-section-elements` and `suppress-indentation` merged, the
-character map replaced), and the attributes of `xsl:result-document`
-over its output definition, also over that definition's parameter
+character map replaced, also by an empty `use-character-maps`; of
+several `xsl:output` declarations of one name the document of the
+highest import precedence is taken, two different ones of the same
+precedence are `XTSE1560` unless one of a higher precedence replaces
+them), and the attributes of `xsl:result-document` over its output definition, also over that definition's parameter
 document (XSLT 3.0 sections 25.1 and 26.1);
 `SetOutputProperty` does not take it (unsupported). `build-tree` `no`
 with a tree method writes the same output. The exceptions from what
@@ -680,9 +689,10 @@ and no value is `XTDE0050`, and so is one without a value and without
 `select` whose declared type needs a value. A supplied value or the
 `select` of a parameter that does not match the declared type is
 `XTTE0590`, the `select` of a variable `XTTE0570`. In a run they are
-evaluated once more as ordinary global variables (from their `select` or
-the supplied value), so a function item or a node in their value belongs
-to that run; the `select` of a static declaration still sees only the
+ordinary global variables: a value of atomic values only is the one from
+loading, any other (with a node, a map, an array or another function
+item) is evaluated once more from the `select` or the supplied value and
+belongs to that run; the `select` of a static declaration still sees only the
 static variables: where a non-static declaration of higher import
 precedence overrides a static one of the same name, everything else
 sees the non-static one, but a static `select` the static one, as at
@@ -726,7 +736,8 @@ result as a tree also with these methods (a map at its top is
 `SENR0001`, `XTDE0450` with an `item-separator`); a result document of these methods holds its serialization
 as one text node in `Tree`. With `encoding="us-ascii"`, a comment
 holding a character the encoding does not have is `SERE0008` in the
-adaptive output as with the xml method; Saxon
+adaptive output as with the xml method, where the output is written in
+that encoding (not from `TransformToUtf8`); Saxon
 writes `_170_` for such a character there (see
 [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon),
 mark `adaptive-comment-encoding`).
@@ -1160,7 +1171,8 @@ abstract component is
 A stylesheet or package can use library packages with
 `xsl:use-package` (section 3.5.2). They come from a
 `TLandrixXmlXsltPackageLibrary`: `AddFile`, `AddStream` (read from its
-position, not freed) or `AddUtf8` add a package (its document element
+position, not freed) or `AddUtf8` (UTF-8 whatever its XML declaration
+names) add a package (its document element
 must be an `xsl:package`, `XTSE0150`, with a `name`, else
 `xecInvalidArgument`, and a valid `package-version`, `XTSE0020`, `1`
 when absent; a second package with the same name and an equal version
@@ -1305,7 +1317,7 @@ library, per name and exact version (`SetStaticParameter`,
 reach its packages. Their other parameters are set as usual with the
 transformer's `SetParameter` by name (every package with a parameter of
 that name gets the value); `ParameterNames` lists each name once
-(required if one of them is).
+(`ParameterRequired` if one of them is).
 Function items (inline functions and closures, function references,
 dynamic calls, partial application, the arrow operator and the
 higher-order functions; see the XPath section below) work in every XPath
@@ -1541,6 +1553,11 @@ without such a comment and on a comment without an entry.
   the elements whose white space text children are always removed);
   Saxon reports `XTSE0010` (case `tests/data/xslt/fork-whitespace`, our
   result in its `.ours` file) (mark `fork-whitespace`).
+- Under `xml:space="preserve"`, white space text in `xsl:mode` and after
+  an `xsl:catch` is removed all the same (XSLT 3.0 section 4.3); Saxon
+  reports `XTSE0260` and `XTSE0010` (cases
+  `tests/data/xslt/err-mode-preserve` and `preserve-stripping-catch`, our
+  results in their `.ours` files) (mark `preserve-stripping`).
 - `snapshot()` of a node under a relative `xml:base` gives copies with
   the base URIs of the originals (XSLT 3.0 section 18.4); Saxon applies
   the relative `xml:base` twice (case
@@ -1551,6 +1568,12 @@ without such a comment and on a comment without an entry.
   as for the other kinds of components); Saxon applies the mode of the
   first `xsl:use-package` (case `tests/data/xslt/package-mode-clash`,
   our result in its `.ours` file) (mark `package-mode-clash`).
+- An `xsl:override` replaces the component the used package has or
+  passes on, not another one of the same kind and name in a package
+  that one uses and accepts as hidden (XSLT 3.0 section 3.5.3.5); Saxon
+  replaces a public template there too (case
+  `tests/data/xslt/package-override-hidden`, our result in its `.ours`
+  file) (mark `override-hidden-component`).
 - The `cdata-section-elements` of a `parameter-document` of
   `xsl:output` are merged with those of the declaration (XSLT 3.0
   section 26.1, as `suppress-indentation`); Saxon takes only the
@@ -1634,6 +1657,21 @@ without such a comment and on a comment without an entry.
   after atomization as `xs:string` (XSLT 3.0 section 15.6.2); Saxon
   gives `xs:untypedAtomic` (case `tests/data/xslt/merge-key-string`, our
   result in its `.ours` file) (mark `merge-key-string`).
+- `current-grouping-key()` gives a grouping key that was
+  `xs:untypedAtomic` after atomization as `xs:string` (XSLT 3.0 section
+  14.2.2), with `group-by` and with `group-adjacent`; Saxon gives
+  `xs:untypedAtomic` (case `tests/data/xslt/grouping-key-string`, our
+  result in its `.ours` file) (mark `grouping-key-string`).
+- A template called from an `xsl:attribute-set` or an `xsl:key` gets no
+  tunnel parameters but those the call gives (XSLT 3.0 section 10.1.3:
+  the base set is empty where the instruction is in no `xsl:template`);
+  Saxon passes on those of the template that uses the attribute set or
+  calls `key()` (case `tests/data/xslt/attribute-set-tunnel`, our result
+  in its `.ours` file) (mark `attribute-set-tunnel`).
+- `mode="#current"` in the sequence constructor of an `xsl:sort` is the
+  unnamed mode (XSLT 3.0 section 6.6); Saxon takes the current mode of
+  the instruction that sorts (case `tests/data/xslt/sort-current-mode`,
+  our result in its `.ours` file) (mark `sort-current-mode`).
 - The merge keys of an `xsl:merge` written in an `xsl:merge-action` see
   the current merge group and key of the outer `xsl:merge` (XSLT 3.0
   section 15.6); Saxon raises an error there, `XTDE3510` in the case
@@ -1652,13 +1690,15 @@ without such a comment and on a comment without an entry.
   (case
   `tests/data/xslt/accumulator-error-dependency`, our result in its
   `.ours` file) (mark `accumulator-error-dependency`).
-- The copy of an element with a relative `xml:base` that `xsl:copy-of`,
-  `copy-of()` or the built-in rule of `on-no-match="deep-copy"` makes
+- The copy of an element with a relative `xml:base` that `xsl:copy`,
+  `xsl:copy-of`, `copy-of()` or the built-in rules of
+  `on-no-match="deep-copy"` and `"shallow-copy"` make
   has that value resolved once: against the static base URI of the
-  instruction or call (XSLT 3.0 sections 11.9.2 and 18.3), for the
-  built-in rule against the base URI of the original's parent; Saxon
+  instruction or call (XSLT 3.0 sections 11.9.1, 11.9.2 and 18.3), for
+  the built-in rules against the base URI of the original's parent; Saxon
   applies the relative `xml:base` twice (cases
-  `tests/data/xslt/xml-base-copy-of`, `copy-of-relative-base` and
+  `tests/data/xslt/copy-relative-base`, `xml-base-copy-of`,
+  `copy-of-relative-base` and
   `mode-base`, our results in their `.ours` files) (mark
   `copy-relative-base`).
 - A static variable whose value does not match its declared type is
@@ -1973,8 +2013,11 @@ without such a comment and on a comment without an entry.
   SESU0013
   (Serialization 3.1 section 5.1.1).
 - **Output as a string** (`serialize`, `TransformToUtf8`,
-  `SerializeToUtf8`) is limited to 1 GB (`xecLimit`); the stream and
-  file forms (`Transform`, `Serialize`, `SaveToFile`) have no limit (in
+  `SerializeToUtf8`) is limited to 1 GB (`xecLimit`), and so is output
+  of the `json` and `adaptive` methods in every form, as it is made as a
+  string; the stream and
+  file forms (`Transform`, `Serialize`, `SaveToFile`) of the other
+  methods have no limit (in
   UTF-16, the XSLT output is first held in memory as UTF-8).
 - **Nesting depth** is limited to 256 by default (`MaxDepth`).
 - **Nesting of XPath expressions** is limited to 3000 levels, or to

@@ -61,6 +61,9 @@ type
       values, in the order added }
     MapChars: TXPathCardinalArray;
     MapStrings: TLandrixXmlUtf8Array;
+    { a parameter document has output:use-character-maps, which may be
+      empty: its map replaces another one all the same (TakeValues) }
+    MapGiven: Boolean;
     { disable-output-escaping: the parts of text nodes of the result tree
       written without escaping (the node, the first byte and the length;
       in the order of the nodes; not copied by Clone) }
@@ -432,6 +435,7 @@ begin
   Result.FValues := Copy(FValues, 0, Length(FValues));
   Result.MapChars := Copy(MapChars, 0, Length(MapChars));
   Result.MapStrings := Copy(MapStrings, 0, Length(MapStrings));
+  Result.MapGiven := MapGiven;
 end;
 
 procedure TXPathOutputProperties.AddMapping(Code: Cardinal; const S: TLandrixXmlUtf8);
@@ -468,7 +472,7 @@ begin
       AddElementNames(Source.FNames[I], Source.FValues[I])
     else
       SetValue(Source.FNames[I], Source.FValues[I]);
-  if Length(Source.MapChars) > 0 then
+  if Source.MapGiven or (Length(Source.MapChars) > 0) then
   begin
     MapChars := Copy(Source.MapChars, 0, Length(Source.MapChars));
     MapStrings := Copy(Source.MapStrings, 0, Length(Source.MapStrings));
@@ -660,7 +664,7 @@ end;
 
 const
   XhtmlNamespace = 'http://www.w3.org/1999/xhtml';
-  { the namespaces of prefix normalization (XHTML5) }
+  { the namespaces of prefix normalization (html, XHTML5) }
   SvgNamespace = 'http://www.w3.org/2000/svg';
   MathMLNamespace = 'http://www.w3.org/1998/Math/MathML';
 
@@ -1898,7 +1902,8 @@ type
     FEncoding: TLandrixXmlUtf8;
     { the default namespace of the output per open element }
     FDefaults: TLandrixXmlUtf8Array;
-    { per output element: the prefixes of its XHTML attributes }
+    { per output element: the prefixes of its attributes in the namespaces
+      of prefix normalization }
     FXhtmlPrefixes: TLandrixXmlUtf8Array;
     FNsDepth: Integer;
     procedure CloseTag;
@@ -1912,7 +1917,8 @@ type
     procedure ContentTypeMeta(const Prefix: TLandrixXmlUtf8; IsHtml: Boolean);
     procedure XhtmlStartTag(const Name, Local: TLandrixXmlUtf8; I: Integer);
     procedure XhtmlEndTag(const Name, Local: TLandrixXmlUtf8; XhtmlElement: Boolean);
-    procedure Xhtml5Declarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
+    procedure PushDefault;
+    procedure NormalizedDeclarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
     procedure HtmlNode(I: Integer);
   end;
 
@@ -2180,91 +2186,40 @@ begin
   Result := False;
 end;
 
+{ one more open element for the namespaces of the output (see
+  NormalizedDeclarations): the default namespace of its parent }
+procedure THtmlSerializer.PushDefault;
+begin
+  if FNsDepth >= Length(FDefaults) then
+  begin
+    SetLength(FDefaults, 2 * FNsDepth + 8);
+    SetLength(FXhtmlPrefixes, 2 * FNsDepth + 8);
+  end;
+  if FNsDepth > 0 then
+    FDefaults[FNsDepth] := FDefaults[FNsDepth - 1]
+  else
+    FDefaults[FNsDepth] := '';
+  FXhtmlPrefixes[FNsDepth] := ' ';
+  Inc(FNsDepth);
+end;
+
 procedure THtmlSerializer.StartTag(const Name, Local: TLandrixXmlUtf8; IsHtml: Boolean; I: Integer);
 var
   Prefixes, Uris: TLandrixXmlUtf8Array;
-  K, J: Integer;
-  AName, ALocal, V, Default, Target, Parent, Mine: TLandrixXmlUtf8;
+  K: Integer;
+  AName, ALocal, V: TLandrixXmlUtf8;
 begin
-  Mine := '';
   CloseTag;
   Put('<' + Name);
-  if FNsDepth > 0 then
-    Default := FDefaults[FNsDepth - 1]
-  else
-    Default := '';
+  PushDefault;
   if I >= 0 then
   begin
-    { the declarations without the prefixes of the XHTML namespace; the
-      default namespace of the element's name declared where it differs
-      (an XHTML element loses its prefix) }
-    FTree.GetDeclarations(I, Prefixes, Uris);
-    K := 0;
-    for J := 0 to Integer(Length(Prefixes)) - 1 do
-      if (Prefixes[J] <> '') and (Uris[J] <> XhtmlNamespace) then
-      begin
-        Prefixes[K] := Prefixes[J];
-        Uris[K] := Uris[J];
-        Inc(K);
-      end;
-    SetLength(Prefixes, K);
-    SetLength(Uris, K);
-    { an attribute in the XHTML namespace keeps its prefix: declared
-      unless the parent has an attribute with that prefix too (Saxon keeps
-      an XHTML prefix in scope only on the elements that use it) }
-    if FNsDepth > 0 then
-      Parent := FXhtmlPrefixes[FNsDepth - 1]
-    else
-      Parent := '';
-    Mine := ' ';
-    for J := I + 1 to I + FTree.AttributeCount[I] do
-      if FTree.NamespaceUriUtf8(J) = XhtmlNamespace then
-      begin
-        AName := FTree.NameUtf8(J);
-        K := 1;
-        while (K <= Length(AName)) and (AName[K] <> ':') do
-          Inc(K);
-        if K > Length(AName) then
-          K := 1;
-        AName := Copy(AName, 1, K - 1);
-        V := '';
-        for K := 0 to Integer(Length(Prefixes)) - 1 do
-          if Prefixes[K] = AName then
-            V := AName;
-        if (AName <> '') and not HasWord(Mine, AName) then
-          Mine := Mine + AName + ' ';
-        if (AName <> '') and (V = '') and not HasWord(Parent, AName) then
-        begin
-          K := Integer(Length(Prefixes));
-          SetLength(Prefixes, K + 1);
-          SetLength(Uris, K + 1);
-          Prefixes[K] := AName;
-          Uris[K] := XhtmlNamespace;
-        end;
-      end;
-    K := Integer(Length(Prefixes));
-    { the default namespace: XHTML for an XHTML element, else the
-      element's own unless that is XHTML; declared where the output's
-      differs }
-    if FTree.NamespaceUriUtf8(I) = XhtmlNamespace then
-      Target := XhtmlNamespace
-    else if not FTree.LookupNamespace(I, '', Target) or (Target = XhtmlNamespace) then
-      Target := '';
-    if Target <> Default then
-    begin
-      SetLength(Prefixes, K + 1);
-      SetLength(Uris, K + 1);
-      Prefixes[K] := '';
-      Uris[K] := Target;
-    end;
+    NormalizedDeclarations(I, Prefixes, Uris);
     SortDeclarations(Prefixes, Uris);
     for K := 0 to Integer(Length(Prefixes)) - 1 do
     begin
       if Prefixes[K] = '' then
-      begin
-        Put(' xmlns="');
-        Default := Uris[K];
-      end
+        Put(' xmlns="')
       else
         Put(' xmlns:' + Prefixes[K] + '="');
       PutUnmapped(Uris[K]);
@@ -2299,14 +2254,6 @@ begin
       PutAttr(AName, V);
     end;
   end;
-  if FNsDepth >= Length(FDefaults) then
-  begin
-    SetLength(FDefaults, 2 * FNsDepth + 8);
-    SetLength(FXhtmlPrefixes, 2 * FNsDepth + 8);
-  end;
-  FDefaults[FNsDepth] := Default;
-  FXhtmlPrefixes[FNsDepth] := Mine;
-  Inc(FNsDepth);
   FOpenTag := True;
   if IsHtml and ((Local = 'script') or (Local = 'style')) then
     FInScript := 0;
@@ -2348,24 +2295,11 @@ begin
   CloseTag;
   Put('<' + Name);
   if FXhtml5 then
-  begin
-    { the namespaces of the output per open element (Xhtml5Declarations) }
-    if FNsDepth >= Length(FDefaults) then
-    begin
-      SetLength(FDefaults, 2 * FNsDepth + 8);
-      SetLength(FXhtmlPrefixes, 2 * FNsDepth + 8);
-    end;
-    if FNsDepth > 0 then
-      FDefaults[FNsDepth] := FDefaults[FNsDepth - 1]
-    else
-      FDefaults[FNsDepth] := '';
-    FXhtmlPrefixes[FNsDepth] := ' ';
-    Inc(FNsDepth);
-  end;
+    PushDefault;
   if I >= 0 then
   begin
     if FXhtml5 then
-      Xhtml5Declarations(I, Prefixes, Uris)
+      NormalizedDeclarations(I, Prefixes, Uris)
     else
       FTree.GetDeclarations(I, Prefixes, Uris);
     SortDeclarations(Prefixes, Uris);
@@ -2431,9 +2365,10 @@ begin
   Result := (Uri = XhtmlNamespace) or (Uri = SvgNamespace) or (Uri = MathMLNamespace);
 end;
 
-{ XHTML5 (Serialization 3.1 section 6, prefix normalization): the
-  namespace declarations of the start tag of the element I, which
-  XhtmlStartTag pushed on the stack of the output's namespaces. An
+{ XHTML5 (Serialization 3.1 section 6, prefix normalization) and html
+  (the same, as Saxon): the namespace declarations of the start tag of the
+  element I, which PushDefault put on the stack of the output's
+  namespaces. An
   element in the XHTML, SVG or MathML namespace is written without
   prefix (HtmlNode) in its namespace as the default one; another keeps
   the default namespace it has in the tree unless that is one of these
@@ -2441,7 +2376,7 @@ end;
   an attribute in one of them keeps its prefix, declared unless the
   parent has an attribute with that prefix too (as Saxon); the default
   namespace is declared where the output's differs. }
-procedure THtmlSerializer.Xhtml5Declarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
+procedure THtmlSerializer.NormalizedDeclarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
 var
   K, J: Integer;
   AName, V, Default, Target, Parent, Mine: TLandrixXmlUtf8;
@@ -2551,10 +2486,8 @@ begin
     xnkElement:
       begin
         Name := FTree.NameUtf8(I);
-        if (FTree.NamespaceUriUtf8(I) = XhtmlNamespace) and not FXhtml then
-          Name := FTree.LocalNameUtf8(I);
-        { XHTML5: prefix normalization }
-        if FXhtml5 and IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
+        { html and XHTML5: prefix normalization }
+        if (FXhtml5 or not FXhtml) and IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
           Name := FTree.LocalNameUtf8(I);
         Local := Lower8(FTree.LocalNameUtf8(I));
         IsHtml := (FTree.NamespaceUriUtf8(I) = '') or (FTree.NamespaceUriUtf8(I) = XhtmlNamespace);

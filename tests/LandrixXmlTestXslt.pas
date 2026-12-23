@@ -1229,6 +1229,67 @@ begin
   end;
 end;
 
+function Utf8Bytes(const Codes: array of Byte): TLandrixXmlUtf8; forward;
+
+{ TransformToUtf8 and SerializeToUtf8 with the json or adaptive method and
+  another encoding: UTF-8, nothing escaped or missing for the encoding;
+  the stream has the encoding. }
+procedure TestRawOutputEncoding;
+const
+  Head = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:output method="';
+  Body = '"/><xsl:template match="/"><xsl:sequence select="*"/>' +
+    '<xsl:result-document href="b.txt" method="adaptive" encoding="US-ASCII"><xsl:sequence select="*"/>' +
+    '</xsl:result-document></xsl:template></xsl:stylesheet>';
+var
+  Euro, Expected: TLandrixXmlUtf8;
+
+  procedure Run(const Output, Source: string; const Principal, Document: TLandrixXmlUtf8);
+  var
+    Sheet: TLandrixXmlXsltStylesheet;
+    T: TLandrixXmlXsltTransformer;
+    Tree: TLandrixXmlXPathTree;
+    Doc: TLandrixXmlXsltResultDocument;
+    S: TMemoryStream;
+    Bytes: TLandrixXmlUtf8;
+  begin
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    Tree := TLandrixXmlXPathTree.Create;
+    S := TMemoryStream.Create;
+    T := nil;
+    try
+      Sheet.LoadFromUtf8(U(Head + Output + Body), U('urn:test'));
+      Tree.LoadFromUtf8(U(Source));
+      T := TLandrixXmlXsltTransformer.Create(Sheet);
+      T.BaseOutputUri := U('file:///out/main.txt');
+      CheckEqualsUtf8(Principal, T.TransformToUtf8(Tree), Output);
+      Doc := T.FindResultDocument(U('file:///out/b.txt'));
+      Check(Doc <> nil, 'the result document');
+      if Doc <> nil then
+      begin
+        CheckEqualsUtf8(Document, Doc.SerializeToUtf8, 'the result document as UTF-8');
+        Doc.Serialize(S);
+        Bytes := '';
+        SetLength(Bytes, Integer(S.Size));
+        Move(S.Memory^, Bytes[1], Length(Bytes));
+        CheckEqualsUtf8(U('<?xml version="1.0" encoding="US-ASCII"?><d>&#x20ac;</d>'), Bytes,
+          'the result document in its encoding');
+      end;
+    finally
+      T.Free;
+      S.Free;
+      Tree.Free;
+      Sheet.Free;
+    end;
+  end;
+
+begin
+  Euro := Utf8Bytes([$E2, $82, $AC]);
+  Expected := U('<?xml version="1.0" encoding="UTF-8"?><d>') + Euro + U('</d>');
+  Run('adaptive" encoding="UTF-16', '<d>&#x20AC;</d>', Expected, Expected);
+  Run('adaptive" encoding="US-ASCII', '<d>&#x20AC;</d>', Expected, Expected);
+  Run('json" encoding="US-ASCII', '<d>&#x20AC;</d>', U('"<d>') + Euro + U('<\/d>"'), Expected);
+end;
+
 { The json and adaptive output methods (XSLT 3.0) through the API: the
   serialization of the raw result by TransformToUtf8 (also with the method
   set by SetOutputProperty), the tree of TransformToTree, a secondary
@@ -2446,6 +2507,52 @@ begin
   end;
 end;
 
+{ xsl:try (XSLT 3.0 8.3): an error in the content of an element built in
+  it is caught, one of adding its result to the element around it comes
+  after it; xsl:next-iteration in it changes all parameters or none. }
+procedure TestTryContent;
+const
+  Fallback = '<xsl:catch><fallback/></xsl:catch></xsl:try>';
+  Name = '<xsl:attribute name="a">1</xsl:attribute>';
+
+  function Tried(const Body: string): string;
+  begin
+    Result := RunReviewSheet('<xsl:try>' + Body + Fallback);
+  end;
+
+begin
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x>text' + Name + '</x>'), 'an attribute after text');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x><y/>' + Name + '</x>'), 'an attribute after an element');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x><xsl:sequence select="1, /"/>' + Name + '</x>'),
+    'an attribute after an atomic value');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<xsl:variable name="v"><b c="1"/></xsl:variable>' +
+    '<x>text<xsl:copy-of select="$v/b/@c"/></x>'), 'a copied attribute after text');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x><xsl:sequence select="map{}"/></x>'), 'a map in an element');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x><xsl:sequence select="[1, map{}]"/></x>'),
+    'a map in an array in an element');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x><xsl:namespace name="p" select="''urn:1''"/>' +
+    '<xsl:namespace name="p" select="''urn:2''"/></x>'), 'two namespaces for a prefix');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x><xsl:namespace name="" select="''urn:1''"/></x>'),
+    'a default namespace for an element in no namespace');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<z/><xsl:try><x>text' + Name +
+    '</x><xsl:catch errors="*:XTDE0450"/></xsl:try>'), 'the outer xsl:try');
+  { no error: vacuous content before an attribute }
+  CheckEqualsStr('<r><x a="1"><y a="1">t</y>u</x></r>', Tried('<x><xsl:sequence select="''''"/><xsl:text/>' +
+    Name + '<y>' + Name + 't</y>u</x>'), 'attributes in place');
+  { the result of the xsl:try in the element around it }
+  CheckEqualsStr('XTDE0410', RunReviewSheet('text<xsl:try>' + Name + Fallback), 'an attribute after the text outside');
+  CheckEqualsStr('<r a="1"/>', Tried(Name), 'an attribute of the element around it');
+  CheckEqualsStr('<r><fallback/></r>', Tried('<x>text<xsl:try>' + Name + '<xsl:catch><no/></xsl:catch></xsl:try></x>'),
+    'the element is built in the outer xsl:try');
+  CheckEqualsStr('<r>(1 1)[2 3]</r>', RunReviewSheet('<xsl:iterate select="(''1'', ''x'', ''3'')">' +
+    '<xsl:param name="n" select="0"/><xsl:param name="last" as="xs:decimal" select="0"/>' +
+    '<xsl:on-completion>[<xsl:value-of select="$n, $last"/>]</xsl:on-completion>' +
+    '<xsl:try><xsl:next-iteration><xsl:with-param name="n" select="$n + 1"/>' +
+    '<xsl:with-param name="last" select="xs:untypedAtomic(.)"/></xsl:next-iteration>' +
+    '<xsl:catch>(<xsl:value-of select="$n, $last"/>)</xsl:catch></xsl:try></xsl:iterate>'),
+    'xsl:next-iteration that fails');
+end;
+
 { The serialized result of a stylesheet with Output (an xsl:output
   element) and a template for / with Body; Param is bound to $p. The
   error code on a dynamic or serialization error. }
@@ -3160,6 +3267,124 @@ begin
     T.Free;
     Source.Free;
     Sheet.Free;
+  end;
+end;
+
+type
+  { a stream that only reads forward, a few bytes at a time: Size and
+    Position (Seek) fail }
+  TForwardStream = class(TStream)
+  private
+    FSource: TMemoryStream;
+  public
+    constructor Create(const Content: TLandrixXmlUtf8);
+    destructor Destroy; override;
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Write(const Buffer; Count: Longint): Longint; override;
+    function Seek(Offset: Longint; Origin: Word): Longint; override;
+  end;
+
+constructor TForwardStream.Create(const Content: TLandrixXmlUtf8);
+begin
+  inherited Create;
+  FSource := TMemoryStream.Create;
+  FSource.WriteBuffer(PAnsiChar(Content)^, Length(Content));
+  FSource.Position := 0;
+end;
+
+destructor TForwardStream.Destroy;
+begin
+  FSource.Free;
+  inherited Destroy;
+end;
+
+function TForwardStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  if Count > 7 then
+    Count := 7;
+  Result := FSource.Read(Buffer, Count);
+end;
+
+function TForwardStream.Write(const Buffer; Count: Longint): Longint;
+begin
+  Result := FSource.Write(Buffer, Count);
+end;
+
+function TForwardStream.Seek(Offset: Longint; Origin: Word): Longint;
+begin
+  Result := -1;
+  if Offset + Origin >= 0 then
+    raise EStreamError.Create('no seek');
+end;
+
+{ AddStream reads a stream without Size and Position, AddUtf8 takes its
+  argument as UTF-8 whatever its XML declaration says (as the stylesheet's
+  LoadFromUtf8 does); ParameterRequired also for a parameter that is
+  implicitly mandatory (XSLT 3.0 9.2.2), of a library package too }
+procedure TestPackageSources;
+const
+  Package = '<xsl:package name="urn:p" version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:p="urn:p" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xsl:param name="p:need" as="xs:string"/>' +
+    '<xsl:function name="p:f" visibility="public"><xsl:sequence select="''';
+  Tail = '''"/></xsl:function></xsl:package>';
+  Main = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:p="urn:p" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xsl:output method="text"/>' +
+    '<xsl:use-package name="urn:p"/>' +
+    '<xsl:param name="one" as="xs:string"/><xsl:param name="many" as="xs:string+"/>' +
+    '<xsl:param name="none" as="xs:string?"/><xsl:param name="default" as="xs:string" select="''d''"/>' +
+    '<xsl:param name="content" as="xs:string"><xsl:sequence select="''c''"/></xsl:param>' +
+    '<xsl:param name="any"/>' +
+    '<xsl:template name="main"><xsl:value-of select="p:f()"/></xsl:template></xsl:stylesheet>';
+var
+  Lib: TLandrixXmlXsltPackageLibrary;
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Stream: TForwardStream;
+  Letter, Text: TLandrixXmlUtf8;
+  Required: string;
+  I, K: Integer;
+begin
+  { U+00FC }
+  Letter := '';
+  SetLength(Letter, 2);
+  Letter[1] := AnsiChar($C3);
+  Letter[2] := AnsiChar($BC);
+  for K := 0 to 1 do
+  begin
+    Lib := TLandrixXmlXsltPackageLibrary.Create;
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    T := nil;
+    try
+      if K = 0 then
+      begin
+        Stream := TForwardStream.Create(U(Package) + Letter + U(Tail));
+        try
+          Lib.AddStream(Stream, U('urn:p'));
+        finally
+          Stream.Free;
+        end;
+      end
+      else
+        Lib.AddUtf8(U('<?xml version="1.0" encoding="ISO-8859-1"?>' + Package) + Letter + U(Tail), U('urn:p'));
+      Sheet.Packages := Lib;
+      Sheet.LoadFromUtf8(U(Main), U('urn:main'));
+      T := TLandrixXmlXsltTransformer.Create(Sheet);
+      T.InitialTemplate := U('main');
+      T.SetParameter(U('one'), U('1'));
+      T.SetParameter(U('many'), U('1'));
+      T.SetParameter(U('{urn:p}need'), U('1'));
+      Text := T.TransformToUtf8(nil);
+      CheckEqualsUtf8(Letter, Text, 'the text of the package, ' + IntToStr(K));
+      Required := '';
+      for I := 0 to Sheet.ParameterCount - 1 do
+        if Sheet.ParameterRequired[I] then
+          Required := Required + ' ' + LandrixXmlUtf8ToString(Sheet.ParameterNames[I]);
+      CheckEqualsStr(' one many {urn:p}need', Required, 'ParameterRequired');
+    finally
+      T.Free;
+      Sheet.Free;
+      Lib.Free;
+    end;
   end;
 end;
 
@@ -4643,7 +4868,9 @@ begin
   RegisterTest('Xslt.ElementTable', TestElementTable);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);
   RegisterTest('Xslt.ResultDocuments', TestResultDocuments);
+  RegisterTest('Xslt.RawOutputEncoding', TestRawOutputEncoding);
   RegisterTest('Xslt.TryResultDocuments', TestTryResultDocuments);
+  RegisterTest('Xslt.TryContent', TestTryContent);
   RegisterTest('Xslt.Assertions', TestAssertions);
   RegisterTest('Xslt.GlobalContextItem', TestGlobalContextItem);
   RegisterTest('Xslt.RawOutput', TestRawOutput);
@@ -4667,6 +4894,7 @@ begin
   RegisterTest('Xslt.StaticErrors', TestStaticErrors);
   RegisterTest('Xslt.BindWithoutCopy', TestBindWithoutCopy);
   RegisterTest('Xslt.Packages', TestPackages);
+  RegisterTest('Xslt.PackageSources', TestPackageSources);
   RegisterTest('Xslt.Accept', TestAccept);
   RegisterTest('Xslt.Override', TestOverride);
   RegisterTest('Xslt.ModeOverride', TestModeOverride);
