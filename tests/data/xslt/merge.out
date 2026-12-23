@@ -53,10 +53,5 @@
       first="b10"
       all="b10"
       integer="true"/>
-   <streamable>
-      <g k="1" last="3" h="HA" before="0" ancestors="1"/>
-      <g k="3" last="3" h="HA" before="1" ancestors="1"/>
-      <g k="5" last="3" h="HA" before="3" ancestors="1"/>
-   </streamable>
    <empty/>
 </out>

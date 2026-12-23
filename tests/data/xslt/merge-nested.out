@@ -20,7 +20,4 @@
    <grouped k="7" group="1 3 5" merge="3"/>
    <grouped k="9" group="1 3 5" merge="5"/>
    <grouped k="3" group="2" merge="2"/>
-   <rule>
-      <e-rule/>
-   </rule>
 </out>

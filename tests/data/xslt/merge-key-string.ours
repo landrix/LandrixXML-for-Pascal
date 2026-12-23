@@ -1,0 +1,17 @@
+<out>
+   <text>
+      <g k="1 1" n="1" types="string integer"/>
+      <g k="3 3" n="2" types="string integer"/>
+      <g k="5 5" n="2" types="string integer"/>
+      <g k="7 7" n="1" types="string integer"/>
+   </text>
+   <number>
+      <g k="1" n="1" types="string"/>
+      <g k="2" n="1" types="integer"/>
+      <g k="3" n="2" types="string"/>
+      <g k="5" n="2" types="string"/>
+   </number>
+   <element>
+      <g k="HA" types="string"/>
+   </element>
+</out>

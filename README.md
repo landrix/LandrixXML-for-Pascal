@@ -813,10 +813,12 @@ the document node as the focus; both without streaming, also with
 `streamable="yes"`, as XSLT 3.0 section 19.10 allows a processor
 without streaming. `validation="strict"` and `type` are not supported
 (no schema awareness); `use-accumulators` names the accumulators that
-apply to the document (see the accumulators below) (cases `context-item`,
+apply to the document (see the accumulators below); there is no current
+template rule in its content (`xsl:next-match` is `XTDE0560`) (cases
+`context-item`,
 `err-context-item-*`, `global-context-item`, `err-global-context-item-*`,
 `assert-disabled`, `fork`, `source-document`,
-`err-source-document-missing`).
+`err-source-document-missing`, `err-source-document-next-match`).
 `xsl:merge` (XSLT 3.0 chapter 15, without streaming) with its
 `xsl:merge-source` children (`name`, `for-each-item`, `for-each-source`,
 `select`, `sort-before-merge`, `use-accumulators`), their `xsl:merge-key`
@@ -829,27 +831,34 @@ of the group and `last()` the number of groups. All input sequences are
 read before the first group is written: the documents of
 `for-each-source` (a sequence of `xs:string` or `xs:anyURI`, each
 resolved against the static base URI and read as `doc()` reads it,
-`FODC0002` if there is none) are whole trees. `streamable` is checked and changes nothing,
-as in Saxon: no snapshots are taken, the items of a group keep their
-documents (case `merge`). To a document of `for-each-source` apply the
+`FODC0002` if there is none) are whole trees. With `streamable="yes"`
+the items `select` gives are snapshots, as section 15.4 asks also of a
+processor without streaming: a merge key and the `xsl:merge-action` see
+such a node with its ancestors and their attributes, not the rest of
+its document, and with the accumulator values of the original (case
+`merge-streamable`). To a document of `for-each-source` apply the
 accumulators of `use-accumulators` (none without it); in a stylesheet
 with accumulators such a document is a node of its own when the list
 does not name all of them, as for `xsl:source-document` (case
 `merge-accumulators`).
-Where XSLT 3.0 and Saxon differ, `xsl:merge` follows Saxon:
+As in Saxon,
 the merge keys of two merge sources are compared (`XTDE2210`) by their
 effective values, so `order="ascending"`, the codepoint collation and
 white space around a value count as the attribute left out (when the
 stylesheet is loaded for literal values, in the run for attribute value
-templates; case `merge-key-compatible`, `err-merge-key-*`);
-`current-merge-key()` gives the key values as they were atomized
-(`xs:untypedAtomic` stays, `data-type="number"` converts nothing; case
-`merge-sort`); a merge key has no current merge group, not that of an
-`xsl:merge` around it either (case `err-merge-key-group`);
+templates; case `merge-key-compatible`, `err-merge-key-*`), and
 `use-accumulators` and `streamable` are
-accepted without `for-each-source` and change nothing there (case
-`merge-attributes`); `xsl:next-match` in an `xsl:merge-action` goes on
-from the current template rule (case `merge-nested`).
+accepted without `for-each-source` (`use-accumulators` changes nothing
+there, `streamable="yes"` gives snapshots there too; cases
+`merge-attributes`, `merge-streamable`).
+`current-merge-key()` gives the key values after atomization, an
+`xs:untypedAtomic` one as `xs:string` (`data-type="number"` converts
+nothing; case `merge-key-string`). The merge keys of an `xsl:merge`
+written in an `xsl:merge-action` see the current merge group and key of
+the outer `xsl:merge`, as the `select` of its merge sources does (case
+`merge-key-outer-group`). `xsl:merge` clears the current template rule:
+`xsl:next-match` and `xsl:apply-imports` in an `xsl:merge-action` are
+`XTDE0560` (case `merge-rule`).
 A function item such as `current-merge-group#0` or `current-merge-key#0`
 and the body of an inline function have no current merge group and key:
 their call is `XTDE3480` or `XTDE3510` (case `merge-function-items`).
@@ -957,8 +966,8 @@ match a node in one phase the last one counts; of the declarations of
 one name the one of the highest import precedence (two of that
 precedence are `XTSE3350`). The initial value and the value of a rule
 are converted to the type of `as` with the function conversion rules
-(`XPTY0004` when the accumulator is first used for a tree, not when the
-stylesheet is loaded). An accumulator belongs to its package: it has no
+(`XPTY0004` raised by the calls for the values that depend on it, see
+below, not when the stylesheet is loaded). An accumulator belongs to its package: it has no
 visibility, and one of the same name in another package is another
 accumulator.
 Every accumulator applies to every tree (temporary trees, the documents
@@ -998,10 +1007,15 @@ argument is no name or names no accumulator of the package),
 `XTDE3350` (no context item), `XTTE3360` (the context item is an
 attribute or no node), `XTDE3400` (a rule or the
 initial value of an accumulator needs a value of the same accumulator).
-An error in a rule or in the initial value is raised by every call for
-that accumulator and tree, also for a node before the one whose rule
-failed, as in Saxon (case `accumulator-errors`; section 18.2.5 asks for
-the error where the value depends on the failed computation).
+An error in a rule or in the initial value is raised by the calls for
+the values that depend on it (section 18.2.5): the value of the visit
+whose rule failed and those of all later visits (each value comes from
+the one before it; the W3C case `accumulator-056` expects the error
+also after a rule that does not read `$value`). The values before it
+are there, and an accumulator nobody asks for raises nothing (case
+`accumulator-error-dependency`). A cycle (`XTDE3400`) is an error of
+the accumulator as a whole and comes with every call (case
+`accumulator-errors`).
 (Cases `accumulator`, `accumulator-*`, `mode-accumulators-equivalent`,
 `err-accumulator-*`, `err-use-accumulators-*`.)
 The functions of XSLT 3.0 `copy-of()` and `snapshot()` (sections 18.3
@@ -1010,11 +1024,12 @@ and 18.4, without streaming) copy their nodes as `xsl:copy-of` does
 copied attribute, text node, comment or processing instruction without
 its parent has none; as for
 `xsl:copy-of`, an item that is an element with an `xml:base` of its own gets
-the static base URI of the call with that `xml:base` applied, so a
-relative one counts twice, `.../sub/sub/`, as in Saxon); a
-snapshot also copies the ancestors with their namespaces and
-attributes but no other children, and its base URIs are those of the
-originals. Other items, also arrays with the nodes they hold, are
+that value, a relative one resolved against the static base URI of the
+call; case `copy-of-relative-base`); a
+snapshot of a node with a parent also copies the ancestors with their
+namespaces and attributes but no other children, and its base URIs are
+those of the originals (a node without a parent is copied as `copy-of()`
+copies it). Other items, also arrays with the nodes they hold, are
 returned as they are. The copies keep the accumulator values of their
 originals (see the accumulators above).
 `current-output-uri()` (section 25.3.1) is the transformer's
@@ -1609,6 +1624,43 @@ without such a comment and on a comment without an entry.
   `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case
   `tests/data/xslt/snapshot-accumulator-applicability`, our result in
   its `.ours` file) (mark `snapshot-accumulator-applicability`).
+- `xsl:merge-source` with `streamable="yes"` gives snapshots of the
+  items of `select`, also without streaming (XSLT 3.0 section 15.4): the
+  merge keys and the `xsl:merge-action` see a node with its ancestors
+  but not the rest of its document; Saxon HE gives the nodes themselves
+  (case `tests/data/xslt/merge-streamable`, our result in its `.ours`
+  file) (mark `merge-streamable-snapshot`).
+- `current-merge-key()` gives a merge key that was `xs:untypedAtomic`
+  after atomization as `xs:string` (XSLT 3.0 section 15.6.2); Saxon
+  gives `xs:untypedAtomic` (case `tests/data/xslt/merge-key-string`, our
+  result in its `.ours` file) (mark `merge-key-string`).
+- The merge keys of an `xsl:merge` written in an `xsl:merge-action` see
+  the current merge group and key of the outer `xsl:merge` (XSLT 3.0
+  section 15.6); Saxon raises an error there, `XTDE3510` in the case
+  `tests/data/xslt/merge-key-outer-group` (our result in its `.ours`
+  file) (mark `merge-key-outer-group`).
+- `xsl:merge` clears the current template rule, so `xsl:next-match` and
+  `xsl:apply-imports` in an `xsl:merge-action` are `XTDE0560` (XSLT 3.0
+  section 6.8); Saxon keeps the rule there (case
+  `tests/data/xslt/merge-rule`, our result in its `.ours` file) (mark
+  `merge-rule`).
+- A dynamic error in the initial value or in a rule of an accumulator is
+  raised by `accumulator-before()` and `accumulator-after()` only for
+  the values that depend on the failed computation (XSLT 3.0 section
+  18.2.5): that of the failing visit and those after it; Saxon raises it
+  for every node of the tree, also for those before the rule that failed
+  (case
+  `tests/data/xslt/accumulator-error-dependency`, our result in its
+  `.ours` file) (mark `accumulator-error-dependency`).
+- The copy of an element with a relative `xml:base` that `xsl:copy-of`,
+  `copy-of()` or the built-in rule of `on-no-match="deep-copy"` makes
+  has that value resolved once: against the static base URI of the
+  instruction or call (XSLT 3.0 sections 11.9.2 and 18.3), for the
+  built-in rule against the base URI of the original's parent; Saxon
+  applies the relative `xml:base` twice (cases
+  `tests/data/xslt/xml-base-copy-of`, `copy-of-relative-base` and
+  `mode-base`, our results in their `.ours` files) (mark
+  `copy-relative-base`).
 - A static variable whose value does not match its declared type is
   `XTTE0570`, a static parameter whose default value does not match
   `XTTE0590` (XSLT 3.0 sections 9.2.1 and 9.1, as for other variables

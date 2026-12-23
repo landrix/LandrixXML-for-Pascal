@@ -1,0 +1,1 @@
+<doc xml:base="http://example.com/base/"><f xml:base="sub/"><g>two</g></f><a xml:base="http://other/x/"/></doc>

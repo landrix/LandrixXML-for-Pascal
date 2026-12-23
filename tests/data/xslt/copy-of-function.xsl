@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- copy-of#0 and copy-of#1 (XSLT 3.0 18.3): a new tree per node and per
-     call, namespaces kept, a relative xml:base applied again to the
-     static base URI (xb), other items as they are (the nodes of an
-     array not copied) -->
+     call, namespaces kept, other items as they are (the nodes of an
+     array not copied); a copied xml:base: case copy-of-relative-base -->
 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
     xmlns:p="urn:p" exclude-result-prefixes="p">
   <xsl:template match="/">
@@ -29,7 +28,6 @@
           order="{let $s := copy-of(($e/c, $e/b)) return $s ! name()}"/>
       <fb v="{copy-of#1($e) ! name()}" f0="{$e ! copy-of#0() ! name()}"/>
       <ga v="{generate-id($c) = generate-id($e)}"/>
-      <xb v="{ends-with(base-uri(copy-of(/doc/f)), '/sub/sub/')}"/>
     </out>
   </xsl:template>
 </xsl:stylesheet>

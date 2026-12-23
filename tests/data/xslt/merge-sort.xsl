@@ -6,10 +6,9 @@
      several merge keys, descending and data-type="number", a merge key
      that is empty (first, or last when descending), a merge key as a
      sequence constructor and one without select and content (the item);
-     the merge keys see a singleton focus (position()); current-merge-key()
-     gives the values as they were atomized (xs:untypedAtomic stays, and
-     data-type="number" does not convert them); numbers of different
-     types are one group -->
+     the merge keys see a singleton focus (position()); numbers of
+     different types are one group (the types of current-merge-key():
+     case merge-key-string) -->
 <xsl:output omit-xml-declaration="yes" indent="yes"/>
 <xsl:template match="/">
 <out>
@@ -27,9 +26,7 @@
     </xsl:merge-source>
     <xsl:merge-action>
       <g k="{current-merge-key()}" n="{count(current-merge-group())}" x="{current-merge-group('x')/@t}"
-        all="{current-merge-group() ! (if (. instance of node()) then string(@t) else .)}"
-        types="{current-merge-key() ! (if (. instance of xs:untypedAtomic) then 'u' else if (. instance of
-          xs:string) then 's' else 'o')}"/>
+        all="{current-merge-group() ! (if (. instance of node()) then string(@t) else .)}"/>
     </xsl:merge-action>
   </xsl:merge>
 </anchors>
@@ -45,9 +42,7 @@
       <xsl:merge-key select="." data-type="number" order="descending"/>
     </xsl:merge-source>
     <xsl:merge-action>
-      <g k="{current-merge-key()}" n="{count(current-merge-group())}" empty="{empty(current-merge-key())}"
-        types="{current-merge-key() ! (if (. instance of xs:untypedAtomic) then 'u' else if (. instance of
-          xs:double) then 'd' else if (. instance of xs:integer) then 'i' else 'o')}"/>
+      <g k="{current-merge-key()}" n="{count(current-merge-group())}" empty="{empty(current-merge-key())}"/>
     </xsl:merge-action>
   </xsl:merge>
 </number>

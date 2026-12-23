@@ -1,0 +1,10 @@
+<out>
+   <h>
+      <other>XTDE0560</other>
+      <same>XTDE0560</same>
+      <imports>XTDE0560</imports>
+      <after>
+         <any-rule name="h"/>
+      </after>
+   </h>
+</out>

@@ -242,6 +242,9 @@ type
     ForEachSource: TLandrixXmlXPathExpression;
     Select: TLandrixXmlXPathExpression;
     SortBefore: Boolean;
+    { streamable="yes": the items select gives are snapshots (XSLT 3.0
+      15.4) }
+    Streamable: Boolean;
     Keys: TObjectList;
     Sets: TList;
     Accumulators: TLandrixXmlUtf8;
@@ -6429,12 +6432,14 @@ end;
   which are ignored (XTSE0010 for anything else). xsl:merge-source: name
   (an NCName, XTSE0020; XTSE3190 for the name of another one), select,
   for-each-item or for-each-source (XTSE3195 for both), sort-before-merge
-  and streamable (yes or no; streamable has no effect without streaming),
+  and streamable (yes or no; with yes the run takes snapshots of the
+  selected items, see TRun.DoMerge),
   use-accumulators, validation and type (only with for-each-source,
   XTSE0020; strict, lax and a type are not supported and rejected before,
   as for xsl:source-document). use-accumulators and streamable are accepted
-  without for-each-source too and have no effect there (XSLT 3.0 15.3:
-  XTSE3195), as in Saxon: tests/data/xslt merge-attributes. Merge keys
+  without for-each-source too (XSLT 3.0 15.3: XTSE3195), as in Saxon:
+  tests/data/xslt merge-attributes; use-accumulators has no effect
+  there. Merge keys
   in the same position have the same order, collation, case-order,
   data-type and lang (XTDE2210): compared here where both are literal,
   with the values Saxon gives an absent attribute (ascending, the
@@ -6512,7 +6517,7 @@ var
     Src.ForEachSource := CompileAttr(M, SE, 'for-each-source', Scope);
     Src.Select := Compile(M, SE, ReqAttr(M, SE, 'select'), Scope);
     Src.SortBefore := YesNoAttr(M, SE, 'sort-before-merge');
-    YesNoAttr(M, SE, 'streamable');
+    Src.Streamable := YesNoAttr(M, SE, 'streamable');
     if Attr(M, SE, 'use-accumulators', T) then
     begin
       Src.Accumulators := UseAccumulators(M, SE, T);

@@ -1,0 +1,14 @@
+<out>
+   <h>
+      <other>
+         <e-rule/>
+      </other>
+      <same>
+         <any-rule name="h"/>
+      </same>
+      <imports>HA</imports>
+      <after>
+         <any-rule name="h"/>
+      </after>
+   </h>
+</out>

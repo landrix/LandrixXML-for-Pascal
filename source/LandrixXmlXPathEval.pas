@@ -947,11 +947,12 @@ type
       error it raised and the namespace URI and local name of its code
       (err:value and err:code of xsl:catch; the names here are UTF-8, a
       string of Delphi 6 and 7 may lose characters; for the XSLT units,
-      not part of the documented API) }
-    property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue;
-    property RaisedMessage: string read FRaisedMessage;
-    property RaisedCodeUri: TLandrixXmlUtf8 read FRaisedCodeUri;
-    property RaisedCodeLocal: TLandrixXmlUtf8 read FRaisedCodeLocal;
+      not part of the documented API). Written when a kept error is raised
+      again. }
+    property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue write FRaisedValue;
+    property RaisedMessage: string read FRaisedMessage write FRaisedMessage;
+    property RaisedCodeUri: TLandrixXmlUtf8 read FRaisedCodeUri write FRaisedCodeUri;
+    property RaisedCodeLocal: TLandrixXmlUtf8 read FRaisedCodeLocal write FRaisedCodeLocal;
     { the compiled form of the expression being evaluated; in a host
       function the caller's (its LookupNamespace resolves a name given as
       a string) }

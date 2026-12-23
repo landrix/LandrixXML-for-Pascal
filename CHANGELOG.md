@@ -69,12 +69,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   expressions. Before, `xsl:evaluate` was rejected as unsupported.
 - `xsl:merge` (XSLT 3.0 chapter 15, without streaming):
   `xsl:merge-source` (`name`, `for-each-item`, `for-each-source`,
-  `select`, `sort-before-merge`, `use-accumulators`; `streamable` is
-  checked and changes nothing), `xsl:merge-key` (`select` or a sequence
+  `select`, `sort-before-merge`, `use-accumulators`, `streamable`),
+  `xsl:merge-key` (`select` or a sequence
   constructor, `order`, `data-type`, `case-order`, the codepoint
   collation), `xsl:merge-action` and the functions
   `current-merge-group()` and `current-merge-key()`. All input
-  sequences are read before the first group is written. Errors
+  sequences are read before the first group is written; with
+  `streamable="yes"` the selected items are snapshots (section 15.4).
+  `current-merge-key()` gives `xs:untypedAtomic` key values as
+  `xs:string`; the merge keys of an `xsl:merge` in an
+  `xsl:merge-action` see the outer merge group and key; `xsl:merge`
+  clears the current template rule (`xsl:next-match` inside is
+  `XTDE0560`). In these four points the specification is followed, not
+  Saxon (README, "XSLT: the specification, not Saxon"). Errors
   `XTSE2200`, `XTDE2210`, `XTDE2220`, `XTTE2230`, `XTSE3190`,
   `XTSE3195`, `XTSE3200`, `XTSE3470`, `XTDE3480`, `XTDE3490`,
   `XTSE3500` and `XTDE3510`. Not supported: another collation, `lang`
@@ -90,7 +97,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `copy-accumulators` on `xsl:copy-of`; `copy-of()` and `snapshot()`
   give copies with the accumulator values of their originals. The
   values for a tree are computed with the first call for one of its
-  nodes, in one pass in document order. An accumulator belongs to its
+  nodes, in one pass in document order. A dynamic error in a rule or
+  in the initial value is raised by the calls for the values that
+  depend on it (section 18.2.5: the value of the failing visit and
+  those after it), not for the values before it (Saxon raises it for
+  every node; README, "XSLT: the specification, not Saxon"). An
+  accumulator belongs to its
   package. Errors `XTSE3300`, `XTSE3350`, `XTDE3340`, `XTDE3350`,
   `XTTE3360`, `XTDE3362` and `XTDE3400`. Before, `xsl:accumulator` was rejected as
   unsupported and `use-accumulators` naming an accumulator was
@@ -162,7 +174,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `xsl:fork` and `xsl:source-document` (XSLT 3.0 sections 16.1 and
   18.1), without streaming (also with `streamable="yes"`): `xsl:fork`
   runs its instructions in order, `xsl:source-document` reads the
-  document of `href` and runs its content on it. White space in
+  document of `href` and runs its content on it, without a current
+  template rule. White space in
   `xsl:fork` is ignored also under `xml:space="preserve"`, as the
   specification says (Saxon rejects it; README, "XSLT: the
   specification, not Saxon").
@@ -270,7 +283,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The functions `copy-of()` and `snapshot()` (XSLT 3.0 sections 18.3 and
   18.4, without streaming): copies of nodes in new trees, for a snapshot
   with the ancestors (their namespaces and attributes, no other
-  children); other items are returned as they are.
+  children); other items are returned as they are. An element that
+  `copy-of()` copies with an `xml:base` of its own has that value as its
+  base URI, a relative one resolved against the static base URI of the
+  call; a snapshot of a node with a parent has the base URIs of the
+  originals.
 - `current-output-uri()` (XSLT 3.0 section 25.3.1): the base output URI
   or the URI of the `xsl:result-document` being evaluated; absent in
   stylesheet functions, inline functions, calls of a function item,
@@ -331,6 +348,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - a static variable whose value does not match its type is `XTTE0570`,
     a static parameter whose default does not match `XTTE0590` (before
     `XTDE0050`).
+- XSLT: the copy of an element with a relative `xml:base` made by
+  `xsl:copy-of` (at the top of a sequence, such as a variable with `as`)
+  or by the built-in rule of `on-no-match="deep-copy"` has that value
+  resolved once, against the static base URI of the `xsl:copy-of` (XSLT
+  3.0 section 11.9.2) or, for the built-in rule, as in the original;
+  before, as in Saxon, the relative value was applied twice
+  (`.../sub/sub/`).
 - XSLT: a function item such as `current-group#0`, also one found by
   `function-lookup()` or made by a partial application, sees no current
   group, merge group, merge key or output URI when it is called (XSLT

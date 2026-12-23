@@ -5,9 +5,7 @@
      to the static base URI) as anchor items, the groups in the order of
      the merge keys, position() and last() in xsl:merge-action, its
      context item, current-merge-key(), current-merge-group() with and
-     without a name; streamable="yes" changes nothing (no snapshots: the
-     other nodes of the document are there, and last() is the number of
-     groups); an xsl:merge without items; xsl:fallback is ignored -->
+     without a name; an xsl:merge without items; xsl:fallback is ignored -->
 <xsl:output omit-xml-declaration="yes" indent="yes"/>
 <xsl:template match="/">
 <out>
@@ -27,17 +25,6 @@
   </xsl:merge-action>
   <xsl:fallback><never/></xsl:fallback>
 </xsl:merge>
-<streamable>
-  <xsl:merge>
-    <xsl:merge-source for-each-source="'_merge-a.xml'" select="log/e" streamable="yes">
-      <xsl:merge-key select="xs:integer(@k)"/>
-    </xsl:merge-source>
-    <xsl:merge-action>
-      <g k="{current-merge-key()}" last="{last()}" h="{/log/h}" before="{count(preceding-sibling::e)}"
-        ancestors="{count(ancestor::*)}"/>
-    </xsl:merge-action>
-  </xsl:merge>
-</streamable>
 <empty>
   <xsl:merge>
     <xsl:merge-source select="()"><xsl:merge-key select="."/></xsl:merge-source>

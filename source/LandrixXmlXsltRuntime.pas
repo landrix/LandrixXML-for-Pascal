@@ -530,8 +530,9 @@ type
     FRegexActive: Boolean;
     { the current template rule (xsl:next-match, xsl:apply-imports); nil
       where there is none (XTDE0560): in xsl:for-each,
-      xsl:for-each-group, xsl:analyze-string, sort keys, keys, functions
-      and global variables (XSLT 2.0, 5.4.4) }
+      xsl:for-each-group, xsl:analyze-string, xsl:iterate, xsl:merge,
+      xsl:source-document, xsl:copy with select, sort keys, keys,
+      functions and global variables (XSLT 3.0 6.8) }
     FRule: TXsltRule;
     { the lazy depth of the evaluator in the match: a global variable
       evaluated lazily inside it sees no captured substrings }
@@ -658,8 +659,10 @@ type
     function GenerateId(Node: Integer): TLandrixXmlUtf8;
     function Availability(Evaluator: TLandrixXmlXPathEvaluator; Kind: Integer;
       const NameArg, ArityArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    function CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean): TLandrixXmlXPathSequence;
-    function SnapshotNode(Node: Integer): Integer;
+    function CallerBase: TLandrixXmlUtf8;
+    function CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean;
+      const Base: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+    function SnapshotNode(Node: Integer; const Base: TLandrixXmlUtf8): Integer;
     function StreamAvailable(Evaluator: TLandrixXmlXPathEvaluator;
       const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function UnparsedEntity(Kind: Integer; const Args: array of TLandrixXmlXPathSequence;
@@ -1884,10 +1887,12 @@ begin
       Builder.Free;
     end;
     { the original's base URI; with a copied xml:base, that value resolved
-      against the static base of the xsl:copy-of (the copied attribute
-      applies once more, as in Saxon) }
+      against the static base of the xsl:copy-of (XSLT 3.0 11.9.2), once:
+      the tree has the static base and base-uri() applies the copied
+      attribute to it (Saxon resolves it and applies the attribute once
+      more. Saxon difference: copy-relative-base) }
     if (Tree.Kind[It.Node - B] = xnkElement) and XmlBaseOf(Tree, It.Node - B, U) then
-      T.BaseUri := LandrixXmlXPathResolveUri(U, CopyBase)
+      T.BaseUri := CopyBase
     else if LandrixXmlXPathNodeBaseUri(Tree, It.Node - B, U) then
       T.BaseUri := U;
   except
@@ -2593,8 +2598,8 @@ type
     { the items in their order: as they came (SetCount), then as Sort
       leaves them }
     Idx: TSortOrder;
-    { KeepRaw: the atomized key values of each item, as they were
-      evaluated (the values of all its keys in one sequence) }
+    { KeepRaw: the atomized key values of each item, xs:untypedAtomic
+      ones as xs:string (the values of all its keys in one sequence) }
     KeepRaw: Boolean;
     Raw: TSequenceArray;
     { what key values that cannot be compared raise, and where (nil: at
@@ -2634,20 +2639,38 @@ type
     18.2.4), by the number of the node in the tree (none for an
     attribute): after the first visit (Pre) and after the second (Post).
     Building: being computed (a rule that asks for a value of the same
-    accumulator in the tree: XTDE3400). Failed: a rule or the initial
-    value raised an error, which every call for the tree raises again,
-    also for a node before the failing one: as in Saxon
-    (tests/data/xslt accumulator-errors); XSLT 3.0 18.2.5 asks for the
-    error only where the value depends on the failed computation }
+    accumulator in the tree: XTDE3400). Failed: the initial value or a
+    rule raised the error ErrorCode, ErrorXPath, ErrorText, and the
+    traversal ended there: at the second (FailPost) or first visit of
+    the node FailNode, -1 for the initial value and for XTDE3400, which
+    is an error of the accumulator as a whole. The values of the visits
+    before stay, a call for a later one raises the error (XSLT 3.0
+    18.2.5; see TRun.AccumulatorValues and Depends) }
   TAccumulatorValues = class
   public
     Accumulator: TXsltAccumulator;
     Building: Boolean;
     Failed: Boolean;
+    FailNode: Integer;
+    FailPost: Boolean;
     ErrorCode: TLandrixXmlErrorCode;
     ErrorXPath: string;
     ErrorText: string;
+    { the error has a place in the stylesheet (ELandrixXmlXsltError) }
+    ErrorPlaced: Boolean;
+    ErrorModule: TLandrixXmlUtf8;
+    ErrorLine, ErrorColumn: Integer;
+    { it came from fn:error or from xsl:message terminate="yes": what
+      xsl:catch needs (RaisedMessage and so on of the evaluator, and
+      FMessageError and so on of the run) }
+    ErrorRaised, ErrorOfMessage: Boolean;
+    RaisedMessage: string;
+    RaisedCodeUri, RaisedCodeLocal: TLandrixXmlUtf8;
+    RaisedValue: TLandrixXmlXPathSequence;
     Pre, Post: array of TLandrixXmlXPathSequence;
+    { the value of a visit of Node (a node of the tree T) comes from the
+      failed computation }
+    function Depends(T: TLandrixXmlXPathTree; Node: Integer; APost: Boolean): Boolean;
   end;
 
   { the accumulators of one tree: the values computed so far
@@ -3732,11 +3755,11 @@ begin
           raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'copy-of(): there is no context item')
         else
           raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'snapshot(): there is no context item');
-        Result := CopyOf(Arg, Def.Tag = XfnSnapshot0);
+        Result := CopyOf(Arg, Def.Tag = XfnSnapshot0, CallerBase);
       end;
     XfnCopyOf1, XfnSnapshot1:
       if High(Args) >= 0 then
-        Result := CopyOf(Args[0], Def.Tag = XfnSnapshot1);
+        Result := CopyOf(Args[0], Def.Tag = XfnSnapshot1, CallerBase);
     XfnCurrentOutputUri:
       { absent in a dynamic call and in a global variable evaluated
         lazily (stylesheet functions, global variables with a sequence
@@ -4287,13 +4310,25 @@ begin
     Result := Evaluator.EvaluateInFocus(FFalse, NoFocus);
 end;
 
+{ the static base URI of the expression that calls a function of the
+  host (copy-of(), snapshot()) }
+function TRun.CallerBase: TLandrixXmlUtf8;
+begin
+  Result := '';
+  if FEvaluator.CallerExpression <> nil then
+    Result := FEvaluator.CallerExpression.BaseUri;
+end;
+
 { copy-of() and snapshot() (XSLT 3.0 18.3, 18.4, without streaming): a
   node copied as xsl:copy-of copies it (copy-namespaces="yes"; a new tree
   per node, also for two copies of one node), for snapshot() with its
   ancestors (SnapshotNode); any other item as it is (an array with the
   nodes it holds, as xsl:copy-of). The copies have the accumulator values
-  of their originals (XSLT 3.0 18.2.10; NoteCopy). }
-function TRun.CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean): TLandrixXmlXPathSequence;
+  of their originals (XSLT 3.0 18.2.10; NoteCopy). Base: the static base
+  URI of the call, for a copied xml:base as for xsl:copy-of (see
+  TSequenceReceiver.CopyItem). }
+function TRun.CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean;
+  const Base: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
 var
   Seq: TSequenceReceiver;
   I: Integer;
@@ -4306,13 +4341,10 @@ begin
   FCopyAccumulators := FC.HasAccumulators;
   Seq := TSequenceReceiver.Create(Self);
   try
-    { a copied xml:base resolved against the static base URI of the call,
-      as for xsl:copy-of (see TSequenceReceiver.CopyItem) }
-    if FEvaluator.CallerExpression <> nil then
-      Seq.SetCopyBase(FEvaluator.CallerExpression.BaseUri);
+    Seq.SetCopyBase(Base);
     for I := 0 to Input.Count - 1 do
       if Snapshot and (Input.Items[I].Kind = xikNode) then
-        Seq.AddItem(LandrixXmlXPathNodeItem(SnapshotNode(Input.Items[I].Node)).Items[0])
+        Seq.AddItem(LandrixXmlXPathNodeItem(SnapshotNode(Input.Items[I].Node, Base)).Items[0])
       else
         Seq.Item(Input.Items[I], True);
     Result := Seq.Items;
@@ -4334,7 +4366,7 @@ end;
   the original's tree (18.2.10; Saxon gives a value where none is
   applicable to it. Saxon difference:
   snapshot-accumulator-applicability). }
-function TRun.SnapshotNode(Node: Integer): Integer;
+function TRun.SnapshotNode(Node: Integer; const Base: TLandrixXmlUtf8): Integer;
 var
   Tree, T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
@@ -4349,7 +4381,7 @@ begin
   P := Tree.Parent[L];
   if P < 0 then
   begin
-    Copied := CopyOf(LandrixXmlXPathNodeItem(Node), False);
+    Copied := CopyOf(LandrixXmlXPathNodeItem(Node), False, Base);
     Result := Copied.Items[0].Node;
     Exit;
   end;
@@ -5150,10 +5182,8 @@ begin
       end;
       if not Better(After, Cand) then
         Continue;
-      { After is not among the rules tried for this node: the context
-        item is another node than the one the rule matched, in an
-        xsl:merge-action (tests/data/xslt merge-nested). The rules that
-        come after it are those it is better than }
+      { After is not among the rules tried for this item: the rules
+        that come after it are those it is better than }
       Passed := True;
     end;
     { the rules are tried by package, precedence, then priority: none
@@ -5737,8 +5767,8 @@ begin
     xnmDeepCopy:
       begin
         { as xsl:copy-of; a copied xml:base resolved against the base URI of
-          the original's parent (no instruction gives a static one), as in
-          Saxon }
+          the original's parent (no instruction gives a static one): the
+          copy has the base URI of the original }
         if R.KeepsItems then
         begin
           Uri := '';
@@ -6272,9 +6302,8 @@ var
   Params, Tunnel, SavedTunnel: TSuppliedArray;
   Rule, SavedRule: TXsltRule;
 begin
-  { the context item of a current template rule is the item it matched
-    (xsl:for-each and xsl:analyze-string clear the rule), or the first
-    item of a merge group: xsl:merge-action keeps the rule (FindRule) }
+  { the context item of a current template rule is the item it matched:
+    what changes the focus clears the rule (XSLT 3.0 6.8) }
   if (FRule = nil) or (Focus.Node < 0) and (Focus.Item.Count = 0) then
     Fail(Instr, 'XTDE0560', 'there is no current template rule');
   Params := Supplied(Instr, Focus, Mode);
@@ -6552,9 +6581,16 @@ begin
         FRun.Fail(Key.Where, 'XTTE1020', 'a merge key is more than one value');
       FRun.Fail(Key.Where, 'XTTE1020', 'a sort key is more than one value');
     end;
+    { what current-merge-key() gives: the value after atomization and
+      casting of xs:untypedAtomic to xs:string (XSLT 3.0 15.6.2), whatever
+      data-type says. Saxon difference: merge-key-string }
     if KeepRaw then
       for J := 0 to Integer(V.Count) - 1 do
-        LandrixXmlXPathAppend(Raw[I], V.Items[J]);
+        if V.Items[J].Kind = xikUntypedAtomic then
+          LandrixXmlXPathAppend(Raw[I],
+            LandrixXmlXPathStringItem(FRun.FEvaluator.ItemString(V.Items[J])).Items[0])
+        else
+          LandrixXmlXPathAppend(Raw[I], V.Items[J]);
     if FDataType[K] = 2 then
     begin
       { number(): NaN for none }
@@ -6795,20 +6831,19 @@ end;
 { xsl:merge (XSLT 3.0 15), without streaming. The input sequences in the
   order of the xsl:merge-source elements and of their anchor items
   (for-each-item, or the documents of for-each-source; select with an
-  anchor item as the focus), all read before the first group is
+  anchor item as the focus; snapshots of the items with
+  streamable="yes"), all read before the first group is
   processed. The merge keys of each item are evaluated with the item as
-  a singleton focus and without a current merge group (also those of an
-  xsl:merge in an xsl:merge-action; XSLT 3.0 15.6 gives them the outer
-  one. As in Saxon: tests/data/xslt err-merge-key-group). An input
-  sequence is sorted by its keys (sort-before-merge, XTDE1030 for keys
+  a singleton focus; those of an xsl:merge in an xsl:merge-action see
+  the current merge group and key of the outer one (XSLT 3.0 15.6). An
+  input sequence is sorted by its keys (sort-before-merge, XTDE1030 for keys
   that cannot be compared) or must be in their order (XTDE2220; XTTE2230
   for keys that cannot be compared, also between input sequences). Items
   with equal keys are one group, in the order of the input sequences;
   the xsl:merge-action runs once per group, in the order of the keys,
   with the first item of the group as the context item, the number of
   the group as the position and the number of groups as the size, and
-  with the current template rule (XSLT 3.0 6.8 clears it; as in Saxon:
-  tests/data/xslt merge-nested).
+  without a current template rule (XSLT 3.0 6.8; see ExecCore).
   The attributes of merge keys in the same position have the same
   effective values (XTDE2210; see TCompiler.CompileMerge). }
 procedure TRun.DoMerge(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -6873,6 +6908,20 @@ var
   function KeyOf(Source, Key: Integer): TXsltSortKey;
   begin
     Result := TXsltSortKey(TXsltMergeSource(Sources[Source]).Keys[Key]);
+  end;
+
+  { what the select of a merge source gives; with streamable="yes" the
+    snapshots of its items, also without streaming (XSLT 3.0 15.4): the
+    merge keys and the xsl:merge-action see a node with its ancestors
+    and their attributes but nothing else of its document, and the
+    accumulator values of the originals (18.2.10). Saxon HE gives the
+    nodes themselves (tests/data/xslt merge-streamable).
+    Saxon difference: merge-streamable-snapshot }
+  function Selected(Source: TXsltMergeSource; const F: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+  begin
+    Result := Eval(Source.Where, Source.Select, F);
+    if Source.Streamable then
+      Result := CopyOf(Result, True, Source.Where.BaseUri);
   end;
 
   { one input sequence of the merge source Source }
@@ -6957,10 +7006,10 @@ begin
     else if Src.ForEachItem <> nil then
       Anchors := Eval(Src.Where, Src.ForEachItem, Focus);
     if (Src.ForEachSource = nil) and (Src.ForEachItem = nil) then
-      AddSequence(S, Eval(Src.Where, Src.Select, Focus))
+      AddSequence(S, Selected(Src, Focus))
     else
       for A := 0 to Integer(Anchors.Count) - 1 do
-        AddSequence(S, Eval(Src.Where, Src.Select, ItemFocus(Anchors.Items[A], A + 1, Anchors.Count)));
+        AddSequence(S, Selected(Src, ItemFocus(Anchors.Items[A], A + 1, Anchors.Count)));
   end;
   N := Items.Count;
   if N = 0 then
@@ -6973,14 +7022,13 @@ begin
     Keys.SetCount(N);
     { a merge key is evaluated with a singleton focus, so last() is 1
       there (XSLT 3.0 15.5; tests/data/xslt merge-key-last).
-      Saxon difference: merge-key-last }
-    FMergeActive := False;
-    try
-      for I := 0 to N - 1 do
-        Keys.Evaluate(I, TXsltMergeSource(Sources[SourceOf[I]]).Keys, ItemFocus(Items.Items[I], 1, 1), Mode);
-    finally
-      FMergeActive := SavedActive;
-    end;
+      Saxon difference: merge-key-last
+      It sees the current merge group and key of the xsl:merge-action
+      this xsl:merge is written in, as the select of its xsl:merge-source
+      does (XSLT 3.0 15.6; tests/data/xslt merge-key-outer-group).
+      Saxon difference: merge-key-outer-group }
+    for I := 0 to N - 1 do
+      Keys.Evaluate(I, TXsltMergeSource(Sources[SourceOf[I]]).Keys, ItemFocus(Items.Items[I], 1, 1), Mode);
     for S := 0 to SeqCount - 1 do
       if Sorts[S] then
       begin
@@ -7611,6 +7659,37 @@ begin
   end;
 end;
 
+{ the message of E without the code and the module and position }
+function MessageText(E: ELandrixXmlXPathError): string;
+var
+  Where: string;
+  I: Integer;
+begin
+  Result := Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
+  { the module and the position (ELandrixXmlXsltError.CreateXslt): from
+    the last ' in MODULE' on }
+  if (E is ELandrixXmlXsltError) and (ELandrixXmlXsltError(E).ModuleUri <> '') then
+  begin
+    Where := ' in ' + LandrixXmlUtf8ToString(ELandrixXmlXsltError(E).ModuleUri);
+    for I := Length(Result) - Length(Where) + 1 downto 1 do
+      if Copy(Result, I, Length(Where)) = Where then
+      begin
+        Result := Copy(Result, 1, I - 1);
+        Break;
+      end;
+  end
+  else if (E is ELandrixXmlXsltError) and (E.Line > 0) then
+  begin
+    { no module URI: only the position at the end (ELandrixXmlError.CreateAt) }
+    Where := ' (line ' + IntToStr(E.Line);
+    if E.Column > 0 then
+      Where := Where + ', column ' + IntToStr(E.Column);
+    Where := Where + ')';
+    if (Length(Result) >= Length(Where)) and (Copy(Result, Length(Result) - Length(Where) + 1, Length(Where)) = Where) then
+      Result := Copy(Result, 1, Length(Result) - Length(Where));
+  end;
+end;
+
 { The xsl:catch of xsl:try Instr that takes error E (nil if none): the
   first whose errors attribute matches its code. Not caught (nil): a
   limit (xecLimit: depth, stack, size), what is not supported
@@ -7626,7 +7705,7 @@ end;
 function TRun.CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Local, Description: TLandrixXmlUtf8;
   out Value: TLandrixXmlXPathSequence): TXsltInstr;
 var
-  Msg, Tail, Where: string;
+  Msg, Tail: string;
   I, J: Integer;
   C: TXsltInstr;
   Raised: Boolean;
@@ -7645,29 +7724,7 @@ begin
     (Copy(Msg, 1, Length(FEvaluator.RaisedMessage)) = FEvaluator.RaisedMessage);
   if (E.XPathCode = 'FOER0000') and not Raised then
     Exit;
-  Tail := Copy(Msg, Length(E.XPathCode) + 3, MaxInt);
-  { the module and the position (ELandrixXmlXsltError.CreateXslt): from
-    the last ' in MODULE' on }
-  if (E is ELandrixXmlXsltError) and (ELandrixXmlXsltError(E).ModuleUri <> '') then
-  begin
-    Where := ' in ' + LandrixXmlUtf8ToString(ELandrixXmlXsltError(E).ModuleUri);
-    for I := Length(Tail) - Length(Where) + 1 downto 1 do
-      if Copy(Tail, I, Length(Where)) = Where then
-      begin
-        Tail := Copy(Tail, 1, I - 1);
-        Break;
-      end;
-  end
-  else if (E is ELandrixXmlXsltError) and (E.Line > 0) then
-  begin
-    { no module URI: only the position at the end (ELandrixXmlError.CreateAt) }
-    Where := ' (line ' + IntToStr(E.Line);
-    if E.Column > 0 then
-      Where := Where + ', column ' + IntToStr(E.Column);
-    Where := Where + ')';
-    if (Length(Tail) >= Length(Where)) and (Copy(Tail, Length(Tail) - Length(Where) + 1, Length(Where)) = Where) then
-      Tail := Copy(Tail, 1, Length(Tail) - Length(Where));
-  end;
+  Tail := MessageText(E);
   Description := LandrixXmlStringToUtf8(Tail);
   if Raised then
   begin
@@ -9645,6 +9702,28 @@ begin
     NoteCopyRange(Copy, N, Original);
 end;
 
+{ The visits in the order of the traversal: the first visit of a node
+  before those of the nodes after it, the second after the visits of
+  its descendants. }
+function TAccumulatorValues.Depends(T: TLandrixXmlXPathTree; Node: Integer; APost: Boolean): Boolean;
+var
+  E, F: Integer;
+begin
+  Result := True;
+  if FailNode < 0 then
+    Exit;
+  E := T.SubtreeEnd[Node];
+  F := T.SubtreeEnd[FailNode];
+  if APost and FailPost then
+    Result := (E > F) or (E = F) and (Node <= FailNode)
+  else if APost then
+    Result := E >= FailNode
+  else if FailPost then
+    Result := Node > F
+  else
+    Result := Node >= FailNode;
+end;
+
 { The values of accumulator A in the tree whose first node is Root
   (XSLT 3.0 18.2.4), computed on first use in one traversal: the initial
   value with the root as the focus, then every node that is no attribute
@@ -9652,10 +9731,19 @@ end;
   visit the last rule of the phase whose pattern matches the node gives
   the new value (the node as the focus and as current(), $value the
   value so far), converted to the type of the accumulator. An error of
-  the initial value or of a rule is kept and raised by every call for
-  the tree, also for a node before the failing one, as in Saxon
-  (tests/data/xslt accumulator-errors; 18.2.5); XTDE3400 for an
-  accumulator that needs its own values. }
+  the initial value or of a rule ends the traversal and is kept for the
+  values that depend on it (18.2.5): each value comes from the one
+  before it, so these are the value of that visit and of all visits
+  after it (also where a later rule would not read $value: the W3C case
+  accumulator-056 expects the error of the initial value after such a
+  rule); the values before stay. A call of accumulator-before() or
+  accumulator-after() for such a visit raises the error
+  (AccumulatorFunction). Saxon raises it for every node of the tree
+  (tests/data/xslt accumulator-error-dependency).
+  Saxon difference: accumulator-error-dependency
+  XTDE3400 for an accumulator that needs its own values: an error of
+  the accumulator as a whole (18.2.6), raised by every call for the
+  tree. }
 function TRun.AccumulatorValues(A: TXsltAccumulator; Root: Integer): TObject;
 var
   AT: TAccumulatorTree;
@@ -9668,7 +9756,10 @@ var
   SavedCurrent: TLandrixXmlXPathSequence;
   SavedRegex, SavedGroupActive, SavedMerge: Boolean;
   SavedRule: TXsltRule;
-  Name: string;
+  Name, SavedFailure: string;
+  { the visit that is being computed (-1: the initial value) }
+  AtNode: Integer;
+  AtPost: Boolean;
 
   { takes the unfinished values out of the tree's list (and frees them) }
   procedure Drop;
@@ -9694,6 +9785,8 @@ var
     Rule: TXsltAccumulatorRule;
     Matched: Boolean;
   begin
+    AtNode := Node;
+    AtPost := Post;
     if (Post and A.HasPost) or (not Post and A.HasPre) then
       for R := Integer(A.Rules.Count) - 1 downto 0 do
       begin
@@ -9745,8 +9838,6 @@ begin
       if V.Building then
         raise ELandrixXmlXPathError.CreateXPath('XTDE3400', 'the accumulator ' + Name +
           ' needs its own values');
-      if V.Failed then
-        raise ELandrixXmlXPathError.CreateXPathAt(V.ErrorCode, V.ErrorXPath, V.ErrorText, 0, 0);
       Result := V;
       Exit;
     end;
@@ -9771,6 +9862,12 @@ begin
   FGroupActive := False;
   SavedMerge := FMergeActive;
   FMergeActive := False;
+  { the error of a rule is raised by the calls (AccumulatorFunction),
+    also when a global variable failed in the rule: an xsl:try around a
+    call catches it, the evaluator's SlotFailure stays what it was }
+  SavedFailure := FEvaluator.SlotFailure;
+  AtNode := -1;
+  AtPost := False;
   try
     try
       FEvaluator.CurrentNode := B;
@@ -9805,18 +9902,44 @@ begin
       begin
         { a resource limit is no error of the accumulator: not kept }
         if E.Code = xecLimit then
-          Drop
-        else
         begin
-          V.Building := False;
-          V.Failed := True;
-          V.ErrorCode := E.Code;
-          V.ErrorXPath := E.XPathCode;
-          V.ErrorText := System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
-          V.Pre := nil;
-          V.Post := nil;
+          Drop;
+          raise;
         end;
-        raise;
+        V.Building := False;
+        V.Failed := True;
+        V.FailNode := AtNode;
+        V.FailPost := AtPost;
+        if E.XPathCode = 'XTDE3400' then
+          V.FailNode := -1;
+        V.ErrorCode := E.Code;
+        V.ErrorXPath := E.XPathCode;
+        V.ErrorText := MessageText(E);
+        V.ErrorPlaced := E is ELandrixXmlXsltError;
+        if V.ErrorPlaced then
+        begin
+          V.ErrorModule := ELandrixXmlXsltError(E).ModuleUri;
+          V.ErrorLine := E.Line;
+          V.ErrorColumn := E.Column;
+        end;
+        V.ErrorRaised := (FEvaluator.RaisedMessage <> '') and
+          (System.Copy(E.Message, 1, Length(FEvaluator.RaisedMessage)) = FEvaluator.RaisedMessage);
+        V.ErrorOfMessage := not V.ErrorRaised and (FMessageError <> '') and
+          (System.Copy(E.Message, 1, Length(FMessageError)) = FMessageError);
+        if V.ErrorRaised then
+        begin
+          V.RaisedMessage := FEvaluator.RaisedMessage;
+          V.RaisedCodeUri := FEvaluator.RaisedCodeUri;
+          V.RaisedCodeLocal := FEvaluator.RaisedCodeLocal;
+          V.RaisedValue := FEvaluator.RaisedValue;
+        end
+        else if V.ErrorOfMessage then
+        begin
+          V.RaisedMessage := FMessageError;
+          V.RaisedCodeUri := FMessageCodeUri;
+          V.RaisedCodeLocal := FMessageCodeLocal;
+          V.RaisedValue := FMessageValue;
+        end;
       end;
       else
       begin
@@ -9825,6 +9948,7 @@ begin
       end;
     end;
   finally
+    FEvaluator.SlotFailure := SavedFailure;
     FEvaluator.CurrentNode := SavedNode;
     FCurrent := SavedCurrent;
     FRegexActive := SavedRegex;
@@ -9897,6 +10021,34 @@ begin
     raise ELandrixXmlXPathError.CreateXPath('XTDE3362', Name + ': the accumulator ' +
       LandrixXmlUtf8ToString(Clark) + ' is not applicable to the document of the context node');
   V := TAccumulatorValues(AccumulatorValues(A, B));
+  if V.Failed then
+  begin
+    { the tree of the node whose values these are (the original of a
+      copy) }
+    T := FEvaluator.TreeOfNode(Node, B);
+    if V.Depends(T, L, After) then
+    begin
+      { another error may have come in between }
+      if V.ErrorRaised then
+      begin
+        FEvaluator.RaisedMessage := V.RaisedMessage;
+        FEvaluator.RaisedCodeUri := V.RaisedCodeUri;
+        FEvaluator.RaisedCodeLocal := V.RaisedCodeLocal;
+        FEvaluator.RaisedValue := V.RaisedValue;
+      end
+      else if V.ErrorOfMessage then
+      begin
+        FMessageError := V.RaisedMessage;
+        FMessageCodeUri := V.RaisedCodeUri;
+        FMessageCodeLocal := V.RaisedCodeLocal;
+        FMessageValue := V.RaisedValue;
+      end;
+      if V.ErrorPlaced then
+        raise ELandrixXmlXsltError.CreateXslt(V.ErrorCode, V.ErrorXPath, V.ErrorText, V.ErrorModule,
+          V.ErrorLine, V.ErrorColumn);
+      raise ELandrixXmlXPathError.CreateXPathAt(V.ErrorCode, V.ErrorXPath, V.ErrorText, 0, 0);
+    end;
+  end;
   if After then
     Result := V.Post[L]
   else
@@ -10182,7 +10334,16 @@ begin
     xskAssert:
       DoAssert(Instr, Focus, Mode);
     xskSourceDocument:
-      DoSourceDocument(Instr, Focus, Mode, R);
+      begin
+        { no current template rule inside (XSLT 3.0 6.8) }
+        SavedRule := FRule;
+        FRule := nil;
+        try
+          DoSourceDocument(Instr, Focus, Mode, R);
+        finally
+          FRule := SavedRule;
+        end;
+      end;
     xskAbsent:
       { the body of an abstract component that no package overrides
         (XSLT 3.0 3.5.3.2) }
@@ -10214,7 +10375,18 @@ begin
     xskPerformSort:
       DoPerformSort(Instr, Focus, Mode, R);
     xskMerge:
-      DoMerge(Instr, Focus, Mode, R);
+      begin
+        { no current template rule inside (XSLT 3.0 6.8: xsl:next-match
+          and xsl:apply-imports are XTDE0560; Saxon keeps the rule in
+          xsl:merge-action. Saxon difference: merge-rule) }
+        SavedRule := FRule;
+        FRule := nil;
+        try
+          DoMerge(Instr, Focus, Mode, R);
+        finally
+          FRule := SavedRule;
+        end;
+      end;
     xskEvaluate:
       DoEvaluate(Instr, Focus, Mode, R);
     xskNextMatch, xskApplyImports:

@@ -6,22 +6,13 @@
      xsl:merge-action its own, and the outer one is back after it;
      xsl:for-each, xsl:for-each-group, xsl:sort and xsl:with-param in an
      xsl:merge-action see the current merge group and key; a merge key
-     sees the current group of xsl:for-each-group; xsl:next-match in an
-     xsl:merge-action (the current template rule stays) -->
+     sees the current group of xsl:for-each-group -->
 <xsl:output omit-xml-declaration="yes" indent="yes"/>
 <xsl:template name="show">
   <xsl:param name="key"/>
   <xsl:param name="group"/>
   <shown key="{$key}" group="{$group}"/>
 </xsl:template>
-<xsl:template match="h">
-  <xsl:merge>
-    <xsl:merge-source select="../e[@k = '3']"><xsl:merge-key select="@k"/></xsl:merge-source>
-    <xsl:merge-action><rule><xsl:next-match/></rule></xsl:merge-action>
-  </xsl:merge>
-</xsl:template>
-<xsl:template match="e" priority="-1"><e-rule/></xsl:template>
-<xsl:template match="*" priority="-2"><any-rule name="{name()}"/></xsl:template>
 <xsl:template match="/">
 <out>
 <xsl:merge>
@@ -65,7 +56,6 @@
     </xsl:merge-action>
   </xsl:merge>
 </xsl:for-each-group>
-<xsl:apply-templates select="doc('_merge-a.xml')/log/h"/>
 </out>
 </xsl:template>
 </xsl:stylesheet>
