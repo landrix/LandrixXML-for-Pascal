@@ -49,6 +49,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Schematron: a compiled rule file (`LoadFromFile`, `LoadFromUtf8`,
+  `LoadFromDocument`) with content the format does not have is rejected
+  with `xecSchema` and the line of the rule file (and the Schematron
+  source line where the rule or check around it records one): an
+  unknown or misspelt element at any level, an element of another
+  namespace, an unknown attribute (also one of another namespace) and
+  text outside `text` and `document`. Before, unknown children of
+  `pattern`, `rule`, `function` and of the elements without content and
+  all unknown attributes were skipped, so a misspelt `assert` gave a rule
+  that checked nothing. Namespace declarations, comments and processing
+  instructions are still allowed; the rule files of
+  `TLandrixXmlSchematronCompiler` and `tools/sch-compile.py` load as
+  before.
 - `tools/xslt-crosscheck.py` takes the Peppol examples from the Peppol
   BIS Billing release 3.1.0; the configuration that validates them is
   still 3.0.21, the newest one.

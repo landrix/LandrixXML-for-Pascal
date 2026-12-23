@@ -298,7 +298,13 @@ A Schematron file that does not compile raises `ELandrixXmlError`:
 `xecSchema` for invalid Schematron, `xecUnsupported` for a construct the
 compiler does not implement (it is never ignored), an XPath error for an
 expression, each with file and line; the reader's errors for malformed
-XML; a file that cannot be opened raises the RTL's stream error. A loaded
+XML; a file that cannot be opened raises the RTL's stream error. A rule
+file is loaded as strictly: an element, an attribute or text that the
+format does not have at that place (a misspelt `assert`, an attribute
+of another namespace) raises `xecSchema` with the line of the rule file (and the Schematron
+source line where the rule or check around it records one), it is
+never skipped; only namespace declarations,
+comments and processing instructions are allowed besides. A loaded
 `TLandrixXmlSchematronRules` is read-only and can be shared by validators
 in several threads; each validator belongs to one thread.
 

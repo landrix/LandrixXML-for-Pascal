@@ -1045,6 +1045,105 @@ begin
   end;
 end;
 
+{ Nothing in a rule file is skipped: an element, an attribute or text the
+  format does not have at that place is xecSchema, with the line of the rule
+  file and the source line of the rule or check around it, if any. Every committed
+  rule file still loads. }
+procedure TestStrictLoader;
+const
+  Rule = '<pattern id="A"><rule context="p:a" id="" line="r.sch:5">';
+  Assert1 = '<assert id="X" flag="" role="" test="1" line="r.sch:6">';
+  Files: array[0..6] of string = ('rules/en16931-ubl.xml', 'rules/en16931-cii.xml', 'rules/xrechnung-ubl.xml',
+    'rules/xrechnung-cii.xml', 'compiler/ok.rules.xml', 'compiler/codes.rules.xml',
+    'compiler/doc-alias.rules.xml');
+var
+  Rules: TLandrixXmlSchematronRules;
+  I: Integer;
+begin
+  CheckLoadError(Rule + '<asert id="X" flag="" role="" test="0" line="r.sch:6"/></rule></pattern>', xecSchema,
+    'a misspelt assert');
+  CheckLoadError('<pattern id="A"><let name="g" value="1" line="1"/></pattern>', xecSchema, 'a let in a pattern');
+  CheckLoadError('<pattern id="A"><rulle context="p:a" id="" line="1"/></pattern>', xecSchema, 'a misspelt rule');
+  CheckLoadError(Rule + '<rule context="p:b" id="" line="2"/></rule></pattern>', xecSchema, 'a rule in a rule');
+  CheckLoadError('<pattern id="A"><rule context="p:a" id="" line="1" contxt="p:b"/></pattern>', xecSchema,
+    'an unknown attribute of a rule');
+  CheckLoadError('<pattern id="A" abstract="true"/>', xecSchema, 'an unknown attribute of a pattern');
+  CheckLoadError(Rule + '<let name="v" value="1" line="1"/></rule></pattern>', xecSchema,
+    'line of a rule variable');
+  CheckLoadError(Rule + Assert1 + '<value-of select="1" as="xs:string"/></assert></rule></pattern>', xecSchema,
+    'an unknown attribute in a message');
+  CheckLoadError(Rule + Assert1 + '<text>a<name/></text></assert></rule></pattern>', xecSchema,
+    'an element in a text');
+  CheckLoadError(Rule + Assert1 + 'failed</assert></rule></pattern>', xecSchema, 'text in an assert');
+  CheckLoadError('<pattern id="A">x</pattern>', xecSchema, 'text in a pattern');
+  CheckLoadError('<pattern id="A"><![CDATA[x]]></pattern>', xecSchema, 'a CDATA section in a pattern');
+  CheckLoadError('<ns prefix="q" uri="urn:q"><ns prefix="r" uri="urn:r"/></ns>', xecSchema, 'a child of ns');
+  CheckLoadError('<ns prefix="q" uri="urn:q" id="n"/>', xecSchema, 'an unknown attribute of ns');
+  CheckLoadError('<let name="g" value="1" line="1" as="xs:integer"/>', xecSchema, 'an unknown attribute of a let');
+  CheckLoadError('<let name="g" value="1" line="1"><let name="h" value="2" line="2"/></let>', xecSchema,
+    'a child of a let');
+  CheckLoadError('<function name="p:f" as="" line="1"><let name="a" value="1"/><result value="1"/></function>',
+    xecSchema, 'a let in a function');
+  CheckLoadError('<function name="p:f" as="" line="1"><param name="a" as="" value="1"/><result value="1"/>' +
+    '</function>', xecSchema, 'value of a parameter');
+  CheckLoadError('<function name="p:f" as="" line="1"><result value="1">1</result></function>', xecSchema,
+    'text in a result');
+  CheckLoadError('<function name="p:f" as="" line="1"><variable name="a" as="" value="1"><x/></variable>' +
+    '<result value="1"/></function>', xecSchema, 'a child of a variable');
+  { elements and attributes of another namespace are no extension point }
+  CheckLoadError(Rule + '<assert xmlns="urn:other" id="X" flag="" role="" test="0" line="2"/></rule></pattern>',
+    xecSchema, 'an assert of another namespace');
+  CheckLoadError('<pattern id="A"><x:doc xmlns:x="urn:x"/></pattern>', xecSchema,
+    'an element of another namespace in a pattern');
+  CheckLoadError('<x:doc xmlns:x="urn:x"/>', xecSchema, 'an element of another namespace in rules');
+  CheckLoadError('<pattern id="A" x:note="n" xmlns:x="urn:x"/>', xecSchema, 'an attribute of another namespace');
+  CheckLoadError('<pattern id="A" xml:space="preserve"/>', xecSchema, 'xml:space');
+  { the message names the source line and the line of the rule file }
+  Rules := nil;
+  try
+    try
+      Rules := SmallRules(Rule + '<asert id="X" flag="" role="" test="0" line="r.sch:6"/></rule></pattern>');
+      FailNotRaised('a misspelt assert');
+    except
+      on E: ELandrixXmlError do
+      begin
+        Check(Pos('r.sch:5: unexpected element asert in rule', E.Message) > 0, 'the place: ' + E.Message);
+        Check(Pos('line 1 of the rule file', E.Message) > 0, 'the line of the rule file: ' + E.Message);
+      end;
+    end;
+  finally
+    Rules.Free;
+  end;
+  Rules := TLandrixXmlSchematronRules.Create;
+  try
+    try
+      Rules.LoadFromUtf8(U('<rules xmlns="urn:landrix:schematron-rules" format="1" source="t.sch" sha256="0" ' +
+        'title="t" version="3"/>'));
+      FailNotRaised('an unknown attribute of rules');
+    except
+      on E: ELandrixXmlError do
+        CheckEquals(Ord(xecSchema), Ord(E.Code), 'an unknown attribute of rules: ' + E.Message);
+    end;
+    { namespace declarations, comments, processing instructions and white
+      space are allowed everywhere; text belongs to text and document }
+    Rules.LoadFromUtf8(U('<r:rules xmlns:r="urn:landrix:schematron-rules" xmlns:x="urn:x" format="2" ' +
+      'source="t.sch" sha256="0" title="t" url="urn:u"><!-- c --><?pi x?> <r:ns prefix="p" uri="urn:p"/>' +
+      '<r:document href="d.xml" sha256="0">&lt;d/&gt;</r:document>' +
+      '<r:pattern id="A" xmlns:y="urn:y"> <r:rule context="p:a" id="" flag="f" role="r" line="1"><!-- c -->' +
+      '<r:let name="v" value="1"/><r:report id="X" flag="" role="" test="1" line="2" original="0">' +
+      '<r:text> a </r:text><!-- c --><r:value-of select="1"/> <r:name path=""/></r:report></r:rule>' +
+      '</r:pattern></r:rules>'));
+    CheckEquals(1, Rules.PatternCount, 'a rule file with everything the format has');
+    for I := Low(Files) to High(Files) do
+    begin
+      Rules.LoadFromFile(DataPath(StringReplace(Files[I], '/', PathDelim, [rfReplaceAll])));
+      Check(Rules.PatternCount > 0, Files[I]);
+    end;
+  finally
+    Rules.Free;
+  end;
+end;
+
 { --- the compiler ------------------------------------------------------- }
 
 { An element as text: name, attributes sorted, children; white space text
@@ -1578,6 +1677,7 @@ begin
   RegisterTest('Schematron.SvrlToWriter', TestSvrlToWriter);
   RegisterTest('Schematron.VariablesAndContexts', TestVariablesAndContexts);
   RegisterTest('Schematron.LoadErrors', TestLoadErrors);
+  RegisterTest('Schematron.StrictLoader', TestStrictLoader);
   RegisterTest('Schematron.CompilerSources', TestCompilerSources);
   RegisterTest('Schematron.CompilerRun', TestCompilerRun);
   RegisterTest('Schematron.CompilerErrors', TestCompilerErrors);

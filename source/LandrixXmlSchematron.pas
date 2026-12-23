@@ -149,7 +149,10 @@ type
     destructor Destroy; override;
     { Raises ELandrixXmlError: xecSchema for an invalid rule file,
       xecXPath (ELandrixXmlXPathError) for an expression that does not
-      compile, with the source line of the rule set. }
+      compile, with the source line of the rule set. Nothing in a rule
+      file is skipped: an element, an attribute or text the format does
+      not have at that place is xecSchema (namespace declarations,
+      comments and processing instructions are allowed). }
     procedure LoadFromFile(const FileName: string);
     procedure LoadFromUtf8(const S: TLandrixXmlUtf8);
     { a rule file already parsed (the document is only read) }
@@ -873,6 +876,139 @@ var
     end;
   end;
 
+  { What the format has below an element of a kind: its element children
+    and its attributes (names between spaces) and whether it holds text.
+    The kinds are the element names, but a let of a rule is 'rule-let'
+    (no line) and assert and report are 'check'. This is what the
+    compiler unit and tools/sch-compile.py write, nothing more. }
+  procedure Vocabulary(const Kind: string; out Children, Attributes: string; out HasText: Boolean);
+  begin
+    Children := '';
+    Attributes := '';
+    HasText := False;
+    if Kind = 'rules' then
+    begin
+      Children := ' ns document let function pattern ';
+      Attributes := ' format source sha256 title url ';
+    end
+    else if Kind = 'ns' then
+      Attributes := ' prefix uri '
+    else if Kind = 'document' then
+    begin
+      Attributes := ' href sha256 ';
+      HasText := True;
+    end
+    else if Kind = 'let' then
+      Attributes := ' name value line '
+    else if Kind = 'function' then
+    begin
+      Children := ' param variable result ';
+      Attributes := ' name as line ';
+    end
+    else if Kind = 'param' then
+      Attributes := ' name as '
+    else if Kind = 'variable' then
+      Attributes := ' name as value '
+    else if Kind = 'result' then
+      Attributes := ' value '
+    else if Kind = 'pattern' then
+    begin
+      Children := ' rule ';
+      Attributes := ' id ';
+    end
+    else if Kind = 'rule' then
+    begin
+      Children := ' let assert report ';
+      Attributes := ' context id flag role line ';
+    end
+    else if Kind = 'rule-let' then
+      Attributes := ' name value '
+    else if Kind = 'check' then
+    begin
+      Children := ' text value-of name ';
+      Attributes := ' id flag role test line original ';
+    end
+    else if Kind = 'text' then
+      HasText := True
+    else if Kind = 'value-of' then
+      Attributes := ' select '
+    else if Kind = 'name' then
+      Attributes := ' path ';
+  end;
+
+  function IsWhiteSpace(const S: TLandrixXmlUtf8): Boolean;
+  var
+    J: Integer;
+  begin
+    Result := False;
+    for J := 1 to Length(S) do
+      if not (S[J] in [#9, #10, #13, ' ']) then
+        Exit;
+    Result := True;
+  end;
+
+  { Nothing in a rule file is skipped: an element, an attribute or text
+    the format does not have there is an error (a misspelt assert would
+    otherwise be a rule that checks nothing). Namespace declarations,
+    comments and processing instructions are allowed everywhere;
+    attributes of another namespace are not. Outer is the source line of
+    the nearest element around Node that has one. }
+  procedure CheckContent(Node: TLandrixXmlNode; const Kind, Outer: string);
+  var
+    Children, Attributes, Place, Local, Sub: string;
+    HasText: Boolean;
+    J: Integer;
+    X: TLandrixXmlNode;
+
+    procedure Unexpected(const What: string; At: TLandrixXmlNode);
+    var
+      Msg: string;
+    begin
+      Msg := 'unexpected ' + What + ' in ' + LandrixXmlUtf8ToString(Node.NameUtf8);
+      if Place <> '' then
+        Msg := Place + ': ' + Msg;
+      if At.Line > 0 then
+        Msg := Msg + ' (line ' + IntToStr(At.Line) + ' of the rule file)';
+      SchemaError(Msg);
+    end;
+
+  begin
+    Vocabulary(Kind, Children, Attributes, HasText);
+    Place := LandrixXmlUtf8ToString(AttrOf(Node, 'line'));
+    if Place = '' then
+      Place := Outer;
+    for J := 0 to Node.AttributeCount - 1 do
+      if not Node.IsNamespaceDeclaration(J) then
+        if (Node.AttributeNamespaceUriUtf8(J) <> '') or
+          (Pos(' ' + LandrixXmlUtf8ToString(Node.AttributeLocalNameUtf8(J)) + ' ', Attributes) = 0) then
+          Unexpected('attribute ' + LandrixXmlUtf8ToString(Node.AttributeNameUtf8(J)), Node);
+    X := Node.FirstChild;
+    while X <> nil do
+    begin
+      if X.NodeType = xntElement then
+      begin
+        Local := '';
+        if X.NamespaceUriUtf8 = LandrixXmlSchematronRulesNamespace then
+          Local := LandrixXmlUtf8ToString(X.LocalNameUtf8);
+        if (Local = '') or (Pos(' ' + Local + ' ', Children) = 0) then
+          Unexpected('element ' + LandrixXmlUtf8ToString(X.NameUtf8), X);
+        Sub := Local;
+        if Kind = 'rule' then
+        begin
+          if Local = 'let' then
+            Sub := 'rule-let'
+          else
+            Sub := 'check';
+        end;
+        CheckContent(X, Sub, Place);
+      end
+      else if (X.NodeType in [LandrixXmlDom.xntText, LandrixXmlDom.xntCData]) and not HasText and
+        not IsWhiteSpace(X.ValueUtf8) then
+        Unexpected('text', X);
+      X := X.NextSibling;
+    end;
+  end;
+
 begin
   Clear;
   Root := Document.Root;
@@ -881,6 +1017,7 @@ begin
   { 2: with embedded documents }
   if (AttrOf(Root, 'format') <> '1') and (AttrOf(Root, 'format') <> '2') then
     SchemaError('unsupported rule file format "' + LandrixXmlUtf8ToString(AttrOf(Root, 'format')) + '"');
+  CheckContent(Root, 'rules', '');
   FTitle := AttrOf(Root, 'title');
   FSource := AttrOf(Root, 'source');
   FSha256 := AttrOf(Root, 'sha256');
