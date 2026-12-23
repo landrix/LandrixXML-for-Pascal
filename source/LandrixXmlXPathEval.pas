@@ -259,7 +259,18 @@ type
 
   TLandrixXmlXPathTreeArray = array of TLandrixXmlXPathTree;
 
-  { The result of Evaluate. }
+  { The result of Evaluate, and of TLandrixXmlXsltTransformer.TransformToRaw:
+    the items of a sequence. Indexes are numbered from 0; an index out of
+    range raises ELandrixXmlError (xecInvalidArgument). The caller frees
+    the object, and every result MapKey, MapValue and ArrayMember return;
+    each of these stays valid when the result it comes from is freed.
+    Trees are not owned: a result with nodes (also in its maps and
+    arrays) needs every tree the evaluator had (its own and the added
+    ones), unchanged, and, for the nodes
+    fn:parse-xml, fn:parse-xml-fragment, fn:json-to-xml and
+    fn:analyze-string make, the evaluator. A result of TransformToRaw
+    keeps alive what its run made (see there). One thread at a time uses
+    a result and those made from it. }
   TLandrixXmlXPathResult = class
   private
     FItems: TLandrixXmlXPathSequence;
@@ -269,6 +280,22 @@ type
     FDocTrees: TLandrixXmlXPathTreeArray;
     FDocBases: TLandrixXmlXPathIntArray;
     FDocCount: Integer;
+    { the identities the evaluator had (FIdentity, FContextIdentity there):
+      a map or array bound to others cannot be read }
+    FIdentity: IInterface;
+    FContextIdentity: IInterface;
+    { what keeps the evaluator and the trees of an XSLT run alive (nil for
+      Evaluate); shared by the results made from this one }
+    FKeeper: IInterface;
+    { per item the keys and values of a map MapKey or MapValue has read
+      (nil: not read yet), so that the entries of a map are collected
+      only once }
+    FKeys: array of TLandrixXmlXPathItems;
+    FValues: array of TLandrixXmlXPathSequences;
+    procedure CheckIndex(Index: Integer);
+    procedure CheckContainer(Index: Integer; AKind: TLandrixXmlXPathItemKind);
+    procedure ReadEntries(Index, Entry: Integer);
+    function Part(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathResult;
     function GetCount: Integer;
     function GetKind(Index: Integer): TLandrixXmlXPathItemKind;
     function GetNode(Index: Integer): Integer;
@@ -276,14 +303,34 @@ type
     property Count: Integer read GetCount;
     property Kind[Index: Integer]: TLandrixXmlXPathItemKind read GetKind;
     { the node of a node item (an index into the tree; from Tree.Count on a
-      node of a document added with AddDocument), -1 for atomic values and
+      node of another tree the evaluator had, see NodeTree), -1 for atomic values and
       function items }
     property Node[Index: Integer]: Integer read GetNode;
-    { the string value of the item (fn:string); a function item (Kind
-      xikFunction, profile xppSaxon) has none: FOTY0014 }
+    { the tree of a node item and the index of the node in it; nil and -1
+      for an atomic value, function item, map or array. The result
+      does not hand the tree over: do not free or change it, and use a
+      tree the caller did not give no longer than the result lives (see
+      above). }
+    function NodeTree(Index: Integer; out LocalNode: Integer): TLandrixXmlXPathTree;
+    { The entries of a map (Kind xikMap) in the order they were put in:
+      their number, the key (one atomic value) and the value (any
+      sequence) of the entry Entry (from 0). The members of an array
+      (Kind xikArray): their number and the member Member (from 0; any
+      sequence). An item of another kind and an Entry or Member out of
+      range raise ELandrixXmlError (xecInvalidArgument); a map or array
+      with nodes or functions of another evaluator, or of a dynamic
+      context the evaluator no longer had, raises FOER0000. }
+    function MapSize(Index: Integer): Integer;
+    function MapKey(Index, Entry: Integer): TLandrixXmlXPathResult;
+    function MapValue(Index, Entry: Integer): TLandrixXmlXPathResult;
+    function ArraySize(Index: Integer): Integer;
+    function ArrayMember(Index, Member: Integer): TLandrixXmlXPathResult;
+    { the string value of the item (fn:string); a function item, map or
+      array (Kind xikFunction, xikMap, xikArray; profile xppSaxon) has
+      none: FOTY0014 }
     function StringValueUtf8(Index: Integer): TLandrixXmlUtf8;
     { the XPath type name: xs:string, xs:decimal, ...; node() for nodes,
-      function(*) for function items }
+      function(*) for function items, map(*), array(*) }
     function TypeName(Index: Integer): string;
     { the effective boolean value of the whole result (FORG0006 for a
       function item, unless a node comes first) }
@@ -1038,6 +1085,15 @@ function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequen
   method json or adaptive), as characters (UTF-8). }
 function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;
   const Values: TLandrixXmlXPathSequence; Props: TObject): TLandrixXmlUtf8;
+{ For the XSLT units (TransformToRaw), not part of the documented API:
+  Values (items of Evaluator, never changed afterwards) as a result,
+  which holds Keeper, as every result made from it does. }
+function LandrixXmlXPathMakeResult(Evaluator: TLandrixXmlXPathEvaluator; const Values: TLandrixXmlXPathSequence;
+  const Keeper: IInterface): TLandrixXmlXPathResult;
+{ For the helper of the W3C XSLT suite, not part of the documented API:
+  the items of AResult; its nodes have the numbers of the evaluator that
+  made it, so another evaluator can only read the items that are none. }
+function LandrixXmlXPathResultItems(AResult: TLandrixXmlXPathResult): TLandrixXmlXPathSequence;
 { For the XSLT units (parameter-document of xsl:output and
   xsl:result-document), not part of the documented API: the
   serialization parameters of the output:serialization-parameters
@@ -1902,6 +1958,20 @@ end;
 
 { --- TLandrixXmlXPathResult ------------------------------------------------ }
 
+{ xecInvalidArgument for an index that is none of Count (What: item,
+  entry, member) }
+procedure CheckResultIndex(Index, Count: Integer; const What: string);
+begin
+  if (Index < 0) or (Index >= Count) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XPath result: no ' + What + ' with the index ' +
+      IntToStr(Index));
+end;
+
+procedure TLandrixXmlXPathResult.CheckIndex(Index: Integer);
+begin
+  CheckResultIndex(Index, FItems.Count, 'item');
+end;
+
 function TLandrixXmlXPathResult.GetCount: Integer;
 begin
   Result := FItems.Count;
@@ -1909,16 +1979,19 @@ end;
 
 function TLandrixXmlXPathResult.GetKind(Index: Integer): TLandrixXmlXPathItemKind;
 begin
+  CheckIndex(Index);
   Result := FItems.Items[Index].Kind;
 end;
 
 function TLandrixXmlXPathResult.GetNode(Index: Integer): Integer;
 begin
+  CheckIndex(Index);
   Result := FItems.Items[Index].Node;
 end;
 
 function TLandrixXmlXPathResult.TypeName(Index: Integer): string;
 begin
+  CheckIndex(Index);
   Result := KindName(FItems.Items[Index].Kind);
 end;
 
@@ -1933,7 +2006,7 @@ end;
 { The tree of Node in the numbering of TLandrixXmlXPathEvaluator.AddDocument
   and the number its nodes start from (the bases of the first Count trees
   ascend). }
-function NodeTree(Main: TLandrixXmlXPathTree; const Trees: TLandrixXmlXPathTreeArray;
+function TreeOfNumber(Main: TLandrixXmlXPathTree; const Trees: TLandrixXmlXPathTreeArray;
   const Bases: TLandrixXmlXPathIntArray; Count, Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
 var
   Lo, Hi, M: Integer;
@@ -1957,16 +2030,103 @@ begin
   Result := Trees[Lo];
 end;
 
+function TLandrixXmlXPathResult.NodeTree(Index: Integer; out LocalNode: Integer): TLandrixXmlXPathTree;
+var
+  Base: Integer;
+begin
+  LocalNode := -1;
+  Result := nil;
+  CheckIndex(Index);
+  if FItems.Items[Index].Kind <> xikNode then
+    Exit;
+  Result := TreeOfNumber(FTree, FDocTrees, FDocBases, FDocCount, FItems.Items[Index].Node, Base);
+  LocalNode := FItems.Items[Index].Node - Base;
+end;
+
+{ the item Index is a map or array (AKind) that can be read }
+procedure TLandrixXmlXPathResult.CheckContainer(Index: Integer; AKind: TLandrixXmlXPathItemKind);
+begin
+  CheckIndex(Index);
+  if FItems.Items[Index].Kind <> AKind then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XPath result: the item ' + IntToStr(Index) + ' is ' +
+      KindName(FItems.Items[Index].Kind) + ', not ' + KindName(AKind));
+  CheckContainerOwner(FItems.Items[Index], FIdentity, FContextIdentity);
+end;
+
+{ S (of an entry or member) as a result of its own, for the caller }
+function TLandrixXmlXPathResult.Part(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathResult;
+begin
+  Result := TLandrixXmlXPathResult.Create;
+  Result.FItems := S;
+  Result.FTree := FTree;
+  Result.FDocTrees := FDocTrees;
+  Result.FDocBases := FDocBases;
+  Result.FDocCount := FDocCount;
+  Result.FIdentity := FIdentity;
+  Result.FContextIdentity := FContextIdentity;
+  Result.FKeeper := FKeeper;
+end;
+
+{ FKeys[Index] and FValues[Index] are those of the map Index, which has
+  the entry Entry }
+procedure TLandrixXmlXPathResult.ReadEntries(Index, Entry: Integer);
+var
+  Keys: TLandrixXmlXPathItems;
+  Values: TLandrixXmlXPathSequences;
+begin
+  CheckContainer(Index, xikMap);
+  CheckResultIndex(Entry, ItemMap(FItems.Items[Index]).Count, 'map entry');
+  if FKeys = nil then
+  begin
+    SetLength(FValues, FItems.Count);
+    SetLength(FKeys, FItems.Count);
+  end;
+  if FKeys[Index] <> nil then
+    Exit;
+  ItemMap(FItems.Items[Index]).GetEntries(Keys, Values);
+  FValues[Index] := Values;
+  FKeys[Index] := Keys;
+end;
+
+function TLandrixXmlXPathResult.MapSize(Index: Integer): Integer;
+begin
+  CheckContainer(Index, xikMap);
+  Result := ItemMap(FItems.Items[Index]).Count;
+end;
+
+function TLandrixXmlXPathResult.MapKey(Index, Entry: Integer): TLandrixXmlXPathResult;
+begin
+  ReadEntries(Index, Entry);
+  Result := Part(SingleSeq(FKeys[Index][Entry]));
+end;
+
+function TLandrixXmlXPathResult.MapValue(Index, Entry: Integer): TLandrixXmlXPathResult;
+begin
+  ReadEntries(Index, Entry);
+  Result := Part(FValues[Index][Entry]);
+end;
+
+function TLandrixXmlXPathResult.ArraySize(Index: Integer): Integer;
+begin
+  CheckContainer(Index, xikArray);
+  Result := ItemArray(FItems.Items[Index]).Count;
+end;
+
+function TLandrixXmlXPathResult.ArrayMember(Index, Member: Integer): TLandrixXmlXPathResult;
+begin
+  CheckContainer(Index, xikArray);
+  CheckResultIndex(Member, ItemArray(FItems.Items[Index]).Count, 'array member');
+  Result := Part(ItemArray(FItems.Items[Index]).Get(Member));
+end;
+
 function TLandrixXmlXPathResult.StringValueUtf8(Index: Integer): TLandrixXmlUtf8;
 var
   T: TLandrixXmlXPathTree;
-  Base: Integer;
+  Local: Integer;
 begin
-  if FItems.Items[Index].Kind = xikNode then
-  begin
-    T := NodeTree(FTree, FDocTrees, FDocBases, FDocCount, FItems.Items[Index].Node, Base);
-    Result := T.StringValueUtf8(FItems.Items[Index].Node - Base);
-  end
+  T := NodeTree(Index, Local);
+  if T <> nil then
+    Result := T.StringValueUtf8(Local)
   else
     Result := AtomicString(FItems.Items[Index]);
 end;
@@ -2605,7 +2765,7 @@ end;
 
 function TLandrixXmlXPathEvaluator.TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
 begin
-  Result := NodeTree(FTree, FDocTrees, FDocBases, FDocCount, Node, Base);
+  Result := TreeOfNumber(FTree, FDocTrees, FDocBases, FDocCount, Node, Base);
 end;
 
 { The name and type annotation of element(N, T) or attribute(N, T) on an
@@ -5254,20 +5414,9 @@ end;
 function TLandrixXmlXPathEvaluator.Evaluate(Expr: TLandrixXmlXPathExpression;
   ContextNode: Integer): TLandrixXmlXPathResult;
 begin
-  Result := TLandrixXmlXPathResult.Create;
-  try
-    Result.FTree := FTree;
-    Result.FItems := EvaluateSequence(Expr, ContextNode);
-    { after the evaluation, which may add trees (a host function calling
-      AddTree); shared, not copied: trees added later only fill entries
-      after FDocCount (or go into new arrays when the evaluator's grow) }
-    Result.FDocTrees := FDocTrees;
-    Result.FDocBases := FDocBases;
-    Result.FDocCount := FDocCount;
-  except
-    Result.Free;
-    raise;
-  end;
+  { made after the evaluation, which may add trees (a host function
+    calling AddTree) }
+  Result := LandrixXmlXPathMakeResult(Self, EvaluateSequence(Expr, ContextNode), nil);
 end;
 
 function TLandrixXmlXPathEvaluator.EvaluateBoolean(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): Boolean;
@@ -8624,6 +8773,27 @@ begin
   finally
     B.Free;
   end;
+end;
+
+function LandrixXmlXPathMakeResult(Evaluator: TLandrixXmlXPathEvaluator; const Values: TLandrixXmlXPathSequence;
+  const Keeper: IInterface): TLandrixXmlXPathResult;
+begin
+  Result := TLandrixXmlXPathResult.Create;
+  Result.FItems := Values;
+  Result.FTree := Evaluator.FTree;
+  { shared, not copied: trees added later only fill entries after
+    FDocCount (or go into new arrays when the evaluator's grow) }
+  Result.FDocTrees := Evaluator.FDocTrees;
+  Result.FDocBases := Evaluator.FDocBases;
+  Result.FDocCount := Evaluator.FDocCount;
+  Result.FIdentity := Evaluator.FIdentity;
+  Result.FContextIdentity := Evaluator.FContextIdentity;
+  Result.FKeeper := Keeper;
+end;
+
+function LandrixXmlXPathResultItems(AResult: TLandrixXmlXPathResult): TLandrixXmlXPathSequence;
+begin
+  Result := OwnSequence(AResult.FItems);
 end;
 
 function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;

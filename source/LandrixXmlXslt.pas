@@ -375,6 +375,30 @@ type
       adaptive methods the tree is built (a map or function item at its
       top is SENR0001, XTDE0450 with an item-separator) }
     procedure TransformToTree(Source, Target: TLandrixXmlXPathTree);
+    { The raw principal result (XSLT 3.0 2.3.6): the items the
+      templates or the function give, neither made a tree nor
+      serialized: nodes, atomic values with their types, maps, arrays and
+      functions (visible with Kind and TypeName, not callable). For every
+      entry point, Source as for Transform. The caller frees the result;
+      the empty sequence is a result with Count 0. xsl:output and
+      SetOutputProperty (item-separator, build-tree and the method too)
+      have no effect. The output properties of an xsl:result-document that
+      makes the principal result are not applied, but evaluated and
+      checked as ever (XTDE0030, a parameter-document that cannot be read
+      FODC0002). disable-output-escaping in the principal result is
+      ignored; elsewhere it is treated as in every run (see the README).
+      The other result documents are in ResultDocuments as ever.
+      Lifetime: the result, and each one made from it with MapKey,
+      MapValue or ArrayMember, keeps the evaluator and the trees of the
+      run (constructed nodes, documents read, the copy of Source without
+      the white space xsl:strip-space removes) until the last of them is
+      freed, in any order. It does not need the transformer, the
+      stylesheet or the resolver: they may be freed first, and another
+      run, also one that fails, changes nothing in it. Trees given by the
+      caller (Source and those of parameters and arguments) are borrowed:
+      they must live and stay unchanged as long as a result whose run
+      got them. }
+    function TransformToRaw(Source: TLandrixXmlXPathTree): TLandrixXmlXPathResult;
     { Clark names; '' = the stylesheet's default mode (the default-mode
       of the principal module, else the unnamed mode, as in Saxon) and
       applying templates to the source; '#default' names the default mode
@@ -422,7 +446,8 @@ type
       attribute says otherwise; XTDE0041 if there is no such
       function). Its result is the principal result: Transform and
       TransformToUtf8 serialize it as xsl:output says (with json or
-      adaptive the raw result), TransformToTree builds a tree of it.
+      adaptive the raw result), TransformToTree builds a tree of it,
+      TransformToRaw gives its items.
       Source is then only the global context item and may be nil.
       With an InitialTemplate, an InitialMode or a match selection
       the run raises xecInvalidArgument. '' (the default): none. }
@@ -1380,13 +1405,19 @@ begin
   Result := TLandrixXmlXsltMessage(FMessages[Index]);
 end;
 
-{ XsltRun; an XPath error outside an instruction (the value of a
-  parameter, a limit there) is an XSLT error with the same codes (a
-  parameter that does not compile stays xecXPath, as before) }
-procedure RunAsXslt(Compiled: TObject; Settings: TXsltRunSettings; Source, Target: TLandrixXmlXPathTree);
+{ XsltRun (XsltRunRaw if Target is nil, else the result is nil); an XPath
+  error outside an instruction (the value of a parameter, a limit there)
+  is an XSLT error with the same codes (a parameter that does not compile
+  stays xecXPath, as before) }
+function RunAsXslt(Compiled: TObject; Settings: TXsltRunSettings;
+  Source, Target: TLandrixXmlXPathTree): TLandrixXmlXPathResult;
 begin
+  Result := nil;
   try
-    XsltRun(Compiled, Settings, Source, Target);
+    if Target = nil then
+      Result := XsltRunRaw(Compiled, Settings, Source)
+    else
+      XsltRun(Compiled, Settings, Source, Target);
   except
     on E: ELandrixXmlXPathError do
       if E is ELandrixXmlXsltError then
@@ -1395,6 +1426,47 @@ begin
         raise ELandrixXmlXsltError.CreateXslt(E.Code, E.XPathCode,
           Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), '', 0, 0);
   end;
+end;
+
+{ The start of a run: the messages and result documents of the last one
+  forgotten, the entry point checked, the settings of T (without those of
+  the output) }
+function StartSettings(T: TLandrixXmlXsltTransformer): TXsltRunSettings;
+begin
+  T.FMessages.Clear;
+  T.FResultDocuments.Clear;
+  { one entry point (XSLT 3.0 2.3): a function, else a template, else
+    templates applied to a match selection (with a mode) }
+  if (T.FInitialFunction <> '') and ((T.FInitialTemplate <> '') or (T.FInitialMode <> '') or T.FHasSelection) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: an InitialFunction excludes an ' +
+      'InitialTemplate, an InitialMode and an initial match selection');
+  if (T.FInitialTemplate <> '') and T.FHasSelection then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: an InitialTemplate excludes an initial ' +
+      'match selection');
+  Result := TXsltRunSettings.Create;
+  Result.Params := T.FParams;
+  Result.InitialMode := LandrixXmlXsltClark(T.FInitialMode);
+  Result.InitialTemplate := LandrixXmlXsltClark(T.FInitialTemplate);
+  Result.InitialFunction := LandrixXmlXsltClark(T.FInitialFunction);
+  { the values of the entry point chosen }
+  if Result.InitialFunction <> '' then
+    Result.FunctionArgs := T.FFunctionArgs
+  else
+    Result.TemplateParams := T.FTemplateParams;
+  Result.HasSelection := T.FHasSelection;
+  Result.Selection := T.FSelection;
+  Result.Resolver := T.FResolver;
+  Result.ImplicitTimeZone := T.FImplicitTimeZone;
+  Result.HasClock := T.FHasClock;
+  Result.Clock := T.FClock;
+  Result.MaxDepth := T.FMaxDepth;
+  Result.MaxTemplateDepth := T.FMaxTemplateDepth;
+  Result.MaxStackBytes := T.FMaxStackBytes;
+  Result.EnableAssertions := T.FEnableAssertions;
+  Result.AllowEvaluate := T.FAllowEvaluate;
+  Result.Messages := T.FMessages;
+  Result.BaseOutputUri := T.FBaseOutputUri;
+  Result.ResultDocuments := T.FResultDocuments;
 end;
 
 { One run into Target; Output: the output properties in effect (a
@@ -1409,52 +1481,19 @@ var
   Props, Given: TXPathOutputProperties;
 begin
   Output := nil;
-  FMessages.Clear;
-  FResultDocuments.Clear;
-  { one entry point (XSLT 3.0 2.3): a function, else a template, else
-    templates applied to a match selection (with a mode) }
-  if (FInitialFunction <> '') and ((FInitialTemplate <> '') or (FInitialMode <> '') or FHasSelection) then
-    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: an InitialFunction excludes an ' +
-      'InitialTemplate, an InitialMode and an initial match selection');
-  if (FInitialTemplate <> '') and FHasSelection then
-    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: an InitialTemplate excludes an initial ' +
-      'match selection');
   Given := nil;
-  if Serialize then
-  begin
-    { the output properties of xsl:output with those of the transformer }
-    Given := XsltOutputProperties(FStylesheet.Compiled);
-    for I := 0 to Integer(Length(FOutputNames)) - 1 do
-      Given.SetValue(FOutputNames[I], FOutputValues[I]);
-  end;
-  Settings := TXsltRunSettings.Create;
+  Settings := StartSettings(Self);
   try
+    if Serialize then
+    begin
+      { the output properties of xsl:output with those of the transformer }
+      Given := XsltOutputProperties(FStylesheet.Compiled);
+      for I := 0 to Integer(Length(FOutputNames)) - 1 do
+        Given.SetValue(FOutputNames[I], FOutputValues[I]);
+    end;
     Settings.OutputProps := Given;
     Settings.OutputNames := FOutputNames;
     Settings.OutputValues := FOutputValues;
-    Settings.Params := FParams;
-    Settings.InitialMode := LandrixXmlXsltClark(FInitialMode);
-    Settings.InitialTemplate := LandrixXmlXsltClark(FInitialTemplate);
-    Settings.InitialFunction := LandrixXmlXsltClark(FInitialFunction);
-    { the values of the entry point chosen }
-    if Settings.InitialFunction <> '' then
-      Settings.FunctionArgs := FFunctionArgs
-    else
-      Settings.TemplateParams := FTemplateParams;
-    Settings.HasSelection := FHasSelection;
-    Settings.Selection := FSelection;
-    Settings.Resolver := FResolver;
-    Settings.ImplicitTimeZone := FImplicitTimeZone;
-    Settings.HasClock := FHasClock;
-    Settings.Clock := FClock;
-    Settings.MaxDepth := FMaxDepth;
-    Settings.MaxTemplateDepth := FMaxTemplateDepth;
-    Settings.MaxStackBytes := FMaxStackBytes;
-    Settings.EnableAssertions := FEnableAssertions;
-    Settings.AllowEvaluate := FAllowEvaluate;
-    Settings.Messages := FMessages;
-    Settings.BaseOutputUri := FBaseOutputUri;
-    Settings.ResultDocuments := FResultDocuments;
     Settings.PrincipalRaw := TXPathOutputProperties.Create;
     RunAsXslt(FStylesheet.Compiled, Settings, Source, Target);
     { the properties of an xsl:result-document that made the principal
@@ -1491,6 +1530,18 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: TransformToTree needs a target tree');
   Run(Source, Target, Props, False);
   Props.Free;
+end;
+
+function TLandrixXmlXsltTransformer.TransformToRaw(Source: TLandrixXmlXPathTree): TLandrixXmlXPathResult;
+var
+  Settings: TXsltRunSettings;
+begin
+  Settings := StartSettings(Self);
+  try
+    Result := RunAsXslt(FStylesheet.Compiled, Settings, Source, nil);
+  finally
+    Settings.Free;
+  end;
 end;
 
 procedure TLandrixXmlXsltTransformer.Transform(Source: TLandrixXmlXPathTree; Output: TStream);

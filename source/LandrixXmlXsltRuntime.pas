@@ -20,8 +20,11 @@
   The principal result is built as a tree; LandrixXmlXPathSerialize
   serializes it. With the json and adaptive methods (XSLT 3.0) a sequence
   receiver collects the raw result, which the run serializes itself (maps
-  and arrays need the evaluator) into a tree of one text node. Templates and stylesheet functions run in frames of
-  their own (PushFrame). XPath errors escaping an instruction get its
+  and arrays need the evaluator) into a tree of one text node.
+  TransformToRaw takes that raw result itself (XsltRunRaw): what the run
+  made and its items may refer to lives on in a TRunKeeper, the rest of
+  the run and the compiled stylesheet are not needed any more. Templates
+  and stylesheet functions run in frames of their own (PushFrame). XPath errors escaping an instruction get its
   module and line. }
 
 unit LandrixXmlXsltRuntime;
@@ -85,6 +88,10 @@ type
       collects the raw result and puts its serialization into the target
       as text }
     OutputProps: TObject;
+    { TransformToRaw: the run collects the raw principal result and no
+      output property applies to it (OutputProps, PrincipalRaw and
+      PrincipalProperties are nil) }
+    RawResult: Boolean;
     { the output properties the caller set (SetOutputProperty): applied
       to the principal result also when xsl:result-document makes it }
     OutputNames: TLandrixXmlUtf8Array;
@@ -102,6 +109,11 @@ function XsltHasUriScheme(const S: TLandrixXmlUtf8): Boolean;
 
 { Runs Compiled on Source (nil: an empty document) into Target. }
 procedure XsltRun(Compiled: TObject; Settings: TXsltRunSettings; Source, Target: TLandrixXmlXPathTree);
+{ Runs Compiled on Source (as XsltRun) for the raw principal result, for
+  the caller to free. It keeps the evaluator and the trees of the run,
+  nothing of Compiled or Settings; Source and the trees of the supplied
+  values are borrowed. }
+function XsltRunRaw(Compiled: TObject; Settings: TXsltRunSettings; Source: TLandrixXmlXPathTree): TLandrixXmlXPathResult;
 
 implementation
 
@@ -236,6 +248,9 @@ type
     { the base URI of the trees of the nodes made at the top (the static
       base URI of the instruction that makes the sequence; set by TRun) }
     BaseUri: TLandrixXmlUtf8;
+    { the principal result of TransformToRaw: disable-output-escaping has
+      no effect, as nothing is serialized (as with TransformToTree) }
+    IgnoreRaw: Boolean;
     FInner: TTreeReceiver;
     FInnerTree: TLandrixXmlXPathTree;
     procedure StartNode;
@@ -424,6 +439,19 @@ type
     Expr: TLandrixXmlXPathExpression;
   end;
 
+  { What the raw result of a run (TransformToRaw) and the results made
+    from it share: the evaluator of the run (which owns the trees of
+    parse-xml and the like), the trees the run made or read, and the
+    empty or stripped source document. Freed with the last result. }
+  TRunKeeper = class(TInterfacedObject)
+  public
+    Evaluator: TLandrixXmlXPathEvaluator;
+    Trees: TObjectList;
+    Empty: TLandrixXmlXPathTree;
+    Stripped: TLandrixXmlXPathTree;
+    destructor Destroy; override;
+  end;
+
   TRun = class
   private
     FC: TXsltCompiled;
@@ -567,6 +595,10 @@ type
     { the implicit principal result of the json or adaptive method (its
       raw items; nil otherwise) }
     FImplicitSeq: TSequenceReceiver;
+    { TransformToRaw: the raw result; FPrincipalMade: an
+      xsl:result-document made it }
+    FRawItems: TLandrixXmlXPathSequence;
+    FPrincipalMade: Boolean;
     { xsl:message terminate="yes": the message (err:value of xsl:catch)
       and the message of the error it raised }
     FMessageValue: TLandrixXmlXPathSequence;
@@ -817,6 +849,7 @@ type
     procedure AddRawText(Node: Integer);
     function IsRawText(Node: Integer): Boolean;
     procedure Start(Target: TLandrixXmlXPathTree);
+    function TakeRaw: TLandrixXmlXPathResult;
     property Evaluator: TLandrixXmlXPathEvaluator read FEvaluator;
   end;
 
@@ -1705,6 +1738,7 @@ begin
   FInnerTree := TLandrixXmlXPathTree.Create;
   FInnerTree.BeginBuild(False);
   FInner := TTreeReceiver.Create(FRun, FInnerTree, False);
+  FInner.FRawIgnored := IgnoreRaw;
 end;
 
 procedure TSequenceReceiver.EndNode;
@@ -1768,7 +1802,7 @@ end;
 procedure TSequenceReceiver.RawCharacters(const S: TLandrixXmlUtf8);
 begin
   { Saxon keeps it raw in a node built in a sequence (implementation-defined) }
-  if (FInner <> nil) and (S <> '') then
+  if (FInner <> nil) and (S <> '') and not IgnoreRaw then
     RawUnsupported;
   Characters(S);
   if (FInner = nil) and (S <> '') and (FItems.Count > 0) and (FItems.Items[FItems.Count - 1].Kind = xikNode) then
@@ -6099,15 +6133,20 @@ begin
     end;
     { the principal result: with the output properties the caller set
       (before a json or adaptive result is serialized here); for
-      TransformToTree only its item-separator, which shapes the tree }
-    if Principal and (FSettings.OutputProps <> nil) then
+      TransformToTree only its item-separator, which shapes the tree; for
+      TransformToRaw none }
+    if Principal and FSettings.RawResult then
+      { the properties are not used }
+    else if Principal and (FSettings.OutputProps <> nil) then
       for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
         Props.SetValue(FSettings.OutputNames[I], FSettings.OutputValues[I])
     else if Principal then
       for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
         if FSettings.OutputNames[I] = 'item-separator' then
           Props.SetValue(FSettings.OutputNames[I], FSettings.OutputValues[I]);
-    V := LandrixXmlStringToUtf8(XsltOutputConflict(Props));
+    V := '';
+    if not (Principal and FSettings.RawResult) then
+      V := LandrixXmlStringToUtf8(XsltOutputConflict(Props));
     if V <> '' then
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
         LandrixXmlUtf8ToString(V) + ' is not supported', Instr.Module, Instr.Line, Instr.Column);
@@ -6122,12 +6161,27 @@ begin
     Added := True;
     { in the order the instructions start (a nested one comes after) }
     Index := Integer(FResults.Count);
-    T := TLandrixXmlXPathTree.Create;
+    if not (Principal and FSettings.RawResult) then
+      T := TLandrixXmlXPathTree.Create;
     { the current output URI of the body (XSLT 3.0 5.3.4) }
     SavedOutputUri := FOutputUri;
     FOutputUri := Uri;
     try
-      if IsRawMethod(Props) and (not Principal or (FSettings.OutputProps <> nil)) then
+      if T = nil then
+      begin
+        { TransformToRaw: the raw result }
+        Seq := TSequenceReceiver.Create(Self);
+        try
+          Seq.BaseUri := Instr.BaseUri;
+          Seq.IgnoreRaw := True;
+          Exec(Instr.Body, Focus, Mode, Seq);
+          FRawItems := Seq.Items;
+          FPrincipalMade := True;
+        finally
+          Seq.Free;
+        end;
+      end
+      else if IsRawMethod(Props) and (not Principal or (FSettings.OutputProps <> nil)) then
       begin
         { the json and adaptive methods: the raw result serialized now (maps
           and arrays need the evaluator), the tree holds the text (not for
@@ -6180,14 +6234,19 @@ begin
     finally
       FOutputUri := SavedOutputUri;
     end;
-    T.BaseUri := Uri;
-    if Principal then
+    if T = nil then
+      Props.Free
+    else if Principal then
     begin
+      T.BaseUri := Uri;
       FPrincipal := T;
       FPrincipalProps := Props;
     end
     else
+    begin
+      T.BaseUri := Uri;
       FResults.Insert(Index, TLandrixXmlXsltResultDocument.Create(Uri, T, Props));
+    end;
   except
     { not written: the URI is free again (an xsl:catch may write it) }
     if Added then
@@ -10453,11 +10512,12 @@ begin
   SepProps := TXPathOutputProperties(FSettings.OutputProps);
   if SepProps = nil then
     SepProps := FC.Output;
-  Raw := (FSettings.OutputProps <> nil) and IsRawMethod(TXPathOutputProperties(FSettings.OutputProps));
+  Raw := FSettings.RawResult or
+    (FSettings.OutputProps <> nil) and IsRawMethod(TXPathOutputProperties(FSettings.OutputProps));
   Separated := not Raw and SepProps.Has('item-separator');
   Separator := SepProps.Value('item-separator', '');
   { TransformToTree: the caller's item-separator (SetOutputProperty) too }
-  if FSettings.OutputProps = nil then
+  if (FSettings.OutputProps = nil) and not Raw then
     for I := 0 to Integer(Length(FSettings.OutputNames)) - 1 do
       if FSettings.OutputNames[I] = 'item-separator' then
       begin
@@ -10466,11 +10526,12 @@ begin
       end;
   if Raw or Separated then
   begin
-    { the json and adaptive methods: the raw result, serialized below;
-      a tree method with item-separator: the raw result, made a tree
+    { TransformToRaw: the raw result; the json and adaptive methods: the
+      same, serialized below; a tree method with item-separator: the raw result, made a tree
       below }
     Seq := TSequenceReceiver.Create(Self);
     Seq.BaseUri := FSettings.BaseOutputUri;
+    Seq.IgnoreRaw := FSettings.RawResult;
     Into := Seq;
   end
   else
@@ -10569,7 +10630,14 @@ begin
   end;
   { an xsl:result-document made the principal result: it is the result
     (an implicit one besides it is XTDE1490, also an empty string) }
-  if FPrincipal <> nil then
+  if FSettings.RawResult then
+  begin
+    if FPrincipalMade and Written then
+      Fail(nil, 'XTDE1490', 'the principal result is written by xsl:result-document and by the templates');
+    if not FPrincipalMade then
+      FRawItems := Items;
+  end
+  else if FPrincipal <> nil then
   begin
     { Target holds the implicit result only when it was built into it
       (not with a raw or separated result, which leaves Target as the
@@ -10619,6 +10687,43 @@ begin
   FResults.OwnsObjects := True;
 end;
 
+{ --- TRunKeeper ------------------------------------------------------------ }
+
+destructor TRunKeeper.Destroy;
+begin
+  Evaluator.Free;
+  Trees.Free;
+  Empty.Free;
+  Stripped.Free;
+  inherited Destroy;
+end;
+
+{ The raw result of the run (after Start). The evaluator and the trees go
+  to a TRunKeeper; the evaluator drops first what refers to the run and
+  the stylesheet (the functions, the global variables and kept values
+  with their expressions): the items need none of it, a function item
+  holds its compiled code itself. }
+function TRun.TakeRaw: TLandrixXmlXPathResult;
+var
+  Keeper: TRunKeeper;
+  Ref: IInterface;
+begin
+  FEvaluator.SetGlobalCount(0);
+  FEvaluator.Functions := nil;
+  FEvaluator.StackBase := nil;
+  Keeper := TRunKeeper.Create;
+  Ref := Keeper;
+  Result := LandrixXmlXPathMakeResult(FEvaluator, FRawItems, Ref);
+  Keeper.Evaluator := FEvaluator;
+  FEvaluator := nil;
+  Keeper.Trees := FTrees;
+  FTrees := nil;
+  Keeper.Empty := FEmpty;
+  FEmpty := nil;
+  Keeper.Stripped := FStripped;
+  FStripped := nil;
+end;
+
 procedure XsltRun(Compiled: TObject; Settings: TXsltRunSettings; Source, Target: TLandrixXmlXPathTree);
 var
   Run: TRun;
@@ -10626,6 +10731,20 @@ begin
   Run := TRun.Create(TXsltCompiled(Compiled), Settings, Source);
   try
     Run.Start(Target);
+  finally
+    Run.Free;
+  end;
+end;
+
+function XsltRunRaw(Compiled: TObject; Settings: TXsltRunSettings; Source: TLandrixXmlXPathTree): TLandrixXmlXPathResult;
+var
+  Run: TRun;
+begin
+  Settings.RawResult := True;
+  Run := TRun.Create(TXsltCompiled(Compiled), Settings, Source);
+  try
+    Run.Start(nil);
+    Result := Run.TakeRaw;
   finally
     Run.Free;
   end;

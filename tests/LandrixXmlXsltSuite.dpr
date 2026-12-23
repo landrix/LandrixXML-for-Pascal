@@ -30,6 +30,8 @@
                        declaration, whatever the stylesheet says)
     check EXPR         evaluated on the principal result (a document node:
                        the context item and $result)
+    rawcheck EXPR      evaluated on the raw principal result
+                       (TransformToRaw: $result, no context item)
     output URI         the base output URI
     assertions         xsl:assert is evaluated (EnableAssertions)
     noevaluate         xsl:evaluate is not allowed (AllowEvaluate False; it
@@ -44,7 +46,9 @@
   or "exception CLASS MESSAGE"; with checks or xml, "tree" or the error of
   that run, with xml then "xml" (the file was written) or its error, with
   checks "string VALUE" (the string value of the result) and per check
-  "check N true", "check N false" or "check N error CODE MESSAGE"; per
+  "check N true", "check N false" or "check N error CODE MESSAGE"; with
+  raw checks "raw" or the error of that run, then per check "rawcheck N"
+  with true, false or an error as above; per
   result document (after the last run, if it succeeded) "rdoc N found"
   or "rdoc N missing", then "rserialized N", "rxml N", "rstring N VALUE"
   and "rcheck N M VALUE"; "rerror N" and an error line if serializing
@@ -280,7 +284,56 @@ begin
   end;
 end;
 
+{ the checks on the raw result Raw: $result is bound to its items. Its
+  nodes belong to the evaluator of the run, which is not accessible: a
+  result with nodes cannot be checked (an error line per check). }
+procedure RunRawChecks(Raw: TLandrixXmlXPathResult; const Checks: TLandrixXmlUtf8Array);
 var
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Empty: TLandrixXmlXPathTree;
+  Expr: TLandrixXmlXPathExpression;
+  I, K, Slot: Integer;
+begin
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Empty := TLandrixXmlXPathTree.Create;
+  Evaluator := nil;
+  try
+    Context.Profile := xppSaxon;
+    for I := 0 to Integer(Length(NsPrefixes)) - 1 do
+      Context.AddNamespace(NsPrefixes[I], NsUris[I]);
+    Slot := Context.DeclareVariable(ResultName);
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Empty);
+    Evaluator.SetGlobalCount(Context.VariableCount);
+    for I := 0 to Integer(Length(Checks)) - 1 do
+      try
+        for K := 0 to Raw.Count - 1 do
+          if Raw.Kind[K] = xikNode then
+            raise Exception.Create('a raw result with a node cannot be checked');
+        Evaluator.BindValue(Slot, LandrixXmlXPathResultItems(Raw));
+        Expr := TLandrixXmlXPathExpression.Create(U('boolean((') + Checks[I] + U('))'), Context);
+        try
+          if Evaluator.EvaluateBoolean(Expr, -1) then
+            Put(U('rawcheck ' + IntToStr(I + 1) + ' true'))
+          else
+            Put(U('rawcheck ' + IntToStr(I + 1) + ' false'));
+        finally
+          Expr.Free;
+        end;
+      except
+        on E: Exception do
+          Put(U('rawcheck ' + IntToStr(I + 1) + ' ') + ErrorLine(E));
+      end;
+  finally
+    Evaluator.Free;
+    Empty.Free;
+    Context.Free;
+  end;
+end;
+
+var
+  RawChecks: TLandrixXmlUtf8Array;
+  Raw: TLandrixXmlXPathResult;
   Lines, PackageFiles, ParamNames, ParamExprs, StaticNames, StaticExprs, Checks, DocUris, DocSerialize, DocXml, DocChecks: TLandrixXmlUtf8Array;
   Args, TParamNames, TParamExprs: TLandrixXmlUtf8Array;
   TParamTunnels: array of Boolean;
@@ -312,6 +365,7 @@ begin
   StaticNames := nil;
   StaticExprs := nil;
   Checks := nil;
+  RawChecks := nil;
   DocUris := nil;
   DocSerialize := nil;
   DocXml := nil;
@@ -391,6 +445,8 @@ begin
       XmlFile := LandrixXmlUtf8ToString(Unesc(Rest))
     else if Head = 'check' then
       Add(Checks, Unesc(Rest))
+    else if Head = 'rawcheck' then
+      Add(RawChecks, Unesc(Rest))
     else if Head = 'output' then
       BaseOutput := Unesc(Rest)
     else if Head = 'assertions' then
@@ -504,6 +560,25 @@ begin
       if Ok and (Length(Checks) > 0) then
         RunChecks(Target, Checks, '', '');
     end;
+    if Ok and (Length(RawChecks) > 0) then
+    begin
+      LastRunOk := False;
+      Raw := nil;
+      try
+        try
+          Raw := Transformer.TransformToRaw(Source);
+          Put(U('raw'));
+          LastRunOk := True;
+        except
+          on E: Exception do
+            Put(ErrorLine(E));
+        end;
+        if Raw <> nil then
+          RunRawChecks(Raw, RawChecks);
+      finally
+        Raw.Free;
+      end;
+    end;
     { the result documents of the last run }
     if LastRunOk then
       for I := 0 to Integer(Length(DocUris)) - 1 do
@@ -553,7 +628,7 @@ begin
   { Delphi 6 and 7 do not finalize the variables of the program: cleared
     for the leak check (LandrixXmlLeakCheck) }
   NsPrefixes := nil; NsUris := nil; Lines := nil; PackageFiles := nil; ParamNames := nil; ParamExprs := nil; StaticNames := nil; StaticExprs := nil;
-  Checks := nil; DocUris := nil; DocSerialize := nil; DocXml := nil; DocChecks := nil;
+  Checks := nil; RawChecks := nil; DocUris := nil; DocSerialize := nil; DocXml := nil; DocChecks := nil;
   DocCheckOwners := nil; OneChecks := nil; StylesheetFile := ''; SourceFile := '';
   SerializeFile := ''; XmlFile := ''; Template := ''; Mode := ''; Head := ''; Rest := '';
   Name := ''; BaseOutput := ''; Number := ''; SourceBase := '';

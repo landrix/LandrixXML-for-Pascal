@@ -4215,6 +4215,411 @@ begin
   end;
 end;
 
+{ an item of a raw result as text: atomic values as TYPE VALUE, an
+  element with its name and string value, other nodes with their kind, a
+  map or array with its content, a function as such }
+function RawText(R: TLandrixXmlXPathResult): string;
+var
+  I, K, N: Integer;
+  Tree: TLandrixXmlXPathTree;
+
+  function Part(P: TLandrixXmlXPathResult): string;
+  begin
+    try
+      Result := RawText(P);
+    finally
+      P.Free;
+    end;
+  end;
+
+begin
+  Result := '';
+  for I := 0 to R.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + ', ';
+    case R.Kind[I] of
+      xikNode:
+        begin
+          Tree := R.NodeTree(I, N);
+          case Tree.Kind[N] of
+            xnkDocument: Result := Result + 'document(';
+            xnkElement: Result := Result + '<' + LandrixXmlUtf8ToString(Tree.LocalNameUtf8(N)) + '>(';
+            xnkAttribute: Result := Result + '@' + LandrixXmlUtf8ToString(Tree.LocalNameUtf8(N)) + '(';
+            xnkText: Result := Result + 'text(';
+          else
+            Result := Result + 'node(';
+          end;
+          Result := Result + LandrixXmlUtf8ToString(R.StringValueUtf8(I)) + ')';
+        end;
+      xikMap:
+        begin
+          Result := Result + '{';
+          for K := 0 to R.MapSize(I) - 1 do
+            Result := Result + Part(R.MapKey(I, K)) + ': (' + Part(R.MapValue(I, K)) + ')';
+          Result := Result + '}';
+        end;
+      xikArray:
+        begin
+          Result := Result + '[';
+          for K := 0 to R.ArraySize(I) - 1 do
+            Result := Result + '(' + Part(R.ArrayMember(I, K)) + ')';
+          Result := Result + ']';
+        end;
+      xikFunction:
+        Result := Result + R.TypeName(I);
+    else
+      Result := Result + R.TypeName(I) + ' ' + LandrixXmlUtf8ToString(R.StringValueUtf8(I));
+    end;
+  end;
+end;
+
+{ TransformToRaw: the raw result of every entry point, no output
+  property applied, xsl:result-document, errors }
+procedure TestTransformToRaw;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f">' +
+    '<xsl:output method="json" indent="yes" item-separator="|"/>' +
+    '<xsl:template match="/"><xsl:sequence select="doc/@v, 1.5, xs:date(''2026-12-23''), ' +
+    'map { ''a'': (1, 2), ''n'': [doc/x, map { 3: ''z'' }] }"/><e><xsl:value-of select="doc/x"/></e>text' +
+    '<xsl:sequence select="abs#1, f:add#2"/></xsl:template>' +
+    '<xsl:template match="." mode="m"><xsl:param name="p" as="xs:integer" select="0"/>' +
+    '<xsl:sequence select="$p, ."/></xsl:template>' +
+    '<xsl:template name="t"><xsl:param name="p" as="xs:string"/><xsl:sequence select="$p, count(//x)"/></xsl:template>' +
+    '<xsl:template name="empty"/>' +
+    '<xsl:template name="raw"><out><xsl:text disable-output-escaping="yes">&lt;b/&gt;</xsl:text></out></xsl:template>' +
+    '<xsl:template name="secondary"><xsl:result-document href="two.xml" method="xml" indent="no"><two xsl:exclude-result-prefixes="#all"/></xsl:result-document>' +
+    '<xsl:sequence select="1"/></xsl:template>' +
+    '<xsl:template name="principal"><xsl:result-document method="adaptive" build-tree="{''yes''}" item-separator="-">' +
+    '<xsl:sequence select="1, map { ''k'': 2 }"/><p><xsl:text disable-output-escaping="yes">&lt;b/&gt;</xsl:text></p>' +
+    '</xsl:result-document></xsl:template>' +
+    '<xsl:template name="both"><xsl:sequence select="1"/><xsl:result-document><p/></xsl:result-document></xsl:template>' +
+    '<xsl:template name="both2"><xsl:result-document><p/></xsl:result-document><xsl:sequence select="1"/></xsl:template>' +
+    '<xsl:template name="fail"><e><xsl:sequence select="1"/></e><xsl:sequence select="map { ''a'': 1 }"/>' +
+    '<xsl:result-document href="two.xml"><two/></xsl:result-document>' +
+    '<xsl:message>before</xsl:message><xsl:sequence select="error(QName(''urn:f'', ''f:stop''), ''stop'')"/>' +
+    '</xsl:template>' +
+    '<xsl:function name="f:add" visibility="public"><xsl:param name="a" as="xs:integer"/>' +
+    '<xsl:param name="b" as="xs:integer*"/><xsl:sequence select="$a + sum($b), [$b]"/></xsl:function>' +
+    '<xsl:function name="f:doc" visibility="public" as="xs:integer"><xsl:sequence select="''1''"/></xsl:function>' +
+    '<xsl:function name="f:rd" visibility="public"><xsl:result-document href="x.xml"><x/></xsl:result-document>' +
+    '</xsl:function></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  R: TLandrixXmlXPathResult;
+  Local: Integer;
+
+  function Run(ASource: TLandrixXmlXPathTree): string;
+  var
+    Res: TLandrixXmlXPathResult;
+  begin
+    try
+      Res := T.TransformToRaw(ASource);
+      try
+        Result := RawText(Res);
+      finally
+        Res.Free;
+      end;
+    except
+      on E: ELandrixXmlXsltError do
+        Result := 'error ' + E.XPathCode;
+      on E: ELandrixXmlError do
+        if E.Code = xecInvalidArgument then
+          Result := 'invalid argument'
+        else
+          Result := 'other';
+    end;
+  end;
+
+  function RunTemplate(const Name: string): string;
+  begin
+    T.InitialTemplate := U(Name);
+    Result := Run(Source);
+    T.InitialTemplate := '';
+  end;
+
+const
+  Whole = '@v(7), xs:decimal 1.5, xs:date 2026-12-23, {xs:string a: (xs:integer 1, xs:integer 2)' +
+    'xs:string n: ([(<x>(q))({xs:integer 3: (xs:string z)})])}, <e>(q), text(text), function(*), function(*)';
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  R := nil;
+  try
+    Sheet.LoadFromUtf8(U(Sheet1), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc v="7"><x>q</x></doc>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.BaseOutputUri := U('file:///out/one.xml');
+    { the source document }
+    CheckEqualsStr(Whole, Run(Source), 'the source document');
+    { output properties the serialization would reject or use }
+    T.SetOutputProperty(U('build-tree'), U('yes'));
+    T.SetOutputProperty(U('item-separator'), U('#'));
+    CheckEqualsStr(Whole, Run(Source), 'output properties have no effect');
+    T.ClearOutputProperties;
+    { a node of the source is the source's own }
+    R := T.TransformToRaw(Source);
+    Check(R.NodeTree(0, Local) = Source, 'a node of the source document');
+    CheckEqualsUtf8(U('v'), Source.LocalNameUtf8(Local), 'its index');
+    Check(R.NodeTree(4, Local) <> Source, 'a constructed node');
+    R.Free;
+    R := nil;
+    { an initial template }
+    T.SetInitialTemplateParameter(U('p'), U('v'));
+    CheckEqualsStr('xs:string v, xs:integer 1', RunTemplate('t'), 'an initial template');
+    CheckEqualsStr('', RunTemplate('empty'), 'the empty sequence');
+    T.InitialTemplate := U('empty');
+    R := T.TransformToRaw(nil);
+    CheckEquals(0, R.Count, 'the empty sequence: Count');
+    R.Free;
+    R := nil;
+    T.InitialTemplate := '';
+    T.ClearInitialTemplateParameters;
+    { an initial mode and match selection }
+    T.InitialMode := U('m');
+    CheckEqualsStr('xs:integer 0, document(q)', Run(Source), 'an initial mode');
+    T.SetInitialMatchSelectionXPath(U('doc/x, ''s'', map { 1: 2 }, [3]'));
+    T.SetInitialTemplateParameterXPath(U('p'), U('5'));
+    CheckEqualsStr('xs:integer 5, <x>(q), xs:integer 5, xs:string s, xs:integer 5, {xs:integer 1: (xs:integer 2)}, ' +
+      'xs:integer 5, [(xs:integer 3)]', Run(Source), 'an initial match selection');
+    T.SetInitialMatchSelectionXPath(U('()'));
+    CheckEqualsStr('', Run(nil), 'an empty selection without a source');
+    { an initial function }
+    T.InitialFunction := U('{urn:f}add');
+    CheckEqualsStr('invalid argument', Run(nil), 'two entry points');
+    T.InitialMode := '';
+    T.ClearInitialMatchSelection;
+    T.AddFunctionArgument(U('3'));
+    T.AddFunctionArgumentXPath(U('4, 5'));
+    CheckEqualsStr('xs:integer 12, [(xs:integer 4, xs:integer 5)]', Run(nil), 'an initial function');
+    T.ClearFunctionArguments;
+    CheckEqualsStr('error XTDE0041', Run(nil), 'no function of this arity');
+    T.InitialFunction := U('{urn:f}doc');
+    CheckEqualsStr('error XTTE0780', Run(nil), 'the declared type of the result');
+    T.InitialFunction := U('{urn:f}rd');
+    CheckEqualsStr('error XTDE1480', Run(nil), 'xsl:result-document in an initial function');
+    T.InitialFunction := '';
+    { disable-output-escaping: nothing is serialized }
+    CheckEqualsStr('<out>(<b/>)', RunTemplate('raw'), 'disable-output-escaping');
+    { result documents }
+    CheckEqualsStr('xs:integer 1', RunTemplate('secondary'), 'a secondary result document');
+    CheckEquals(1, T.ResultDocumentCount, 'it is in ResultDocuments');
+    CheckEqualsUtf8(U('<?xml version="1.0" encoding="UTF-8"?><two/>'), T.ResultDocuments[0].SerializeToUtf8,
+      'with its output properties');
+    CheckEqualsStr('xs:integer 1, {xs:string k: (xs:integer 2)}, <p>(<b/>)', RunTemplate('principal'),
+      'the principal result of xsl:result-document');
+    CheckEquals(0, T.ResultDocumentCount, 'it is no secondary one');
+    CheckEqualsStr('error XTDE1490', RunTemplate('both'), 'templates, then xsl:result-document');
+    CheckEqualsStr('error XTDE1490', RunTemplate('both2'), 'xsl:result-document, then templates');
+    { an error in the middle of the run }
+    CheckEqualsStr('error Q{urn:f}stop', RunTemplate('fail'), 'an error');
+    CheckEquals(1, T.MessageCount, 'its messages');
+    CheckEquals(0, T.ResultDocumentCount, 'no result documents after an error');
+    CheckEqualsStr('error XTDE0040', RunTemplate('none'), 'no such template');
+    CheckEqualsStr('error XTDE0040', Run(nil), 'no entry point');
+    { the other forms of the result again }
+    T.SetOutputProperty(U('method'), U('adaptive'));
+    T.InitialTemplate := U('secondary');
+    CheckEqualsUtf8(U('1'), T.TransformToUtf8(Source), 'TransformToUtf8 afterwards');
+  finally
+    R.Free;
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ The lifetime of raw results: after other runs, also failed ones, after
+  the transformer, the stylesheet and the resolver are freed, in any
+  order of freeing; what the run cached (documents, keys, accumulators,
+  global variables, parsed XML, a stripped source) }
+procedure TestRawLifetime;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f">' +
+    '<xsl:strip-space elements="*"/><xsl:param name="p" select="1"/><xsl:param name="tree"/>' +
+    '<xsl:mode use-accumulators="#all"/><xsl:key name="k" match="x" use="@id"/>' +
+    '<xsl:accumulator name="n" initial-value="0"><xsl:accumulator-rule match="x" select="$value + 1"/></xsl:accumulator>' +
+    '<xsl:variable name="g" as="element()*"><g><xsl:value-of select="$p"/></g></xsl:variable>' +
+    '<xsl:function name="f:add" as="xs:integer"><xsl:param name="a"/><xsl:sequence select="$a + $p"/></xsl:function>' +
+    '<xsl:template match="/"><xsl:if test="$p = 3"><xsl:sequence select="$g, doc(''in.xml''), 1 idiv 0"/></xsl:if>' +
+    '<xsl:variable name="c" select="$g"/>' +
+    '<xsl:sequence select="map { ''source'': key(''k'', ''2''), ''doc'': doc(''in.xml'')/d/i, ''global'': $g, ' +
+    '''parsed'': parse-xml(''&lt;q>r&lt;/q>'')/q, ''count'': accumulator-after(''n''), ''tree'': $tree/*, ' +
+    '''functions'': [f:add#1, function($a) { $a + count($c) + f:add(1) }, abs#1, f:add(?), key(''k'', ?)] }, $g, *"/>' +
+    '</xsl:template></xsl:stylesheet>';
+  Spaced = '<doc>'#10'  <x id="1">a</x>'#10'  <x id="2">b</x>'#10'</doc>';
+
+  function Want(const P: string): string;
+  begin
+    Result := '{xs:string source: (<x>(b))xs:string doc: (<i>(D))xs:string global: (<g>(' + P + '))' +
+      'xs:string parsed: (<q>(r))xs:string count: (xs:integer 2)xs:string tree: (<given>(G))' +
+      'xs:string functions: ([(function(*))(function(*))(function(*))(function(*))(function(*))])}, ' +
+      '<g>(' + P + '), <doc>(ab)';
+  end;
+
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Resolver: TLandrixXmlXsltResolver;
+  Source, Given: TLandrixXmlXPathTree;
+  First, Second, Value, Member: TLandrixXmlXPathResult;
+  Local, Order: Integer;
+begin
+  for Order := 0 to 2 do
+  begin
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    Resolver := TLandrixXmlXsltResolver.Create;
+    Source := TLandrixXmlXPathTree.Create;
+    Given := TLandrixXmlXPathTree.Create;
+    T := nil;
+    First := nil;
+    Second := nil;
+    Value := nil;
+    Member := nil;
+    try
+      Resolver.AddUtf8(U('file:///s/in.xml'), U('<d><i>D</i></d>'));
+      Sheet.LoadFromUtf8(U(Sheet1), U('file:///s/main.xsl'), Resolver);
+      Source.LoadFromUtf8(U(Spaced));
+      Given.LoadFromUtf8(U('<given>G</given>'));
+      T := TLandrixXmlXsltTransformer.Create(Sheet);
+      T.Resolver := Resolver;
+      T.SetParameterTree(U('tree'), Given);
+      First := T.TransformToRaw(Source);
+      T.SetParameterXPath(U('p'), U('2'));
+      Second := T.TransformToRaw(Source);
+      { a run that fails after it has made trees, one of another kind }
+      T.SetParameterXPath(U('p'), U('3'));
+      try
+        T.TransformToRaw(Source).Free;
+        FailNotRaised('a division by zero');
+      except
+        on E: ELandrixXmlXsltError do
+          CheckEqualsStr('FOAR0001', E.XPathCode, 'a run that fails');
+      end;
+      CheckEqualsStr(Want('1'), RawText(First), 'the first result after other runs');
+      if Order = 0 then
+      begin
+        { the results before the transformer }
+        First.Free;
+        First := nil;
+        CheckEqualsStr(Want('2'), RawText(Second), 'the second result, the first one freed');
+        Second.Free;
+        Second := nil;
+        T.SetParameterXPath(U('p'), U('4'));
+        First := T.TransformToRaw(Source);
+        CheckEqualsStr(Want('4'), RawText(First), 'another run, all results freed');
+        Continue;
+      end;
+      T.Free;
+      T := nil;
+      Sheet.Free;
+      Sheet := nil;
+      Resolver.Free;
+      Resolver := nil;
+      CheckEqualsStr(Want('1'), RawText(First), 'the first result, the transformer and stylesheet freed');
+      CheckEqualsStr(Want('2'), RawText(Second), 'the second result, the transformer and stylesheet freed');
+      { xsl:strip-space: the nodes are those of the run's copy }
+      Check((First.NodeTree(2, Local) <> Source) and (First.NodeTree(2, Local) <> nil), 'the stripped source');
+      Check(First.NodeTree(2, Local) <> Second.NodeTree(2, Local), 'each run has its own');
+      if Order = 1 then
+      begin
+        { a part keeps the run alive }
+        Value := First.MapValue(0, 6);
+        First.Free;
+        First := nil;
+        Member := Value.ArrayMember(0, 1);
+        Value.Free;
+        Value := nil;
+        CheckEqualsStr('function(*)', RawText(Member), 'a member of a value of a freed result');
+        Member.Free;
+        Member := nil;
+        Value := Second.MapValue(0, 2);
+        Second.Free;
+        Second := nil;
+        CheckEqualsStr('<g>(2)', RawText(Value), 'a value of a freed result');
+      end
+      else
+      begin
+        { the parts first }
+        Value := First.MapValue(0, 3);
+        Value.Free;
+        Value := nil;
+        Second.Free;
+        Second := nil;
+        CheckEqualsStr(Want('1'), RawText(First), 'the first result, the second one and a part freed');
+        { the caller's trees are not touched when a result is freed }
+        Source.Free;
+        Source := nil;
+        Given.Free;
+        Given := nil;
+      end;
+    finally
+      Member.Free;
+      Value.Free;
+      Second.Free;
+      First.Free;
+      T.Free;
+      Given.Free;
+      Source.Free;
+      Resolver.Free;
+      Sheet.Free;
+    end;
+  end;
+end;
+
+{ the example of the README (Transforming with XSLT, the raw result) }
+procedure TestRawExample;
+const
+  TotalsXsl = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'xmlns:t="urn:totals"><xsl:function name="t:totals" visibility="public"><xsl:param name="order"/>' +
+    '<xsl:sequence select="map { ''count'': count($order//Item), ''sum'': sum($order//Qty/xs:decimal(.)) }" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema"/></xsl:function></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  Raw, Key, Value: TLandrixXmlXPathResult;
+  I: Integer;
+  Lines: string;
+begin
+  Lines := '';
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  Raw := nil;
+  try
+    Sheet.LoadFromUtf8(LandrixXmlStringToUtf8(TotalsXsl), '');
+    Source.LoadFromUtf8(U('<Order><Item><Qty>2</Qty></Item><Item><Qty>1.5</Qty></Item></Order>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.InitialFunction := '{urn:totals}totals';
+    T.AddFunctionArgumentTree(Source);
+    Raw := T.TransformToRaw(nil);
+    for I := 0 to Raw.MapSize(0) - 1 do
+    begin
+      Key := Raw.MapKey(0, I);
+      Value := Raw.MapValue(0, I);
+      try
+        Lines := Lines + LandrixXmlUtf8ToString(Key.StringValueUtf8(0)) + ': ' +
+          LandrixXmlUtf8ToString(Value.StringValueUtf8(0)) + ' ' + Value.TypeName(0) + ';';
+      finally
+        Value.Free;
+        Key.Free;
+      end;
+    end;
+  finally
+    Raw.Free;
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+  CheckEqualsStr('count: 2 xs:integer;sum: 3.5 xs:decimal;', Lines, 'the entries of the map');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.Invocation', TestInvocation);
@@ -4242,6 +4647,9 @@ begin
   RegisterTest('Xslt.Assertions', TestAssertions);
   RegisterTest('Xslt.GlobalContextItem', TestGlobalContextItem);
   RegisterTest('Xslt.RawOutput', TestRawOutput);
+  RegisterTest('Xslt.TransformToRaw', TestTransformToRaw);
+  RegisterTest('Xslt.RawLifetime', TestRawLifetime);
+  RegisterTest('Xslt.RawExample', TestRawExample);
   RegisterTest('Xslt.Rejected', TestRejected);
   RegisterTest('Xslt.RawUnsupported', TestRawUnsupported);
   RegisterTest('Xslt.NumberFormatUnsupported', TestNumberFormatUnsupported);

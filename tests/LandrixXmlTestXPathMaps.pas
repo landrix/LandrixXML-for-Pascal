@@ -2251,6 +2251,212 @@ begin
   end;
 end;
 
+{ TLandrixXmlXPathResult: every item kind, nodes of several trees with
+  NodeTree, maps and arrays read entry by entry and nested, the errors,
+  and what a result needs after its evaluation }
+procedure TestResultAccess;
+var
+  F: TFixture;
+  Doc, Later: TLandrixXmlXPathTree;
+  R, Inner, Value, Member: TLandrixXmlXPathResult;
+  I, Local: Integer;
+  Ok: Boolean;
+
+  function Evaluate(const Expr: string): TLandrixXmlXPathResult;
+  var
+    X: TLandrixXmlXPathExpression;
+  begin
+    X := TLandrixXmlXPathExpression.Create(U(Expr), F.Context);
+    try
+      Result := F.Evaluator.Evaluate(X, 0);
+    finally
+      X.Free;
+    end;
+  end;
+
+  { the items of a result as text: the type name and the string value }
+  function Items(Res: TLandrixXmlXPathResult): string;
+  var
+    K: Integer;
+  begin
+    Result := '';
+    for K := 0 to Res.Count - 1 do
+    begin
+      if K > 0 then
+        Result := Result + ', ';
+      Result := Result + Res.TypeName(K);
+      if not (Res.Kind[K] in LandrixXmlXPathFunctionItemKinds) then
+        Result := Result + ' ' + LandrixXmlUtf8ToString(Res.StringValueUtf8(K));
+    end;
+  end;
+
+  { Items of a part, which is freed }
+  function Part(Res: TLandrixXmlXPathResult): string;
+  begin
+    try
+      Result := Items(Res);
+    finally
+      Res.Free;
+    end;
+  end;
+
+  { the error of the accessor What of Res }
+  function ErrorOf(Res: TLandrixXmlXPathResult; What, A, B: Integer): string;
+  var
+    N: Integer;
+  begin
+    Result := 'none';
+    try
+      case What of
+        0: Res.NodeTree(A, N);
+        1: Res.MapSize(A);
+        2: Res.MapKey(A, B).Free;
+        3: Res.MapValue(A, B).Free;
+        4: Res.ArraySize(A);
+        5: Res.ArrayMember(A, B).Free;
+        6: Res.TypeName(A);
+        7: Res.StringValueUtf8(A);
+        8: Check(Res.Kind[A] = xikNone, 'not reached');
+        9: Check(Res.Node[A] = 0, 'not reached');
+      end;
+    except
+      on E: ELandrixXmlXPathError do
+        Result := E.XPathCode;
+      on E: ELandrixXmlError do
+        if E.Code = xecInvalidArgument then
+          Result := 'invalid argument'
+        else
+          Result := 'other';
+    end;
+  end;
+
+begin
+  F := TFixture.Create;
+  Doc := TLandrixXmlXPathTree.Create;
+  Later := TLandrixXmlXPathTree.Create;
+  R := nil;
+  Inner := nil;
+  Value := nil;
+  Member := nil;
+  try
+    Doc.LoadFromUtf8(U('<d><e>x</e></d>'));
+    Later.LoadFromUtf8(U('<later/>'));
+    F.Evaluator.AddDocument(U('urn:d'), Doc);
+    R := Evaluate('/r/b, doc(''urn:d'')/d/e, map { ''k'': (1, /r/a), 2.5: [], ''m'': map { ''x'': [10, (), ' +
+      '(20, doc(''urn:d'')//e)] } }, [/r/a, (), ''s''], xs:anyURI(''u''), abs#1');
+    CheckEqualsStr('node() 2, node() x, map(*), array(*), xs:anyURI u, function(*)', Items(R), 'the items');
+    { nodes: the tree and the index in it }
+    Check(R.NodeTree(0, Local) = F.Tree, 'a node of the evaluator''s tree');
+    CheckEquals(R.Node[0], Local, 'its index');
+    CheckEqualsUtf8(U('b'), F.Tree.LocalNameUtf8(Local), 'its name');
+    Check(R.NodeTree(1, Local) = Doc, 'a node of an added document');
+    CheckEqualsUtf8(U('e'), Doc.LocalNameUtf8(Local), 'its name in that tree');
+    Check(R.Node[1] > Local, 'Node numbers all trees');
+    for I := 2 to 5 do
+    begin
+      Check(R.NodeTree(I, Local) = nil, 'no node: no tree');
+      CheckEquals(-1, Local, 'no node: -1');
+    end;
+    { a map: its entries in their order }
+    CheckEquals(3, R.MapSize(2), 'MapSize');
+    CheckEqualsStr('xs:string k', Part(R.MapKey(2, 0)), 'the first key');
+    CheckEqualsStr('xs:decimal 2.5', Part(R.MapKey(2, 1)), 'the second key');
+    CheckEqualsStr('xs:integer 1, node() 1', Part(R.MapValue(2, 0)), 'the value of the first entry');
+    CheckEqualsStr('array(*)', Part(R.MapValue(2, 1)), 'the value of the second entry');
+    { an array }
+    CheckEquals(3, R.ArraySize(3), 'ArraySize');
+    CheckEqualsStr('node() 1', Part(R.ArrayMember(3, 0)), 'the first member');
+    CheckEqualsStr('', Part(R.ArrayMember(3, 1)), 'an empty member');
+    CheckEqualsStr('xs:string s', Part(R.ArrayMember(3, 2)), 'the last member');
+    { a wrong index and an item of another kind }
+    for I := 0 to 9 do
+    begin
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, -1, 0), 'the index -1, accessor ' + IntToStr(I));
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, 6, 0), 'the index Count, accessor ' + IntToStr(I));
+    end;
+    for I := 1 to 3 do
+    begin
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, 0, 0), 'a node as a map, accessor ' + IntToStr(I));
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, 3, 0), 'an array as a map, accessor ' + IntToStr(I));
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, 5, 0), 'a function as a map, accessor ' + IntToStr(I));
+    end;
+    for I := 4 to 5 do
+    begin
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, 4, 0), 'an atomic value as an array, accessor ' + IntToStr(I));
+      CheckEqualsStr('invalid argument', ErrorOf(R, I, 2, 0), 'a map as an array, accessor ' + IntToStr(I));
+    end;
+    CheckEqualsStr('invalid argument', ErrorOf(R, 2, 2, -1), 'MapKey, entry -1');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 2, 2, 3), 'MapKey, entry MapSize');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 3, 2, 3), 'MapValue, entry MapSize');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 5, 3, -1), 'ArrayMember, member -1');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 5, 3, 3), 'ArrayMember, member ArraySize');
+    { nested, each result read after the one it comes from is freed, and
+      after the evaluator got another document }
+    Inner := R.MapValue(2, 2);
+    R.Free;
+    R := nil;
+    F.Evaluator.AddDocument(U('urn:later'), Later);
+    Value := Inner.MapValue(0, 0);
+    Inner.Free;
+    Inner := nil;
+    CheckEquals(3, Value.ArraySize(0), 'the nested array');
+    Member := Value.ArrayMember(0, 2);
+    Value.Free;
+    Value := nil;
+    CheckEqualsStr('xs:integer 20, node() x', Items(Member), 'its last member');
+    Check(Member.NodeTree(1, Local) = Doc, 'a node in it: its tree');
+    CheckEqualsUtf8(U('e'), Doc.LocalNameUtf8(Local), 'a node in it: its index');
+    Member.Free;
+    Member := nil;
+    { a map with a node of a dynamic context the evaluator had before }
+    F.Evaluator.BindValue(F.SlotM, F.Value('map { 1: /r }, map { 1: 2 }'));
+    F.Evaluator.AddTextResource(U('urn:t'), U('t'));
+    R := Evaluate('$m');
+    CheckEqualsStr('FOER0000', ErrorOf(R, 1, 0, 0), 'MapSize: the dynamic context has changed');
+    CheckEqualsStr('FOER0000', ErrorOf(R, 3, 0, 0), 'MapValue: the dynamic context has changed');
+    CheckEqualsStr('xs:integer 2', Part(R.MapValue(1, 0)), 'a map of atomic values');
+    R.Free;
+    R := nil;
+    F.Evaluator.BindValue(F.SlotM, LandrixXmlXPathEmpty);
+    { large ones, two maps read in turn }
+    R := Evaluate('map:merge((1 to 300) ! map { . : . * 2 }), map { ''a'': ''b'' }, array { 1 to 300 }, map { }, []');
+    CheckEquals(300, R.MapSize(0), 'a large map');
+    CheckEquals(300, R.ArraySize(2), 'a large array');
+    Ok := True;
+    for I := 0 to 299 do
+      Ok := Ok and (Part(R.MapKey(0, I)) = 'xs:integer ' + IntToStr(I + 1)) and
+        (Part(R.MapValue(1, 0)) = 'xs:string b') and
+        (Part(R.MapValue(0, I)) = 'xs:integer ' + IntToStr(2 * I + 2)) and
+        (Part(R.ArrayMember(2, I)) = 'xs:integer ' + IntToStr(I + 1));
+    Check(Ok, 'their entries and members in order');
+    CheckEquals(0, R.MapSize(3), 'the empty map');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 3, 3, 0), 'the empty map has no entry');
+    CheckEquals(0, R.ArraySize(4), 'the empty array');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 5, 4, 0), 'the empty array has no member');
+    R.Free;
+    R := nil;
+    R := Evaluate('()');
+    CheckEquals(0, R.Count, 'the empty sequence');
+    CheckEqualsStr('invalid argument', ErrorOf(R, 8, 0, 0), 'the empty sequence has no item');
+    R.Free;
+    R := nil;
+    { the evaluator freed first: the tree is enough for its nodes }
+    R := Evaluate('map { ''n'': /r/b }, 1 to 2');
+    F.Evaluator.Free;
+    F.Evaluator := nil;
+    CheckEqualsStr('node() 2', Part(R.MapValue(0, 0)), 'after the evaluator is freed');
+    CheckEqualsStr('map(*), xs:integer 1, xs:integer 2', Items(R), 'after the evaluator is freed: the items');
+  finally
+    Member.Free;
+    Value.Free;
+    Inner.Free;
+    R.Free;
+    F.Free;
+    Later.Free;
+    Doc.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPathMaps.SameKey', TestSameKey);
@@ -2264,6 +2470,7 @@ begin
   RegisterTest('XPathMaps.SharedMatch', TestSharedMatch);
   RegisterTest('XPathMaps.SharedDeepEqual', TestSharedDeepEqual);
   RegisterTest('XPathMaps.Guards', TestGuards);
+  RegisterTest('XPathMaps.ResultAccess', TestResultAccess);
   RegisterTest('XPathMaps.Owners', TestOwners);
   RegisterTest('XPathMaps.ArrayStorage', TestArrayStorage);
   RegisterTest('XPathMaps.LargeArrays', TestLargeArrays);

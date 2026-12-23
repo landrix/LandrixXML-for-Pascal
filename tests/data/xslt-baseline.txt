@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 14; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 15; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -2802,8 +2802,27 @@ include/include-0701 pass
 include/include-0702c pass
 include/include-0801 pass
 initial-function/initial-function-001 pass
+initial-function/initial-function-002 pass
+initial-function/initial-function-100a pass
+initial-function/initial-function-100b pass
+initial-function/initial-function-100c pass
+initial-function/initial-function-100d pass
+initial-function/initial-function-100e pass
+initial-function/initial-function-100f pass
+initial-function/initial-function-100g pass
+initial-function/initial-function-100h pass
+initial-function/initial-function-100i pass
+initial-function/initial-function-101a pass
+initial-function/initial-function-101b pass
+initial-function/initial-function-101c pass
+initial-function/initial-function-101d pass
+initial-function/initial-function-101e pass
+initial-function/initial-function-101f pass
+initial-function/initial-function-101g pass
+initial-function/initial-function-101h pass
 initial-function/initial-function-102a pass
 initial-function/initial-function-102b pass
+initial-function/initial-function-102c pass
 initial-function/initial-function-102d pass
 initial-function/initial-function-102e pass
 initial-function/initial-function-102f pass

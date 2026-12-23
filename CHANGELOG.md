@@ -9,6 +9,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `TLandrixXmlXsltTransformer.TransformToRaw(Source)`: the raw principal
+  result (XSLT 3.0 section 2.3.6) as a `TLandrixXmlXPathResult`, for
+  every entry point: nodes, atomic values with their types, maps, arrays
+  and functions, neither serialized nor built into a tree; output
+  properties are not applied. The result keeps what the run made until
+  it is freed: the transformer and the stylesheet may be freed before,
+  and a further run does not change it. The trees the caller gave are
+  borrowed (see the README).
+- `TLandrixXmlXPathResult` (also the result of
+  `TLandrixXmlXPathEvaluator.Evaluate`) has `NodeTree` (the tree of a
+  node and its index there), `MapSize`, `MapKey`, `MapValue`,
+  `ArraySize` and `ArrayMember`.
+- The W3C XSLT test runner checks the raw result of an initial function
+  (harness 15; 19 cases more pass).
 - XSLT: `xsl:apply-templates` takes any items, also atomic values, maps,
   arrays and functions, with the built-in rules of XSLT 3.0 (section
   6.7), and so does the initial match selection
@@ -275,6 +289,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- An index out of range in `Kind`, `Node`, `TypeName` and
+  `StringValueUtf8` of `TLandrixXmlXPathResult` raises `ELandrixXmlError`
+  (`xecInvalidArgument`); before, it was not checked.
 - **XSLT 3.0:** the XSLT units now are an XSLT 3.0 processor (without
   streaming and schema awareness, see the README), as Saxon is: one
   processor for every stylesheet, also for `version="2.0"`; only a

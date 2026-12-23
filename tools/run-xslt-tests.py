@@ -49,8 +49,13 @@ normalizing white space), error (the code as an expanded name, a prefix
 resolved in the catalog, or any), assert-serialization-error
 (as error: the helper serializes the result, so the code of a serialization
 error is the error of the run), all-of, any-of,
-not, assert-result-document (the same assertions on a result document).
-The others (messages, warnings, typed results) count as
+not, assert-result-document (the same assertions on a result document);
+for a case with an initial function also assert-eq, assert-count,
+assert-deep-eq and assert-type on its raw result
+(TLandrixXmlXsltTransformer.TransformToRaw), evaluated by the engine
+itself with $result bound to the items (a result with nodes at its top
+cannot be checked: fail; no case with one of these assertions has one).
+The others (messages, warnings, typed results of other entry points) count as
 assertion-unsupported, and so does a case that passes only if the
 assertions this library's XPath cannot evaluate (XPST0003, XPST0010:
 the namespace axis) are taken as true.
@@ -104,7 +109,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "14"
+HARNESS_VERSION = "15"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -132,6 +137,10 @@ ACCIDENTAL = {}
 SUPPORTED_ASSERTIONS = {"assert", "assert-xml", "assert-string-value", "serialization-matches",
                         "assert-serialization", "error", "assert-serialization-error", "all-of",
                         "any-of", "not", "assert-result-document"}
+# the assertions on the raw result of an initial function and the XPath
+# expression each stands for (catalog-schema.xsd)
+RAW_ASSERTIONS = {"assert-eq": "$result eq (%s)", "assert-deep-eq": "deep-equal($result, (%s))",
+                  "assert-type": "$result instance of %s", "assert-count": "count($result) eq %s"}
 
 
 def qt3_module():
@@ -386,10 +395,12 @@ def environment_problem(env, case):
     return None
 
 
-def assertion_problem(el):
+def assertion_problem(el, raw):
+    """the first assertion under el the harness cannot check, or None (raw:
+    those of RAW_ASSERTIONS can be checked)"""
     for e in el.iter():
         tag = local(e)
-        if tag != "result" and tag not in SUPPORTED_ASSERTIONS:
+        if tag != "result" and tag not in SUPPORTED_ASSERTIONS and not (raw and tag in RAW_ASSERTIONS):
             return tag
     return None
 
@@ -517,7 +528,7 @@ def plan(case, el, set_deps, envs):
         case.template = "{http://www.w3.org/1999/XSL/Transform}initial-template"
     if case.result is None:
         return "no result"
-    problem = assertion_problem(case.result)
+    problem = assertion_problem(case.result, case.function is not None)
     if problem:
         case.outcome = "assertion-unsupported"
         return None
@@ -541,6 +552,11 @@ def result_documents(el):
     return [e for e in el.iter() if local(e) == "assert-result-document"]
 
 
+def raw_assertions(el):
+    """the assertions under el on the raw principal result"""
+    return [e for e in walk(el) if local(e) in RAW_ASSERTIONS]
+
+
 def needs(el, top=True):
     """(serialize, xml, checks): what the assertions under el need (xml: the
     result as plain XML, for assert-xml)."""
@@ -559,7 +575,7 @@ def needs(el, top=True):
             checks.append(e)
         elif tag == "assert-string-value":
             checks.append(None)
-    if top and not checks and not xml:
+    if top and not checks and not xml and not raw_assertions(el):
         # an expected error (also one of serialization) needs a run as well
         serialize = True
     return serialize, xml, checks
@@ -603,10 +619,11 @@ def run_case(exe, case):
     for d in result_documents(case.result):
         d_serialize, d_xml, d_checks = needs(d, top=False)
         docs.append((d, urllib.parse.urljoin(base_output, d.get("uri") or ""), d_serialize, d_xml, d_checks))
+    raws = raw_assertions(case.result)
     namespaces = {}
     for _, _, ns, _ in case.params:
         namespaces.update(ns)
-    for e in checks + [c for doc in docs for c in doc[4]]:
+    for e in checks + raws + [c for doc in docs for c in doc[4]]:
         if e is not None:
             namespaces.update(e.ns)
     for prefix, uri in sorted(namespaces.items()):
@@ -625,6 +642,8 @@ def run_case(exe, case):
         expressions_text = [(e.text or "").strip() for e in expressions]
     for x in expressions_text:
         lines.append("check " + esc(x))
+    for e in raws:
+        lines.append("rawcheck " + esc(RAW_ASSERTIONS[local(e)] % (e.text or "").strip()))
     lines.append("output " + esc(base_output))
     if case.assertions:
         lines.append("assertions")
@@ -659,7 +678,7 @@ def run_case(exe, case):
         return {"harness": "timeout"}
     if not os.path.exists(stem + ".res"):
         return {"harness": "no result file (exit code %d)" % run.returncode}
-    r = {"checks": {}, "expressions": expressions, "docs": {}}
+    r = {"checks": {}, "expressions": expressions, "raw_checks": {}, "raws": raws, "docs": {}}
     subs = {}
     for n, (d, d_stem, d_expressions) in enumerate(doc_info, 1):
         subs[n] = {"checks": {}, "expressions": d_expressions, "found": False, "stem": d_stem}
@@ -688,6 +707,9 @@ def run_case(exe, case):
             elif head == "check":
                 n, _, value = rest.partition(" ")
                 r["checks"][int(n)] = value
+            elif head == "rawcheck":
+                n, _, value = rest.partition(" ")
+                r["raw_checks"][int(n)] = value
             elif head in ("rdoc", "rserialized", "rxml", "rstring", "rcheck", "rerror"):
                 n, _, value = rest.partition(" ")
                 sub = subs.get(int(n))
@@ -804,6 +826,8 @@ def check(el, r, case):
     if tag == "assert":
         i = r["expressions"].index(el) + 1
         return r["checks"].get(i) == "true"
+    if tag in RAW_ASSERTIONS:
+        return r["raw_checks"].get(r["raws"].index(el) + 1) == "true"
     if tag == "assert-string-value":
         if "string" not in r:
             return False

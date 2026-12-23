@@ -321,7 +321,20 @@ end;
 
 `Evaluate` returns the items (nodes and atomic values) as a
 `TLandrixXmlXPathResult`; `EvaluateBoolean` and `EvaluateSequence` are
-the other forms. An expression is compiled once and can be evaluated
+the other forms. The result gives the items by index, from 0: `Kind`,
+`TypeName`, `StringValueUtf8`, `NodeTree` (the tree of a node and its
+index there), `MapSize`, `MapKey` and `MapValue`, `ArraySize` and
+`ArrayMember`. A key, value or member is a `TLandrixXmlXPathResult` of
+its own, which the caller frees; it stays valid when the result it comes
+from is freed. An index out of range, or a map or array accessor on an
+item of another kind, raises `ELandrixXmlError` (`xecInvalidArgument`);
+`NodeTree` gives `nil` for an item that is no node. Trees are not
+copied: results with nodes need the evaluator's tree and the trees added
+to it, all unchanged, and, for nodes the expression made (`parse-xml()`,
+`json-to-xml()`), the evaluator.
+`StringValueUtf8`
+of an `xs:QName` is its lexical form; its namespace URI is not available
+there. An expression is compiled once and can be evaluated
 any number of times; errors raise `ELandrixXmlXPathError` with the XPath
 error code: `XPathCode` is the local name of a W3C code (`FORG0001`)
 and the EQName of every other code, `Q{urn:my}stop` for
@@ -353,6 +366,34 @@ finally
   Source.Free;
   Sheet.Free;
 end;
+```
+
+`TransformToRaw` gives the items of the result instead, neither
+serialized nor built into a tree, so that a stylesheet can return a map
+or typed values. Here the stylesheet has a public function
+`t:totals` (namespace `urn:totals`) that returns a map with the entries
+`count` and `sum`:
+
+```pascal
+T.InitialFunction := '{urn:totals}totals';
+T.AddFunctionArgumentTree(Source);
+Raw := T.TransformToRaw(nil);               { a TLandrixXmlXPathResult, one item: the map }
+try
+  for I := 0 to Raw.MapSize(0) - 1 do
+  begin
+    Key := Raw.MapKey(0, I);
+    Value := Raw.MapValue(0, I);
+    try
+      Lines := Lines + LandrixXmlUtf8ToString(Key.StringValueUtf8(0)) + ': ' +
+        LandrixXmlUtf8ToString(Value.StringValueUtf8(0)) + ' ' + Value.TypeName(0) + ';';
+    finally
+      Value.Free;
+      Key.Free;
+    end;
+  end;
+finally
+  Raw.Free;
+end;                                        { count: 2 xs:integer;sum: 3.5 xs:decimal; }
 ```
 
 What the XSLT units support is described under [XSLT](#xslt).
@@ -1033,7 +1074,32 @@ call, in temporary output state (`xsl:result-document` is `XTDE1480`,
 `Transform` and `TransformToUtf8` serialize it as `xsl:output` says
 (the `json` and `adaptive` methods the raw result), `TransformToTree`
 builds a tree of it (adjacent atomic values separated by a space, or
-by the `item-separator` when one is set).
+by the `item-separator` when one is set), `TransformToRaw` gives its
+items.
+`TransformToRaw` works for every entry point and gives the raw principal
+result (XSLT 3.0 section 2.3.6) as a `TLandrixXmlXPathResult`, which the
+caller frees; the empty sequence is a result with `Count` 0.
+`xsl:output` and `SetOutputProperty` (also `item-separator` and
+`build-tree`) have no effect on it. The output properties of an
+`xsl:result-document` that makes the principal result are not applied,
+but still evaluated and checked (`XTDE0030`; `FODC0002` for a
+`parameter-document` that cannot be read). `disable-output-escaping` in
+the principal result is ignored; elsewhere (temporary trees, sequences,
+the result of a template with an `as` attribute) it is treated as in
+every run, see above. Other result documents are in
+`ResultDocuments` as after every run.
+The result, and every one made from it with `MapKey`, `MapValue` and
+`ArrayMember`, keeps what the run made (constructed nodes, documents it
+read) until the last of them is freed, in any order. The transformer, the
+stylesheet and the resolver may be freed before, and a further run, also
+one that fails, does not change it. Only the trees the caller gave (the
+source document, those of parameters and arguments) are borrowed: they
+must live and stay unchanged as long as the results of the run are used.
+When the stylesheet has `xsl:strip-space`, the nodes of the source
+document are those of the run's copy without this white space, so
+`NodeTree` is not the caller's tree then. A function item is visible
+(`Kind`, `TypeName`) but cannot be called. One thread at a time may use
+a result and those made from it.
 `SetInitialTemplateParameter`, `SetInitialTemplateParameterTree` and
 `SetInitialTemplateParameterXPath` (name, value and `Tunnel`, default
 false; `ClearInitialTemplateParameters`) give parameters to the initial
@@ -1235,9 +1301,10 @@ templates, tunnel parameters and `xsl:iterate`), and as functions called
 in keys, sort and grouping keys and `xsl:number value`. A closure keeps
 the values it uses, also those of a template's local variables after the
 template returned and those of global variables in every run. A function
-item is never part of a result: in element content and in a temporary
-tree it raises `XTDE0450`, at the top of the principal result or of an
-`xsl:result-document` `SENR0001` (unless the output method is `json` or
+item is never part of a result tree: in element content and in a temporary
+tree it raises `XTDE0450`, at the top of the principal result (not with `TransformToRaw`) or of an
+`xsl:result-document` `SENR0001` (`XTDE0450` with an `item-separator`;
+neither if the output method is `json` or
 `adaptive`, which serialize the raw result, see above), and where it is atomized
 (`xsl:value-of`, attribute value templates, `xsl:attribute`,
 `xsl:comment`, `xsl:processing-instruction`, sort and grouping keys,
@@ -1246,8 +1313,9 @@ tree it raises `XTDE0450`, at the top of the principal result or of an
 its text is the function's name and arity (`fn:abs#1` for a built-in,
 `f:x#1` for a stylesheet function, `function#2` for an inline function),
 after an atomic value or another function item with a space; in an element
-inside the message it is `XTDE0450`. Function items do not leave
-a run: the API gives trees, text and messages only. A parameter set with
+inside the message it is `XTDE0450`. Function items leave
+a run only in the result of `TransformToRaw`, where they can be seen but
+not called. A parameter set with
 `SetParameterXPath` may be one (evaluated anew in each run). A global
 variable is not in scope in its own declaration (`XPST0008`, as the W3C
 XSLT test suite expects).
@@ -2773,16 +2841,16 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  7,483 of them pass and 11 more raise an error where one is expected,
+  7,502 of them pass and 11 more raise an error where one is expected,
   but with another code. 91 use an instruction or option that is not
   supported and are rejected as
-  such, and 58 expect a result the harness cannot check (an assertion on
-  messages or warnings, or on the type of a
-  result, which are not run, an assertion on the raw result of an
-  initial function (`assert-eq`, `assert-count`, `assert-deep-eq`,
-  `assert-type`), which the transformer gives only serialized or as a tree, or an assertion on the namespace axis, which
-  the library's XPath does not have; such a case counts only if its other
-  assertions pass). The test set `unicode-90` is left out: its cases never pass
+  such, and 39 expect a result the harness cannot check (an assertion on
+  messages or warnings, or on the type of a result of another entry point
+  than an initial function, which are not run, or an assertion on the
+  namespace axis, which the library's XPath does not have; such a case
+  counts only if its other assertions pass). The assertions on the raw
+  result of an initial function (`assert-eq`, `assert-count`,
+  `assert-deep-eq`, `assert-type`) are checked with `TransformToRaw`. The test set `unicode-90` is left out: its cases never pass
   the parameter the stylesheet needs. The passing cases are a baseline
   for the CI.
 - The [W3C XML Schema Test Suite](https://github.com/w3c/xsdtests)

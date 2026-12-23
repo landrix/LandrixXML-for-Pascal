@@ -2845,7 +2845,9 @@ end;
 
 { --- the evaluator and maps and arrays ---------------------------------------- }
 
-procedure TLandrixXmlXPathEvaluator.CheckContainer(const Item: TLandrixXmlXPathItem);
+{ Item, if it is a map or array, is bound to nothing else than the
+  evaluator Identity and its dynamic context ContextIdentity (FOER0000) }
+procedure CheckContainerOwner(const Item: TLandrixXmlXPathItem; const Identity, ContextIdentity: IInterface);
 var
   Owner, ContextOwner: IInterface;
   What: string;
@@ -2864,12 +2866,17 @@ begin
   end
   else
     Exit;
-  if (Owner <> nil) and (Owner <> FIdentity) then
+  if (Owner <> nil) and (Owner <> Identity) then
     Fail('FOER0000', 'the ' + What + ' holds nodes or function items of another evaluator and cannot be ' +
       'read in this one');
-  if (ContextOwner <> nil) and (ContextOwner <> FContextIdentity) then
+  if (ContextOwner <> nil) and (ContextOwner <> ContextIdentity) then
     Fail('FOER0000', 'the ' + What + ' holds nodes or function items of a dynamic context or tree of the ' +
       'evaluator that has changed since');
+end;
+
+procedure TLandrixXmlXPathEvaluator.CheckContainer(const Item: TLandrixXmlXPathItem);
+begin
+  CheckContainerOwner(Item, FIdentity, FContextIdentity);
 end;
 
 type
