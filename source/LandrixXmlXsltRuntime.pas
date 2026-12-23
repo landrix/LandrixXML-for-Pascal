@@ -706,6 +706,8 @@ type
     function DocFunction(Kind, Module: Integer; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    function FixedFunction(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+      const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     procedure SetSignature(Def: TLandrixXmlXPathFunctionDef; Tag: Integer);
     { Host for a caller in XPath 1.0 compatibility mode: the arguments
       converted, then Host; FirstStringSeq and FirstNumberSeq: fn:string
@@ -777,7 +779,7 @@ type
     function DeemedEmpty(const It: TLandrixXmlXPathItem): Boolean;
     procedure DoConditional(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
-    function CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Local, Description: TLandrixXmlUtf8;
+    function CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Prefix, Local, Description: TLandrixXmlUtf8;
       out Value: TLandrixXmlXPathSequence): TXsltInstr;
     procedure DoTry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoWherePopulated(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -823,6 +825,9 @@ type
     procedure DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     function CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function MemoKey(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence; out Key: string): Boolean;
+    procedure FunctionArgument(P: TXsltInstr; var V: TLandrixXmlXPathSequence);
+    procedure FunctionResult(T: TXsltTemplate; var V: TLandrixXmlXPathSequence);
+    procedure Remember(const Key: string; var V: TLandrixXmlXPathSequence);
     procedure BuiltIn(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
     procedure BuiltInApply(Instr: TXsltInstr; Node: Integer; Attributes: Boolean; Mode: TXsltMode;
@@ -2156,6 +2161,8 @@ begin
             Dec(N);
           Dec(Level);
         end;
+    else
+      { the other events declare no namespace }
     end;
   for I := 0 to N - 1 do
   begin
@@ -2389,6 +2396,8 @@ begin
         Result := False;
       xnkText:
         Result := T.ValueUtf8(I) <> '';
+    else
+      { any other node is a child }
     end;
   end
   else
@@ -2665,7 +2674,7 @@ type
       FMessageError and so on of the run) }
     ErrorRaised, ErrorOfMessage: Boolean;
     RaisedMessage: string;
-    RaisedCodeUri, RaisedCodeLocal: TLandrixXmlUtf8;
+    RaisedCodeUri, RaisedCodePrefix, RaisedCodeLocal: TLandrixXmlUtf8;
     RaisedValue: TLandrixXmlXPathSequence;
     Pre, Post: array of TLandrixXmlXPathSequence;
     { the value of a visit of Node (a node of the tree T) comes from the
@@ -3665,7 +3674,8 @@ begin
   Result := Evaluator.DynamicHostCall or Evaluator.InlineHostCall;
 end;
 
-function TRun.Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+{ Host for the functions with a fixed tag }
+function TRun.FixedFunction(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   G: TXsltGlobal;
@@ -3678,37 +3688,6 @@ var
 begin
   SavedTunnel := nil;
   Result := LandrixXmlXPathEmpty;
-  { every host function, also what nests without a function or template
-    (global variables, keys) }
-  CheckStack(@Slot, '', 0, 0);
-  { a caller in XPath 1.0 compatibility mode: HostCompatible converts the
-    arguments and comes back here (FArgumentsConverted); not in a dynamic
-    call (a function item), which converts as XPath 2.0 does }
-  if not FArgumentsConverted and not Evaluator.DynamicHostCall and (Evaluator.CallerExpression <> nil) and
-    Evaluator.CallerExpression.XPath10Compatible then
-  begin
-    Result := HostCompatible(Evaluator, Def, Args, Focus);
-    Exit;
-  end;
-  { the other callers: the arguments of an XSLT function converted to
-    its signature (the global() of the processor has none) }
-  if not FArgumentsConverted and (Def.Tag < FC.UserFunctionBase) and (Length(Def.ParamTypes) > 0) then
-  begin
-    Result := HostConverted(Evaluator, Def, Args, Focus);
-    Exit;
-  end;
-  FArgumentsConverted := False;
-  if Def.Tag >= FC.UserFunctionBase then
-  begin
-    Result := CallFunction(TXsltTemplate(FC.UserFunctions[Def.Tag - FC.UserFunctionBase]), Args);
-    Exit;
-  end;
-  if Def.Tag >= XfnFixedCount then
-  begin
-    Result := DocFunction((Def.Tag - XfnFixedCount) mod XfnPerModule, (Def.Tag - XfnFixedCount) div XfnPerModule,
-      Args);
-    Exit;
-  end;
   case Def.Tag of
     XfnCurrentGroup:
       begin
@@ -3883,6 +3862,50 @@ begin
         end;
       end;
   end;
+end;
+
+{ A call of the function Def of an expression: a stylesheet function, a
+  function per module or one with a fixed tag. Every call of a stylesheet
+  function passes here, so this routine keeps its frame small: what needs
+  local variables is in FixedFunction. }
+function TRun.Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+  const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  Local: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  { every host function, also what nests without a function or template
+    (global variables, keys) }
+  CheckStack(@Local, '', 0, 0);
+  { a caller in XPath 1.0 compatibility mode: HostCompatible converts the
+    arguments and comes back here (FArgumentsConverted); not in a dynamic
+    call (a function item), which converts as XPath 2.0 does }
+  if not FArgumentsConverted and not Evaluator.DynamicHostCall and (Evaluator.CallerExpression <> nil) and
+    Evaluator.CallerExpression.XPath10Compatible then
+  begin
+    Result := HostCompatible(Evaluator, Def, Args, Focus);
+    Exit;
+  end;
+  { the other callers: the arguments of an XSLT function converted to
+    its signature (the global() of the processor has none) }
+  if not FArgumentsConverted and (Def.Tag < FC.UserFunctionBase) and (Length(Def.ParamTypes) > 0) then
+  begin
+    Result := HostConverted(Evaluator, Def, Args, Focus);
+    Exit;
+  end;
+  FArgumentsConverted := False;
+  if Def.Tag >= FC.UserFunctionBase then
+  begin
+    Result := CallFunction(TXsltTemplate(FC.UserFunctions[Def.Tag - FC.UserFunctionBase]), Args);
+    Exit;
+  end;
+  if Def.Tag >= XfnFixedCount then
+  begin
+    Result := DocFunction((Def.Tag - XfnFixedCount) mod XfnPerModule, (Def.Tag - XfnFixedCount) div XfnPerModule,
+      Args);
+    Exit;
+  end;
+  Result := FixedFunction(Evaluator, Def, Args, Focus);
 end;
 
 { format-dateTime(), format-date(), format-time(): the value converted as
@@ -5300,7 +5323,9 @@ var
 begin
   Result := False;
   Key := '';
-  K := T.Name + '#' + LandrixXmlStringToUtf8(IntToStr(Length(Args)));
+  { not the name: two packages can have a function of one name and arity,
+    and so have an override and its xsl:original }
+  K := LandrixXmlStringToUtf8(IntToStr(T.FunctionIndex) + '#' + IntToStr(Length(Args)));
   for I := 0 to Integer(Length(Args)) - 1 do
   begin
     K := K + ';' + LandrixXmlStringToUtf8(IntToStr(Args[I].Count));
@@ -5324,6 +5349,66 @@ begin
   Result := True;
 end;
 
+{ V, the argument for the parameter P of a stylesheet function, converted
+  to its type (XPTY0004). This routine, FunctionResult and Remember are
+  apart from CallFunction to keep its frame small. }
+procedure TRun.FunctionArgument(P: TXsltInstr; var V: TLandrixXmlXPathSequence);
+begin
+  try
+    V := FEvaluator.ConvertSequence(V, P.AsType, '$' + LandrixXmlUtf8ToString(P.VarName));
+  except
+    on E: ELandrixXmlXPathError do
+      raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), E.XPathCode,
+        System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
+  end;
+end;
+
+{ V, the result of the stylesheet function T, converted to its type
+  (XTTE0780) }
+procedure TRun.FunctionResult(T: TXsltTemplate; var V: TLandrixXmlXPathSequence);
+begin
+  try
+    V := FEvaluator.ConvertSequence(V, T.AsType, 'function ' + LandrixXmlUtf8ToString(T.Name));
+  except
+    on E: ELandrixXmlXPathError do
+      if E.Code = xecLimit then
+        raise
+      else
+        raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0780'),
+          System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
+  end;
+end;
+
+{ V, the result of a function with cache="yes", kept under Key (MemoKey)
+  unless it holds a node or a function item or MaxMemoEntries are kept }
+procedure TRun.Remember(const Key: string; var V: TLandrixXmlXPathSequence);
+var
+  I: Integer;
+  Entry: TMemoEntry;
+begin
+  for I := 0 to V.Count - 1 do
+    if (V.Items[I].Kind = xikNode) or (V.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+      Exit;
+  if (FMemoKeys <> nil) and (FMemoKeys.Count >= MaxMemoEntries) then
+    Exit;
+  if FMemoKeys = nil then
+  begin
+    FMemoKeys := TXsltStringList.Create;
+    FMemoKeys.CaseSensitive := True;
+    FMemoKeys.Sorted := True;
+    FMemoEntries := TObjectList.Create;
+  end;
+  { a copy without spare room, shared by every later call }
+  Entry := TMemoEntry.Create;
+  FMemoEntries.Add(Entry);
+  Entry.Value.Count := V.Count;
+  SetLength(Entry.Value.Items, V.Count);
+  for I := 0 to V.Count - 1 do
+    Entry.Value.Items[I] := V.Items[I];
+  FMemoKeys.AddObject(Key, Entry);
+  V := Entry.Value;
+end;
+
 { A stylesheet function: its arguments converted to the parameter types
   (XPTY0004, as Saxon reports it), its body run without focus in a frame of its own, the
   result converted to its type (XTTE0780). With cache="yes" a result
@@ -5344,7 +5429,6 @@ var
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
   Key: string;
-  Entry: TMemoEntry;
   SavedOutputUri: TLandrixXmlUtf8;
 begin
   if FTemplateDepth >= FSettings.MaxTemplateDepth then
@@ -5389,13 +5473,7 @@ begin
       if I <= High(Args) then
         V := Args[I];
       if P.HasAs then
-        try
-          V := FEvaluator.ConvertSequence(V, P.AsType, '$' + LandrixXmlUtf8ToString(P.VarName));
-        except
-          on E: ELandrixXmlXPathError do
-            raise ELandrixXmlXsltError.CreateXslt(XsltCodeOf(E), E.XPathCode,
-              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), P.Module, P.Line, P.Column);
-        end;
+        FunctionArgument(P, V);
       if T.Cache then
         Converted[I] := V;
       FEvaluator.BindOwnValue(P.Slot, V);
@@ -5418,41 +5496,9 @@ begin
       S.Free;
     end;
     if T.HasAs then
-      try
-        Result := FEvaluator.ConvertSequence(Result, T.AsType, 'function ' + LandrixXmlUtf8ToString(T.Name));
-      except
-        on E: ELandrixXmlXPathError do
-          if E.Code = xecLimit then
-            raise
-          else
-            raise ELandrixXmlXsltError.CreateXslt(xecXslt, DeclarationCode(E, 'XTTE0780'),
-              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), T.Module, T.Line, T.Column);
-      end;
+      FunctionResult(T, Result);
     if Memo then
-    begin
-      for I := 0 to Result.Count - 1 do
-        if (Result.Items[I].Kind = xikNode) or (Result.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
-          Memo := False;
-      if Memo and ((FMemoKeys = nil) or (FMemoKeys.Count < MaxMemoEntries)) then
-      begin
-        if FMemoKeys = nil then
-        begin
-          FMemoKeys := TXsltStringList.Create;
-          FMemoKeys.CaseSensitive := True;
-          FMemoKeys.Sorted := True;
-          FMemoEntries := TObjectList.Create;
-        end;
-        { a copy without spare room, shared by every later call }
-        Entry := TMemoEntry.Create;
-        FMemoEntries.Add(Entry);
-        Entry.Value.Count := Result.Count;
-        SetLength(Entry.Value.Items, Result.Count);
-        for I := 0 to Result.Count - 1 do
-          Entry.Value.Items[I] := Result.Items[I];
-        FMemoKeys.AddObject(Key, Entry);
-        Result := Entry.Value;
-      end;
-    end;
+      Remember(Key, Result);
   finally
     FEvaluator.PopFrame;
     FEvaluator.CurrentNode := SavedNode;
@@ -7699,10 +7745,11 @@ end;
   evaluated where they are declared). Uri and Local: the error code (of
   fn:error and of xsl:message error-code as given there, as the string
   of the exception may lose characters on Delphi 6 and 7, else the
-  properties of the exception); Description: the message
+  properties of the exception), Prefix: that of the xs:QName given to
+  fn:error, else 'err' in the W3C error namespace; Description: the message
   without the code and the module; Value: the third argument of fn:error
   or the message of xsl:message. }
-function TRun.CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Local, Description: TLandrixXmlUtf8;
+function TRun.CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Prefix, Local, Description: TLandrixXmlUtf8;
   out Value: TLandrixXmlXPathSequence): TXsltInstr;
 var
   Msg, Tail: string;
@@ -7712,6 +7759,7 @@ var
 begin
   Result := nil;
   Uri := LandrixXmlStringToUtf8(E.XPathCodeNamespace);
+  Prefix := '';
   Local := LandrixXmlStringToUtf8(E.XPathCodeLocalName);
   Description := '';
   Value := LandrixXmlXPathEmpty;
@@ -7729,6 +7777,7 @@ begin
   if Raised then
   begin
     Uri := FEvaluator.RaisedCodeUri;
+    Prefix := FEvaluator.RaisedCodePrefix;
     Local := FEvaluator.RaisedCodeLocal;
     Value := FEvaluator.RaisedValue;
   end
@@ -7738,6 +7787,8 @@ begin
     Local := FMessageCodeLocal;
     Value := FMessageValue;
   end;
+  if not Raised and (Uri = XsltErrorNamespace) then
+    Prefix := 'err';
   for I := 0 to Integer(Instr.Branches.Count) - 1 do
   begin
     C := TXsltInstr(Instr.Branches[I]);
@@ -7764,7 +7815,7 @@ procedure TRun.DoTry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode
 var
   B: TBufferReceiver;
   Catch: TXsltInstr;
-  Uri, Local, Description, Module: TLandrixXmlUtf8;
+  Uri, Prefix, Local, Description, Module: TLandrixXmlUtf8;
   Value, SavedCurrent, Number: TLandrixXmlXPathSequence;
   Line, Column, SavedDepth, SavedNode, K: Integer;
   SavedRule: TXsltRule;
@@ -7803,7 +7854,7 @@ begin
     except
       on E: ELandrixXmlXPathError do
       begin
-        Catch := CatchOf(Instr, E, Uri, Local, Description, Value);
+        Catch := CatchOf(Instr, E, Uri, Prefix, Local, Description, Value);
         if Catch = nil then
           raise;
         Line := E.Line;
@@ -7832,10 +7883,7 @@ begin
     FDocumentRaw := False;
     { err:code, err:description, err:value, err:module, err:line-number,
       err:column-number, err:additional }
-    if Uri = XsltErrorNamespace then
-      FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, 'err', Local))
-    else
-      FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, '', Local));
+    FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, Prefix, Local));
     FEvaluator.BindOwnValue(Catch.Slot + 1, LandrixXmlXPathStringItem(Description));
     FEvaluator.BindOwnValue(Catch.Slot + 2, Value);
     if Module = '' then
@@ -9930,6 +9978,7 @@ begin
         begin
           V.RaisedMessage := FEvaluator.RaisedMessage;
           V.RaisedCodeUri := FEvaluator.RaisedCodeUri;
+          V.RaisedCodePrefix := FEvaluator.RaisedCodePrefix;
           V.RaisedCodeLocal := FEvaluator.RaisedCodeLocal;
           V.RaisedValue := FEvaluator.RaisedValue;
         end
@@ -10033,6 +10082,7 @@ begin
       begin
         FEvaluator.RaisedMessage := V.RaisedMessage;
         FEvaluator.RaisedCodeUri := V.RaisedCodeUri;
+        FEvaluator.RaisedCodePrefix := V.RaisedCodePrefix;
         FEvaluator.RaisedCodeLocal := V.RaisedCodeLocal;
         FEvaluator.RaisedValue := V.RaisedValue;
       end

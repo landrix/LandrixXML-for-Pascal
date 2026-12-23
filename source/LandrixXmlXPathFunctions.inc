@@ -5326,11 +5326,13 @@ begin
         if Found then
         begin
           FRaisedCodeUri := ItemQName(Item).NamespaceUri;
+          FRaisedCodePrefix := ItemQName(Item).Prefix;
           FRaisedCodeLocal := ItemQName(Item).LocalName;
         end
         else
         begin
           FRaisedCodeUri := LandrixXmlXPathErrorNamespace;
+          FRaisedCodePrefix := 'err';
           FRaisedCodeLocal := 'FOER0000';
         end;
         Raised := ELandrixXmlXPathRaised.CreateXPath(LandrixXmlXPathErrorCodeName(

@@ -482,6 +482,8 @@ type
       3.0 section 10.3.8: a hint; the run remembers results, see
       TRun.CallFunction; Saxon remembers them for both) }
     Cache: Boolean;
+    { a stylesheet function: its index in FC.UserFunctions }
+    FunctionIndex: Integer;
     { xsl:context-item (XSLT 3.0): its use (ContextOptional, also without
       one; ContextRequired: XTTE3090 if the context item is absent;
       ContextAbsent: the body and parameters run with an absent focus),
@@ -1982,6 +1984,8 @@ type
     Visibility: TLandrixXmlUtf8;
     VisibilityBy: TDecl;
     Defaulted: Boolean;
+    { a declaration with a higher import precedence replaces it }
+    Replaced: Boolean;
     Target: TObject;
     { an accepted component: the declaration in the package that has it
       (nil for a mode) }
@@ -5113,6 +5117,21 @@ begin
     Result := Exposed = Declared;
 end;
 
+{ the key of a component for homonyms: kind letter (a global parameter as
+  a variable), Clark name, for a function "#" and its arity }
+function ComponentKey(X: TPackageComponent): TLandrixXmlUtf8;
+var
+  Clark: TLandrixXmlUtf8;
+begin
+  Clark := XsltClarkOf(X.Uri, X.Local);
+  if X.Kind = 'P' then
+    Result := 'V' + Clark
+  else if X.Kind = 'F' then
+    Result := 'F' + Clark + '#' + LandrixXmlStringToUtf8(IntToStr(X.Arity))
+  else
+    Result := X.Kind + Clark;
+end;
+
 { The visibility of the named components of the top-level package (XSLT
   3.0 3.5.3.1): an xsl:expose that names it (the last one), its
   visibility attribute, an xsl:expose with "prefix:*" or "*:local", one
@@ -5121,7 +5140,8 @@ end;
   xsl:expose and its named templates and modes are public by default
   (XSLT 3.0 3.5); the initial template of a stylesheet is not checked at all.
   Errors in this order: XTSE0020 for a visibility attribute with another
-  value than public, private, final or abstract, XTSE3010 (a name in
+  value than public, private, final or abstract, XTSE0010 (DropReplaced:
+  the declarations of an attribute set differ in it), XTSE3010 (a name in
   xsl:expose with a visibility the attribute does not allow), XTSE3025
   (xsl:expose makes a component abstract), XTSE3020 (a name in xsl:expose
   matches no component; a function needs its arity, a global parameter
@@ -5161,6 +5181,51 @@ var
       Result.Uri := Copy(Name, 2, K - 2);
       Result.Local := Copy(Name, K + 1, MaxInt);
     end;
+  end;
+
+  { drops the declarations a declaration of the same component with a
+    higher import precedence replaces: the visibility is that of the one
+    in force. The declarations of an attribute set all count: a
+    visibility attribute on one must be on every one with the same value
+    (XSLT 3.0 10.2.2; XTSE0010, the code of Saxon). }
+  procedure DropReplaced;
+  var
+    Best: TXsltStringList;
+    N, K: Integer;
+    X: TPackageComponent;
+    Key: string;
+  begin
+    Best := TXsltStringList.Create;
+    try
+      Best.CaseSensitive := True;
+      Best.Sorted := True;
+      for N := 0 to Integer(Comps.Count) - 1 do
+      begin
+        X := TPackageComponent(Comps[N]);
+        Key := LandrixXmlUtf8ToKey(ComponentKey(X));
+        if not Best.Find(Key, K) then
+        begin
+          Best.AddObject(Key, X);
+          Continue;
+        end;
+        if (X.Kind = 'A') and (TPackageComponent(Best.Objects[K]).Declared <> X.Declared) then
+          Fail(X.Decl.Module, X.Decl.Element, 'XTSE0010', 'the declarations of the attribute set ' +
+            LandrixXmlUtf8ToString(XsltClarkOf(X.Uri, X.Local)) + ' must all have the same visibility attribute');
+        if TPackageComponent(Best.Objects[K]).Decl.Precedence < X.Decl.Precedence then
+          Best.Objects[K] := X;
+      end;
+      for N := 0 to Integer(Comps.Count) - 1 do
+      begin
+        X := TPackageComponent(Comps[N]);
+        K := Integer(Best.IndexOf(LandrixXmlUtf8ToKey(ComponentKey(X))));
+        X.Replaced := X.Decl.Precedence < TPackageComponent(Best.Objects[K]).Decl.Precedence;
+      end;
+    finally
+      Best.Free;
+    end;
+    for N := Integer(Comps.Count) - 1 downto 0 do
+      if TPackageComponent(Comps[N]).Replaced then
+        Comps.Delete(N);
   end;
 
 begin
@@ -5206,6 +5271,7 @@ begin
             LandrixXmlUtf8ToString(P.Declared) + '"');
       end;
     end;
+    DropReplaced;
     { the modes with a name (xsl:expose does not apply to the unnamed
       mode, which is private) }
     for I := 0 to Integer(FC.Modes.Count) - 1 do
@@ -10044,7 +10110,7 @@ begin
       { the parameters, to count them (CompileFunction compiles them) }
       for C := 1 to Arity do
         T.Params.Add(nil);
-      FAll.UserFunctions.Add(T);
+      T.FunctionIndex := Integer(FAll.UserFunctions.Add(T));
       FUserFunctions.Add(T);
       FFunctionDecls.Add(D);
       Keys.AddObject(LandrixXmlUtf8ToKey(Key), T);
@@ -12659,21 +12725,6 @@ begin
     Result := (Accepted = 'abstract') or (Accepted = 'hidden')
   else
     Result := False;
-end;
-
-{ the key of a component for homonyms: kind letter (a global parameter as
-  a variable), Clark name, for a function "#" and its arity }
-function ComponentKey(X: TPackageComponent): TLandrixXmlUtf8;
-var
-  Clark: TLandrixXmlUtf8;
-begin
-  Clark := XsltClarkOf(X.Uri, X.Local);
-  if X.Kind = 'P' then
-    Result := 'V' + Clark
-  else if X.Kind = 'F' then
-    Result := 'F' + Clark + '#' + LandrixXmlStringToUtf8(IntToStr(X.Arity))
-  else
-    Result := X.Kind + Clark;
 end;
 
 { what the component X of the package U is: its Target if accepted there,

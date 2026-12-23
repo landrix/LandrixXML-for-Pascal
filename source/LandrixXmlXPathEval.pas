@@ -466,6 +466,7 @@ type
     FRaisedValue: TLandrixXmlXPathSequence;
     FRaisedMessage: string;
     FRaisedCodeUri: TLandrixXmlUtf8;
+    FRaisedCodePrefix: TLandrixXmlUtf8;
     FRaisedCodeLocal: TLandrixXmlUtf8;
     { the indexes of the steps "name[@attribute = value]" (TKeyIndex, owned
       by FKeyIndexes, found by FKeyTable); forgotten with the node numbers }
@@ -944,7 +945,7 @@ type
       XSLT units, not part of the documented API) }
     property SlotFailure: string read FSlotFailure write FSlotFailure;
     { the third argument of the last fn:error call, the message of the
-      error it raised and the namespace URI and local name of its code
+      error it raised and the namespace URI, prefix and local name of its code
       (err:value and err:code of xsl:catch; the names here are UTF-8, a
       string of Delphi 6 and 7 may lose characters; for the XSLT units,
       not part of the documented API). Written when a kept error is raised
@@ -952,6 +953,7 @@ type
     property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue write FRaisedValue;
     property RaisedMessage: string read FRaisedMessage write FRaisedMessage;
     property RaisedCodeUri: TLandrixXmlUtf8 read FRaisedCodeUri write FRaisedCodeUri;
+    property RaisedCodePrefix: TLandrixXmlUtf8 read FRaisedCodePrefix write FRaisedCodePrefix;
     property RaisedCodeLocal: TLandrixXmlUtf8 read FRaisedCodeLocal write FRaisedCodeLocal;
     { the compiled form of the expression being evaluated; in a host
       function the caller's (its LookupNamespace resolves a name given as
