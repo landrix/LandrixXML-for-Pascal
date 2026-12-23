@@ -195,7 +195,7 @@ type
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
     xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional,
-    xskTry, xskCatch, xskAssert, xskSourceDocument, xskMerge, xskAbsent);
+    xskTry, xskCatch, xskAssert, xskSourceDocument, xskMerge, xskEvaluate, xskAbsent);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -278,6 +278,37 @@ type
     Target: TXsltInstr;
     constructor Create;
     destructor Destroy; override;
+  end;
+
+  { xsl:evaluate (XSLT 3.0 10.4): its number among the xsl:evaluate
+    instructions of the stylesheet (the run keeps the compiled target
+    expressions per instruction), the expressions of its attributes (nil
+    where the attribute is absent; base-uri and schema-aware are
+    attribute value templates) and what the static context of the target
+    expression takes from the stylesheet: the default namespace for
+    elements and types (xpath-default-namespace), the namespaces in scope
+    without the default one (both for an instruction without
+    namespace-context) and the functions, by index of the function table,
+    under the names they have for the target expression (see
+    TCompiler.CompileEvaluate; the stylesheet functions also need
+    TXsltCompiled.EvaluateFunctions). The required type is HasAs and
+    AsType of the instruction, the xsl:with-param children are its
+    Params, the content of its xsl:fallback children its Body. }
+  TXsltEvaluate = class
+  public
+    Index: Integer;
+    XPath: TLandrixXmlXPathExpression;
+    ContextItem: TLandrixXmlXPathExpression;
+    WithParams: TLandrixXmlXPathExpression;
+    NamespaceContext: TLandrixXmlXPathExpression;
+    BaseUri: TXsltAvt;
+    SchemaAware: TXsltAvt;
+    DefaultNamespace: TLandrixXmlUtf8;
+    Prefixes: TLandrixXmlUtf8Array;
+    Uris: TLandrixXmlUtf8Array;
+    FunctionUris: TLandrixXmlUtf8Array;
+    FunctionNames: TLandrixXmlUtf8Array;
+    FunctionFlags: array of TLandrixXmlXPathFunctionFlags;
   end;
 
   TXsltInstr = class
@@ -379,6 +410,9 @@ type
     { xsl:merge: its xsl:merge-source elements (TXsltMergeSource, owned;
       nil for another instruction); Body is the xsl:merge-action }
     MergeSources: TObjectList;
+    { xsl:evaluate: what it needs besides Params, Body, HasFallback, HasAs
+      and AsType (owned; nil for another instruction) }
+    Evaluate: TXsltEvaluate;
     { xsl:analyze-string: regex and flags (nil if absent); Body is
       xsl:matching-substring, NonMatching xsl:non-matching-substring
       (owned; xskExtension: its other children, compiled for their static
@@ -759,6 +793,19 @@ type
     { by base index (the per-module functions): the index in Parts of
       the package instance the module belongs to (-1 the top-level one) }
     ModuleParts: array of Integer;
+    { xsl:evaluate (XSLT 3.0 10.4). The top-level one only: the number
+      of xsl:evaluate instructions of all packages, and the base index
+      of the per-module functions the target expressions call (doc(),
+      unparsed-text() ...: they resolve a relative URI against the
+      static base URI of the calling expression, which the base-uri
+      attribute gives at run time; -1 if the stylesheet has no
+      xsl:evaluate). Per package: the stylesheet functions a target
+      expression of the package may call, by function index (those whose
+      visibility in the package is not private, XSLT 3.0 10.4.1; empty
+      if the package has no xsl:evaluate) }
+    EvaluateCount: Integer;
+    EvaluateBlock: Integer;
+    EvaluateFunctions: array of Boolean;
     constructor Create;
     destructor Destroy; override;
     { the lookup of each kind of named component, one routine per kind
@@ -1176,8 +1223,8 @@ const
     (Name: 'element'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
       Attributes: ' name namespace inherit-namespaces ' +
       'use-attribute-sets type validation '),
-    (Name: 'evaluate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
+    (Name: 'evaluate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+      Attributes: ' xpath as base-uri with-params context-item namespace-context schema-aware '),
     (Name: 'expose'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
       Attributes: ' component names visibility '),
     (Name: 'fallback'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
@@ -1407,6 +1454,7 @@ begin
   UseSets.Free;
   NonMatching.Free;
   MergeSources.Free;
+  Evaluate.Free;
   SortKeys.Free;
   Branches.Free;
   Params.Free;
@@ -1527,6 +1575,7 @@ begin
   NamedOutputs.CaseSensitive := True;
   NamedOutputs.Sorted := True;
   UserFunctions := TList.Create;
+  EvaluateBlock := -1;
   Keys := TXsltStringList.Create;
   Keys.CaseSensitive := True;
   Accumulators := TXsltStringList.Create;
@@ -2147,6 +2196,8 @@ type
     FGlobalHidden: array of Boolean;
     FLookupOnly: array of Boolean;
     FNoLookup: array of Boolean;
+    { the package has an xsl:evaluate (NoteEvaluateFunctions) }
+    FHasEvaluate: Boolean;
     FOriginal: TOverride;
     FOverrideCount: Integer;
     { the depth of the instance in the uses (0 the top-level package;
@@ -2234,6 +2285,7 @@ type
     procedure CheckDeclaredModes;
     procedure ParseExpose(D: TDecl; Tokens: TObjectList);
     procedure CheckVisibility;
+    procedure NoteEvaluateFunctions;
     function VarName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
@@ -2287,6 +2339,8 @@ type
     function DeclName(M: TModule; E: Integer; const QName: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function LoadModule(M: TModule; E: Integer; const Href: TLandrixXmlUtf8): TModule;
     procedure Collect(M: TModule);
+    procedure FunctionDecl(I, Base, Original: Integer; out Uri, Name: TLandrixXmlUtf8;
+      out Flags: TLandrixXmlXPathFunctionFlags);
     function NewContext(M: TModule; E: Integer; Scope: TScope): TLandrixXmlXPathStaticContext;
     function Compile(M: TModule; E: Integer; const Text: TLandrixXmlUtf8; Scope: TScope): TLandrixXmlXPathExpression;
     function CompileAttr(M: TModule; E: Integer; const Local: TLandrixXmlUtf8; Scope: TScope): TLandrixXmlXPathExpression;
@@ -2316,6 +2370,7 @@ type
     procedure CompileIterate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CheckTail(M: TModule; E: Integer);
     procedure CompileNextIteration(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure CompileEvaluate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileGlobalBodies;
     procedure CompileTemplate(D: TDecl);
     function IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
@@ -5337,10 +5392,53 @@ begin
   Result := '#v' + LandrixXmlStringToUtf8(IntToStr(I)) + ':' + Local;
 end;
 
+{ The name and flags function I of the function table has in a static
+  context of the package whose per-module functions are those of the
+  base index Base; Original: the function xsl:original stands for (-1
+  none). A function out of reach gets a name no expression can write. }
+procedure TCompiler.FunctionDecl(I, Base, Original: Integer; out Uri, Name: TLandrixXmlUtf8;
+  out Flags: TLandrixXmlXPathFunctionFlags);
+var
+  Hidden: Boolean;
+begin
+  Flags := FAll.FunctionFlags[I];
+  Hidden := False;
+  Uri := FAll.FunctionUris[I];
+  Name := FAll.FunctionNames[I];
+  if (I = XfnGlobal) and not FInternalCall then
+  begin
+    { out of reach of the stylesheet's expressions }
+    Uri := XsltInternalNamespace;
+    Name := '#global';
+  end
+  else if I = Original then
+  begin
+    Uri := XsltNamespace;
+    Name := 'original';
+    Flags := Flags + [xffNoLookup];
+  end
+  else if (FAll.FunctionModules[I] >= 0) and (FAll.FunctionModules[I] <> Base) then
+    Hidden := True
+  else if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[I] then
+  begin
+    if (I < Length(FLookupOnly)) and FLookupOnly[I] then
+      Flags := Flags + [xffLookupOnly]
+    else
+      Hidden := True;
+  end
+  else if (I < Length(FNoLookup)) and FNoLookup[I] then
+    Flags := Flags + [xffNoLookup];
+  if Hidden then
+  begin
+    Uri := XsltInternalNamespace;
+    Name := '#m' + LandrixXmlStringToUtf8(IntToStr(I));
+  end;
+end;
+
 function TCompiler.NewContext(M: TModule; E: Integer; Scope: TScope): TLandrixXmlXPathStaticContext;
 var
   Prefixes, Names: TLandrixXmlUtf8Array;
-  Uri: TLandrixXmlUtf8;
+  Uri, Local: TLandrixXmlUtf8;
   I, J, N, K, Base, Original: Integer;
   G: TXsltGlobal;
   Flags: TLandrixXmlXPathFunctionFlags;
@@ -5439,35 +5537,8 @@ begin
       Original := FAll.UserFunctionBase + Integer(FAll.UserFunctions.IndexOf(FOriginal.Original));
     for I := 0 to Integer(Length(FAll.FunctionNames)) - 1 do
     begin
-      Flags := FAll.FunctionFlags[I];
-      if (I = XfnGlobal) and not FInternalCall then
-        { out of reach of the stylesheet's expressions }
-        K := Result.DeclareFunction(XsltInternalNamespace, '#global', FAll.FunctionArities[I])
-      else if I = Original then
-      begin
-        K := Result.DeclareFunction(XsltNamespace, 'original', FAll.FunctionArities[I]);
-        Flags := Flags + [xffNoLookup];
-      end
-      else if (FAll.FunctionModules[I] >= 0) and (FAll.FunctionModules[I] <> Base) then
-        K := Result.DeclareFunction(XsltInternalNamespace, '#m' + LandrixXmlStringToUtf8(IntToStr(I)),
-          FAll.FunctionArities[I])
-      else if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[I] then
-      begin
-        if (I < Length(FLookupOnly)) and FLookupOnly[I] then
-        begin
-          K := Result.DeclareFunction(FAll.FunctionUris[I], FAll.FunctionNames[I], FAll.FunctionArities[I]);
-          Flags := Flags + [xffLookupOnly];
-        end
-        else
-          K := Result.DeclareFunction(XsltInternalNamespace, '#m' + LandrixXmlStringToUtf8(IntToStr(I)),
-            FAll.FunctionArities[I]);
-      end
-      else
-      begin
-        K := Result.DeclareFunction(FAll.FunctionUris[I], FAll.FunctionNames[I], FAll.FunctionArities[I]);
-        if (I < Length(FNoLookup)) and FNoLookup[I] then
-          Flags := Flags + [xffNoLookup];
-      end;
+      FunctionDecl(I, Base, Original, Uri, Local, Flags);
+      K := Result.DeclareFunction(Uri, Local, FAll.FunctionArities[I]);
       Result.SetFunctionFlags(K, Flags);
     end;
   except
@@ -6184,8 +6255,9 @@ begin
     end
     else if IsXsl(M, C, 'sort') and (Instr.Kind = xskApplyTemplates) then
       CompileSortKey(M, C, Scope, Instr)
-    else if IsXsl(M, C, 'fallback') and (Instr.Kind = xskNextMatch) then
-      { only for an instruction that is not available }
+    else if IsXsl(M, C, 'fallback') and ((Instr.Kind = xskNextMatch) or (Instr.Kind = xskEvaluate)) then
+      { only for an instruction that is not available (xsl:evaluate:
+        CompileEvaluate compiles it) }
     else if (M.Tree.Kind[C] = xnkElement) or
       ((M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '')) then
       Fail(M, C, 'XTSE0010', 'only xsl:with-param is allowed here');
@@ -6822,6 +6894,121 @@ end;
 
 { xsl:next-iteration: its xsl:with-param elements set parameters of the
   xsl:iterate around it (XTSE3130 for another name), no tunnel ones }
+{ xsl:evaluate (XSLT 3.0 10.4). The target expression is compiled when
+  the instruction runs (TRun.DoEvaluate); here its static context is
+  prepared as far as the stylesheet gives it (XSLT 3.0 10.4.1): the
+  namespaces of the instruction without the default one and
+  xpath-default-namespace (used unless namespace-context is given), and
+  the functions. Of the function table the target expression calls: the
+  functions of XPath that the table holds (format-date ..., generate-id,
+  format-number with the decimal formats of the package; doc,
+  doc-available, unparsed-text ..., json-doc, here those of the base
+  index EvaluateBlock, which take the static base URI of the calling
+  expression), copy-of and snapshot (as Saxon HE 12.9, tests/data/xslt
+  evaluate-functions) and the stylesheet functions that are not private
+  (added when the instruction runs, see TXsltCompiled.EvaluateFunctions).
+  The other functions of XSLT (current, key, document,
+  system-property ...) are not there (XTDE3160), but fn:function-lookup
+  finds them and the private stylesheet functions (as Saxon HE 12.9,
+  tests/data/xslt evaluate-function-lookup; XSLT 3.0 10.4.2 allows
+  functions that are available dynamically only). static-base-uri and
+  resolve-uri#1 are those of XPath (the static base URI of the
+  expression). }
+procedure TCompiler.CompileEvaluate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+var
+  Ev: TXsltEvaluate;
+  V, Uri, Name: TLandrixXmlUtf8;
+  Prefixes: TLandrixXmlUtf8Array;
+  Flags: TLandrixXmlXPathFunctionFlags;
+  I, C, N, K: Integer;
+  Hide, LookupOnly: Boolean;
+begin
+  Ev := TXsltEvaluate.Create;
+  Instr.Evaluate := Ev;
+  FHasEvaluate := True;
+  Ev.Index := FAll.EvaluateCount;
+  Inc(FAll.EvaluateCount);
+  Ev.XPath := Compile(M, E, ReqAttr(M, E, 'xpath'), Scope);
+  Ev.ContextItem := CompileAttr(M, E, 'context-item', Scope);
+  Ev.WithParams := CompileAttr(M, E, 'with-params', Scope);
+  Ev.NamespaceContext := CompileAttr(M, E, 'namespace-context', Scope);
+  if Attr(M, E, 'base-uri', V) then
+    Ev.BaseUri := CompileAvt(M, E, V, Scope);
+  if Attr(M, E, 'schema-aware', V) then
+  begin
+    Ev.SchemaAware := CompileAvt(M, E, V, Scope);
+    if Ev.SchemaAware.IsLiteral then
+      YesNoAttr(M, E, 'schema-aware');
+  end;
+  Instr.HasAs := ParseType(M, E, Scope, Instr.AsType);
+  CompileWithParams(M, E, Scope, Instr);
+  for I := 0 to Integer(Instr.Params.Count) - 1 do
+    if TXsltWithParam(Instr.Params[I]).Tunnel then
+      { XSLT 3.0 9.10: tunnel must be omitted or no here (Saxon HE
+        12.9 takes the attribute and leaves the parameter out. Saxon
+        difference: evaluate-tunnel-param) }
+      Fail(M, E, 'XTSE0020', 'xsl:with-param in xsl:evaluate cannot be a tunnel parameter');
+  { what the instruction does while dynamic evaluation is not allowed }
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'fallback') then
+    begin
+      Instr.HasFallback := True;
+      CompileBody(M, C, Scope, Instr.Body, -1);
+    end;
+    C := M.Tree.NextSibling[C];
+  end;
+  Ev.DefaultNamespace := XPathDefaultNamespace(M, E);
+  Prefixes := M.Tree.InScopePrefixesUtf8(E);
+  N := 0;
+  SetLength(Ev.Prefixes, Length(Prefixes));
+  SetLength(Ev.Uris, Length(Prefixes));
+  for I := 0 to Integer(Length(Prefixes)) - 1 do
+    if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and
+      (Uri <> '') then
+    begin
+      Ev.Prefixes[N] := Prefixes[I];
+      Ev.Uris[N] := Uri;
+      Inc(N);
+    end;
+  SetLength(Ev.Prefixes, N);
+  SetLength(Ev.Uris, N);
+  N := Integer(Length(FAll.FunctionNames));
+  SetLength(Ev.FunctionUris, N);
+  SetLength(Ev.FunctionNames, N);
+  SetLength(Ev.FunctionFlags, N);
+  for I := 0 to N - 1 do
+  begin
+    FunctionDecl(I, FAll.EvaluateBlock, -1, Uri, Name, Flags);
+    Hide := False;
+    LookupOnly := False;
+    if (I >= XfnCurrent) and (I < XfnFixedCount) then
+      LookupOnly := not ((I >= XfnFormatDateTime2) and (I <= XfnFormatTime5) or (I = XfnGenerateId0) or
+        (I = XfnGenerateId1) or (I = XfnFormatNumber2) or (I = XfnFormatNumber3) or
+        (I >= XfnCopyOf0) and (I <= XfnSnapshot1))
+    else if (I >= XfnFixedCount) and (I < FAll.UserFunctionBase) and (FAll.FunctionModules[I] = FAll.EvaluateBlock) then
+    begin
+      K := (I - XfnFixedCount) mod XfnPerModule;
+      Hide := (K = XfnStaticBaseUri) or (K = XfnResolveUri);
+      LookupOnly := (K = XfnDocument) or (K = XfnDocument2);
+    end
+    else if (I >= FAll.UserFunctionBase) and (Uri = XsltNamespace) then
+      { xsl:original is no function of the package }
+      Hide := True;
+    if Hide then
+    begin
+      Uri := XsltInternalNamespace;
+      Name := '#m' + LandrixXmlStringToUtf8(IntToStr(I));
+    end
+    else if LookupOnly and (Uri <> XsltInternalNamespace) then
+      Flags := Flags + [xffLookupOnly];
+    Ev.FunctionUris[I] := Uri;
+    Ev.FunctionNames[I] := Name;
+    Ev.FunctionFlags[I] := Flags;
+  end;
+end;
+
 procedure TCompiler.CompileNextIteration(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   I, J: Integer;
@@ -7300,6 +7487,11 @@ begin
     begin
       Result := NewInstr(xskMerge, M, E);
       CompileMerge(M, E, Scope, Result);
+    end
+    else if Elem = xelEvaluate then
+    begin
+      Result := NewInstr(xskEvaluate, M, E);
+      CompileEvaluate(M, E, Scope, Result);
     end
     else if Elem = xelSourceDocument then
     begin
@@ -11037,6 +11229,28 @@ begin
       end;
       Inc(Blocks, Integer(C.FModules.Count) + Integer(C.FBaseUris.Count));
     end;
+    { one more for the target expressions of xsl:evaluate, if a module
+      has that element (its static base URI is that of the calling
+      expression, see TRun.DocFunction) }
+    FAll.EvaluateBlock := -1;
+    for J := 0 to Integer(All.Count) - 1 do
+    begin
+      C := TCompiler(All[J]);
+      for I := 0 to Integer(C.FModules.Count) - 1 do
+      begin
+        M := TModule(C.FModules[I]);
+        if FAll.EvaluateBlock < 0 then
+          for E := 0 to M.Tree.Count - 1 do
+            if (M.Tree.Kind[E] = xnkElement) and (M.Tree.LocalNameUtf8(E) = 'evaluate') and
+              (M.Tree.NamespaceUriUtf8(E) = XsltNamespace) then
+            begin
+              FAll.EvaluateBlock := Blocks;
+              Break;
+            end;
+      end;
+    end;
+    if FAll.EvaluateBlock >= 0 then
+      Inc(Blocks);
     N := XfnFixedCount + XfnPerModule * Blocks + Integer(FAll.UserFunctions.Count);
     SetLength(FAll.FunctionUris, N);
     SetLength(FAll.FunctionNames, N);
@@ -11050,6 +11264,11 @@ begin
         XsltFixedFunctions[I].Arity, XsltFixedFunctions[I].Flags, -1);
     SetLength(FAll.ModuleUris, Blocks);
     SetLength(FAll.ModuleParts, Blocks);
+    if FAll.EvaluateBlock >= 0 then
+    begin
+      FAll.ModuleUris[FAll.EvaluateBlock] := '';
+      FAll.ModuleParts[FAll.EvaluateBlock] := -1;
+    end;
     for J := 0 to Integer(All.Count) - 1 do
     begin
       C := TCompiler(All[J]);
@@ -12413,6 +12632,63 @@ begin
   end;
 end;
 
+{ The stylesheet functions the target expression of an xsl:evaluate of
+  the package may call (XSLT 3.0 10.4.1: those present in the package
+  whose visibility is not hidden or private): its own that are public,
+  final or abstract (in an xsl:stylesheet a function is private unless
+  its visibility attribute says otherwise) and those it accepted from
+  the packages it uses as other than private; where an xsl:override
+  replaced one, the function in force. After CheckVisibility. }
+procedure TCompiler.NoteEvaluateFunctions;
+var
+  I, J: Integer;
+  P: TPackageComponent;
+  Tpl: TXsltTemplate;
+
+  procedure Note(T: TXsltTemplate; const Uri, Local: TLandrixXmlUtf8; Arity: Integer);
+  var
+    A, B: Integer;
+  begin
+    A := Integer(FAll.UserFunctions.IndexOf(T));
+    if A < 0 then
+      Exit;
+    Inc(A, FAll.UserFunctionBase);
+    if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[A] then
+      { replaced by an override: the one the package's references go to }
+      for B := FAll.UserFunctionBase to Integer(Length(FAll.FunctionNames)) - 1 do
+        if FC.FunctionVisible[B] and (FAll.FunctionNames[B] = Local) and (FAll.FunctionUris[B] = Uri) and
+          (FAll.FunctionArities[B] = Arity) then
+          A := B;
+    FC.EvaluateFunctions[A] := True;
+  end;
+
+begin
+  if not FHasEvaluate then
+    Exit;
+  SetLength(FC.EvaluateFunctions, Length(FAll.FunctionNames));
+  for I := 0 to Integer(Length(FC.EvaluateFunctions)) - 1 do
+    FC.EvaluateFunctions[I] := False;
+  for I := 0 to Integer(FExports.Count) - 1 do
+  begin
+    P := TPackageComponent(FExports[I]);
+    if (P.Kind <> 'F') or (P.Visibility = 'private') or (P.Visibility = '') then
+      Continue;
+    for J := 0 to Integer(FUserFunctions.Count) - 1 do
+    begin
+      Tpl := TXsltTemplate(FUserFunctions[J]);
+      if (Tpl.Name = XsltClarkOf(P.Uri, P.Local)) and (Integer(Tpl.Params.Count) = P.Arity) and
+        (Tpl.Precedence = P.Decl.Precedence) then
+        Note(Tpl, P.Uri, P.Local, P.Arity);
+    end;
+  end;
+  for I := 0 to Integer(FAccepted.Count) - 1 do
+  begin
+    P := TPackageComponent(FAccepted[I]);
+    if (P.Kind = 'F') and (P.Visibility <> 'private') and (P.Visibility <> 'hidden') and (P.Visibility <> '') then
+      Note(TXsltTemplate(P.Target), P.Uri, P.Local, P.Arity);
+  end;
+end;
+
 { The binding of the package's references (XSLT 3.0 3.5.3.2, 3.5.3.5): its
   own stylesheet functions visible, the components it accepts from the
   packages it uses (AcceptComponents), then the overrides of the package
@@ -13047,6 +13323,7 @@ begin
   FC.IsPackage := FPackage;
   CheckDeclaredModes;
   CheckVisibility;
+  NoteEvaluateFunctions;
   CheckOverrides;
 end;
 

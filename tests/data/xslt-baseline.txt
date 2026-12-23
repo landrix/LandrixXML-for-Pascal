@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 11; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 12; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -1796,9 +1796,12 @@ error/error-0640e-2 pass
 error/error-0640f pass
 error/error-0640g pass
 error/error-0640h pass
+error/error-0640i pass
+error/error-0640j pass
 error/error-0640k pass
 error/error-0640l pass
 error/error-0640m pass
+error/error-0640n pass
 error/error-0640o-1 pass
 error/error-0640o-2 pass
 error/error-0640p pass
@@ -2001,11 +2004,15 @@ error/error-3125b pass
 error/error-3130a pass
 error/error-3140a pass
 error/error-3150a pass
+error/error-3160a pass
+error/error-3170a pass
+error/error-3175a pass
 error/error-3180a pass
 error/error-3185a pass
 error/error-3190a pass
 error/error-3195a pass
 error/error-3200a pass
+error/error-3210a pass
 error/error-3240a pass
 error/error-3245a pass
 error/error-3250a pass
@@ -2099,6 +2106,46 @@ error/error-XPTY0004g pass
 error/error-XPTY0019a pass
 error/error-XPTY0020a pass
 error/error-XPTY0020b pass
+evaluate/evaluate-001 pass
+evaluate/evaluate-002 pass
+evaluate/evaluate-003 pass
+evaluate/evaluate-004 pass
+evaluate/evaluate-005 pass
+evaluate/evaluate-006 pass
+evaluate/evaluate-007 pass
+evaluate/evaluate-008 pass
+evaluate/evaluate-015 pass
+evaluate/evaluate-016 pass
+evaluate/evaluate-017 pass
+evaluate/evaluate-018 pass
+evaluate/evaluate-018a pass
+evaluate/evaluate-018b pass
+evaluate/evaluate-018c pass
+evaluate/evaluate-018d pass
+evaluate/evaluate-019 pass
+evaluate/evaluate-020 pass
+evaluate/evaluate-021 pass
+evaluate/evaluate-022 pass
+evaluate/evaluate-023 pass
+evaluate/evaluate-024 pass
+evaluate/evaluate-025 pass
+evaluate/evaluate-025a pass
+evaluate/evaluate-026 pass
+evaluate/evaluate-027 pass
+evaluate/evaluate-028 pass
+evaluate/evaluate-029 pass
+evaluate/evaluate-030 pass
+evaluate/evaluate-031 pass
+evaluate/evaluate-041 pass
+evaluate/evaluate-042 wrong-code
+evaluate/evaluate-043 pass
+evaluate/evaluate-044 pass
+evaluate/evaluate-045 pass
+evaluate/evaluate-047 pass
+evaluate/evaluate-048 wrong-code
+evaluate/evaluate-050 pass
+evaluate/evaluate-051 pass
+evaluate/evaluate-052 pass
 expand-text/cvt-001 pass
 expand-text/cvt-002 pass
 expand-text/cvt-003 pass
@@ -7625,6 +7672,7 @@ system-property/system-property-011 pass
 system-property/system-property-017 pass
 system-property/system-property-019 pass
 system-property/system-property-021 pass
+system-property/system-property-022 pass
 system-property/system-property-023 pass
 system-property/system-property-024 pass
 template/template-001 pass
@@ -7654,6 +7702,7 @@ try/try-021 pass
 try/try-022 pass
 try/try-023 pass
 try/try-024 pass
+try/try-027 pass
 try/try-028 pass
 try/try-029 pass
 try/try-030 pass

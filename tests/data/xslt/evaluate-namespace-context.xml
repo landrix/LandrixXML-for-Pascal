@@ -1,0 +1,1 @@
+<root xmlns="urn:d" xmlns:p="urn:p" xml:id="r1"><p:a/><b/><q:n xmlns:q="urn:p" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" at="1">text</q:n><m xmlns="" xmlns:q="urn:q" xmlns:fn="http://www.w3.org/2005/xpath-functions"/></root>

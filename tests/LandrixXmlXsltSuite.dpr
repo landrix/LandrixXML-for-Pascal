@@ -32,6 +32,8 @@
                        the context item and $result)
     output URI         the base output URI
     assertions         xsl:assert is evaluated (EnableAssertions)
+    noevaluate         xsl:evaluate is not allowed (AllowEvaluate False; it
+                       is allowed otherwise)
     rdoc URI           a result document (xsl:result-document) by its
                        absolute URI; then for it:
     rserialize FILE    serialized as its output properties say
@@ -293,7 +295,7 @@ var
   Doc: TLandrixXmlXsltResultDocument;
   OneChecks: TLandrixXmlUtf8Array;
   I, J, N: Integer;
-  Ok, LastRunOk, Assertions, HasSelection: Boolean;
+  Ok, LastRunOk, Assertions, NoEvaluate, HasSelection: Boolean;
 
 begin
   if ParamCount <> 2 then
@@ -325,6 +327,7 @@ begin
   Mode := '';
   BaseOutput := '';
   Assertions := False;
+  NoEvaluate := False;
   Args := nil;
   TParamNames := nil;
   TParamExprs := nil;
@@ -392,6 +395,8 @@ begin
       BaseOutput := Unesc(Rest)
     else if Head = 'assertions' then
       Assertions := True
+    else if Head = 'noevaluate' then
+      NoEvaluate := True
     else if Head = 'rdoc' then
     begin
       Add(DocUris, Unesc(Rest));
@@ -452,6 +457,7 @@ begin
         Transformer.SetInitialMatchSelectionXPath(Selection);
       Transformer.BaseOutputUri := BaseOutput;
       Transformer.EnableAssertions := Assertions;
+      Transformer.AllowEvaluate := not NoEvaluate;
       for I := 0 to Integer(Length(ParamNames)) - 1 do
         Transformer.SetParameterXPath(ParamNames[I], ParamExprs[I]);
       Ok := True;

@@ -9,6 +9,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `xsl:evaluate` (XSLT 3.0 section 10.4, without streaming): `xpath`,
+  `as`, `context-item`, `with-params`, `namespace-context`, `base-uri`,
+  `schema-aware` (checked, changes nothing), `xsl:with-param` and
+  `xsl:fallback`. Disabled by default: the new transformer property
+  `AllowEvaluate` (default False) enables it; without it the
+  instruction runs its `xsl:fallback` children or raises `XTDE3175`. A
+  string it evaluates is code (it can read documents through the
+  resolver, call the public functions of the stylesheet and, through
+  `function-lookup()`, also the private ones and `key()`, `document()`,
+  `system-property()` and the other functions of XSLT), so enable
+  it only for stylesheets and inputs you trust. The target expression
+  can call the XPath 3.1 functions, the public and final stylesheet
+  functions, `format-date()`, `format-time()`, `format-dateTime()`,
+  `format-number()`, `generate-id()`, `copy-of()` and `snapshot()`.
+  Errors `XTDE3160`, `XTTE3165`, `XTTE3170`, `XTDE3175` and `XTTE3210`.
+  Compiled target expressions are kept for the run (bounded).
+  `element-available()` answers false for it until the processor
+  reports XSLT 3.0. Before, `xsl:evaluate` was rejected as unsupported.
 - `xsl:merge` (XSLT 3.0 chapter 15, without streaming):
   `xsl:merge-source` (`name`, `for-each-item`, `for-each-source`,
   `select`, `sort-before-merge`, `use-accumulators`; `streamable` is

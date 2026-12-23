@@ -91,6 +91,9 @@ type
     OutputValues: TLandrixXmlUtf8Array;
     { xsl:assert is evaluated (XSLT 3.0; else it does nothing) }
     EnableAssertions: Boolean;
+    { xsl:evaluate compiles and evaluates its target expression (XSLT
+      3.0 10.4; else it runs its xsl:fallback or raises XTDE3175) }
+    AllowEvaluate: Boolean;
   end;
 
 { Whether S has a URI scheme (RFC 3986: a letter, then letters, digits,
@@ -400,6 +403,27 @@ type
     Value: TLandrixXmlXPathSequence;
   end;
 
+  { xsl:evaluate: one static context of target expressions (an
+    instruction with its namespaces, variable names and static base URI)
+    and the expressions compiled with it so far: their texts, sorted,
+    with the TLandrixXmlXPathExpression as object (owned) }
+  TEvalContext = class
+  public
+    Context: TLandrixXmlXPathStaticContext;
+    Exprs: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+  { the last target expression of an xsl:evaluate instruction: the key
+    of its static context, its text and the compiled expression (of the
+    cache; nil: none) }
+  TEvalLast = record
+    Key: TLandrixXmlUtf8;
+    Text: TLandrixXmlUtf8;
+    Expr: TLandrixXmlXPathExpression;
+  end;
+
   TRun = class
   private
     FC: TXsltCompiled;
@@ -563,6 +587,22 @@ type
     FAccumulatorTrees: array of TObject;
     FAccumulatorCount: Integer;
     FCopyAccumulators: Boolean;
+    { xsl:evaluate: the static contexts made so far (the key of each,
+      sorted, with its TEvalContext as object, owned; nil until the
+      first one) and the number of expressions they hold, both bounded
+      (MaxEvalContexts, MaxEvalExpressions: see EvalTarget); the last
+      expression of each instruction (by TXsltEvaluate.Index); the
+      number of target expressions being evaluated }
+    FEvalContexts: TStringList;
+    FEvalExprCount: Integer;
+    FEvalLast: array of TEvalLast;
+    FEvalDepth: Integer;
+    procedure ClearEvalCache;
+    function NewEvalContext(Instr: TXsltInstr; const Base, DefaultNamespace: TLandrixXmlUtf8;
+      const Prefixes, Uris, Names: TLandrixXmlUtf8Array): TLandrixXmlXPathStaticContext;
+    function EvalTarget(Instr: TXsltInstr; const Key, Text, Base, DefaultNamespace: TLandrixXmlUtf8;
+      const Prefixes, Uris, Names: TLandrixXmlUtf8Array; out Temporary: Boolean): TLandrixXmlXPathExpression;
+    procedure DoEvaluate(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function AccumulatorTree(Number: Integer): TObject;
     procedure RestrictAccumulators(Node: Integer; Allowed: TList);
     procedure NoteCopyRange(Copy, Count, Original: Integer);
@@ -2923,6 +2963,8 @@ begin
   FCached.Free;
   FMemoKeys.Free;
   FMemoEntries.Free;
+  ClearEvalCache;
+  FEvalContexts.Free;
   FEvaluator.Free;
   FTrue.Free;
   FAnyUriExpr.Free;
@@ -3193,6 +3235,7 @@ var
   I, N, B, Count: Integer;
   T: TLandrixXmlXPathTree;
   Found: array of Integer;
+  Part: TXsltCompiled;
 begin
   Result := LandrixXmlXPathEmpty;
   if Kind = XfnStaticBaseUri then
@@ -3212,6 +3255,16 @@ begin
     Exit;
   end;
   Base := FC.ModuleUris[Module];
+  Part := ModulePart(Module);
+  if Module = FC.EvaluateBlock then
+  begin
+    { the target expression of an xsl:evaluate: its static base URI (the
+      base-uri attribute or that of the instruction) and its package }
+    Base := '';
+    if FEvaluator.CallerExpression <> nil then
+      Base := FEvaluator.CallerExpression.BaseUri;
+    Part := CallerPart(FEvaluator);
+  end;
   if Kind >= XfnUnparsedText1 then
   begin
     { the arguments one by one: with an open array FPC 3.2.2 -Cr hints
@@ -3246,7 +3299,7 @@ begin
         { a node without one (a temporary tree): the module's }
         if not LandrixXmlXPathNodeBaseUri(T, Args[0].Items[I].Node - B, NodeBase) or (NodeBase = '') then
           NodeBase := Base;
-        N := LoadDocument(Href, NodeBase, False, ModulePart(Module));
+        N := LoadDocument(Href, NodeBase, False, Part);
       end
       else
       begin
@@ -3266,7 +3319,7 @@ begin
         if (Kind = XfnDocument2) and (Base = '') and not HasScheme(Href) then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1162', 'document(): no base URI to resolve "' +
             LandrixXmlUtf8ToString(Href) + '" against');
-        N := LoadDocument(Href, Base, False, ModulePart(Module));
+        N := LoadDocument(Href, Base, False, Part);
       end;
       if Count = Length(Found) then
         SetLength(Found, 2 * Count + 8);
@@ -3290,8 +3343,8 @@ begin
     raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'doc(): one URI was expected');
   Href := FEvaluator.ItemString(Args[0].Items[0]);
   if Kind = XfnDoc then
-    Result := LandrixXmlXPathNodeItem(LoadDocument(Href, Base, False, ModulePart(Module)))
-  else if LoadDocument(Href, Base, True, ModulePart(Module)) >= 0 then
+    Result := LandrixXmlXPathNodeItem(LoadDocument(Href, Base, False, Part))
+  else if LoadDocument(Href, Base, True, Part) >= 0 then
     Result := FEvaluator.EvaluateInFocus(FTrue, NoFocus)
   else
     Result := FEvaluator.EvaluateInFocus(FFalse, NoFocus);
@@ -7724,6 +7777,446 @@ begin
     DoMessage(Instr, Focus, Mode);
 end;
 
+{ --- xsl:evaluate (XSLT 3.0 10.4) ---------------------------------------------- }
+
+const
+  { the static contexts and the compiled target expressions a run keeps
+    for its xsl:evaluate instructions }
+  MaxEvalContexts = 256;
+  MaxEvalExpressions = 4096;
+
+constructor TEvalContext.Create;
+begin
+  inherited Create;
+  Exprs := TXsltStringList.Create;
+  Exprs.CaseSensitive := True;
+  Exprs.Sorted := True;
+end;
+
+destructor TEvalContext.Destroy;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(Exprs.Count) - 1 do
+    Exprs.Objects[I].Free;
+  Exprs.Free;
+  Context.Free;
+  inherited Destroy;
+end;
+
+{ S with its length before it: the parts of a key cannot run into each
+  other }
+function KeyPart(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  Result := LandrixXmlStringToUtf8(IntToStr(Length(S))) + ':' + S;
+end;
+
+procedure TRun.ClearEvalCache;
+var
+  I: Integer;
+begin
+  if FEvalContexts <> nil then
+  begin
+    for I := 0 to Integer(FEvalContexts.Count) - 1 do
+      FEvalContexts.Objects[I].Free;
+    FEvalContexts.Clear;
+  end;
+  FEvalExprCount := 0;
+  for I := 0 to Integer(Length(FEvalLast)) - 1 do
+  begin
+    FEvalLast[I].Key := '';
+    FEvalLast[I].Text := '';
+    FEvalLast[I].Expr := nil;
+  end;
+end;
+
+{ The static context of a target expression of the xsl:evaluate Instr
+  (XSLT 3.0 10.4.1): no XPath 1.0 compatibility mode; the namespaces
+  given (those of the instruction or of the namespace-context node; as
+  in the stylesheet's own expressions neither xs nor fn unless they are
+  among them); the variables Names (as the lexer reads them: a local
+  name, or Q, the URI in braces and the local name) in the slots after
+  those of the global variables, which have no name here; the functions
+  as the compiler prepared them (TCompiler.CompileEvaluate), a
+  stylesheet function that is private in the package for
+  fn:function-lookup only. }
+function TRun.NewEvalContext(Instr: TXsltInstr; const Base, DefaultNamespace: TLandrixXmlUtf8;
+  const Prefixes, Uris, Names: TLandrixXmlUtf8Array): TLandrixXmlXPathStaticContext;
+var
+  Ev: TXsltEvaluate;
+  Part: TXsltCompiled;
+  I, K: Integer;
+  Flags: TLandrixXmlXPathFunctionFlags;
+begin
+  Ev := Instr.Evaluate;
+  Part := InstrPart(Instr);
+  Result := TLandrixXmlXPathStaticContext.Create;
+  try
+    Result.Profile := xppSaxon;
+    Result.XPath10Compatible := False;
+    Result.DefaultElementNamespace := DefaultNamespace;
+    Result.BaseUri := Base;
+    Result.AddNamespace('xs', '');
+    Result.AddNamespace('fn', '');
+    for I := 0 to Integer(Length(Prefixes)) - 1 do
+    begin
+      Result.AddNamespace(Prefixes[I], Uris[I]);
+      { for the functions that take a name as a string (see
+        TCompiler.NewContext) }
+      Result.AddNamespace('#ns:' + Prefixes[I], Uris[I]);
+    end;
+    if Instr.Part <> nil then
+      Result.AddNamespace('#pkg:', LandrixXmlStringToUtf8(IntToStr(Part.PartIndex)));
+    for I := 0 to FC.GlobalCount - 1 do
+      Result.DeclareVariable('#' + LandrixXmlStringToUtf8(IntToStr(I)));
+    for I := 0 to Integer(Length(Names)) - 1 do
+      Result.DeclareVariable(Names[I]);
+    for I := 0 to Integer(Length(FC.FunctionNames)) - 1 do
+    begin
+      Flags := Ev.FunctionFlags[I];
+      if (I >= FC.UserFunctionBase) and (Ev.FunctionUris[I] <> XsltInternalNamespace) and
+        not ((I < Length(Part.EvaluateFunctions)) and Part.EvaluateFunctions[I]) then
+        Flags := Flags + [xffLookupOnly];
+      K := Result.DeclareFunction(Ev.FunctionUris[I], Ev.FunctionNames[I], FC.FunctionArities[I]);
+      Result.SetFunctionFlags(K, Flags);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ The target expression Text of the xsl:evaluate Instr, compiled with
+  the static context of Key (made from the other arguments if the run
+  has none of that key). The run keeps the contexts and the expressions
+  (XSLT 3.0 10.4.3 recommends it: an instruction in a loop compiles its
+  expression once), up to MaxEvalContexts and MaxEvalExpressions; when
+  one of them is reached, everything kept is dropped before the next
+  expression is compiled, unless a target expression is being evaluated
+  (it may be one of those kept): then the new one is not kept and the
+  caller frees it after the evaluation (Temporary). A function item
+  keeps its code alive by itself. An expression that does not compile
+  is not kept. }
+function TRun.EvalTarget(Instr: TXsltInstr; const Key, Text, Base, DefaultNamespace: TLandrixXmlUtf8;
+  const Prefixes, Uris, Names: TLandrixXmlUtf8Array; out Temporary: Boolean): TLandrixXmlXPathExpression;
+var
+  N, I: Integer;
+  Entry: TEvalContext;
+  Context, Own: TLandrixXmlXPathStaticContext;
+  TextKey: string;
+begin
+  Result := nil;
+  Temporary := False;
+  N := Instr.Evaluate.Index;
+  if Length(FEvalLast) = 0 then
+  begin
+    SetLength(FEvalLast, FC.EvaluateCount);
+    for I := 0 to Integer(Length(FEvalLast)) - 1 do
+      FEvalLast[I].Expr := nil;
+  end;
+  if (FEvalLast[N].Expr <> nil) and (FEvalLast[N].Text = Text) and (FEvalLast[N].Key = Key) then
+  begin
+    Result := FEvalLast[N].Expr;
+    Exit;
+  end;
+  if FEvalContexts = nil then
+  begin
+    FEvalContexts := TXsltStringList.Create;
+    FEvalContexts.CaseSensitive := True;
+    FEvalContexts.Sorted := True;
+  end;
+  if (FEvalDepth = 0) and ((FEvalExprCount >= MaxEvalExpressions) or (FEvalContexts.Count >= MaxEvalContexts)) then
+    ClearEvalCache;
+  Entry := nil;
+  Own := nil;
+  try
+    if FEvalContexts.Find(LandrixXmlUtf8ToKey(Key), I) then
+      Entry := TEvalContext(FEvalContexts.Objects[I])
+    else if FEvalContexts.Count < MaxEvalContexts then
+    begin
+      Entry := TEvalContext.Create;
+      try
+        Entry.Context := NewEvalContext(Instr, Base, DefaultNamespace, Prefixes, Uris, Names);
+        FEvalContexts.AddObject(LandrixXmlUtf8ToKey(Key), Entry);
+      except
+        Entry.Free;
+        raise;
+      end;
+    end
+    else
+      Own := NewEvalContext(Instr, Base, DefaultNamespace, Prefixes, Uris, Names);
+    TextKey := '';
+    if Entry <> nil then
+    begin
+      Context := Entry.Context;
+      TextKey := LandrixXmlUtf8ToKey(Text);
+      if Entry.Exprs.Find(TextKey, I) then
+        Result := TLandrixXmlXPathExpression(Entry.Exprs.Objects[I]);
+    end
+    else
+      Context := Own;
+    if Result = nil then
+    begin
+      try
+        Result := TLandrixXmlXPathExpression.Create(Text, Context);
+      except
+        on E: ELandrixXmlXPathError do
+        begin
+          { a limit stays a limit, an unsupported feature unsupported;
+            a static error is XTDE3160 (XSLT 3.0 10.4), also a variable
+            that has no value now where an earlier evaluation of the
+            same string had it (Saxon HE 12.9 raises XPST0008 then, which
+            W3C evaluate-042 expects. Saxon difference:
+            evaluate-undeclared-variable); any other error keeps its
+            code }
+          if (E.Code = xecLimit) or (E.Code = xecUnsupported) or
+            (Copy(E.XPathCode, 1, 4) <> 'XPST') and (Copy(E.XPathCode, 1, 4) <> 'XQST') then
+            Located(Instr, E);
+          Fail(Instr, 'XTDE3160', 'xsl:evaluate: the target expression is not valid: ' +
+            System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt) + ' (' + E.XPathCode + ')');
+        end;
+      end;
+      if (Entry <> nil) and (FEvalExprCount < MaxEvalExpressions) then
+      begin
+        try
+          Entry.Exprs.AddObject(TextKey, Result);
+        except
+          Result.Free;
+          raise;
+        end;
+        Inc(FEvalExprCount);
+      end
+      else
+        Temporary := True;
+    end;
+  finally
+    Own.Free;
+  end;
+  if not Temporary then
+  begin
+    FEvalLast[N].Key := Key;
+    FEvalLast[N].Text := Text;
+    FEvalLast[N].Expr := Result;
+  end;
+end;
+
+{ xsl:evaluate (XSLT 3.0 10.4): the string its xpath attribute gives is
+  compiled and evaluated as an XPath expression. Without the run's
+  AllowEvaluate the instruction runs its xsl:fallback children, or
+  raises XTDE3175 if it has none (10.4.4). Its static context: see
+  NewEvalContext. Its dynamic context (10.4.2): the focus is the item of
+  context-item (none: absent); the variables are the xsl:with-param
+  children and the entries of the with-params map, which win over a
+  child of the same name; no current group, merge group, captured
+  substrings or current output URI. A dynamic error keeps its code (10.4.3). The result is
+  converted to the as type by the function conversion rules. }
+procedure TRun.DoEvaluate(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  Ev: TXsltEvaluate;
+  S, Res: TLandrixXmlXPathSequence;
+  Text, Base, DefNs, Key, Name, Uri, V: TLandrixXmlUtf8;
+  Target: TLandrixXmlXPathFocus;
+  Sup: TSuppliedArray;
+  Names, Prefixes, Uris, Scope: TLandrixXmlUtf8Array;
+  Values: TSequenceArray;
+  Keys: TLandrixXmlXPathItems;
+  Vals: TLandrixXmlXPathSequences;
+  T: TLandrixXmlXPathTree;
+  I, J, K, N, B, E: Integer;
+  Expr: TLandrixXmlXPathExpression;
+  Temporary, SavedGroup, SavedMerge, SavedRegex: Boolean;
+  SavedOutputUri: TLandrixXmlUtf8;
+begin
+  Ev := Instr.Evaluate;
+  Sup := nil;
+  Names := nil;
+  Values := nil;
+  Prefixes := nil;
+  Uris := nil;
+  Scope := nil;
+  Keys := nil;
+  Vals := nil;
+  if not FSettings.AllowEvaluate then
+  begin
+    if Instr.HasFallback then
+      Exec(Instr.Body, Focus, Mode, R)
+    else
+      Fail(Instr, 'XTDE3175', 'xsl:evaluate: dynamic evaluation is not allowed');
+    Exit;
+  end;
+  CheckStack(@I, Instr.Module, Instr.Line, Instr.Column);
+  { the target expression: one xs:string by the function conversion
+    rules }
+  S := FEvaluator.ConvertSequence(Eval(Instr, Ev.XPath, Focus), FStringType, 'the xpath attribute of xsl:evaluate');
+  Text := FEvaluator.ItemString(S.Items[0]);
+  Target := NoFocus;
+  if Ev.ContextItem <> nil then
+  begin
+    S := Eval(Instr, Ev.ContextItem, Focus);
+    if S.Count > 1 then
+      Fail(Instr, 'XTTE3210', 'xsl:evaluate: context-item gives ' + IntToStr(S.Count) + ' items');
+    if S.Count = 1 then
+      Target := ItemFocus(S.Items[0], 1, 1);
+  end;
+  { the variables: the xsl:with-param children (Clark names), then the
+    entries of the with-params map }
+  Sup := Supplied(Instr, Focus, Mode);
+  N := Integer(Length(Sup));
+  SetLength(Names, N);
+  SetLength(Values, N);
+  for I := 0 to N - 1 do
+  begin
+    Name := Sup[I].Name;
+    if Copy(Name, 1, 1) = '{' then
+      Name := 'Q' + Name;
+    Names[I] := Name;
+    Values[I] := Sup[I].Value;
+  end;
+  if Ev.WithParams <> nil then
+  begin
+    S := Eval(Instr, Ev.WithParams, Focus);
+    { XSLT 3.0 10.4: anything but one map with xs:QName keys is XTTE3165
+      (Saxon HE 12.9 raises XTTE3170 for a value that is not one map.
+      Saxon difference: evaluate-with-params-type) }
+    if (S.Count <> 1) or (S.Items[0].Kind <> xikMap) then
+      Fail(Instr, 'XTTE3165', 'xsl:evaluate: with-params must give one map');
+    LandrixXmlXPathMapEntries(FEvaluator, S.Items[0], Keys, Vals);
+    for I := 0 to Integer(Length(Keys)) - 1 do
+    begin
+      if Keys[I].Kind <> xikQName then
+        Fail(Instr, 'XTTE3165', 'xsl:evaluate: a key of the with-params map is ' +
+          LandrixXmlXPathAtomicTypeName(Keys[I].Kind) + ', not an xs:QName');
+      { the Clark form, with empty braces for no namespace }
+      Name := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr, ItemFocus(Keys[I], 1, 1)).Items[0]);
+      if Copy(Name, 1, 2) = '{}' then
+        Name := Copy(Name, 3, MaxInt)
+      else
+        Name := 'Q' + Name;
+      K := -1;
+      for J := 0 to N - 1 do
+        if Names[J] = Name then
+          K := J;
+      if K < 0 then
+      begin
+        K := N;
+        Inc(N);
+        SetLength(Names, N);
+        SetLength(Values, N);
+        Names[K] := Name;
+      end;
+      Values[K] := Vals[I];
+    end;
+  end;
+  { the namespaces: those in scope for the namespace-context node (of an
+    attribute or text node: for its parent element, as Saxon HE 12.9,
+    tests/data/xslt evaluate-namespace-context; none without an element),
+    the unprefixed one for elements and types; else those of the
+    instruction }
+  DefNs := Ev.DefaultNamespace;
+  if Ev.NamespaceContext = nil then
+  begin
+    Prefixes := Ev.Prefixes;
+    Uris := Ev.Uris;
+  end
+  else
+  begin
+    S := Eval(Instr, Ev.NamespaceContext, Focus);
+    if (S.Count <> 1) or (S.Items[0].Kind <> xikNode) then
+      Fail(Instr, 'XTTE3170', 'xsl:evaluate: namespace-context must give one node');
+    DefNs := '';
+    T := FEvaluator.TreeOfNode(S.Items[0].Node, B);
+    E := S.Items[0].Node - B;
+    while (E >= 0) and (T.Kind[E] <> xnkElement) do
+      E := T.Parent[E];
+    if E >= 0 then
+    begin
+      Scope := T.InScopePrefixesUtf8(E);
+      K := 0;
+      SetLength(Prefixes, Length(Scope));
+      SetLength(Uris, Length(Scope));
+      for I := 0 to Integer(Length(Scope)) - 1 do
+        if (Scope[I] <> 'xml') and T.LookupNamespace(E, Scope[I], Uri) and (Uri <> '') then
+        begin
+          if Scope[I] = '' then
+            DefNs := Uri
+          else
+          begin
+            Prefixes[K] := Scope[I];
+            Uris[K] := Uri;
+            Inc(K);
+          end;
+        end;
+      SetLength(Prefixes, K);
+      SetLength(Uris, K);
+    end
+    else
+    begin
+      { not even the prefix xml }
+      SetLength(Prefixes, 1);
+      SetLength(Uris, 1);
+      Prefixes[0] := 'xml';
+      Uris[0] := '';
+    end;
+  end;
+  Base := Instr.BaseUri;
+  if Ev.BaseUri <> nil then
+    Base := Trim8(EvalAvt(Instr, Ev.BaseUri, Focus));
+  { schema-aware: there are no schema components but the built-in ones
+    either way; only its value is checked }
+  if (Ev.SchemaAware <> nil) and not Ev.SchemaAware.IsLiteral then
+  begin
+    V := Trim8(EvalAvt(Instr, Ev.SchemaAware, Focus));
+    if (V <> 'yes') and (V <> 'no') and (V <> 'true') and (V <> 'false') and (V <> '1') and (V <> '0') then
+      Fail(Instr, 'XTDE0030', 'xsl:evaluate: schema-aware is yes or no, not "' + LandrixXmlUtf8ToString(V) + '"');
+  end;
+  Key := LandrixXmlStringToUtf8(IntToStr(Ev.Index)) + ' ' + KeyPart(Base);
+  if Ev.NamespaceContext <> nil then
+  begin
+    Key := Key + 'n' + KeyPart(DefNs);
+    for I := 0 to Integer(Length(Prefixes)) - 1 do
+      Key := Key + KeyPart(Prefixes[I]) + KeyPart(Uris[I]);
+  end;
+  Key := Key + 'v';
+  for I := 0 to N - 1 do
+    Key := Key + KeyPart(Names[I]);
+  Expr := EvalTarget(Instr, Key, Text, Base, DefNs, Prefixes, Uris, Names, Temporary);
+  SavedGroup := FGroupActive;
+  SavedMerge := FMergeActive;
+  SavedRegex := FRegexActive;
+  SavedOutputUri := FOutputUri;
+  FGroupActive := False;
+  FMergeActive := False;
+  FRegexActive := False;
+  { no current output URI either (XSLT 3.0 10.4.2), also for
+    current-output-uri#0 found by fn:function-lookup. Saxon difference:
+    evaluate-output-uri }
+  FOutputUri := '';
+  Inc(FEvalDepth);
+  try
+    FEvaluator.PushFrame(FC.GlobalCount + N);
+    try
+      for I := 0 to N - 1 do
+        FEvaluator.BindValue(FC.GlobalCount + I, Values[I]);
+      Res := EvalAs(Instr, Expr, Target, False);
+    finally
+      FEvaluator.PopFrame;
+    end;
+  finally
+    Dec(FEvalDepth);
+    FGroupActive := SavedGroup;
+    FMergeActive := SavedMerge;
+    FRegexActive := SavedRegex;
+    FOutputUri := SavedOutputUri;
+    if Temporary then
+      Expr.Free;
+  end;
+  if Instr.HasAs then
+    Res := FEvaluator.ConvertSequence(Res, Instr.AsType, 'the result of xsl:evaluate');
+  R.SetCopyBase(Instr.BaseUri);
+  for I := 0 to Integer(Res.Count) - 1 do
+    R.Item(Res.Items[I], False);
+end;
+
 { xsl:source-document (XSLT 3.0 18.1), without streaming: the document
   of href (resolved against the static base URI, read as doc() reads it;
   a fragment identifier selects nothing, the resolver reads the
@@ -9496,6 +9989,8 @@ begin
       DoPerformSort(Instr, Focus, Mode, R);
     xskMerge:
       DoMerge(Instr, Focus, Mode, R);
+    xskEvaluate:
+      DoEvaluate(Instr, Focus, Mode, R);
     xskNextMatch, xskApplyImports:
       DoNextMatch(Instr, Focus, Mode, R);
     xskResultDocument:

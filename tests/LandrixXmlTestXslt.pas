@@ -59,7 +59,8 @@ end;
 { the parameters of a case (NAME.params, see tools/gen-xslt-testdata.py):
   one per line, NAME=VALUE (a string) or ?NAME=EXPR (an XPath
   expression), "static " before a static parameter; the static ones
-  (Static) are set on Sheet, the others on T }
+  (Static) are set on Sheet, the others on T; the line "noevaluate"
+  disables xsl:evaluate (AllowEvaluate False) }
 procedure SetCaseParameters(const Name: string; Sheet: TLandrixXmlXsltStylesheet; T: TLandrixXmlXsltTransformer;
   Static: Boolean);
 var
@@ -80,6 +81,8 @@ begin
       Line := Line + Copy(Text, I, 1);
       Continue;
     end;
+    if (Line = 'noevaluate') and not Static then
+      T.AllowEvaluate := False;
     IsStatic := Copy(Line, 1, 7) = 'static ';
     if IsStatic then
       Line := Copy(Line, 8, MaxInt);
@@ -233,6 +236,8 @@ begin
       T := TLandrixXmlXsltTransformer.Create(Sheet);
       { as Saxon writes the output to a file NAME.out (current-output-uri) }
       T.BaseOutputUri := U('file:///out/' + Name + '.out');
+      { xsl:evaluate is allowed unless NAME.params says noevaluate }
+      T.AllowEvaluate := True;
       SetCaseParameters(Name, Sheet, T, False);
       NoSource := SetCaseInvocation(Name, T);
       if NoSource then
@@ -3947,6 +3952,101 @@ begin
   end;
 end;
 
+{ xsl:evaluate through the API: AllowEvaluate is False by default (the
+  dynamic error XTDE3175, or the xsl:fallback children), and the compiled
+  target expressions a run keeps are bounded: more different strings,
+  static contexts and nested evaluations than it keeps give the same
+  results. }
+procedure TestEvaluate;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+
+  function Run(const Mode: string): string;
+  begin
+    T.SetParameterXPath(U('mode'), U('''' + Mode + ''''));
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  Source := TLandrixXmlXPathTree.Create;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"' + #10 +
+      ' xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:f="urn:f" exclude-result-prefixes="xs f">' + #10 +
+      '<xsl:output omit-xml-declaration="yes"/>' + #10 +
+      '<xsl:param name="mode" select="''plain''"/>' + #10 +
+      '<xsl:function name="f:ev" visibility="public"><xsl:param name="s"/>' +
+      '<xsl:evaluate xpath="$s"/></xsl:function>' + #10 +
+      '<xsl:function name="f:base" visibility="public"><xsl:param name="b"/>' +
+      '<xsl:evaluate xpath="''static-base-uri()''" base-uri="{$b}"/></xsl:function>' + #10 +
+      '<xsl:template match="/"><r>' + #10 +
+      '<xsl:choose>' + #10 +
+      '<xsl:when test="$mode = ''plain''"><xsl:evaluate xpath="''count(e) + $n''" context-item="doc">' +
+      '<xsl:with-param name="n" select="10"/></xsl:evaluate></xsl:when>' + #10 +
+      '<xsl:when test="$mode = ''fallback''"><xsl:evaluate xpath="''1 + 1''">' +
+      '<xsl:fallback>fallback</xsl:fallback></xsl:evaluate></xsl:when>' + #10 +
+      { more strings than the run keeps }
+      '<xsl:when test="$mode = ''strings''"><xsl:variable name="v" as="xs:integer*">' +
+      '<xsl:for-each select="1 to 6000, 1 to 6000"><xsl:evaluate xpath="concat(., '' + $k'')">' +
+      '<xsl:with-param name="k" select="1"/></xsl:evaluate></xsl:for-each></xsl:variable>' +
+      '<xsl:value-of select="sum($v)"/></xsl:when>' + #10 +
+      { more static contexts than the run keeps }
+      '<xsl:when test="$mode = ''contexts''"><xsl:variable name="v" as="xs:string*">' +
+      '<xsl:for-each select="1 to 600, 1 to 600"><xsl:evaluate xpath="''static-base-uri()''"' +
+      ' base-uri="http://example.com/{.}"/></xsl:for-each></xsl:variable>' +
+      '<xsl:value-of select="count($v), count(distinct-values($v)), $v[600], $v[1200]"/></xsl:when>' + #10 +
+      { nested: the inner evaluations while the outer expression runs }
+      '<xsl:when test="$mode = ''nested''">' +
+      '<xsl:evaluate xpath="''sum(for $i in 1 to 6000 return f:ev(concat($i, '''' + 1'''')))''"/>' +
+      '<xsl:text> </xsl:text><xsl:evaluate xpath="''f:ev(''''f:ev(''''''''f:ev(&quot;1 + 2&quot;)'''''''')'''')''"/>' +
+      '</xsl:when>' + #10 +
+      { no current output URI in the target expression }
+      '<xsl:when test="$mode = ''output-uri''"><xsl:value-of select="current-output-uri()"/><xsl:text> </xsl:text>' +
+      '<xsl:evaluate xpath="''count(function-lookup(QName(&quot;http://www.w3.org/2005/xpath-functions&quot;,' +
+      ' &quot;current-output-uri&quot;), 0)())''"/><xsl:text> </xsl:text>' +
+      '<xsl:value-of select="current-output-uri()"/></xsl:when>' + #10 +
+      '<xsl:when test="$mode = ''nested-contexts''">' +
+      '<xsl:evaluate xpath="''count(distinct-values(for $i in (1 to 600, 1 to 600) return' +
+      ' f:base(concat(&quot;http://example.com/&quot;, $i))))''"/>' +
+      '</xsl:when>' + #10 +
+      '</xsl:choose>' + #10 +
+      '</r></xsl:template>' + #10 +
+      '</xsl:stylesheet>'), U('file:///s/t.xsl'));
+    Source.LoadFromUtf8(U('<doc><e/><e/></doc>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    Check(not T.AllowEvaluate, 'AllowEvaluate is False by default');
+    CheckEqualsStr('error XTDE3175', Run('plain'), 'not allowed: XTDE3175');
+    CheckEqualsStr('<r>fallback</r>', Run('fallback'), 'not allowed: xsl:fallback');
+    T.AllowEvaluate := True;
+    CheckEqualsStr('<r>12</r>', Run('plain'), 'allowed');
+    CheckEqualsStr('<r>2</r>', Run('fallback'), 'allowed: xsl:fallback ignored');
+    CheckEqualsStr('<r>36018000</r>', Run('strings'), 'more strings than a run keeps');
+    CheckEqualsStr('<r>1200 600 http://example.com/600 http://example.com/600</r>', Run('contexts'),
+      'more static contexts than a run keeps');
+    CheckEqualsStr('<r>18009000 3</r>', Run('nested'), 'nested evaluations');
+    CheckEqualsStr('<r>600</r>', Run('nested-contexts'), 'nested evaluations with more static contexts');
+    T.BaseOutputUri := U('file:///out/r.xml');
+    CheckEqualsStr('<r>file:///out/r.xml 0 file:///out/r.xml</r>', Run('output-uri'),
+      'no current output URI in the target expression');
+    CheckEqualsStr('<r>12</r>', Run('plain'), 'the transformer again');
+    T.AllowEvaluate := False;
+    CheckEqualsStr('error XTDE3175', Run('nested'), 'not allowed again');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.Invocation', TestInvocation);
@@ -3995,6 +4095,7 @@ begin
   RegisterTest('Xslt.ModeOverride', TestModeOverride);
   RegisterTest('Xslt.Accumulators', TestAccumulators);
   RegisterTest('Xslt.Merge', TestMerge);
+  RegisterTest('Xslt.Evaluate', TestEvaluate);
 end;
 
 end.

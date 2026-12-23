@@ -488,8 +488,8 @@ false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
 `xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
 `xsl:package`, `xsl:expose`, `xsl:use-package`, `xsl:accept`, `xsl:override`,
 `xsl:accumulator`, `xsl:accumulator-rule`, `xsl:merge`,
-`xsl:merge-source`, `xsl:merge-key` and `xsl:merge-action` while
-`xsl:version` is `2.0`),
+`xsl:merge-source`, `xsl:merge-key`, `xsl:merge-action` and
+`xsl:evaluate` while `xsl:version` is `2.0`),
 `system-property()` (`xsl:version` is `2.0`, vendor and product are
 this library's) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
@@ -790,6 +790,74 @@ merge source of that name). `element-available()` and
 `function-available()` answer false for the four elements and the two
 functions until the processor reports XSLT 3.0 (cases `merge`,
 `merge-*`, `err-merge-*`).
+`xsl:evaluate` (XSLT 3.0 section 10.4, without streaming) evaluates a
+string as an XPath 3.1 expression: `xpath` (the string), `as`,
+`context-item`, `with-params` (a map from `xs:QName` to the values),
+`namespace-context`, `base-uri` and `schema-aware` (both attribute value
+templates), `xsl:with-param` children and `xsl:fallback`. It is
+**disabled by default**: set `AllowEvaluate` of the transformer to run
+it. A string from a source document or a parameter is code: with
+`AllowEvaluate` whoever writes that string can read every document the
+resolver gives out (`doc()`, `unparsed-text()`, `json-doc()`), call the
+public functions of the stylesheet, through `function-lookup()` also the
+private ones and `key()`, `document()`, `system-property()` and the
+other functions of XSLT, and use as much time and memory as the limits
+of the transformer allow, so allow it only for stylesheets
+and inputs you trust. While it is disabled the instruction runs its
+`xsl:fallback` children, or raises the dynamic error `XTDE3175` without
+one; an instruction that is not reached is no error (case
+`evaluate-disabled`).
+The target expression sees the parameters of the instruction only (the
+`xsl:with-param` children and the entries of the `with-params` map; the
+map wins for a name in both), no variable of the stylesheet; the context
+item is the value of `context-item`, absent without it (`XPDY0002` when
+the expression needs it), position and size are 1 with a context item. Its namespaces are
+those of the instruction, with `xpath-default-namespace` for elements
+and types, or the in-scope namespaces of the `namespace-context` node
+(its unprefixed one for elements and types; of the parent element for an
+attribute or text node; none at all, not even `xml`, for a document
+node); its static base URI is that of the instruction or the value of
+`base-uri`, taken as it is (white space around it removed), and `doc()`,
+`unparsed-text()` and the like resolve against it. XPath 1.0
+compatibility mode is off, also in a stylesheet of version 1.0 (cases
+`evaluate-basic`, `evaluate-namespace-context`, `evaluate-base-uri`).
+It can call the functions of XPath 3.1 this library has, the stylesheet
+functions with visibility `public` or `final` (not a private one, which
+is the default in `xsl:stylesheet`), and of the functions of XSLT
+`format-date()`, `format-time()`, `format-dateTime()`, `format-number()`
+(with the decimal formats of the stylesheet whose name is in no
+namespace; a name with a prefix is not supported), `generate-id()`,
+`copy-of()` and `snapshot()`; the other functions of XSLT (`current()`,
+`key()`, `document()`, `system-property()`, `current-group()`,
+`regex-group()`, the accumulator functions and so on) are unknown in it,
+as in Saxon. `function-lookup()` in the target expression finds those
+functions and the private stylesheet functions all the same, as in
+Saxon (the lookup of `current-group#0` and `current-grouping-key#0`
+fails there with `XTDE1061` and `XTDE1071`, as a target expression
+never has a current group; cases `evaluate-functions`,
+`evaluate-function-lookup`). The target expression and a function it
+calls have no current group, merge group, captured substrings or
+current output URI of the instruction's surroundings.
+`schema-aware` is checked (`yes`, `no`, `true`, `false`, `1`, `0`) and
+changes nothing: there are no schema components in either case (case
+`evaluate-schema-aware`).
+Errors: `XTDE3160` (the string is no valid expression: a syntax error,
+an unknown function, variable or prefix), `XTTE3165` (`with-params` is
+not one map with `xs:QName` keys), `XTTE3170` (`namespace-context` is
+not one node), `XTTE3210` (`context-item` has more than one item),
+`XPTY0004` (the `xpath` value is not one string, or the result does not
+match `as`), `XTDE0030` (a `schema-aware` value that is no boolean;
+`XTSE0020` without a value template), `XTSE0010`, `XTSE0090`, `XTSE0670`
+(two `xsl:with-param` of one name), `XTSE0020` (`tunnel="yes"` on
+`xsl:with-param`); a dynamic error of the target expression keeps its
+code (cases `evaluate-basic`, `err-evaluate-*`). The compiled target
+expressions are kept for the run, per instruction, static context and
+string (up to 256 static contexts and 4,096 expressions; at either
+bound all of them are released the next time an instruction evaluates
+another string or static context than its last one; while a target
+expression is running nothing is released, and an expression that does
+not fit within the bounds is not kept), and freed with it. `element-available()`
+answers false for `xsl:evaluate` until the processor reports XSLT 3.0.
 Accumulators (XSLT 3.0 section 18.2, without streaming):
 `xsl:accumulator` (`name`, `initial-value`, `as`; `streamable` is
 checked and ignored) with its `xsl:accumulator-rule` children (`match`,
@@ -1383,6 +1451,28 @@ without such a comment and on a comment without an entry.
   the one item as the focus (XSLT 3.0 section 15.5); Saxon raises an
   error there (case `tests/data/xslt/merge-key-last`, our result in its
   `.ours` file) (mark `merge-key-last`).
+- A `with-params` value of `xsl:evaluate` that is not one map is the
+  type error `XTTE3165` (XSLT 3.0 section 10.4); Saxon raises
+  `XTTE3170`, the code of a wrong `namespace-context` (case
+  `tests/data/xslt/evaluate-with-params-type`, our result in its
+  `.ours` file) (mark `evaluate-with-params-type`).
+- `tunnel="yes"` on an `xsl:with-param` child of `xsl:evaluate` is the
+  static error `XTSE0020` (XSLT 3.0 section 9.10: the attribute must be
+  omitted or `no` there); Saxon accepts it and leaves the parameter out
+  (case `tests/data/xslt/evaluate-tunnel-param`, our result in its
+  `.ours` file) (mark `evaluate-tunnel-param`).
+- A target expression of `xsl:evaluate` with an undeclared variable is
+  always `XTDE3160` (XSLT 3.0 section 10.4: a static error in the target
+  expression); Saxon raises `XPST0008` when the instruction evaluated
+  the same string before with that variable (case
+  `tests/data/xslt/evaluate-undeclared-variable`, our result in its
+  `.ours` file) (mark `evaluate-undeclared-variable`).
+- The target expression of `xsl:evaluate` has no current output URI
+  (XSLT 3.0 section 10.4.2: the XSLT-specific components of the dynamic
+  context are absent), so `current-output-uri#0` found by
+  `function-lookup()` gives the empty sequence there; Saxon gives the
+  URI of the instruction (case `tests/data/xslt/evaluate-output-uri`,
+  our result in its `.ours` file) (mark `evaluate-output-uri`).
 - `snapshot()` of a node in a tree no accumulator applies to gives a
   copy none applies to either, `XTDE3362` as for the original and for
   `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case
@@ -2605,9 +2695,9 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,844 are applicable, the XSLT 1.0,
+  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,888 are applicable, the XSLT 1.0,
   2.0 and 3.0 cases without a feature the catalog names that this
-  library does not support (schema awareness, streaming, dynamic evaluation,
+  library does not support (schema awareness, streaming,
   the namespace axis, DTDs and the like) and without what the harness
   cannot set up yet (an output file or a result variable; the
   parameters of the initial template are passed in an XSLT 3.0 case
@@ -2618,10 +2708,10 @@ Differences from Xerces, also on purpose:
   with the template `xsl:initial-template`, as an XSLT 3.0 processor
   does it, also in an XSLT 1.0 or 2.0 case; static parameters are set before the
   stylesheet is loaded; assertions are enabled for the cases that need
-  them; library packages go into a package library, and a case that
+  them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  8,253 of them pass and 60 more raise an error where one is expected,
-  but with another code. 102 use an instruction or option that is not
+  8,300 of them pass and 62 more raise an error where one is expected,
+  but with another code. 96 use an instruction or option that is not
   supported yet (most of them XSLT 3.0 instructions) and are rejected as
   such, and 57 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a

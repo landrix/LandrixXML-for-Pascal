@@ -1,0 +1,1 @@
+<doc><e id="a">x</e><e id="b">12</e><expr>count(//e) + $n</expr></doc>

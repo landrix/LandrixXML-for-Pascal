@@ -1,0 +1,196 @@
+<out>
+   <instruction>
+      <t call="count(p:a)">1</t>
+      <t call="count(q:a)">!XTDE3160</t>
+      <t call="count(a)">0</t>
+      <t call="count(b)">0</t>
+      <t call="count(*:a)">1</t>
+      <t call="count(Q{urn:p}a)">1</t>
+      <t call="count(Q{urn:d}b)">1</t>
+      <t call="xs:integer('1')">1</t>
+      <t call="Q{http://www.w3.org/2001/XMLSchema}integer('1')">1</t>
+      <t call="'1' cast as xs:integer">1</t>
+      <t call="f:twice(2)">4</t>
+      <t call="Q{urn:f}twice(2)">4</t>
+      <t call="fn:count(1)">!XTDE3160</t>
+      <t call="count(1)">1</t>
+      <t call="math:pi() gt 3">!XTDE3160</t>
+      <t call="map:size(map{})">!XTDE3160</t>
+      <t call="xml:space"/>
+      <t call="count(@xml:id)">1</t>
+      <t call="string(QName('urn:p', 'q:x'))">q:x</t>
+      <t call="in-scope-prefixes(.)[. = 'q']"/>
+      <t call="element(a)"/>
+      <t call="count(self::root)">0</t>
+      <t call="$q:v">!XTDE3160</t>
+      <t call="$p:v">pv</t>
+      <t call="$v">v</t>
+      <t call=". instance of element(root)">false</t>
+      <t call=". instance of element(q:root)">!XTDE3160</t>
+      <t call="resolve-QName('q:a', .)">!FONS0004</t>
+   </instruction>
+   <instruction-default xpath-default-namespace="urn:d">
+      <t call="count(b)">1</t>
+      <t call="count(a)">0</t>
+      <t call=". instance of element(root)">true</t>
+   </instruction-default>
+   <element>
+      <t call="count(p:a)">1</t>
+      <t call="count(q:a)">1</t>
+      <t call="count(a)">0</t>
+      <t call="count(b)">1</t>
+      <t call="count(*:a)">1</t>
+      <t call="count(Q{urn:p}a)">1</t>
+      <t call="count(Q{urn:d}b)">1</t>
+      <t call="xs:integer('1')">1</t>
+      <t call="Q{http://www.w3.org/2001/XMLSchema}integer('1')">1</t>
+      <t call="'1' cast as xs:integer">1</t>
+      <t call="f:twice(2)">4</t>
+      <t call="Q{urn:f}twice(2)">4</t>
+      <t call="fn:count(1)">!XTDE3160</t>
+      <t call="count(1)">1</t>
+      <t call="math:pi() gt 3">!XTDE3160</t>
+      <t call="map:size(map{})">!XTDE3160</t>
+      <t call="xml:space"/>
+      <t call="count(@xml:id)">1</t>
+      <t call="string(QName('urn:p', 'q:x'))">q:x</t>
+      <t call="in-scope-prefixes(.)[. = 'q']"/>
+      <t call="element(a)"/>
+      <t call="count(self::root)">1</t>
+      <t call="$q:v">pv</t>
+      <t call="$p:v">pv</t>
+      <t call="$v">v</t>
+      <t call=". instance of element(root)">true</t>
+      <t call=". instance of element(q:root)">false</t>
+      <t call="resolve-QName('q:a', .)">!FONS0004</t>
+   </element>
+   <attribute>
+      <t call="count(p:a)">1</t>
+      <t call="count(q:a)">1</t>
+      <t call="count(a)">0</t>
+      <t call="count(b)">1</t>
+      <t call="count(*:a)">1</t>
+      <t call="count(Q{urn:p}a)">1</t>
+      <t call="count(Q{urn:d}b)">1</t>
+      <t call="xs:integer('1')">1</t>
+      <t call="Q{http://www.w3.org/2001/XMLSchema}integer('1')">1</t>
+      <t call="'1' cast as xs:integer">1</t>
+      <t call="f:twice(2)">4</t>
+      <t call="Q{urn:f}twice(2)">4</t>
+      <t call="fn:count(1)">!XTDE3160</t>
+      <t call="count(1)">1</t>
+      <t call="math:pi() gt 3">!XTDE3160</t>
+      <t call="map:size(map{})">!XTDE3160</t>
+      <t call="xml:space"/>
+      <t call="count(@xml:id)">1</t>
+      <t call="string(QName('urn:p', 'q:x'))">q:x</t>
+      <t call="in-scope-prefixes(.)[. = 'q']"/>
+      <t call="element(a)"/>
+      <t call="count(self::root)">1</t>
+      <t call="$q:v">pv</t>
+      <t call="$p:v">pv</t>
+      <t call="$v">v</t>
+      <t call=". instance of element(root)">true</t>
+      <t call=". instance of element(q:root)">false</t>
+      <t call="resolve-QName('q:a', .)">!FONS0004</t>
+   </attribute>
+   <text>
+      <t call="count(p:a)">1</t>
+      <t call="count(q:a)">1</t>
+      <t call="count(a)">0</t>
+      <t call="count(b)">1</t>
+      <t call="count(*:a)">1</t>
+      <t call="count(Q{urn:p}a)">1</t>
+      <t call="count(Q{urn:d}b)">1</t>
+      <t call="xs:integer('1')">1</t>
+      <t call="Q{http://www.w3.org/2001/XMLSchema}integer('1')">1</t>
+      <t call="'1' cast as xs:integer">1</t>
+      <t call="f:twice(2)">4</t>
+      <t call="Q{urn:f}twice(2)">4</t>
+      <t call="fn:count(1)">!XTDE3160</t>
+      <t call="count(1)">1</t>
+      <t call="math:pi() gt 3">!XTDE3160</t>
+      <t call="map:size(map{})">!XTDE3160</t>
+      <t call="xml:space"/>
+      <t call="count(@xml:id)">1</t>
+      <t call="string(QName('urn:p', 'q:x'))">q:x</t>
+      <t call="in-scope-prefixes(.)[. = 'q']"/>
+      <t call="element(a)"/>
+      <t call="count(self::root)">1</t>
+      <t call="$q:v">pv</t>
+      <t call="$p:v">pv</t>
+      <t call="$v">v</t>
+      <t call=". instance of element(root)">true</t>
+      <t call=". instance of element(q:root)">false</t>
+      <t call="resolve-QName('q:a', .)">!FONS0004</t>
+   </text>
+   <no-default>
+      <t call="count(p:a)">1</t>
+      <t call="count(q:a)">0</t>
+      <t call="count(a)">0</t>
+      <t call="count(b)">0</t>
+      <t call="count(*:a)">1</t>
+      <t call="count(Q{urn:p}a)">1</t>
+      <t call="count(Q{urn:d}b)">1</t>
+      <t call="xs:integer('1')">!XTDE3160</t>
+      <t call="Q{http://www.w3.org/2001/XMLSchema}integer('1')">1</t>
+      <t call="'1' cast as xs:integer">!XTDE3160</t>
+      <t call="f:twice(2)">!XTDE3160</t>
+      <t call="Q{urn:f}twice(2)">4</t>
+      <t call="fn:count(1)">1</t>
+      <t call="count(1)">1</t>
+      <t call="math:pi() gt 3">!XTDE3160</t>
+      <t call="map:size(map{})">!XTDE3160</t>
+      <t call="xml:space"/>
+      <t call="count(@xml:id)">1</t>
+      <t call="string(QName('urn:p', 'q:x'))">q:x</t>
+      <t call="in-scope-prefixes(.)[. = 'q']"/>
+      <t call="element(a)"/>
+      <t call="count(self::root)">0</t>
+      <t call="$q:v">!XTDE3160</t>
+      <t call="$p:v">pv</t>
+      <t call="$v">v</t>
+      <t call=". instance of element(root)">false</t>
+      <t call=". instance of element(q:root)">false</t>
+      <t call="resolve-QName('q:a', .)">!FONS0004</t>
+   </no-default>
+   <document>
+      <t call="count(p:a)">!XTDE3160</t>
+      <t call="count(q:a)">!XTDE3160</t>
+      <t call="count(a)">0</t>
+      <t call="count(b)">0</t>
+      <t call="count(*:a)">1</t>
+      <t call="count(Q{urn:p}a)">1</t>
+      <t call="count(Q{urn:d}b)">1</t>
+      <t call="xs:integer('1')">!XTDE3160</t>
+      <t call="Q{http://www.w3.org/2001/XMLSchema}integer('1')">1</t>
+      <t call="'1' cast as xs:integer">!XTDE3160</t>
+      <t call="f:twice(2)">!XTDE3160</t>
+      <t call="Q{urn:f}twice(2)">4</t>
+      <t call="fn:count(1)">!XTDE3160</t>
+      <t call="count(1)">1</t>
+      <t call="math:pi() gt 3">!XTDE3160</t>
+      <t call="map:size(map{})">!XTDE3160</t>
+      <t call="xml:space">!XTDE3160</t>
+      <t call="count(@xml:id)">!XTDE3160</t>
+      <t call="string(QName('urn:p', 'q:x'))">q:x</t>
+      <t call="in-scope-prefixes(.)[. = 'q']"/>
+      <t call="element(a)"/>
+      <t call="count(self::root)">0</t>
+      <t call="$q:v">!XTDE3160</t>
+      <t call="$p:v">!XTDE3160</t>
+      <t call="$v">v</t>
+      <t call=". instance of element(root)">false</t>
+      <t call=". instance of element(q:root)">!XTDE3160</t>
+      <t call="resolve-QName('q:a', .)">!FONS0004</t>
+   </document>
+   <errors>
+      <t n="1">!XTTE3170</t>
+      <t n="2">!XTTE3170</t>
+      <t n="3">1</t>
+      <t n="4">1</t>
+      <t n="5">!XTTE3170</t>
+      <t n="empty">!XTTE3170</t>
+      <t n="two">!XTTE3170</t>
+   </errors>
+</out>

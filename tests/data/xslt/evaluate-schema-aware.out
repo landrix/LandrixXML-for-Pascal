@@ -1,0 +1,13 @@
+<out>
+   <t value="yes">2</t>
+   <t value="no">2</t>
+   <t value="true">2</t>
+   <t value="false">2</t>
+   <t value="1">2</t>
+   <t value="0">2</t>
+   <t value=" yes ">2</t>
+   <t value="maybe">!XTDE0030</t>
+   <t value="">!XTDE0030</t>
+   <t value="YES">!XTDE0030</t>
+   <t n="literal">false</t>
+</out>

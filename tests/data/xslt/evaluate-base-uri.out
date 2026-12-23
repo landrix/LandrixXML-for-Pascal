@@ -1,0 +1,15 @@
+<out>
+   <t n="default">true true</t>
+   <t n="xml-base" xml:base="http://example.com/base/">http://example.com/base/ http://example.com/base/x</t>
+   <t n="literal">http://example.com/a/b http://example.com/a/x</t>
+   <t n="avt">http://example.com/dir/sub/ http://example.com/dir/x</t>
+   <t n="trimmed">http://example.com/t</t>
+   <t n="xml-base-and-attribute" xml:base="http://example.com/base/">http://example.com/attr</t>
+   <t n="relative">rel/x</t>
+   <t n="relative-resolve">!FORG0002</t>
+   <t n="doc-default">true true</t>
+   <t n="doc-elsewhere">false false</t>
+   <t n="doc-here">true 2 true 1</t>
+   <t n="doc-sub">true</t>
+   <t n="twice">http://example.com/1 http://example.com/2 http://example.com/1</t>
+</out>

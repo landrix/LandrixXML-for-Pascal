@@ -410,6 +410,10 @@ type
     { returns the function's index }
     function DeclareFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer): Integer;
     function FindFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer): Integer;
+    { True if a declared function of this name and arity has the flag
+      xffLookupOnly and none is without it: a static call or a named
+      reference then finds no built-in function of that name either }
+    function HidesFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer): Boolean;
     { the flags of the declared function Index (see
       TLandrixXmlXPathFunctionFlag); expressions compiled before keep the
       flags they were compiled with }
@@ -1247,6 +1251,22 @@ begin
       Exit;
     end;
   Result := -1;
+end;
+
+function TLandrixXmlXPathStaticContext.HidesFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8;
+  Arity: Integer): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to Integer(Length(FFunctions)) - 1 do
+    if (FFunctions[I].LocalName = LocalName) and (FFunctions[I].NamespaceUri = NamespaceUri) and
+      (FFunctions[I].Arity = Arity) then
+    begin
+      Result := xffLookupOnly in FFunctions[I].Flags;
+      if not Result then
+        Exit;
+    end;
 end;
 
 function TLandrixXmlXPathStaticContext.GetVariableCount: Integer;
@@ -3546,6 +3566,8 @@ begin
     FNodes[Result].FunctionFlags := FContext.FFunctions[User].Flags;
     Exit;
   end;
+  if FContext.HidesFunction(Uri, Local, Args) then
+    ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Args), Position);
   Found := False;
   for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, FContext.Profile) and
@@ -3869,7 +3891,8 @@ begin
     FNodes[Result].Text := Prefix;
     Exit;
   end;
-  if not ResolveBuiltinRef(Uri, Local, Arity, FContext.Profile, FNodes[Result]) then
+  if FContext.HidesFunction(Uri, Local, Arity) or
+    not ResolveBuiltinRef(Uri, Local, Arity, FContext.Profile, FNodes[Result]) then
     ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Arity), Position);
   if TLandrixXmlXPathFunctionId(FNodes[Result].Op) = xfnFunctionLookup then
     FUsesLookup := True;

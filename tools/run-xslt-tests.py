@@ -15,11 +15,13 @@ initial function or a match selection starts with xsl:initial-template);
 an
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
-not provided (streaming, schema awareness, XML 1.1, dynamic evaluation, the namespace axis,
+not provided (streaming, schema awareness, XML 1.1, the namespace axis,
 DTD processing, HTML 4, the xml-stylesheet processing instruction); no other implementation-defined dependency
 except the Unicode version and HTML 5 as the default
 (enable_assertions: the helper enables xsl:assert, or leaves it
-disabled when the dependency is not satisfied). The
+disabled when the dependency is not satisfied; dynamic_evaluation: the
+helper allows xsl:evaluate, or not when the dependency is not
+satisfied). The
 environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
 stylesheet, an initial template or mode and parameters (static ones are
@@ -99,7 +101,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "11"
+HARNESS_VERSION = "12"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -241,6 +243,9 @@ class Case:
         # xsl:assert evaluated (enable_assertions; the case's dependency
         # after the test set's)
         self.assertions = False
+        # xsl:evaluate allowed (the feature dynamic_evaluation; a case
+        # that wants it not satisfied runs with it disabled)
+        self.evaluate = True
         self.result = el.find(NS + "result")
 
 
@@ -264,6 +269,9 @@ def dependency_problem(dep, case):
             return "on-multiple-match " + value + ("" if satisfied else " (not)")
         return None
     if kind == "feature":
+        if value == "dynamic_evaluation":
+            case.evaluate = satisfied
+            return None
         if FEATURES.get(value, False) != satisfied:
             return "feature " + value + ("" if satisfied else " (not)")
         return None
@@ -624,6 +632,8 @@ def run_case(exe, case):
     lines.append("output " + esc(base_output))
     if case.assertions:
         lines.append("assertions")
+    if not case.evaluate:
+        lines.append("noevaluate")
     doc_info = []
     for n, (d, uri, d_serialize, d_xml, d_checks) in enumerate(docs, 1):
         lines.append("rdoc " + esc(uri))

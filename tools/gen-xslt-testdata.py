@@ -16,7 +16,10 @@ A case may have parameters in NAME.params, one per line in Saxon's
 command line form: NAME=VALUE (a string) or ?NAME=EXPR (an XPath
 expression), with "static " before a static parameter (the test runner
 sets it before loading the stylesheet; Saxon takes every parameter of
-its command line as static too).
+its command line as static too). The line "noevaluate" disables
+xsl:evaluate: Saxon runs with --disableXslEvaluate:true, the test runner
+with AllowEvaluate False (it allows xsl:evaluate otherwise; not together
+with NAME.invoke).
 
 A case may name library packages in NAME.packages, one file of
 tests/data/xslt per line (a module starting with "_"); Saxon gets them
@@ -93,6 +96,8 @@ def main():
                     for line in f.read().splitlines():
                         if line.startswith("static "):
                             line = line[len("static "):]
+                        if line == "noevaluate":
+                            line = "--disableXslEvaluate:true"
                         if line:
                             params.append(line)
             packages_file = os.path.join(DATA, case + ".packages")

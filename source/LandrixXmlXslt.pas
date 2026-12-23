@@ -308,6 +308,7 @@ type
     FBaseOutputUri: TLandrixXmlUtf8;
     FResultDocuments: TObjectList;
     FEnableAssertions: Boolean;
+    FAllowEvaluate: Boolean;
     procedure SetBaseOutputUri(const Value: TLandrixXmlUtf8);
     function GetResultDocumentCount: Integer;
     function GetResultDocument(Index: Integer): TLandrixXmlXsltResultDocument;
@@ -452,6 +453,21 @@ type
     { xsl:assert (XSLT 3.0) is evaluated (default False: it does nothing);
       a failed assertion raises XTMM9001 or its error-code }
     property EnableAssertions: Boolean read FEnableAssertions write FEnableAssertions;
+    { xsl:evaluate (XSLT 3.0) compiles and evaluates the string its xpath
+      attribute gives (default False: the instruction runs its
+      xsl:fallback children, or raises XTDE3175 if it has none). The
+      string is an XPath expression with the rights of the stylesheet:
+      it calls the public stylesheet functions, through
+      fn:function-lookup also the private ones and the functions of XSLT
+      (key, document, system-property and the others), and reads
+      documents and text resources through the resolver (doc,
+      unparsed-text, json-doc), and its cost is bounded by the limits of the transformer only.
+      Allow it only for stylesheets that do not build the expression
+      from text they do not trust. The run keeps the compiled
+      expressions (up to 4,096, for up to 256 static contexts: base URI,
+      namespaces and variable names), so an instruction in a loop compiles
+      its expression once. }
+    property AllowEvaluate: Boolean read FAllowEvaluate write FAllowEvaluate;
     { the messages of the last run (also after XTMM9000) }
     property MessageCount: Integer read GetMessageCount;
     property Messages[Index: Integer]: TLandrixXmlXsltMessage read GetMessage;
@@ -1426,6 +1442,7 @@ begin
     Settings.MaxTemplateDepth := FMaxTemplateDepth;
     Settings.MaxStackBytes := FMaxStackBytes;
     Settings.EnableAssertions := FEnableAssertions;
+    Settings.AllowEvaluate := FAllowEvaluate;
     Settings.Messages := FMessages;
     Settings.BaseOutputUri := FBaseOutputUri;
     Settings.ResultDocuments := FResultDocuments;

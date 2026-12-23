@@ -1,0 +1,7 @@
+<out>
+   <t n="fallback">fallback</t>
+   <t n="two-fallbacks">one two</t>
+   <t n="no-fallback">!XTDE3175</t>
+   <t n="operands-not-evaluated">!XTDE3175</t>
+   <t n="not-reached">ok</t>
+</out>
