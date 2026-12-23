@@ -5095,8 +5095,9 @@ begin
       end;
     xfnDocumentUri:
       begin
-        { the URI of a document added with AddDocument; the evaluator's
-          own document has its base URI (LoadFromFile: the file URI) }
+        { the URI of a document added with AddDocument, or given to
+          AddTree; the evaluator's own document has its base URI
+          (LoadFromFile: the file URI) }
         A := Arg(0);
         if Xp10 then
           A := FirstOnly(A);
@@ -5105,7 +5106,7 @@ begin
         if A.Count = 1 then
         begin
           for I := 0 to FDocCount - 1 do
-            if FDocNamed[I] and (FDocBases[I] = A.Items[0].Node) then
+            if (FDocNamed[I] or (FDocUris[I] <> '')) and (FDocBases[I] = A.Items[0].Node) then
               Result := SingleSeq(StringItem(xikAnyUri, FDocUris[I]));
           if (A.Items[0].Node = 0) and (FTree.Kind[0] = xnkDocument) and (FTree.BaseUri <> '') then
             Result := SingleSeq(StringItem(xikAnyUri, FTree.BaseUri));
@@ -5302,8 +5303,8 @@ begin
       end;
     xfnError:
       begin
-        { the error code is the local name of the QName (as Saxon reports
-          it; the message names the namespace too), FOER0000 without one;
+        { the error code is the QName (LandrixXmlXPathErrorCodeName: the
+          local name in the W3C error namespace), FOER0000 without one;
           the description must be a string; the third argument is
           evaluated (its errors come first, as in Saxon) and kept with
           the message of the error (RaisedValue, err:value of
@@ -5325,10 +5326,18 @@ begin
         if ArgCount > 2 then
           FRaisedValue := Arg(2);
         if Found then
-          Raised := ELandrixXmlXPathRaised.CreateXPath(LandrixXmlUtf8ToString(ItemQName(Item).LocalName),
-            LandrixXmlUtf8ToString('Q{' + ItemQName(Item).NamespaceUri + '}' + ItemQName(Item).LocalName + ': ' + T))
+        begin
+          FRaisedCodeUri := ItemQName(Item).NamespaceUri;
+          FRaisedCodeLocal := ItemQName(Item).LocalName;
+        end
         else
-          Raised := ELandrixXmlXPathRaised.CreateXPath('FOER0000', LandrixXmlUtf8ToString(T));
+        begin
+          FRaisedCodeUri := LandrixXmlXPathErrorNamespace;
+          FRaisedCodeLocal := 'FOER0000';
+        end;
+        Raised := ELandrixXmlXPathRaised.CreateXPath(LandrixXmlXPathErrorCodeName(
+          LandrixXmlUtf8ToString(FRaisedCodeUri), LandrixXmlUtf8ToString(FRaisedCodeLocal)),
+          LandrixXmlUtf8ToString(T));
         FRaisedMessage := Raised.Message;
         raise Raised;
       end;

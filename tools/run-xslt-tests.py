@@ -43,7 +43,8 @@ serialized result and the expected XML compared as events, see
 tools/run-qt3.py), assert-string-value (after normalizing white space
 unless normalize-space is false), serialization-matches (a Python
 regular expression), assert-serialization (the text, or after
-normalizing white space), error (the code, or any), assert-serialization-error
+normalizing white space), error (the code as an expanded name, a prefix
+resolved in the catalog, or any), assert-serialization-error
 (as error: the helper serializes the result, so the code of a serialization
 error is the error of the run), all-of, any-of,
 not, assert-result-document (the same assertions on a result document).
@@ -101,7 +102,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "12"
+HARNESS_VERSION = "13"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -856,7 +857,7 @@ def expected_codes(el):
     """The error codes that would pass ("*": any)."""
     tag = local(el)
     if tag in ("error", "assert-serialization-error"):
-        return {el.get("code", "*")}
+        return {QT3.error_code(el.get("code", "*"), el.ns)}
     if tag == "any-of":
         codes = set()
         for e in el:

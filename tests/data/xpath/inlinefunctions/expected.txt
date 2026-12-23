@@ -134,7 +134,7 @@ error XPTY0004
 # function($a as xs:string+) { count($a) }(())
 error XPTY0004
 # function() { error(xs:QName('x:E'), 'boom') }()
-error E
+error Q{urn:x}E
 # function($a) { $a }(function($b) { $b + 1 })(1)
 xs:integer 2
 # count(function($a as xs:integer, $b as xs:string) as xs:string* { () }(1, 'a'))

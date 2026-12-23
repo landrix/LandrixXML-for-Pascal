@@ -12,6 +12,7 @@ expected.txt:
   TYPE VALUE      per atomic item
   node LOCATION   per node (SchXslt's location format)
   error CODE      a static or dynamic error
+                  (Q{uri}local outside the W3C error namespace)
 
   javac -cp validator-1.6.3-standalone.jar -d OUT tools/XPathOracle.java
   python tools/gen-xpath-testdata.py --java PATH/java.exe --classes OUT --saxon validator-1.6.3-standalone.jar

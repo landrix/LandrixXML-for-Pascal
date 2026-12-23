@@ -25,7 +25,7 @@ Assertions: values are checked here from the typed lines the helper
 writes (type and string value per item), so that the engine does not
 judge itself: assert-true/false (a single xs:boolean), assert-empty,
 assert-count, assert-string-value, assert-type (from the item types),
-error codes, and assert-eq/assert-deep-eq/assert-permutation against
+error codes (as expanded names: see error_code), and assert-eq/assert-deep-eq/assert-permutation against
 the expected expression evaluated on its own. Only assert (an XPath
 expression over $result) and an assert-type whose type is not read here
 ($result instance of T) are evaluated by the engine. Maps and arrays
@@ -112,7 +112,8 @@ BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
              "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt")}
 BASELINE = BASELINES["xpath20"]
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "3"
+HARNESS_VERSION = "4"
+ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
 
@@ -1416,6 +1417,22 @@ def show_events(events):
 RANK = {"pass": 0, "wrong-code": 1, "assertion-unsupported": 2, "assertion-error": 3, "fail": 4}
 
 
+def error_code(code, ns=None):
+    """The error code of the catalog as ELandrixXmlXPathError.XPathCode
+    holds it: the local name in the W3C error namespace, Q{uri}local
+    otherwise. A name without prefix is a W3C code; a prefix is looked up
+    in ns (the prefix err needs no declaration, an unknown prefix leaves
+    the name as it is, which no code matches)."""
+    if not code.startswith("Q{") and ":" in code:
+        prefix, name = code.split(":", 1)
+        uri = (ns or {}).get(prefix, ERROR_NS if prefix == "err" else None)
+        if uri is None:
+            return code
+        code = "Q{%s}%s" % (uri, name)
+    prefix = "Q{%s}" % ERROR_NS
+    return code[len(prefix):] if code.startswith(prefix) else code
+
+
 def check(el, r, idx):
     """(outcome, detail) of the assertion el against the case result r."""
     tag = el.tag.replace(NS, "")
@@ -1433,9 +1450,9 @@ def check(el, r, idx):
             return "pass", ""
         return o, d
     if tag == "error":
-        code = el.get("code", "*")
+        code = error_code(el.get("code", "*"))
         if isinstance(got, tuple) and got[0] == "error":
-            if code == "*" or got[1] == code or got[1].endswith(":" + code):
+            if code == "*" or got[1] == code:
                 return "pass", ""
             return "wrong-code", "expected %s, got %s" % (code, got[1])
         if isinstance(got, tuple):
@@ -1640,6 +1657,11 @@ def self_test():
         ("<error code='FOAR0001'/>", {"R": ("error", "FOAR0001", "")}, "pass"),
         ("<error code='FOAR0001'/>", {"R": ("error", "XPST0017", "")}, "wrong-code"),
         ("<error code='*'/>", {"R": ("error", "XPTY0004", "")}, "pass"),
+        ("<error code='Q{}USER1'/>", {"R": ("error", "Q{}USER1", "")}, "pass"),
+        ("<error code='Q{urn:x}E'/>", {"R": ("error", "Q{urn:x}E", "")}, "pass"),
+        ("<error code='Q{urn:x}E'/>", {"R": ("error", "E", "")}, "wrong-code"),
+        ("<error code='FOAR0001'/>", {"R": ("error", "Q{urn:x}FOAR0001", "")}, "wrong-code"),
+        ("<error code='Q{http://www.w3.org/2005/xqt-errors}FOAR0001'/>", {"R": ("error", "FOAR0001", "")}, "pass"),
         ("<error code='FOAR0001'/>", {"R": items(i1)}, "fail"),
         ("<assert-true/>", {"R": ("error", "XPST0017", "")}, "fail"),
         ("<assert-eq>1.0</assert-eq>", {"R": items(i1), "V1": items(("xs:decimal", "1"))}, "pass"),

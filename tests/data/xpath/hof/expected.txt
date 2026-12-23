@@ -283,7 +283,7 @@ error XPTY0004
 # sort((1,2), ('a','b'))
 error XPTY0004
 # for-each(1 to 3, function($x) { if ($x = 2) then error(QName('', 'E'), 'x') else $x })
-error E
+error Q{}E
 # filter((1, 'a'), function($x) { $x instance of xs:string })
 xs:string a
 # filter(1 to 3, function($x as xs:string) { true() })

@@ -17,6 +17,7 @@
  *                       its content in the normal form of tools/xdmform.py
  *                       (map entries sorted by the UTF-8 bytes of the key form)
  *   error CODE          a static or dynamic error (XPTY0004, FORG0001, ...)
+ *                       a code outside the W3C error namespace as Q{uri}local
  *   error internal      a Java exception inside Saxon, or it ran out of stack
  *                       or memory (exit code 1 at the end)
  *
@@ -48,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import net.sf.saxon.s9api.DocumentBuilder;
 import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.QName;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XPathCompiler;
 import net.sf.saxon.s9api.XPathSelector;
@@ -118,7 +120,7 @@ public class XPathOracle {
                         }
                     }
                 } catch (SaxonApiException e) {
-                    String code = e.getErrorCode() == null ? "unknown" : e.getErrorCode().getLocalName();
+                    String code = e.getErrorCode() == null ? "unknown" : codeName(e.getErrorCode());
                     out.println("error " + code);
                 } catch (RuntimeException | StackOverflowError | OutOfMemoryError e) {
                     // an unexpected item kind or a Saxon internal failure: keep
@@ -133,6 +135,15 @@ public class XPathOracle {
             System.err.println("internal failure in at least one expression");
             System.exit(1);
         }
+    }
+
+    // the error code: the local name in the W3C error namespace, the
+    // EQName otherwise (ELandrixXmlXPathError.XPathCode)
+    static String codeName(QName code) {
+        String uri = code.getNamespaceURI();
+        if (uri.equals("http://www.w3.org/2005/xqt-errors"))
+            return code.getLocalName();
+        return "Q{" + uri + "}" + code.getLocalName();
     }
 
     static String typeName(XdmAtomicValue a) {

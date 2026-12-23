@@ -558,6 +558,8 @@ type
     FBreak: Boolean;
     FResults: TObjectList;
     FResultUris: TStringList;
+    { the documents LoadDocument has read so far (XTDE1500) }
+    FReadUris: TStringList;
     FPrincipal: TLandrixXmlXPathTree;
     FPrincipalProps: TXPathOutputProperties;
     FImplicit: TLandrixXmlXPathTree;
@@ -569,6 +571,8 @@ type
       and the message of the error it raised }
     FMessageValue: TLandrixXmlXPathSequence;
     FMessageError: string;
+    FMessageCodeUri: TLandrixXmlUtf8;
+    FMessageCodeLocal: TLandrixXmlUtf8;
     { per module: static-base-uri() and resolve-uri(.) with its URI }
     FBaseExprs: TObjectList;
     { xs:dateTime?, xs:date?, xs:time? (the first argument of the format
@@ -656,6 +660,7 @@ type
     function PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     function OpenResource(Kind: TLandrixXmlXsltResourceKind; const Base, Href: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
+    function IsWritten(const Uri: TLandrixXmlUtf8; Available: Boolean): Boolean;
     function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled;
       const KeyPrefix: string = ''): Integer;
     function TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
@@ -798,7 +803,7 @@ type
     constructor Create(Compiled: TXsltCompiled; Settings: TXsltRunSettings; Source: TLandrixXmlXPathTree);
     destructor Destroy; override;
     { a finished tree: owned by the run, added to the evaluator }
-    function AddTree(Tree: TLandrixXmlXPathTree): Integer;
+    function AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
     procedure CopyNode(Node: Integer; R: TReceiver);
     procedure AddRawText(Node: Integer);
     function IsRawText(Node: Integer): Boolean;
@@ -2850,6 +2855,10 @@ begin
   { URIs are compared as written (ordinal, case matters) }
   FResultUris := TXsltStringList.Create;
   FResultUris.CaseSensitive := True;
+  FReadUris := TXsltStringList.Create;
+  FReadUris.CaseSensitive := True;
+  FReadUris.Sorted := True;
+  FReadUris.Duplicates := dupIgnore;
   FDefs := TObjectList.Create;
   FFunctions := TList.Create;
   FParamExprs := TObjectList.Create;
@@ -2986,6 +2995,7 @@ begin
   FPrincipal.Free;
   FPrincipalProps.Free;
   FResultUris.Free;
+  FReadUris.Free;
   FResults.Free;
   FEmpty.Free;
   FStripped.Free;
@@ -3054,6 +3064,21 @@ begin
   Result := Entry;
 end;
 
+{ Whether an xsl:result-document has written the document Uri in this
+  run (or is writing it): XSLT 3.0 25.2 forbids to read it with doc(),
+  document(), xsl:source-document or xsl:merge, XTDE1500; for
+  doc-available() (Available) it is not available. Text resources
+  (unparsed-text(), json-doc()), parameter documents, the source document
+  and the stylesheet modules are not checked.
+  Saxon difference: read-after-write-code }
+function TRun.IsWritten(const Uri: TLandrixXmlUtf8; Available: Boolean): Boolean;
+begin
+  Result := (Uri <> '') and (FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0);
+  if Result and not Available then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE1500', 'the document ' + LandrixXmlUtf8ToString(Uri) +
+      ' has been written in this run');
+end;
+
 { The node number of the document Href (relative to Base), read once per
   call and per URI (see CallKey); -1 if it is not available (Available)
   or else FODC0002. KeyPrefix: a prefix of the keys, for documents that
@@ -3068,8 +3093,21 @@ var
   Reader: TLandrixXmlReader;
   Entry: TCachedResource;
   Parsed: Boolean;
+  I: Integer;
 begin
   Content := nil;
+  { before the cache: an earlier call may have found nothing }
+  if FResultUris.Count > 0 then
+  begin
+    I := Pos(AnsiChar('#'), Href);
+    if I = 0 then
+      I := Length(Href) + 1;
+    if IsWritten(LandrixXmlXPathResolveUri(Copy(Href, 1, I - 1), Base), Available) then
+    begin
+      Result := -1;
+      Exit;
+    end;
+  end;
   { a library package strips with its own xsl:strip-space (XSLT 3.0
     4.3): its documents are other trees when either side strips }
   Prefix := KeyPrefix;
@@ -3082,7 +3120,18 @@ begin
     if not OpenResource(xrkDocument, Base, Href, Uri, Content) then
       Content := nil
     else if Uri <> '' then
+    begin
+      { the URI the resolver gives }
+      if FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0 then
+      begin
+        Content.Free;
+        Content := nil;
+        IsWritten(Uri, Available);
+        Result := -1;
+        Exit;
+      end;
       Entry := Cached(FDocUris, Prefix + UriKey(Uri));
+    end;
     if Entry <> nil then
     begin
       Content.Free;
@@ -3110,8 +3159,10 @@ begin
               Tree.Free;
               Tree := Stripped;
             end;
-            Entry.Node := AddTree(Tree);
+            Entry.Node := AddTree(Tree, Uri);
             Tree := nil;
+            if Uri <> '' then
+              FReadUris.Add(LandrixXmlUtf8ToKey(Uri));
           except
             on E: ELandrixXmlError do
             begin
@@ -3296,9 +3347,17 @@ begin
         { relative to the base URI of the node (its xml:base included) }
         T := FEvaluator.TreeOfNode(Args[0].Items[I].Node, B);
         Href := T.StringValueUtf8(Args[0].Items[I].Node - B);
-        { a node without one (a temporary tree): the module's }
+        { a node without one: XTDE1162 for a parentless text, attribute or
+          other leaf node, else (a document loaded without a URI) the
+          module's }
         if not LandrixXmlXPathNodeBaseUri(T, Args[0].Items[I].Node - B, NodeBase) or (NodeBase = '') then
+        begin
+          if (T.Parent[Args[0].Items[I].Node - B] < 0) and
+            not (T.Kind[Args[0].Items[I].Node - B] in [xnkDocument, xnkElement]) and not HasScheme(Href) then
+            raise ELandrixXmlXPathError.CreateXPath('XTDE1162', 'document(): the node has no base URI to resolve "' +
+              LandrixXmlUtf8ToString(Href) + '" against');
           NodeBase := Base;
+        end;
         N := LoadDocument(Href, NodeBase, False, Part);
       end
       else
@@ -3350,10 +3409,10 @@ begin
     Result := FEvaluator.EvaluateInFocus(FFalse, NoFocus);
 end;
 
-function TRun.AddTree(Tree: TLandrixXmlXPathTree): Integer;
+function TRun.AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
 begin
   FTrees.Add(Tree);
-  Result := FEvaluator.AddTree(Tree);
+  Result := FEvaluator.AddTree(Tree, DocumentUri);
 end;
 
 procedure TRun.Fail(Instr: TXsltInstr; const Code, Msg: string);
@@ -6011,6 +6070,9 @@ begin
       Fail(Instr, 'XTDE1490', 'the principal result has been written already');
     if FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0 then
       Fail(Instr, 'XTDE1490', 'a second result document with the URI ' + LandrixXmlUtf8ToString(Uri));
+    { read by LoadDocument (see IsWritten for the other order) }
+    if FReadUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0 then
+      Fail(Instr, 'XTDE1500', 'the document ' + LandrixXmlUtf8ToString(Uri) + ' has been read already');
     FResultUris.Add(LandrixXmlUtf8ToKey(Uri));
     Added := True;
     { in the order the instructions start (a nested one comes after) }
@@ -7418,22 +7480,23 @@ end;
   (xecUnsupported, and FOER0000 other than from fn:error), and an error
   of a global variable read in the xsl:try (the evaluator's SlotFailure:
   the error belongs to the variable, XSLT 3.0 8.3; local variables are
-  evaluated where they are declared). Uri and Local: the error code (a
-  namespace other than that of the W3C codes is named in front of the
-  message: fn:error, xsl:message error-code); Description: the message
+  evaluated where they are declared). Uri and Local: the error code (of
+  fn:error and of xsl:message error-code as given there, as the string
+  of the exception may lose characters on Delphi 6 and 7, else the
+  properties of the exception); Description: the message
   without the code and the module; Value: the third argument of fn:error
   or the message of xsl:message. }
 function TRun.CatchOf(Instr: TXsltInstr; E: ELandrixXmlXPathError; out Uri, Local, Description: TLandrixXmlUtf8;
   out Value: TLandrixXmlXPathSequence): TXsltInstr;
 var
   Msg, Tail, Where: string;
-  I, J, P: Integer;
+  I, J: Integer;
   C: TXsltInstr;
   Raised: Boolean;
 begin
   Result := nil;
-  Uri := XsltErrorNamespace;
-  Local := LandrixXmlStringToUtf8(E.XPathCode);
+  Uri := LandrixXmlStringToUtf8(E.XPathCodeNamespace);
+  Local := LandrixXmlStringToUtf8(E.XPathCodeLocalName);
   Description := '';
   Value := LandrixXmlXPathEmpty;
   if (E.Code = xecLimit) or (E.Code = xecUnsupported) or (E.XPathCode = '') then
@@ -7468,21 +7531,19 @@ begin
     if (Length(Tail) >= Length(Where)) and (Copy(Tail, Length(Tail) - Length(Where) + 1, Length(Where)) = Where) then
       Tail := Copy(Tail, 1, Length(Tail) - Length(Where));
   end;
-  { the namespace in front: Q, the URI in braces, the code }
-  if Copy(Tail, 1, 2) = 'Q{' then
-  begin
-    P := Pos('}', Tail);
-    if (P > 0) and (Copy(Tail, P + 1, Length(E.XPathCode) + 2) = E.XPathCode + ': ') then
-    begin
-      Uri := LandrixXmlStringToUtf8(Copy(Tail, 3, P - 3));
-      Tail := Copy(Tail, P + Length(E.XPathCode) + 3, MaxInt);
-    end;
-  end;
   Description := LandrixXmlStringToUtf8(Tail);
   if Raised then
-    Value := FEvaluator.RaisedValue
+  begin
+    Uri := FEvaluator.RaisedCodeUri;
+    Local := FEvaluator.RaisedCodeLocal;
+    Value := FEvaluator.RaisedValue;
+  end
   else if (FMessageError <> '') and (Copy(Msg, 1, Length(FMessageError)) = FMessageError) then
+  begin
+    Uri := FMessageCodeUri;
+    Local := FMessageCodeLocal;
     Value := FMessageValue;
+  end;
   for I := 0 to Integer(Instr.Branches.Count) - 1 do
   begin
     C := TXsltInstr(Instr.Branches[I]);
@@ -7712,9 +7773,10 @@ begin
     Exit;
   { XSLT 3.0 error-code: an EQName or a QName (no default namespace); a
     value that is neither, or whose prefix is not declared, leaves
-    XTMM9000. The error code is its local name (as fn:error reports
-    one), a namespace other than that of the W3C codes is named in front
-    of the message (as fn:error does). xsl:assert: XTMM9001 }
+    XTMM9000; a code in the namespace of the W3C codes is accepted
+    (XTSE0080 of XSLT 3.0 5.1.3 is about names of declarations and
+    variables, not about this attribute). xsl:assert: XTMM9001.
+    Saxon difference: message-error-code-namespace }
   Code := 'XTMM9000';
   if Instr.Kind = xskAssert then
     Code := 'XTMM9001';
@@ -7735,15 +7797,15 @@ begin
       end;
     end;
   end;
-  Name := '';
-  if Uri <> XsltErrorNamespace then
-    Name := 'Q{' + Uri + '}' + Code + ': ';
   if Instr.Kind = xskAssert then
-    Name := Name + 'an assertion failed (xsl:assert): '
+    Name := 'an assertion failed (xsl:assert): '
   else
-    Name := Name + 'terminated by xsl:message: ';
-  X := ELandrixXmlXsltError.CreateXslt(xecXslt, LandrixXmlUtf8ToString(Code), LandrixXmlUtf8ToString(Name) +
-    LandrixXmlUtf8ToString(Text), Instr.Module, Instr.Line, Instr.Column);
+    Name := 'terminated by xsl:message: ';
+  X := ELandrixXmlXsltError.CreateXslt(xecXslt, LandrixXmlXPathErrorCodeName(LandrixXmlUtf8ToString(Uri),
+    LandrixXmlUtf8ToString(Code)), LandrixXmlUtf8ToString(Name) + LandrixXmlUtf8ToString(Text), Instr.Module,
+    Instr.Line, Instr.Column);
+  FMessageCodeUri := Uri;
+  FMessageCodeLocal := Code;
   FMessageValue := Doc;
   FMessageError := X.Message;
   raise X;
@@ -8300,12 +8362,30 @@ begin
     Invoke(TXsltTemplate(Instr.Sets[I]), Focus, Mode, nil, R);
 end;
 
+{ whether the value of Instr is written in the stylesheet: select is a
+  string literal, or the body only text }
+function LiteralText(Instr: TXsltInstr): Boolean;
+var
+  I: Integer;
+begin
+  if Instr.Select <> nil then
+    Result := Instr.Select.Nodes[Instr.Select.Root].Kind = xakString
+  else
+  begin
+    Result := True;
+    for I := 0 to Integer(Instr.Body.Count) - 1 do
+      if (TXsltInstr(Instr.Body[I]).Kind <> xskText) or (TXsltInstr(Instr.Body[I]).TextAvt <> nil) then
+        Result := False;
+  end;
+end;
+
 { xsl:namespace: a namespace node of the element being built; the prefix
   and the URI without surrounding white space (Saxon) }
 procedure TRun.DoNamespace(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
   R: TReceiver);
 var
   Prefix, Uri: TLandrixXmlUtf8;
+  Computed: Boolean;
 begin
   Prefix := Trim8(EvalAvt(Instr, Instr.NameAvt, Focus));
   if (Prefix <> '') and (not IsNCName8(Prefix) or (Prefix = 'xmlns')) then
@@ -8314,9 +8394,17 @@ begin
     Uri := EvalString(Instr, Instr.Select, Focus, ' ')
   else
     Uri := BodyString(Instr.Body, Focus, Mode, ' ');
+  { XTDE0930: a zero-length string; a computed value of white space only
+    writes no namespace node (as Saxon, which rejects it as a literal) }
+  Computed := Uri <> '';
   Uri := Trim8(Uri);
   if Uri = '' then
-    Fail(Instr, 'XTDE0930', 'the namespace URI of xsl:namespace is empty');
+  begin
+    if not Computed or LiteralText(Instr) then
+      Fail(Instr, 'XTDE0930', 'the namespace URI of xsl:namespace is empty');
+    if Prefix <> 'xml' then
+      Exit;
+  end;
   if (Prefix = 'xml') <> (Uri = LandrixXmlNamespaceXml) then
     Fail(Instr, 'XTDE0925', 'the prefix xml and the namespace ' + LandrixXmlUtf8ToString(LandrixXmlNamespaceXml) +
       ' belong together');

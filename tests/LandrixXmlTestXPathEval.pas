@@ -5103,6 +5103,71 @@ begin
   end;
 end;
 
+{ XPathCode: the local name of a W3C code, the EQName of any other; its
+  two parts; Message is XPathCode + ': ' + the text }
+procedure TestErrorCodes;
+
+  procedure CheckError(const Expression, Code, Uri, Local, Text: string);
+  var
+    Expr: TLandrixXmlXPathExpression;
+    Evaluator: TLandrixXmlXPathEvaluator;
+    Tree: TLandrixXmlXPathTree;
+    Raised: Boolean;
+  begin
+    Raised := False;
+    Expr := nil;
+    Evaluator := nil;
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      Tree.LoadFromUtf8(U('<r/>'));
+      Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+      try
+        Expr := TLandrixXmlXPathExpression.Create(U(Expression), nil);
+        Evaluator.EvaluateSequence(Expr, 0);
+      except
+        on E: ELandrixXmlXPathError do
+        begin
+          Raised := True;
+          CheckEqualsStr(Code, E.XPathCode, Expression + ': XPathCode');
+          CheckEqualsStr(Uri, E.XPathCodeNamespace, Expression + ': XPathCodeNamespace');
+          CheckEqualsStr(Local, E.XPathCodeLocalName, Expression + ': XPathCodeLocalName');
+          if Text <> '' then
+            CheckEqualsStr(Code + ': ' + Text, E.Message, Expression + ': Message')
+          else
+            CheckEqualsStr(Code + ': ', Copy(E.Message, 1, Length(Code) + 2), Expression + ': Message');
+          CheckEqualsStr(Code, LandrixXmlXPathErrorCodeName(E.XPathCodeNamespace, E.XPathCodeLocalName),
+            Expression + ': the two parts together');
+        end;
+      end;
+    finally
+      Evaluator.Free;
+      Expr.Free;
+      Tree.Free;
+    end;
+    Check(Raised, Expression + ': an error');
+  end;
+
+var
+  E: ELandrixXmlXPathError;
+begin
+  CheckError('error(QName(''urn:my'', ''my:E1''), ''text'')', 'Q{urn:my}E1', 'urn:my', 'E1', 'text');
+  CheckError('error(QName('''', ''E1''), ''text'')', 'Q{}E1', '', 'E1', 'text');
+  CheckError('error(QName('''', ''XPTY0004''), ''text'')', 'Q{}XPTY0004', '', 'XPTY0004', 'text');
+  CheckError('error(QName(''urn:{a}b'', ''my:E1''), ''text'')', 'Q{urn:{a}b}E1', 'urn:{a}b', 'E1', 'text');
+  CheckError('error(QName(''' + LandrixXmlXPathErrorNamespace + ''', ''e:FOAR0001''), ''text'')', 'FOAR0001',
+    LandrixXmlXPathErrorNamespace, 'FOAR0001', 'text');
+  CheckError('error()', 'FOER0000', LandrixXmlXPathErrorNamespace, 'FOER0000', '');
+  CheckError('1 idiv 0', 'FOAR0001', LandrixXmlXPathErrorNamespace, 'FOAR0001', '');
+  CheckError('1 +', 'XPST0003', LandrixXmlXPathErrorNamespace, 'XPST0003', '');
+  CheckEqualsStr('', LandrixXmlXPathErrorCodeName('urn:my', ''), 'no local name');
+  E := ELandrixXmlXPathError.CreateXPath('', 'text');
+  try
+    CheckEqualsStr('||: text', E.XPathCodeNamespace + '|' + E.XPathCodeLocalName + '|' + E.Message, 'no code');
+  finally
+    E.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPathEval.SaxonCases', TestSaxonCases);
@@ -5148,6 +5213,7 @@ begin
   RegisterTest('XPathEval.MathCorrectlyRounded', TestMathCorrectlyRounded);
   RegisterTest('XPathEval.DefaultElementNamespace', TestDefaultElementNamespace);
   RegisterTest('XPathEval.NodeIdentity', TestNodeIdentity);
+  RegisterTest('XPathEval.ErrorCodes', TestErrorCodes);
 end;
 
 end.

@@ -48,7 +48,7 @@ uses
 const
   XsltNamespace = 'http://www.w3.org/1999/XSL/Transform';
   { the namespace of the W3C error codes (err:code of xsl:catch) }
-  XsltErrorNamespace = 'http://www.w3.org/2005/xqt-errors';
+  XsltErrorNamespace = LandrixXmlXPathErrorNamespace;
   { the namespace of the functions the runtime adds (global) }
   XsltInternalNamespace = 'urn:landrix:xslt-internal';
 
@@ -2365,6 +2365,7 @@ type
     procedure CompileAnalyzeString(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     function CompileSorts(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr): Integer;
     function SortFollows(M: TModule; C: Integer): Boolean;
+    procedure CheckRequired(M: TModule; E: Integer);
     function CompileVariable(M: TModule; E: Integer; Scope: TScope; Param: Boolean): TXsltInstr;
     procedure CheckSelectOnly(M: TModule; E: Integer; const Code: string);
     procedure CompileIterate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
@@ -2380,6 +2381,7 @@ type
     procedure CompileGroup(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileKey(D: TDecl);
     procedure CompileDecimalFormat(D: TDecl);
+    procedure CheckDecimalFormat(F: TXPathDecimalFormat; const Name: TLandrixXmlUtf8);
     procedure CollectFunctions;
     procedure CompileFunction(T: TXsltTemplate; D: TDecl);
     procedure AddRules(D: TDecl; T: TXsltTemplate; const Match: TLandrixXmlUtf8; const Modes: TLandrixXmlUtf8;
@@ -2894,7 +2896,7 @@ end;
 function ReservedNamespace(const Uri: TLandrixXmlUtf8): Boolean;
 begin
   Result := (Uri = XsltNamespace) or (Uri = LandrixXmlNamespaceXml) or (Uri = 'http://www.w3.org/2001/XMLSchema') or
-    (Uri = 'http://www.w3.org/2001/XMLSchema-instance') or (Uri = 'http://www.w3.org/2005/xqt-errors') or
+    (Uri = 'http://www.w3.org/2001/XMLSchema-instance') or (Uri = XsltErrorNamespace) or
     (Uri = LandrixXmlXPathFunctionNamespace) or (Uri = 'http://www.w3.org/2005/xpath-functions/math') or
     (Uri = 'http://www.w3.org/2005/xpath-functions/map') or (Uri = 'http://www.w3.org/2005/xpath-functions/array') or
     (Uri = 'http://www.w3.org/2000/xmlns/');
@@ -4548,6 +4550,28 @@ begin
   Result := False;
 end;
 
+{ the number of leading xsl:param children of the xsl:function E, its
+  arity (a later xsl:param is XTSE0010 when the body is compiled) }
+function FunctionArity(M: TModule; E: Integer): Integer;
+var
+  C: Integer;
+begin
+  Result := 0;
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if M.Tree.Kind[C] = xnkElement then
+    begin
+      if (M.Tree.NamespaceUriUtf8(C) <> XsltNamespace) or (M.Tree.LocalNameUtf8(C) <> 'param') then
+        Exit;
+      Inc(Result);
+    end
+    else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
+      Exit;
+    C := M.Tree.NextSibling[C];
+  end;
+end;
+
 { the name of an element of the stylesheet for a message }
 function DisplayName(M: TModule; E: Integer): string;
 begin
@@ -5449,6 +5473,9 @@ begin
   try
     Result.Profile := xppSaxon;
     Result.XPath10Compatible := Backwards(M, E);
+    { the error comes when the call is evaluated }
+    if Result.XPath10Compatible then
+      Result.UnknownCallCode := 'XTDE1425';
     Result.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     Result.BaseUri := StaticBase(M, E);
     { the stylesheet's expressions see only the namespaces declared in
@@ -6705,6 +6732,16 @@ begin
     Result := -2;
 end;
 
+{ the xsl:param E with required="yes" has no default value: neither a
+  select attribute nor content (XTSE0010) }
+procedure TCompiler.CheckRequired(M: TModule; E: Integer);
+var
+  V: TLandrixXmlUtf8;
+begin
+  if Attr(M, E, 'select', V) or HasContent(M, E) then
+    Fail(M, E, 'XTSE0010', 'a parameter with required="yes" has no default value');
+end;
+
 function TCompiler.CompileVariable(M: TModule; E: Integer; Scope: TScope; Param: Boolean): TXsltInstr;
 var
   Lexical: TLandrixXmlUtf8;
@@ -6718,6 +6755,8 @@ begin
     begin
       { yes, true or 1 (XTSE0020 for another value) }
       Result.Required := YesNoAttr(M, E, 'required');
+      if Result.Required then
+        CheckRequired(M, E);
       Result.Tunnel := YesNoAttr(M, E, 'tunnel');
     end;
     Result.Select := CompileAttr(M, E, 'select', Scope);
@@ -6785,11 +6824,7 @@ begin
           Fail(M, C, 'XTSE0090', 'a parameter of xsl:iterate has no attribute static');
         P := CompileVariable(M, C, Scope, True);
         Instr.Branches.Add(P);
-        { yes, true or 1 (XTSE0020 for another value) }
-        P.Required := YesNoAttr(M, C, 'required');
-        { required="yes" (XTDE0700 when it runs, as in Saxon) without a value }
-        if P.Required and ((P.Select <> nil) or (P.Body.Count > 0)) then
-          Fail(M, C, 'XTSE0010', 'a required parameter has no value');
+        { required="yes" is XTDE0700 when it runs, as in Saxon }
         for I := 0 to Integer(Instr.Branches.Count) - 2 do
           if TXsltInstr(Instr.Branches[I]).VarName = P.VarName then
             Fail(M, C, 'XTSE0580', 'two parameters of xsl:iterate have the same name');
@@ -7205,6 +7240,11 @@ begin
     Result := CompileVariable(M, E, Scope, False);
     Exit;
   end;
+  { these two have codes of their own }
+  if Elem = xelInclude then
+    Fail(M, E, 'XTSE0170', 'xsl:include must be a top-level element');
+  if Elem = xelImport then
+    Fail(M, E, 'XTSE0190', 'xsl:import must be a top-level element');
   if (Elem = xelParam) or (Elem = xelWithParam) or (Elem = xelWhen) or (Elem = xelOtherwise) then
     Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is not allowed here');
   { the places xsl:sort may have are compiled by CompileSorts }
@@ -7798,6 +7838,8 @@ begin
       G.IsParam := IsXsl(D.Module, D.Element, 'param');
       { yes, true or 1 (XTSE0020 for another value) }
       G.Required := G.IsParam and YesNoAttr(D.Module, D.Element, 'required');
+      if G.Required then
+        CheckRequired(D.Module, D.Element);
       G.IsStatic := YesNoAttr(D.Module, D.Element, 'static');
       if G.IsStatic and G.IsParam then
       begin
@@ -8351,6 +8393,65 @@ begin
   Result := (I <= Length(S)) and (S[I] = '/');
 end;
 
+{ whether the pattern branch S is "." or "." with predicates in
+  parentheses, or a union that starts so ("(.[1])", "(.)[1]", "(. | a)"):
+  such a pattern stands alone and without parentheses (XSLT 3.0 5.5.2).
+  Not "(./a)" and "(.)/b", accepted as Saxon does (case
+  pattern-dot-parentheses); "(.[1])[1]" is accepted too. }
+function ParenthesizedDot(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Depth: Integer;
+  Quote: AnsiChar;
+  HasPredicate: Boolean;
+
+  procedure SkipSpace;
+  begin
+    while (I <= Length(S)) and (S[I] in [#9, #10, #13, ' ']) do
+      Inc(I);
+  end;
+
+begin
+  Result := False;
+  if (S = '') or (S[1] <> '(') then
+    Exit;
+  I := 1;
+  while (I <= Length(S)) and (S[I] in ['(', #9, #10, #13, ' ']) do
+    Inc(I);
+  if (I > Length(S)) or (S[I] <> '.') then
+    Exit;
+  Inc(I);
+  SkipSpace;
+  if (I > Length(S)) or (S[I] in ['.', '/']) then
+    Exit;
+  HasPredicate := S[I] = '[';
+  { the parenthesis that closes the first one }
+  Depth := 0;
+  Quote := #0;
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if Quote <> #0 then
+    begin
+      if S[I] = Quote then
+        Quote := #0;
+    end
+    else if S[I] in ['''', '"'] then
+      Quote := S[I]
+    else if S[I] in ['(', '['] then
+      Inc(Depth)
+    else if S[I] in [')', ']'] then
+    begin
+      Dec(Depth);
+      if Depth = 0 then
+        Break;
+    end;
+    Inc(I);
+  end;
+  Inc(I);
+  SkipSpace;
+  Result := (I > Length(S)) or not ((S[I] = '/') or HasPredicate and (S[I] = '['));
+end;
+
 { Whether the node Index of a compiled pattern branch is a pattern as
   Saxon accepts it (the rules of XSLT 3.0, also for XSLT 2.0): steps on
   the child, attribute, self, descendant and descendant-or-self axes,
@@ -8483,10 +8584,12 @@ begin
       else
         raise;
   end;
+  if ParenthesizedDot(Branch) then
+    Fail(M, E, 'XTSE0340', 'a pattern that starts with "." stands without parentheses: "' +
+      LandrixXmlUtf8ToString(Branch) + '"');
   FRelativeBranch := Relative;
   { "." at the start: the pattern has this branch alone, and it is not
-    "./" or ".//" (Saxon accepts "(.)/b"; the parentheses are gone from
-    the tree, so "(.)[1]" and "(. | a)" pass too) }
+    "./" or ".//" }
   FDotPattern := FSingleBranch and not DotSlash(Branch);
   { (the expression belongs to FC.Expressions) }
   if not IsPatternNode(Result, Result.Root, True) then
@@ -9461,15 +9564,16 @@ begin
       Continue;
     end;
     { a property given twice with the same precedence and different values
-      (XTSE1290); a higher precedence wins }
+      (CheckDecimalFormat); a higher precedence wins }
     if L <> 'name' then
     begin
       J := F.PropertyIndex(L);
       if F.Precedences[J] > D.Precedence then
         Continue;
-      if (F.Precedences[J] = D.Precedence) and (F.Values[J] <> V) then
-        Fail(M, E, 'XTSE1290', 'two values of ' + LandrixXmlUtf8ToString(L) + ' for the decimal format "' +
-          LandrixXmlUtf8ToString(Name) + '"');
+      if F.Precedences[J] < D.Precedence then
+        F.Conflicts[J] := nil
+      else if F.Values[J] <> V then
+        F.Conflicts[J] := D;
       F.Precedences[J] := D.Precedence;
       F.Values[J] := V;
     end;
@@ -9494,6 +9598,26 @@ begin
     else if L = 'pattern-separator' then
       F.PatternSeparator := V;
   end;
+  F.LastDecl := D;
+end;
+
+{ The decimal format F named Name when every declaration is known (an
+  error may be gone with a declaration of higher import precedence):
+  XTSE1290, XTSE1295 and XTSE1300. }
+procedure TCompiler.CheckDecimalFormat(F: TXPathDecimalFormat; const Name: TLandrixXmlUtf8);
+var
+  M: TModule;
+  E, J: Integer;
+begin
+  if F.LastDecl = nil then
+    Exit;
+  for J := 0 to 9 do
+    if F.Conflicts[J] <> nil then
+      Fail(TDecl(F.Conflicts[J]).Module, TDecl(F.Conflicts[J]).Element, 'XTSE1290',
+        'two values of one property for the decimal format "' + LandrixXmlUtf8ToString(Name) + '"');
+  M := TDecl(F.LastDecl).Module;
+  E := TDecl(F.LastDecl).Element;
+  F.LastDecl := nil;
   if F.ZeroDigit <> '0' then
   begin
     if (Length(F.ZeroDigit) = 1) or not (F.ZeroDigit[1] in [#$C0..#$FF]) then
@@ -9691,14 +9815,7 @@ begin
         Fail(M, D.Element, 'XTSE0740', 'a stylesheet function needs a name in a namespace');
       if ReservedNamespace(Uri) then
         Fail(M, D.Element, 'XTSE0080', 'a stylesheet function in a reserved namespace');
-      Arity := 0;
-      C := M.Tree.FirstChild(D.Element);
-      while C >= 0 do
-      begin
-        if IsXsl(M, C, 'param') then
-          Inc(Arity);
-        C := M.Tree.NextSibling[C];
-      end;
+      Arity := FunctionArity(M, D.Element);
       Key := Name + '#' + LandrixXmlStringToUtf8(IntToStr(Arity));
       K := Keys.IndexOf(LandrixXmlUtf8ToKey(Key));
       if K >= 0 then
@@ -11774,22 +11891,6 @@ begin
       LandrixXmlUtf8ToString(Range) + '"');
 end;
 
-{ the number of xsl:param children of the xsl:function E }
-function FunctionArity(M: TModule; E: Integer): Integer;
-var
-  C: Integer;
-begin
-  Result := 0;
-  C := M.Tree.FirstChild(E);
-  while C >= 0 do
-  begin
-    if (M.Tree.Kind[C] = xnkElement) and (M.Tree.NamespaceUriUtf8(C) = XsltNamespace) and
-      (M.Tree.LocalNameUtf8(C) = 'param') then
-      Inc(Result);
-    C := M.Tree.NextSibling[C];
-  end;
-end;
-
 { The children of the xsl:override E (XSLT 3.0 3.5.3.3): xsl:template,
   xsl:function, xsl:variable, xsl:param and xsl:attribute-set, else
   XTSE0010 (also xsl:mode: a mode is not overridden, 3.5.4). }
@@ -13269,6 +13370,8 @@ begin
     else
       Fail(D.Module, D.Element, 'XTSE0010', 'unknown declaration xsl:' + LandrixXmlUtf8ToString(L));
   end;
+  for I := 0 to Integer(FC.DecimalFormats.Count) - 1 do
+    CheckDecimalFormat(TXPathDecimalFormat(FC.DecimalFormats.Objects[I]), LandrixXmlKeyToUtf8(FC.DecimalFormats[I]));
   for I := 0 to Integer(FDupTemplates.Count) - 1 do
   begin
     Kept := FC.FindNamedTemplate(TXsltTemplate(FDupTemplates[I]).Name);

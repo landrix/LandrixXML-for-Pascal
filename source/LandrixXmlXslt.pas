@@ -19,7 +19,9 @@
 
   Errors raise ELandrixXmlXsltError (an ELandrixXmlXPathError): the W3C
   code in XPathCode (XTSE.. for the stylesheet, XTDE.. for the run, or an
-  XPath code such as FORG0001), the stylesheet module in ModuleUri and
+  XPath code such as FORG0001; a code the stylesheet gives itself outside
+  the W3C error namespace as an EQName, see ELandrixXmlXPathError), the
+  stylesheet module in ModuleUri and
   the position of the instruction in Line and Column. Code is xecXslt,
   xecXPath for an XPath expression that does not compile, and
   xecUnsupported for a construct outside the subset.
@@ -474,7 +476,13 @@ type
     { what the href of xsl:result-document is resolved against: '' or an
       absolute URI (else xecInvalidArgument). With '' a relative href is a
       dynamic error (FOER0000). xsl:result-document without href, or with
-      one that resolves to this URI, makes the principal result. }
+      one that resolves to this URI, makes the principal result. A
+      document read with doc(), document(), xsl:source-document or
+      xsl:merge and written by xsl:result-document under the same
+      absolute URI in one run, in either order, is XTDE1500 (after
+      writing it doc-available() is false); not checked for the source
+      document, the stylesheet modules, parameter documents and text
+      resources. }
     property BaseOutputUri: TLandrixXmlUtf8 read FBaseOutputUri write SetBaseOutputUri;
     { the secondary results of the last run, in the order their
       instructions were evaluated; empty after an error }

@@ -1035,7 +1035,7 @@ begin
       CheckEqualsUtf8(U('one'), T.Messages[0].TextUtf8, 'its text');
       Check(T.Messages[0].Terminate, 'it terminates');
     end;
-    CheckEqualsStr('two', Run('2'), 'the error code of error-code (its local name)');
+    CheckEqualsStr('Q{urn:my}two', Run('2'), 'the error code of error-code (its EQName)');
     CheckEqualsStr('XTMM9001', Run('3'), 'a dynamic error in the test');
     CheckEqualsStr('XTMM9000', Run('5'), 'xsl:message terminate="yes" in a function the test calls');
     CheckEqualsStr('<r/>', Run('1'), 'every test true');
@@ -2520,6 +2520,10 @@ begin
   CheckEqualsStr('ok', CompileCode('<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
     'xmlns:my="urn:my"><xsl:function name="my:current-group"><xsl:sequence select="1"/></xsl:function>' +
     '<xsl:template match="a[my:current-group()]"/>' + Tail, ''), 'a function of another namespace');
+  CheckEqualsStr('XTSE0170', CompileCode(Head + '<xsl:template match="/"><xsl:include href="imp.xsl"/>' +
+    '</xsl:template>' + Tail, Head + Tail), 'xsl:include in a template');
+  CheckEqualsStr('XTSE0190', CompileCode(Head + '<xsl:template match="/"><r><xsl:import href="imp.xsl"/></r>' +
+    '</xsl:template>' + Tail, Head + Tail), 'xsl:import in a template');
 end;
 
 { Static checks from the review of the compiler (Saxon HE 12.9). }
@@ -4047,6 +4051,125 @@ begin
   end;
 end;
 
+{ the codes of fn:error, xsl:message and xsl:assert in ELandrixXmlXsltError }
+procedure TestErrorCodes;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:my="urn:my">' +
+    '<xsl:param name="p"/><xsl:template match="/"><r>' +
+    '<xsl:if test="$p = 1"><xsl:value-of select="error(QName(''urn:my'', ''my:one''), ''text'')"/></xsl:if>' +
+    '<xsl:if test="$p = 2"><xsl:message terminate="yes" error-code="my:two">text</xsl:message></xsl:if>' +
+    '<xsl:if test="$p = 3"><xsl:message terminate="yes" error-code="three">text</xsl:message></xsl:if>' +
+    '<xsl:if test="$p = 4"><xsl:message terminate="yes">text</xsl:message></xsl:if>' +
+    '</r></xsl:template></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+
+  procedure CheckRun(const P, Uri, Local, Text: string);
+  var
+    Raised: Boolean;
+  begin
+    Raised := False;
+    T.SetParameterXPath(U('p'), U(P));
+    try
+      T.TransformToUtf8(Source);
+    except
+      on E: ELandrixXmlXsltError do
+      begin
+        Raised := True;
+        CheckEqualsStr(LandrixXmlXPathErrorCodeName(Uri, Local), E.XPathCode, P + ': XPathCode');
+        CheckEqualsStr(Uri, E.XPathCodeNamespace, P + ': XPathCodeNamespace');
+        CheckEqualsStr(Local, E.XPathCodeLocalName, P + ': XPathCodeLocalName');
+        CheckEqualsStr(E.XPathCode + ': ' + Text, Copy(E.Message, 1, Length(E.XPathCode) + 2 + Length(Text)),
+          P + ': Message');
+      end;
+    end;
+    Check(Raised, P + ': an error');
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(Sheet1), U('urn:test'));
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckRun('1', 'urn:my', 'one', 'text');
+    CheckRun('2', 'urn:my', 'two', 'terminated by xsl:message: text');
+    CheckRun('3', '', 'three', 'terminated by xsl:message: text');
+    CheckRun('4', LandrixXmlXPathErrorNamespace, 'XTMM9000', 'terminated by xsl:message: text');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ XTDE1500: xsl:result-document writes a document the transformation has
+  read, or one read after it was written (also when the resolver has
+  it); not after an xsl:result-document that failed; another document is
+  no error }
+procedure TestResultDocumentRead;
+const
+  Sheet1 = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+    '<xsl:output omit-xml-declaration="yes"/><xsl:param name="href"/>' +
+    '<xsl:template match="/"><r><xsl:value-of select="doc(''in.xml'')/*/@v"/></r>' +
+    '<xsl:result-document href="{$href}"><x/></xsl:result-document></xsl:template>' +
+    '<xsl:template name="written"><xsl:result-document href="in.xml"><x/></xsl:result-document>' +
+    '<r a="{doc-available(''in.xml'')}"><xsl:value-of select="doc(''in.xml'')/*/@v"/></r></xsl:template>' +
+    '<xsl:template name="available"><xsl:result-document href="in.xml"><x/></xsl:result-document>' +
+    '<r a="{doc-available(''in.xml'')}"/></xsl:template>' +
+    '<xsl:template name="failed"><r a="{doc-available(''none.xml'')}"><xsl:try><xsl:result-document ' +
+    'href="in.xml"><xsl:value-of select="1 idiv 0"/></xsl:result-document><xsl:catch/></xsl:try>' +
+    '<xsl:value-of select="doc(''in.xml'')/*/@v"/></r></xsl:template></xsl:stylesheet>';
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  Resolver: TLandrixXmlXsltResolver;
+
+  function Run(const Href: string): string;
+  begin
+    T.SetParameter(U('href'), U(Href));
+    try
+      Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+    except
+      on E: ELandrixXmlXsltError do
+        Result := E.XPathCode;
+    end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  Resolver := TLandrixXmlXsltResolver.Create;
+  T := nil;
+  try
+    Resolver.AddUtf8(U('file:///s/in.xml'), U('<d v="1"/>'));
+    Sheet.LoadFromUtf8(U(Sheet1), U('file:///s/main.xsl'), Resolver);
+    Source.LoadFromUtf8(U('<doc/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    T.Resolver := Resolver;
+    T.BaseOutputUri := U('file:///s/out.xml');
+    CheckEqualsStr('<r>1</r>', Run('other.xml'), 'another document');
+    CheckEqualsStr('XTDE1500', Run('in.xml'), 'the document read');
+    CheckEqualsStr('<r>1</r>', Run('other.xml'), 'the next run');
+    T.InitialTemplate := U('written');
+    CheckEqualsStr('XTDE1500', Run(''), 'read after it is written');
+    T.InitialTemplate := U('available');
+    CheckEqualsStr('<r a="false"/>', Run(''), 'doc-available() after it is written');
+    T.InitialTemplate := U('failed');
+    CheckEqualsStr('<r a="false">1</r>', Run(''), 'read after an xsl:result-document that failed');
+  finally
+    T.Free;
+    Resolver.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.Invocation', TestInvocation);
@@ -4096,6 +4219,8 @@ begin
   RegisterTest('Xslt.Accumulators', TestAccumulators);
   RegisterTest('Xslt.Merge', TestMerge);
   RegisterTest('Xslt.Evaluate', TestEvaluate);
+  RegisterTest('Xslt.ErrorCodes', TestErrorCodes);
+  RegisterTest('Xslt.ResultDocumentRead', TestResultDocumentRead);
 end;
 
 end.

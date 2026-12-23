@@ -337,7 +337,7 @@ error XPTY0004
 # parse-json('"\b"', map{'fallback':error#1})
 error XPTY0004
 # parse-json('{"\b":""}', map{'fallback':function($s){error(QName('', 'USER9999'))}})
-error USER9999
+error Q{}USER9999
 # parse-json('"\b"', map{'fallback':string-length#1})
 error XPTY0004
 # parse-json(1)
@@ -895,7 +895,7 @@ error XPTY0004
 # json-to-xml('"\uFFFF"', map{'fallback':function($s){1}})
 error XPTY0004
 # json-to-xml('"\u0001"', map{'fallback':function($s){error(xs:QName('j:x'))}})
-error x
+error Q{http://www.w3.org/2005/xpath-functions}x
 # serialize(json-to-xml('{"a":1,"a":{"b":2},"c":3}'))
 xs:string <map xmlns="http://www.w3.org/2005/xpath-functions"><number key="a">1</number><map key="a"><number key="b">2</number></map><number key="c">3</number></map>
 # serialize(json-to-xml('{"a":1,"a":{"b":2},"c":3}', map{'duplicates':'retain'}))

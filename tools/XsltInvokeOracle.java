@@ -26,7 +26,8 @@
 //   nosource           run without the source document (no global
 //                      context item)
 // Writes the output to OUT and exits with 0, or prints "ERROR CODE" (the
-// local name of the error code) to the error output and exits with 2.
+// local name of a W3C error code, the EQName Q{uri}local of any other) to
+// the error output and exits with 2.
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -78,12 +79,21 @@ public class XsltInvokeOracle {
         return result;
     }
 
+    // the error code: the local name in the W3C error namespace, the
+    // EQName otherwise (ELandrixXmlXPathError.XPathCode)
+    static String codeName(QName code) {
+        String uri = code.getNamespaceURI();
+        if (uri.equals("http://www.w3.org/2005/xqt-errors"))
+            return code.getLocalName();
+        return "Q{" + uri + "}" + code.getLocalName();
+    }
+
     public static void main(String[] args) throws Exception {
         Processor p = new Processor(false);
         try {
             run(p, args);
         } catch (SaxonApiException e) {
-            String code = e.getErrorCode() == null ? "FOER0000" : e.getErrorCode().getLocalName();
+            String code = e.getErrorCode() == null ? "FOER0000" : codeName(e.getErrorCode());
             System.err.println("ERROR " + code + " " + e.getMessage());
             System.exit(2);
         }

@@ -45,13 +45,24 @@ uses
 const
   LandrixXmlXPathFunctionNamespace = 'http://www.w3.org/2005/xpath-functions';
   LandrixXmlXPathSchemaNamespace = 'http://www.w3.org/2001/XMLSchema';
+  { the namespace of the W3C error codes (prefix err) }
+  LandrixXmlXPathErrorNamespace = 'http://www.w3.org/2005/xqt-errors';
 
 type
-  { An XPath error: Code is the W3C error code (XPST0003, FORG0001, ...). }
+  { An XPath error. XPathCode is the error code: the local name for a code
+    of the W3C error namespace (XPST0003, FORG0001, ...), the EQName (Q,
+    the namespace URI in curly brackets, the local name; empty brackets
+    for no namespace) for every other code, which only fn:error and the
+    error-code of xsl:message and xsl:assert raise, and '' for an error
+    without a code. LandrixXmlXPathErrorCodeName builds such a name.
+    Message is always XPathCode + ': ' + the text of the error. }
   ELandrixXmlXPathError = class(ELandrixXmlError)
   private
     FXPathCode: string;
+    function GetXPathCodeNamespace: string;
+    function GetXPathCodeLocalName: string;
   public
+    { AXPathCode as in XPathCode }
     constructor CreateXPath(const AXPathCode, Msg: string);
     { with another error code (xecXslt) and a position (an instruction of
       a stylesheet; for the XSLT units, not part of the documented API
@@ -59,6 +70,10 @@ type
     constructor CreateXPathAt(ACode: TLandrixXmlErrorCode; const AXPathCode, Msg: string;
       ALine, AColumn: Integer);
     property XPathCode: string read FXPathCode;
+    { the two parts of XPathCode: LandrixXmlXPathErrorNamespace for a W3C
+      code, '' for a code in no namespace; both '' without a code }
+    property XPathCodeNamespace: string read GetXPathCodeNamespace;
+    property XPathCodeLocalName: string read GetXPathCodeLocalName;
   end;
 
   TLandrixXmlXPathAstKind = (
@@ -386,6 +401,7 @@ type
   private
     FProfile: TLandrixXmlXPathProfile;
     FXPath10Compatible: Boolean;
+    FUnknownCallCode: TLandrixXmlUtf8;
     FDefaultElementNamespace: TLandrixXmlUtf8;
     FBaseUri: TLandrixXmlUtf8;
     FPrefixes: TLandrixXmlUtf8Array;
@@ -434,6 +450,14 @@ type
       Every expression keeps the mode it was compiled with; the argument
       conversion of a user function follows the caller's mode. }
     property XPath10Compatible: Boolean read FXPath10Compatible write FXPath10Compatible;
+    { '' (the default): a call of a function that is not known, or not
+      with this number of arguments, is the static error XPST0017.
+      Otherwise such a call compiles, and evaluating it raises the W3C
+      error code given here without evaluating the arguments (XTDE1425 of
+      XSLT's backwards compatible processing; for the XSLT units, not
+      part of the documented API). A named function reference stays
+      XPST0017. }
+    property UnknownCallCode: TLandrixXmlUtf8 read FUnknownCallCode write FUnknownCallCode;
     { The default element/type namespace ('' unless set): the namespace
       of an unprefixed name in an element name test (not on the attribute
       axis), in element() and schema-element(), and of an unprefixed
@@ -569,6 +593,12 @@ type
     property XPath10Compatible: Boolean read GetXPath10Compatible;
     property DefaultElementNamespace: TLandrixXmlUtf8 read GetDefaultElementNamespace;
   end;
+
+{ The error code of a QName as ELandrixXmlXPathError.XPathCode holds it:
+  LocalName in the W3C error namespace, else Q, NamespaceUri in curly
+  brackets and LocalName (also with an empty NamespaceUri); '' if
+  LocalName is empty. To compare XPathCode with a code of one's own. }
+function LandrixXmlXPathErrorCodeName(const NamespaceUri, LocalName: string): string;
 
   { The name and number of arguments of a built-in function, for messages
     and the evaluator. }
@@ -1042,6 +1072,45 @@ end;
 
 { --- ELandrixXmlXPathError --------------------------------------------- }
 
+function LandrixXmlXPathErrorCodeName(const NamespaceUri, LocalName: string): string;
+begin
+  if (LocalName = '') or (NamespaceUri = LandrixXmlXPathErrorNamespace) then
+    Result := LocalName
+  else
+    Result := 'Q{' + NamespaceUri + '}' + LocalName;
+end;
+
+{ The position of the curly bracket that ends the namespace URI of the
+  error code Code, 0 if Code is only a local name. The last one: a local
+  name has none, the URI given to fn:QName may. }
+function CodeUriEnd(const Code: string): Integer;
+begin
+  Result := 0;
+  if Copy(Code, 1, 2) <> 'Q{' then
+    Exit;
+  Result := Length(Code);
+  while (Result > 0) and (Code[Result] <> '}') do
+    Dec(Result);
+end;
+
+function ELandrixXmlXPathError.GetXPathCodeNamespace: string;
+var
+  P: Integer;
+begin
+  P := CodeUriEnd(FXPathCode);
+  if P > 0 then
+    Result := Copy(FXPathCode, 3, P - 3)
+  else if FXPathCode <> '' then
+    Result := LandrixXmlXPathErrorNamespace
+  else
+    Result := '';
+end;
+
+function ELandrixXmlXPathError.GetXPathCodeLocalName: string;
+begin
+  Result := Copy(FXPathCode, CodeUriEnd(FXPathCode) + 1, MaxInt);
+end;
+
 constructor ELandrixXmlXPathError.CreateXPath(const AXPathCode, Msg: string);
 begin
   inherited CreateCode(xecXPath, AXPathCode + ': ' + Msg);
@@ -1379,6 +1448,7 @@ type
     function ParseArrayConstructor: Integer;
     function StartsConstructor: Boolean;
     function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer; FirstArg: Integer = -1): Integer;
+    procedure UnknownCall(Node: Integer; const What: TLandrixXmlUtf8; Position: Integer);
     function ParseArgument: Integer;
     procedure ParseArguments(Node: Integer);
     function PartialApply(Node: Integer): Boolean;
@@ -3519,6 +3589,31 @@ begin
     (Name = 'typeswitch') or (Name = 'array');
 end;
 
+{ Node is the call of a function that is not known: XPST0017, or with
+  UnknownCallCode of the static context the call
+  fn:error(fn:QName(NAMESPACE, CODE), MESSAGE) in its place }
+procedure TParser.UnknownCall(Node: Integer; const What: TLandrixXmlUtf8; Position: Integer);
+var
+  Code, Arg: Integer;
+begin
+  if FContext.UnknownCallCode = '' then
+    ErrorCode('XPST0017', LandrixXmlUtf8ToString(What), Position);
+  FNodes[Node].Children := nil;
+  FNodes[Node].Op := Ord(xfnError);
+  Code := NewNode(xakFunction, Position);
+  FNodes[Code].Op := Ord(xfnQName);
+  Arg := NewNode(xakString, Position);
+  FNodes[Arg].Text := LandrixXmlXPathErrorNamespace;
+  AddChild(Code, Arg);
+  Arg := NewNode(xakString, Position);
+  FNodes[Arg].Text := 'err:' + FContext.UnknownCallCode;
+  AddChild(Code, Arg);
+  AddChild(Node, Code);
+  Arg := NewNode(xakString, Position);
+  FNodes[Arg].Text := What;
+  AddChild(Node, Arg);
+end;
+
 { A static call: FirstArg (if not -1) is the left operand of "=>", the
   first argument. With a placeholder: a partial application of a
   reference to the function of the arity of the call. }
@@ -3567,7 +3662,10 @@ begin
     Exit;
   end;
   if FContext.HidesFunction(Uri, Local, Args) then
-    ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Args), Position);
+  begin
+    UnknownCall(Result, 'unknown function ' + Name + '#' + LandrixXmlStringToUtf8(IntToStr(Args)), Position);
+    Exit;
+  end;
   Found := False;
   for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, FContext.Profile) and
@@ -3576,7 +3674,11 @@ begin
       Found := True;
       Row := FindRow(Id, Args, FContext.Profile);
       if Row < 0 then
-        ErrorCode('XPST0017', 'wrong number of arguments for ' + LandrixXmlXPathFunctionName(Id) + '()', Position);
+      begin
+        UnknownCall(Result, 'wrong number of arguments for ' + LandrixXmlStringToUtf8(LandrixXmlXPathFunctionName(Id)) +
+          '()', Position);
+        Exit;
+      end;
       FNodes[Result].Op := Ord(Id);
       { a nondeterministic form (a new node at every call): the evaluator
         keeps no value of the call (a reference to it is no call) }
@@ -3589,7 +3691,7 @@ begin
       Break;
     end;
   if not Found then
-    ErrorCode('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Args), Position);
+    UnknownCall(Result, 'unknown function ' + Name + '#' + LandrixXmlStringToUtf8(IntToStr(Args)), Position);
 end;
 
 const

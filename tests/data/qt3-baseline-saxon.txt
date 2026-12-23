@@ -1,5 +1,5 @@
 # QT3 baseline: the cases of the profile that pass (or give another error code)
-# profile saxon, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 3; written by tools/run-qt3.py --update-baseline
+# profile saxon, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 4; written by tools/run-qt3.py --update-baseline
 app-FunctxFn/functx-fn-QName-1 pass
 app-FunctxFn/functx-fn-QName-2 pass
 app-FunctxFn/functx-fn-QName-3 pass
@@ -6981,7 +6981,7 @@ fn-parse-json/fn-parse-json-939 pass
 fn-parse-json/fn-parse-json-940 pass
 fn-parse-json/fn-parse-json-941 pass
 fn-parse-json/fn-parse-json-942 pass
-fn-parse-json/fn-parse-json-943 wrong-code
+fn-parse-json/fn-parse-json-943 pass
 fn-parse-json/fn-parse-json-944 pass
 fn-parse-json/fn-parse-json-945 pass
 fn-parse-json/fn-parse-json-953 pass

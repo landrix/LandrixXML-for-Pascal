@@ -4,7 +4,9 @@
 Every NAME.xsl in tests/data/xslt (not starting with "_": those are modules
 the cases import or include) is a case: Saxon runs it on NAME.xml (or on
 <doc/> if there is none) with the classes of the KoSIT validator jar and
-writes the output to NAME.out, or the error code to NAME.err. The time zone
+writes the output to NAME.out, or the error code to NAME.err (the EQName
+of a code outside the namespace of the W3C codes, only with NAME.invoke).
+The time zone
 is UTC, as the processor's default implicit time zone. The replacement
 <doc/> lies in a temporary folder and the test runner loads it without a
 base URI, so a case without NAME.xml must not show the base URI of its
@@ -128,6 +130,11 @@ def main():
             text = run.stderr.decode("utf-8", "replace")
             # the first error code (not a warning such as SXWN9027)
             codes = [c for c in re.findall(r"\b([A-Z]{4}[0-9]{4})\b", text) if not c.startswith("SXWN")]
+            # a code outside the namespace of the W3C codes (only the oracle of
+            # NAME.invoke prints its EQName)
+            own = re.search(r"^ERROR (Q\{[^}]*\}\S+)", text, re.M)
+            if own:
+                codes = [own.group(1)]
             if not codes:
                 sys.exit("%s failed without an error code:\n%s" % (case, text[-2000:]))
             with open(err_file, "w", encoding="utf-8", newline="\n") as f:

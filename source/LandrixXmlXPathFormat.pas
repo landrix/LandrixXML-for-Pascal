@@ -41,9 +41,15 @@ type
     DecimalSeparator, GroupingSeparator, Infinity, MinusSign, NaN, Percent, PerMille, ZeroDigit, Digit,
       PatternSeparator: TLandrixXmlUtf8;
     { per property (PropertyIndex) the value and the import precedence of
-      the declaration that set it (-1: the default), for XTSE1290 }
+      the declaration that set it (-1: the default), and a declaration of
+      the same precedence that gives another value (XTSE1290 unless one of
+      a higher precedence gives the property too); LastDecl: the last
+      declaration of the format. The declarations belong to the compiler
+      of the stylesheet and are nil afterwards. }
     Values: array[0..9] of TLandrixXmlUtf8;
     Precedences: array[0..9] of Integer;
+    Conflicts: array[0..9] of TObject;
+    LastDecl: TObject;
     { the defaults of XSLT 2.0 }
     constructor Create;
     function PropertyIndex(const Name: TLandrixXmlUtf8): Integer;

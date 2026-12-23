@@ -323,7 +323,12 @@ end;
 `TLandrixXmlXPathResult`; `EvaluateBoolean` and `EvaluateSequence` are
 the other forms. An expression is compiled once and can be evaluated
 any number of times; errors raise `ELandrixXmlXPathError` with the XPath
-error code.
+error code: `XPathCode` is the local name of a W3C code (`FORG0001`)
+and the EQName of every other code, `Q{urn:my}stop` for
+`error(QName('urn:my', 'my:stop'))` and `Q{}stop` for a code in no
+namespace. `XPathCodeNamespace` and `XPathCodeLocalName` are its two
+parts, `LandrixXmlXPathErrorCodeName` builds such a name to compare
+with, and `Message` is always `XPathCode`, a colon, a space and the text.
 
 ### Transforming with XSLT
 
@@ -434,8 +439,8 @@ the focus of the content, none gives nothing, more than one is
 `xsl:message` (with `terminate="yes"` also the `error-code` of XSLT 3.0:
 an EQName or a QName with the namespaces of the instruction, no prefix
 meaning no namespace; a value that is neither leaves `XTMM9000`; the
-error code reported is the local name, as for `fn:error`, a namespace
-other than that of the W3C codes is named in front of the message),
+`XPathCode` of the error is the EQName `Q{uri}local` for a code outside
+the namespace of the W3C codes, as for `fn:error`),
 `xsl:number` (also English words, ordinals, `lang` and
 `letter-value`; Saxon HE numbers in English whatever the language),
 `xsl:function`, `xsl:for-each-group`,
@@ -459,8 +464,9 @@ formats), `xsl:attribute-set` (with `use-attribute-sets` on literal
 result elements, `xsl:element` and `xsl:copy`), `xsl:character-map`
 (with `use-character-maps` on `xsl:output` and `xsl:result-document`;
 applied to text and attribute values as Saxon applies it),
-`xsl:namespace` (namespace nodes of elements; a namespace node in a
-sequence of its own is rejected when it is built), `xsl:namespace-alias`
+`xsl:namespace` (namespace nodes of elements; a computed URI of white
+space only writes none, as Saxon; a namespace node in a sequence of its
+own is rejected when it is built), `xsl:namespace-alias`
 (literal result elements, their attributes and namespace nodes, as
 Saxon applies it), simplified stylesheets (a literal result element
 with `xsl:version` as the stylesheet or as an included or imported
@@ -1251,15 +1257,19 @@ same, an XSLT 1.0 processor writes `1000000`), the EXSLT and MSXML
 extension functions (`exsl:node-set()`, `msxsl:node-set()` and others)
 are not available, the namespace axis is not supported, and errors an
 XSLT 1.0 processor may recover from are reported as Saxon reports them.
-Not yet: a call of an unknown function is a static error (XSLT 2.0
-reports it only when the call is evaluated), and the default output
+A call of an unknown function in such an expression is an error only
+when it is evaluated (`XTDE1425`; elsewhere the static error
+`XPST0017`), so a stylesheet may test `function-available()` first.
+Not yet: the default output
 method for an XHTML `html` element stays `xhtml` (XSLT 3.0: `xml` when
 the principal stylesheet module has version 1.0).
 Work in progress: the cases in
 `tests/data/xslt` give the output Saxon gives, byte for byte (but those
 with a `.ours` file, see the list of Saxon differences below). Errors
-raise `ELandrixXmlXsltError` with the W3C code, the stylesheet module and
-the line of the instruction. An error the serializer reports while it
+raise `ELandrixXmlXsltError` with the code in `XPathCode` (the local name
+of a W3C code; the EQName of a code the stylesheet gives itself in
+another namespace or in none, as for XPath above), the stylesheet module
+and the line of the instruction. An error the serializer reports while it
 writes a result (an `SE` code) has no module and line (with the tree
 methods it is an `ELandrixXmlXPathError`, the parent class), and so has
 an error met while the items of the implicit principal result (the one
@@ -1321,7 +1331,13 @@ with none, a relative `href` is `FOER0000`). Without `href`, or with one
 that resolves to `BaseOutputUri`, it makes the principal result, which
 `Transform`, `TransformToUtf8` and `TransformToTree` return with its own
 output properties (`SetOutputProperty` applies to the principal result
-only). As in XSLT 2.0, `xsl:result-document` inside variables,
+only). A document read with `doc()`, `document()`, `xsl:source-document`
+or `xsl:merge` and written by `xsl:result-document` under the same
+absolute URI in one run is `XTDE1500`, in either order; after it is
+written, `doc-available()` is false for it. Text resources
+(`unparsed-text()`, `json-doc()`), parameter documents, the source
+document and the stylesheet modules are not checked. As in XSLT 2.0,
+`xsl:result-document` inside variables,
 parameters, attributes, comments, processing instructions,
 `xsl:value-of`, messages, sort keys and functions is `XTDE1480`.
 
@@ -1473,6 +1489,18 @@ without such a comment and on a comment without an entry.
   `function-lookup()` gives the empty sequence there; Saxon gives the
   URI of the instruction (case `tests/data/xslt/evaluate-output-uri`,
   our result in its `.ours` file) (mark `evaluate-output-uri`).
+- Reading a document that `xsl:result-document` has written in the same
+  run (`doc()`, `document()`, `xsl:source-document`, `xsl:merge`) is
+  `XTDE1500` (XSLT 3.0 section 25.2); Saxon reports `XTRE1500`, the code
+  of XSLT 2.0 (case `tests/data/xslt/read-after-write-code`, our result
+  in its `.ours` file) (mark `read-after-write-code`).
+- `error-code` of `xsl:message` may be a name in the namespace of the W3C
+  error codes (`err:FOAR0001`): the static error `XTSE0080` of XSLT 3.0
+  section 5.1.3 is about the names of templates, functions, variables
+  and other declarations; Saxon raises it for a prefix of that namespace
+  written in the attribute (case
+  `tests/data/xslt/message-error-code-namespace`, our result in its
+  `.ours` file) (mark `message-error-code-namespace`).
 - `snapshot()` of a node in a tree no accumulator applies to gives a
   copy none applies to either, `XTDE3362` as for the original and for
   `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case

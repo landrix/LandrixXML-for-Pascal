@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 12; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 13; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -67,6 +67,7 @@ accessor/accessor-031 pass
 accessor/accessor-032 pass
 accessor/accessor-034 pass
 accessor/accessor-035 pass
+accessor/accessor-036 pass
 accumulator/accumulator-001 pass
 accumulator/accumulator-003 pass
 accumulator/accumulator-005 pass
@@ -325,7 +326,7 @@ assert/assert-002 pass
 assert/assert-003 pass
 assert/assert-004 pass
 assert/assert-005 pass
-assert/assert-006 wrong-code
+assert/assert-006 pass
 assert/assert-007 pass
 assert/assert-008 pass
 assert/assert-009 pass
@@ -648,6 +649,7 @@ backwards/backwards-010 pass
 backwards/backwards-011 pass
 backwards/backwards-012 pass
 backwards/backwards-013 pass
+backwards/backwards-014 pass
 backwards/backwards-015 pass
 backwards/backwards-016 pass
 backwards/backwards-017 pass
@@ -1703,7 +1705,7 @@ error/error-0165g pass
 error/error-0165h pass
 error/error-0165i pass
 error/error-0170a pass
-error/error-0170b wrong-code
+error/error-0170b pass
 error/error-0180a pass
 error/error-0180b pass
 error/error-0180c pass
@@ -1711,7 +1713,7 @@ error/error-0180d pass
 error/error-0180e pass
 error/error-0180f pass
 error/error-0190a pass
-error/error-0190b wrong-code
+error/error-0190b pass
 error/error-0200a wrong-code
 error/error-0200b wrong-code
 error/error-0200c wrong-code
@@ -1899,7 +1901,7 @@ error/error-1140a pass
 error/error-1145a pass
 error/error-1150a pass
 error/error-1160a wrong-code
-error/error-1162a wrong-code
+error/error-1162a pass
 error/error-1162b pass
 error/error-1205a pass
 error/error-1205b pass
@@ -1954,7 +1956,7 @@ error/error-1400a pass
 error/error-1400b pass
 error/error-1400c pass
 error/error-1420a pass
-error/error-1425a wrong-code
+error/error-1425a pass
 error/error-1428a pass
 error/error-1430a pass
 error/error-1440a pass
@@ -1971,7 +1973,7 @@ error/error-1490a pass
 error/error-1490b pass
 error/error-1490c pass
 error/error-1495a pass
-error/error-1500a wrong-code
+error/error-1500a pass
 error/error-1560a pass
 error/error-1560b pass
 error/error-1580a pass
@@ -2356,7 +2358,7 @@ extension-functions/extension-functions-0103 pass
 extension-functions/extension-functions-0104 pass
 extension-functions/extension-functions-0105 wrong-code
 extension-functions/extension-functions-0106 pass
-extension-functions/extension-functions-0201 wrong-code
+extension-functions/extension-functions-0201 pass
 for-each-group/for-each-group-001 pass
 for-each-group/for-each-group-002 pass
 for-each-group/for-each-group-002a wrong-code
@@ -2531,15 +2533,18 @@ format-number/format-number-041 pass
 format-number/format-number-042 pass
 format-number/format-number-043 pass
 format-number/format-number-045 pass
+format-number/format-number-046 pass
 format-number/format-number-049 pass
 format-number/format-number-050 pass
 format-number/format-number-052 pass
+format-number/format-number-053 pass
+format-number/format-number-054 pass
 format-number/format-number-055 pass
 format-number/format-number-056 pass
 format-number/format-number-057 wrong-code
 format-number/format-number-057n pass
 format-number/format-number-058 pass
-format-number/format-number-059 wrong-code
+format-number/format-number-059 pass
 format-number/format-number-060 wrong-code
 format-number/format-number-060n pass
 format-number/format-number-061 pass
@@ -2665,7 +2670,7 @@ function/function-2102 pass
 function/function-2103 pass
 function/function-2104 pass
 function/function-2105 pass
-function/function-2106 wrong-code
+function/function-2106 pass
 function/function-2107 pass
 function/function-2108 pass
 function/function-2109 pass
@@ -3219,7 +3224,7 @@ match/match-235 pass
 match/match-236 pass
 match/match-237 pass
 match/match-238 pass
-match/match-239 wrong-code
+match/match-239 pass
 match/match-242 pass
 match/match-245 pass
 match/match-247 pass
@@ -3454,14 +3459,14 @@ merge/merge-101 pass
 message/message-0001 pass
 message/message-0001a pass
 message/message-0002 pass
-message/message-0003 wrong-code
-message/message-0004 wrong-code
-message/message-0005 wrong-code
-message/message-0006 wrong-code
+message/message-0003 pass
+message/message-0004 pass
+message/message-0005 pass
+message/message-0006 pass
 message/message-0007 pass
 message/message-0008 pass
-message/message-0009 wrong-code
-message/message-0010 wrong-code
+message/message-0009 pass
+message/message-0010 pass
 message/message-0011 pass
 message/message-0405 pass
 message/message-0406 pass
@@ -4100,6 +4105,7 @@ on-empty/on-empty-113b pass
 on-empty/on-empty-114a pass
 on-empty/on-empty-114b pass
 on-empty/on-empty-115a pass
+on-empty/on-empty-115b pass
 on-empty/on-empty-115c pass
 on-empty/on-empty-115d pass
 on-empty/on-empty-115e pass
@@ -4521,8 +4527,9 @@ param/param-0107 pass
 param/param-0108 pass
 param/param-0109 pass
 param/param-0110 pass
+param/param-0111 pass
 param/param-0112 pass
-param/param-0113 wrong-code
+param/param-0113 pass
 param/param-0114 pass
 param/param-0115 pass
 param/param-0116 pass
@@ -8104,6 +8111,7 @@ version/version-009 pass
 version/version-010 pass
 version/version-011 pass
 version/version-012 pass
+version/version-013 pass
 version/version-014 pass
 version/version-015 pass
 version/version-016 pass

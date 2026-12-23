@@ -208,7 +208,9 @@ type
     property Node: TLandrixXmlNode read FNode;
     property Pattern: TLandrixXmlUtf8 read FPattern;
     property RuleContext: TLandrixXmlUtf8 read FRuleContext;
-    { the XPath error code of a dynamic error (FORG0001, ...) }
+    { the XPath error code of a dynamic error (FORG0001, ...; the EQName
+      for a code of another namespace than the W3C codes, see
+      ELandrixXmlXPathError.XPathCode) }
     property ErrorCode: string read FErrorCode;
   end;
 

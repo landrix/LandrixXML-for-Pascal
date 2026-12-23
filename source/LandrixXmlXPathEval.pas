@@ -322,7 +322,7 @@ type
     FSignatureContext: TLandrixXmlXPathStaticContext;
     { AddDocument and AddTree: the URIs, trees and the first node number
       of each (the first FDocCount entries; the arrays grow by doubling);
-      FDocNamed: added with AddDocument (AddTree's have no URI) }
+      FDocNamed: added with AddDocument (fn:doc finds it) }
     FDocUris: TLandrixXmlUtf8Array;
     FDocTrees: TLandrixXmlXPathTreeArray;
     FDocBases: TLandrixXmlXPathIntArray;
@@ -414,6 +414,8 @@ type
     FSlotFailure: string;
     FRaisedValue: TLandrixXmlXPathSequence;
     FRaisedMessage: string;
+    FRaisedCodeUri: TLandrixXmlUtf8;
+    FRaisedCodeLocal: TLandrixXmlUtf8;
     { the indexes of the steps "name[@attribute = value]" (TKeyIndex, owned
       by FKeyIndexes, found by FKeyTable); forgotten with the node numbers }
     FKeyIndexes: TObjectList;
@@ -852,13 +854,14 @@ type
       dynamic context changes as with AddDocument (function items that
       took it fail with FOER0000). }
     procedure AddTextResource(const Uri, Bytes: TLandrixXmlUtf8; const Encoding: TLandrixXmlUtf8 = '');
-    { A tree without URI (a temporary tree of XSLT, with or without a
-      document node; for the XSLT units, not part of the documented API
-      yet); returns the number of its node 0. The node numbers given so
-      far and the kept values stay (until ClearCache, which numbers all
-      trees again). Not owned: it must live as long as
+    { A tree fn:doc does not find (a temporary tree of XSLT, with or
+      without a document node, or a document the host read: DocumentUri
+      is then its fn:document-uri; for the XSLT units, not part of the
+      documented API yet); returns the number of its node 0. The node
+      numbers given so far and the kept values stay (until ClearCache,
+      which numbers all trees again). Not owned: it must live as long as
       the evaluator and the values that hold its nodes. }
-    function AddTree(Tree: TLandrixXmlXPathTree): Integer;
+    function AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
     { user functions (TLandrixXmlXPathFunctionDef) by their index in the
       static context; not owned }
     property Functions: TList read FFunctions write FFunctions;
@@ -872,11 +875,15 @@ type
       does not catch an error of a variable declared outside it (for the
       XSLT units, not part of the documented API) }
     property SlotFailure: string read FSlotFailure write FSlotFailure;
-    { the third argument of the last fn:error call and the message of the
-      error it raised (err:value of xsl:catch; for the XSLT units, not
-      part of the documented API) }
+    { the third argument of the last fn:error call, the message of the
+      error it raised and the namespace URI and local name of its code
+      (err:value and err:code of xsl:catch; the names here are UTF-8, a
+      string of Delphi 6 and 7 may lose characters; for the XSLT units,
+      not part of the documented API) }
     property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue;
     property RaisedMessage: string read FRaisedMessage;
+    property RaisedCodeUri: TLandrixXmlUtf8 read FRaisedCodeUri;
+    property RaisedCodeLocal: TLandrixXmlUtf8 read FRaisedCodeLocal;
     { the compiled form of the expression being evaluated; in a host
       function the caller's (its LookupNamespace resolves a name given as
       a string) }
@@ -2551,9 +2558,10 @@ begin
   ResetDynamicContext;
 end;
 
-function TLandrixXmlXPathEvaluator.AddTree(Tree: TLandrixXmlXPathTree): Integer;
+function TLandrixXmlXPathEvaluator.AddTree(Tree: TLandrixXmlXPathTree;
+  const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
 begin
-  AppendTree('', Tree, False);
+  AppendTree(DocumentUri, Tree, False);
   Result := FDocBases[FDocCount - 1];
 end;
 

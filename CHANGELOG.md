@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `ELandrixXmlXPathError` has `XPathCodeNamespace` and
+  `XPathCodeLocalName`, the two parts of `XPathCode`; the constant
+  `LandrixXmlXPathErrorNamespace` (the namespace of the W3C codes) and
+  the function `LandrixXmlXPathErrorCodeName` (the `XPathCode` of a
+  namespace URI and a local name).
 - `xsl:evaluate` (XSLT 3.0 section 10.4, without streaming): `xpath`,
   `as`, `context-item`, `with-params`, `namespace-context`, `base-uri`,
   `schema-aware` (checked, changes nothing), `xsl:with-param` and
@@ -264,6 +269,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking for callers that compare error codes of their own:**
+  `XPathCode` of `ELandrixXmlXPathError` (and `ELandrixXmlXsltError`) is
+  the EQName `Q{uri}local` for an error code outside the namespace of
+  the W3C codes (`Q{}local` for one in no namespace), which `fn:error`,
+  `xsl:message` and `xsl:assert` with `error-code` raise; before, it was
+  the local name alone. Compare with `XPathCodeLocalName` or
+  `LandrixXmlXPathErrorCodeName`. The namespace is no longer repeated in
+  the text of `Message`, which is always `XPathCode`, a colon, a space
+  and the text. W3C codes are unchanged, except that `fn:error` no
+  longer names their namespace in the message. `ErrorCode` of a
+  Schematron result and the error comment in the SVRL follow.
+- XSLT: a call of an unknown function (or with an unknown number of
+  arguments) in backwards compatible processing is an error only when it
+  is evaluated (`XTDE1425`); before, the stylesheet did not load
+  (`XPST0017`), also with a `function-available()` test around the call.
+- XSLT: more static errors: a template or global parameter with
+  `required="yes"` and a `select` attribute or content (`XTSE0010`), an
+  `xsl:param` of a function after another instruction (`XTSE0010`), a
+  pattern of `.` in parentheses, such as `(.[1])` or `(. | a)`
+  (`XTSE0340`); `xsl:include` and `xsl:import` that are not top-level
+  are `XTSE0170` and `XTSE0190` (before `XTSE0010`).
+- XSLT: a document read with `doc()`, `document()`, `xsl:source-document`
+  or `xsl:merge` and written by `xsl:result-document` under the same
+  absolute URI in one run is `XTDE1500`, in either order; after it is
+  written, `doc-available()` is false for it. Not checked: text
+  resources (`unparsed-text()`, `json-doc()`), parameter documents, the
+  source document and the stylesheet modules. Before, both orders ran.
+- XSLT: `document()` with an attribute, text or other
+  leaf node without a parent, which has no base URI, and a relative
+  reference is `XTDE1162` (before, resolved against the stylesheet).
 - XSLT: a pattern that starts with a variable reference (`$v`,
   `$v/c`) matches the variable's nodes also in a tree without a
   document node (an element of a variable with `as`); before, such a
@@ -299,6 +334,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   component in a stylesheet is `XTSE3080`; `xsl:expose` outside a
   package is `XTSE0010`; `visibility` on a template without a name is
   `XTSE0500`.
+
+### Fixed
+
+- XSLT: the declarations of one decimal format are checked together:
+  a conflict (`XTSE1290`) that a declaration of higher import precedence
+  overrides is no error, and a character with two roles (`XTSE1300`) is
+  found when the attributes come from several declarations or is gone
+  when a later one changes it.
+- XSLT: `document-uri()` of a document read with `doc()` or `document()`
+  gives its URI; before, the empty sequence.
+- XSLT: `xsl:namespace` whose computed URI is white space only writes no
+  namespace node; before, `XTDE0930` (which a literal one still is).
+- XSLT: `err:code` in `xsl:catch` keeps characters outside the code page
+  on Delphi 6 and 7 for the codes of `fn:error` and `xsl:message`.
 
 ## Releases
 

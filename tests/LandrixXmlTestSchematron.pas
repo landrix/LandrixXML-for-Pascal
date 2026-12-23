@@ -1530,6 +1530,35 @@ begin
   end;
 end;
 
+{ ErrorCode of a dynamic error with a code outside the namespace of the
+  W3C codes: the EQName, as ELandrixXmlXPathError.XPathCode }
+procedure TestOwnErrorCode;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+begin
+  Rules := SmallRules('<pattern id="A"><rule context="p:r" id="" line="1">' +
+    '<assert id="A1" flag="fatal" role="" test="error(QName(''urn:my'', ''my:E1''), ''text'')" line="2">' +
+    '<text>x</text></assert></rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p"/>'));
+    Check(not V.ValidateTree(Tree), 'not valid');
+    CheckEquals(1, V.ResultCount, 'one result');
+    if V.ResultCount = 1 then
+    begin
+      CheckEqualsStr('Q{urn:my}E1', V.Results[0].ErrorCode, 'its code');
+      CheckEqualsUtf8(U('Q{urn:my}E1: text'), V.Results[0].Message, 'its message');
+    end;
+  finally
+    Tree.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Schematron.EN16931Ubl', TestEn16931Ubl);
@@ -1557,6 +1586,7 @@ begin
   RegisterTest('Schematron.Threads', TestThreads);
   RegisterTest('Schematron.MaxResults', TestMaxResults);
   RegisterTest('Schematron.NodeIdentity', TestNodeIdentity);
+  RegisterTest('Schematron.OwnErrorCode', TestOwnErrorCode);
 end;
 
 end.
