@@ -2822,7 +2822,7 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,786 are
+  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,785 are
   applicable. 1,119 cases are left out because the suite marks them as
   cases for older processors only (`spec` is `XSLT10`, `XSLT20` or both; 987 of them
   are the set `regex-syntax-xslt20`, whose XSLT 3.0 version
@@ -2840,8 +2840,9 @@ Differences from Xerces, also on purpose:
   does it, also in an XSLT 1.0 or 2.0 case; static parameters are set before the
   stylesheet is loaded; assertions are enabled for the cases that need
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
-  needs another choice among versions than the highest is left out).
-  7,502 of them pass and 11 more raise an error where one is expected,
+  needs another choice among versions than the highest is left out; so is
+  `date-018`, which expects 2026-12-23 to lie in the future).
+  7,501 of them pass and 11 more raise an error where one is expected,
   but with another code. 91 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on

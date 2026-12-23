@@ -109,7 +109,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "15"
+HARNESS_VERSION = "16"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -131,9 +131,9 @@ FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": T
 # and runs every code point through regular expressions (the catalog marks
 # it "very slow")
 EXCLUDED_SETS = {"unicode-90": "suite defect (charclass parameter not passed)"}
-# cases left out one by one, with the reason (none at present; the
-# static-declaration cases of series 5 slice 0 run since slice 2)
-ACCIDENTAL = {}
+# cases left out one by one, with the reason: date-018 expects that
+# 2026-12-23T13:13:00 lies in the future of current-dateTime()
+ACCIDENTAL = {"date/date-018": "expired (compares the clock with 2026-12-23T13:13:00)"}
 SUPPORTED_ASSERTIONS = {"assert", "assert-xml", "assert-string-value", "serialization-matches",
                         "assert-serialization", "error", "assert-serialization-error", "all-of",
                         "any-of", "not", "assert-result-document"}

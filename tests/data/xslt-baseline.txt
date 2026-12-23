@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 15; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 16; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -1389,7 +1389,6 @@ date/date-014 pass
 date/date-015 pass
 date/date-016 pass
 date/date-017 pass
-date/date-018 pass
 date/date-019a pass
 date/date-020 pass
 date/date-021 pass
