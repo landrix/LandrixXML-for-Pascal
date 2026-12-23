@@ -2,7 +2,9 @@
 
 A small, fast and dependency-free XML library for **Delphi 6 through
 Delphi 13** and **Free Pascal 3.2+**: a pull reader, a streaming writer, a
-DOM and locale-independent conversion helpers for XML Schema values.
+DOM and locale-independent conversion helpers for XML Schema values, and
+on top of them, as optional units, XML Schema 1.0 validation, XPath 3.1,
+Schematron and XSLT 3.0.
 
 > **Status:** version 0.6.4. The API may still change in details before
 > 1.0; see the [CHANGELOG](CHANGELOG.md).
@@ -31,6 +33,28 @@ DOM and locale-independent conversion helpers for XML Schema values.
   in a DTD (the five predefined entities and character references are
   supported), no external resources, no network access, nesting depth
   limit (256 by default).
+- **XML Schema 1.0 validation** (`TLandrixXmlXsdValidator`) while reading
+  or on a DOM, with include, import and redefine, identity constraints
+  and error positions; 39,218 of the 39,336 applicable tests of the W3C
+  XML Schema Test Suite pass.
+- **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
+  order functions, JSON and serialization, in a second profile strict
+  XPath 2.0; 20,585 of the 20,950 applicable cases of the W3C test suite
+  QT3 pass.
+- **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
+  BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
+  files, with SVRL output; the 86 instances of the KoSIT XRechnung test
+  suite give the results of the KoSIT validator.
+- **XSLT 3.0** (`TLandrixXmlXsltStylesheet`,
+  `TLandrixXmlXsltTransformer`) with packages, accumulators,
+  `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
+  xhtml, text, json and adaptive; without streaming and schema
+  awareness. 7,526 of the 7,785 applicable cases of the W3C XSLT test
+  suite pass, and the KoSIT report and the XRechnung visualization come
+  out byte for byte as from Saxon.
+- **Tested on every toolchain:** one test runner, the W3C suites and a
+  leak check on Delphi 6, 7 and 13 and on Free Pascal for Windows,
+  Linux and macOS; details under "Conformance and tests".
 
 ## Units
 
@@ -3054,8 +3078,8 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,504 of them pass and 14 more raise an error where one is expected,
-  but with another code. 91 use an instruction or option that is not
+  7,526 of them pass and 14 more raise an error where one is expected,
+  but with another code. 69 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
