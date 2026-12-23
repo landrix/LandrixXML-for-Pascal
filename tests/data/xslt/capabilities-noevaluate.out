@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?><out>
+<e n="accept" a="true"/>
+<e n="accumulator" a="true"/>
+<e n="accumulator-rule" a="true"/>
+<e n="analyze-string" a="true"/>
+<e n="apply-imports" a="true"/>
+<e n="apply-templates" a="true"/>
+<e n="array" a="false"/>
+<e n="assert" a="true"/>
+<e n="attribute" a="true"/>
+<e n="attribute-set" a="true"/>
+<e n="break" a="true"/>
+<e n="call-function" a="false"/>
+<e n="call-template" a="true"/>
+<e n="catch" a="true"/>
+<e n="character-map" a="true"/>
+<e n="choose" a="true"/>
+<e n="comment" a="true"/>
+<e n="context-item" a="true"/>
+<e n="copy" a="true"/>
+<e n="copy-of" a="true"/>
+<e n="decimal-format" a="true"/>
+<e n="document" a="true"/>
+<e n="element" a="true"/>
+<e n="evaluate" a="false"/>
+<e n="expose" a="true"/>
+<e n="fallback" a="true"/>
+<e n="for-each" a="true"/>
+<e n="for-each-group" a="true"/>
+<e n="fork" a="true"/>
+<e n="function" a="true"/>
+<e n="global-context-item" a="true"/>
+<e n="if" a="true"/>
+<e n="import" a="true"/>
+<e n="import-schema" a="false"/>
+<e n="include" a="true"/>
+<e n="iterate" a="true"/>
+<e n="key" a="true"/>
+<e n="map" a="true"/>
+<e n="map-entry" a="true"/>
+<e n="matching-substring" a="true"/>
+<e n="merge" a="true"/>
+<e n="merge-action" a="true"/>
+<e n="merge-key" a="true"/>
+<e n="merge-source" a="true"/>
+<e n="message" a="true"/>
+<e n="mode" a="true"/>
+<e n="namespace" a="true"/>
+<e n="namespace-alias" a="true"/>
+<e n="next-iteration" a="true"/>
+<e n="next-match" a="true"/>
+<e n="non-matching-substring" a="true"/>
+<e n="number" a="true"/>
+<e n="on-completion" a="true"/>
+<e n="on-empty" a="true"/>
+<e n="on-non-empty" a="true"/>
+<e n="otherwise" a="true"/>
+<e n="output" a="true"/>
+<e n="output-character" a="true"/>
+<e n="override" a="true"/>
+<e n="package" a="true"/>
+<e n="param" a="true"/>
+<e n="perform-sort" a="true"/>
+<e n="preserve-space" a="true"/>
+<e n="processing-instruction" a="true"/>
+<e n="result-document" a="true"/>
+<e n="sequence" a="true"/>
+<e n="sort" a="true"/>
+<e n="source-document" a="true"/>
+<e n="strip-space" a="true"/>
+<e n="stylesheet" a="true"/>
+<e n="template" a="true"/>
+<e n="text" a="true"/>
+<e n="transform" a="true"/>
+<e n="try" a="true"/>
+<e n="use-package" a="true"/>
+<e n="value-of" a="true"/>
+<e n="variable" a="true"/>
+<e n="when" a="true"/>
+<e n="where-populated" a="true"/>
+<e n="with-param" a="true"/>
+<e n="no-such-element" a="false"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="accumulator-after#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="accumulator-before#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="available-system-properties#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="copy-of#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="copy-of#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current-group#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current-grouping-key#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current-merge-group#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current-merge-group#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current-merge-key#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="current-output-uri#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="document#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="document#2" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="element-available#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="function-available#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="function-available#2" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="key#2" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="key#3" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="regex-group#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="snapshot#0" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="snapshot#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="stream-available#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="system-property#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="type-available#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="unparsed-entity-public-id#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="unparsed-entity-public-id#2" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="unparsed-entity-uri#1" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="unparsed-entity-uri#2" a="true"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="key#1" a="false"/>
+<f xmlns:xs="http://www.w3.org/2001/XMLSchema" n="no-such-function#0" a="false"/>
+<p n="version" v="3.0"/>
+<p n="is-schema-aware" v="no"/>
+<p n="supports-serialization" v="yes"/>
+<p n="supports-backwards-compatibility" v="yes"/>
+<p n="supports-streaming" v="no"/>
+<p n="supports-dynamic-evaluation" v="no"/>
+<p n="supports-higher-order-functions" v="yes"/>
+<p n="xpath-version" v="3.1"/>
+<p n="no-such-property" v=""/>
+</out>

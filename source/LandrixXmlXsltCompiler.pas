@@ -127,12 +127,11 @@ const
   XfnJsonDoc2 = 13;
 
 { What element-available() answers for the XSLT element with this local
-  name: true for the instructions and declarations the compiler
-  translates, false for those it rejects as unsupported and for the
-  XSLT 3.0 instructions not reported before version 3.0 (xsl:map,
-  xsl:map-entry, xsl:on-empty, xsl:on-non-empty, xsl:where-populated,
-  xsl:try). }
-function XsltElementAvailable(const Local: TLandrixXmlUtf8): Boolean;
+  name: true for the elements the compiler translates (every element of
+  XSLT 3.0 but xsl:import-schema); for xsl:evaluate it is AllowEvaluate
+  (the property AllowEvaluate of the transformer; True in a static
+  expression, which is evaluated before there is a transformer) }
+function XsltElementAvailable(const Local: TLandrixXmlUtf8; AllowEvaluate: Boolean): Boolean;
 { for the tests: '' if the table of XSLT elements is in order and every
   name of it is found, else what is wrong }
 function XsltElementTableError: string;
@@ -493,11 +492,7 @@ type
       an initial template that is not; every named template of an
       xsl:stylesheet, as XSLT 3.0 3.5 makes them public) }
     IsPublic: Boolean;
-    { the effective version of the xsl:template element (its own
-      version attribute or the nearest one around it) is below 3.0
-      (as an initial template: XTDE0060 for a required parameter when
-      no initial template parameter is supplied, XSLT 2.0) }
-    Before30: Boolean;
+
     constructor Create;
     destructor Destroy; override;
   end;
@@ -846,17 +841,19 @@ procedure XsltNameArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLan
 { a value of a yes-or-no attribute (white space removed): yes, no and
   the XSLT 3.0 synonyms true, false, 1, 0 }
 function XsltIsYesNo(const V: TLandrixXmlUtf8): Boolean;
-{ the value of system-property() for a name }
-function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
+{ the value of system-property() for a name; supports-dynamic-evaluation
+  is AllowEvaluate (see XsltElementAvailable) }
+function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8; AllowEvaluate: Boolean): TLandrixXmlUtf8;
+{ whether the calling expression is the select of a static variable }
+function XsltStaticCaller(Evaluator: TLandrixXmlXPathEvaluator): Boolean;
 { the second argument of function-available(): the arity, -1 for a
   negative one (any, as Saxon), MaxInt for one beyond Integer }
 function XsltArityArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Integer;
 { function-available(): an XPath function of the calling expression's
   profile or a function of the stylesheet's table (not the internal
-  global(), not the XSLT 3.0 functions until the processor reports
-  version 3.0); while the table is still empty (use-when) the XSLT
-  functions of this processor whose UseWhen is set, else an XPath
-  function; Arity -1: any }
+  global()); in a static expression (the table is still empty, or
+  XsltStaticCaller) the XSLT functions of this processor whose UseWhen
+  is set, else an XPath function; Arity -1: any }
 function XsltFunctionAvailable(Evaluator: TLandrixXmlXPathEvaluator; FC: TXsltCompiled;
   const Uri, Local: TLandrixXmlUtf8; Arity: Integer): Boolean;
 { type-available() (XSLT 3.0 24.1.4): whether the type of the name in Arg
@@ -1014,11 +1011,11 @@ end;
 
 { --- capabilities ----------------------------------------------------------- }
 
-{ What the processor claims about itself, in one place (the switch to XSLT
-  3.0 changes them here): the system properties, the XSLT version whose
-  declarations are known, the XSLT functions of every stylesheet (the
-  function table and function-available() in use-when); element-available()
-  reads the element table below. }
+{ What the processor claims about itself, in one place: the system
+  properties, the XSLT version whose declarations are known, the XSLT
+  functions of every stylesheet (the function table and
+  function-available() in use-when); element-available() reads the
+  element table below. }
 
 type
   TXsltPropertyInfo = record
@@ -1035,20 +1032,20 @@ type
       call, as Saxon answers: tests/data/xslt
       function-available-use-when) }
     UseWhen: Boolean;
-    { function-available() answers True (the functions of XSLT 3.0 are
-      called but not reported until the processor reports version 3.0) }
-    Available: Boolean;
   end;
 
 const
   { system-property('xsl:version') }
-  XsltClaimedVersion = '2.0';
+  XsltClaimedVersion = '3.0';
   { the XSLT version (as in XsltElements) up to which declarations are
     known: in forwards compatible processing a top-level XSLT element that
     is no known declaration is ignored }
   XsltLanguageLevel = 30;
-  { the system properties in the XSLT namespace (any other: '') }
-  XsltSystemProperties: array[0..7] of TXsltPropertyInfo = (
+  XsltDynamicEvaluation = 'supports-dynamic-evaluation';
+  { the system properties in the XSLT namespace (any other: ''), those of
+    XSLT 3.0 20.4.4. The XML Schema version is that of the types a
+    stylesheet can use: xs:dateTimeStamp and xs:error are unknown. }
+  XsltSystemProperties: array[0..13] of TXsltPropertyInfo = (
     (Name: 'version'; Value: XsltClaimedVersion),
     (Name: 'vendor'; Value: 'Landrix Software'),
     (Name: 'vendor-url'; Value: 'https://github.com/landrix/LandrixXML-for-Pascal'),
@@ -1056,68 +1053,76 @@ const
     (Name: 'product-version'; Value: LandrixXmlVersion),
     (Name: 'is-schema-aware'; Value: 'no'),
     (Name: 'supports-serialization'; Value: 'yes'),
-    (Name: 'supports-backwards-compatibility'; Value: 'yes'));
+    (Name: 'supports-backwards-compatibility'; Value: 'yes'),
+    (Name: 'supports-namespace-axis'; Value: 'no'),
+    (Name: 'supports-streaming'; Value: 'no'),
+    { no with AllowEvaluate False: XsltSystemProperty }
+    (Name: XsltDynamicEvaluation; Value: 'yes'),
+    (Name: 'supports-higher-order-functions'; Value: 'yes'),
+    (Name: 'xpath-version'; Value: '3.1'),
+    (Name: 'xsd-version'; Value: '1.0'));
   { the XSLT functions of the fixed part of the function table, by index
     (XfnCurrent ...; index XfnGlobal is the internal global()) }
   XsltFixedFunctions: array[XfnCurrent..XfnFixedCount - 1] of TXsltFunctionInfo = (
-    (Name: 'current'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: True),
-    (Name: 'format-dateTime'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'format-dateTime'; Arity: 5; Flags: []; UseWhen: True; Available: True),
-    (Name: 'format-date'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'format-date'; Arity: 5; Flags: []; UseWhen: True; Available: True),
-    (Name: 'format-time'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'format-time'; Arity: 5; Flags: []; UseWhen: True; Available: True),
-    (Name: 'current-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: True),
-    (Name: 'current-grouping-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: True),
-    (Name: 'generate-id'; Arity: 0; Flags: [xffFocus]; UseWhen: True; Available: True),
-    (Name: 'generate-id'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'key'; Arity: 2; Flags: [xffFocus]; UseWhen: False; Available: True),
-    (Name: 'key'; Arity: 3; Flags: []; UseWhen: False; Available: True),
-    (Name: 'format-number'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'format-number'; Arity: 3; Flags: []; UseWhen: True; Available: True),
-    (Name: 'system-property'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'function-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'function-available'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'element-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'regex-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: True),
-    { every call makes new nodes: no value kept }
-    (Name: 'copy-of'; Arity: 0; Flags: [xffFocus, xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'copy-of'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'snapshot'; Arity: 0; Flags: [xffFocus, xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'snapshot'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'current-output-uri'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'available-system-properties'; Arity: 0; Flags: []; UseWhen: False; Available: False),
-    (Name: 'stream-available'; Arity: 1; Flags: []; UseWhen: False; Available: False),
-    (Name: 'type-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-entity-uri'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
-    (Name: 'unparsed-entity-uri'; Arity: 2; Flags: []; UseWhen: False; Available: False),
-    (Name: 'unparsed-entity-public-id'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: True),
-    (Name: 'unparsed-entity-public-id'; Arity: 2; Flags: []; UseWhen: False; Available: False),
-    (Name: 'accumulator-before'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False),
-    (Name: 'accumulator-after'; Arity: 1; Flags: [xffFocus]; UseWhen: False; Available: False),
-    (Name: 'current-merge-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'current-merge-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False; Available: False),
-    (Name: 'current-merge-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False; Available: False));
+    (Name: 'current'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'format-dateTime'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'format-dateTime'; Arity: 5; Flags: []; UseWhen: True),
+    (Name: 'format-date'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'format-date'; Arity: 5; Flags: []; UseWhen: True),
+    (Name: 'format-time'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'format-time'; Arity: 5; Flags: []; UseWhen: True),
+    (Name: 'current-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'current-grouping-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'generate-id'; Arity: 0; Flags: [xffFocus]; UseWhen: True),
+    (Name: 'generate-id'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'key'; Arity: 2; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'key'; Arity: 3; Flags: []; UseWhen: False),
+    (Name: 'format-number'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'format-number'; Arity: 3; Flags: []; UseWhen: True),
+    (Name: 'system-property'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'function-available'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'function-available'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'element-available'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'regex-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
+    { every call makes new nodes: no value kept; no functions of a static
+      expression (XSLT 3.0 9.7). Saxon difference: static-copy-of }
+    (Name: 'copy-of'; Arity: 0; Flags: [xffFocus, xffVolatile]; UseWhen: False),
+    (Name: 'copy-of'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'snapshot'; Arity: 0; Flags: [xffFocus, xffVolatile]; UseWhen: False),
+    (Name: 'snapshot'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'current-output-uri'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'available-system-properties'; Arity: 0; Flags: []; UseWhen: True),
+    (Name: 'stream-available'; Arity: 1; Flags: []; UseWhen: False),
+    (Name: 'type-available'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'unparsed-entity-uri'; Arity: 1; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'unparsed-entity-uri'; Arity: 2; Flags: []; UseWhen: False),
+    (Name: 'unparsed-entity-public-id'; Arity: 1; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'unparsed-entity-public-id'; Arity: 2; Flags: []; UseWhen: False),
+    (Name: 'accumulator-before'; Arity: 1; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'accumulator-after'; Arity: 1; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'current-merge-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'current-merge-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'current-merge-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False));
   { the XSLT functions of the part per static base URI, by index (XfnDoc
     ...) }
   XsltModuleFunctions: array[0..XfnPerModule - 1] of TXsltFunctionInfo = (
-    (Name: 'doc'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'doc-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'document'; Arity: 1; Flags: []; UseWhen: False; Available: True),
-    (Name: 'document'; Arity: 2; Flags: []; UseWhen: False; Available: True),
-    (Name: 'static-base-uri'; Arity: 0; Flags: []; UseWhen: True; Available: True),
-    (Name: 'resolve-uri'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-text'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-text'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-text-available'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-text-available'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-text-lines'; Arity: 1; Flags: []; UseWhen: True; Available: True),
-    (Name: 'unparsed-text-lines'; Arity: 2; Flags: []; UseWhen: True; Available: True),
-    (Name: 'json-doc'; Arity: 1; Flags: []; UseWhen: True; Available: True),
+    (Name: 'doc'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'doc-available'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'document'; Arity: 1; Flags: []; UseWhen: False),
+    (Name: 'document'; Arity: 2; Flags: []; UseWhen: False),
+    (Name: 'static-base-uri'; Arity: 0; Flags: []; UseWhen: True),
+    (Name: 'resolve-uri'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'unparsed-text'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'unparsed-text'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'unparsed-text-available'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'unparsed-text-available'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'unparsed-text-lines'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'unparsed-text-lines'; Arity: 2; Flags: []; UseWhen: True),
+    (Name: 'json-doc'; Arity: 1; Flags: []; UseWhen: True),
     { the options may hold a fallback function, which may give another
       value at every call: as the built-in json-doc, no value kept and no
       key index (a fallback that makes nodes is found anyway) }
-    (Name: 'json-doc'; Arity: 2; Flags: [xffVolatile]; UseWhen: True; Available: True));
+    (Name: 'json-doc'; Arity: 2; Flags: [xffVolatile]; UseWhen: True));
 
 { --- the XSLT elements ------------------------------------------------------- }
 
@@ -1132,8 +1137,8 @@ type
   { the XSLT elements the compiler knows, in order of their local names
     (CompareStr, for the binary search in XsltElementOf) }
   TXsltElementId = (xelNone,
-    xelAccept, xelAccumulator, xelAccumulatorRule, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelArray, xelAssert, xelAttribute,
-    xelAttributeSet, xelBreak, xelCallFunction, xelCallTemplate, xelCatch, xelCharacterMap, xelChoose, xelComment,
+    xelAccept, xelAccumulator, xelAccumulatorRule, xelAnalyzeString, xelApplyImports, xelApplyTemplates, xelAssert, xelAttribute,
+    xelAttributeSet, xelBreak, xelCallTemplate, xelCatch, xelCharacterMap, xelChoose, xelComment,
     xelContextItem, xelCopy, xelCopyOf, xelDecimalFormat, xelDocument, xelElement, xelEvaluate, xelExpose, xelFallback,
     xelForEach, xelForEachGroup, xelFork, xelFunction, xelGlobalContextItem, xelIf, xelImport,
     xelImportSchema, xelInclude, xelIterate, xelKey, xelMap, xelMapEntry, xelMatchingSubstring, xelMerge, xelMergeAction,
@@ -1146,8 +1151,8 @@ type
 
   { one XSLT element: its local name and kind; the XSLT versions it
     belongs to (10, 20, 30, 40; Last 0: still in the newest); Implemented:
-    compiled (else rejected as not supported); Available: what
-    element-available() answers; Attributes: the attributes without
+    compiled (else rejected as not supported), what element-available()
+    answers; Attributes: the attributes without
     namespace it may have besides the standard ones, between spaces ('' if
     they are not checked by CheckStandard: xsl:output, xsl:result-document
     and most elements not implemented) }
@@ -1157,190 +1162,177 @@ type
     Since: Integer;
     Last: Integer;
     Implemented: Boolean;
-    Available: Boolean;
     Attributes: string;
   end;
 
 const
-  { The XSLT elements. xsl:array and xsl:call-function are no XSLT 3.0
-    elements; they are recognized (and rejected as not supported) as
-    instructions all the same. The attribute lists follow XSLT 3.0 (as
-    Saxon runs XSLT 2.0 stylesheets). The XSLT 3.0 instructions added
-    in the XSLT 3.0 series (xsl:map, xsl:map-entry, xsl:on-empty,
-    xsl:on-non-empty, xsl:where-populated, xsl:try, xsl:assert,
-    xsl:fork, xsl:source-document) and the package elements xsl:package
-    and xsl:expose and xsl:use-package are not Available until the
-    processor reports version 3.0 (xsl:accept and xsl:override too), nor
-    are xsl:accumulator and xsl:accumulator-rule. }
+  { The XSLT elements. The attribute lists follow XSLT 3.0 (as Saxon runs
+    XSLT 2.0 stylesheets). }
   XsltElements: array[TXsltElementId] of TXsltElementInfo = (
-    (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Available: False; Attributes: ''),
-    (Name: 'accept'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: ''; Kinds: []; Since: 0; Last: 0; Implemented: False; Attributes: ''),
+    (Name: 'accept'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' component names visibility '),
-    (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'accumulator'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' name initial-value as streamable '),
-    (Name: 'accumulator-rule'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'accumulator-rule'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' match phase select '),
-    (Name: 'analyze-string'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'analyze-string'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' select regex flags '),
-    (Name: 'apply-imports'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'apply-imports'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'apply-templates'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'apply-templates'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select mode '),
-    (Name: 'array'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
-    (Name: 'assert'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'assert'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' test select error-code '),
-    (Name: 'attribute'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'attribute'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name namespace select separator type validation '),
-    (Name: 'attribute-set'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'attribute-set'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name use-attribute-sets visibility streamable '),
-    (Name: 'break'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: True;
+    (Name: 'break'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'call-function'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False; Available: False;
-      Attributes: ''),
-    (Name: 'call-template'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'call-template'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name '),
-    (Name: 'catch'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'catch'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select errors '),
-    (Name: 'character-map'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'character-map'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' name use-character-maps '),
-    (Name: 'choose'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'choose'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'comment'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'comment'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'context-item'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'context-item'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' as use '),
-    (Name: 'copy'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'copy'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select copy-namespaces inherit-namespaces ' +
       'use-attribute-sets type validation '),
-    (Name: 'copy-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'copy-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select copy-accumulators copy-namespaces type validation '),
-    (Name: 'decimal-format'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'decimal-format'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name decimal-separator grouping-separator infinity minus-sign exponent-separator ' +
       'NaN percent per-mille zero-digit digit pattern-separator '),
-    (Name: 'document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' validation type '),
-    (Name: 'element'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'element'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name namespace inherit-namespaces ' +
       'use-attribute-sets type validation '),
-    (Name: 'evaluate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'evaluate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' xpath as base-uri with-params context-item namespace-context schema-aware '),
-    (Name: 'expose'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'expose'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' component names visibility '),
-    (Name: 'fallback'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'fallback'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'for-each'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'for-each'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'for-each-group'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'for-each-group'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' select group-by group-adjacent ' +
       'group-starting-with group-ending-with composite collation '),
-    (Name: 'fork'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'fork'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'function'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'function'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' name as visibility streamability ' +
       'override-extension-function override new-each-time cache '),
-    (Name: 'global-context-item'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'global-context-item'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' as use '),
-    (Name: 'if'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'if'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' test '),
-    (Name: 'import'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'import'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' href '),
-    (Name: 'import-schema'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: False; Available: False;
+    (Name: 'import-schema'; Kinds: [xekDeclaration]; Since: 20; Last: 0; Implemented: False;
       Attributes: ' namespace schema-location '),
-    (Name: 'include'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'include'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' href '),
-    (Name: 'iterate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: True;
+    (Name: 'iterate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'key'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'key'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name match use composite collation '),
-    (Name: 'map'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'map'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'map-entry'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'map-entry'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' key select '),
-    (Name: 'matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True; Available: False;
+    (Name: 'matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'merge'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'merge'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'merge-action'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'merge-action'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'merge-key'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'merge-key'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select lang order collation case-order data-type '),
-    (Name: 'merge-source'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'merge-source'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' name for-each-item for-each-source select streamable use-accumulators sort-before-merge ' +
         'validation type '),
-    (Name: 'message'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'message'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select terminate error-code '),
-    (Name: 'mode'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: True;
+    (Name: 'mode'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' name streamable use-accumulators on-no-match ' +
       'on-multiple-match warning-on-no-match warning-on-multiple-match typed visibility '),
-    (Name: 'namespace'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'namespace'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' name select '),
-    (Name: 'namespace-alias'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'namespace-alias'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' stylesheet-prefix result-prefix '),
-    (Name: 'next-iteration'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: True;
+    (Name: 'next-iteration'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'next-match'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'next-match'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'non-matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True; Available: False;
+    (Name: 'non-matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'number'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'number'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' value select level count from format ' +
       'lang letter-value ordinal start-at grouping-separator grouping-size '),
-    (Name: 'on-completion'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: True;
+    (Name: 'on-completion'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'on-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'on-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'on-non-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'on-non-empty'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'otherwise'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'otherwise'; Kinds: []; Since: 10; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'output'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'output'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ''),
-    (Name: 'output-character'; Kinds: []; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'output-character'; Kinds: []; Since: 20; Last: 0; Implemented: True;
       Attributes: ' character string '),
-    (Name: 'override'; Kinds: []; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'override'; Kinds: []; Since: 30; Last: 0; Implemented: True;
       Attributes: ''),
-    (Name: 'package'; Kinds: [xekRoot]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'package'; Kinds: [xekRoot]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' id name package-version input-type-annotations declared-modes '),
-    (Name: 'param'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'param'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name select as required tunnel static '),
-    (Name: 'perform-sort'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'perform-sort'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'preserve-space'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'preserve-space'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' elements '),
-    (Name: 'processing-instruction'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'processing-instruction'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name select '),
-    (Name: 'result-document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'result-document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ''),
-    (Name: 'sequence'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True; Available: True;
+    (Name: 'sequence'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' select '),
-    (Name: 'sort'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'sort'; Kinds: []; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select lang order collation stable case-order data-type '),
-    (Name: 'source-document'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'source-document'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' href streamable use-accumulators validation type '),
-    (Name: 'strip-space'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'strip-space'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' elements '),
-    (Name: 'stylesheet'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'stylesheet'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' id input-type-annotations '),
-    (Name: 'template'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'template'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' match name priority mode as visibility '),
-    (Name: 'text'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'text'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' disable-output-escaping '),
-    (Name: 'transform'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'transform'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' id input-type-annotations '),
-    (Name: 'try'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'try'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select rollback-output '),
-    (Name: 'use-package'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'use-package'; Kinds: [xekDeclaration]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' name package-version '),
-    (Name: 'value-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'value-of'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select separator disable-output-escaping '),
-    (Name: 'variable'; Kinds: [xekDeclaration, xekInstruction]; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'variable'; Kinds: [xekDeclaration, xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name select as static visibility '),
-    (Name: 'when'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'when'; Kinds: []; Since: 10; Last: 0; Implemented: True;
       Attributes: ' test '),
-    (Name: 'where-populated'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True; Available: False;
+    (Name: 'where-populated'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'with-param'; Kinds: []; Since: 10; Last: 0; Implemented: True; Available: True;
+    (Name: 'with-param'; Kinds: []; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name select as tunnel '));
 
 { the element of the table with this local name (xelNone if none) }
@@ -1386,9 +1378,12 @@ begin
   end;
 end;
 
-function XsltElementAvailable(const Local: TLandrixXmlUtf8): Boolean;
+function XsltElementAvailable(const Local: TLandrixXmlUtf8; AllowEvaluate: Boolean): Boolean;
+var
+  Elem: TXsltElementId;
 begin
-  Result := XsltElements[XsltElementOf(Local)].Available;
+  Elem := XsltElementOf(Local);
+  Result := XsltElements[Elem].Implemented and ((Elem <> xelEvaluate) or AllowEvaluate);
 end;
 
 { the byte index of Sub in S (0 if none), without a conversion to string }
@@ -3259,48 +3254,6 @@ begin
   end;
 end;
 
-{ whether E is processed with a version below 3.0 (the nearest version
-  as VersionAt finds it; none: not below) }
-function VersionBelow30(M: TModule; E: Integer): Boolean;
-var
-  N, K: Integer;
-  Xsl: Boolean;
-  S: TLandrixXmlUtf8;
-begin
-  Result := False;
-  N := E;
-  while N >= 0 do
-  begin
-    if M.Tree.Kind[N] = xnkElement then
-    begin
-      Xsl := M.Tree.NamespaceUriUtf8(N) = XsltNamespace;
-      if not (Xsl and (M.Tree.LocalNameUtf8(N) = 'output')) then
-        for K := N + 1 to N + M.Tree.AttributeCount[N] do
-          if (M.Tree.LocalNameUtf8(K) = 'version') and
-            (Xsl and (M.Tree.NamespaceUriUtf8(K) = '') or not Xsl and (M.Tree.NamespaceUriUtf8(K) = XsltNamespace)) then
-          begin
-            S := M.Tree.ValueUtf8(K);
-            case VersionClass(S) of
-              0:
-                Result := True;
-              1:
-                begin
-                  { from 2.0 to 3.0: below 3.0 if the integer part is 2 }
-                  S := Trim8(S);
-                  if (S <> '') and (S[1] = '+') then
-                    Delete(S, 1, 1);
-                  while (Length(S) > 1) and (S[1] = '0') do
-                    Delete(S, 1, 1);
-                  Result := (S <> '') and (S[1] = '2');
-                end;
-            end;
-            Exit;
-          end;
-    end;
-    N := M.Tree.Parent[N];
-  end;
-end;
-
 { whether E is processed in forwards compatible mode (a version above
   3.0) }
 function Forwards(M: TModule; E: Integer): Boolean;
@@ -3322,12 +3275,12 @@ var
   Elem: TXsltElementId;
 begin
   { the children of a simplified stylesheet are instructions; a known
-    declaration (or xsl:stylesheet, xsl:transform) of a version up to the
-    one of the processor is not ignored }
+    declaration of a version up to the one of the processor is not
+    ignored }
   Elem := XsltElementOf(M.Tree.LocalNameUtf8(E));
   Result := not M.Simplified and (M.Tree.NamespaceUriUtf8(E) = XsltNamespace) and (M.Tree.Parent[E] >= 0) and
     (M.Tree.Parent[E] = M.Tree.DocumentElement) and
-    ((XsltElements[Elem].Kinds * [xekRoot, xekDeclaration] = []) or
+    (not (xekDeclaration in XsltElements[Elem].Kinds) or
     (XsltElements[Elem].Since > XsltLanguageLevel)) and Forwards(M, E);
 end;
 
@@ -3585,7 +3538,7 @@ begin
           Fail(M, E, 'XTSE0110', 'the version "' + LandrixXmlUtf8ToString(V) + '" is not a number');
       else
         { below 2.0 backwards compatible, 2.0 and 3.0 by the rules of XSLT
-          2.0, above forwards compatible }
+          3.0, above forwards compatible }
       end;
   end;
 end;
@@ -3708,7 +3661,7 @@ procedure TCompiler.StartUseWhen;
 const
   { the signatures of the functions below as function items (as at run
     time, see XsltSignatures), by tag }
-  Signatures: array[0..7] of string = (
+  Signatures: array[0..9] of string = (
     'function(xs:string) as xs:string',
     'function(xs:string) as xs:boolean',
     'function(xs:string, xs:integer) as xs:boolean',
@@ -3716,7 +3669,9 @@ const
     'function() as xs:anyURI?',
     'function(xs:string?) as xs:anyURI?',
     'function(xs:string) as xs:boolean',
-    'function() as xs:QName*');
+    'function() as xs:QName*',
+    'function() as xs:string',
+    'function(node()?) as xs:string');
 var
   Ctx: TLandrixXmlXPathStaticContext;
   I, J, N: Integer;
@@ -3761,8 +3716,9 @@ end;
   evaluated with the namespaces of E, no context item, the static
   variables met before E in stylesheet tree order (those in force) and
   the functions of XPath and XSLT (system-property(),
-  function-available(), element-available(), static-base-uri() and
-  resolve-uri() answer here; the others raise an error when called); an
+  function-available(), element-available(), type-available(),
+  available-system-properties(), static-base-uri(), resolve-uri() and
+  generate-id() answer here; the others raise an error when called); an
   error in it is a static error with its code. Keep: the expression is
   kept (a function item in the value refers to it). }
 function TCompiler.StaticEvaluate(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
@@ -3812,6 +3768,8 @@ begin
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'resolve-uri', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'type-available', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'available-system-properties', 0);
+    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 0);
+    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 1);
     Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     FUseWhenModule := M;
     FUseWhenBase := StaticBase(M, E);
@@ -4174,6 +4132,7 @@ function TCompiler.UseWhenHost(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandr
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   Uri, Local, Text: TLandrixXmlUtf8;
+  I: Integer;
   Found: Boolean;
   Expr: TLandrixXmlXPathExpression;
   V, Arg0, Arg1: TLandrixXmlXPathSequence;
@@ -4221,19 +4180,42 @@ begin
     0:
       begin
         XsltNameArgument(Evaluator, Arg0, 'XTDE1390', 'system-property()', '', Uri, Local);
-        Result := LandrixXmlXPathStringItem(XsltSystemProperty(Uri, Local));
+        { XSLT 3.0 10.4: a processor that disables xsl:evaluate at run
+          time only answers yes here }
+        Result := LandrixXmlXPathStringItem(XsltSystemProperty(Uri, Local, True));
         Exit;
       end;
     3:
       begin
         XsltNameArgument(Evaluator, Arg0, 'XTDE1440', 'element-available()', '#', Uri, Local);
-        Found := (Uri = XsltNamespace) and XsltElementAvailable(Local);
+        Found := (Uri = XsltNamespace) and XsltElementAvailable(Local, True);
       end;
     6:
       Found := XsltTypeAvailable(Evaluator, Arg0);
     7:
       begin
         Result := XsltAvailableSystemProperties;
+        Exit;
+      end;
+    8, 9:
+      begin
+        { generate-id(): the number of the node }
+        I := Focus.Node;
+        if Def.Tag = 9 then
+        begin
+          V := Evaluator.ConvertSequence(Arg0, LandrixXmlXPathParseSequenceType('node()?', nil), 'generate-id()');
+          if V.Count = 0 then
+          begin
+            Result := LandrixXmlXPathStringItem('');
+            Exit;
+          end;
+          I := V.Items[0].Node;
+        end
+        else if (I < 0) and (Focus.Item.Count = 0) then
+          raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'generate-id(): there is no context item')
+        else if I < 0 then
+          raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'generate-id(): the context item is no node');
+        Result := LandrixXmlXPathStringItem('n' + LandrixXmlStringToUtf8(IntToStr(I)));
         Exit;
       end;
   else
@@ -4303,6 +4285,13 @@ var
   begin
     Xsl := M.Tree.NamespaceUriUtf8(I) = XsltNamespace;
     Top := not M.Simplified and (M.Tree.Parent[I] = Root);
+    { ignored with its attributes in forwards compatible processing }
+    if Top and IgnoredDeclaration(M, I) then
+    begin
+      Excluded[I] := True;
+      Any := True;
+      Exit;
+    end;
     { a user-defined data element: its XSLT elements are no instructions
       (no shadow attributes) }
     if Top and not Xsl then
@@ -5499,6 +5488,11 @@ begin
       end;
     if FInternalCall then
       Result.AddNamespace('xsl-internal-f', XsltInternalNamespace);
+    { the select of a static variable, evaluated again by every run: what
+      system-property() and the like answer is the answer of a static
+      expression (XsltStaticCaller) }
+    if FStaticSelect then
+      Result.AddNamespace('#static:', '1');
     { the package instance (the run-time lookups of key() and
       format-number()) }
     if FPart <> nil then
@@ -6623,14 +6617,15 @@ begin
 end;
 
 { xsl:analyze-string: select, regex and flags (a literal regex and flags
-  are checked here: XTDE1140, XTDE1145, XTDE1150 for one that matches the
-  empty string), then xsl:matching-substring and xsl:non-matching-substring
-  in this order, at least one of them (XTSE1130), and xsl:fallback }
+  are checked here: XTDE1140, XTDE1145; one that matches the empty string
+  is allowed since XSLT 3.0), then xsl:matching-substring and
+  xsl:non-matching-substring in this order, at least one of them
+  (XTSE1130), and after them xsl:fallback }
 procedure TCompiler.CompileAnalyzeString(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   V, Pattern, Flags: TLandrixXmlUtf8;
   C: Integer;
-  HasMatching, HasNonMatching: Boolean;
+  HasMatching, HasNonMatching, HasFallbacks: Boolean;
   R: TLandrixXmlRegex;
 begin
   Instr.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
@@ -6653,24 +6648,23 @@ begin
           else
             raise;
       end;
-      { Saxon difference: analyze-string-empty-match }
-      if R.MatchesEmptyString then
-        Fail(M, E, 'XTDE1150', 'the regular expression matches a zero-length string');
+
     finally
       R.Free;
     end;
   end;
   HasMatching := False;
   HasNonMatching := False;
+  HasFallbacks := False;
   C := M.Tree.FirstChild(E);
   while C >= 0 do
   begin
-    if IsXsl(M, C, 'matching-substring') and not HasMatching and not HasNonMatching then
+    if IsXsl(M, C, 'matching-substring') and not HasMatching and not HasNonMatching and not HasFallbacks then
     begin
       HasMatching := True;
       CompileBody(M, C, Scope, Instr.Body, -1);
     end
-    else if IsXsl(M, C, 'non-matching-substring') and not HasNonMatching then
+    else if IsXsl(M, C, 'non-matching-substring') and not HasNonMatching and not HasFallbacks then
     begin
       HasNonMatching := True;
       Instr.NonMatching := TObjectList.Create;
@@ -6678,6 +6672,7 @@ begin
     end
     else if IsXsl(M, C, 'fallback') then
       { for an XSLT 1.0 processor only }
+      HasFallbacks := True
     else if (M.Tree.Kind[C] = xnkElement) or (M.Tree.Kind[C] = xnkText) and
       (Trim8(M.Tree.ValueUtf8(C)) <> '') then
       Fail(M, C, 'XTSE0010', 'xsl:analyze-string contains xsl:matching-substring, ' +
@@ -7262,12 +7257,7 @@ begin
     Fail(M, E, 'XTSE0010', 'xsl:' + LandrixXmlUtf8ToString(L) + ' is allowed in xsl:merge only');
   if Elem = xelMergeKey then
     Fail(M, E, 'XTSE0010', 'xsl:merge-key is allowed in xsl:merge-source only');
-  { an element of the table that is not implemented and is no declaration
-    (an instruction, or an element of a certain parent such as
-    xsl:context-item) }
-  if (Elem <> xelNone) and not XsltElements[Elem].Implemented and
-    (XsltElements[Elem].Kinds * [xekRoot, xekDeclaration] = []) then
-    Unsupported(M, E, 'xsl:' + LandrixXmlUtf8ToString(L));
+
   { XSLT 3.0, also in a stylesheet of version 2.0 (as Saxon runs it) }
   if (Elem = xelBreak) or (Elem = xelNextIteration) then
     CheckTail(M, E);
@@ -7483,17 +7473,19 @@ begin
     end
     else if Elem = xelSequence then
     begin
+      { XSLT 3.0 11.10: the value of select or of the sequence constructor
+        (XTSE3185 for both; xsl:fallback is allowed) }
       Result := NewInstr(xskSequence, M, E);
-      Result.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
-      { xsl:fallback is allowed here (XSLT 3.0), as in Saxon }
-      CheckSelectOnly(M, E, 'XTSE3185');
+      Result.Select := CompileAttr(M, E, 'select', Scope);
+      if Result.Select = nil then
+        CompileBody(M, E, Scope, Result.Body, -1)
+      else
+        CheckSelectOnly(M, E, 'XTSE3185');
     end
     else if (Elem = xelOnEmpty) or (Elem = xelOnNonEmpty) then
     begin
-      { XSLT 3.0: the content model of xsl:sequence in XSLT 3.0, the value
-        of select or of the sequence constructor (XTSE3185 for both;
-        xsl:fallback is allowed); CompileBody puts them into an
-        xskConditional }
+      { XSLT 3.0: the content model of xsl:sequence; CompileBody puts them
+        into an xskConditional }
       if Elem = xelOnEmpty then
         Result := NewInstr(xskOnEmpty, M, E)
       else
@@ -7674,7 +7666,7 @@ begin
       Result := NewInstr(xskDocument, M, E);
       CompileBody(M, E, Scope, Result.Body, -1);
     end
-    else if Forwards(M, E) and not XsltElements[Elem].Available and HasFallback(M, E) then
+    else if (Elem = xelNone) and Forwards(M, E) and HasFallback(M, E) then
       { forwards compatible: an instruction of a later version runs its
         xsl:fallback (as Saxon, only with one; without, XTSE0010; its
         other children are not compiled; a known element in the wrong
@@ -8055,11 +8047,100 @@ begin
   end;
 end;
 
-{ the default priority of a pattern branch (XSLT 2.0, 6.4; XSLT 3.0, 6.6) }
+{ The next operator of S from I on that stands outside parentheses and
+  brackets: "|" and "union" (Union) or "intersect" and "except"; At its
+  first byte, Len its length; False if there is none. S has no comments
+  (StripComments). A name is an operator only after an operand. }
+function NextPatternOperator(const S: TLandrixXmlUtf8; I: Integer; Union: Boolean; out At, Len: Integer): Boolean;
+  function InName(C: AnsiChar): Boolean;
+  begin
+    Result := (C in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.']) or (C > #$7F);
+  end;
+
+var
+  Start, Depth: Integer;
+  Quote: AnsiChar;
+  Operand: Boolean;
+  W: TLandrixXmlUtf8;
+begin
+  Result := True;
+  At := 0;
+  Len := 0;
+  Depth := 0;
+  Operand := False;
+  while I <= Length(S) do
+  begin
+    if (S[I] = '''') or (S[I] = '"') then
+    begin
+      Quote := S[I];
+      Inc(I);
+      while (I <= Length(S)) and (S[I] <> Quote) do
+        Inc(I);
+      Operand := True;
+    end
+    else if (S[I] = 'Q') and (I < Length(S)) and (S[I + 1] = '{') then
+    begin
+      { the URI of an EQName is any text up to the closing brace }
+      while (I <= Length(S)) and (S[I] <> '}') do
+        Inc(I);
+      Operand := False;
+    end
+    else if InName(S[I]) then
+    begin
+      Start := I;
+      while (I <= Length(S)) and InName(S[I]) do
+        Inc(I);
+      W := Copy(S, Start, I - Start);
+      if Operand and (Depth = 0) and (Union and (W = 'union') or
+        not Union and ((W = 'intersect') or (W = 'except'))) then
+      begin
+        At := Start;
+        Len := I - Start;
+        Exit;
+      end;
+      { any of the names after an operand is an operator }
+      Operand := not Operand;
+      Continue;
+    end
+    else
+      case S[I] of
+        '(', '[':
+          begin
+            Inc(Depth);
+            Operand := False;
+          end;
+        ')', ']':
+          begin
+            Dec(Depth);
+            Operand := True;
+          end;
+        '*':
+          Operand := True;
+        '|':
+          begin
+            if Union and (Depth = 0) then
+            begin
+              At := I;
+              Len := 1;
+              Exit;
+            end;
+            Operand := False;
+          end;
+        #9, #10, #13, ' ':
+          { white space }
+      else
+        Operand := False;
+      end;
+    Inc(I);
+  end;
+  Result := False;
+end;
+
+{ the default priority of a pattern branch (XSLT 3.0 6.5) }
 function DefaultPriority(const Branch: TLandrixXmlUtf8): Double;
 var
   S, Test: TLandrixXmlUtf8;
-  I: Integer;
+  I, At, Len: Integer;
 
   function IsNCName(const N: TLandrixXmlUtf8): Boolean;
   begin
@@ -8078,6 +8159,12 @@ var
   end;
 
 begin
+  { intersect and except: that of the first operand }
+  if NextPatternOperator(Branch, 1, False, At, Len) then
+  begin
+    Result := DefaultPriority(Trim8(Copy(Branch, 1, At - 1)));
+    Exit;
+  end;
   Result := 0.5;
   S := StripSpace(MaskEQNames(Branch));
   if (S = '/') then
@@ -8085,7 +8172,7 @@ begin
     Result := -0.5;
     Exit;
   end;
-  { a predicate pattern (XSLT 3.0, 6.6): "." -1, with predicates +1 }
+  { a predicate pattern (XSLT 3.0, 6.5): "." -1, with predicates +1 }
   if S = '.' then
   begin
     Result := -1;
@@ -8107,7 +8194,13 @@ begin
   if Copy(S, 1, 7) = 'child::' then
     Delete(S, 1, 7)
   else if Copy(S, 1, 11) = 'attribute::' then
-    S := '@' + Copy(S, 12, Length(S) - 11);
+    S := '@' + Copy(S, 12, Length(S) - 11)
+  else if Copy(S, 1, 6) = 'self::' then
+    Delete(S, 1, 6)
+  else if Copy(S, 1, 12) = 'descendant::' then
+    Delete(S, 1, 12)
+  else if Copy(S, 1, 20) = 'descendant-or-self::' then
+    Delete(S, 1, 20);
   Test := S;
   if Copy(Test, 1, 1) = '@' then
     Delete(Test, 1, 1);
@@ -8146,64 +8239,141 @@ begin
   end;
 end;
 
-{ The branches of a union pattern (top-level "|"). }
-function SplitPattern(const S: TLandrixXmlUtf8): TLandrixXmlUtf8Array;
+{ S with a space for every XPath comment (nested ones too; an unclosed
+  one stays, for the parser to reject) }
+function StripComments(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
-  I, Start, Depth, Comment, Skip: Integer;
+  I, J, Depth: Integer;
   Quote: AnsiChar;
 begin
-  Result := nil;
-  Depth := 0;
-  Comment := 0;
+  Result := S;
+  if Pos8('(:', S) = 0 then
+    Exit;
+  Result := '';
   Quote := #0;
-  Start := 1;
-  Skip := 0;
-  for I := 1 to Length(S) do
+  I := 1;
+  while I <= Length(S) do
   begin
-    { the URI of an EQName is any text up to the closing brace }
-    if I <= Skip then
-      Continue;
-    if (Quote = #0) and (Comment = 0) and (S[I] = 'Q') and (I < Length(S)) and (S[I + 1] = '{') then
-    begin
-      Skip := I + 2;
-      while (Skip <= Length(S)) and (S[Skip] <> '}') do
-        Inc(Skip);
-      Continue;
-    end;
+    J := I + 1;
     if Quote <> #0 then
     begin
       if S[I] = Quote then
         Quote := #0;
-      Continue;
-    end;
-    { XPath comments (nested too): no strings, brackets or separators in
-      them }
-    if (S[I] = '(') and (I < Length(S)) and (S[I + 1] = ':') then
+    end
+    else if (S[I] = '''') or (S[I] = '"') then
+      Quote := S[I]
+    else if (S[I] = 'Q') and (I < Length(S)) and (S[I + 1] = '{') then
+      while (J <= Length(S)) and (S[J - 1] <> '}') do
+        Inc(J)
+    else if (S[I] = '(') and (I < Length(S)) and (S[I + 1] = ':') then
     begin
-      Inc(Comment);
-      Continue;
-    end;
-    if Comment > 0 then
-    begin
-      if (S[I] = ')') and (S[I - 1] = ':') then
-        Dec(Comment);
-      Continue;
-    end;
-    case S[I] of
-      '''', '"': Quote := S[I];
-      '(', '[': Inc(Depth);
-      ')', ']': Dec(Depth);
-      '|':
-        if Depth = 0 then
+      Depth := 1;
+      J := I + 2;
+      while (J <= Length(S)) and (Depth > 0) do
+      begin
+        if (S[J] = '(') and (J < Length(S)) and (S[J + 1] = ':') then
         begin
-          SetLength(Result, Length(Result) + 1);
-          Result[High(Result)] := Trim8(Copy(S, Start, I - Start));
-          Start := I + 1;
+          Inc(Depth);
+          Inc(J);
+        end
+        else if (S[J] = ':') and (J < Length(S)) and (S[J + 1] = ')') then
+        begin
+          Dec(Depth);
+          Inc(J);
         end;
+        Inc(J);
+      end;
+      if Depth = 0 then
+      begin
+        Result := Result + ' ';
+        I := J;
+        Continue;
+      end;
     end;
+    Result := Result + Copy(S, I, J - I);
+    I := J;
   end;
-  SetLength(Result, Length(Result) + 1);
-  Result[High(Result)] := Trim8(Copy(S, Start, Length(S) - Start + 1));
+end;
+
+{ whether S (no comments, no white space around it) is one pair of
+  parentheses around a pattern that does not start with "." }
+function Parenthesized(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Depth: Integer;
+  Quote: AnsiChar;
+  Inner: TLandrixXmlUtf8;
+begin
+  Result := False;
+  if (Length(S) < 3) or (S[1] <> '(') then
+    Exit;
+  Depth := 0;
+  Quote := #0;
+  for I := 1 to Length(S) do
+    if Quote <> #0 then
+    begin
+      if S[I] = Quote then
+        Quote := #0;
+    end
+    else
+      case S[I] of
+        '''', '"':
+          Quote := S[I];
+        '(', '[':
+          Inc(Depth);
+        ')', ']':
+          begin
+            Dec(Depth);
+            if Depth = 0 then
+            begin
+              Inner := Trim8(Copy(S, 2, Length(S) - 2));
+              Result := (I = Length(S)) and (Inner <> '') and (Inner[1] <> '.');
+              Exit;
+            end;
+          end;
+      end;
+end;
+
+{ The alternatives of a union pattern (top-level "|" and "union") without
+  comments; the parentheses around a whole pattern or alternative are
+  removed (XSLT 3.0 6.5). }
+function SplitPattern(const S: TLandrixXmlUtf8): TLandrixXmlUtf8Array;
+var
+  Text: TLandrixXmlUtf8;
+
+  procedure AddOne(const Branch: TLandrixXmlUtf8);
+  begin
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)] := Branch;
+  end;
+
+  procedure AddAll(const Branches: TLandrixXmlUtf8Array);
+  var
+    I: Integer;
+  begin
+    for I := 0 to Integer(Length(Branches)) - 1 do
+      AddOne(Branches[I]);
+  end;
+
+  procedure Add(const Branch: TLandrixXmlUtf8);
+  begin
+    if Parenthesized(Branch) then
+      AddAll(SplitPattern(Copy(Branch, 2, Length(Branch) - 2)))
+    else
+      AddOne(Branch);
+  end;
+
+var
+  Start, At, Len: Integer;
+begin
+  Result := nil;
+  Text := StripComments(S);
+  Start := 1;
+  while NextPatternOperator(Text, Start, True, At, Len) do
+  begin
+    Add(Trim8(Copy(Text, Start, At - Start)));
+    Start := At + Len;
+  end;
+  Add(Trim8(Copy(Text, Start, Length(Text) - Start + 1)));
 end;
 
 function CompareRules(Item1, Item2: Pointer): Integer;
@@ -8564,7 +8734,7 @@ begin
   else if Copy(StripSpace(B), 1, 14) = 'document-node(' then
     B := '/self::' + B;
   if (B[1] = '/') or (B[1] = '$') or (Copy(B, 1, 3) = 'id(') or (Copy(B, 1, 4) = 'key(') or
-    (Copy(B, 1, 4) = 'doc(') then
+    (Copy(B, 1, 4) = 'doc(') or (Copy(B, 1, 5) = 'root(') then
   begin
     Text := B;
     Relative := False;
@@ -8952,7 +9122,7 @@ begin
       ' is no QName with a bound prefix');
 end;
 
-function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
+function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8; AllowEvaluate: Boolean): TLandrixXmlUtf8;
 var
   I: Integer;
 begin
@@ -8962,9 +9132,19 @@ begin
   for I := Low(XsltSystemProperties) to High(XsltSystemProperties) do
     if LandrixXmlStringToUtf8(XsltSystemProperties[I].Name) = Local then
     begin
-      Result := LandrixXmlStringToUtf8(XsltSystemProperties[I].Value);
+      if not AllowEvaluate and (XsltSystemProperties[I].Name = XsltDynamicEvaluation) then
+        Result := 'no'
+      else
+        Result := LandrixXmlStringToUtf8(XsltSystemProperties[I].Value);
       Exit;
     end;
+end;
+
+function XsltStaticCaller(Evaluator: TLandrixXmlXPathEvaluator): Boolean;
+var
+  S: TLandrixXmlUtf8;
+begin
+  Result := (Evaluator.CallerExpression <> nil) and Evaluator.CallerExpression.LookupNamespace('#static:', S);
 end;
 
 function XsltArityArgument(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Integer;
@@ -8991,7 +9171,7 @@ var
     if (LandrixXmlStringToUtf8(F.Name) = Local) and ((Arity < 0) or (F.Arity = Arity)) then
     begin
       Named := True;
-      if F.UseWhen and F.Available then
+      if F.UseWhen then
         Listed := True;
     end;
   end;
@@ -8999,9 +9179,9 @@ var
 var
   I: Integer;
 begin
-  if Length(FC.Root.FunctionNames) = 0 then
+  if (Length(FC.Root.FunctionNames) = 0) or XsltStaticCaller(Evaluator) then
   begin
-    { use-when: the XSLT functions of the tables (also where the XPath
+    { a static expression: the XSLT functions of the tables (also where the XPath
       units have a function of the name: current, document) }
     if Uri = LandrixXmlXPathFunctionNamespace then
     begin
@@ -9025,9 +9205,7 @@ begin
     LandrixXmlXPathBuiltinExists(Uri, Local, Arity, Evaluator.CallerExpression.Profile);
   if Result then
     Exit;
-  I := FC.FindFunction(Uri, Local, Arity);
-  { the functions of XSLT 3.0 not reported yet }
-  Result := (I >= 0) and not ((I >= XfnCurrent) and (I < XfnFixedCount) and not XsltFixedFunctions[I].Available);
+  Result := FC.FindFunction(Uri, Local, Arity) >= 0;
 end;
 
 function XsltTypeAvailable(Evaluator: TLandrixXmlXPathEvaluator; const Arg: TLandrixXmlXPathSequence): Boolean;
@@ -9077,8 +9255,10 @@ begin
 end;
 
 { xsl:strip-space or xsl:preserve-space: its elements attribute, a list
-  of name tests ("*", "prefix:*", "*:name" or a QName; the EQName of
-  XSLT 3.0 is not supported) }
+  of name tests ("*", "prefix:*", "*:name", a QName or an EQName with a
+  local name or "*"). The same test in xsl:strip-space and
+  xsl:preserve-space of one import precedence is XTSE0270 (XSLT 3.0
+  4.4.2). }
 procedure TCompiler.CompileSpace(D: TDecl; Strip: Boolean);
 var
   M: TModule;
@@ -9102,9 +9282,21 @@ begin
     Token := Copy(List, Start, I - Start);
     Uri := '';
     Local := '';
-    if (Length(Token) >= 2) and (Token[1] = 'Q') and (Token[2] = '{') then
-      Unsupported(M, E, 'a name test Q{uri}name (XSLT 3.0)');
-    if Token = '*' then
+    P := Pos8('}', Token);
+    if (Copy(Token, 1, 2) = 'Q{') and (P > 0) then
+    begin
+      Uri := Copy(Token, 3, P - 3);
+      Local := Copy(Token, P + 1, MaxInt);
+      Kind := 0;
+      if Local = '*' then
+      begin
+        Kind := 1;
+        Local := '';
+      end
+      else if not IsNCName8(Local) then
+        Fail(M, E, 'XTSE0020', 'not a name test: "' + LandrixXmlUtf8ToString(Token) + '"');
+    end
+    else if Token = '*' then
       Kind := 2
     else if (Length(Token) > 2) and (Token[1] = '*') and (Token[2] = ':') then
     begin
@@ -9155,6 +9347,11 @@ begin
         Uri := XPathDefaultNamespace(M, E);
     end;
     N := Integer(Length(FC.SpaceKinds));
+    for P := 0 to N - 1 do
+      if (FC.SpaceStrip[P] <> Strip) and (FC.SpacePrecedences[P] = D.Precedence) and (FC.SpaceKinds[P] = Kind) and
+        (FC.SpaceUris[P] = Uri) and (FC.SpaceLocals[P] = Local) then
+        Fail(M, E, 'XTSE0270', '"' + LandrixXmlUtf8ToString(Token) + '" is in xsl:strip-space and in ' +
+          'xsl:preserve-space of the same import precedence');
     SetLength(FC.SpaceKinds, N + 1);
     SetLength(FC.SpaceUris, N + 1);
     SetLength(FC.SpaceLocals, N + 1);
@@ -9879,8 +10076,14 @@ begin
   M := D.Module;
   E := D.Element;
   T.Params.Clear;
-  if Attr(M, E, 'override', V) and not XsltIsYesNo(Trim8(V)) then
-    Fail(M, E, 'XTSE0020', 'override must be yes or no');
+  { XSLT 3.0 10.3: override is the old name; both must agree }
+  if Attr(M, E, 'override', V) and Attr(M, E, 'override-extension-function', V) and
+    (YesNoAttr(M, E, 'override') <> YesNoAttr(M, E, 'override-extension-function')) then
+    Fail(M, E, 'XTSE0020', 'override and override-extension-function differ');
+  if Attr(M, E, 'override', V) then
+    YesNoAttr(M, E, 'override');
+  if Attr(M, E, 'override-extension-function', V) then
+    YesNoAttr(M, E, 'override-extension-function');
   T.Cache := YesNoAttr(M, E, 'cache');
   { new-each-time: yes, no or maybe; "no" (deterministic) as cache="yes" }
   if Attr(M, E, 'new-each-time', V) then
@@ -9901,8 +10104,9 @@ begin
     begin
       if IsXsl(M, C, 'param') then
       begin
-        if Attr(M, C, 'required', V) then
-          Fail(M, C, 'XTSE0020', 'a parameter of a function has no required attribute');
+        { XSLT 3.0 10.3: required="yes" is allowed }
+        if Attr(M, C, 'required', V) and not YesNoAttr(M, C, 'required') then
+          Fail(M, C, 'XTSE0020', 'the parameters of a function are required');
         P := CompileVariable(M, C, Scope, True);
         { tunnel="no" is accepted, as Saxon does }
         if P.Tunnel then
@@ -10113,7 +10317,7 @@ begin
   T.Precedence := D.Precedence;
   if Attr(M, E, 'name', V) then
     T.Name := DeclName(M, E, V);
-  T.Before30 := VersionBelow30(M, E);
+
   Match := '';
   HasMatch := Attr(M, E, 'match', Match);
   if not HasMatch and (T.Name = '') then

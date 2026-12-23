@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run the W3C XSLT test suite (w3c/xslt30-test, the XSLT 1.0, 2.0 and 3.0 cases)
-against LandrixXml.
+"""Run the W3C XSLT test suite (w3c/xslt30-test, the cases for an XSLT 3.0
+processor) against LandrixXml.
 
 Downloads the suite at a pinned commit into tests/data/xslt30-suite/
 (git-ignored, not redistributed), selects the test cases that apply to
@@ -8,11 +8,14 @@ the processor and lets the helper tests/LandrixXmlXsltSuite.dpr
 run them one by one; this script checks the assertions and compares the
 outcome with the committed baseline tests/data/xslt-baseline.txt.
 
-Applicability: the spec of the case (or its test set) names XSLT 1.0+,
-2.0+, 2.0, 3.0+ or 3.0 (an XSLT 3.0 case, one that names neither 1.0 nor
-2.0; a case without a source document, an initial template or mode, an
-initial function or a match selection starts with xsl:initial-template);
-an
+Applicability: the spec of the case and of its test set allows an XSLT 3.0
+processor (XSLT 1.0+, 2.0+, 3.0+ or 3.0). The cases for older processors
+only (XSLT 1.0 and 2.0 without "+": 1,119 cases, 987 of them the test set
+regex-syntax-xslt20, whose cases for XSLT 3.0 are the test set
+regex-syntax) are left out: the processor is an XSLT 3.0 processor, also
+for a stylesheet with version="2.0". A case without a source document, an
+initial template or mode, an initial function or a match selection starts
+with xsl:initial-template. An
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
 not provided (streaming, schema awareness, XML 1.1, the namespace axis,
@@ -26,8 +29,7 @@ environment may hold the source document ("." from a file or inline, a
 document under its own file name) and a stylesheet; the test the
 stylesheet, an initial template or mode and parameters (static ones are
 supplied before the stylesheet is loaded), the parameters of the initial
-template or mode (tunnel ones too; an XSLT 2.0 case passes none, it
-expects XTDE0060 for a required one), the initial match selection, an
+template or mode (tunnel ones too), the initial match selection, an
 initial function with its arguments (the principal stylesheet may
 be a package (xsl:package, also a package with role principal), the
 library packages (role secondary, of the test or the environment) go
@@ -102,7 +104,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "13"
+HARNESS_VERSION = "14"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -112,8 +114,8 @@ TIMEOUT = 60
 # suite with document() (about 50 and 80 s here)
 SLOW_CASES = {"normalize-unicode-008": 240, "catalog-006b": 240, "catalog-007": 240}
 
-SPECS = {"XSLT10+", "XSLT20+", "XSLT20"}
-SPECS30 = {"XSLT30+", "XSLT30"}
+# the spec dependencies an XSLT 3.0 processor satisfies
+SPECS = {"XSLT10+", "XSLT20+", "XSLT30+", "XSLT30"}
 # features: provided (True) or not (False); a feature not listed is not
 # provided
 FEATURES = {"serialization": True, "HTML5": True, "disabling_output_escaping": True,
@@ -227,8 +229,7 @@ class Case:
         # (its base URI, as the reference driver takes it)
         self.inline_base = None
         self.template = ""
-        # applicable as an XSLT 3.0 case only
-        self.xslt30 = False
+
         self.mode = ""
         self.params = []
         # the initial function (Clark name, None: none) and its arguments
@@ -260,9 +261,7 @@ def dependency_problem(dep, case):
     if kind == "spec":
         specs = set(value.split())
         if not specs & SPECS:
-            if not specs & SPECS30:
-                return "spec " + value
-            case.xslt30 = True
+            return "spec " + value
         return None
     if kind == "on-multiple-match":
         # the last matching rule is taken, as Saxon does
@@ -457,15 +456,11 @@ def plan(case, el, set_deps, envs):
             else:
                 return "package role " + ch.get("role")
         elif tag == "initial-template":
-            # its parameters are passed in an XSLT 3.0 case only (an XSLT
-            # 2.0 case expects XTDE0060 for a required one, as no
-            # parameters are passed to the initial template there)
             try:
                 case.template = clark(ch.get("name"), ch.ns)
-                if case.xslt30:
-                    problem = add_template_params(case, ch)
-                    if problem:
-                        return problem
+                problem = add_template_params(case, ch)
+                if problem:
+                    return problem
             except ValueError as e:
                 return str(e)
         elif tag == "initial-mode":
@@ -933,7 +928,7 @@ def read_baseline():
 
 def write_baseline(cases):
     with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# W3C XSLT test suite baseline: the XSLT 1.0, 2.0 and 3.0 cases that pass (or give another\n")
+        f.write("# W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another\n")
         f.write("# error code)\n")
         f.write("# suite commit %s, harness %s; written by tools/run-xslt-tests.py --update-baseline\n"
                 % (COMMIT, HARNESS_VERSION))

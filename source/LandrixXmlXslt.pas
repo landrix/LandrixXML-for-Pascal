@@ -4,10 +4,14 @@
   Licensed under the MIT License. See the LICENSE file in the project root
   or https://opensource.org/licenses/MIT for the full license text.
 
-  XSLT 2.0 transformations: the subset the KoSIT report and visualization
-  stylesheets use, run as Saxon HE runs them (XPath in the Saxon profile
-  of LandrixXmlXPathEval). Constructs outside the subset are rejected
-  when the stylesheet is loaded (xecUnsupported).
+  XSLT 3.0 transformations as Saxon HE runs them, with XPath 3.1 (the
+  Saxon profile of LandrixXmlXPathEval), without streaming and schema
+  awareness; the README lists what is supported. A stylesheet of version
+  2.0 runs by the rules of XSLT 3.0 too, one of a lower version (XSLT
+  1.0) in backwards compatible mode, one above 3.0 in forwards compatible
+  mode. Constructs that are not supported are rejected (xecUnsupported)
+  when the stylesheet is loaded, those that only the run shows when they
+  are evaluated.
 
   TLandrixXmlXsltStylesheet is the compiled stylesheet: loaded once,
   immutable afterwards, shareable between threads. A
@@ -24,7 +28,7 @@
   stylesheet module in ModuleUri and
   the position of the instruction in Line and Column. Code is xecXslt,
   xecXPath for an XPath expression that does not compile, and
-  xecUnsupported for a construct outside the subset.
+  xecUnsupported for a construct that is not supported.
 
   Resources (imported modules, doc(), document(), unparsed-text()) come
   from a TLandrixXmlXsltResolver: by default files relative to the base
@@ -390,10 +394,7 @@ type
       are two parameters); set again: replaced. Converted to the
       declared type as SetParameter does; a parameter the template does
       not declare is ignored, a required one not supplied is XTDE0700.
-      An initial template whose effective version is below 3.0 with a
-      required parameter is XTDE0060 (XSLT 2.0) as long as no initial
-      template parameter is set. Ignored with an
-      InitialFunction. }
+      Ignored with an InitialFunction. }
     procedure SetInitialTemplateParameter(const Name, Value: TLandrixXmlUtf8; Tunnel: Boolean = False);
     { a tree: its document node; the tree is not owned }
     procedure SetInitialTemplateParameterTree(const Name: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree;
@@ -408,8 +409,8 @@ type
       context item, none without a Source), evaluated at the start of
       each run; the empty sequence applies no template. Source is
       then only the global context item and may be nil. The initial
-      mode (InitialMode) is applied to it; an atomic value in it is
-      XTTE0520 (XSLT 2.0). With an InitialTemplate or an
+      mode (InitialMode) is applied to it: nodes, atomic values,
+      function items, maps and arrays. With an InitialTemplate or an
       InitialFunction a selection is xecInvalidArgument when the run
       starts. }
     procedure SetInitialMatchSelectionXPath(const Expression: TLandrixXmlUtf8);

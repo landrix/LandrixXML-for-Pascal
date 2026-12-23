@@ -699,12 +699,15 @@ begin
       '<xsl:template name="main"><xsl:value-of separator="|" select="system-property(''xsl:version''),' +
       ' system-property(''x:vendor''), system-property(''xsl:vendor-url''),' +
       ' system-property(''xsl:product-name''), system-property(''xsl:product-version''),' +
-      ' system-property(''xsl:supports-backwards-compatibility'')"/></xsl:template>' +
+      ' system-property(''xsl:supports-backwards-compatibility''), system-property(''xsl:is-schema-aware''),' +
+      ' system-property(''xsl:supports-streaming''), system-property(''xsl:supports-namespace-axis''),' +
+      ' system-property(''xsl:supports-higher-order-functions''), system-property(''xsl:xpath-version''),' +
+      ' system-property(''xsl:xsd-version'')"/></xsl:template>' +
       '</xsl:stylesheet>'), U('urn:test'));
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.InitialTemplate := U('main');
-    CheckEqualsUtf8(U('2.0|Landrix Software|https://github.com/landrix/LandrixXML-for-Pascal|LandrixXML|' +
-      LandrixXmlVersion + '|yes'), T.TransformToUtf8(nil), 'system-property()');
+    CheckEqualsUtf8(U('3.0|Landrix Software|https://github.com/landrix/LandrixXML-for-Pascal|LandrixXML|' +
+      LandrixXmlVersion + '|yes|no|no|no|yes|3.1|1.0'), T.TransformToUtf8(nil), 'system-property()');
   finally
     T.Free;
     Sheet.Free;
@@ -713,10 +716,10 @@ end;
 
 { The functions of XSLT 3.0 (copy-of, snapshot, current-output-uri,
   available-system-properties, stream-available, the two-argument
-  unparsed-entity functions) are called but not reported by
-  function-available() until the processor reports version 3.0, also in
-  use-when; available-system-properties() names the eight properties
-  system-property() answers; current-output-uri() is the base output URI
+  unparsed-entity functions) are reported by function-available();
+  copy-of() is no function of a static expression (XSLT 3.0 9.7);
+  available-system-properties() names the properties system-property()
+  answers; current-output-uri() is the base output URI
   (absent without one) or the URI of xsl:result-document; copy-of() keeps
   its sequence in backwards compatible processing. }
 procedure TestXslt30Functions;
@@ -747,7 +750,7 @@ begin
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.InitialTemplate := U('main');
     T.BaseOutputUri := U('file:///out/main.txt');
-    CheckEqualsUtf8(U('false|false|false|false|false|false|true|true|8|file:///out/main.txt'),
+    CheckEqualsUtf8(U('true|true|true|true|true|true|true|true|14|file:///out/main.txt'),
       T.TransformToUtf8(nil), 'function-available() and current-output-uri()');
     Doc := T.FindResultDocument(U('file:///out/r.xml'));
     Check(Doc <> nil, 'the result document');
@@ -890,25 +893,58 @@ end;
 { The table of XSLT elements is in order (binary search), and
   element-available() reads it. }
 procedure TestElementTable;
+const
+  Names: array[0..27] of string = ('accept', 'accumulator', 'accumulator-rule', 'analyze-string', 'assert', 'catch',
+    'context-item', 'expose', 'fork', 'global-context-item', 'iterate', 'map', 'map-entry', 'matching-substring',
+    'merge', 'merge-action', 'merge-key', 'merge-source', 'on-empty', 'on-non-empty', 'override', 'package',
+    'source-document', 'try', 'use-package', 'where-populated', 'sequence', 'with-param');
+var
+  I: Integer;
 begin
   CheckEqualsStr('', XsltElementTableError, 'element table');
-  Check(not XsltElementAvailable(U('accumulator')), 'accumulator');
-  Check(XsltElementAvailable(U('analyze-string')), 'analyze-string');
-  Check(XsltElementAvailable(U('iterate')), 'iterate');
-  Check(XsltElementAvailable(U('with-param')), 'with-param');
-  Check(not XsltElementAvailable(U('matching-substring')), 'matching-substring');
-  Check(not XsltElementAvailable(U('map')) and not XsltElementAvailable(U('map-entry')),
-    'map and map-entry: implemented, not reported before version 3.0');
-  Check(not XsltElementAvailable(U('on-empty')) and not XsltElementAvailable(U('on-non-empty')) and
-    not XsltElementAvailable(U('where-populated')),
-    'on-empty, on-non-empty and where-populated: implemented, not reported before version 3.0');
-  Check(not XsltElementAvailable(U('try')) and not XsltElementAvailable(U('catch')),
-    'try and catch: implemented, not reported before version 3.0');
-  Check(not XsltElementAvailable(U('merge')) and not XsltElementAvailable(U('merge-source')) and
-    not XsltElementAvailable(U('merge-key')) and not XsltElementAvailable(U('merge-action')),
-    'merge and its elements: implemented, not reported before version 3.0');
-  Check(not XsltElementAvailable(U('no-such-element')), 'no-such-element');
-  Check(not XsltElementAvailable(U('')), 'empty name');
+  for I := Low(Names) to High(Names) do
+    Check(XsltElementAvailable(U(Names[I]), False), Names[I]);
+  Check(XsltElementAvailable(U('evaluate'), True), 'evaluate, allowed');
+  Check(not XsltElementAvailable(U('evaluate'), False), 'evaluate, not allowed');
+  Check(not XsltElementAvailable(U('import-schema'), True), 'import-schema');
+  Check(not XsltElementAvailable(U('array'), True), 'array');
+  Check(not XsltElementAvailable(U('no-such-element'), True), 'no-such-element');
+  Check(not XsltElementAvailable(U(''), True), 'empty name');
+end;
+
+{ system-property('xsl:supports-dynamic-evaluation') and
+  element-available('xsl:evaluate') follow AllowEvaluate when the
+  stylesheet runs; in a static expression, evaluated before there is a
+  transformer, they are yes and true (XSLT 3.0 10.4). }
+procedure TestDynamicEvaluationProperty;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+      '<xsl:output omit-xml-declaration="yes"/>' +
+      '<xsl:variable name="s" static="yes" select="system-property(''xsl:supports-dynamic-evaluation''), ' +
+      'element-available(''xsl:evaluate''), function-available(''copy-of'')"/>' +
+      '<xsl:template match="/"><r v="{system-property(''xsl:version'')}" s="{$s}" ' +
+      'd="{system-property(''xsl:supports-dynamic-evaluation''), element-available(''xsl:evaluate'')}">' +
+      '<u xsl:use-when="element-available(''xsl:evaluate'')"/></r></xsl:template>' +
+      '</xsl:stylesheet>'), U('urn:test'));
+    Source.LoadFromUtf8(U('<d/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckEqualsUtf8(U('<r v="3.0" s="yes true false" d="no false"><u/></r>'), T.TransformToUtf8(Source), 'not allowed');
+    T.AllowEvaluate := True;
+    CheckEqualsUtf8(U('<r v="3.0" s="yes true false" d="yes true"><u/></r>'), T.TransformToUtf8(Source), 'allowed');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
 end;
 
 { An attribute in a message is its value (as Saxon prints it). }
@@ -2854,7 +2890,7 @@ end;
 
 { the result of the pattern stylesheet below with FunctionBody as the
   sequence constructor of f:t that sets $r (a string) }
-function RunPatternSheet(const FunctionBody: string): string;
+function RunPatternSheet(const FunctionBody, Pattern: string): string;
 var
   Sheet: TLandrixXmlXsltStylesheet;
   T: TLandrixXmlXsltTransformer;
@@ -2873,7 +2909,7 @@ begin
       '<xsl:sequence select="string($r) != ''never''"/></xsl:function>' +
       '<xsl:template match="r/(a | zz)" mode="m">x</xsl:template>' +
       '<xsl:template match="/"><out><xsl:apply-templates select="r/a"/></out></xsl:template>' +
-      '<xsl:template match="r/(a[f:t(.) and xs:integer(@v) = 1] | a[@w])"><hit v="{@v}"/></xsl:template>' +
+      '<xsl:template match="' + Pattern + '"><hit v="{@v}"/></xsl:template>' +
       '<xsl:template match="a" priority="-9"><miss v="{@v}"/></xsl:template>' +
       '</xsl:stylesheet>'), U('urn:test'));
     Source.LoadFromUtf8(U('<r><a v="x" w="1"/><a v="1"/></r>'));
@@ -2888,17 +2924,25 @@ end;
 
 { A pattern matched while another one is evaluated (the function in a
   predicate applies templates) leaves the outer one's state alone: the
-  result is that of the same function without apply-templates (the first
-  a fails in the first branch, so it does not match the second one, see
-  the unit comment of LandrixXmlXPathEval) }
+  result is that of the same function without apply-templates. The first
+  pattern is decided from the node upwards (an error in the first branch
+  does not keep the second from matching), the second through
+  EvaluatePattern. }
 procedure TestNestedPattern;
+const
+  Patterns: array[0..1] of string = ('r/(a[f:t(.) and xs:integer(@v) = 1] | a[@w])',
+    'r/(a[f:t(.) and @v = ''1''])[position() ge 1]');
+  Results: array[0..1] of string = ('<out><hit v="x"/><hit v="1"/></out>',
+    '<out><miss v="x"/><hit v="1"/></out>');
 var
-  Direct: string;
+  I: Integer;
 begin
-  Direct := RunPatternSheet('k');
-  CheckEqualsStr('<out><miss v="x"/><hit v="1"/></out>', Direct, 'the pattern without nesting');
-  CheckEqualsStr(Direct, RunPatternSheet('<xsl:apply-templates select="$n" mode="m"/>'),
-    'a pattern matched inside a predicate of another');
+  for I := 0 to 1 do
+  begin
+    CheckEqualsStr(Results[I], RunPatternSheet('k', Patterns[I]), 'the pattern without nesting');
+    CheckEqualsStr(Results[I], RunPatternSheet('<xsl:apply-templates select="$n" mode="m"/>', Patterns[I]),
+      'a pattern matched inside a predicate of another');
+  end;
 end;
 
 procedure TestInitialMode;
@@ -3701,7 +3745,7 @@ begin
       the tree of each selected node }
     T.SetInitialMatchSelectionXPath(U('//item[2]'));
     CheckEqualsStr('error XTDE3362', Run(Two), 'a selected node');
-    Check(not XsltElementAvailable(U('accumulator-rule')), 'xsl:accumulator-rule is not reported yet');
+
   finally
     T.Free;
     Three.Free;
@@ -3780,13 +3824,13 @@ begin
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.Resolver := Resolver;
     CheckEqualsStr('<r><g k="2" s="1" p="0" f="0"/><g k="3" s="1" p="0" f="0"/>' +
-      '<a m="false" s="false" g="false" k="false"/></r>', Run(Source), 'the source alone');
+      '<a m="true" s="true" g="true" k="true"/></r>', Run(Source), 'the source alone');
     T.SetParameterTree(U('p'), Sorted);
     CheckEqualsStr('<r><g k="1" s="0" p="1" f="0"/><g k="2" s="1" p="2" f="0"/><g k="3" s="1" p="0" f="0"/>' +
-      '<a m="false" s="false" g="false" k="false"/></r>', Run(Source), 'a parameter tree');
+      '<a m="true" s="true" g="true" k="true"/></r>', Run(Source), 'a parameter tree');
     T.SetParameterXPath(U('files'), U('''a.xml'', ''sub/b.xml'''));
     CheckEqualsStr('<r><g k="1" s="0" p="1" f="1"/><g k="2" s="1" p="2" f="0"/><g k="3" s="1" p="0" f="2"/>' +
-      '<g k="4" s="0" p="0" f="1"/><a m="false" s="false" g="false" k="false"/></r>', Run(Source),
+      '<g k="4" s="0" p="0" f="1"/><a m="true" s="true" g="true" k="true"/></r>', Run(Source),
       'documents of the resolver');
     { an input that is not in order: at its xsl:merge-source }
     T.SetParameterTree(U('p'), Unsorted);
@@ -3928,11 +3972,12 @@ begin
     T.SetInitialMatchSelectionXPath(U('()'));
     CheckEqualsStr('', Run(T, nil), 'an empty selection without a source');
     T.SetInitialMatchSelectionXPath(U('1'));
-    CheckEqualsStr('error XTTE0520', Run(T, Source), 'an atomic value (XSLT 2.0)');
+    CheckEqualsStr('1', Run(T, Source), 'an atomic value');
+    T.SetInitialMatchSelectionXPath(U('1, ''x'', [2, //item[1]]'));
+    CheckEqualsStr('1x2<i n="1" a="A"/>', Run(T, Source), 'atomic values and an array');
     T.ClearInitialMatchSelection;
     CheckEqualsStr('<i n="1" a="A"/><i n="2" a="A"/>', Run(T, Source), 'the mode on the source');
-    { XSLT 2.0: a required parameter of the initial template is XTDE0060
-      while no initial template parameter is given }
+    { a required parameter of the initial template, in version 2.0 too }
     Old.LoadFromUtf8(U(
       '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
       '<xsl:output omit-xml-declaration="yes"/>' +
@@ -3940,7 +3985,7 @@ begin
       '</xsl:stylesheet>'), U('urn:old'));
     T2 := TLandrixXmlXsltTransformer.Create(Old);
     T2.InitialTemplate := U('main');
-    CheckEqualsStr('error XTDE0060', Run(T2, nil), 'version 2.0 without parameters');
+    CheckEqualsStr('error XTDE0700', Run(T2, nil), 'version 2.0 without parameters');
     T2.SetInitialTemplateParameter(U('b'), U('1'));
     CheckEqualsStr('error XTDE0700', Run(T2, nil), 'version 2.0 with another parameter');
     T2.SetInitialTemplateParameter(U('a'), U('1'));
@@ -4188,6 +4233,7 @@ begin
   RegisterTest('Xslt.MapArrayMessagesAndParameters', TestMapArrayMessagesAndParameters);
   RegisterTest('Xslt.Messages', TestMessages);
   RegisterTest('Xslt.SystemProperty', TestSystemProperty);
+  RegisterTest('Xslt.DynamicEvaluationProperty', TestDynamicEvaluationProperty);
   RegisterTest('Xslt.Xslt30Functions', TestXslt30Functions);
   RegisterTest('Xslt.ElementTable', TestElementTable);
   RegisterTest('Xslt.NextMatchInAnalyzeString', TestNextMatchInAnalyzeString);

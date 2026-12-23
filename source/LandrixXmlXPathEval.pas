@@ -90,8 +90,10 @@
   the failing one, a[p][last()] matches nothing. Saxon may stop early for
   position(): a[p][position() < 3] can still match before the failure
   there, here it does not. In a union a node one branch failed on does
-  not match a later branch (Saxon tries them in order); only a failure on
-  the branch's last step counts for that, not one on a step above it.
+  not match a later branch; only a failure on the branch's last step
+  counts for that, not one on a step above it (MatchesPattern, for the
+  XSLT units, tries the later branches: tests/data/xslt,
+  pattern-union-error).
   Errors inside such a predicate (in a nested path) are not caught below
   it. Not caught at all: a circular variable (XTDE0640) and what is not
   supported (FOER0000, XPST0017), which must stay visible. The path is
@@ -422,6 +424,9 @@ type
     FKeyTable: array of TObject;
     { EnterExpression calls not yet left }
     FNesting: Integer;
+    { always empty: the item MatchesPattern gives MatchItem (this path is
+      hot, no focus record is built) }
+    FNoItem: TLandrixXmlXPathSequence;
     { EvaluatePattern: the predicates of the steps being evaluated drop the
       items they fail on; FFinal while the last step of a branch is
       evaluated, whose failed items FFailed lists (a later branch of a
@@ -569,7 +574,12 @@ type
     function CallFunction(Index: Integer; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure EnterUser(Local: Pointer);
-    function MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
+    function MatchItem(Expr: TLandrixXmlXPathExpression; Node: Integer;
+      const Item: TLandrixXmlXPathSequence; Relative: Boolean): Boolean;
+    function MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer;
+      const Item: TLandrixXmlXPathSequence; Relative: Boolean): Boolean;
+    function DotPattern(Index: Integer): Integer;
+    function MatchesDot(Index, Node: Integer; const Item: TLandrixXmlXPathSequence): Boolean;
     function CallDefined(Index: Integer; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { Compatible: the arguments are converted as in XPath 1.0
@@ -740,17 +750,26 @@ type
       returns (for the XSLT units, not part of the documented API yet):
       decided from the node upwards when Expr is a path of child and
       attribute steps and "//" (the predicates of a step are evaluated on
-      the node's siblings), otherwise and after a dynamic error through
-      EvaluatePattern. A predicate that cannot read the position is
+      the node's siblings) or has other downward axes, parenthesized
+      unions, intersect, except and filters without a position; otherwise
+      and after a dynamic error in a path of the first kind through
+      EvaluatePattern (which has no intersect and except). A predicate that cannot read the position is
       evaluated for the node alone: a dynamic error in it means no match.
       Relative: Expr is "//" followed by a relative pattern (the caller
       gives patterns starting with "/" or document-node() as rooted
       paths); then a node without parent matches the first step, as in
       XSLT 3.0. In a tree without document node a pattern that needs
-      EvaluatePattern (a positional predicate with a dynamic error, a
-      function at the start) does not match. current() is CurrentNode,
-      as the caller sets it. }
+      EvaluatePattern (a positional predicate with a dynamic error) does
+      not match. current() is CurrentNode, as the caller sets it. }
     function MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
+    { MatchesPattern for the context item of Focus, which may be any item:
+      one that is no node matches only a predicate pattern of XSLT 3.0,
+      "." or ".[...]", the predicates evaluated with the item as the
+      context item (position 1 of 1; a dynamic error in one: no match). A
+      node is matched against such a pattern in the same way, an
+      attribute too. }
+    function MatchesFocus(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
+      Relative: Boolean): Boolean;
     { Helpers for the XSLT units (not part of the documented API yet): the
       string value of an item (as simple content: a function item or map
       cannot be atomized, FOTY0013; an array gives the string values of
@@ -4591,6 +4610,19 @@ function PatternMismatch(E: ELandrixXmlError): Boolean; forward;
 
 function TLandrixXmlXPathEvaluator.MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer;
   Relative: Boolean): Boolean;
+begin
+  Result := (Node >= 0) and MatchItem(Expr, Node, FNoItem, Relative);
+end;
+
+function TLandrixXmlXPathEvaluator.MatchesFocus(Expr: TLandrixXmlXPathExpression;
+  const Focus: TLandrixXmlXPathFocus; Relative: Boolean): Boolean;
+begin
+  Result := MatchItem(Expr, Focus.Node, Focus.Item, Relative);
+end;
+
+{ MatchesFocus for the node Node or, if that is negative, the item Item }
+function TLandrixXmlXPathEvaluator.MatchItem(Expr: TLandrixXmlXPathExpression; Node: Integer;
+  const Item: TLandrixXmlXPathSequence; Relative: Boolean): Boolean;
 var
   Base: Integer;
 begin
@@ -4605,7 +4637,7 @@ begin
       FEvalStackBase := PAnsiChar(@Base);
   Inc(FEvalNest);
   try
-    Result := MatchPattern(Expr, Node, Relative);
+    Result := MatchPattern(Expr, Node, Item, Relative);
   finally
     Dec(FEvalNest);
     if FEvalNest = 0 then
@@ -4613,12 +4645,55 @@ begin
   end;
 end;
 
+{ The node of "." or of the filter on it if the path Index is a predicate
+  pattern ("//" and that node, as the XSLT compiler gives a relative
+  pattern), else -1 }
+function TLandrixXmlXPathEvaluator.DotPattern(Index: Integer): Integer;
+var
+  Step, X: Integer;
+begin
+  Result := -1;
+  if (FNodes[Index].Kind <> xakPath) or not FNodes[Index].RootStart or (Length(FNodes[Index].Children) <> 2) then
+    Exit;
+  { most patterns end in a step }
+  if FNodes[FNodes[Index].Children[1]].Kind = xakStep then
+    Exit;
+  Step := FNodes[Index].Children[0];
+  if (FNodes[Step].Kind <> xakStep) or (FNodes[Step].Axis <> xaxDescendantOrSelf) or
+    (FNodes[Step].NodeTest <> xntAnyNode) or (Length(FNodes[Step].Predicates) > 0) then
+    Exit;
+  X := FNodes[Index].Children[1];
+  while FNodes[X].Kind = xakFilter do
+    X := FNodes[X].Children[0];
+  if FNodes[X].Kind = xakContextItem then
+    Result := FNodes[Index].Children[1];
+end;
+
+{ whether Node (or Item, see MatchItem) matches the predicate pattern Index
+  (see DotPattern) }
+function TLandrixXmlXPathEvaluator.MatchesDot(Index, Node: Integer; const Item: TLandrixXmlXPathSequence): Boolean;
+var
+  One: TLandrixXmlXPathSequence;
+begin
+  Result := (Node >= 0) or (Item.Count = 1);
+  if not Result or (FNodes[Index].Kind <> xakFilter) then
+    Exit;
+  Result := MatchesDot(FNodes[Index].Children[0], Node, Item);
+  if not Result then
+    Exit;
+  if Node >= 0 then
+    One := LandrixXmlXPathNodeItem(Node)
+  else
+    One := Item;
+  Result := ApplyPredicates(FNodes[Index].Predicates, One, MaxInt).Count = 1;
+end;
+
 function TLandrixXmlXPathEvaluator.MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer;
-  Relative: Boolean): Boolean;
+  const Item: TLandrixXmlXPathSequence; Relative: Boolean): Boolean;
 var
   SavedExpr: TLandrixXmlXPathCode;
-  SavedBase, PathIndex, I: Integer;
-  Slow: Boolean;
+  SavedBase, PathIndex, Dot, I: Integer;
+  Slow, HasExcept, HasCalls: Boolean;
   S: TLandrixXmlXPathSequence;
 
   function ParentOf(X: Integer): Integer;
@@ -4811,16 +4886,219 @@ var
     end;
   end;
 
+  { The patterns Selects understands besides those of Simple: the other
+    downward axes, ".", filters, parenthesized unions, "intersect" and
+    "except" (HasExcept), and in a pattern with one of these also
+    variables, functions and filters with a position (HasCalls). }
+  function Structural(Index: Integer): Boolean;
+  var
+    I: Integer;
+  begin
+    case FNodes[Index].Kind of
+      xakStep:
+        Result := FNodes[Index].Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+      xakContextItem:
+        Result := True;
+      xakVariable, xakFunction:
+        begin
+          HasCalls := True;
+          Result := True;
+        end;
+      xakPath, xakUnion, xakIntersectExcept, xakFilter:
+        begin
+          if FNodes[Index].Kind = xakIntersectExcept then
+            HasExcept := True;
+          Result := True;
+          if FNodes[Index].Kind = xakFilter then
+          begin
+            if Positional(Index) then
+              HasCalls := True;
+            Result := Structural(FNodes[Index].Children[0]);
+          end
+          else
+            for I := 0 to Integer(High(FNodes[Index].Children)) do
+              if not Structural(FNodes[Index].Children[I]) then
+                Result := False;
+        end;
+    else
+      Result := False;
+    end;
+  end;
+
+  { Is X among the nodes the pattern part Index selects from the context
+    node C, X itself or an ancestor of it (XSLT 3.0 5.5.3)? Top: the first
+    step of a relative path, whose child and attribute axes also select a
+    context node without parent (child-or-top, attribute-or-top). }
+  function Selects(Index, C, X: Integer; Top: Boolean): Boolean;
+
+    { is X reached from C by the children First to K of the path? }
+    function Reached(K, First: Integer; TopStep: Boolean): Boolean;
+    var
+      Target, Y: Integer;
+    begin
+      Target := X;
+      if K < First then
+      begin
+        Result := Target = C;
+        Exit;
+      end;
+      Result := False;
+      Y := Target;
+      while (Y >= 0) and not Result do
+      begin
+        if Selects(FNodes[Index].Children[K], Y, Target, TopStep and (K = First)) then
+        begin
+          X := Y;
+          Result := Reached(K - 1, First, TopStep);
+          X := Target;
+        end;
+        Y := ParentOf(Y);
+      end;
+    end;
+
+  var
+    One: TLandrixXmlXPathSequence;
+    Alike, IsAttribute: Boolean;
+    I: Integer;
+  begin
+    if (FEvalStackBase <> nil) and (LandrixXmlStackUsed(FEvalStackBase, @I) > FMaxStackBytes) then
+      raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'expressions or ' +
+        LimitStopText + ' use more than ' + IntToStr(FMaxStackBytes) + ' bytes of stack', 0, 0);
+    Result := False;
+    case FNodes[Index].Kind of
+      xakStep:
+        begin
+          IsAttribute := KindOf(X) = xnkAttribute;
+          Alike := False;
+          case FNodes[Index].Axis of
+            xaxChild:
+              begin
+                Alike := Top and (C = X) and (ParentOf(X) < 0) and not (KindOf(X) in [xnkAttribute, xnkDocument]);
+                if not Alike and (IsAttribute or (ParentOf(X) <> C)) then
+                  Exit;
+              end;
+            xaxAttribute:
+              begin
+                Alike := Top and (C = X) and (ParentOf(X) < 0);
+                if not IsAttribute or not Alike and (ParentOf(X) <> C) then
+                  Exit;
+              end;
+            xaxDescendant:
+              if IsAttribute or (C = X) then
+                Exit;
+            xaxDescendantOrSelf:
+              if IsAttribute and (C <> X) then
+                Exit;
+          else
+            { self }
+            if C <> X then
+              Exit;
+          end;
+          if not Alike and Positional(Index) then
+            Result := Contains(EvalStep(Index, C, FNodes[Index].Axis), X)
+          else
+            Result := Alone(Index, X);
+        end;
+      xakPath:
+        begin
+          I := Integer(High(FNodes[Index].Children));
+          if Relative and FNodes[Index].RootStart and (FNodes[Index].Position = 1) then
+            { the "//" before a relative pattern: C is any node }
+            Result := Reached(I, 1, Top)
+          else if FNodes[Index].RootStart then
+          begin
+            C := RootOf(X);
+            Result := (KindOf(C) = xnkDocument) and Reached(I, 0, False);
+          end
+          else
+            Result := Reached(I, 0, Top);
+        end;
+      xakContextItem:
+        Result := C = X;
+      xakUnion:
+        for I := 0 to Integer(High(FNodes[Index].Children)) do
+          if not Result then
+            Result := Selects(FNodes[Index].Children[I], C, X, Top);
+      xakIntersectExcept:
+        { Op 0 intersect, 1 except }
+        Result := Selects(FNodes[Index].Children[0], C, X, Top) and
+          (Selects(FNodes[Index].Children[1], C, X, Top) = (FNodes[Index].Op = 0));
+      xakFilter:
+        if Positional(Index) and not (Top and (C = X) and (ParentOf(X) < 0) and (KindOf(X) <> xnkDocument)) then
+        begin
+          { the position is the one among all nodes selected from C (a node
+            without parent, child-or-top, is the only one from itself) }
+          One := LandrixXmlXPathNodeItem(C);
+          Result := Contains(Eval(Index, C, 1, 1, One), X);
+        end
+        else if Selects(FNodes[Index].Children[0], C, X, Top) then
+        begin
+          One := LandrixXmlXPathNodeItem(X);
+          Result := ApplyPredicates(FNodes[Index].Predicates, One, MaxInt).Count = 1;
+        end;
+    else
+      { a variable or a function }
+      One := LandrixXmlXPathNodeItem(C);
+      One := Eval(Index, C, 1, 1, One);
+      for I := 0 to One.Count - 1 do
+        if (One.Items[I].Kind = xikNode) and (One.Items[I].Node = X) then
+          Result := True;
+    end;
+  end;
+
+  { Selects from any node (no attribute but a parentless one) }
+  function Selected: Boolean;
+  var
+    C: Integer;
+  begin
+    Result := False;
+    C := Node;
+    while (C >= 0) and not Result do
+    begin
+      if (KindOf(C) <> xnkAttribute) or (ParentOf(C) < 0) then
+        Result := Selects(PathIndex, C, Node, True);
+      C := ParentOf(C);
+    end;
+  end;
+
 begin
   Result := False;
-  if Node < 0 then
-    Exit;
   Slow := False;
   EnterExpression(CodeOf(Expr), SavedExpr, SavedBase);
   try
     PathIndex := Expr.Root;
-    if not Simple(PathIndex) then
-      Slow := True
+    Dot := -1;
+    if Relative then
+      Dot := DotPattern(PathIndex);
+    if Dot >= 0 then
+      try
+        Result := MatchesDot(Dot, Node, Item);
+      except
+        on E: ELandrixXmlError do
+          if PatternMismatch(E) then
+            Result := False
+          else
+            raise;
+      end
+    else if Node < 0 then
+      { an item that is no node }
+    else if not Simple(PathIndex) then
+    begin
+      HasExcept := False;
+      HasCalls := False;
+      if Structural(PathIndex) and (HasExcept or not HasCalls) then
+        try
+          Result := Selected;
+        except
+          on E: ELandrixXmlError do
+            if PatternMismatch(E) then
+              Result := False
+            else
+              raise;
+        end
+      else
+        Slow := True;
+    end
     else
       try
         Result := Match(Integer(High(FNodes[PathIndex].Children)), Node);
@@ -6272,7 +6550,7 @@ var
   I, J, K: Integer;
 begin
   { in a pattern a node an operand failed on would need its own rule (see
-    EvaluatePattern); XSLT 2.0 patterns have no intersect and except }
+    EvaluatePattern): only those MatchesPattern decides by itself }
   if FPattern then
     Fail('FOER0000', 'intersect and except in a pattern are not supported');
   A := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);

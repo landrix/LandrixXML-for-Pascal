@@ -516,8 +516,8 @@ type
     { the indexes of xsl:key built so far (TKeyIndex) }
     FKeyIndexes: TObjectList;
     { xsl:result-document: in a temporary output state (XTDE1480: inside
-      variables, parameters, attributes, comments, processing
-      instructions, value-of, messages, sort keys and functions); the
+      variables, parameters, functions, keys, sort and merge keys and
+      accumulator rules, XSLT 3.0 25.2); the
       secondary results so far (owned until the run succeeds) and their
       URIs; the principal result an xsl:result-document made (owned) and
       its properties; the tree and receiver of the implicit principal
@@ -658,6 +658,8 @@ type
       R: TReceiver);
     function RegexGroup(const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
+    function FocusMatches(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
+      Relative: Boolean): Boolean;
     function OpenResource(Kind: TLandrixXmlXsltResourceKind; const Base, Href: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
     function IsWritten(const Uri: TLandrixXmlUtf8; Available: Boolean): Boolean;
@@ -780,8 +782,8 @@ type
     procedure BindParams(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Params: TSuppliedArray);
     procedure TypedBody(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
-    function FindRule(Mode: TXsltMode; Node: Integer; After: TXsltRule; Lowest, Highest: Integer;
-      Same: TXsltRule = nil): TXsltRule;
+    function FindRule(Mode: TXsltMode; const Focus: TLandrixXmlXPathFocus; After: TXsltRule;
+      Lowest, Highest: Integer; Same: TXsltRule = nil): TXsltRule;
     procedure DoNextMatch(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     function CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -790,9 +792,16 @@ type
       const Params: TSuppliedArray; R: TReceiver);
     procedure BuiltInApply(Instr: TXsltInstr; Node: Integer; Attributes: Boolean; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
+    procedure BuiltInMembers(Instr: TXsltInstr; const AnArray: TLandrixXmlXPathItem; Mode: TXsltMode;
+      const Params: TSuppliedArray; R: TReceiver);
+    procedure ApplyDeeper(Instr: TXsltInstr; const Items: TLandrixXmlXPathSequence; Mode: TXsltMode;
+      const Params: TSuppliedArray; R: TReceiver);
+    procedure BuiltInItem(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
+      const Params: TSuppliedArray; R: TReceiver);
     procedure ShallowCopy(Instr: TXsltInstr; Node: Integer; Mode: TXsltMode; const Params: TSuppliedArray;
       R: TReceiver);
-    procedure CheckAmbiguous(Instr: TXsltInstr; Mode: TXsltMode; Node: Integer; Rule: TXsltRule);
+    procedure CheckAmbiguous(Instr: TXsltInstr; Mode: TXsltMode; const Focus: TLandrixXmlXPathFocus;
+      Rule: TXsltRule);
     function CheckInitialMode: TXsltMode;
     function SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus):
       TLandrixXmlXPathSequence;
@@ -4011,11 +4020,7 @@ var
   R: TTreeReceiver;
   S: TLandrixXmlXPathSequence;
   I: Integer;
-  Saved: Boolean;
 begin
-  { a temporary output state }
-  Saved := FTemporary;
-  FTemporary := True;
   T := TLandrixXmlXPathTree.Create;
   try
     T.BeginBuild(True);
@@ -4036,11 +4041,9 @@ begin
       R.Free;
     end;
   except
-    FTemporary := Saved;
     T.Free;
     raise;
   end;
-  FTemporary := Saved;
   Result := LandrixXmlXPathNodeItem(AddTree(T));
 end;
 
@@ -4076,18 +4079,8 @@ end;
 { the simple content of the body's result }
 function TRun.BodyString(Body: TObjectList; const Focus: TLandrixXmlXPathFocus;
   const Mode: TXsltMode; const Separator: TLandrixXmlUtf8): TLandrixXmlUtf8;
-var
-  Saved: Boolean;
 begin
-  { attributes, comments, processing instructions, value-of: a
-    temporary output state }
-  Saved := FTemporary;
-  FTemporary := True;
-  try
-    Result := SimpleContent(BodySequence(Body, '', Focus, Mode), Separator);
-  finally
-    FTemporary := Saved;
-  end;
+  Result := SimpleContent(BodySequence(Body, '', Focus, Mode), Separator);
 end;
 
 function TRun.VariableValue(Instr: TXsltInstr; const BaseUri: TLandrixXmlUtf8; Select: TLandrixXmlXPathExpression;
@@ -4225,18 +4218,19 @@ function TRun.Availability(Evaluator: TLandrixXmlXPathEvaluator; Kind: Integer;
   const NameArg, ArityArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
   Uri, Local: TLandrixXmlUtf8;
-  Found: Boolean;
+  Found, AllowEvaluate: Boolean;
 begin
+  AllowEvaluate := FSettings.AllowEvaluate or XsltStaticCaller(Evaluator);
   if Kind = XfnSystemProperty then
   begin
     XsltNameArgument(Evaluator, NameArg, 'XTDE1390', 'system-property()', '', Uri, Local);
-    Result := LandrixXmlXPathStringItem(XsltSystemProperty(Uri, Local));
+    Result := LandrixXmlXPathStringItem(XsltSystemProperty(Uri, Local, AllowEvaluate));
     Exit;
   end;
   if Kind = XfnElementAvailable then
   begin
     XsltNameArgument(Evaluator, NameArg, 'XTDE1440', 'element-available()', '#', Uri, Local);
-    Found := (Uri = XsltNamespace) and XsltElementAvailable(Local);
+    Found := (Uri = XsltNamespace) and XsltElementAvailable(Local, AllowEvaluate);
   end
   else
   begin
@@ -5035,11 +5029,12 @@ begin
   end;
 end;
 
-{ The first rule of Mode that matches Node, in the order rules are
-  tried; only those after After (if not nil) and with a precedence from
-  Lowest to Highest. }
-function TRun.FindRule(Mode: TXsltMode; Node: Integer; After: TXsltRule; Lowest, Highest: Integer;
-  Same: TXsltRule): TXsltRule;
+{ The first rule of Mode that matches the context item of Focus, in the
+  order rules are tried; only those after After (if not nil) and with a
+  precedence from Lowest to Highest. An item that is no node matches only
+  "." and ".[...]", which are among Mode.Others. }
+function TRun.FindRule(Mode: TXsltMode; const Focus: TLandrixXmlXPathFocus; After: TXsltRule;
+  Lowest, Highest: Integer; Same: TXsltRule): TXsltRule;
 var
   T: TLandrixXmlXPathTree;
   Base, I, A, B: Integer;
@@ -5064,22 +5059,30 @@ var
 
 begin
   Result := nil;
-  T := FEvaluator.TreeOfNode(Node, Base);
-  I := Node - Base;
   Named := nil;
   Key := '';
-  if T.Kind[I] = xnkElement then
-    Key := 'e' + LandrixXmlUtf8ToKey(XsltClarkOf(T.NamespaceUriUtf8(I), T.LocalNameUtf8(I)))
-  else if T.Kind[I] = xnkAttribute then
-    Key := 'a' + LandrixXmlUtf8ToKey(XsltClarkOf(T.NamespaceUriUtf8(I), T.LocalNameUtf8(I)));
+  if Focus.Node >= 0 then
+  begin
+    T := FEvaluator.TreeOfNode(Focus.Node, Base);
+    I := Focus.Node - Base;
+    if T.Kind[I] = xnkElement then
+      Key := 'e' + LandrixXmlUtf8ToKey(XsltClarkOf(T.NamespaceUriUtf8(I), T.LocalNameUtf8(I)))
+    else if T.Kind[I] = xnkAttribute then
+      Key := 'a' + LandrixXmlUtf8ToKey(XsltClarkOf(T.NamespaceUriUtf8(I), T.LocalNameUtf8(I)));
+  end;
   if (Key <> '') and Mode.Named.Find(Key, A) then
     Named := TList(Mode.Named.Objects[A]);
   { both lists in the order they are tried: merged }
   A := 0;
   B := 0;
   Passed := After = nil;
-  FEvaluator.CurrentNode := Node;
-  FCurrent := LandrixXmlXPathEmpty;
+  { current() in the pattern is the item matched, also in ".[...]". Saxon
+    difference: dot-pattern-current }
+  FEvaluator.CurrentNode := Focus.Node;
+  if Focus.Node >= 0 then
+    FCurrent := LandrixXmlXPathEmpty
+  else
+    FCurrent := Focus.Item;
   while True do
   begin
     UseNamed := (Named <> nil) and (A < Named.Count) and
@@ -5122,7 +5125,7 @@ begin
       Continue;
     if (After <> nil) and After.Explicit and (Cand.Template = After.Template) then
       Continue;
-    if PatternMatches(Cand.Pattern, Node, Cand.Relative) then
+    if FocusMatches(Cand.Pattern, Focus, Cand.Relative) then
     begin
       Result := Cand;
       Exit;
@@ -5538,7 +5541,32 @@ begin
       C := T.NextSibling[C];
     end;
   end;
-  if Nodes.Count = 0 then
+  ApplyDeeper(Instr, Nodes, Mode, Params, R);
+end;
+
+{ BuiltInApply to the items of the members of an array (AnArray?*) }
+procedure TRun.BuiltInMembers(Instr: TXsltInstr; const AnArray: TLandrixXmlXPathItem; Mode: TXsltMode;
+  const Params: TSuppliedArray; R: TReceiver);
+var
+  Members: TLandrixXmlXPathSequences;
+  Items: TLandrixXmlXPathSequence;
+  I, J: Integer;
+begin
+  Members := LandrixXmlXPathArrayMembers(FEvaluator, AnArray);
+  Items := LandrixXmlXPathEmpty;
+  for I := 0 to Integer(Length(Members)) - 1 do
+    for J := 0 to Integer(Members[I].Count) - 1 do
+      LandrixXmlXPathAppend(Items, Members[I].Items[J]);
+  ApplyDeeper(Instr, Items, Mode, Params, R);
+end;
+
+{ ApplyTemplates counted as a template }
+procedure TRun.ApplyDeeper(Instr: TXsltInstr; const Items: TLandrixXmlXPathSequence; Mode: TXsltMode;
+  const Params: TSuppliedArray; R: TReceiver);
+var
+  Local: Integer;
+begin
+  if Items.Count = 0 then
     Exit;
   if FTemplateDepth >= FSettings.MaxTemplateDepth then
   begin
@@ -5549,12 +5577,12 @@ begin
       IntToStr(FSettings.MaxTemplateDepth), Instr.Module, Instr.Line, Instr.Column);
   end;
   if Instr = nil then
-    CheckStack(@Base, '', 0, 0)
+    CheckStack(@Local, '', 0, 0)
   else
-    CheckStack(@Base, Instr.Module, Instr.Line, Instr.Column);
+    CheckStack(@Local, Instr.Module, Instr.Line, Instr.Column);
   Inc(FTemplateDepth);
   try
-    ApplyTemplates(Instr, Nodes, Mode, Params, R);
+    ApplyTemplates(Instr, Items, Mode, Params, R);
   finally
     Dec(FTemplateDepth);
   end;
@@ -5623,6 +5651,29 @@ begin
   end;
 end;
 
+{ the built-in template rules for an item that is no node (XSLT 3.0 6.7):
+  text-only-copy: the string value of an atomic value as a text node, the
+  members of an array, nothing for another function item or a map;
+  deep-copy and shallow-copy: the item; the skipping ones: nothing, but
+  shallow-skip goes into an array }
+procedure TRun.BuiltInItem(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
+  const Params: TSuppliedArray; R: TReceiver);
+begin
+  case Mode.OnNoMatch of
+    xnmFail:
+      Fail(Instr, 'XTDE0555', 'no template rule of the mode matches the item (on-no-match="fail")');
+    xnmDeepCopy, xnmShallowCopy:
+      R.Item(Item, False);
+    xnmDeepSkip:
+      { nothing }
+  else
+    if Item.Kind = xikArray then
+      BuiltInMembers(Instr, Item, Mode, Params, R)
+    else if (Mode.OnNoMatch <> xnmShallowSkip) and not (Item.Kind in LandrixXmlXPathFunctionItemKinds) then
+      R.Characters(FEvaluator.ItemString(Item));
+  end;
+end;
+
 { the built-in template rules of the mode's on-no-match (XSLT 3.0;
   text-only-copy those of XSLT 2.0) }
 procedure TRun.BuiltIn(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -5635,7 +5686,7 @@ var
 begin
   if Focus.Node < 0 then
   begin
-    R.Item(Focus.Item.Items[0], False);
+    BuiltInItem(Instr, Focus.Item.Items[0], Mode, Params, R);
     Exit;
   end;
   T := FEvaluator.TreeOfNode(Focus.Node, Base);
@@ -5688,18 +5739,19 @@ end;
 
 { on-multiple-match="fail": XTDE0540 if a rule of another template with
   the precedence and priority of Rule matches too }
-procedure TRun.CheckAmbiguous(Instr: TXsltInstr; Mode: TXsltMode; Node: Integer; Rule: TXsltRule);
+procedure TRun.CheckAmbiguous(Instr: TXsltInstr; Mode: TXsltMode; const Focus: TLandrixXmlXPathFocus;
+  Rule: TXsltRule);
 var
   Prev, Other: TXsltRule;
 begin
   Prev := Rule;
   while True do
   begin
-    Other := FindRule(Mode, Node, Prev, Rule.Precedence, Rule.Precedence, Rule);
+    Other := FindRule(Mode, Focus, Prev, Rule.Precedence, Rule.Precedence, Rule);
     if Other = nil then
       Exit;
     if Other.Template <> Rule.Template then
-      Fail(Instr, 'XTDE0540', 'two template rules of the same precedence and priority match the node ' +
+      Fail(Instr, 'XTDE0540', 'two template rules of the same precedence and priority match the item ' +
         '(on-multiple-match="fail")');
     Prev := Other;
   end;
@@ -5764,24 +5816,19 @@ begin
     for I := 0 to Integer(Nodes.Count) - 1 do
     begin
       F := ItemFocus(Nodes.Items[I], I + 1, Nodes.Count);
-      if Nodes.Items[I].Kind <> xikNode then
-      begin
-        { XSLT 3.0 lets atomic values through the built-in rule; 2.0 errs.
-          Saxon difference: apply-templates-atomic }
-        Fail(Instr, 'XTTE0520', 'xsl:apply-templates selects an atomic value');
-      end;
+
       { typed: no element or attribute of a tree is typed (a document node
         is no error, as in Saxon) }
-      if Mode.Typed then
+      if Mode.Typed and (F.Node >= 0) then
       begin
-        T := FEvaluator.TreeOfNode(Nodes.Items[I].Node, Base);
-        if T.Kind[Nodes.Items[I].Node - Base] in [xnkElement, xnkAttribute] then
+        T := FEvaluator.TreeOfNode(F.Node, Base);
+        if T.Kind[F.Node - Base] in [xnkElement, xnkAttribute] then
           Fail(Instr, 'XTTE3100', 'the mode (typed) selects an untyped node');
       end;
       try
-        Rule := FindRule(Mode, Nodes.Items[I].Node, nil, 0, MaxInt);
+        Rule := FindRule(Mode, F, nil, 0, MaxInt);
         if (Rule <> nil) and Mode.FailOnMultiple then
-          CheckAmbiguous(Instr, Mode, Nodes.Items[I].Node, Rule);
+          CheckAmbiguous(Instr, Mode, F, Rule);
       except
         on E: ELandrixXmlXsltError do
           raise;
@@ -5951,8 +5998,6 @@ var
   SavedOutputUri, DocHref: TLandrixXmlUtf8;
 begin
   DocHref := '';
-  { also inside xsl:attribute (Saxon: XTDE1490). Saxon difference:
-    result-document-in-attribute }
   if FTemporary then
     Fail(Instr, 'XTDE1480', 'xsl:result-document in a temporary output state');
   Href := '';
@@ -6154,7 +6199,7 @@ begin
 end;
 
 { xsl:next-match: the next rule after the current one that matches the
-  context node; xsl:apply-imports: the first matching rule of the
+  context item; xsl:apply-imports: the first matching rule of the
   modules imported into the stylesheet level of the current one; both
   in the current mode, else the built-in rule }
 procedure TRun.DoNextMatch(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -6162,21 +6207,21 @@ var
   Params, Tunnel, SavedTunnel: TSuppliedArray;
   Rule, SavedRule: TXsltRule;
 begin
-  { the context item of a current template rule is the node it matched
+  { the context item of a current template rule is the item it matched
     (xsl:for-each and xsl:analyze-string clear the rule), or the first
     item of a merge group: xsl:merge-action keeps the rule (FindRule) }
-  if (FRule = nil) or (Focus.Node < 0) then
+  if (FRule = nil) or (Focus.Node < 0) and (Focus.Item.Count = 0) then
     Fail(Instr, 'XTDE0560', 'there is no current template rule');
   Params := Supplied(Instr, Focus, Mode);
   Tunnel := Tunnelled(Instr, Focus, Mode);
   Rule := nil;
   try
     if Instr.Kind = xskNextMatch then
-      Rule := FindRule(Mode, Focus.Node, FRule, 0, MaxInt)
+      Rule := FindRule(Mode, Focus, FRule, 0, MaxInt)
     else
-      Rule := FindRule(Mode, Focus.Node, nil, FC.ImportLow[FRule.Precedence], FRule.Precedence - 1);
+      Rule := FindRule(Mode, Focus, nil, FC.ImportLow[FRule.Precedence], FRule.Precedence - 1);
     if (Rule <> nil) and Mode.FailOnMultiple then
-      CheckAmbiguous(Instr, Mode, Focus.Node, Rule);
+      CheckAmbiguous(Instr, Mode, Focus, Rule);
   except
     on E: ELandrixXmlXsltError do
       raise;
@@ -7023,10 +7068,7 @@ begin
     on E: ELandrixXmlXPathError do
       Located(Instr, E);
   end;
-  { XSLT 2.0: an error (Saxon accepts it with the rules of XSLT 3.0).
-    Saxon difference: analyze-string-empty-match }
-  if Regex.MatchesEmptyString then
-    Fail(Instr, 'XTDE1150', 'the regular expression matches a zero-length string');
+
   Found := Regex.Analyze(S, Text);
   Slots := 2 * (Regex.GroupCount + 1);
   { the number of pieces: the matches and the substrings before, between
@@ -7079,8 +7121,32 @@ begin
   end;
 end;
 
-{ MatchesPattern without the captured substrings of xsl:analyze-string:
+{ MatchesFocus without the captured substrings of xsl:analyze-string:
   regex-group() is empty in a pattern }
+function TRun.FocusMatches(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
+  Relative: Boolean): Boolean;
+var
+  Saved: Boolean;
+  SavedOutputUri: TLandrixXmlUtf8;
+begin
+  if Focus.Node >= 0 then
+  begin
+    Result := PatternMatches(Expr, Focus.Node, Relative);
+    Exit;
+  end;
+  Saved := FRegexActive;
+  FRegexActive := False;
+  SavedOutputUri := FOutputUri;
+  FOutputUri := '';
+  try
+    Result := FEvaluator.MatchesFocus(Expr, Focus, Relative);
+  finally
+    FRegexActive := Saved;
+    FOutputUri := SavedOutputUri;
+  end;
+end;
+
+{ FocusMatches for a node }
 function TRun.PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
 var
   Saved: Boolean;
@@ -9782,6 +9848,7 @@ var
   SavedGroup, SavedKey: TLandrixXmlXPathSequence;
   SavedActive, SavedHasKey: Boolean;
   SavedLazy: Integer;
+  One: TLandrixXmlXPathFocus;
 
   { an atomic key: a node as its string value }
   function Atomic(const It: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
@@ -9921,13 +9988,13 @@ begin
           end;
       else
         begin
-          if Population.Items[I].Kind <> xikNode then
-            Fail(Instr, 'XTTE1120', 'xsl:for-each-group: a pattern needs nodes to group');
-          FEvaluator.CurrentNode := Population.Items[I].Node;
-          FCurrent := LandrixXmlXPathEmpty;
+          { XSLT 3.0: any items, not only nodes }
+          One := ItemFocus(Population.Items[I], I + 1, Population.Count);
+          FEvaluator.CurrentNode := One.Node;
+          FCurrent := One.Item;
           Matched := False;
           for P := 0 to Integer(Length(Instr.CountPatterns)) - 1 do
-            if PatternMatches(Instr.CountPatterns[P], Population.Items[I].Node, Instr.CountRelative[P]) then
+            if FocusMatches(Instr.CountPatterns[P], One, Instr.CountRelative[P]) then
             begin
               Matched := True;
               Break;
@@ -10017,8 +10084,8 @@ begin
         end;
       end;
     xskSequence, xskCopyOf, xskOnEmpty, xskOnNonEmpty:
-      { xsl:on-empty and xsl:on-non-empty (run by DoConditional) with a
-        sequence constructor or select }
+      { with select or a sequence constructor (xsl:on-empty and
+        xsl:on-non-empty: run by DoConditional) }
       if Instr.Select <> nil then
         DoSequence(Instr, Focus, R)
       else
@@ -10060,7 +10127,7 @@ begin
       DoNumber(Instr, Focus, R);
     xskForEachGroup, xskAnalyzeString:
       begin
-        { no current template rule inside either (XSLT 2.0; Saxon keeps it
+        { no current template rule inside either (XSLT 3.0 6.8; Saxon keeps it
           in xsl:analyze-string. Saxon difference: analyze-string-rule) }
         SavedRule := FRule;
         FRule := nil;
@@ -10436,16 +10503,8 @@ begin
       if not T.IsPublic and not Accepted then
         Fail(nil, 'XTDE0040', 'the template ' + LandrixXmlUtf8ToString(FSettings.InitialTemplate) +
           ' is neither public nor final');
-      { XSLT 2.0 (a template whose effective version is below 3.0 and
-        no initial template parameter supplied): the initial template
-        has no required parameter (XTDE0060); else the parameters are
-        bound as by xsl:call-template (XTDE0700 for a required one not
-        supplied). Saxon difference: initial-template-xtde0060 }
-      if T.Before30 and (Length(FSettings.TemplateParams) = 0) then
-        for I := 0 to Integer(T.Params.Count) - 1 do
-          if TXsltInstr(T.Params[I]).Required then
-            Fail(TXsltInstr(T.Params[I]), 'XTDE0060', 'the initial template has the required parameter ' +
-              LandrixXmlUtf8ToString(TXsltInstr(T.Params[I]).VarName));
+      { bound as by xsl:call-template (XTDE0700 for a required one not
+        supplied, in every version) }
       Params := SuppliedParams(False);
       FTunnel := SuppliedParams(True);
       { the current mode of the initial template: the unnamed mode, also

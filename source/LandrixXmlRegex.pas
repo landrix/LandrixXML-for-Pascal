@@ -192,18 +192,19 @@ type
       part). Raises xecRegex if S is not empty and the pattern matches the
       empty string. }
     function Tokenize(const S: TLandrixXmlUtf8): TLandrixXmlUtf8Array;
-    { xsl:analyze-string: S as code points (Text) and its matches as
-      fn:replace finds them, per match 2 * (GroupCount + 1) code point
-      positions (start and end of the match, then of each group, -1 for a
-      group that did not take part). Raises xecRegex if the pattern
-      matches the empty string. }
+    { xsl:analyze-string: S as code points (Text) and its matches from
+      left to right, per match 2 * (GroupCount + 1) code point positions
+      (start and end of the match, then of each group, -1 for a group that
+      did not take part). A zero-length match is a match too; the next one
+      is searched from the code point after it (XSLT 3.0 17.1), after any
+      other match at its end. }
     function Analyze(const S: TLandrixXmlUtf8; out Text: TLandrixXmlCodePoints): TLandrixXmlCodePoints;
     property GroupCount: Integer read FGroupCount;
     { the capturing group that Group (1 .. GroupCount) is written in, 0
       if none (fn:analyze-string nests the groups by it) }
     function GroupParent(Group: Integer): Integer;
-    { True if the pattern matches the empty string (fn:replace and
-      fn:tokenize then raise FORX0003). }
+    { True if the pattern matches the empty string (fn:replace,
+      fn:tokenize and fn:analyze-string then raise FORX0003). }
     property MatchesEmptyString: Boolean read FMatchesEmpty;
     property Mode: TLandrixXmlRegexMode read FMode;
     property Source: TLandrixXmlUtf8 read FSource;
@@ -2098,9 +2099,6 @@ var
   State: TVmState;
 begin
   Result := nil;
-  if FMatchesEmpty then
-    raise ELandrixXmlError.CreateCode(xecRegex, 'Regular expression "' +
-      LandrixXmlEscapeForMessage(FSource, 60) + '" matches a zero-length string');
   Text := LandrixXmlUtf8ToCodePoints(S);
   Slots := 2 * (FGroupCount + 1);
   InitVm(Self, State, True);
@@ -2125,9 +2123,9 @@ begin
       else
         Result[N + I] := -1;
     Inc(N, Slots);
-    if Captures[1] <= Captures[0] then
-      raise ELandrixXmlError.CreateCode(xecRegex, 'Zero-length match in xsl:analyze-string');
     Position := Captures[1];
+    if Captures[1] <= Captures[0] then
+      Inc(Position);
   end;
   SetLength(Result, N);
 end;

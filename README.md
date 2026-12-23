@@ -58,7 +58,7 @@ DOM and locale-independent conversion helpers for XML Schema values.
 | `LandrixXmlSchematron` | Schematron validation (EN16931, XRechnung, Peppol BIS, Factur-X), SVRL output, optional validation unit |
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
 | `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules |
-| `LandrixXmlXslt` | XSLT 2.0 transformations (a subset, see below): `TLandrixXmlXsltStylesheet`, `TLandrixXmlXsltTransformer`, optional unit |
+| `LandrixXmlXslt` | XSLT 3.0 transformations (without streaming and schema awareness, see below): `TLandrixXmlXsltStylesheet`, `TLandrixXmlXsltTransformer`, optional unit |
 | `LandrixXmlXsltCompiler`, `LandrixXmlXsltRuntime` | internals of `LandrixXmlXslt` |
 | `LandrixXmlXPathSerialize` | the serializer (output methods xml, html, xhtml and text), internal, shared by `LandrixXmlXslt` and the XPath evaluator (`fn:serialize`) |
 | `LandrixXmlXPathFormat` | picture formatting (`format-number`, `format-date` and the like, number words), internal, shared by `LandrixXmlXslt` and the XPath evaluator |
@@ -417,8 +417,31 @@ and the parsers also take a pointer and a length (`...Buf`).
 
 ## XSLT
 
-The XSLT units run a subset of XSLT 2.0 as Saxon HE does (XPath in the
-Saxon profile): templates with match patterns, modes and priorities,
+The XSLT units are an XSLT 3.0 processor without the optional features
+streaming and schema awareness and without the parts of the language
+listed below; they run stylesheets as Saxon HE does (XPath in the Saxon
+profile, XPath 3.1). There is one processor for every stylesheet: a
+stylesheet with `version="2.0"` runs with the rules of XSLT 3.0, as with
+Saxon, and only a version below 2.0 means backwards compatible
+processing. Not supported: streaming (`streamable` is read and the input
+is processed as a tree), schema awareness (`xsl:import-schema`,
+`validation="strict"` and `lax`, `type`, and any `default-validation`
+and `input-type-annotations`), the namespace axis,
+`namespace-node()` and namespace nodes in a sequence, DTD entities,
+`inherit-namespaces="no"`,
+`composite="yes"` on `xsl:key` and `xsl:for-each-group`, `start-at` on
+`xsl:number`, `lang` on `xsl:sort`, on `xsl:decimal-format` a name with
+a prefix, a `zero-digit` other than `0` and `exponent-separator`, some
+width modifiers and format tokens of `format-date()`,
+`format-dateTime()` and `format-time()`, `disable-output-escaping` for
+text in a temporary tree or a node built in a sequence (see below),
+collations other than the codepoint
+collation, and the functions
+`fn:apply`, `fn:transform`, `fn:collation-key`, `fn:uri-collection` and
+`fn:available-environment-variables`. Apart from streaming they are
+rejected, never run differently.
+
+Supported are templates with match patterns, modes and priorities,
 named templates, parameters (also tunnel parameters), global and local
 variables (also with a sequence constructor and `as`), `xsl:import` and
 `xsl:include` with import precedence, literal result elements, `xsl:element`,
@@ -447,8 +470,8 @@ the namespace of the W3C codes, as for `fn:error`),
 `use-when` (and `xsl:use-when` on literal result elements; evaluated
 when the stylesheet is loaded, with `system-property()`,
 `function-available()`, `element-available()`, `type-available()`,
-`available-system-properties()`, `static-base-uri()` and
-the static variables and parameters declared before it, see below;
+`available-system-properties()`, `static-base-uri()`,
+`generate-id()` and the static variables and parameters declared before it, see below;
 there `function-available()` answers false for `current()`,
 `current-group()`, `current-grouping-key()`, `key()`, `regex-group()`
 and `document()`, as Saxon does: case `function-available-use-when`),
@@ -487,17 +510,16 @@ no namespace; a string that is no name and has no colon gives false, as
 in Saxon), `unparsed-entity-uri()` and `unparsed-entity-public-id()`
 (no DTD is read, so they give the zero-length string; `XTDE1370` and
 `XTDE1380` when the context node's root is no document node),
-`function-available()` (false for the functions of XSLT 3.0 below),
-`element-available()` (true for what this subset translates, but
-false for `xsl:map`, `xsl:map-entry`, `xsl:on-empty`, `xsl:on-non-empty`,
-`xsl:where-populated`, `xsl:try`, `xsl:catch`, `xsl:assert`, `xsl:fork`,
-`xsl:source-document`, `xsl:context-item`, `xsl:global-context-item`,
-`xsl:package`, `xsl:expose`, `xsl:use-package`, `xsl:accept`, `xsl:override`,
-`xsl:accumulator`, `xsl:accumulator-rule`, `xsl:merge`,
-`xsl:merge-source`, `xsl:merge-key`, `xsl:merge-action` and
-`xsl:evaluate` while `xsl:version` is `2.0`),
-`system-property()` (`xsl:version` is `2.0`, vendor and product are
-this library's) and `format-date()`, `format-time()` and
+`function-available()`, `element-available()` (true for every XSLT
+element the processor supports; for `xsl:evaluate` see below) and
+`system-property()` (`xsl:version` is `3.0`, `xsl:xpath-version` `3.1`,
+`xsl:xsd-version` `1.0`; vendor and product are this library's;
+`xsl:supports-serialization`, `xsl:supports-backwards-compatibility` and
+`xsl:supports-higher-order-functions` are `yes`,
+`xsl:is-schema-aware`, `xsl:supports-namespace-axis` and
+`xsl:supports-streaming` are `no`, `xsl:supports-dynamic-evaluation`
+follows the transformer's `AllowEvaluate`, see below; cases
+`capabilities*`) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
 ordinals, names, widths);
 output methods xml, html (HTML5), xhtml (XHTML 1.0 elements with the
@@ -541,10 +563,8 @@ character map replaced), and the attributes of `xsl:result-document`
 over its output definition, also over that definition's parameter
 document (XSLT 3.0 sections 25.1 and 26.1);
 `SetOutputProperty` does not take it (unsupported). `build-tree` `no`
-with a tree method writes the same output. Where XSLT 2.0 and
-Saxon (which runs XSLT 2.0 stylesheets as XSLT 3.0) differ, Saxon is
-followed (`xsl:analyze-string` of an empty sequence, regular expressions
-with `(?:...)` and the flag `q`); the exceptions are listed under
+with a tree method writes the same output. The exceptions from what
+Saxon does are listed under
 [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon). The report stylesheet of the KoSIT validator and the XRechnung
 visualization (invoice to XR XML to HTML) run with it: for the 86
 invoices of the KoSIT test suite the report, the XR XML and the HTML
@@ -560,10 +580,25 @@ unsupported value, and a computed collation another collation, which
 raise `xecUnsupported` when the instruction is evaluated; an `encoding`
 the serializer does not write raises `xecUnsupported` (with the `json`
 method, and the `adaptive` method once it writes a node, `SESU0007`) only when a result is serialized in it (an
-`xsl:output` of lower import precedence may name one). A stylesheet with
-`version="3.0"` is run with these rules (Saxon runs it as XSLT 3.0; the
-XSLT 3.0 instructions not named below are rejected); XSLT 3.0 is to follow step by step.
-Of XSLT 3.0, `[xsl:]expand-text` (text value templates in sequence
+`xsl:output` of lower import precedence may name one).
+
+`xsl:apply-templates` takes any items, not only nodes, and so does the
+initial match selection (XSLT 3.0 sections 6.3 and 6.7): the built-in
+rules write an atomic value as text, apply templates to the members of
+an array and follow the `on-no-match` of the mode. Patterns match them
+with `.` and predicates (`match=".[. instance of xs:integer]"`); node
+patterns take `union` (or `|`), `intersect`, `except`, parentheses and
+XPath comments, every axis from the child axis down, a call of
+`root()`, `id()`, `key()` or `doc()` or a variable as their start; also
+`group-starting-with` and `group-ending-with` match any items (cases
+`apply-templates-items-*`, `pattern-set-operators`,
+`group-pattern-atomic`). `xsl:sequence` has a `select` attribute or a
+sequence constructor (both: `XTSE3185`; case `sequence-constructor`). The
+regular expression of `xsl:analyze-string` may match a zero-length
+string (case `analyze-string-zero-length`). The same name test in
+`xsl:strip-space` and `xsl:preserve-space` of one import precedence is
+`XTSE0270`.
+`[xsl:]expand-text` (text value templates in sequence
 constructors and `xsl:text`; braces with only white space and comments
 are the empty sequence there and a zero-length string in an attribute
 value template) and `xsl:iterate` (with `xsl:param`,
@@ -792,10 +827,7 @@ sorts), `XTTE1020` (a key of more than one value), `XTSE3470` and
 `XTSE3500` (the functions in a pattern), `XTDE3480` and `XTDE3510` (no
 current merge group or key: outside an `xsl:merge-action`, in a called
 template or stylesheet function, in a global variable), `XTDE3490` (no
-merge source of that name). `element-available()` and
-`function-available()` answer false for the four elements and the two
-functions until the processor reports XSLT 3.0 (cases `merge`,
-`merge-*`, `err-merge-*`).
+merge source of that name) (cases `merge`, `merge-*`, `err-merge-*`).
 `xsl:evaluate` (XSLT 3.0 section 10.4, without streaming) evaluates a
 string as an XPath 3.1 expression: `xpath` (the string), `as`,
 `context-item`, `with-params` (a map from `xs:QName` to the values),
@@ -862,8 +894,15 @@ string (up to 256 static contexts and 4,096 expressions; at either
 bound all of them are released the next time an instruction evaluates
 another string or static context than its last one; while a target
 expression is running nothing is released, and an expression that does
-not fit within the bounds is not kept), and freed with it. `element-available()`
-answers false for `xsl:evaluate` until the processor reports XSLT 3.0.
+not fit within the bounds is not kept), and freed with it.
+`element-available('xsl:evaluate')` and
+`system-property('xsl:supports-dynamic-evaluation')` follow
+`AllowEvaluate` when the stylesheet runs (false and `no` without it, as
+Saxon with dynamic evaluation disabled: case `capabilities-noevaluate`);
+in `use-when` and other static expressions, where the transformer and its
+property are not known yet, they are true and `yes`. A stylesheet that
+wants to know tests at run time, or gives `xsl:evaluate` an
+`xsl:fallback`.
 Accumulators (XSLT 3.0 section 18.2, without streaming):
 `xsl:accumulator` (`name`, `initial-value`, `as`; `streamable` is
 checked and ignored) with its `xsl:accumulator-rule` children (`match`,
@@ -922,10 +961,8 @@ An error in a rule or in the initial value is raised by every call for
 that accumulator and tree, also for a node before the one whose rule
 failed, as in Saxon (case `accumulator-errors`; section 18.2.5 asks for
 the error where the value depends on the failed computation).
-`element-available()` and `function-available()` answer false for the
-two elements and the two functions until the processor reports XSLT 3.0
-(cases `accumulator`, `accumulator-*`, `mode-accumulators-equivalent`,
-`err-accumulator-*`, `err-use-accumulators-*`).
+(Cases `accumulator`, `accumulator-*`, `mode-accumulators-equivalent`,
+`err-accumulator-*`, `err-use-accumulators-*`.)
 The functions of XSLT 3.0 `copy-of()` and `snapshot()` (sections 18.3
 and 18.4, without streaming) copy their nodes as `xsl:copy-of` does
 (new trees on every call, namespaces kept, base URIs kept, but a
@@ -951,11 +988,11 @@ gives it, as Saxon does).
 tag of its first element, as in Saxon (a later XML error does not
 count); the resource is loaded and decoded whole, outside the
 one-load-per-URI cache of `doc()`.
-`function-available()` answers false for these functions and for the
-two-argument forms of the `unparsed-entity` functions until the
-processor reports XSLT 3.0 (cases `copy-of-function`, `snapshot`,
-`current-output-uri`, `available-system-properties`, `stream-available`,
-`type-available`, `unparsed-entity`).
+`copy-of()` and `snapshot()` cannot be called in static expressions,
+and `function-available()` is false for them there. (Cases
+`copy-of-function`, `snapshot`, `current-output-uri`,
+`available-system-properties`, `stream-available`, `type-available`,
+`unparsed-entity`, `static-copy-of`.)
 Shadow attributes (an attribute `_name` on an XSLT element, XSLT 3.0
 section 3.13.2) are static value templates evaluated when the stylesheet
 is loaded; the value replaces the attribute `name` (which is then
@@ -1003,16 +1040,13 @@ false; `ClearInitialTemplateParameters`) give parameters to the initial
 template, or to the template rules the initial mode starts (tunnel ones
 reach the templates called from there): they are converted to the
 declared type, one the template does not declare is ignored, and a
-required parameter not supplied is `XTDE0700`. An initial template
-whose effective version is below 3.0 keeps the `XTDE0060` of XSLT 2.0
-for a required parameter as long as no initial template parameter is
-set (see the list of Saxon differences).
+required parameter not supplied is `XTDE0700`, whatever the version of
+the stylesheet (case `initial-template-required-param`).
 `SetInitialMatchSelectionXPath` (`ClearInitialMatchSelection`) applies
 the templates of the initial mode to the value of an XPath expression
 (evaluated with the source's document node as the context item, without
-one if there is no source) instead of the source's document node: the
-empty sequence applies no template, an atomic value is still
-`XTTE0520` (XSLT 2.0). With an initial function or a match selection
+one if there is no source) instead of the source's document node: any
+items, the empty sequence applies no template. With an initial function or a match selection
 the source is only the global context item and may be nil. An initial
 function together with an initial template, an initial mode or a match
 selection, or an initial template with a match selection, raises
@@ -1235,10 +1269,11 @@ as in Saxon (cases `tests/data/xslt/map-*`, `array-*`, `json-*` and
 text resources (implementation-defined): `doc-available()` is false
 there and `doc()`, `json-doc()` and `unparsed-text()` fail
 (`FODC0002` for documents, `FOUT1170` for text resources).
-Not yet: `xsl:array`, `composite="yes"` on `xsl:key` and
-`xsl:for-each-group` (rejected as unsupported).
+`composite="yes"` on `xsl:key` and `xsl:for-each-group` is rejected as
+unsupported.
 A version above 3.0 means forwards compatible processing as in Saxon (an
-unknown declaration is ignored, an unknown instruction runs its
+unknown declaration is ignored with its attributes, also a nested
+`xsl:stylesheet` or `xsl:transform`, an unknown instruction runs its
 `xsl:fallback` and is `XTSE0010` without one, unknown attributes of XSLT
 elements are ignored); one that is no decimal is `XTSE0110`.
 A version below 2.0, such as an XSLT 1.0 stylesheet, means backwards
@@ -1251,7 +1286,7 @@ the first item and writes `NaN` for a value that is no positive number,
 template does not declare is ignored (no `XTSE0680`), and the functions
 of XSLT and stylesheet functions convert their arguments as XPath 1.0
 does. `system-property('xsl:supports-backwards-compatibility')` is
-`yes`. This is still an XSLT 2.0 processor: a double of a million or
+`yes`. It is not an XSLT 1.0 processor: a double of a million or
 more is written as `1.0E6` without `format-number()` (Saxon does the
 same, an XSLT 1.0 processor writes `1000000`), the EXSLT and MSXML
 extension functions (`exsl:node-set()`, `msxsl:node-set()` and others)
@@ -1336,14 +1371,17 @@ or `xsl:merge` and written by `xsl:result-document` under the same
 absolute URI in one run is `XTDE1500`, in either order; after it is
 written, `doc-available()` is false for it. Text resources
 (`unparsed-text()`, `json-doc()`), parameter documents, the source
-document and the stylesheet modules are not checked. As in XSLT 2.0,
-`xsl:result-document` inside variables,
-parameters, attributes, comments, processing instructions,
-`xsl:value-of`, messages, sort keys and functions is `XTDE1480`.
+document and the stylesheet modules are not checked.
+`xsl:result-document` inside variables, parameters (also
+`xsl:with-param`), functions, keys, sort keys, merge keys and accumulator
+rules (the temporary output state of XSLT 3.0 section 25.2) is
+`XTDE1480`; inside attributes, comments, processing instructions,
+`xsl:value-of` and messages it works, as in Saxon (cases
+`result-document-nested`, `err-result-document-*`).
 
 ### XSLT: the specification, not Saxon
 
-Where Saxon departs from XSLT 2.0, the XSLT units follow Saxon, except
+Where Saxon departs from XSLT 3.0, the XSLT units follow Saxon, except
 in the cases below, which follow the specification (the entries from
 `partial-application-focus` on are cases of the XPath evaluator, also
 outside XSLT). The code of each
@@ -1351,24 +1389,22 @@ case carries the comment `Saxon difference: name` with the name given
 at the end of the entry; `tools/check-forbidden.py` fails on an entry
 without such a comment and on a comment without an entry.
 
-- A regular expression that matches the empty string in
-  `xsl:analyze-string` is `XTDE1150`; Saxon runs it with the rules of
-  XSLT 3.0 (mark `analyze-string-empty-match`).
+
 - `xsl:analyze-string` has no current template rule, so `xsl:next-match`
   and `xsl:apply-imports` in it are `XTDE0560`; Saxon keeps the rule of
   the template around it (mark `analyze-string-rule`).
 - `xsl:next-match` in the body of `xsl:key` is `XTDE0560`; Saxon runs it
   (mark `key-rule`).
-- `xsl:apply-templates` that selects an atomic value or a function item
-  (also a map or an array) is `XTTE0520`; Saxon passes it to the
-  built-in rule as XSLT 3.0 does (cases
-  `tests/data/xslt/function-item-apply-templates`,
-  `apply-templates-map` and `apply-templates-array`, our results in
-  their `.ours` files) (mark `apply-templates-atomic`).
-- `xsl:result-document` in the content of `xsl:attribute` (a temporary
-  output state) is `XTDE1480`; Saxon writes the document, or reports
-  `XTDE1490` when it has no `href` of its own and the principal result
-  is written too (mark `result-document-in-attribute`).
+- `current()` in a pattern such as `.[current() instance of node()]` is
+  the item the pattern is matched against (XSLT 3.0 section 20.4.1);
+  with Saxon such a pattern matches nothing (case
+  `tests/data/xslt/dot-pattern-current`, our result in its `.ours`
+  file) (mark `dot-pattern-current`).
+- `copy-of()` and `snapshot()` are no functions of a static expression
+  (XSLT 3.0 section 9.7), so `function-available()` is false for them in
+  `use-when` and `static="yes"`; Saxon says true (case
+  `tests/data/xslt/static-copy-of`, our result in its `.ours` file) (mark
+  `static-copy-of`).
 - The computed name of `xsl:element` and `xsl:attribute` may have white
   space around it (`name="{' e '}"`, XSLT 2.0 erratum E2); Saxon reports
   `XTDE0820` or `XTDE0850` (mark `computed-name-trim`).
@@ -1506,12 +1542,7 @@ without such a comment and on a comment without an entry.
   `copy-of()` (XSLT 3.0 section 18.2.10); Saxon gives a value (case
   `tests/data/xslt/snapshot-accumulator-applicability`, our result in
   its `.ours` file) (mark `snapshot-accumulator-applicability`).
-- An initial template whose effective version is below 3.0, started
-  without initial template parameters, is `XTDE0060` when it has a
-  required parameter (XSLT 2.0 section 2.3; the W3C XSLT 2.0 cases
-  expect it); Saxon reports `XTDE0700` as XSLT 3.0 does (case
-  `tests/data/xslt/initial-template-xtde0060`, our result in its
-  `.ours` file) (mark `initial-template-xtde0060`).
+
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
@@ -2723,13 +2754,17 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 1.0, 2.0 and 3.0 the XSLT units cover: of its 14,601 cases 8,888 are applicable, the XSLT 1.0,
-  2.0 and 3.0 cases without a feature the catalog names that this
+  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,786 are
+  applicable. 1,119 cases are left out because the suite marks them as
+  cases for older processors only (`spec` is `XSLT10`, `XSLT20` or both; 987 of them
+  are the set `regex-syntax-xslt20`, whose XSLT 3.0 version
+  `regex-syntax` runs): this is an XSLT 3.0 processor for every
+  stylesheet, and the suite does not mean these cases for one. Applicable
+  are the other
+  cases without a feature the catalog names that this
   library does not support (schema awareness, streaming,
   the namespace axis, DTDs and the like) and without what the harness
-  cannot set up yet (an output file or a result variable; the
-  parameters of the initial template are passed in an XSLT 3.0 case
-  only, an XSLT 2.0 case expects `XTDE0060` for a required one;
+  cannot set up yet (an output file or a result variable;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
   the last matching rule; a case without a source document, an initial
   template or mode, an initial function and a match selection starts
@@ -2738,10 +2773,10 @@ Differences from Xerces, also on purpose:
   stylesheet is loaded; assertions are enabled for the cases that need
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out).
-  8,300 of them pass and 62 more raise an error where one is expected,
-  but with another code. 96 use an instruction or option that is not
-  supported yet (most of them XSLT 3.0 instructions) and are rejected as
-  such, and 57 expect a result the harness cannot check (an assertion on
+  7,483 of them pass and 11 more raise an error where one is expected,
+  but with another code. 91 use an instruction or option that is not
+  supported and are rejected as
+  such, and 58 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a
   result, which are not run, an assertion on the raw result of an
   initial function (`assert-eq`, `assert-count`, `assert-deep-eq`,

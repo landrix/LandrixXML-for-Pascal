@@ -9,6 +9,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- XSLT: `xsl:apply-templates` takes any items, also atomic values, maps,
+  arrays and functions, with the built-in rules of XSLT 3.0 (section
+  6.7), and so does the initial match selection
+  (`SetInitialMatchSelectionXPath`); before, `XTTE0520`. Patterns match
+  them (`.`, `.[. instance of xs:integer]`), also in
+  `group-starting-with` and `group-ending-with` of `xsl:for-each-group`.
+- XSLT: `union`, `intersect`, `except`, parentheses, XPath comments and
+  the descendant and self axes in patterns, as XSLT 3.0 section 5.5
+  has them.
+- XSLT: `xsl:sequence` with a sequence constructor instead of `select`
+  (`XTSE3185` for both).
+- XSLT: `generate-id()` in `use-when` and static expressions;
+  `system-property()` knows the properties of XSLT 3.0
+  (`xsl:xpath-version`, `xsl:xsd-version`,
+  `xsl:supports-higher-order-functions`,
+  `xsl:supports-dynamic-evaluation`, `xsl:supports-streaming`,
+  `xsl:supports-namespace-axis`); `Q{uri}name` and `Q{uri}*` in
+  `xsl:strip-space` and `xsl:preserve-space`; `required="yes"` on the
+  parameter of a stylesheet function.
 - `ELandrixXmlXPathError` has `XPathCodeNamespace` and
   `XPathCodeLocalName`, the two parts of `XPathCode`; the constant
   `LandrixXmlXPathErrorNamespace` (the namespace of the W3C codes) and
@@ -30,8 +49,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `format-number()`, `generate-id()`, `copy-of()` and `snapshot()`.
   Errors `XTDE3160`, `XTTE3165`, `XTTE3170`, `XTDE3175` and `XTTE3210`.
   Compiled target expressions are kept for the run (bounded).
-  `element-available()` answers false for it until the processor
-  reports XSLT 3.0. Before, `xsl:evaluate` was rejected as unsupported.
+  `element-available()` and
+  `system-property('xsl:supports-dynamic-evaluation')` follow
+  `AllowEvaluate` at run time and are true and `yes` in static
+  expressions. Before, `xsl:evaluate` was rejected as unsupported.
 - `xsl:merge` (XSLT 3.0 chapter 15, without streaming):
   `xsl:merge-source` (`name`, `for-each-item`, `for-each-source`,
   `select`, `sort-before-merge`, `use-accumulators`; `streamable` is
@@ -44,8 +65,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `XTSE3195`, `XTSE3200`, `XTSE3470`, `XTDE3480`, `XTDE3490`,
   `XTSE3500` and `XTDE3510`. Not supported: another collation, `lang`
   on `xsl:merge-key`, `validation` other than `strip` and `preserve`,
-  `type`. `element-available()` and `function-available()` answer
-  false for them until the processor reports XSLT 3.0. Before,
+  `type`. Before,
   `xsl:merge` was rejected as unsupported.
 - Accumulators (XSLT 3.0 section 18.2, without streaming):
   `xsl:accumulator` and `xsl:accumulator-rule`, the functions
@@ -58,9 +78,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   values for a tree are computed with the first call for one of its
   nodes, in one pass in document order. An accumulator belongs to its
   package. Errors `XTSE3300`, `XTSE3350`, `XTDE3340`, `XTDE3350`,
-  `XTTE3360`, `XTDE3362` and `XTDE3400`. `element-available()` and
-  `function-available()` answer false for them until the processor
-  reports XSLT 3.0. Before, `xsl:accumulator` was rejected as
+  `XTTE3360`, `XTDE3362` and `XTDE3400`. Before, `xsl:accumulator` was rejected as
   unsupported and `use-accumulators` naming an accumulator was
   `XTSE3300`.
 - How an XSLT run starts (XSLT 3.0 section 2.3), new on
@@ -78,8 +96,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   With an initial function or a match selection the source document may
   be nil; conflicting entry points raise `xecInvalidArgument`. Before,
   an initial template could have no parameters (a required one was
-  always `XTDE0060`, which stays for a template whose effective version
-  is below 3.0, started without parameters).
+  always `XTDE0060`).
 - XSLT 3.0 output properties (section 26.1): `html-version` (the
   `xhtml` method writes XHTML5 for 5: the HTML5 void elements as
   `<br/>`, `<!DOCTYPE html>`, no prefixes for the XHTML, SVG and MathML
@@ -104,8 +121,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   item, `xsl:where-populated` drops the items deemed empty (elements and
   documents without children, empty attributes, comments and text,
   atomic values with an empty string value, empty maps).
-  `element-available()` answers false for them until the processor
-  reports XSLT 3.0. A sequence constructor
+  A sequence constructor
   without them runs as before; before, they were rejected as unsupported.
   Five places where Saxon applies these rules differently keep the
   specification (README, "XSLT: the specification, not Saxon").
@@ -117,8 +133,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   limits, unsupported features and errors of global variables read
   inside are not caught. `xsl:message terminate="yes"` can be caught
   (its message is `err:value`) and takes the `error-code` attribute.
-  `element-available()` answers false for `xsl:try` and `xsl:catch` until the processor
-  reports XSLT 3.0; before, it was rejected as unsupported.
+  Before, it was rejected as unsupported.
 - `xsl:context-item` and `xsl:global-context-item` (XSLT 3.0 sections
   10.1.1 and 3.5.6): the context item a template, the global variables
   and the initial template need (`use` required, optional or absent;
@@ -137,8 +152,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xsl:fork` is ignored also under `xml:space="preserve"`, as the
   specification says (Saxon rejects it; README, "XSLT: the
   specification, not Saxon").
-  `element-available()` answers false for these instructions until the
-  processor reports XSLT 3.0; before, they were rejected as unsupported.
+  Before, they were rejected as unsupported.
 - The W3C XSLT test runner enables assertions for the cases that depend
   on them (`enable_assertions`).
 - `xsl:package` as the stylesheet itself (XSLT 3.0 section 3.5): `name`, `package-version` (its syntax is
@@ -154,8 +168,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xsl:mode` or `xsl:expose` makes it private) is an
   initial mode (`XTDE0045`). An `xsl:stylesheet` keeps its rules (every
   named template can start a run, a mode declared private cannot unless
-  it is the default mode or the unnamed mode). `element-available()` answers false for `xsl:package` and
-  `xsl:expose` until the processor reports XSLT 3.0.
+  it is the default mode or the unnamed mode).
 - The transformer's `InitialMode` takes `#default` (the default mode)
   and `#unnamed` (the unnamed mode).
 - `xsl:use-package` (XSLT 3.0 section 3.5.2) with the new class
@@ -181,8 +194,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module and the modules it includes). The parameters of library
   packages are set with `SetParameter` and listed in `ParameterNames`
   (once per name; not their static ones).
-  `element-available()` answers false
-  for `xsl:use-package` until the processor reports XSLT 3.0. Stylesheets that do not
+  Stylesheets that do not
   use packages compile and run as before.
 - `xsl:accept` (XSLT 3.0 section 3.5.3.2): the visibility a component of
   a used package gets in the using package (public, private, final,
@@ -258,17 +270,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `unparsed-entity-public-id()` (XSLT 3.0 sections 20.4.2 and 20.4.3,
   one and two arguments; no DTD is read, so they give the zero-length
   string); before, these XSLT 1.0 and 2.0 functions were unknown.
-- `function-available()` answers false for `copy-of()`, `snapshot()`,
-  `current-output-uri()`, `available-system-properties()`,
-  `stream-available()` and the two-argument forms of the
-  `unparsed-entity` functions until the processor reports XSLT 3.0
-  (at run time true for `type-available()` and the one-argument
-  `unparsed-entity` functions); they can be called in any stylesheet.
 - The XSLT test cases run with the base output URI
   `file:///out/NAME.out`.
 
 ### Changed
 
+- **XSLT 3.0:** the XSLT units now are an XSLT 3.0 processor (without
+  streaming and schema awareness, see the README), as Saxon is: one
+  processor for every stylesheet, also for `version="2.0"`; only a
+  version below 2.0 is backwards compatible. What a caller may notice:
+  - `system-property('xsl:version')` is `3.0` (before `2.0`), and
+    `element-available()` and `function-available()` are true for the
+    XSLT 3.0 elements and functions the processor supports, so a
+    stylesheet that asks takes its XSLT 3.0 branch;
+  - a required parameter of the initial template without a value is
+    `XTDE0700` in every stylesheet version (before `XTDE0060` below 3.0);
+  - `xsl:apply-templates` to an atomic value runs the built-in rule
+    (its text) instead of `XTTE0520`;
+  - `xsl:result-document` works inside `xsl:attribute`, `xsl:comment`,
+    `xsl:processing-instruction`, `xsl:value-of` and `xsl:message`;
+    before, `XTDE1480`;
+  - the regular expression of `xsl:analyze-string` may match a
+    zero-length string; before, `XTDE1150`;
+  - more static errors: the same name test in `xsl:strip-space` and
+    `xsl:preserve-space` of one import precedence (`XTSE0270`; before,
+    the later one won), `override` and `override-extension-function` of
+    `xsl:function` that differ or are no yes/no value (`XTSE0020`),
+    `xsl:fallback` in `xsl:analyze-string` before the matching elements
+    (`XTSE0010`);
+  - `xsl:array`, which is no element of XSLT 3.0, is an unknown
+    instruction (`XTSE0010`, or its `xsl:fallback` in a stylesheet with
+    a version above 3.0); before, it was rejected as unsupported.
+- The W3C XSLT test runner leaves out the 1,119 cases for processors
+  older than XSLT 3.0 (harness 14).
 - **Breaking for callers that compare error codes of their own:**
   `XPathCode` of `ELandrixXmlXPathError` (and `ELandrixXmlXsltError`) is
   the EQName `Q{uri}local` for an error code outside the namespace of
