@@ -28,6 +28,10 @@ saxon-quantified-single ^\((some|every) \$	^xs:boolean [^|]*\|\| (?!xs:boolean |
 # Saxon's optimizer: contains() whose second argument is a substring-before()
 # with a zero-length second argument is false
 saxon-contains-substring-before contains\((?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*, substring-before\(	^xs:boolean true \|\| xs:boolean false$
+# Saxon: contains() whose second argument is substring-after(S, B) with a
+# substring-before() that gives a zero-length string as B is true, also in
+# the empty string; S on its own is right there
+saxon-contains-substring-after contains\(.*, substring-after\([^()]*, substring-before\(	^xs:boolean false \|\| xs:boolean true$
 # Saxon's optimizer: contains() whose first argument is a substring-before()
 # with a zero-length second argument is true (the empty string contains
 # only the empty string)
