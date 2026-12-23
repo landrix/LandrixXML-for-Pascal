@@ -1,0 +1,4 @@
+<doc xmlns:p="urn:p">
+  <sec><item/><p:item/><item item="x"/><other/><p:item/></sec>
+  <sec><item/><?item x?><item>text</item><p:item/><item/><other/></sec>
+</doc>

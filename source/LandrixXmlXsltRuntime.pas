@@ -8987,6 +8987,24 @@ begin
       (T.NamespaceUriUtf8(Node - B) = TM.NamespaceUriUtf8(Model - BM));
     Exit;
   end;
+  if Count and Instr.CountPlain then
+  begin
+    { element names: no pattern to evaluate (a parentless node is left to
+      the pattern) }
+    T := FEvaluator.TreeOfNode(Node, B);
+    if T.Parent[Node - B] >= 0 then
+    begin
+      if T.Kind[Node - B] = xnkElement then
+        for I := 0 to Integer(Length(Instr.CountLocals)) - 1 do
+          if (T.LocalNameUtf8(Node - B) = Instr.CountLocals[I]) and
+            (T.NamespaceUriUtf8(Node - B) = Instr.CountUris[I]) then
+          begin
+            Result := True;
+            Exit;
+          end;
+      Exit;
+    end;
+  end;
   FEvaluator.CurrentNode := Node;
   FCurrent := LandrixXmlXPathEmpty;
   if Count then

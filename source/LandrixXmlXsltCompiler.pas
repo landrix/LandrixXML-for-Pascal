@@ -386,6 +386,12 @@ type
     GroupKind: Integer;
     CountPatterns: array of TLandrixXmlXPathExpression;
     CountRelative: array of Boolean;
+    { xsl:number: every branch of count is an element name (namespace URI
+      and local name per branch): a node with a parent is matched by its
+      name alone, without the evaluator }
+    CountPlain: Boolean;
+    CountUris: array of TLandrixXmlUtf8;
+    CountLocals: array of TLandrixXmlUtf8;
     FromPatterns: array of TLandrixXmlXPathExpression;
     FromRelative: array of Boolean;
     NumberValue: TLandrixXmlXPathExpression;
@@ -2331,6 +2337,8 @@ type
     function StaticBase(M: TModule; E: Integer): TLandrixXmlUtf8;
     function BaseIndex(M: TModule; E: Integer): Integer;
     function XPathDefaultNamespace(M: TModule; E: Integer): TLandrixXmlUtf8;
+    function PlainNameTest(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8;
+      out Uri, Local: TLandrixXmlUtf8): Boolean;
     function UseWhen(M: TModule; E: Integer; const Text: TLandrixXmlUtf8): Boolean;
     procedure StartUseWhen;
     function StaticEvaluate(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
@@ -3575,6 +3583,38 @@ begin
 end;
 
 function PreservesSpace(T: TLandrixXmlXPathTree; N: Integer): Boolean; forward;
+
+{ True if a pattern branch is nothing but an element name: its expanded
+  name. An undeclared prefix is left to the pattern compiler. }
+function TCompiler.PlainNameTest(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8;
+  out Uri, Local: TLandrixXmlUtf8): Boolean;
+var
+  P: Integer;
+  Prefix: TLandrixXmlUtf8;
+begin
+  Result := False;
+  Uri := '';
+  Local := Trim8(Branch);
+  P := Pos8(':', Local);
+  if P = 0 then
+  begin
+    Result := IsNCName8(Local);
+    if Result then
+      Uri := XPathDefaultNamespace(M, E);
+    Exit;
+  end;
+  Prefix := Copy(Local, 1, P - 1);
+  Local := Copy(Local, P + 1, MaxInt);
+  if not IsNCName8(Prefix) or not IsNCName8(Local) then
+    Exit;
+  if Prefix = 'xml' then
+  begin
+    Uri := 'http://www.w3.org/XML/1998/namespace';
+    Result := True;
+  end
+  else
+    Result := M.Tree.LookupNamespace(E, Prefix, Uri) and (Uri <> '');
+end;
 
 { the default element/type namespace of the XPath expressions of E: the
   [xsl:]xpath-default-namespace of E or of the nearest ancestor that has
@@ -8995,11 +9035,16 @@ begin
     FSingleBranch := Length(Branches) = 1;
     SetLength(Instr.CountPatterns, Length(Branches));
     SetLength(Instr.CountRelative, Length(Branches));
+    SetLength(Instr.CountUris, Length(Branches));
+    SetLength(Instr.CountLocals, Length(Branches));
+    Instr.CountPlain := True;
     for I := 0 to Integer(Length(Branches)) - 1 do
     begin
       if Branches[I] = '' then
         Fail(M, E, 'XTSE0340', 'an empty pattern');
       Instr.CountPatterns[I] := PatternBranch(M, E, Branches[I], Scope, Instr.CountRelative[I]);
+      if not PlainNameTest(M, E, Branches[I], Instr.CountUris[I], Instr.CountLocals[I]) then
+        Instr.CountPlain := False;
     end;
   end;
   if Attr(M, E, 'from', V) then

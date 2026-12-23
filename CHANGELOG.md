@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `tools/xslt-crosscheck.py` takes the Peppol examples from the Peppol
   BIS Billing release 3.1.0; the configuration that validates them is
   still 3.0.21, the newest one.
+- XSLT: `xsl:number` with a `count` pattern that is an element name, or
+  several joined by `|` (`count="item"`, `count="cac:InvoiceLine |
+  cac:CreditNoteLine"`), compares the names of the nodes instead of
+  evaluating the pattern for each of them. The XSLT scenario of
+  `tools/bench.py` (5,000 numbered rows among 20,000 siblings) takes 1.2 s
+  instead of 8.2 s.
 
 ### Fixed
 
