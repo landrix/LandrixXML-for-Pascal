@@ -157,9 +157,12 @@ def collect_seeds(use_local):
         if not os.path.isdir(base):
             continue
         for dirpath, dirnames, names in os.walk(base):
-            # sorted, so that --seed reproduces a run on every file system
+            # sorted, so that --seed reproduces a run on every file system;
+            # of the downloaded suites (tests/data/*-suite) only the W3C
+            # XML suite above, so that it does not depend on which other
+            # suites a checkout has downloaded
             dirnames[:] = sorted(d for d in dirnames
-                                 if base != DATA or d not in ("local", "xmlconf-suite"))
+                                 if dirpath != DATA or not (d == "local" or d.endswith("-suite")))
             for n in sorted(names):
                 path = os.path.join(dirpath, n)
                 if not n.lower().endswith((".xml", ".x81", ".x83", ".x84", ".x86", ".x89")):
