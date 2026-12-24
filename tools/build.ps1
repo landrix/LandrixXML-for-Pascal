@@ -74,7 +74,7 @@
   fpc331-winarm) are built here and run there, all at once, natively
   instead of in the x86 emulator of this ARM machine. The runners and the
   committed test data (never tests/data/local, so Local.RealWorldFiles
-  skips there) go into a fresh folder under D:\AI-Work, removed
+  skips there; also the downloaded Unicode test file, if present) go into a fresh folder under D:\AI-Work, removed
   afterwards; their output: build/<toolchain>/x86.log. -Here runs them
   here; if the machine does not answer (also when it goes away after the
   first check, before any runner was started there) they run here with
@@ -448,6 +448,10 @@ function Invoke-X86Runs([string[]]$Names) {
   $data = @(git -c core.quotepath=off ls-files tests/data)
   if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed' }
   $files += @($data | Where-Object { ($_ -ne 'tests/data/local') -and ($_ -notlike 'tests/data/local/*') })
+  # the downloaded Unicode test file (git-ignored, public): without it
+  # Normalize.UnicodeSuite is skipped there
+  $unicode = 'tests/data/unicode-suite/NormalizationTest.txt'
+  if (Test-Path -LiteralPath $unicode -PathType Leaf) { $files += $unicode }
   $id = "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
   $dir = "landrix-xml-$id"
   $list = "$out/x86-$id.txt"

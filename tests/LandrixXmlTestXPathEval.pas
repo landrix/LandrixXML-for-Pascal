@@ -298,8 +298,9 @@ var
   SR: TSearchRec;
   Names: TStringList;
   I, Checked, CheckedMaps, CheckedArrays, CheckedJson, CheckedSerialize, CheckedParams: Integer;
-  CheckedAdaptive, CheckedSuppress, CheckedValues, CheckedCase, CheckedIetf: Integer;
+  CheckedAdaptive, CheckedSuppress, CheckedValues, CheckedCase, CheckedIetf, CheckedHof: Integer;
 begin
+  CheckedHof := 0;
   CheckedValues := 0;
   CheckedCase := 0;
   CheckedIetf := 0;
@@ -348,6 +349,8 @@ begin
         CheckedCase := RunFolder(Names[I])
       else if Names[I] = 'functions31' then
         CheckedIetf := RunFolder(Names[I])
+      else if Names[I] = 'hof' then
+        CheckedHof := RunFolder(Names[I])
       else
         RunFolder(Names[I]);
     { the deliberate differences from Saxon were checked (a missing
@@ -376,6 +379,9 @@ begin
     CheckEquals(12, CheckedCase, 'regexcase: the cases of ours.txt checked (mark regex-class-case)');
     CheckEquals(10, CheckedIetf, 'functions31: the cases of ours.txt checked (marks ietf-date-fraction, ' +
       'ietf-date-year-zero)');
+    CheckEquals(8, CheckedHof, 'hof: the cases of ours.txt checked (marks sort-key-function, ' +
+      'function-lookup-arity, function-lookup-current, function-lookup-focus, function-item-argument, ' +
+      'untyped-numeric-argument)');
   finally
     Names.Free;
   end;

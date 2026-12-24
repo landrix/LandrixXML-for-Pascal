@@ -323,7 +323,11 @@ var
 begin
   Actual := nil;
   if not FileExists(SuiteFile) then
+  begin
+    WriteLn('  Normalize.UnicodeSuite skipped: tests/data/unicode-suite/NormalizationTest.txt is missing ' +
+      '(tools/fetch-unicode-tests.py)');
     Exit;
+  end;
   for I := 0 to 4 do
     Columns[I] := '';
   Listed := nil;
