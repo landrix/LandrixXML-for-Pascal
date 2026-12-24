@@ -479,7 +479,8 @@ type
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     procedure ClearCurrentDateTime;
     { nesting of stylesheet and XPath user functions (default 500) and of
-      template calls (default 1000); deeper raises xecLimit }
+      template calls (default 1000); deeper raises FOER0000, for
+      MaxTemplateDepth with the code xecLimit, for MaxDepth with xecXslt }
     property MaxDepth: Integer read FMaxDepth write FMaxDepth;
     property MaxTemplateDepth: Integer read FMaxTemplateDepth write FMaxTemplateDepth;
     { the stack templates and functions may use, counted from the start of

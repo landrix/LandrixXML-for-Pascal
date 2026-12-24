@@ -68,7 +68,7 @@ Schematron and XSLT 3.0.
 | `LandrixXmlConvert` | `xs:*` value conversion |
 | `LandrixXmlDecimal` | exact `xs:decimal`/`xs:integer` arithmetic with Saxon-compatible division (first of the optional validation units; the units above do not use it) |
 | `LandrixXmlDouble` | `xs:double` and `xs:float` in software (IEEE 754 bit pattern, Saxon-compatible string value), optional validation unit |
-| `LandrixXmlRegex` | XSD and XPath regular expressions, linear-time matching, optional validation unit |
+| `LandrixXmlRegex` | XSD and XPath regular expressions, linear-time matching (an XPath pattern with a back-reference is matched by backtracking, with a step limit), optional validation unit |
 | `LandrixXmlUnicode` | Unicode 6.2.0 general categories, code point strings, optional validation unit |
 | `LandrixXmlNormalize` | Unicode normalization NFC, NFD, NFKC, NFKD and the exact check whether a text is normalized (Unicode 15.0.0), optional validation unit |
 | `LandrixXmlXsdTypes` | XML Schema simple types and facets, optional validation unit |
@@ -94,8 +94,7 @@ Free Pascal: `-Fusource -Fisource`).
 
 The examples below are taken from
 [examples/LandrixXmlExamples.dpr](examples/LandrixXmlExamples.dpr), which is
-compiled and run in CI (Free Pascal) and with the local compiler matrix
-before each release.
+compiled and run in CI (Free Pascal).
 
 ### Writing an invoice with the streaming writer
 
@@ -439,10 +438,16 @@ except
 end;
 ```
 
-Every error raises `ELandrixXmlError` with `Code` (`TLandrixXmlErrorCode`),
-`Line` and `Column` (1-based, 0 = unknown) and `Offset` (0-based byte offset
-in the original file, -1 = unknown). Messages are English diagnostics; use
-`Code` to react programmatically. A failed load leaves the document empty.
+Every error of the library raises `ELandrixXmlError` with `Code`
+(`TLandrixXmlErrorCode`), `Line` and `Column` (1-based, 0 = unknown) and
+`Offset` (0-based byte offset in the original file, -1 = unknown). Messages
+are English diagnostics; use `Code` to react programmatically. A failed
+load leaves the document empty. A file that cannot be opened, read or
+written is not such an error: `LoadFromFile`, `SaveToFile` and the other
+routines that take a file name let the exception of the RTL's file stream
+pass (`EFOpenError` and the like, which do not descend
+from `ELandrixXmlError`), so catch those as well where a file may be
+missing or locked.
 
 ## Strings
 
@@ -1438,7 +1443,10 @@ with a `.ours` file, see the list of Saxon differences below). Errors
 raise `ELandrixXmlXsltError` with the code in `XPathCode` (the local name
 of a W3C code; the EQName of a code the stylesheet gives itself in
 another namespace or in none, as for XPath above), the stylesheet module
-and the line of the instruction. An error the serializer reports while it
+and the line of the instruction. An output setting the serializer does
+not support (HTML version 4.0 or 4.01, for example) is raised as a plain
+`ELandrixXmlError` with `xecUnsupported`, the base class, without an
+`XPathCode`: catch the base class around a transformation. An error the serializer reports while it
 writes a result (an `SE` code) has no module and line (with the tree
 methods it is an `ELandrixXmlXPathError`, the parent class), and so has
 an error met while the items of the implicit principal result (the one
@@ -2550,8 +2558,7 @@ Differences from Xerces, also on purpose:
   `function-arity`, partial function application (`substring(?, 2)`,
   see below), the arrow operator (`$s => upper-case()`) and the
   higher-order functions `for-each`, `filter`, `fold-left`, `fold-right`,
-  `for-each-pair`, `sort` and `function-lookup` (see below); `apply`
-  is still to come.
+  `for-each-pair`, `sort`, `apply` and `function-lookup` (see below).
   A reference to a function that depends on the focus (`position#0`,
   `name#0`, `lang#1`) takes the focus when it is evaluated, as F&O 3.1
   says; an absent focus fails when the item is called (XPDY0002). The
@@ -3094,7 +3101,12 @@ Differences from Xerces, also on purpose:
   messages or warnings, or on the type of a result of another entry point
   than an initial function, which are not run, or an assertion on the
   namespace axis, which the library's XPath does not have; such a case
-  counts only if its other assertions pass). The assertions on the raw
+  counts only if its other assertions pass). The other 137 fail: 42 use
+  the namespace axis without the catalog saying so, 7 call
+  `fn:transform`, 49 give another result than the expected one (22 of
+  the failing cases are in the set `regex-classes`), and the rest raise
+  an error where none is expected (a DTD entity, a type such as
+  `xs:IDREFS`) or none where one is. The assertions on the raw
   result of an initial function (`assert-eq`, `assert-count`,
   `assert-deep-eq`, `assert-type`) are checked with `TransformToRaw`. The test set `unicode-90` is left out: its cases never pass
   the parameter the stylesheet needs. The passing cases are a baseline
@@ -3119,7 +3131,7 @@ Differences from Xerces, also on purpose:
   names the runtime. `tools/check-xerces-drift.py --jdk DIR` regenerates
   it with another JDK and reports what changed, so a new Java version
   that changes Xerces' results is noticed.
-- About 135 test cases with more than 9000 checks, including generated
+- About 400 test cases with more than 90,000 checks, including generated
   conversion cases with Python's `decimal` module as an independent oracle.
 - Real-world XRechnung, ZUGFeRD and GAEB files (kept locally, not in the
   repository) are round-tripped through the DOM, and damaged copies must be

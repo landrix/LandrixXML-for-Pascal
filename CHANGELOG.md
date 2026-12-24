@@ -74,6 +74,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Documentation: the README now says that a file that cannot be opened
+  raises the exception of the RTL's file stream (`EFOpenError`), not
+  `ELandrixXmlError`; that an XPath pattern with a back-reference is not
+  matched in linear time; that an output setting the serializer does
+  not support is a plain `ELandrixXmlError`; and it names the 137
+  failing cases of the W3C XSLT suite. `apply` is no longer listed as
+  missing, the size of the test runner is current (about 400 test
+  cases), and the comment on `MaxDepth` names the code it raises.
 - XML Schema validation: the memory of the collected errors is
   bounded. Every error keeps the path of its element, which names all
   ancestors, so an instance with a very long element name kept its size
