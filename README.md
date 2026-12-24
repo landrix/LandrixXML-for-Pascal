@@ -1544,9 +1544,10 @@ without such a comment and on a comment without an entry.
 
 - `xsl:analyze-string` has no current template rule, so `xsl:next-match`
   and `xsl:apply-imports` in it are `XTDE0560`; Saxon keeps the rule of
-  the template around it (mark `analyze-string-rule`).
+  the template around it (case `tests/data/xslt/saxon-analyze-string-rule`)
+  (mark `analyze-string-rule`).
 - `xsl:next-match` in the body of `xsl:key` is `XTDE0560`; Saxon runs it
-  (mark `key-rule`).
+  (case `tests/data/xslt/saxon-key-rule`) (mark `key-rule`).
 - `current()` in a pattern such as `.[current() instance of node()]` is
   the item the pattern is matched against (XSLT 3.0 section 20.4.1);
   with Saxon such a pattern matches nothing (case
@@ -1559,24 +1560,31 @@ without such a comment and on a comment without an entry.
   `static-copy-of`).
 - The computed name of `xsl:element` and `xsl:attribute` may have white
   space around it (`name="{' e '}"`, XSLT 2.0 erratum E2); Saxon reports
-  `XTDE0820` or `XTDE0850` (mark `computed-name-trim`).
+  `XTDE0820` or `XTDE0850` (cases `tests/data/xslt/saxon-computed-name-trim`
+  and `saxon-computed-attribute-trim`) (mark `computed-name-trim`).
 - `document()` with a second argument whose node has no base URI reads
   an absolute URI (and gives the empty sequence for the empty
-  sequence); Saxon reports `XTDE1162` for both (mark `document-base`).
+  sequence); Saxon reports `XTDE1162` for both (cases
+  `tests/data/xslt/saxon-document-base` and `saxon-document-base-absolute`)
+  (mark `document-base`).
 - An invalid value of a `cdata-section-elements` or other serialization
   attribute of `xsl:result-document` that is computed by an expression
   with a constant value (`"{'1bad'}"`) is `XTDE0030` when the
   instruction runs; Saxon reports `XTSE0020` when compiling (a literal
-  value is `XTSE0020` here too) (mark `constant-avt`).
+  value is `XTSE0020` here too; case `tests/data/xslt/saxon-constant-avt`)
+  (mark `constant-avt`).
 - Two `xsl:namespace-alias` of one import precedence for one namespace
   with different results are no error when an alias of a higher
   precedence replaces them; Saxon reports `XTSE0810` unless the higher
-  alias has the result of the first of them (mark `alias-precedence`).
+  alias has the result of the first of them (cases
+  `tests/data/xslt/saxon-alias-precedence` and `namespace-alias-override`)
+  (mark `alias-precedence`).
 - The document element of a simplified stylesheet module that is
   another XSLT element or an extension instruction is `XTSE0150`, where
   Saxon reports `XPST0010`; `xsl:use-when` on it is `XTSE0150` whatever
   its value, where Saxon accepts `true()` and reports `XPST0010` for
-  `false()` (mark `simplified-root`).
+  `false()` (cases `tests/data/xslt/saxon-simplified-root`, `-extension`,
+  `-use-when` and `-use-when-false`) (mark `simplified-root`).
 - Two zero-length strings before `xsl:on-empty` (`<xsl:sequence
   select="$p, $p"/>` with `$p` the string `''`) are vacuous items, so
   only the content of `xsl:on-empty` is written (XSLT 3.0 section 8.4.2;
