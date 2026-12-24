@@ -453,6 +453,14 @@ type
     FCache: TObject;
     { the node being computed for its entry, so that Eval does not look again }
     FBypass: Integer;
+    { the "and" or "or" that some or every is evaluating as its condition
+      (FLoopCache: the entry of its expression, FLoopBody: its node, -1 if
+      none) and the values of its operands that are the same for every
+      item of the loop, once they are known }
+    FLoopCache: TObject;
+    FLoopBody: Integer;
+    FLoopHave: array[0..1] of Boolean;
+    FLoopValue: array[0..1] of Boolean;
     { counts the events after which another evaluation may give another
       value: a tree AddDocument or AddTree numbered (parse-xml, a
       temporary tree of XSLT, a host function's tree) and a call of a
@@ -594,6 +602,8 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalAndOr(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    function LoopOperand(Index, Which: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence): Boolean;
     procedure EvalGeneralCompare(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalOperator(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1169,6 +1179,12 @@ type
       value (-1 if the step is not one) }
     KeyAttribute: array of Integer;
     KeyValue: array of Integer;
+    { an "and" or "or" that is the condition of some or every: bit 0 if
+      its left operand depends neither on a local variable or current()
+      nor on a nondeterministic or dynamic call (the same value for every
+      item of the loop),
+      bit 1 for the right operand; 0 for every other node }
+    LoopFree: array of Byte;
   end;
 
   { The element children of one parent with one name, by the value of one
@@ -2198,6 +2214,7 @@ begin
   FCaches := TObjectList.Create(True);
   FKeyIndexes := TObjectList.Create(True);
   FBypass := -1;
+  FLoopBody := -1;
   FIdentity := TInterfacedObject.Create;
   FContextIdentity := TInterfacedObject.Create;
 end;
@@ -2555,6 +2572,23 @@ begin
   for I := 0 to Count - 1 do
     FindKey(Expr.NodeArray, I, FGlobalCount, Expr.FirstLocalSlot, KeyFree, KeyRooted, C.KeyAttribute[I],
       C.KeyValue[I]);
+  SetLength(C.LoopFree, Count);
+  for I := 0 to Count - 1 do
+    C.LoopFree[I] := 0;
+  for I := 0 to Count - 1 do
+    if (Expr.NodeArray[I].Kind in [xakSome, xakEvery]) and (Length(Expr.NodeArray[I].Children) > 0) then
+    begin
+      J := Expr.NodeArray[I].Children[Integer(High(Expr.NodeArray[I].Children))];
+      if (Expr.NodeArray[J].Kind in [xakAnd, xakOr]) and (Length(Expr.NodeArray[J].Children) = 2) then
+      begin
+        if Dependencies(Expr.NodeArray, Expr.NodeArray[J].Children[0], FGlobalCount, Expr.FirstLocalSlot, KeyFree,
+          KeyRooted) * [xdOther, xdVolatile] = [] then
+          C.LoopFree[J] := 1;
+        if Dependencies(Expr.NodeArray, Expr.NodeArray[J].Children[1], FGlobalCount, Expr.FirstLocalSlot, KeyFree,
+          KeyRooted) * [xdOther, xdVolatile] = [] then
+          C.LoopFree[J] := C.LoopFree[J] or 2;
+      end;
+    end;
   FCacheTable[H] := C;
   Result := C;
   { at most half full; the entries of a freed expression stay (an
@@ -5863,6 +5897,52 @@ begin
     Result := SequenceBoolean(V);
 end;
 
+{ Whether a predicate consists of variables, number literals and
+  arithmetic on them only ($i, $i + 1): its value is the same for every
+  item, and so are its errors. }
+function FocusFreeNumber(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
+var
+  J: Integer;
+begin
+  Result := Nodes[Index].Kind in [xakVariable, xakInteger, xakDecimal, xakDouble];
+  if Result or not (Nodes[Index].Kind in [xakArithmetic, xakNegate, xakUnaryPlus]) then
+    Exit;
+  Result := Length(Nodes[Index].Children) > 0;
+  J := 0;
+  while Result and (J < Length(Nodes[Index].Children)) do
+  begin
+    Result := FocusFreeNumber(Nodes, Nodes[Index].Children[J]);
+    Inc(J);
+  end;
+end;
+
+{ The position from 1 to Count a number is equal to; 0 if it is none
+  (a fraction, NaN, out of range). }
+function PositionOfNumber(const Item: TLandrixXmlXPathItem; Count: Integer): Integer;
+var
+  Lo, Hi, Mid: Integer;
+  Below: Boolean;
+begin
+  Lo := 1;
+  Hi := Count;
+  while Lo < Hi do
+  begin
+    Mid := Lo + (Hi - Lo) div 2;
+    if Item.Kind in [xikDouble, xikFloat] then
+      Below := LandrixXmlDoubleCompare(LandrixXmlDoubleFromInt64(Mid), ItemDouble(Item)) < 0
+    else
+      Below := LandrixXmlDecimalCompare(LandrixXmlDecimalFromInt64(Mid), ItemDecimal(Item)) < 0;
+    if Below then
+      Lo := Mid + 1
+    else
+      Hi := Mid;
+  end;
+  if (Count > 0) and NumericEqualsInteger(Item, Lo) then
+    Result := Lo
+  else
+    Result := 0;
+end;
+
 { The position a predicate asks for as an integer literal ([2]); 0 if
   it is none. }
 function LiteralPosition(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Int64;
@@ -5977,7 +6057,7 @@ function TLandrixXmlXPathEvaluator.ApplyPredicates(const Predicates: array of In
 var
   P, I, Pos, Size, FailAt, Before: Integer;
   K: Int64;
-  Current, Next: TLandrixXmlXPathSequence;
+  Current, Next, Value: TLandrixXmlXPathSequence;
   Keep, Pattern, Final, Own: Boolean;
   Ctx: TLandrixXmlXPathSequence;
 begin
@@ -6029,6 +6109,25 @@ begin
           Current := Next;
           Continue;
         end;
+      end;
+      { [$i], [$i + 1] outside a pattern: evaluated once, as its value
+        does not depend on the item (a loop over a long sequence, such
+        as $digits[$i + 1] for every $i, would take quadratic time) }
+      if not Pattern and (Current.Count > 0) and FocusFreeNumber(FNodes, Predicates[P]) then
+      begin
+        Ctx := SingleSeq(Current.Items[0]);
+        Value := Eval(Predicates[P], Current.Items[0].Node, 1, Current.Count, Ctx);
+        if (Value.Count = 1) and IsNumeric(Value.Items[0].Kind) then
+        begin
+          Pos := PositionOfNumber(Value.Items[0], Current.Count);
+          Next := LandrixXmlXPathEmpty;
+          if Pos > 0 then
+            LandrixXmlXPathAppend(Next, Current.Items[Pos - 1]);
+          Current := Next;
+        end
+        else if not SequenceBoolean(Value) then
+          Current := LandrixXmlXPathEmpty;
+        Continue;
       end;
       Next := LandrixXmlXPathEmpty;
       Size := Current.Count;
@@ -7521,9 +7620,41 @@ procedure TLandrixXmlXPathEvaluator.EvalForSomeEvery(Index: Integer; Context: In
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
   Left: Boolean;
+  Body, SavedBody: Integer;
+  SavedCache: TObject;
+  SavedHave, SavedValue: array[0..1] of Boolean;
 begin
   Output := LandrixXmlXPathEmpty;
-  Left := EvalQuantified(Index, 0, Context, Position, Size, ContextItem, FNodes[Index].Kind, Output);
+  Body := FNodes[Index].Children[Integer(High(FNodes[Index].Children))];
+  if (FNodes[Index].Kind in [xakSome, xakEvery]) and (FCache <> nil) and
+    (TExpressionCache(FCache).LoopFree[Body] <> 0) then
+  begin
+    { the operands of the condition that do not depend on the items are
+      evaluated once for the whole loop (see LoopOperand); a loop around
+      this one keeps its own values }
+    SavedCache := FLoopCache;
+    SavedBody := FLoopBody;
+    SavedHave[0] := FLoopHave[0];
+    SavedHave[1] := FLoopHave[1];
+    SavedValue[0] := FLoopValue[0];
+    SavedValue[1] := FLoopValue[1];
+    FLoopCache := FCache;
+    FLoopBody := Body;
+    FLoopHave[0] := False;
+    FLoopHave[1] := False;
+    try
+      Left := EvalQuantified(Index, 0, Context, Position, Size, ContextItem, FNodes[Index].Kind, Output);
+    finally
+      FLoopCache := SavedCache;
+      FLoopBody := SavedBody;
+      FLoopHave[0] := SavedHave[0];
+      FLoopHave[1] := SavedHave[1];
+      FLoopValue[0] := SavedValue[0];
+      FLoopValue[1] := SavedValue[1];
+    end;
+  end
+  else
+    Left := EvalQuantified(Index, 0, Context, Position, Size, ContextItem, FNodes[Index].Kind, Output);
   case FNodes[Index].Kind of
     xakSome:
       Output := BooleanSeq(Left);
@@ -7614,6 +7745,29 @@ begin
     Output := Eval(FNodes[Index].Children[2], Context, Position, Size, ContextItem);
 end;
 
+{ The effective boolean value of operand Which (0 left, 1 right) of the
+  condition of the some or every being evaluated. An operand that is the
+  same for every item is evaluated when it is first needed and kept for
+  the loop; one that raises an error is evaluated again, so the error
+  comes where it came before. }
+function TLandrixXmlXPathEvaluator.LoopOperand(Index, Which: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence): Boolean;
+begin
+  if (FCache <> FLoopCache) or (TExpressionCache(FLoopCache).LoopFree[Index] and (1 shl Which) = 0) then
+  begin
+    Result := SequenceBoolean(Eval(FNodes[Index].Children[Which], Context, Position, Size, ContextItem));
+    Exit;
+  end;
+  if not FLoopHave[Which] then
+  begin
+    Result := SequenceBoolean(Eval(FNodes[Index].Children[Which], Context, Position, Size, ContextItem));
+    { a loop inside the operand has restored these fields }
+    FLoopValue[Which] := Result;
+    FLoopHave[Which] := True;
+  end;
+  Result := FLoopValue[Which];
+end;
+
 procedure TLandrixXmlXPathEvaluator.EvalAndOr(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
@@ -7633,7 +7787,10 @@ begin
   ErrMsg := '';
   ErrLib := xecXPath;
   try
-    Left := SequenceBoolean(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));
+    if Index = FLoopBody then
+      Left := LoopOperand(Index, 0, Context, Position, Size, ContextItem)
+    else
+      Left := SequenceBoolean(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));
   except
     on E: ELandrixXmlXPathError do
     begin
@@ -7660,7 +7817,10 @@ begin
     Output := BooleanSeq(Left);
     Exit;
   end;
-  Right := SequenceBoolean(Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem));
+  if Index = FLoopBody then
+    Right := LoopOperand(Index, 1, Context, Position, Size, ContextItem)
+  else
+    Right := SequenceBoolean(Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem));
   if LeftError <> nil then
   begin
     if Right = (FNodes[Index].Kind = xakOr) then

@@ -74,6 +74,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XPath: two expressions of the e-invoice rules took quadratic time on
+  a long value, so a small document could keep a validation busy for
+  minutes. A predicate made of variables and numbers only, such as
+  `$digits[$i + 1]` in a loop over `$i` (the check digit of a GLN in
+  the Peppol rules), was evaluated for every item of the sequence; it
+  is now evaluated once and the item taken by its position (an endpoint
+  identifier of 8,000 digits: 0.3 s, was 270 s). In `some` and `every`,
+  an operand of the `and` or `or` in the condition that depends on no
+  local variable was evaluated for every item of the loop; it is now
+  evaluated once per loop, when it is first needed (rule BR-DE-18 of
+  XRechnung with a payment terms note of 4,000 lines: 0.5 s, was 254 s).
 - Schematron: the memory of the results is bounded. Each result keeps
   its location, a path that names every ancestor with its namespace
   URI, so a small document with a long namespace URI and deep nesting

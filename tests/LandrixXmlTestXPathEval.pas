@@ -970,6 +970,40 @@ begin
     CheckEqualsStr('4', Again(0), 'the number 2, after binding the global again');
     Evaluator.BindLazy(N, One, 0);
     CheckEqualsStr('1 2 3', Again(0), 'the number 1');
+    { a predicate of variables and numbers only is evaluated once }
+    CheckEqualsStr('2', Run('(//a)[$n + 1]/@k', 0), 'a variable plus a number');
+    CheckEqualsStr('3', Run('(//a)[$n + 2e0]/@k', 0), 'a double position');
+    CheckEqualsStr('4', Run('(//a)[2 * ($n + $n)]/@k', 0), 'arithmetic on variables');
+    CheckEqualsStr('', Run('(//a)[$n + 0.5]/@k', 0), 'a fraction is no position');
+    CheckEqualsStr('', Run('(//a)[$n * 5]/@k', 0), 'a position after the last item');
+    CheckEqualsStr('', Run('(//a)[-$n]/@k', 0), 'a negative position');
+    CheckEqualsStr('', Run('(//a)[$n - 1]/@k', 0), 'the position 0');
+    CheckEqualsStr('', Run('(//a)[$n + 0e0 div 0e0]/@k', 0), 'NaN is no position');
+    CheckEqualsStr('', Run('(//a)[$n * 1e300 * 1e300]/@k', 0), 'INF is no position');
+    CheckEqualsStr('1 2 3', Run('//a[+$n]/@k', 0), 'on a step, per parent');
+    CheckEqualsStr('1 2 3 4', Run('for $i in 0 to 3 return (//a)[$i + 1]/@k', 0), 'a loop over the positions');
+    CheckEqualsStr('4 3 2 1', Run('for $i in 1 to 4 return (//a)[5 - $i]/@k', 0), 'the positions backwards');
+    CheckEqualsStr('0', Run('count(()[$n div 0])', 0), 'not evaluated for an empty input');
+    { an operand of the condition of some or every that is the same for
+      every item is evaluated once for the loop, not once for all loops }
+    CheckEqualsStr('true', Run('every $x in (1, 2, 3) satisfies $x > 0 and count(//a) = 4', 0), 'every, and');
+    CheckEqualsStr('false', Run('every $x in (1, 2, 3) satisfies $x > 0 and count(//a) = 5', 0), 'every, false');
+    CheckEqualsStr('true', Run('some $x in (1, 2, 3) satisfies count(//a) = 5 or $x = 3', 0), 'some, or');
+    CheckEqualsStr('false', Run('some $x in (1, 2, 3) satisfies count(//a) = 4 and $x = 4', 0), 'some, and');
+    CheckEqualsStr('3 4', Run('//a[every $x in (1, 2) satisfies $x > 0 and @k > 2]/@k', 0),
+      'the operand has the focus of each item of the predicate');
+    CheckEqualsStr('1 2', Run('//a[some $x in (1, 2) satisfies @k < 3 and $x = 2]/@k', 0), 'the left operand too');
+    CheckEqualsStr('true', Run('every $x in //a satisfies (some $y in //a satisfies $y is $x and count(//b) = 1) ' +
+      'and count(//a) = 4', 0), 'a loop in the operand of a loop');
+    CheckEqualsStr('false', Run('some $x in //a satisfies (some $y in //a satisfies $y is $x and count(//b) = 1) ' +
+      'and count(//a) = 5', 0), 'the loop inside does not leave its value to the loop around');
+    CheckEqualsStr('false', Run('every $x in (1, 2) satisfies $x > 0 and (some $y in //a satisfies $y/@k = 4 and ' +
+      'count(//a) = 5)', 0), 'a loop inside the operand that is kept');
+    CheckEqualsStr('2 3', Run('for $k in (2, 3) return //a[every $x in (1, 2) satisfies $x > 0 and @k = $k]/@k', 0),
+      'an operand with a variable of a loop around is evaluated every time');
+    CheckEqualsStr('false', Run('every $x in (1, 2) satisfies $x > 5 and //a[1]/@k idiv 0 = 1', 0),
+      'the failing operand is not needed');
+    CheckEqualsStr('false', Run('some $x in () satisfies $x and //a[1]/@k idiv 0 = 1', 0), 'no item');
     { the focus and current() are never kept }
     B := Tree.NextSibling[Tree.FirstChild(Tree.DocumentElement)];
     A := Tree.FirstChild(B);
