@@ -63,7 +63,9 @@
   Order of date and time values as in XML Schema 1.0, 3.2.7.4: a value
   without time zone lies somewhere between +14:00 and -14:00, so it is
   only ordered against a value with time zone if they are more than 14
-  hours apart; otherwise a range facet fails. }
+  hours apart; otherwise a range facet fails. The types without a year
+  (gMonthDay, gDay, gMonth) are ordered as Xerces does instead (see
+  CompareWithoutYear). }
 
 unit LandrixXmlXsdTypes;
 

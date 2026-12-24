@@ -235,16 +235,15 @@ type
     FCurrentDateTime: TLandrixXmlXsdDateTime;
     FHasCurrentDateTime: Boolean;
     { the rules that matched, for SVRL: fired (else suppressed by an
-      earlier rule of the pattern), pattern, rule and node }
+      earlier rule of the pattern), pattern and rule }
     FEventCount: Integer;
     FEventFired: array of Boolean;
     FEventPatterns: TLandrixXmlXPathIntArray;
     FEventRules: TLandrixXmlXPathIntArray;
-    FEventNodes: TLandrixXmlXPathIntArray;
     { set while validating: the pattern and the event results belong to }
     FCurrentPattern: Integer;
     FCurrentEvent: Integer;
-    procedure AddEvent(Fired: Boolean; Pattern, Rule, Node: Integer);
+    procedure AddEvent(Fired: Boolean; Pattern, Rule: Integer);
     procedure ClearResults;
     procedure SetImplicitTimeZone(Value: Integer);
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
@@ -1640,7 +1639,7 @@ begin
           Continue;
         RuleIndex := LinkRule[First[Node]];
         Rule := TLandrixXmlSchematronRule(Pattern.Rules[RuleIndex]);
-        AddEvent(True, P, RuleIndex, Node);
+        AddEvent(True, P, RuleIndex);
         FCurrentEvent := FEventCount - 1;
         if FRecordFiredRules then
         begin
@@ -1690,7 +1689,7 @@ begin
         Link := LinkNext[First[Node]];
         while Link >= 0 do
         begin
-          AddEvent(False, P, LinkRule[Link], Node);
+          AddEvent(False, P, LinkRule[Link]);
           Link := LinkNext[Link];
         end;
       end;
@@ -1717,19 +1716,17 @@ begin
   FFiredBytes := 0;
 end;
 
-procedure TLandrixXmlSchematronValidator.AddEvent(Fired: Boolean; Pattern, Rule, Node: Integer);
+procedure TLandrixXmlSchematronValidator.AddEvent(Fired: Boolean; Pattern, Rule: Integer);
 begin
   if FEventCount = Length(FEventPatterns) then
   begin
     SetLength(FEventFired, 2 * FEventCount + 64);
     SetLength(FEventPatterns, 2 * FEventCount + 64);
     SetLength(FEventRules, 2 * FEventCount + 64);
-    SetLength(FEventNodes, 2 * FEventCount + 64);
   end;
   FEventFired[FEventCount] := Fired;
   FEventPatterns[FEventCount] := Pattern;
   FEventRules[FEventCount] := Rule;
-  FEventNodes[FEventCount] := Node;
   Inc(FEventCount);
 end;
 

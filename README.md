@@ -2393,7 +2393,8 @@ both the mark and an entry here):
   covers this; in the source code the mark reads `Xerces deviation, not in
   the test suite`).
 - `xsi:schemaLocation` and `xsi:noNamespaceSchemaLocation` hints in
-  documents are never read: the schema is the one given to the loader, as
+  documents are checked against their types (an anyURI and a list of
+  anyURI) but never followed: the schema is the one given to the loader, as
   with a preloaded schema in Xerces (the setup of the KoSIT validator), so
   tests that rely on hints fail (`schA1`, `ctL021`, `attgD034`,
   `particlesB013`, ElemDecl `targetNS00101m1_p`,
