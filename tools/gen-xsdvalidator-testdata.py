@@ -30,6 +30,7 @@ import os
 import random
 import subprocess
 import sys
+import xercesjdk
 import tempfile
 import xml.dom.minidom
 
@@ -126,6 +127,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--mutations", type=int, default=40)
     args = ap.parse_args()
+    xercesjdk.check(args.java)
     cases = [c for c in sorted(os.listdir(DATA)) if c != "edge"]
     cases += ["edge/" + c for c in sorted(os.listdir(os.path.join(DATA, "edge")))]
     for case in cases:

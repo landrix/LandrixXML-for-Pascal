@@ -34,6 +34,7 @@ import os
 import random
 import subprocess
 import sys
+import xercesjdk
 import tempfile
 import saxonjar
 
@@ -202,6 +203,7 @@ def main():
     ap.add_argument("--saxon", required=True)
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
+    xercesjdk.check(args.java)
     saxonjar.check(args.saxon)
     cases = build(args.seed)
     # results may contain line breaks (replace); evaluate one per line by

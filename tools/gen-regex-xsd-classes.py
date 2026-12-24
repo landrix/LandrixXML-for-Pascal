@@ -35,6 +35,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import xercesjdk
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -172,6 +173,7 @@ def main():
     if a.ucd15 and a.ucd31:
         write_inc(a.ucd15, a.ucd31)
     if a.java and a.javac:
+        xercesjdk.check(a.java)
         write_data(a.java, a.javac)
 
 

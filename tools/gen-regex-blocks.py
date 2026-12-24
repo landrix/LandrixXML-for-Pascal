@@ -33,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+import xercesjdk
 import tempfile
 import saxonjar
 
@@ -255,6 +256,7 @@ def main():
     ap.add_argument("--blocks", required=True)
     ap.add_argument("--check")
     args = ap.parse_args()
+    xercesjdk.check(args.java)
     saxonjar.check(args.saxon)
     names, bounds = read_candidates(args.blocks)
     print("%d candidate names, %d boundaries" % (len(names), len(bounds)))
@@ -266,8 +268,11 @@ def main():
     if args.check:
         if check(xpath, args.check):
             sys.exit("check failed: the XPath table differs from %s; %s not written" % (args.check, OUT))
-    jver = subprocess.run([args.java, "-version"], capture_output=True, encoding="utf-8",
-                          errors="replace").stderr.splitlines()[0]
+    # the version line of java -version (other lines may come first, such
+    # as "Picked up JAVA_TOOL_OPTIONS")
+    jlines = subprocess.run([args.java, "-version"], capture_output=True, encoding="utf-8",
+                            errors="replace").stderr.splitlines()
+    jver = next((line for line in jlines if " version " in line), jlines[0])
     lines = ["{ LandrixXml - dependency-free XML library for Delphi and Free Pascal.", "",
              "  Copyright (c) 2026 Landrix Software",
              "  Licensed under the MIT License. See the LICENSE file in the project root",

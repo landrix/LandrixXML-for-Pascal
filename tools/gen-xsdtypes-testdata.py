@@ -27,6 +27,7 @@ import os
 import random
 import subprocess
 import sys
+import xercesjdk
 import tempfile
 from xml.sax.saxutils import escape
 
@@ -327,6 +328,7 @@ def main():
     ap.add_argument("--classes", required=True, help="folder with the compiled XsdOracle class")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
+    xercesjdk.check(args.java)
     rng = random.Random(args.seed)
     cases = []
     for tid, _, _ in TYPES:

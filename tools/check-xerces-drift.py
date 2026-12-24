@@ -9,7 +9,7 @@ Mustang validators move to another Java version:
 In a temporary git worktree of HEAD (the working tree is not touched) it
 compiles tools/XsdOracle.java with that JDK, reruns the generators that
 ask the JDK (xsdtypes, xsdvalidator, xsdcontent with the UPA models, the
-character classes of patterns), checks tests/data/xsdschema/rules.txt
+all groups and the substitution groups, the character classes of patterns), checks tests/data/xsdschema/rules.txt
 (tools/check-xsdrules.py) and, if given, regenerates the KoSIT reference,
 the regex block table and the regex cases (--saxon); then it
 reports every file that came out differently. --in-place runs in the
@@ -28,33 +28,11 @@ import subprocess
 import sys
 import tempfile
 import saxonjar
+import xercesjdk
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECORD = os.path.join("tests", "data", "xerces-oracle.txt")
 EXE = ".exe" if os.name == "nt" else ""
-
-
-def runtime(java):
-    p = subprocess.run([java, "-XshowSettings:properties", "-version"], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
-    props = {}
-    for line in p.stderr.splitlines():
-        line = line.strip()
-        if " = " in line:
-            key, value = line.split(" = ", 1)
-            props[key] = value
-    return "%s (%s)" % (props.get("java.runtime.version", "?"), props.get("java.vendor", "?"))
-
-
-def recorded():
-    path = os.path.join(ROOT, RECORD)
-    if not os.path.exists(path):
-        return None
-    with open(path, encoding="ascii") as f:
-        for line in f:
-            if line.startswith("runtime "):
-                return line[len("runtime "):].strip()
-    return None
 
 
 def snapshot(tree):
@@ -109,8 +87,10 @@ def main():
             setattr(args, name, os.path.abspath(getattr(args, name)))
     java = os.path.join(args.jdk, "bin", "java" + EXE)
     javac = os.path.join(args.jdk, "bin", "javac" + EXE)
-    current = runtime(java)
-    before = recorded()
+    current = xercesjdk.runtime(java)
+    before = xercesjdk.recorded()
+    # the steps run the generators with this JDK on purpose
+    os.environ[xercesjdk.OVERRIDE] = "1"
     print("runtime of the committed data: %s" % (before or "not recorded"))
     print("runtime checked now:           %s" % current)
     tmp = tempfile.mkdtemp(prefix="xerces-drift-")
@@ -130,6 +110,9 @@ def main():
         ok &= run("content models", [py, "tools/gen-xsdcontent-testdata.py"] + oracle, tree)
         ok &= run("Unique Particle Attribution", [py, "tools/gen-xsdcontent-testdata.py", "--upa", "1200"] + oracle,
                   tree)
+        # the counts all.txt and subst.txt were made with
+        ok &= run("all groups", [py, "tools/gen-xsdcontent-testdata.py", "--all", "300"] + oracle, tree)
+        ok &= run("substitution groups", [py, "tools/gen-xsdcontent-testdata.py", "--subst", "700"] + oracle, tree)
         ok &= run("schema rules", [py, "tools/check-xsdrules.py"] + oracle, tree)
         ok &= run("pattern classes", [py, "tools/gen-regex-xsd-classes.py", "--java", java, "--javac", javac], tree)
         if args.kosit_jar:

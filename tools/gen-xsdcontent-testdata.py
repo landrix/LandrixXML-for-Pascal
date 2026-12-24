@@ -35,7 +35,8 @@ verdict is "ok" or "cos-nonambig:X|Y" with the two particles Xerces names
 With --all N it writes tests/data/xsdcontent/all.txt instead, in the
 format of cases.txt: N random all groups (A(...), elements a to f that
 occur at most once, the group itself optional or not) and child sequences
-in any order, with missing, repeated and unknown elements.
+in any order, with missing, repeated and unknown elements. The committed
+file was made with --all 300.
 
 With --subst N it writes tests/data/xsdcontent/subst.txt instead, in the
 format of cases.txt: N random models whose elements refer to global
@@ -44,7 +45,8 @@ x and y are members of a, z of y and so of a, w of b; c has none), and
 child sequences that use the members too. A model the JDK rejects for
 Unique Particle Attribution gives one line
   model  #upa  cos-nonambig:X|Y
-with the two particles Xerces names.
+with the two particles Xerces names. The committed file was made with
+--subst 700.
 
 The files are committed; rerun this script only when the set changes.
 """
@@ -55,6 +57,7 @@ import random
 import re
 import subprocess
 import sys
+import xercesjdk
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -332,6 +335,7 @@ def main():
     ap.add_argument("--subst", type=int, default=0,
                     help="write subst.txt with this many models with substitution groups")
     args = ap.parse_args()
+    xercesjdk.check(args.java)
     if args.subst:
         main_subst(args)
         return
