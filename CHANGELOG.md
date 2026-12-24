@@ -111,6 +111,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT: `xsl:number` rejected every `format` with a character outside
+  ASCII as unsupported, also when it was only punctuation around or
+  between the tokens (`format="§ 1"`, `"«1–a»"`, `"1°"`), and the error had
+  no code. Such characters are punctuation of the format now, as the
+  ASCII ones (case `tests/data/xslt/number-format-punctuation`, checked
+  with Saxon). Only a format token of letters or digits outside ASCII
+  (Greek, Arabic-Indic digits) is still unsupported; the error is
+  `FOER0000` with the position of the instruction.
+
 - Documentation: the README now says that a file that cannot be opened
   raises the exception of the RTL's file stream (`EFOpenError`), not
   `ELandrixXmlError`; that an XPath pattern with a back-reference is not

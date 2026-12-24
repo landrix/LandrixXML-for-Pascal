@@ -9134,7 +9134,10 @@ var
   Tokens, Seps: TLandrixXmlUtf8Array;
   Prefix, Suffix, Sep, Token: TLandrixXmlUtf8;
   I, Start, K: Integer;
+  Points: TLandrixXmlCodePoints;
 
+  { the bytes of a character outside ASCII are no token characters: it is
+    punctuation (checked below) }
   function Alnum(C: AnsiChar): Boolean;
   begin
     Result := C in ['0'..'9', 'A'..'Z', 'a'..'z'];
@@ -9145,10 +9148,15 @@ begin
   Seps := nil;
   Prefix := '';
   Suffix := '';
-  for I := 1 to Length(Format) do
-    if Ord(Format[I]) >= $80 then
-      raise ELandrixXmlError.CreateCode(xecUnsupported, 'XSLT: an xsl:number format with characters ' +
-        'other than ASCII is not supported');
+  { a letter or digit outside ASCII would be (part of) a format token
+    (XSLT 3.0 12.4: the categories Nd, Nl, No, Lu, Ll, Lt, Lm, Lo); the
+    other characters outside ASCII are punctuation like the ASCII ones }
+  Points := LandrixXmlUtf8ToCodePoints(Format);
+  for I := 0 to Integer(High(Points)) do
+    if (Points[I] >= $80) and
+      (LandrixXmlUnicodeCategory(Points[I]) in LandrixXmlCategoriesL + LandrixXmlCategoriesN) then
+      raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'an xsl:number format token with ' +
+        'letters or digits other than ASCII is not supported', 0, 0);
   I := 1;
   while (I <= Length(Format)) and not Alnum(Format[I]) do
     Inc(I);

@@ -549,7 +549,9 @@ level, the last one for the further levels, also with `value`;
 integers included, `XTDE0030` for a computed one; a number that
 `start-at` moves below 0 is written as the plain integer, as in Saxon:
 case `tests/data/xslt/number-start-at`; an integer beyond 32 bits is
-rejected as unsupported),
+rejected as unsupported, and so is a format token of letters or digits
+outside ASCII, while other characters outside ASCII are punctuation of
+the format),
 `xsl:function`, `xsl:for-each-group` (with `composite="yes"` the whole
 value of `group-by` or `group-adjacent` is one grouping key, the empty
 sequence too, and `current-grouping-key()` gives the sequence; two keys
