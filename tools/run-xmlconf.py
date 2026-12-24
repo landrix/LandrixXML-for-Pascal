@@ -34,8 +34,16 @@ xmlts20130923.tar.gz was recorded); instead the extracted catalogs are
 checked against CATALOG_SHA256, a missing test file is a failure, and the
 number of applicable tests must be EXPECTED_TESTS.
 
+Baseline: tests/data/xmlconf-baseline.txt lists the tests that pass (one
+ID per line). A test of the baseline that no longer passes fails the run,
+also when it only moves into a deviation category; a missing baseline
+file fails the run too. After an improvement: --update-baseline and
+commit the file (refused while a baseline test is worse, unless
+--force-baseline).
+
 Usage:
   python tools/run-xmlconf.py [--exe PATH] [--verbose] [--timeout SECONDS]
+                              [--update-baseline [--force-baseline]]
 Build the helper first, e.g.
   ./tools/build.ps1 fpc322-win64 -Program tests/LandrixXmlConformance.dpr -NoRun
 Exit code: 0 if there are no unexplained failures; a crash, a non-zero exit
@@ -60,6 +68,7 @@ import xml.parsers.expat
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE_DIR = os.path.join(ROOT, "tests", "data", "xmlconf-suite")
 SUITE = os.path.join(SUITE_DIR, "xmlconf")
+BASELINE = os.path.join(ROOT, "tests", "data", "xmlconf-baseline.txt")
 URL = "https://www.w3.org/XML/Test/xmlts20130923.tar.gz"
 # SHA-256 over xmlconf.xml and the catalogs it includes (see catalog_digest)
 CATALOG_SHA256 = "639df6268c1f43a0c39051c55f17536de5fbf41dcf563cfd2e7fa0aa9ba70cae"
@@ -284,6 +293,9 @@ def main():
                            "LandrixXmlConformance" + (".exe" if os.name == "nt" else ""))
     ap.add_argument("--exe", default=default)
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--update-baseline", action="store_true")
+    ap.add_argument("--force-baseline", action="store_true",
+                    help="with --update-baseline: write it even if baseline tests got worse")
     ap.add_argument("--timeout", type=int, default=1800,
                     help="seconds for the helper run over the whole suite")
     args = ap.parse_args()
@@ -368,6 +380,46 @@ def main():
     if total != EXPECTED_TESTS:
         print("FAIL %d applicable tests, expected %d" % (total, EXPECTED_TESTS))
         failures += 1
+    # the baseline: what passed must still pass (a deviation category
+    # would otherwise excuse a test that got worse)
+    passing = sorted(t["ID"] for t, _ in cats.get("pass", []))
+    category = {}
+    for cat in sorted(cats):
+        if cat != "pass" and not cat.startswith("info:"):
+            for t, _ in cats[cat]:
+                category.setdefault(t["ID"], cat)
+    if len(set(passing)) != len(passing):
+        print("FAIL test IDs are not unique: the baseline cannot name them")
+        failures += 1
+    base = None
+    if os.path.isfile(BASELINE):
+        with open(BASELINE, encoding="utf-8") as f:
+            base = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+    worse = []
+    if base is None:
+        if not args.update_baseline:
+            print("FAIL baseline %s is missing (--update-baseline writes it)" % os.path.relpath(BASELINE, ROOT))
+            failures += 1
+    else:
+        now = set(passing)
+        worse = [i for i in base if i not in now]
+        better = len(now - set(base))
+        for i in worse:
+            print("WORSE %s: %s (baseline pass)" % (i, category.get(i, "not run")))
+        print("baseline: %d tests, %d worse, %d better" % (len(base), len(worse), better))
+        if worse and not (args.update_baseline and args.force_baseline):
+            failures += len(worse)
+    if args.update_baseline:
+        if worse and not args.force_baseline:
+            print("baseline not written: %d baseline tests got worse (--force-baseline writes it anyway)" % len(worse))
+        elif problem or total != EXPECTED_TESTS:
+            print("baseline not written: the run is not complete")
+        else:
+            with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
+                f.write("# W3C XML conformance suite: the tests that pass (tools/run-xmlconf.py)\n")
+                for i in passing:
+                    f.write(i + "\n")
+            print("baseline written: %d passing tests" % len(passing))
     for cat in sorted(cats):
         if cat.startswith("FAIL") or (args.verbose and cat != "pass"):
             print()

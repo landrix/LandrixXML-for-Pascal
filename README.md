@@ -2392,7 +2392,10 @@ Differences from Xerces, also on purpose:
 - The [W3C XML conformance test suite](https://www.w3.org/XML/Test/) is
   run with `tools/run-xmlconf.py` and cross-checked against Python's expat:
   1965 applicable tests, 1482 pass, 0 unexplained failures; the rest are
-  the documented DTD and encoding decisions. Every accepted test document
+  the documented DTD and encoding decisions. The passing tests are a
+  baseline (`tests/data/xmlconf-baseline.txt`): one that no longer
+  passes fails the run, also when it would fall under one of those
+  decisions. Every accepted test document
   is also written back through the writer and through the DOM and must
   read back unchanged.
 - The [W3C XPath/XQuery test suite QT3](https://github.com/w3c/qt3tests)
