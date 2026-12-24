@@ -1,0 +1,182 @@
+int [07]: 7
+int [1e0]: ERR FORG0001
+int [9e0]: ERR FORG0001
+int [7.0]: 7
+int [7.5]: 
+int [+7]: 7
+int [ 7 ]: 7
+int []: ERR FORG0001
+int [INF]: ERR FORG0001
+int [NaN]: ERR FORG0001
+int [x]: ERR FORG0001
+int [9]: 9
+int [7]: 7
+none [07]: 
+none [1e0]: 
+none [9e0]: 
+none [7.0]: 
+none [7.5]: 
+none [+7]: 
+none [ 7 ]: 
+none []: 
+none [INF]: 
+none [NaN]: 
+none [x]: 
+none [9]: 
+none [7]: 
+intdbl [07]: 7
+intdbl [1e0]: ERR FORG0001
+intdbl [9e0]: ERR FORG0001
+intdbl [7.0]: 7
+intdbl [7.5]: 
+intdbl [+7]: 7
+intdbl [ 7 ]: 7
+intdbl []: ERR FORG0001
+intdbl [INF]: ERR FORG0001
+intdbl [NaN]: ERR FORG0001
+intdbl [x]: ERR FORG0001
+intdbl [9]: 9
+intdbl [7]: 7
+dbl [07]: 7
+dbl [1e0]: 
+dbl [9e0]: 9
+dbl [7.0]: 7
+dbl [7.5]: 
+dbl [+7]: 7
+dbl [ 7 ]: 7
+dbl []: ERR FORG0001
+dbl [INF]: 
+dbl [NaN]: 
+dbl [x]: ERR FORG0001
+dbl [9]: 9
+dbl [7]: 7
+flt [07]: 7
+flt [1e0]: 
+flt [9e0]: 9
+flt [7.0]: 7
+flt [7.5]: 
+flt [+7]: 7
+flt [ 7 ]: 7
+flt []: ERR FORG0001
+flt [INF]: 
+flt [NaN]: 
+flt [x]: ERR FORG0001
+flt [9]: 9
+flt [7]: 7
+dec [07]: 7
+dec [1e0]: ERR FORG0001
+dec [9e0]: ERR FORG0001
+dec [7.0]: 7
+dec [7.5]: 
+dec [+7]: 7
+dec [ 7 ]: 7
+dec []: ERR FORG0001
+dec [INF]: ERR FORG0001
+dec [NaN]: ERR FORG0001
+dec [x]: ERR FORG0001
+dec [9]: 9
+dec [7]: 7
+uri [07]: 
+uri [1e0]: 
+uri [9e0]: 
+uri [7.0]: 
+uri [7.5]: 
+uri [+7]: 
+uri [ 7 ]: 7
+uri []: 
+uri [INF]: 
+uri [NaN]: 
+uri [x]: 
+uri [9]: 9
+uri [7]: 7
+untyped [07]: 
+untyped [1e0]: 
+untyped [9e0]: 
+untyped [7.0]: 
+untyped [7.5]: 
+untyped [+7]: 
+untyped [ 7 ]: 
+untyped []: 
+untyped [INF]: 
+untyped [NaN]: 
+untyped [x]: 
+untyped [9]: 9
+untyped [7]: 7
+bool [true]: 7,9
+bool [1]: 7,9
+bool [false]: 08
+bool [x]: ERR FORG0001
+bool [0]: 08
+date [2026-01-02]: 7
+date [2026-1-2]: ERR FORG0001
+date [7]: ERR FORG0001
+dt [2026-01-02T00:00:00]: 7
+dt [2026-01-02]: ERR FORG0001
+dt [x]: ERR FORG0001
+time [10:00:00]: 7
+time [12:00:00Z]: 9
+time [13:00:00+01:00]: 9
+time [10:00]: ERR FORG0001
+time [x]: ERR FORG0001
+gyear [2007]: 7
+gyear [07]: ERR FORG0001
+gyear [x]: ERR FORG0001
+dur [PT7H]: 7
+dur [PT420M]: 7
+dur [P1Y]: 
+dur [x]: ERR FORG0001
+ymdur [P7M]: 7
+ymdur [P1Y]: 
+ymdur [PT1H]: 
+ymdur [P1Y1D]: 
+ymdur [x]: ERR FORG0001
+hex [0A]: 7
+hex [0b]: 08
+hex [x]: ERR FORG0001
+seq [07]: 7
+seq [x]: ERR FORG0001
+seq [1.50]: 7
+seq [2]: 08
+fltn [1.5]: 7
+fltn [0.1]: 7,08,9
+fltn [2]: 08
+b64 [Cg==]: 7
+b64 [x]: ERR FORG0001
+intstr [07]: 7
+intstr [x]: ERR FORG0001
+intstr [2026-01-02]: ERR FORG0001
+intstr [1.50]: 
+intstr [2]: 
+intstr [07]: 7
+intstr [x]: ERR FORG0001
+intstr [2026-01-03]: ERR FORG0001
+intdate [07]: 7
+intdate [x]: ERR FORG0001
+intdate [2026-01-02]: ERR FORG0001
+intdate [1.50]: 
+intdate [2]: 
+intdate [07]: ERR FORG0001
+intdate [x]: ERR FORG0001
+intdate [2026-01-03]: ERR FORG0001
+nan [A1]: 
+nan [7]: 
+nan [NaN]: 
+inf [+INF]: 7,08,9
+inf [INF]: 7,08,9
+inf [-INF]: 
+inf [7]: 7
+href [http://x/%zz7]: 7
+href [100%.pdf]: 
+href [2026-01-03+01:00]: 
+href [Report: 100%.pdf]: 
+int [7]: 7
+int [7|08|9]: 7,08,9
+int [7|08|9|2026-01-02]: ERR FORG0001
+int [7]: 
+int [7]: 7
+date [2026-01-03]: 08
+untyped [7]: 
+comp [7|2026-01-02]: 7
+comp [7|2026-01-02]: 
+comp [7|2026-01-02]: 
+comp [x|2026-01-02]: 

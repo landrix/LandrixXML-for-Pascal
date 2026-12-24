@@ -579,6 +579,8 @@ type
     FIdNumbers: array of TSortOrder;
     { the canonical form of a QName, xs:dateTime or xs:time key }
     FKeyNormExpr: TLandrixXmlXPathExpression;
+    { key(): the cast of an untyped value to a type, made on first use }
+    FKeyCastExprs: array[TLandrixXmlXPathItemKind] of TLandrixXmlXPathExpression;
     { the indexes of xsl:key built so far (TKeyIndex) }
     FKeyIndexes: TObjectList;
     { xsl:result-document: in a temporary output state (XTDE1480: inside
@@ -2861,6 +2863,9 @@ type
     { being built (a use expression that needs the same key: XTDE0640) }
     Building: Boolean;
     Map: TXsltStringList;
+    { the types an untyped value of key() is cast to: one for every
+      kind of typed value in the index (KeyCastKind) }
+    Casts: set of TLandrixXmlXPathItemKind;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -3272,6 +3277,7 @@ end;
 destructor TRun.Destroy;
 var
   I: Integer;
+  Kind: TLandrixXmlXPathItemKind;
 begin
   for I := 0 to Integer(Length(FAccumulatorTrees)) - 1 do
     FAccumulatorTrees[I].Free;
@@ -3291,6 +3297,8 @@ begin
   FNumberExpr.Free;
   FDoubleExpr.Free;
   FKeyNormExpr.Free;
+  for Kind := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
+    FKeyCastExprs[Kind].Free;
   FTimes100Expr.Free;
   FTimes1000Expr.Free;
   FKeyIndexes.Free;
@@ -9743,6 +9751,28 @@ begin
   end;
 end;
 
+{ The type an untyped value of key() is cast to when the index of the key
+  holds a value of this kind: xs:decimal for the integers and decimals,
+  xs:duration for the durations, the type itself for the other numbers,
+  xs:boolean, the dates and times, the binary types and xs:anyURI; xikNone
+  for the strings (compared as they are) and xs:QName (no cast) }
+function KeyCastKind(Kind: TLandrixXmlXPathItemKind): TLandrixXmlXPathItemKind;
+begin
+  case Kind of
+    xikInteger, xikDecimal, xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte,
+    xikNonNegativeInteger, xikUnsignedLong, xikUnsignedInt, xikUnsignedShort, xikUnsignedByte,
+    xikPositiveInteger:
+      Result := xikDecimal;
+    xikDuration, xikYearMonthDuration, xikDayTimeDuration:
+      Result := xikDuration;
+    xikDouble, xikFloat, xikBoolean, xikAnyUri, xikDate, xikDateTime, xikTime, xikGYearMonth .. xikGMonth,
+    xikHexBinary, xikBase64Binary:
+      Result := Kind;
+  else
+    Result := xikNone;
+  end;
+end;
+
 { The value a composite key (xsl:key and xsl:for-each-group with
   composite="yes", XSLT 3.0) is compared by: the AtomKey of every item
   of the atomized sequence Values, each with its length before it, so
@@ -9958,6 +9988,8 @@ begin
           { NaN is equal to no value }
           if Value = 'nNaN' then
             Continue;
+          if not Strings and (KeyCastKind(V.Items[J].Kind) <> xikNone) then
+            Include(Index.Casts, KeyCastKind(V.Items[J].Kind));
           AddNode;
         end;
       end;
@@ -10000,7 +10032,7 @@ function TRun.KeyFunction(const Args: array of TLandrixXmlXPathSequence;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   Name, Uri, Local: TLandrixXmlUtf8;
-  I, J, Top, Root, B, N, X, Lookups: Integer;
+  I, J, Top, Root, B, Lookups: Integer;
   K: TXsltKey;
   Strings, HasNaN: Boolean;
   Index: TKeyIndex;
@@ -10010,6 +10042,36 @@ var
   Nodes: TKeyNodes;
   Inside: Boolean;
   Values: TLandrixXmlXPathSequence;
+  Kind: TLandrixXmlXPathItemKind;
+  Ctx: TLandrixXmlXPathStaticContext;
+
+  { the nodes under the key value number J of the index (none: J < 0) }
+  procedure AddFound(J: Integer);
+  var
+    N, X: Integer;
+  begin
+    if J < 0 then
+      Exit;
+    Nodes := TKeyNodes(Index.Map.Objects[J]);
+    for N := 0 to Nodes.Count - 1 do
+    begin
+      { inside Top (its descendants or itself) }
+      X := Nodes.Nodes[N] - B;
+      Inside := Top = Root + B;
+      while not Inside and (X >= 0) do
+      begin
+        Inside := X + B = Top;
+        X := T.Parent[X];
+      end;
+      if not Inside then
+        Continue;
+      if Count = Length(Found) then
+        SetLength(Found, 2 * Count + 8);
+      Found[Count] := Nodes.Nodes[N];
+      Inc(Count);
+    end;
+  end;
+
 begin
   Result := LandrixXmlXPathEmpty;
   Found := nil;
@@ -10061,27 +10123,34 @@ begin
     else if Strings then
       J := Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Values.Items[I])))
     else
-      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(Values.Items[I])));
-    if J < 0 then
-      Continue;
-    Nodes := TKeyNodes(Index.Map.Objects[J]);
-    for N := 0 to Nodes.Count - 1 do
     begin
-      { inside Top (its descendants or itself) }
-      X := Nodes.Nodes[N] - B;
-      Inside := Top = Root + B;
-      while not Inside and (X >= 0) do
-      begin
-        Inside := X + B = Top;
-        X := T.Parent[X];
-      end;
-      if not Inside then
-        Continue;
-      if Count = Length(Found) then
-        SetLength(Found, 2 * Count + 8);
-      Found[Count] := Nodes.Nodes[N];
-      Inc(Count);
+      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(Values.Items[I])));
+      { an untyped value (a node, xs:untypedAtomic) is a string and, as
+        in Saxon, also cast to the type of every kind of typed value
+        the index holds; a cast that fails is FORG0001 (case
+        key-untyped-value). XSLT 3.0 section 20.2 compares it as a string
+        only }
+      if Values.Items[I].Kind in [xikNode, xikUntypedAtomic] then
+        for Kind := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
+          if Kind in Index.Casts then
+          begin
+            { the casts of the Saxon profile, as the stylesheet's own }
+            if FKeyCastExprs[Kind] = nil then
+            begin
+              Ctx := TLandrixXmlXPathStaticContext.Create;
+              try
+                Ctx.Profile := xppSaxon;
+                FKeyCastExprs[Kind] := TLandrixXmlXPathExpression.Create(
+                  LandrixXmlStringToUtf8(LandrixXmlXPathAtomicTypeName(Kind)) + '(.)', Ctx);
+              finally
+                Ctx.Free;
+              end;
+            end;
+            AddFound(Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(FEvaluator.EvaluateInFocus(
+              FKeyCastExprs[Kind], ItemFocus(Values.Items[I], 1, 1)).Items[0]))));
+          end;
     end;
+    AddFound(J);
   end;
   { document order, each node once }
   Count := SortUniqueIntegers(Found, Count);

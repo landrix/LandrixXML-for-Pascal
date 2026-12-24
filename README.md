@@ -589,7 +589,14 @@ stylesheet (the static base URI of the instructions below it, of the
 key value and `key()` takes its second argument as one value; a node
 whose key has `NaN` is found by no value, as in Saxon: case
 `tests/data/xslt/key-composite`; `XTSE1222` for declarations of one
-name that differ in `composite`) and `xsl:decimal-format`,
+name that differ in `composite`; an untyped value given to `key()`, a
+node or an `xs:untypedAtomic`, is compared as a string and, as in Saxon,
+also cast to the type of every kind of typed value the key has in that
+document: `key('by-number', @ref)` finds a key made with
+`xs:integer(@id)`, and a value that cannot be cast is `FORG0001`; XSLT
+3.0 compares it as a string only; not for a composite key and not for
+`xs:QName` values: case `tests/data/xslt/key-untyped-value`) and
+`xsl:decimal-format`,
 `extension-element-prefixes` (no
 extension instruction is known: their `xsl:fallback` runs, without one
 `XTDE1450` when evaluated); `key()`, `generate-id()`, `regex-group()`,

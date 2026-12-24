@@ -61,6 +61,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- XSLT: `key()` with an untyped value (a node, an `xs:untypedAtomic`)
+  found no key whose value is typed, such as one made with
+  `use="xs:integer(@id)"` or `xs:date(@d)`, because the value was
+  compared as a string only (XSLT 3.0 section 20.2). As in Saxon it is
+  now also cast to the type of every kind of typed value the key has in
+  the document (`xs:decimal` for integers and decimals, `xs:duration`
+  for the durations, else the type itself), so `key('k', @ref)` finds
+  the node; a value that cannot be cast raises `FORG0001`, where the
+  call gave the empty sequence before. Not for composite keys and
+  `xs:QName` values. Case `tests/data/xslt/key-untyped-value`.
+
 - XPath and XSLT: the URI made from a file name (`base-uri()`,
   `document-uri()` and `static-base-uri()` of a document or stylesheet
   loaded from a file, the `documents` of SVRL) keeps the characters
