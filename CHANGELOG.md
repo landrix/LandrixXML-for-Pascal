@@ -49,6 +49,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- XPath and XSLT: the URI made from a file name (`base-uri()`,
+  `document-uri()` and `static-base-uri()` of a document or stylesheet
+  loaded from a file, the `documents` of SVRL) keeps the characters
+  outside ASCII as they are: `file:/D:/Rechnungen/Müller.xml`, where it
+  was `M%C3%BCller.xml`. ASCII characters a path may not contain are
+  percent-encoded as before (`%20` for a space). A stylesheet that
+  takes the file name from `base-uri()` so gets the name as written.
 - README, "XSLT: the specification, not Saxon": four differences that
   were there without an entry are listed now, each with a case and its
   mark: `case-order` without a collation (code points, not a language

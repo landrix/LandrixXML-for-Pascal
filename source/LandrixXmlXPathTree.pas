@@ -942,9 +942,10 @@ begin
   Finish;
 end;
 
-{ A file name as a file URI (file:/D:/x.xml, file:/home/x.xml), as Saxon
-  gives base-uri(); every byte but those a URI path may contain as they
-  are percent-encoded (spaces, '#', '?', '%', non-ASCII, ...). }
+{ A file name as a file URI (file:/D:/x.xml, file:/home/x.xml): every
+  ASCII character but those a URI path may contain as they are is
+  percent-encoded (spaces, '#', '?', '%', ...); the other characters
+  stay as they are, so a name with umlauts can be read in base-uri(). }
 function FileUri(const FileName: string): TLandrixXmlUtf8;
 var
   Path, Name, Hex: TLandrixXmlUtf8;
@@ -962,8 +963,8 @@ begin
       Path := Path + '/'
     else
     {$ENDIF}
-    if AnsiChar(B) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~', '/', ':', '!', '$', '&', '''',
-      '(', ')', '*', '+', ',', ';', '=', '@'] then
+    if (B >= $80) or (AnsiChar(B) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~', '/', ':', '!', '$', '&', '''',
+      '(', ')', '*', '+', ',', ';', '=', '@']) then
       Path := Path + Copy(Name, I, 1)
     else
       Path := Path + '%' + Copy(Hex, B shr 4 + 1, 1) + Copy(Hex, B and 15 + 1, 1);

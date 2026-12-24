@@ -921,6 +921,29 @@ end;
 { The values kept for context-free subexpressions, and "//" evaluated as
   descendant: positional predicates keep their meaning, the focus,
   current() and rebound globals are not kept. }
+{ The URI of a file name: ASCII characters a path may not contain are
+  percent-encoded, the other characters stay. }
+procedure TestFileUriNames;
+var
+  Utf8, Uri, Tail: TLandrixXmlUtf8;
+  Name: string;
+begin
+  Uri := LandrixXmlFileUri('a b#c[1].xml');
+  Tail := U('a%20b%23c%5B1%5D.xml');
+  Check(Copy(Uri, 1, 6) = 'file:/', 'a file URI');
+  CheckEqualsUtf8(Tail, Copy(Uri, Length(Uri) - Length(Tail) + 1, MaxInt), 'ASCII characters are percent-encoded');
+  { u with diaeresis, sharp s }
+  Utf8 := U('M') + Utf8Bytes([$C3, $BC]) + U('ller Stra') + Utf8Bytes([$C3, $9F]) + U('e.xml');
+  Name := LandrixXmlUtf8ToString(Utf8);
+  { only where the strings of this platform can hold the name }
+  if LandrixXmlStringToUtf8(Name) = Utf8 then
+  begin
+    Uri := LandrixXmlFileUri(Name);
+    Tail := U('M') + Utf8Bytes([$C3, $BC]) + U('ller%20Stra') + Utf8Bytes([$C3, $9F]) + U('e.xml');
+    CheckEqualsUtf8(Tail, Copy(Uri, Length(Uri) - Length(Tail) + 1, MaxInt), 'other characters stay as they are');
+  end;
+end;
+
 procedure TestKeptValues;
 var
   Tree: TLandrixXmlXPathTree;
@@ -5350,6 +5373,7 @@ begin
   RegisterTest('XPathEval.SequenceTypeMatching', TestSequenceTypeMatching);
   RegisterTest('XPathEval.NoAliasing', TestNoAliasing);
   RegisterTest('XPathEval.KeptValues', TestKeptValues);
+  RegisterTest('XPathEval.FileUriNames', TestFileUriNames);
   RegisterTest('XPathEval.Patterns', TestPatterns);
   RegisterTest('XPathEval.Documents', TestDocuments);
   RegisterTest('XPathEval.KeyedSteps', TestKeyedSteps);
