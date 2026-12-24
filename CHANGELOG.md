@@ -74,6 +74,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Writer: after one element with very many attributes, every later
+  element with 13 or more attributes cost time in proportion to that
+  first element, because the table of the duplicate check was cleared
+  in its largest size ever. Saving a DOM of such a document was
+  quadratic (3.8 MB with one element of 200,000 attributes and 20,000
+  elements of 13: 0.2 s, was 13.8 s). Only the part of the table the
+  current start tag needs is used now.
 - XPath: `distinct-values()` was slow for many strings with a common
   tail (`00001.pdf`, `1234.00`, `RE00001/2026`): its hash table took the
   slot from the low bits of an unmixed hash, so such values shared a few

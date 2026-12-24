@@ -1255,7 +1255,7 @@ end;
 procedure TestManyAttributes;
 var
   W: TLandrixXmlWriter;
-  I: Integer;
+  I, J: Integer;
   Reader: TLandrixXmlReader;
 begin
   { the incremental hash keeps this linear; a rebuild per call took seconds }
@@ -1276,6 +1276,32 @@ begin
     finally
       Reader.Free;
     end;
+    { after an element with many attributes the table is larger than a
+      later element needs: only its part is used, the checks still work }
+    W.Clear;
+    W.StartElement('r');
+    W.StartElement('big');
+    for I := 1 to 5000 do
+      W.AttributeUtf8(U('a') + Num(I), '1');
+    W.EndElement;
+    for J := 13 to 40 do
+    begin
+      W.StartElement('e');
+      for I := 1 to J do
+        W.AttributeUtf8(U('b') + Num(I), '1');
+      Err2(W, 'attr', U('b') + Num(J), '1', xecWrite, 'duplicate after a large element');
+      Err2(W, 'attr', 'b1', '1', xecWrite, 'duplicate of the first attribute after a large element');
+      W.AttributeUtf8('a1', '1');
+      W.EndElement;
+    end;
+    W.StartElement('n');
+    for I := 1 to 20 do
+      W.DeclareNamespace(U('p') + Num(I), U('urn:') + Num(I));
+    W.DeclareNamespace('dup', 'urn:7');
+    for I := 1 to 20 do
+      W.AttributeUtf8(U('p') + Num(I) + U(':x'), '1');
+    W.AttributeUtf8('dup:x', '1');
+    Err(W, 'end', '', xecNamespace, 'expanded duplicate after a large element');
   finally
     W.Free;
   end;

@@ -154,6 +154,9 @@ type
     FBindingCount: Integer;
     FHash: array of Integer;
     FHashCount: Integer;        { attributes entered in FHash; -1 = stale }
+    { the slots of FHash in use for the current start tag (a power of
+      two); FHash itself keeps the largest size it ever had }
+    FHashSize: Integer;
     FChunk: array of Byte;
     FInStartTag: Boolean;
     FStarted: Boolean;
@@ -1013,10 +1016,12 @@ begin
   Size := 32;
   while Size < 4 * (FAttrCount + 1) do
     Size := Size * 2;
+  { only the slots this start tag needs: clearing all of a table that
+    one element with very many attributes has left would cost that much
+    for every later element }
   if Length(FHash) < Size then
-    SetLength(FHash, Size)
-  else
-    Size := Integer(Length(FHash));
+    SetLength(FHash, Size);
+  FHashSize := Size;
   for I := 0 to Size - 1 do
     FHash[I] := -1;
   for I := 0 to FAttrCount - 1 do
@@ -1041,9 +1046,9 @@ begin
       Dec(Result);
     Exit;
   end;
-  if (FHashCount <> FAttrCount) or (Length(FHash) < 2 * (FAttrCount + 1)) then
+  if (FHashCount <> FAttrCount) or (FHashSize < 2 * (FAttrCount + 1)) then
     RebuildHash;
-  Size := Integer(Length(FHash));
+  Size := FHashSize;
   Slot := AttrSlot(QName, Size);
   while FHash[Slot] >= 0 do
   begin
@@ -1084,12 +1089,12 @@ procedure TLandrixXmlWriter.HashAdded;
 var
   Size, Slot: Integer;
 begin
-  if (FHashCount <> FAttrCount - 1) or (Length(FHash) < 2 * (FAttrCount + 1)) then
+  if (FHashCount <> FAttrCount - 1) or (FHashSize < 2 * (FAttrCount + 1)) then
   begin
     FHashCount := -1;
     Exit;
   end;
-  Size := Integer(Length(FHash));
+  Size := FHashSize;
   Slot := AttrSlot(FAttrs[FAttrCount - 1].QName, Size);
   while FHash[Slot] >= 0 do
     Slot := (Slot + 1) and (Size - 1);
@@ -1172,9 +1177,7 @@ begin
   while Size < 4 * Count do
     Size := Size * 2;
   if Length(FHash) < Size then
-    SetLength(FHash, Size)
-  else
-    Size := Integer(Length(FHash));
+    SetLength(FHash, Size);
   FHashCount := -1;
   for I := 0 to Size - 1 do
     FHash[I] := -1;
