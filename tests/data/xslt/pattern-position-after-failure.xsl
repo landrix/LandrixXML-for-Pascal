@@ -26,6 +26,8 @@
     <xsl:text>&#10;</xsl:text>
     <xsl:apply-templates select="list/item" mode="m10"/>
     <xsl:text>&#10;</xsl:text>
+    <xsl:apply-templates select="list/item" mode="m11"/>
+    <xsl:text>&#10;</xsl:text>
   </xsl:template>
   <xsl:template mode="m1" match="item[xs:integer(@n) &gt; 0][position() mod 2 = 0]">[<xsl:value-of select="@n"/>]</xsl:template>
   <xsl:template mode="m1" match="item" priority="-1"/>
@@ -47,4 +49,7 @@
   <xsl:template mode="m9" match="item" priority="-1"/>
   <xsl:template mode="m10" match="item[xs:integer(@n) &gt; 0][position() = (2, 8)]">[<xsl:value-of select="@n"/>]</xsl:template>
   <xsl:template mode="m10" match="item" priority="-1"/>
+  <!-- the same through the descendant axis -->
+  <xsl:template mode="m11" match="/list/descendant::item[xs:integer(@n) &gt; 0][position() mod 2 = 0]">[<xsl:value-of select="@n"/>]</xsl:template>
+  <xsl:template mode="m11" match="item" priority="-1"/>
 </xsl:stylesheet>

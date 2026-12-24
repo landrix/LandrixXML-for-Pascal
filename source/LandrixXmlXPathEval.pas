@@ -5543,9 +5543,11 @@ begin
         try
           Result := Selected;
         except
+          { a dynamic error: EvaluatePattern knows which nodes still
+            match, as below, where it can decide }
           on E: ELandrixXmlError do
             if PatternMismatch(E) then
-              Result := False
+              Slow := not HasExcept and (KindOf(RootOf(Node)) = xnkDocument)
             else
               raise;
         end
