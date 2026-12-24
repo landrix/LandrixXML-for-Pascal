@@ -5768,6 +5768,24 @@ begin
     end;
   if Sorted then
     Exit;
+  { the nodes of a reverse axis, nearest first: turned round }
+  Sorted := True;
+  for I := 1 to S.Count - 1 do
+    if S.Items[I].Node >= S.Items[I - 1].Node then
+    begin
+      Sorted := False;
+      Break;
+    end;
+  if Sorted then
+  begin
+    for I := 0 to S.Count div 2 - 1 do
+    begin
+      T := S.Items[I];
+      S.Items[I] := S.Items[S.Count - 1 - I];
+      S.Items[S.Count - 1 - I] := T;
+    end;
+    Exit;
+  end;
   { shell sort on the node index }
   N := 1;
   while N < S.Count div 3 do

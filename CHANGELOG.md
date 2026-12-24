@@ -241,6 +241,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`[position() mod 2 = 0]`) matched no item of that parent. As in
   Saxon the items before the failing one are now matched by their
   position; a predicate that needs `last()` still matches none.
+- A step on a reverse axis (`preceding-sibling::x`, `ancestor::*`,
+  `preceding::x`) sorted its nodes into document order although they
+  only had to be turned round: `count(preceding-sibling::x)` for each
+  of 4,000 siblings takes 1.2 s instead of 4.2 s.
 
 ## Releases
 
