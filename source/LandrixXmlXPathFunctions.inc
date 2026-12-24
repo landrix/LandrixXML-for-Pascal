@@ -4695,10 +4695,12 @@ var
       Dup := False;
       if IsStringLike(V.Items[X].Kind) then
       begin
-        H := 0;
-        for Y := 1 to Length(V.Items[X].Text) do
-          H := ((H shl 5) or (H shr 27)) xor Cardinal(Ord(V.Items[X].Text[Y]));
-        Slot := Integer(H and Cardinal(Mask));
+        { the values come from the document: the salted hash and its
+          finish step, so that texts with a common tail spread too }
+        H := LandrixXmlHashSalt;
+        if V.Items[X].Text <> '' then
+          H := LandrixXmlHashBytes(PAnsiChar(V.Items[X].Text), Length(V.Items[X].Text), H);
+        Slot := Integer(LandrixXmlHashFinish(H) and Cardinal(Mask));
         while Slots[Slot] >= 0 do
         begin
           if Result.Items[Slots[Slot]].Text = V.Items[X].Text then

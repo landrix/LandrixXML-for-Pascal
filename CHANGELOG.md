@@ -74,6 +74,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XPath: `distinct-values()` was slow for many strings with a common
+  tail (`00001.pdf`, `1234.00`, `RE00001/2026`): its hash table took the
+  slot from the low bits of an unmixed hash, so such values shared a few
+  slots (100,000 values `000001.pdf`: 0.03 s, was 46.7 s). It uses the
+  salted hash of the library now, as the other tables keyed by values
+  of a document do.
 - XPath: two expressions of the e-invoice rules took quadratic time on
   a long value, so a small document could keep a validation busy for
   minutes. A predicate made of variables and numbers only, such as

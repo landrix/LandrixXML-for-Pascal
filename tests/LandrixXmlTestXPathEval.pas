@@ -1004,6 +1004,11 @@ begin
     CheckEqualsStr('false', Run('every $x in (1, 2) satisfies $x > 5 and //a[1]/@k idiv 0 = 1', 0),
       'the failing operand is not needed');
     CheckEqualsStr('false', Run('some $x in () satisfies $x and //a[1]/@k idiv 0 = 1', 0), 'no item');
+    { distinct-values of texts with a common tail: order and number }
+    CheckEqualsStr('b.00|a.00||c.00', Run('string-join(distinct-values((''b.00'', ''a.00'', ''b.00'', '''', ' +
+      '''a.00'', '''', ''c.00'')), ''|'')', 0), 'the first of equal texts, in their order');
+    CheckEqualsStr('501', Run('count(distinct-values(for $i in 1 to 2000 return (concat($i mod 500, ''.00''), ' +
+      ''''')))', 0), 'many texts with one tail');
     { the focus and current() are never kept }
     B := Tree.NextSibling[Tree.FirstChild(Tree.DocumentElement)];
     A := Tree.FirstChild(B);
