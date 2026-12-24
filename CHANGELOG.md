@@ -49,6 +49,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- README, "XSLT: the specification, not Saxon": four differences that
+  were there without an entry are listed now, each with a case and its
+  mark: `case-order` without a collation (code points, not a language
+  order), the weekday name with a maximum width of 2, the override of a
+  package variable made public through `xsl:expose`, and the byte order
+  mark with UTF-16BE/UTF-16LE, which Saxon leaves out also for `html`
+  with UTF-16BE and for `json` and `adaptive`. No behaviour changed.
 - Schematron: a compiled rule file (`LoadFromFile`, `LoadFromUtf8`,
   `LoadFromDocument`) with content the format does not have is rejected
   with `xecSchema` and the line of the rule file (and the Schematron

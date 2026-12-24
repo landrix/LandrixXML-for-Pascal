@@ -13460,6 +13460,10 @@ begin
     end
     else if O.Kind = 'V' then
     begin
+      { the used package's own references see the override too (XSLT 3.0
+        section 3.5.3.5); Saxon keeps the package's value there for a
+        variable that is public through xsl:expose and has a constant
+        value (Saxon difference: override-exposed-variable) }
       if Own <> nil then
         OrigG := FC.FindGlobal(O.Clark)
       else

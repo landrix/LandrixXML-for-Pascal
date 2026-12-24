@@ -845,7 +845,10 @@ begin
 end;
 
 { the name of day N within the maximum width as Saxon shortens it: the
-  longest of its forms that fits, else the shortest }
+  longest of its forms that fits, else the shortest. With a maximum of 2
+  and a smaller minimum Saxon writes one letter for Monday, Wednesday
+  and Friday; here they are Mo, We, Fr like the other days
+  (Saxon difference: dayname-max-width) }
 function DayName(N, MaxW: Integer): TLandrixXmlUtf8;
 var
   Forms, F: string;

@@ -3303,8 +3303,8 @@ begin
       SerializeTreeWith(Tree, Props, M, False, StackBudget, Prep, Limit, True);
       { UTF-16: big endian with a byte order mark unless no (as Saxon);
         UTF-16BE and UTF-16LE: one only with yes, for every method; with
-        UTF-16LE and the html method Saxon writes none (Saxon difference:
-        html-utf16-bom) }
+        the html, json and adaptive methods Saxon writes none
+        (Saxon difference: html-utf16-bom) }
       if Kind = 1 then
         Bom := Props.Value('byte-order-mark', 'yes') = 'yes'
       else

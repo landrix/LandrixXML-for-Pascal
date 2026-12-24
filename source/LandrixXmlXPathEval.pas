@@ -849,8 +849,10 @@ type
       for values without an order between them); CaseOrder 1 upper-first,
       -1 lower-first for two strings: compared without case first, then
       at the first character that differs in case the upper (lower) case
-      one first, equal if there is none, as Saxon does; 0 the codepoint
-      order. }
+      one first, equal if there is none, as Saxon does for ASCII letters;
+      "without case" is the code point order of the lower-case strings,
+      while Saxon puts a letter with a diacritic next to its base letter
+      (Saxon difference: case-order-codepoints); 0 the codepoint order. }
     function DataOf(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { the first value of S as XSLT backwards compatible processing takes
       it (for the XSLT units, not part of the documented API yet): the

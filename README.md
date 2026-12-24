@@ -1636,11 +1636,34 @@ without such a comment and on a comment without an entry.
   `parameter-document` (XSLT 3.0 section 25.1); Saxon lets the document
   win (case `tests/data/xslt/parameter-document-precedence`, our result
   in its `.ours` file) (mark `parameter-document-precedence`).
+- The name of a weekday with a maximum width of 2 and a smaller minimum
+  (`[FNn,*-2]`, `[FN,1-2]`) is the two-letter form for every day (`Mo`,
+  `We`, `Fr`), the longest that fits the width; Saxon writes one letter
+  for Monday, Wednesday and Friday and two for the other days (case
+  `tests/data/xslt/format-dayname-width`, our result in its `.ours`
+  file) (mark `dayname-max-width`).
+- `xsl:sort` and `xsl:merge-key` with `case-order` and no collation
+  compare the strings in lower case by code point and look at the case
+  only where nothing else differs (XSLT 3.0 section 13.1.3 leaves the
+  order without a collation to the implementation); Saxon then sorts
+  like a language collation, so a letter with a diacritic stands next to
+  its base letter (`Ärger` before `Ober`; here after `Zebra`) and some
+  punctuation changes places. A merge input sorted that way is not
+  sorted here (case `tests/data/xslt/sort-case-order-letters`, our
+  result in its `.ours` file) (mark `case-order-codepoints`).
+- The `xsl:override` of a global variable replaces the variable also in
+  the references of the used package itself (XSLT 3.0 section 3.5.3.5);
+  Saxon keeps the value of the package there when the variable is
+  public only through `xsl:expose` and its value is a constant (case
+  `tests/data/xslt/package-override-exposed`, our result in its `.ours`
+  file) (mark `override-exposed-variable`).
 - `byte-order-mark="yes"` with UTF-16BE or UTF-16LE writes a byte order
   mark with every method (Serialization 3.1 section 7.4.11 for `html`);
-  with UTF-16LE and the `html` method Saxon writes none (case
-  `tests/data/xslt/html-utf16-bom`, our result in its `.ours` file)
-  (mark `html-utf16-bom`).
+  Saxon writes none with the `html`, `json` and `adaptive` methods, for
+  both encodings (cases `tests/data/xslt/html-utf16-bom`,
+  `html-utf16be-bom`, `json-utf16le-bom`, `json-utf16be-bom`,
+  `adaptive-utf16le-bom` and `adaptive-utf16be-bom`, our results in
+  their `.ours` files) (mark `html-utf16-bom`).
 - `xsl:copy-of` with `copy-accumulators="yes"` gives every copied node
   the accumulator values of its original, also when `select` gives
   several nodes (XSLT 3.0 section 18.2.10); for a `select` such as
