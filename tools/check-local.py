@@ -58,7 +58,8 @@ def run_helper(exe, files):
         proc = subprocess.run([exe, name], capture_output=True, check=False)
         out = proc.stdout
         if proc.returncode != 0:
-            # a crash of the helper is a tooling problem, not a per-file result
+            # a crash of the helper (or its leak check, exit code 7) is a
+            # tooling problem, not a per-file result: the run fails
             print("helper exited with %d: %s" % (proc.returncode,
                   proc.stderr.decode("utf-8", "replace").strip()[:500]))
     finally:
@@ -68,7 +69,7 @@ def run_helper(exe, files):
         parts = line.split("\t")
         if len(parts) >= 2 and parts[0].isdigit() and int(parts[0]) < len(files):
             results[os.path.normpath(files[int(parts[0])])] = parts[1:]
-    return results
+    return results, proc.returncode
 
 
 def main():
@@ -94,8 +95,8 @@ def main():
                 line = line.strip()
                 if line and not line.startswith("#"):
                     expected.add(os.path.normpath(os.path.join(LOCAL, line)))
-    results = run_helper(os.path.abspath(args.exe), files)
-    problems = 0
+    results, helper_exit = run_helper(os.path.abspath(args.exe), files)
+    problems = 1 if helper_exit != 0 else 0
     counts = {}
     for path in files:
         rel = os.path.relpath(path, LOCAL)
