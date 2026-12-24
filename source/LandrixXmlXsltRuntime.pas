@@ -2868,6 +2868,12 @@ type
   public
     Nodes: array of Integer;
     Count: Integer;
+    { the nodes as a sequence in document order, each once (made by the
+      first key() call that returns just them; Items is exactly as long
+      as the sequence, so appending to a copy of the record never writes
+      into the items kept here) }
+    Sequence: TLandrixXmlXPathSequence;
+    HasSequence: Boolean;
     procedure Add(Node: Integer);
   end;
 
@@ -10155,21 +10161,32 @@ var
   Strings, HasNaN: Boolean;
   Index: TKeyIndex;
   T: TLandrixXmlXPathTree;
-  Found: array of Integer;
-  Count: Integer;
+  Found, Hits: array of Integer;
+  Count, HitCount: Integer;
   Nodes: TKeyNodes;
   Inside: Boolean;
   Values: TLandrixXmlXPathSequence;
   Kind: TLandrixXmlXPathItemKind;
   Ctx: TLandrixXmlXPathStaticContext;
 
-  { the nodes under the key value number J of the index (none: J < 0) }
+  { the key value number J of the index was found (not found: J < 0);
+    the same one twice in a row counts once (others stay twice: their
+    nodes are sorted and made unique) }
   procedure AddFound(J: Integer);
+  begin
+    if (J < 0) or (HitCount > 0) and (Hits[HitCount - 1] = J) then
+      Exit;
+    if HitCount = Length(Hits) then
+      SetLength(Hits, 2 * HitCount + 4);
+    Hits[HitCount] := J;
+    Inc(HitCount);
+  end;
+
+  { the nodes under the key value number J of the index that lie in Top }
+  procedure AddNodes(J: Integer);
   var
     N, X: Integer;
   begin
-    if J < 0 then
-      Exit;
     Nodes := TKeyNodes(Index.Map.Objects[J]);
     for N := 0 to Nodes.Count - 1 do
     begin
@@ -10193,6 +10210,8 @@ var
 begin
   Result := LandrixXmlXPathEmpty;
   Found := nil;
+  Hits := nil;
+  HitCount := 0;
   if (Args[0].Count <> 1) then
     raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'key(): the name must be one string');
   { a lexical QName, its prefix bound by the calling expression }
@@ -10270,6 +10289,30 @@ begin
     end;
     AddFound(J);
   end;
+  { One key value in the whole document, the usual call (and once per
+    node in the grouping idiom key(...)[1] of XSLT 1.0): its nodes are
+    put in order once and that sequence is returned every time, not
+    copied and sorted per call }
+  if (HitCount = 1) and (Top = Root + B) then
+  begin
+    Nodes := TKeyNodes(Index.Map.Objects[Hits[0]]);
+    if not Nodes.HasSequence then
+    begin
+      SetLength(Found, Nodes.Count);
+      for I := 0 to Nodes.Count - 1 do
+        Found[I] := Nodes.Nodes[I];
+      Count := SortUniqueIntegers(Found, Nodes.Count);
+      SetLength(Nodes.Sequence.Items, Count);
+      for I := 0 to Count - 1 do
+        Nodes.Sequence.Items[I] := LandrixXmlXPathNodeItem(Found[I]).Items[0];
+      Nodes.Sequence.Count := Count;
+      Nodes.HasSequence := True;
+    end;
+    Result := Nodes.Sequence;
+    Exit;
+  end;
+  for I := 0 to HitCount - 1 do
+    AddNodes(Hits[I]);
   { document order, each node once }
   Count := SortUniqueIntegers(Found, Count);
   for I := 0 to Count - 1 do

@@ -228,6 +228,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rows numbered with `level="multiple" count="item | cell"` together
   with three numbers per row 0.2 s instead of 11.6 s. Other `count`
   patterns and `level="any"` with `from` are counted as before.
+- `key()` copied and sorted the nodes of the key value on every call,
+  so the grouping idiom of XSLT 1.0
+  (`item[generate-id() = generate-id(key('k', @g)[1])]`) was quadratic
+  in the size of a group. A call for one key value in the whole
+  document now returns the nodes as they were put in order at the first
+  call. 20,000 items in 10 groups: 0.5 s instead of 9.6 s; 80,000 items:
+  1.9 s instead of 160 s.
 
 ## Releases
 
