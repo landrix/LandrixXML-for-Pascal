@@ -44,9 +44,11 @@ build/bench/times-HOST.json (git-ignored; --times FILE for another
 place), each scenario with a fingerprint of its workload (expressions,
 stylesheet, document size): a changed workload starts its times anew. A
 measurement more than 20 % (and 0.05 s) slower than the stored time fails
-the run (exit code 1). The first run of a measurement and
---update store the times of this run (--update also after an intended
-change or a faster version; never to hide an unexplained slowdown). Run
+the run (exit code 1), and so does a measurement without a stored time
+(a first run, a lost times file, a changed workload): nothing was
+compared then. --update stores the times of this run (for a first run,
+after an intended change or a faster version; never to hide an
+unexplained slowdown). Run
 it on an otherwise idle machine: tools/x86-suites.ps1 bench runs it on
 the x86 machine.
 """
@@ -388,7 +390,7 @@ def main():
         mark = ""
         if b is None:
             new.append(k)
-            mark = "new"
+            mark = "new" if args.update else "NOT COMPARED (no stored time)"
         elif best[k] > b * SLOWER and best[k] - b > FLOOR:
             slower.append(k)
             mark = "SLOWER %+.0f %%" % ((best[k] / b - 1) * 100) if b > 0 else "SLOWER"
@@ -398,11 +400,10 @@ def main():
     for s in skipped:
         print("%-14s skipped (helper or suite missing)" % s)
     for s in changed:
-        print("%-14s workload changed: times stored anew" % s)
-    if args.update or new:
+        print("%-14s workload changed: its stored times do not count" % s)
+    if args.update:
         for k in best:
-            if args.update or k in new:
-                base[k] = round(best[k], 3)
+            base[k] = round(best[k], 3)
         stored[key] = base
         with open(times_file, "w", encoding="utf-8", newline="\n") as f:
             json.dump(stored, f, indent=1, sort_keys=True)
@@ -411,6 +412,8 @@ def main():
     problems = []
     if slower and not args.update:
         problems.append("more than %d %% slower: %s" % (round((SLOWER - 1) * 100), ", ".join(slower)))
+    if new and not args.update:
+        problems.append("not compared, no stored time: %s (--update stores the times of this run)" % ", ".join(new))
     if skipped:
         problems.append("not run: %s (helper or suite missing; --only leaves a scenario out)" % ", ".join(skipped))
     if problems:
