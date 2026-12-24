@@ -1099,19 +1099,33 @@ begin
       end;
     'P':
       begin
-        { a.m./p.m., upper case for N and Nn as Saxon writes them }
-        if MaxW >= 0 then
-          Unsupported('a width modifier for am/pm');
-        if (Token = '') or (Token = 'n') then
+        { a.m./p.m., upper case for N and Nn; a maximum width of 2 or 3
+          gives the two letters without the dots (Nn: Am, Pm), a maximum
+          of 1 the first letter, and the minimum width never pads: as
+          Saxon writes them (case format-ampm-width) }
+        if Token = '' then
           Token := 'n'
-        else if (Token = 'N') or (Token = 'Nn') then
-          Token := 'N'
-        else
+        else if (Token <> 'n') and (Token <> 'N') and (Token <> 'Nn') then
           Unsupported('the format token "' + LandrixXmlUtf8ToString(Token) + '" for am/pm');
         if D.Hour < 12 then
-          Result := NameValue('a.m.', Token, 0, -1)
+          Result := 'a'
         else
-          Result := NameValue('p.m.', Token, 0, -1);
+          Result := 'p';
+        if (MaxW >= 1) and (MaxW <= 3) then
+        begin
+          if MaxW > 1 then
+            Result := Result + 'm';
+          if Token = 'Nn' then
+            Result := Upper8(Copy(Result, 1, 1)) + Copy(Result, 2, MaxInt)
+          else
+            Result := NameValue(Result, Token, 0, -1);
+        end
+        else
+        begin
+          if Token = 'Nn' then
+            Token := 'N';
+          Result := NameValue(Result + '.m.', Token, 0, -1);
+        end;
       end;
     'f':
       begin
@@ -1149,10 +1163,36 @@ begin
         Result := '';
         if not D.HasZone then
           Exit;
-        if MaxW >= 0 then
-          Unsupported('a width modifier for a time zone');
+        { the offset as a name ("N", "n", "Nn"): the default form without
+          "GMT", Z (z for "n") for UTC, whatever the width. A width
+          modifier counts without a format token only: one hour digit
+          for a minimum of 1 or "*", two otherwise; minutes of zero are
+          left out when the maximum is at most the hour digits plus 2.
+          All of it as Saxon writes them (case format-zone-name) }
+        if (Token = 'N') or (Token = 'n') or (Token = 'Nn') then
+        begin
+          if D.Zone <> 0 then
+            Result := ZoneValue(D.Zone, '01:01')
+          else if Token = 'n' then
+            Result := 'z'
+          else
+            Result := 'Z';
+          Exit;
+        end;
         if Token = '' then
-          Token := '01:01';
+        begin
+          if MaxW < 0 then
+            Token := '01:01'
+          else
+          begin
+            if MinW >= 2 then
+              Token := '01'
+            else
+              Token := '0';
+            if (MaxW = 0) or (MaxW > Length(Token) + 2) then
+              Token := Token + ':01';
+          end;
+        end;
         for K := 1 to Length(Token) do
           if not (Token[K] in ['0'..'9', ':']) then
             Unsupported('the time zone format "' + LandrixXmlUtf8ToString(Token) + '"');

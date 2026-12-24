@@ -39,7 +39,7 @@ Schematron and XSLT 3.0.
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
-  XPath 2.0; 20,585 of the 20,950 applicable cases of the W3C test suite
+  XPath 2.0; 20,588 of the 20,950 applicable cases of the W3C test suite
   QT3 pass.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
@@ -49,7 +49,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,526 of the 7,785 applicable cases of the W3C XSLT test
+  awareness. 7,529 of the 7,785 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -2440,7 +2440,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,585 pass today. The XPath 3.0 parts it has so far:
+  20,588 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -3120,8 +3120,8 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,526 of them pass and 14 more raise an error where one is expected,
-  but with another code. 69 use an instruction or option that is not
+  7,529 of them pass and 14 more raise an error where one is expected,
+  but with another code. 66 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point

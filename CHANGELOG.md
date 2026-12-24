@@ -47,6 +47,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rejected as unsupported before. Case checked with Saxon:
   `tests/data/xslt/number-start-at`.
 
+- `format-date()`, `format-dateTime()` and `format-time()`: a width
+  modifier on the am/pm component and on a time zone, and the time zone
+  as a name (`[ZN]`, `[Zn]`, `[ZNn]`), were rejected as unsupported. They
+  are written as Saxon writes them: for am/pm a maximum width of 2 or 3
+  gives `pm` (`PM`, `Pm`), a maximum of 1 `p`, and nothing is padded; a
+  time zone name is the offset (`+01:00`) and `Z` (`z` for `[Zn]`) for
+  UTC; a width on a time zone without a format token chooses one or two
+  hour digits (minimum 1 or `*`, otherwise two) and leaves out minutes
+  of zero when the maximum is at most the hour digits plus two, and is
+  ignored with a format token. Cases `format-ampm-width` and
+  `format-zone-name`.
+
 ### Changed
 
 - XPath and XSLT: the URI made from a file name (`base-uri()`,

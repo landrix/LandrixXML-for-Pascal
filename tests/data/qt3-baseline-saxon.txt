@@ -3424,6 +3424,9 @@ fn-format-time/format-time-013u pass
 fn-format-time/format-time-013v pass
 fn-format-time/format-time-014 pass
 fn-format-time/format-time-015 pass
+fn-format-time/format-time-016 pass
+fn-format-time/format-time-017 pass
+fn-format-time/format-time-018 pass
 fn-format-time/format-time-021 pass
 fn-format-time/format-time-022 pass
 fn-format-time/format-time-023p pass

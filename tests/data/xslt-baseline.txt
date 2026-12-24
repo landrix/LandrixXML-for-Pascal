@@ -1435,6 +1435,7 @@ date/date-060 pass
 date/date-061 pass
 date/date-062 pass
 date/date-063a pass
+date/date-064 pass
 date/date-065 pass
 date/date-066 pass
 date/date-067 pass
@@ -2469,6 +2470,8 @@ format-date/format-date-012 pass
 format-date/format-date-013a pass
 format-date/format-date-014 pass
 format-date/format-date-015 pass
+format-date/format-date-016 pass
+format-date/format-date-017 pass
 format-date/format-date-018 pass
 format-date/format-date-019 pass
 format-date/format-date-020 pass
