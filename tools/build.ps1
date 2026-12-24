@@ -459,9 +459,16 @@ function Invoke-X86Runs([string[]]$Names) {
   $created = $false
   $sw = [Diagnostics.Stopwatch]::StartNew()
   try {
+    $files = @($files | ForEach-Object { $_.TrimEnd([char]13) })
     [IO.File]::WriteAllLines((Join-Path $Root $list), [string[]]$files)
     & tar.exe --no-recursion -cf $tar -T $list | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
+    # every file of the list must be in the tar: a runner without its test
+    # data would skip tests or fail for the wrong reason
+    $members = @(& tar.exe -tf $tar)
+    if (($LASTEXITCODE -ne 0) -or ($members.Count -ne $files.Count)) {
+      throw "the tar holds $($members.Count) of $($files.Count) files"
+    }
     & ssh.exe -n @X86Ssh $X86Host "mkdir D:\AI-Work\$dir" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "ssh to $X86Host failed (exit code $LASTEXITCODE)" }
     $created = $true
