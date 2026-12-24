@@ -224,6 +224,8 @@ type
     FIncomplete: Boolean;
     FMaxResults: Integer;
     FTruncated: Boolean;
+    FResultBytes: Int64;
+    FFiredBytes: Int64;
     FAbortOnDynamicError: Boolean;
     FFiredRules: TStringList;
     FRecordFiredRules: Boolean;
@@ -248,6 +250,7 @@ type
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     function GetResultCount: Integer;
     function GetResult(Index: Integer): TLandrixXmlSchematronResult;
+    function KeepBytes(Bytes: Int64): Boolean;
     procedure AddResult(Tree: TLandrixXmlXPathTree; Kind: TLandrixXmlSchematronResultKind;
       Check: TLandrixXmlSchematronCheck; Pattern: TLandrixXmlSchematronPattern; Rule: TLandrixXmlSchematronRule;
       Node: Integer; const Message: TLandrixXmlUtf8; const Code: string);
@@ -270,13 +273,20 @@ type
     { at most this many results (failed asserts, successful reports,
       dynamic errors) are collected (0 = no limit, the default is 1000);
       then validation stops, Truncated is True and the validation counts
-      as failed, since not every rule was checked. Saxon and the KoSIT
-      validator have no such limit: set 0 for a complete report. }
+      as failed, since not every rule was checked. The same happens when
+      the messages and locations of the results take more than 64 KB per
+      allowed result together, 64 MB with the default: a location names
+      every ancestor with its namespace URI, so its length is chosen by
+      the document. Saxon and the KoSIT validator have no such limit:
+      set 0 for a complete report. }
     property MaxResults: Integer read FMaxResults write FMaxResults;
     property Truncated: Boolean read FTruncated;
     property AbortOnDynamicError: Boolean read FAbortOnDynamicError write FAbortOnDynamicError;
     { keep "pattern TAB context TAB location" of every fired rule (for
-      comparisons with SchXslt's svrl:fired-rule) }
+      comparisons with SchXslt's svrl:fired-rule). Unless MaxResults is
+      0 these texts are bounded too, by what the results may take plus 2
+      KB for every node of the document; beyond that the validation
+      stops with Truncated. }
     property RecordFiredRules: Boolean read FRecordFiredRules write FRecordFiredRules;
     property FiredRules: TStringList read FFiredRules;
     property Rules: TLandrixXmlSchematronRules read FRules;
@@ -1385,11 +1395,34 @@ begin
   SetLength(Result, N);
 end;
 
+const
+  { the text the results may take together, per allowed result }
+  ResultBytesPerResult = 65536;
+  { the fired rules kept (RecordFiredRules): this much for every node of
+    the document in addition }
+  FiredBytesPerNode = 2048;
+
+{ Counts Bytes of text that is about to be kept; False, with Truncated
+  set, when that is more than the results may take. }
+function TLandrixXmlSchematronValidator.KeepBytes(Bytes: Int64): Boolean;
+begin
+  Result := True;
+  if FMaxResults <= 0 then
+    Exit;
+  FResultBytes := FResultBytes + Bytes;
+  if FResultBytes > Int64(FMaxResults) * ResultBytesPerResult then
+  begin
+    FTruncated := True;
+    Result := False;
+  end;
+end;
+
 procedure TLandrixXmlSchematronValidator.AddResult(Tree: TLandrixXmlXPathTree; Kind: TLandrixXmlSchematronResultKind;
   Check: TLandrixXmlSchematronCheck; Pattern: TLandrixXmlSchematronPattern; Rule: TLandrixXmlSchematronRule;
   Node: Integer; const Message: TLandrixXmlUtf8; const Code: string);
 var
   R: TLandrixXmlSchematronResult;
+  Bytes: Int64;
 begin
   if FTruncated then
     Exit;
@@ -1398,6 +1431,12 @@ begin
     FTruncated := True;
     Exit;
   end;
+  if Node >= 0 then
+    Bytes := Tree.LocationPathLength(Node)
+  else
+    Bytes := 0;
+  if not KeepBytes(Bytes + Length(Message)) then
+    Exit;
   R := TLandrixXmlSchematronResult.Create;
   FResults.Add(R);
   R.FKind := Kind;
@@ -1604,7 +1643,21 @@ begin
         AddEvent(True, P, RuleIndex, Node);
         FCurrentEvent := FEventCount - 1;
         if FRecordFiredRules then
+        begin
+          { a bound of their own, which grows with the document as their
+            number does: 2 KB for every node on top of what the results
+            may take }
+          FFiredBytes := FFiredBytes + Tree.LocationPathLength(Node) + Length(Pattern.Id) +
+            Length(Rule.ContextText) + 2;
+          if (FMaxResults > 0) and (FFiredBytes > Int64(FMaxResults) * ResultBytesPerResult +
+            Int64(Tree.Count) * FiredBytesPerNode) then
+          begin
+            FTruncated := True;
+            Aborted := True;
+            Break;
+          end;
           FFiredRules.Add(LandrixXmlUtf8ToString(Pattern.Id + #9 + Rule.ContextText + #9 + Tree.LocationPathUtf8(Node)));
+        end;
         E.UnbindFrame;
         E.CurrentNode := Node;
         for J := 0 to Integer(Length(Rule.Lets)) - 1 do
@@ -1660,6 +1713,8 @@ begin
   FEventCount := 0;
   FIncomplete := False;
   FTruncated := False;
+  FResultBytes := 0;
+  FFiredBytes := 0;
 end;
 
 procedure TLandrixXmlSchematronValidator.AddEvent(Fired: Boolean; Pattern, Rule, Node: Integer);
@@ -1815,7 +1870,7 @@ begin
   end;
   if FTruncated then
     W.CommentUtf8(' truncated: validation stopped after ' + LandrixXmlStringToUtf8(IntToStr(FResults.Count)) +
-      ' results (MaxResults) ');
+      ' results (MaxResults, or the size of the texts kept) ');
   W.EndElement;
 end;
 

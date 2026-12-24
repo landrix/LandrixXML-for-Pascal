@@ -165,6 +165,8 @@ type
     function GetColumn(Index: Integer): Integer;
     function GetDomNode(Index: Integer): TLandrixXmlNode;
     function GetDomAttributeIndex(Index: Integer): Integer;
+    { one step of a path, without the leading slash }
+    function PathSegment(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
     { LocationPathUtf8, or with FnPath PathUtf8 }
     function BuildPath(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
   public
@@ -229,6 +231,10 @@ type
       processing-instruction("name")[n]; n counts the preceding siblings
       of the same kind (and name), starting at 1. }
     function LocationPathUtf8(Index: Integer): TLandrixXmlUtf8;
+    { The length of LocationPathUtf8 in bytes, without building the path:
+      it grows with the depth times the length of the names and namespace
+      URIs, which a document chooses. }
+    function LocationPathLength(Index: Integer): Int64;
     { fn:path of XPath 3.0: as LocationPathUtf8, but an attribute in no
       namespace is @ and its local name, and a processing instruction
       processing-instruction(name)[n] without quotes. }
@@ -292,6 +298,10 @@ type
 function LandrixXmlFileUri(const FileName: string): TLandrixXmlUtf8;
 
 implementation
+
+const
+  { the top of a tree without document node in a path }
+  PathRootCall = 'Q{http://www.w3.org/2005/xpath-functions}root()';
 
 { --- name tables: open addressing over string keys ---------------------- }
 
@@ -1534,52 +1544,79 @@ begin
   Result := BuildPath(Index, True);
 end;
 
+function TLandrixXmlXPathTree.PathSegment(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
+begin
+  if (FKinds[Index] = xnkAttribute) and FnPath and (NamespaceUriUtf8(Index) = '') then
+    Result := '@' + LocalNameUtf8(Index)
+  else if FKinds[Index] = xnkAttribute then
+    Result := '@Q{' + NamespaceUriUtf8(Index) + '}' + LocalNameUtf8(Index)
+  else
+  begin
+    { the position among the preceding siblings of the same kind (and
+      name), as xsl:number level="single" counts }
+    if (Index >= Length(FPositions)) or (FPositions[Index] = 0) then
+      ComputePositions(FParents[Index]);
+    case FKinds[Index] of
+      xnkElement:
+        Result := 'Q{' + NamespaceUriUtf8(Index) + '}' + LocalNameUtf8(Index);
+      xnkText:
+        Result := 'text()';
+      xnkComment:
+        Result := 'comment()';
+    else
+      if FnPath then
+        Result := 'processing-instruction(' + LocalNameUtf8(Index) + ')'
+      else
+        Result := 'processing-instruction("' + LocalNameUtf8(Index) + '")';
+    end;
+    Result := Result + '[' + LandrixXmlStringToUtf8(IntToStr(FPositions[Index])) + ']';
+  end;
+end;
+
 function TLandrixXmlXPathTree.BuildPath(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
 var
-  I: Integer;
-  Segment: TLandrixXmlUtf8;
+  I, N: Integer;
+  Steps: array of Integer;
 begin
-  Result := '';
+  { the steps from the node up, then written from the top down: adding
+    in front would copy the path once per level }
+  Steps := nil;
+  N := 0;
   I := Index;
-  while FKinds[I] <> xnkDocument do
+  while (FKinds[I] <> xnkDocument) and (FParents[I] >= 0) do
   begin
-    { the top of a tree without document node, as fn:path writes it }
-    if FParents[I] < 0 then
-    begin
-      Result := 'Q{http://www.w3.org/2005/xpath-functions}root()' + Result;
-      Exit;
-    end;
-    Segment := '';
-    if (FKinds[I] = xnkAttribute) and FnPath and (NamespaceUriUtf8(I) = '') then
-      Segment := '@' + LocalNameUtf8(I)
-    else if FKinds[I] = xnkAttribute then
-      Segment := '@Q{' + NamespaceUriUtf8(I) + '}' + LocalNameUtf8(I)
-    else
-    begin
-      { the position among the preceding siblings of the same kind (and
-        name), as xsl:number level="single" counts }
-      if (I >= Length(FPositions)) or (FPositions[I] = 0) then
-        ComputePositions(FParents[I]);
-      case FKinds[I] of
-        xnkElement:
-          Segment := 'Q{' + NamespaceUriUtf8(I) + '}' + LocalNameUtf8(I);
-        xnkText:
-          Segment := 'text()';
-        xnkComment:
-          Segment := 'comment()';
-      else
-        if FnPath then
-          Segment := 'processing-instruction(' + LocalNameUtf8(I) + ')'
-        else
-          Segment := 'processing-instruction("' + LocalNameUtf8(I) + '")';
-      end;
-      Segment := Segment + '[' + LandrixXmlStringToUtf8(IntToStr(FPositions[I])) + ']';
-    end;
-    Result := '/' + Segment + Result;
+    if N >= Length(Steps) then
+      SetLength(Steps, N * 2 + 16);
+    Steps[N] := I;
+    Inc(N);
     I := FParents[I];
   end;
+  { the top of a tree without document node, as fn:path writes it }
+  if FKinds[I] <> xnkDocument then
+    Result := PathRootCall
+  else
+    Result := '';
+  for I := N - 1 downto 0 do
+    Result := Result + '/' + PathSegment(Steps[I], FnPath);
   if Result = '' then
     Result := '/';
+end;
+
+function TLandrixXmlXPathTree.LocationPathLength(Index: Integer): Int64;
+var
+  I: Integer;
+begin
+  Result := 0;
+  I := Index;
+  while (FKinds[I] <> xnkDocument) and (FParents[I] >= 0) do
+  begin
+    Result := Result + 1 + Length(PathSegment(I, False));
+    I := FParents[I];
+  end;
+  if FKinds[I] <> xnkDocument then
+    Result := Result + Length(PathRootCall);
+  if Result = 0 then
+    Result := 1;
 end;
 
 function TLandrixXmlXPathTree.GetLine(Index: Integer): Integer;

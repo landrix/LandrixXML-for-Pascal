@@ -341,6 +341,76 @@ begin
   end;
 end;
 
+{ The texts of the results are bounded too: a location names every
+  ancestor with its namespace URI, so a document with a long URI and deep
+  nesting makes each one large. More than 64 KB per allowed result
+  together truncates as too many results do. }
+procedure TestResultBytes;
+var
+  Rules, QuietRules: TLandrixXmlSchematronRules;
+  V, Quiet: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+  Xml, Uri: string;
+  I: Integer;
+begin
+  Rules := SmallRules('<pattern id="A"><rule context="*[not(*)]" id="" line="1">' +
+    '<assert id="A1" flag="warning" role="" test="false()" line="2"><text>w</text></assert></rule></pattern>');
+  QuietRules := SmallRules('<pattern id="A"><rule context="*[not(*)]" id="" line="1">' +
+    '<assert id="A1" flag="warning" role="" test="true()" line="2"><text>w</text></assert></rule></pattern>');
+  Quiet := TLandrixXmlSchematronValidator.Create(QuietRules);
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Uri := 'urn:' + StringOfChar('a', 4000);
+    Xml := '';
+    for I := 1 to 20 do
+      Xml := Xml + '<q:e xmlns:q="' + Uri + '">';
+    for I := 1 to 12 do
+      Xml := Xml + '<q:a/>';
+    for I := 1 to 20 do
+      Xml := Xml + '</q:e>';
+    Tree.LoadFromUtf8(U('<r xmlns:q="urn:q" a="1" q:b="2">t<!--c--><?p d?><q:e/>t<q:e/></r>'));
+    for I := 0 to Tree.Count - 1 do
+      CheckEquals(Integer(Length(Tree.LocationPathUtf8(I))), Integer(Tree.LocationPathLength(I)),
+        'the length of the location of node ' + IntToStr(I));
+    Tree.LoadFromUtf8(U(Xml));
+    { each location is about 84 KB: 21 steps with the URI }
+    V.MaxResults := 10;
+    Check(not V.ValidateTree(Tree), 'truncated: not valid');
+    Check(V.Truncated, 'Truncated by the size of the texts');
+    Check((V.ResultCount >= 6) and (V.ResultCount < 10), 'fewer results than MaxResults');
+    { the fired rules have a bound of their own: rules that fire without
+      a result }
+    Quiet.RecordFiredRules := True;
+    Quiet.MaxResults := 10;
+    Check(not Quiet.ValidateTree(Tree), 'fired rules only: truncated, not valid');
+    Check(Quiet.Truncated, 'Truncated by the size of the fired rules');
+    CheckEquals(0, Quiet.ResultCount, 'no result');
+    Check((Quiet.FiredRules.Count > 0) and (Quiet.FiredRules.Count < 12), 'not every fired rule');
+    Quiet.MaxResults := 0;
+    Check(Quiet.ValidateTree(Tree), 'fired rules only, no limit: valid');
+    CheckEquals(12, Quiet.FiredRules.Count, 'every fired rule');
+    V.RecordFiredRules := True;
+    V.MaxResults := 1000;
+    Check(V.ValidateTree(Tree), 'the default holds the fired rules too');
+    CheckEquals(12, V.FiredRules.Count, 'every fired rule with the default');
+    V.RecordFiredRules := False;
+    V.MaxResults := 0;
+    Check(V.ValidateTree(Tree), 'no limit: warnings only, valid');
+    CheckEquals(12, V.ResultCount, 'every result');
+    Check(not V.Truncated, 'Truncated reset');
+    V.MaxResults := 1000;
+    Check(V.ValidateTree(Tree), 'the default holds these twelve');
+    CheckEquals(12, V.ResultCount, 'every result with the default');
+  finally
+    Tree.Free;
+    Quiet.Free;
+    QuietRules.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 { MaxResults: at most this many results, then the validation stops,
   Truncated is set and the document counts as invalid; 0 = no limit. }
 procedure TestMaxResults;
@@ -1685,6 +1755,7 @@ begin
   RegisterTest('Schematron.Collapse', TestCollapse);
   RegisterTest('Schematron.Threads', TestThreads);
   RegisterTest('Schematron.MaxResults', TestMaxResults);
+  RegisterTest('Schematron.ResultBytes', TestResultBytes);
   RegisterTest('Schematron.NodeIdentity', TestNodeIdentity);
   RegisterTest('Schematron.OwnErrorCode', TestOwnErrorCode);
 end;

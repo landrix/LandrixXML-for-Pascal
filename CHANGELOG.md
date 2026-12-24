@@ -74,6 +74,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Schematron: the memory of the results is bounded. Each result keeps
+  its location, a path that names every ancestor with its namespace
+  URI, so a small document with a long namespace URI and deep nesting
+  could make the results take hundreds of megabytes (14 KB of input
+  gave 405 MB with the EN 16931 rules). `MaxResults` now also bounds
+  the messages and locations kept: more than 64 KB per allowed result
+  together, 64 MB with the default of 1000, stops the validation with
+  `Truncated`, as too many results do. The fired rules kept with
+  `RecordFiredRules` have a bound of their own (that much plus 2 KB for
+  every node of the document). `MaxResults := 0` still means no limit.
+  The location path is also built in one pass now (it was copied once
+  per level).
 - XSLT, default resolver on Windows: a `file:` URI that names another
   machine in its path was still opened as a network path
   (`file:////server/share/x.xml`, also with the slashes or backslashes
