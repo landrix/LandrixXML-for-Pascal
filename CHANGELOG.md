@@ -186,6 +186,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   time zone UTC (they were two, and `key()` did not find the node). Two
   `xs:time` values are the same key only at the same point of one day:
   `23:00:00-05:00` and `04:00:00Z` are two groups (they were one).
+- XSLT: a match pattern with a predicate that reads the position, other
+  than `[1]` and the like, took quadratic time in the number of
+  siblings: `match="item[position() mod 2 = 0]"` (every other row),
+  `item[position() > 1]` (all but the first) or
+  `item[position() > last() - 3]` evaluated the step from the parent,
+  with the predicate for every sibling, once for each node the pattern
+  was tried on. The nodes a step selects from a parent are now kept for
+  the next nodes with that parent, if the predicates read nothing but
+  the node, its position and the document (no `current()`, no local
+  variable, no call that may give another value) and no more than 32
+  such patterns are tried for the same nodes. A list of 2,000 items
+  with such a template takes 0.3 s instead of 43 s, one of 20,000 items
+  0.5 s; a table of 20,000 rows of three cells with templates for the
+  even rows and for all cells but the first 2.4 s (2,000 rows: 0.4 s,
+  was 43 s). The same holds for a pattern that is evaluated from the
+  root of the document (a parenthesized step with such a predicate,
+  `(item)[position() mod 2 = 0]`, or a predicate that fails with a
+  dynamic error on one of the siblings before one that reads the
+  position): it is evaluated once for the document, not once per node
+  (the parenthesized step on 2,000 items: 0.2 s, was 52 s).
 
 ## Releases
 

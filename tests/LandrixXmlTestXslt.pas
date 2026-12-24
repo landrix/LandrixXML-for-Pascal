@@ -3058,6 +3058,106 @@ begin
   end;
 end;
 
+{ the result of a stylesheet with the declarations Body (and a template
+  for list that applies templates to its children) on a list of Count
+  items }
+function RunItemSheet(const Body: string; Count: Integer): string;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  Text: string;
+  I: Integer;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(
+      '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
+      '<xsl:output method="text"/>' +
+      '<xsl:template match="list"><xsl:apply-templates select="item"/></xsl:template>' + Body +
+      '</xsl:stylesheet>'), U('urn:test'));
+    Text := '<list>';
+    for I := 1 to Count do
+      Text := Text + '<item/>';
+    Source.LoadFromUtf8(U(Text + '</list>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    Result := LandrixXmlUtf8ToString(T.TransformToUtf8(Source));
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ Match patterns with a predicate that reads the position, on enough
+  siblings for the nodes of the step to be kept for the next candidate
+  (several such templates tried for every node): the same result as for
+  each node alone, and nothing kept where the predicate reads current()
+  or a local variable. }
+procedure TestPatternPositions;
+const
+  Count = 40;
+var
+  Expected: string;
+  I: Integer;
+begin
+  { even rows, all but the first, all but the last }
+  Expected := '';
+  for I := 1 to Count do
+    if I = Count then
+      Expected := Expected + 'L'
+    else if I mod 2 = 0 then
+      Expected := Expected + 'E'
+    else if I > 1 then
+      Expected := Expected + 'O'
+    else
+      Expected := Expected + 'F';
+  CheckEqualsStr(Expected, RunItemSheet(
+    '<xsl:template match="item[position() = last()]" priority="3">L</xsl:template>' +
+    '<xsl:template match="item[position() mod 2 = 0]" priority="2">E</xsl:template>' +
+    '<xsl:template match="item[position() &gt; 1]" priority="1">O</xsl:template>' +
+    '<xsl:template match="item">F</xsl:template>', Count), 'even rows, all but the first, the last');
+  Expected := '';
+  for I := 1 to Count do
+    if I mod 2 = 0 then
+      Expected := Expected + 'E'
+    else
+      Expected := Expected + 'O';
+  CheckEqualsStr(Expected, RunItemSheet(
+    '<xsl:template match="list/(item)[position() mod 2 = 0]">E</xsl:template>' +
+    '<xsl:template match="item" priority="-1">O</xsl:template>', Count), 'a parenthesized step');
+  CheckEqualsStr(Expected, RunItemSheet(
+    '<xsl:template match="(item)[position() mod 2 = 0]">E</xsl:template>' +
+    '<xsl:template match="item" priority="-1">O</xsl:template>', Count), 'a parenthesized step at the start');
+  Expected := '';
+  for I := 1 to Count do
+    if I > Count - 3 then
+      Expected := Expected + 'T'
+    else
+      Expected := Expected + 'O';
+  CheckEqualsStr(Expected, RunItemSheet(
+    '<xsl:template match="item[position() &gt; last() - 3]">T</xsl:template>' +
+    '<xsl:template match="item" priority="-1">O</xsl:template>', Count), 'the last three');
+  { current() is the node being matched: every item is at its own
+    position }
+  Expected := '';
+  for I := 1 to Count do
+    Expected := Expected + 'Y';
+  CheckEqualsStr(Expected, RunItemSheet(
+    '<xsl:template match="item[position() = count(current()/preceding-sibling::item) + 1]">Y</xsl:template>' +
+    '<xsl:template match="item" priority="-1">N</xsl:template>', Count), 'current() in the predicate');
+  { a local variable in the count pattern of xsl:number: the items at
+    positions of the same parity as the item itself }
+  Expected := '';
+  for I := 1 to Count do
+    Expected := Expected + IntToStr((I + 1) div 2) + ',';
+  CheckEqualsStr(Expected, RunItemSheet(
+    '<xsl:template match="item"><xsl:variable name="m" select="(count(preceding-sibling::item) + 1) mod 2"/>' +
+    '<xsl:number count="item[position() mod 2 = $m]"/>,</xsl:template>', Count), 'a local variable in the predicate');
+end;
+
 procedure TestInitialMode;
 const
   Bad: array[0..3] of string = ('{urn:m}none', '{urn:m}hidden', '{urn:m}empty', '{urn:m}used');
@@ -4859,6 +4959,7 @@ begin
   RegisterTest('Xslt.InitialMode', TestInitialMode);
   RegisterTest('Xslt.PackageInitial', TestPackageInitial);
   RegisterTest('Xslt.NestedPattern', TestNestedPattern);
+  RegisterTest('Xslt.PatternPositions', TestPatternPositions);
   RegisterTest('Xslt.KeysOutsideCodePage', TestKeysOutsideCodePage);
   RegisterTest('Xslt.Cases', TestCases);
   RegisterTest('Xslt.Api', TestApi);

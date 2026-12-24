@@ -4901,6 +4901,172 @@ begin
   end;
 end;
 
+{ A step or filter of a pattern with a predicate that reads the position
+  is evaluated once for the siblings, and a pattern that goes through
+  EvaluatePattern (a filter with a position at the start, a dynamic error
+  in a predicate before a position) once for the tree; the nodes are kept
+  for the next candidates. MatchesPattern still decides for every node
+  what EvaluatePattern returns, and nothing is kept that depends on more
+  than the context node. }
+procedure TestPatternPositions;
+const
+  Patterns: array[0..14] of string = (
+    '//b[position() mod 2 = 0]', '//b[position() mod 2 = 1]', '//b[position() > 1]',
+    '//b[position() != last()]', '//b[@j][position() mod 2 = 0]', '/r/a/b[last() - 1]',
+    '/r/a/(b)[position() mod 2 = 0]', '/r/descendant::b[position() mod 2 = 0]', '//a/(b | c)[position() > 20]',
+    '//b[xs:integer(@k) > 0][position() mod 2 = 0]', '//b[position() mod 2 = 0][xs:integer(@k) > 0]',
+    '(//b)[position() mod 2 = 0]', '(//b)[position() mod 2 = 1]',
+    '/r/descendant::b[xs:integer(@k) > 0][position() mod 2 = 0]', '//b[position() > last() - 3]');
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Expr, Zero, One: TLandrixXmlXPathExpression;
+  S: TLandrixXmlXPathSequence;
+  Text: string;
+  I, G, L, FirstA, B: Integer;
+
+  procedure Compile(const Text: string);
+  begin
+    Expr.Free;
+    Expr := nil;
+    Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
+  end;
+
+  { every pattern on every node, twice: the second time the nodes kept
+    for another pattern or parent are there }
+  procedure Compare(const Note: string);
+  var
+    I, J, N, Pass: Integer;
+    Expected, Rel: Boolean;
+  begin
+    for Pass := 0 to 1 do
+      for I := 0 to High(Patterns) do
+      begin
+        Compile(Patterns[I]);
+        S := Evaluator.EvaluatePattern(Expr, 0);
+        for N := 0 to Tree.Count - 1 do
+        begin
+          Expected := False;
+          for J := 0 to S.Count - 1 do
+            if S.Items[J].Node = N then
+              Expected := True;
+          for J := 0 to 1 do
+          begin
+            Rel := J = 1;
+            if Rel and (Copy(Patterns[I], 1, 2) <> '//') then
+              Continue;
+            Check(Evaluator.MatchesPattern(Expr, N, Rel) = Expected, Note + Patterns[I] + ' on node ' + IntToStr(N) +
+              ' relative ' + IntToStr(J) + ' pass ' + IntToStr(Pass));
+          end;
+        end;
+      end;
+  end;
+
+  { the children b of the first a that the pattern matches, as their
+    positions; current() is the node being matched, as in XSLT }
+  function Matched: string;
+  var
+    N, Position: Integer;
+  begin
+    Result := '';
+    Position := 0;
+    N := Tree.FirstChild(FirstA);
+    while N >= 0 do
+    begin
+      Inc(Position);
+      Evaluator.CurrentNode := N;
+      if (Position <= 6) and Evaluator.MatchesPattern(Expr, N, False) then
+        Result := Result + IntToStr(Position) + ' ';
+      N := Tree.NextSibling[N];
+    end;
+    Evaluator.CurrentNode := -1;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Evaluator := nil;
+  Expr := nil;
+  Zero := nil;
+  One := nil;
+  try
+    { 40 and 21 children b (enough for their steps to be kept), one of
+      the second parent's with a k that is no integer }
+    Text := '<r><a>';
+    for I := 1 to 40 do
+      if I mod 3 = 0 then
+        Text := Text + '<b k="' + IntToStr(I) + '" j="1"/>'
+      else
+        Text := Text + '<b k="' + IntToStr(I) + '"/>';
+    Text := Text + '</a><a>';
+    for I := 1 to 20 do
+      if I = 7 then
+        Text := Text + '<b k="x" j="1"/><c><b k="1"/><b k="2"/></c>'
+      else
+        Text := Text + '<b k="' + IntToStr(I) + '" j="1"/>';
+    Text := Text + '<b k="21"/></a></r>';
+    Tree.LoadFromUtf8(U(Text));
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    G := Context.DeclareVariable(U('g'));
+    L := Context.DeclareVariable(U('n'));
+    Evaluator.SetGlobalCount(1);
+    Evaluator.SetFrameSize(Context.VariableCount);
+    Zero := TLandrixXmlXPathExpression.Create(U('0'), nil);
+    One := TLandrixXmlXPathExpression.Create(U('1'), nil);
+    Compare('');
+    FirstA := Tree.FirstChild(Tree.DocumentElement);
+    { current() is the node being matched: each b is at its own position }
+    Compile('/r/a/b[position() = count(current()/preceding-sibling::b) + 1]');
+    CheckEqualsStr('1 2 3 4 5 6 ', Matched, 'current() in the predicate');
+    { a local variable: another value, other nodes }
+    Compile('/r/a/b[position() mod 2 = $n]');
+    Evaluator.BindLazy(L, Zero, 0);
+    CheckEqualsStr('2 4 6 ', Matched, 'a local variable, 0');
+    Evaluator.BindLazy(L, One, 0);
+    CheckEqualsStr('1 3 5 ', Matched, 'a local variable, 1');
+    { a global variable: binding it again forgets the nodes }
+    Compile('/r/a/b[position() mod 2 = $g]');
+    Evaluator.BindLazy(G, Zero, 0);
+    CheckEqualsStr('2 4 6 ', Matched, 'a global variable, 0');
+    CheckEqualsStr('2 4 6 ', Matched, 'a global variable, 0 again');
+    Evaluator.BindLazy(G, One, 0);
+    CheckEqualsStr('1 3 5 ', Matched, 'a global variable, 1');
+    { the same for a pattern that goes through EvaluatePattern }
+    Compile('(/r/a/b)[position() = count(current()/preceding-sibling::b) + 1]');
+    CheckEqualsStr('1 2 3 4 5 6 ', Matched, 'the whole pattern: current()');
+    Compile('(/r/a/b)[position() mod 2 = $n]');
+    Evaluator.BindLazy(L, Zero, 0);
+    CheckEqualsStr('2 4 6 ', Matched, 'the whole pattern: a local variable, 0');
+    Evaluator.BindLazy(L, One, 0);
+    CheckEqualsStr('1 3 5 ', Matched, 'the whole pattern: a local variable, 1');
+    Compile('(/r/a/b)[position() mod 2 = $g]');
+    CheckEqualsStr('1 3 5 ', Matched, 'the whole pattern: a global variable, 1');
+    Evaluator.BindLazy(G, Zero, 0);
+    CheckEqualsStr('2 4 6 ', Matched, 'the whole pattern: a global variable, 0');
+    { the kept nodes belong to the tree as it was }
+    Compile('/r/a/b[position() mod 2 = 0]');
+    CheckEqualsStr('2 4 6 ', Matched, 'before loading again');
+    B := Tree.NextSibling[Tree.FirstChild(FirstA)];
+    Text := '<r><a><z/><z/>';
+    for I := 1 to 40 do
+      Text := Text + '<b/>';
+    Tree.LoadFromUtf8(U(Text + '</a></r>'));
+    Evaluator.ClearCache;
+    FirstA := Tree.FirstChild(Tree.DocumentElement);
+    Check(not Evaluator.MatchesPattern(Expr, B, False), 'the node with that number is the first b now');
+    CheckEqualsStr('4 6 ', Matched, 'after loading again and ClearCache');
+    Compare('loaded again: ');
+  finally
+    Expr.Free;
+    Zero.Free;
+    One.Free;
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { PushFrame and PopFrame: each call has its own slots; lazy variables are
   evaluated in their frame; popping without a push raises. }
 procedure TestFrames;
@@ -5391,6 +5557,7 @@ begin
   RegisterTest('XPathEval.PartialApplication', TestPartialApplication);
   RegisterTest('XPathEval.HigherOrderFunctions', TestHigherOrderFunctions);
   RegisterTest('XPathEval.MatchesPattern', TestMatchesPattern);
+  RegisterTest('XPathEval.PatternPositions', TestPatternPositions);
   RegisterTest('XPathEval.PatternNumericComponents', TestPatternNumericComponents);
   RegisterTest('XPathEval.AxisShortCuts', TestAxisShortCuts);
   RegisterTest('XPathEval.PatternStackBudget', TestPatternStackBudget);

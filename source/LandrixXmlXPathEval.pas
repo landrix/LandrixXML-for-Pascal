@@ -55,6 +55,8 @@
   the same totals on every line of an invoice. Binding a global variable
   or SetGlobalCount drops the kept values; ClearCache too, which is needed
   only when the tree is loaded again while the evaluator lives.
+  In the same way MatchPattern keeps the nodes that a step with a
+  positional predicate selects from a parent (see SelectsKept).
   A child step name[@attribute = value] whose value does not depend on
   the focus (the code lists of the rule sets) goes through an index of
   the parent's children by that attribute, built on first use; it
@@ -481,6 +483,32 @@ type
       by FKeyIndexes, found by FKeyTable); forgotten with the node numbers }
     FKeyIndexes: TObjectList;
     FKeyTable: array of TObject;
+    { MatchPattern: the nodes (ascending numbers) that the step or filter
+      FKeptIndex[K] of the expression with the serial FKeptSerial[K]
+      selects from the context node FKeptContext[K], for the next
+      candidates with that context (see SelectsKept); index -1: the nodes
+      EvaluatePattern gives for the whole pattern from the root
+      FKeptContext[K]. A fixed number of entries (the patterns of the
+      templates tried for the same nodes; with more such patterns than
+      entries they replace each other and nothing is gained), FKeptNext the one replaced
+      next; forgotten with the kept values and with the node numbers }
+    FKeptValid: array[0..31] of Boolean;
+    FKeptSerial: array[0..31] of Int64;
+    FKeptIndex: array[0..31] of Integer;
+    FKeptContext: array[0..31] of Integer;
+    FKeptCount: array[0..31] of Integer;
+    FKeptNodes: array[0..31] of array of Integer;
+    FKeptNext: Integer;
+    { the items that predicates were evaluated for so far: how much work
+      an evaluation was (see KeepNodes) }
+    FPredicateWork: Int64;
+    { the last step or filter whose evaluation ended with an error that
+      means "no match" (PatternMismatch): the next candidates with that
+      context get the error without evaluating it again }
+    FKeptFailed: Boolean;
+    FKeptFailedSerial: Int64;
+    FKeptFailedIndex: Integer;
+    FKeptFailedContext: Integer;
     { EnterExpression calls not yet left }
     FNesting: Integer;
     { always empty: the item MatchesPattern gives MatchItem (this path is
@@ -531,6 +559,12 @@ type
     procedure DropKeyIndexes;
     function FindKeyIndex(Parent, ChildName, AttributeName: Integer): TObject;
     function KeyedStep(Index, Node: Integer; var Output: TLandrixXmlXPathSequence): Boolean;
+    procedure DropKeptNodes;
+    function KeepsNodes(Index: Integer): Boolean;
+    function FindKept(const Serial: Int64; Index, Context, Node: Integer; out Found: Boolean): Boolean;
+    procedure KeepNodes(const Serial: Int64; Index, Context: Integer; const S: TLandrixXmlXPathSequence;
+      const Work: Int64);
+    function SelectsKept(Index, Context, Node: Integer): Boolean;
     { EvaluateSequence without the copy, for read-only use }
     function EvaluateShared(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathSequence;
     procedure EnterExpression(Expr: TLandrixXmlXPathCode; out SavedExpr: TLandrixXmlXPathCode;
@@ -1187,6 +1221,12 @@ type
       item of the loop),
       bit 1 for the right operand; 0 for every other node }
     LoopFree: array of Byte;
+    { a step or filter of a pattern with a predicate that may read the
+      position, or the root of a pattern: 1 if its nodes depend on the
+      context node alone (no local variable or current(), no
+      nondeterministic or dynamic call in it), 2 if not, 0 while not
+      looked at (see KeepsNodes) }
+    FocusOnly: array of Byte;
   end;
 
   { The element children of one parent with one name, by the value of one
@@ -2575,8 +2615,12 @@ begin
     FindKey(Expr.NodeArray, I, FGlobalCount, Expr.FirstLocalSlot, KeyFree, KeyRooted, C.KeyAttribute[I],
       C.KeyValue[I]);
   SetLength(C.LoopFree, Count);
+  SetLength(C.FocusOnly, Count);
   for I := 0 to Count - 1 do
+  begin
     C.LoopFree[I] := 0;
+    C.FocusOnly[I] := 0;
+  end;
   for I := 0 to Count - 1 do
     if (Expr.NodeArray[I].Kind in [xakSome, xakEvery]) and (Length(Expr.NodeArray[I].Children) > 0) then
     begin
@@ -2616,6 +2660,7 @@ var
   I, J: Integer;
   C: TExpressionCache;
 begin
+  DropKeptNodes;
   for I := 0 to Integer(FCaches.Count) - 1 do
   begin
     C := TExpressionCache(FCaches[I]);
@@ -3897,6 +3942,7 @@ var
 begin
   { what is context-free depends on which slots are global }
   FGlobalCount := Count;
+  DropKeptNodes;
   FCaches.Clear;
   FCacheTable := nil;
   FCache := FindCache(FExpr);
@@ -4903,12 +4949,212 @@ begin
   Result := ApplyPredicates(FNodes[Index].Predicates, One, MaxInt).Count = 1;
 end;
 
+const
+  { the nodes of a step or filter whose predicates were evaluated for
+    fewer items are not kept: evaluating it again is cheap, and the nodes
+    kept for a parent with many children stay while patterns are matched
+    against the few children of other nodes or try the other ancestors
+    as context }
+  MinKeptWork = 16;
+
+procedure TLandrixXmlXPathEvaluator.DropKeptNodes;
+var
+  K: Integer;
+begin
+  for K := 0 to High(FKeptValid) do
+  begin
+    FKeptValid[K] := False;
+    FKeptNodes[K] := nil;
+  end;
+  FKeptFailed := False;
+end;
+
+{ May the nodes of the step or filter Index of the expression being
+  evaluated (or of the whole pattern, Index its root) be kept? They
+  depend on the context node alone: no local variable, no current(), no
+  nondeterministic or dynamic call anywhere in it (the analysis of the
+  kept values, Dependencies). Not inside EvaluatePattern (FPattern),
+  where a failing predicate is no exception but recorded (AddFailed,
+  FMinFailed): nothing is kept and nothing kept is used there. }
+function TLandrixXmlXPathEvaluator.KeepsNodes(Index: Integer): Boolean;
+var
+  C: TExpressionCache;
+  Free, Rooted: array of Boolean;
+begin
+  Free := nil;
+  Rooted := nil;
+  C := TExpressionCache(FCache);
+  Result := not FPattern and (C <> nil);
+  if not Result then
+    Exit;
+  if C.FocusOnly[Index] = 0 then
+  begin
+    SetLength(Free, Length(FNodes));
+    SetLength(Rooted, Length(FNodes));
+    if Dependencies(FNodes, Index, FGlobalCount, FExpr.FirstLocalSlot, Free, Rooted) * [xdOther, xdVolatile] = [] then
+      C.FocusOnly[Index] := 1
+    else
+      C.FocusOnly[Index] := 2;
+  end;
+  Result := C.FocusOnly[Index] = 1;
+end;
+
+{ True if the nodes of Index from Context are kept; Found then says
+  whether Node is one of them }
+function TLandrixXmlXPathEvaluator.FindKept(const Serial: Int64; Index, Context, Node: Integer;
+  out Found: Boolean): Boolean;
+var
+  K, Lo, Hi, M: Integer;
+begin
+  Result := False;
+  Found := False;
+  for K := 0 to High(FKeptValid) do
+    if FKeptValid[K] and (FKeptContext[K] = Context) and (FKeptIndex[K] = Index) and (FKeptSerial[K] = Serial) then
+    begin
+      Result := True;
+      Lo := 0;
+      Hi := FKeptCount[K] - 1;
+      while Lo <= Hi do
+      begin
+        M := Lo + (Hi - Lo) div 2;
+        if FKeptNodes[K][M] = Node then
+        begin
+          Found := True;
+          Exit;
+        end;
+        if FKeptNodes[K][M] < Node then
+          Lo := M + 1
+        else
+          Hi := M - 1;
+      end;
+      Exit;
+    end;
+end;
+
+{ Keeps the nodes S of Index from Context, if the evaluation was some
+  work (Work: the items its predicates were evaluated for) and they are in
+  document order (what a pattern gives but for the nodes of a variable) }
+procedure TLandrixXmlXPathEvaluator.KeepNodes(const Serial: Int64; Index, Context: Integer;
+  const S: TLandrixXmlXPathSequence; const Work: Int64);
+var
+  I, K, Slot: Integer;
+begin
+  if Work < MinKeptWork then
+    Exit;
+  for I := 0 to S.Count - 1 do
+    if (S.Items[I].Kind <> xikNode) or (I > 0) and (S.Items[I].Node <= S.Items[I - 1].Node) then
+      Exit;
+  { the entry a pattern matched meanwhile made for the same nodes, else
+    the next in turn }
+  Slot := -1;
+  for K := 0 to High(FKeptValid) do
+    if FKeptValid[K] and (FKeptContext[K] = Context) and (FKeptIndex[K] = Index) and (FKeptSerial[K] = Serial) then
+      Slot := K;
+  if Slot < 0 then
+  begin
+    Slot := FKeptNext;
+    FKeptNext := (FKeptNext + 1) mod Length(FKeptValid);
+  end;
+  { not valid while it is filled }
+  FKeptValid[Slot] := False;
+  if Length(FKeptNodes[Slot]) < S.Count then
+  begin
+    FKeptNodes[Slot] := nil;
+    SetLength(FKeptNodes[Slot], S.Count);
+  end;
+  for I := 0 to S.Count - 1 do
+    FKeptNodes[Slot][I] := S.Items[I].Node;
+  FKeptCount[Slot] := S.Count;
+  FKeptSerial[Slot] := Serial;
+  FKeptIndex[Slot] := Index;
+  FKeptContext[Slot] := Context;
+  FKeptValid[Slot] := True;
+end;
+
+{ Is Node among the nodes the step or filter Index of the expression
+  being evaluated selects from the context node Context? MatchPattern
+  asks this for a step or filter with a predicate that may read the
+  position, once per candidate node; without more, a template such as
+  match="item[position() mod 2 = 0]" would evaluate the step from the
+  parent for every item, quadratic in the number of siblings. The nodes
+  of an evaluation are kept and answer the next candidates with the same
+  expression, step and context node. They are kept only if another
+  evaluation is sure to give the same nodes with the same effects:
+  - KeepsNodes: the step depends on nothing but its context node. What
+    else it may read (global variables, keys, documents, the dynamic
+    context) is what the kept values depend on too, and the nodes are
+    forgotten with them (DropCachedValues) and with the node numbers
+    (DropKeyIndexes);
+  - the evaluation ended without an exception and without a volatile
+    event (a tree made, a volatile function called through a function
+    item, see FVolatileEvents).
+  An evaluation that ends with an error meaning "no match"
+  (PatternMismatch; MatchPattern then asks EvaluatePattern or says no
+  match) ends so again for the next candidate under the same conditions:
+  the last such step and context are kept too, and the next candidate
+  gets an error of that kind at once. MatchPattern only looks at the kind
+  of the error, never at its code or text. Other errors (limits, a
+  circular variable) are raised by a new evaluation every time.
+  A pattern matched while the step is evaluated (a function in the
+  predicate that applies templates) may replace kept nodes; they are
+  only read before and written after the evaluation. The serial tells an
+  expression from a later one at the same address; trees are only ever
+  added, so a node number stays that of its node until ClearCache. }
+function TLandrixXmlXPathEvaluator.SelectsKept(Index, Context, Node: Integer): Boolean;
+var
+  S, One: TLandrixXmlXPathSequence;
+  Keep: Boolean;
+  Events, Serial, Work: Int64;
+  I: Integer;
+begin
+  Keep := KeepsNodes(Index);
+  Serial := FExpr.Serial;
+  Work := FPredicateWork;
+  if Keep and FindKept(Serial, Index, Context, Node, Result) then
+    Exit;
+  if Keep and FKeptFailed and (FKeptFailedContext = Context) and (FKeptFailedIndex = Index) and
+    (FKeptFailedSerial = Serial) then
+    raise ELandrixXmlError.CreateCode(xecConversion, 'a predicate of the pattern failed on a node of this context');
+  Events := FVolatileEvents;
+  try
+    if FNodes[Index].Kind = xakStep then
+      S := EvalStep(Index, Context, FNodes[Index].Axis)
+    else
+    begin
+      One := LandrixXmlXPathNodeItem(Context);
+      S := Eval(Index, Context, 1, 1, One);
+    end;
+  except
+    on E: ELandrixXmlError do
+    begin
+      if Keep and (FVolatileEvents = Events) and PatternMismatch(E) then
+      begin
+        FKeptFailedSerial := Serial;
+        FKeptFailedIndex := Index;
+        FKeptFailedContext := Context;
+        FKeptFailed := True;
+      end;
+      raise;
+    end;
+  end;
+  Result := False;
+  for I := 0 to S.Count - 1 do
+    if S.Items[I].Node = Node then
+    begin
+      Result := True;
+      Break;
+    end;
+  if Keep and (FVolatileEvents = Events) then
+    KeepNodes(Serial, Index, Context, S, FPredicateWork - Work);
+end;
+
 function TLandrixXmlXPathEvaluator.MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer;
   const Item: TLandrixXmlXPathSequence; Relative: Boolean): Boolean;
 var
   SavedExpr: TLandrixXmlXPathCode;
-  SavedBase, PathIndex, Dot, I: Integer;
-  Slow, HasExcept, HasCalls: Boolean;
+  SavedBase, PathIndex, Dot, I, Root: Integer;
+  Slow, HasExcept, HasCalls, Keep: Boolean;
+  Events, Serial: Int64;
   S: TLandrixXmlXPathSequence;
 
   function ParentOf(X: Integer): Integer;
@@ -4927,17 +5173,6 @@ var
     B: Integer;
   begin
     Result := TreeOf(X, B).Kind[X - B];
-  end;
-
-  function Contains(const Seq: TLandrixXmlXPathSequence; X: Integer): Boolean;
-  var
-    I: Integer;
-  begin
-    Result := True;
-    for I := 0 to Seq.Count - 1 do
-      if Seq.Items[I].Node = X then
-        Exit;
-    Result := False;
   end;
 
   function Positional(Step: Integer): Boolean;
@@ -5078,7 +5313,7 @@ var
     { a predicate that may read the position needs the siblings (an error
       there: EvaluatePattern decides) }
     if Positional(Step) then
-      Ok := Contains(EvalStep(Step, P, FNodes[Step].Axis), X)
+      Ok := SelectsKept(Step, P, X)
     else
       Ok := Alone(Step, X);
     Result := Ok and Match(K - 1, P);
@@ -5210,7 +5445,7 @@ var
               Exit;
           end;
           if not Alike and Positional(Index) then
-            Result := Contains(EvalStep(Index, C, FNodes[Index].Axis), X)
+            Result := SelectsKept(Index, C, X)
           else
             Result := Alone(Index, X);
         end;
@@ -5243,8 +5478,7 @@ var
         begin
           { the position is the one among all nodes selected from C (a node
             without parent, child-or-top, is the only one from itself) }
-          One := LandrixXmlXPathNodeItem(C);
-          Result := Contains(Eval(Index, C, 1, 1, One), X);
+          Result := SelectsKept(Index, C, X);
         end
         else if Selects(FNodes[Index].Children[0], C, X, Top) then
         begin
@@ -5279,6 +5513,8 @@ var
 begin
   Result := False;
   Slow := False;
+  Keep := False;
+  Serial := 0;
   EnterExpression(CodeOf(Expr), SavedExpr, SavedBase);
   try
     PathIndex := Expr.Root;
@@ -5328,14 +5564,29 @@ begin
           else
             raise;
       end;
+    { the nodes of the whole pattern, see below }
+    if Slow then
+    begin
+      Keep := KeepsNodes(PathIndex);
+      Serial := FExpr.Serial;
+    end;
   finally
     LeaveExpression(SavedExpr, SavedBase);
   end;
   if not Slow then
     Exit;
+  { EvaluatePattern from the root gives the same nodes for every
+    candidate of the tree: they are kept under the conditions of
+    SelectsKept (the whole pattern depends on nothing but the root, no
+    exception, no volatile event), so that the pattern is evaluated once
+    for the tree, not once per node }
+  Root := RootOf(Node);
+  if Keep and FindKept(Serial, -1, Root, Node, Result) then
+    Exit;
   Result := False;
+  Events := FVolatileEvents;
   try
-    S := EvaluatePattern(Expr, RootOf(Node));
+    S := EvaluatePattern(Expr, Root);
   except
     { a tree without document node: "/" and key() have no root to start
       from (XTDE1270), no match as in Saxon }
@@ -5350,8 +5601,10 @@ begin
     if (S.Items[I].Kind = xikNode) and (S.Items[I].Node = Node) then
     begin
       Result := True;
-      Exit;
+      Break;
     end;
+  if Keep and (FVolatileEvents = Events) then
+    KeepNodes(Serial, -1, Root, S, MinKeptWork);
 end;
 
 procedure TLandrixXmlXPathEvaluator.AddFailed(Node: Integer);
@@ -6133,6 +6386,7 @@ begin
       end;
       Next := LandrixXmlXPathEmpty;
       Size := Current.Count;
+      Inc(FPredicateWork, Size);
       for I := 0 to Size - 1 do
       begin
         { the input is in axis order (nearest first on reverse axes) }
@@ -6216,6 +6470,7 @@ end;
 
 procedure TLandrixXmlXPathEvaluator.DropKeyIndexes;
 begin
+  DropKeptNodes;
   if FKeyIndexes <> nil then
     FKeyIndexes.Clear;
   FKeyTable := nil;
