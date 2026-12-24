@@ -155,6 +155,8 @@ type
     FErrors: TObjectList;
     FMaxErrors: Integer;
     FTruncated: Boolean;
+    { the length of the messages and paths of the errors collected }
+    FErrorBytes: Int64;
     FFrames: TLandrixXmlXsdFrames;
     FDepth: Integer;
     FStates: TObjectList;
@@ -265,7 +267,10 @@ type
     property ErrorCount: Integer read GetErrorCount;
     property Errors[Index: Integer]: TLandrixXmlXsdValidationError read GetError;
     { at most this many errors are collected (0 = no limit, the default
-      is 1000); then validation stops and Truncated is True }
+      is 1000); then validation stops and Truncated is True. The same
+      happens when the messages and paths of the errors together are
+      longer than 64 KB per allowed error (a path names every ancestor,
+      so a document with long element names chooses its length). }
     property MaxErrors: Integer read FMaxErrors write FMaxErrors;
     property Truncated: Boolean read FTruncated;
     property Schema: TLandrixXmlXsdSchemaSet read FSchema;
@@ -1433,6 +1438,7 @@ procedure TLandrixXmlXsdValidator.Reset;
 begin
   FErrors.Clear;
   FTruncated := False;
+  FErrorBytes := 0;
   FDepth := 0;
   FIds.Free;
   FIds := TLandrixXmlXsdNameMap.Create;
@@ -1454,6 +1460,10 @@ begin
   FStores.Clear;
 end;
 
+const
+  { the errors may keep this much text per error MaxErrors allows }
+  ErrorBytesPerError = 65536;
+
 function TLandrixXmlXsdValidator.Stopped: Boolean;
 begin
   Result := FTruncated;
@@ -1467,6 +1477,16 @@ begin
   if FTruncated then
     Exit;
   if (FMaxErrors > 0) and (FErrors.Count >= FMaxErrors) then
+  begin
+    FTruncated := True;
+    Exit;
+  end;
+  { the texts kept count too: the limit on the number alone would let a
+    document with a long element name keep its size once per error }
+  FErrorBytes := FErrorBytes + Length(Path) + Length(Message);
+  { the first error is always kept, so a stopped validation has one }
+  if (FMaxErrors > 0) and (FErrors.Count > 0) and
+    (FErrorBytes > Int64(FMaxErrors) * ErrorBytesPerError) then
   begin
     FTruncated := True;
     Exit;
@@ -2668,7 +2688,7 @@ begin
   end;
   EndDocument(EndLine, EndColumn);
   TValueContext(FValueContext).Reader := nil;
-  Result := FErrors.Count = 0;
+  Result := (FErrors.Count = 0) and not FTruncated;
 end;
 
 function TLandrixXmlXsdValidator.ValidateDocument(Document: TLandrixXmlDocument): Boolean;
@@ -2735,7 +2755,7 @@ begin
     Node := Next;
   end;
   EndDocument(Root.Line, Root.Column);
-  Result := FErrors.Count = 0;
+  Result := (FErrors.Count = 0) and not FTruncated;
 end;
 
 end.

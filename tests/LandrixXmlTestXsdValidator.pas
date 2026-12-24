@@ -611,6 +611,34 @@ begin
     V.ValidateReader(Reader);
     CheckEquals(1, V.ErrorCount, 'limited');
     Check(V.Truncated, 'truncated');
+    { the texts of the errors are limited too: every error below a root
+      with a name of 100,000 characters keeps a path of that length }
+    Xml := U(StringOfChar('q', 100000));
+    Xml := '<' + Xml + ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
+      'xmlns:xs="http://www.w3.org/2001/XMLSchema"><x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x>' +
+      '<x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x>' +
+      '<x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x>' +
+      '<x xsi:type="xs:int">a</x><x xsi:type="xs:int">a</x></' + Xml + '>';
+    V.MaxErrors := 10;
+    Reader.LoadFromUtf8(Xml);
+    Check(not V.ValidateReader(Reader), 'long paths: invalid');
+    Check(V.Truncated, 'long paths: truncated by their size');
+    Check((V.ErrorCount > 0) and (V.ErrorCount < 10), 'long paths: fewer errors than MaxErrors');
+    { one error longer than the whole allowance is kept all the same }
+    V.MaxErrors := 1;
+    Reader.LoadFromUtf8(Xml);
+    Check(not V.ValidateReader(Reader), 'long paths, one error allowed: invalid');
+    CheckEquals(1, V.ErrorCount, 'long paths, one error allowed: the first error is kept');
+    Check(V.Truncated, 'long paths, one error allowed: truncated');
+    V.MaxErrors := 0;
+    Reader.LoadFromUtf8(Xml);
+    Check(not V.ValidateReader(Reader), 'long paths, no limit: invalid');
+    Check(not V.Truncated, 'long paths, no limit: not truncated');
+    Check(V.ErrorCount >= 12, 'long paths, no limit: every error');
+    V.MaxErrors := 1000;
+    Reader.LoadFromUtf8(Xml);
+    V.ValidateReader(Reader);
+    Check(not V.Truncated, 'long paths: the default holds a few of them');
     { an ENTITY value names an unparsed entity of the internal subset,
       also when the document is loaded first }
     V.MaxErrors := 0;

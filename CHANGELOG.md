@@ -74,6 +74,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XML Schema validation: the memory of the collected errors is
+  bounded. Every error keeps the path of its element, which names all
+  ancestors, so an instance with a very long element name kept its size
+  once per error (an instance of 416 KB took 211 MB, with `MaxErrors`
+  at its default of 1000). `MaxErrors` now also bounds the messages and
+  paths kept: more than 64 KB per allowed error together stops the
+  validation with `Truncated`, as too many errors do (the first error
+  is always kept). `MaxErrors := 0` still means no limit.
 - XSLT: a transformation that writes very many result documents
   (`xsl:result-document` once per record) took quadratic time, as the
   list of the URIs written was searched from its start for each new one
