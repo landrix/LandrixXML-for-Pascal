@@ -6091,14 +6091,17 @@ begin
 end;
 
 { True if Index calls position() or last() of its own focus: not inside
-  a predicate or a later step of a path, where the focus is another. }
-function UsesOwnPosition(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
+  a predicate or a later step of a path, where the focus is another.
+  With Size only what needs the size of the focus: last(), and a function
+  that is given the focus (it may call last()). }
+function UsesOwnPosition(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer; Size: Boolean): Boolean;
 var
   J: Integer;
 begin
   { a call, or a reference (position#0 takes the position) }
   Result := (Nodes[Index].Kind in [xakFunction, xakFunctionRef]) and ((Nodes[Index].Op >= 0) and
-    (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnPosition, xfnLast]) or
+    ((TLandrixXmlXPathFunctionId(Nodes[Index].Op) = xfnLast) or
+    not Size and (TLandrixXmlXPathFunctionId(Nodes[Index].Op) = xfnPosition)) or
     (Nodes[Index].Op < 0) and (xffFocus in Nodes[Index].FunctionFlags));
   { the body of an inline function has no focus, its captures are
     variables }
@@ -6107,18 +6110,18 @@ begin
   if Nodes[Index].Kind = xakPath then
   begin
     if not Nodes[Index].RootStart then
-      Result := UsesOwnPosition(Nodes, Nodes[Index].Children[0]);
+      Result := UsesOwnPosition(Nodes, Nodes[Index].Children[0], Size);
     Exit;
   end;
   if Nodes[Index].Kind = xakSimpleMap then
   begin
-    Result := UsesOwnPosition(Nodes, Nodes[Index].Children[0]);
+    Result := UsesOwnPosition(Nodes, Nodes[Index].Children[0], Size);
     Exit;
   end;
   J := 0;
   while not Result and (J < Length(Nodes[Index].Children)) do
   begin
-    Result := UsesOwnPosition(Nodes, Nodes[Index].Children[J]);
+    Result := UsesOwnPosition(Nodes, Nodes[Index].Children[J], Size);
     Inc(J);
   end;
 end;
@@ -6305,15 +6308,16 @@ end;
   use the position then sees, as Saxon, which counts a candidate's
   position over the items before it: [k] the k-th item if it comes
   before FailAt (the positions are known again after it) and no item
-  otherwise; a predicate calling position() or last() no item; another
-  number only the items before FailAt. }
+  otherwise; a predicate calling last() no item (the size is unknown);
+  one calling position(), or another number, only the items before
+  FailAt (case pattern-position-after-failure). }
 function TLandrixXmlXPathEvaluator.ApplyPredicates(const Predicates: array of Integer;
   const Input: TLandrixXmlXPathSequence; InputFailedAt: Integer): TLandrixXmlXPathSequence;
 var
   P, I, Pos, Size, FailAt, Before: Integer;
   K: Int64;
   Current, Next, Value: TLandrixXmlXPathSequence;
-  Keep, Pattern, Final, Own: Boolean;
+  Keep, Pattern, Final, Own, OwnSize: Boolean;
   Ctx: TLandrixXmlXPathSequence;
 begin
   Current := Input;
@@ -6325,7 +6329,8 @@ begin
   try
     for P := 0 to Integer(High(Predicates)) do
     begin
-      Own := Pattern and (FailAt < MaxInt) and UsesOwnPosition(FNodes, Predicates[P]);
+      Own := Pattern and (FailAt < MaxInt) and UsesOwnPosition(FNodes, Predicates[P], False);
+      OwnSize := Own and UsesOwnPosition(FNodes, Predicates[P], True);
       { fn:function-lookup anywhere in it (whatever it looks up): only the
         items before FailAt, as Saxon }
       if Pattern and (FailAt < MaxInt) and (Own or MayBeNumeric(FNodes, Predicates[P]) or
@@ -6340,7 +6345,7 @@ begin
         for I := 0 to Current.Count - 1 do
           if Current.Items[I].Node < FailAt then
             Inc(Before);
-        if Own or (K > Before) then
+        if OwnSize or (K > Before) then
           CutAfterFailure(Current, FailAt, True, Final)
         else if K > 0 then
           FailAt := MaxInt

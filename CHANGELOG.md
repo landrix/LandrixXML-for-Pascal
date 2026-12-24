@@ -235,6 +235,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   document now returns the nodes as they were put in order at the first
   call. 20,000 items in 10 groups: 0.5 s instead of 9.6 s; 80,000 items:
   1.9 s instead of 160 s.
+- A match pattern with a predicate that fails for one of the siblings
+  (a cast such as `item[xs:integer(@n) > 0]` on a value that is no
+  number) followed by one that calls `position()`
+  (`[position() mod 2 = 0]`) matched no item of that parent. As in
+  Saxon the items before the failing one are now matched by their
+  position; a predicate that needs `last()` still matches none.
 
 ## Releases
 
