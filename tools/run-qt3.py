@@ -69,7 +69,9 @@ no case met the signature check of a helper built with
 LANDRIXXML_CHECK_SIGNATURES (in any value, whatever the case's outcome); a
 missing or empty baseline file fails the run. --update-baseline needs the
 whole suite and refuses on harness errors and, without --force-baseline,
-when baseline cases got worse.
+when baseline cases got worse. A whole run of the Saxon profile also
+checks the regression list of the XPath fuzzer (python
+tools/fuzz-xpath.py --regress, tests/data/xpath/fuzz-regress.txt).
 Results per case: build/qt3/results-PROFILE.txt; per test set (pass /
 applicable, rate, change to the baseline): build/qt3/sets-PROFILE.txt. A
 set with fewer passing cases than its baseline is printed as SET DOWN;
@@ -2257,6 +2259,14 @@ def main():
     print("baseline: %d cases, %d worse, %d better" % (len(base), len(worse), len(better)))
     for w in worse[:50]:
         print("  WORSE " + w)
+    if PROFILE == "saxon" and not args.filter:
+        # the regression list of the XPath fuzzer (tools/fuzz-xpath.py):
+        # its expressions against the stored results of Saxon
+        fuzz = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fuzz-xpath.py"), "--regress",
+                               "--exe", exe])
+        if fuzz.returncode != 0:
+            print("FUZZ REGRESSION: the regression list of the XPath fuzzer failed (exit code %d)" % fuzz.returncode)
+            status = 1
     if signature:
         print("signature check failed in %d cases:" % len(signature))
         for s in sorted(signature)[:50]:

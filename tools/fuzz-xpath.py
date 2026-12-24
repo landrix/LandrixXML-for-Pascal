@@ -17,6 +17,8 @@ entries does not count) or the error code.
       --jar .../validator-1.6.3-standalone.jar [--count 5000] [--seed N]
   python tools/fuzz-xpath.py ... --seeds 61,62   (each seed a process of its own)
   python tools/fuzz-xpath.py --self-test   (the comparison on made-up lines)
+  python tools/fuzz-xpath.py --regress --exe ...   (the regression list, no Java)
+  python tools/fuzz-xpath.py --regress-update --exe ... --java ... --jar ...
 
 Build the helper first (./tools/build.ps1 fpc322-win64 -Program
 tests/LandrixXmlQt3.dpr -NoRun -Define LANDRIXXML_CHECK_SIGNATURES: a
@@ -55,6 +57,16 @@ difference not in the list, when more than 1 % of the expressions are
 ours-error or saxon-internal, when fewer than 97 % are equal, or when
 the helper ends with another exit code than 0; code and saxon-error are
 only listed.
+
+The regression list tests/data/xpath/fuzz-regress.txt holds expressions
+the fuzzer found (comment lines with ";", "# EXPRESSION", the oracle's
+result lines, "= CLASS": equal, known CATEGORY or a class above).
+--regress evaluates them with the helper alone and compares with the
+stored results of Saxon: every expression must still have its class, so
+a fixed finding stays fixed and a known difference stays the known one
+(tools/run-qt3.py runs it with the Saxon profile). A new entry: add "#
+EXPRESSION" and "= ?" by hand, then --regress-update, which asks Saxon
+and writes the results and classes of all entries (check the diff).
 """
 
 import argparse
@@ -615,7 +627,7 @@ def norm_ours(lines):
     return out
 
 
-def run_saxon(args, classes, exprs, doc):
+def run_saxon(args, classes, exprs, doc, raw=False):
     cases = os.path.join(RUN, "cases.txt")
     with open(cases, "w", encoding="utf-8", newline="\n") as f:
         f.write("nodes value\n")
@@ -643,6 +655,8 @@ def run_saxon(args, classes, exprs, doc):
     if p.returncode not in (0, 1) or (p.returncode == 1 and not internal) or len(results) != len(exprs):
         sys.exit("oracle: exit code %d, %d results for %d expressions\n%s" % (
             p.returncode, len(results), len(exprs), p.stderr.decode("utf-8", "replace")[-2000:]))
+    if raw:
+        return results
     try:
         return [norm_saxon(r) for r in results]
     except ValueError as e:
@@ -952,6 +966,130 @@ MAX_SAXON_INTERNAL = 0.01
 MIN_EQUAL = 0.97
 
 
+REGRESS = os.path.join(ROOT, "tests", "data", "xpath", "fuzz-regress.txt")
+
+
+def load_regress(path=None):
+    """The regression list: the comment lines at the top and the entries
+    (comment lines, expression, the oracle's result lines as it wrote
+    them, class). ValueError for a file that cannot be read."""
+    with open(path or REGRESS, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    head, entries, comments, cur = [], [], [], None
+    for no, line in enumerate(lines, 1):
+        if line.startswith(";"):
+            comments.append(line)
+        elif line.startswith("# "):
+            if cur is not None:
+                raise ValueError("line %d: the entry before has no class line" % no)
+            cur = [comments, line[2:], [], None]
+            comments = []
+        elif line.startswith("= "):
+            if cur is None:
+                raise ValueError("line %d: a class line without an expression" % no)
+            cur[3] = line[2:]
+            entries.append(tuple(cur))
+            cur = None
+        elif line == "":
+            if cur is None and not entries and comments:
+                # the comment block at the top ends with an empty line
+                head, comments = comments, []
+        elif cur is None:
+            raise ValueError("line %d: a result line without an expression" % no)
+        else:
+            cur[2].append(line)
+    if cur is not None or comments:
+        raise ValueError("the file ends inside an entry")
+    seen = set()
+    for _, expr, _, _ in entries:
+        if expr in seen:
+            raise ValueError("twice in the list: " + expr)
+        seen.add(expr)
+    return head, entries
+
+
+def save_regress(head, entries, path=None):
+    out = list(head) + [""]
+    for comments, expr, saxon, cls in entries:
+        out += list(comments) + ["# " + expr] + list(saxon) + ["= " + cls, ""]
+    with open(path or REGRESS, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out[:-1]) + "\n")
+
+
+def regress_classes(exe, doc, exprs, saxon_raw):
+    """The class of each expression today ("equal", "known CATEGORY" or a
+    class of kind_of), our results, Saxon's results and the exit codes
+    of the helper that are not 0."""
+    known = load_known()
+    raw, codes = run_ours(exe, exprs, doc)
+    ours = [norm_ours(r or ["crash"]) for r in raw]
+    saxon = [norm_saxon(r) for r in saxon_raw]
+    cache = {}
+
+    def confirm(operand):
+        if operand not in cache:
+            r, c = run_ours(exe, [operand], doc)
+            cache[operand] = norm_ours(r[0] or ["crash"]) if c == [0] else ["crash"]
+        return cache[operand]
+
+    classes = []
+    for e, o, s in zip(exprs, ours, saxon):
+        kind = compare(o, s)
+        if kind not in ("equal", "crash", "saxon-internal"):
+            cat = known_category(known, e, o, s, confirm)
+            if cat:
+                kind = "known " + cat
+        classes.append(kind)
+    return classes, ours, saxon, [c for c in codes if c != 0]
+
+
+def regress(args):
+    """--regress: the expressions of the regression list with the helper,
+    compared with Saxon's results stored there (no Java); the class of
+    each must be the stored one. --regress-update: Saxon's results and
+    the classes written anew (with Java)."""
+    global RUN
+    try:
+        head, entries = load_regress()
+    except ValueError as e:
+        sys.exit("%s: %s" % (REGRESS, e))
+    if not entries:
+        sys.exit("%s: no entries" % REGRESS)
+    RUN = os.path.join(WORK, "regress")
+    os.makedirs(RUN, exist_ok=True)
+    doc = os.path.join(RUN, "doc.xml")
+    with open(doc, "w", encoding="utf-8", newline="\n") as f:
+        f.write(DOCUMENT)
+    exprs = [e[1] for e in entries]
+    if args.regress_update:
+        saxonjar.check(args.jar)
+        saxon_raw = run_saxon(args, compile_oracle(args), exprs, doc, raw=True)
+    else:
+        saxon_raw = [e[2] for e in entries]
+    try:
+        classes, ours, saxon, bad_exit = regress_classes(args.exe, doc, exprs, saxon_raw)
+    except ValueError as e:
+        sys.exit("%s: %s" % (REGRESS, e))
+    if args.regress_update:
+        crashed = [e for e, c in zip(exprs, classes) if c == "crash"]
+        if crashed or bad_exit:
+            sys.exit("not written: the helper crashed (%d expressions, exit codes %s)" % (len(crashed), bad_exit))
+        changed = sum(1 for e, r, c in zip(entries, saxon_raw, classes) if e[2] != r or e[3] != c)
+        save_regress(head, [(e[0], e[1], r, c) for e, r, c in zip(entries, saxon_raw, classes)])
+        print("regression list: %d entries written, %d changed" % (len(entries), changed))
+        return 0
+    wrong = 0
+    for e, c, o, s in zip(entries, classes, ours, saxon):
+        if c != e[3]:
+            wrong += 1
+            print("%s (was %s): %s\n  ours:  %s\n  saxon: %s" % (c, e[3], e[1], " | ".join(o) or "()",
+                                                               " | ".join(s) or "()"))
+    print("regression list: %d entries, %d with another class than stored" % (len(entries), wrong))
+    if bad_exit:
+        print("FAILED: the helper ended with exit code %s" % ", ".join(str(c) for c in sorted(set(bad_exit))))
+    return 1 if wrong or bad_exit else 0
+
+
 def compile_oracle(args):
     """The oracle's classes in build/fuzz-xpath/classes, compiled again
     when XPathOracle.java is newer: into a folder of this process first,
@@ -1021,13 +1159,26 @@ def main():
     ap.add_argument("--batch", type=int, default=1000)
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--self-test", action="store_true", help="only check the comparison on made-up lines")
+    ap.add_argument("--regress", action="store_true",
+                    help="check the regression list tests/data/xpath/fuzz-regress.txt (needs only --exe)")
+    ap.add_argument("--regress-update", action="store_true",
+                    help="write Saxon's results and the classes of the regression list anew")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    if args.regress and not args.regress_update:
+        if not args.exe:
+            ap.error("--regress needs --exe")
+        args.exe = os.path.abspath(args.exe)
+        os.makedirs(WORK, exist_ok=True)
+        return regress(args)
     if not (args.exe and args.java and args.jar):
         ap.error("--exe, --java and --jar are required")
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     args.exe = os.path.abspath(args.exe)
+    if args.regress_update:
+        os.makedirs(WORK, exist_ok=True)
+        return regress(args)
     defines = os.path.splitext(args.exe)[0] + ".defines"
     if not os.path.isfile(defines) or "LANDRIXXML_CHECK_SIGNATURES" not in open(defines).read().split():
         sys.exit("%s was not built with -Define LANDRIXXML_CHECK_SIGNATURES (see %s)"

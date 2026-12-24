@@ -1,0 +1,143 @@
+; Regression list of tools/fuzz-xpath.py (see there): expressions the
+; fuzzer found, with the results of Saxon HE 12.9 as tools/XPathOracle.java
+; writes them (nodes with their value, maps and arrays with their content)
+; on the fuzzer's document, and the class each has: equal (a finding that
+; was fixed), known CATEGORY (tests/data/xpath/fuzz-known.txt) or the
+; class of a difference that is only listed (code, ours-error,
+; saxon-error) or not compared (saxon-internal). Checked without Java by
+; python tools/fuzz-xpath.py --regress --exe HELPER; results and classes
+; are written by --regress-update, never by hand.
+
+# exists(([('a', 'b', 'a'), ()]?3)[. > 1])
+error XPTY0004
+= code
+
+# (1 to 5 = (string(avg((1e0, 2))), ((10 idiv 0) + 2)))
+error XPTY0004
+= code
+
+# ([('a', 'b', 'a'), translate('äß', '', 'ABC')]?0)[. > 1]
+error XPTY0004
+= code
+
+# (tokenize(replace(' x  y ', '^', '[$0]'), '\s+') ! . * 2)
+error XPTY0004
+= code
+
+# (some $v0 in [1 to 5, 'äß']?0 satisfies (1 to 5 = '&amp;'))
+error XPTY0004
+= code
+
+# parse-json((count(//a) idiv 0), map { 'liberal' : true() })
+error XPTY0004
+= code
+
+# ([[()], [(7 idiv 0)]] instance of array(*))
+xs:boolean true
+= known evaluator-constructor-instance-of
+
+# ([(1, 2, 3), string(//@s)] instance of function(*))
+xs:boolean true
+= known evaluator-constructor-instance-of
+
+# ([[1 to 5], [string(//@s)]] instance of function(*))
+xs:boolean true
+= known evaluator-constructor-instance-of
+
+# (max((1, 2.5, 3)) div abs(1))
+xs:decimal 3
+= known evaluator-integer-div
+
+# (max((1, 2.5, 3)) div round(1))
+xs:decimal 3
+= known evaluator-integer-div
+
+# abs((round(0, 0) div min((1, 2.5, 3))))
+xs:decimal 0
+= known evaluator-integer-div
+
+# parse-json('[' || string-join((tokenize(translate('😀x', '', 'ABC'), 'a')) ! ('"' || string(.) || '"'), ',') || ']', map { 'escape' : true() })?*
+xs:string \x5CuD83D\x5CuDE00x
+= known json-escape-supplementary
+
+# serialize([(1 to 5 ! string-length(string(.))), 'abc'], map { 'method' : 'json', 'indent' : true() })
+xs:string [\x0A  1,\x0A  "abc"\x0A]
+= known json-indent-layout
+
+# contains(string((for-each(subsequence((1, 2, 3), count(//a), -0.5), function($x) { exists($x) }))[1]), substring-after('äß', substring-before(string-join((1, 'a', 2.5), ''), substring('😀x', count(//a), 0))))
+xs:boolean true
+= known saxon-contains-substring-after
+
+# contains(concat(lower-case('a'), translate('äß', 'a ', '')), substring-before(string(string(//a[1])), string-join((), '')))
+xs:boolean false
+= known saxon-contains-substring-before
+
+# xs:decimal(string(3))
+xs:integer 3
+= known saxon-decimal-cast
+
+# xs:decimal(string(-0))
+xs:integer 0
+= known saxon-decimal-cast
+
+# xs:decimal(string(10))
+xs:integer 10
+= known saxon-decimal-cast
+
+# (@n * number(//*))
+= ours-error
+
+# (() = string(//@s))
+xs:boolean false
+= ours-error
+
+# (-@n mod (0 idiv 0))
+= ours-error
+
+# (@n * (0.1 mod abs(0)))
+= ours-error
+
+# (-(@n - 2) - -(3 mod 0))
+= ours-error
+
+# (//a[(1 eq @n)])[-abs(1)]
+= ours-error
+
+# (abs(@n) <= number(/r/*))
+xs:boolean false
+= ours-error
+
+# (min(()) mod number(//a))
+= ours-error
+
+# number((/r/a/@n)[@n > 1])
+error XPTY0004
+= saxon-error
+
+# (tokenize('', ' '))[. > 1]
+error XPTY0004
+= saxon-error
+
+# (tokenize('', ','))[. > 1]
+error XPTY0004
+= saxon-error
+
+# ((1, 'a', 2.5) = (3, 1, 2))
+error XPTY0004
+= saxon-error
+
+# (tokenize('', 'a') ! . * 2)
+error XPTY0004
+= saxon-error
+
+# number((//comment())[@n > 1])
+error XPTY0004
+= saxon-error
+
+# (@n le max(()))
+error internal
+= saxon-internal
+
+# (2.5 le min(()))
+error internal
+= saxon-internal
