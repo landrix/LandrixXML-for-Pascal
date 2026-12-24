@@ -127,6 +127,18 @@ uses
   LandrixXmlXPathSerialize;
 
 type
+  { xsl:number: the number an instruction gave last among the children of
+    one parent (Parent, an index in Tree; NumberAnyLevel for level="any":
+    in the whole tree): Last is the node it was computed for, Value its
+    number, Used the count of kept numbers when it was written last (see
+    TRun.DoNumber) }
+  TNumberKept = record
+    Instr: TXsltInstr;
+    Tree: TLandrixXmlXPathTree;
+    Parent, Last, Value: Integer;
+    Used: Int64;
+  end;
+
   TRun = class;
 
   TReceiver = class
@@ -583,6 +595,10 @@ type
     FKeyCastExprs: array[TLandrixXmlXPathItemKind] of TLandrixXmlXPathExpression;
     { the indexes of xsl:key built so far (TKeyIndex) }
     FKeyIndexes: TObjectList;
+    { xsl:number: the last numbers (see TNumberKept), FNumberClock the
+      count of the numbers kept so far }
+    FNumberKept: array[0..31] of TNumberKept;
+    FNumberClock: Int64;
     { xsl:result-document: in a temporary output state (XTDE1480: inside
       variables, parameters, functions, keys, sort and merge keys and
       accumulator rules, XSLT 3.0 25.2); the
@@ -9124,6 +9140,8 @@ end;
 const
   { the number xsl:number formats as NaN }
   NumberNaN = -MaxInt - 1;
+  { TNumberKept.Parent of a number of level="any" }
+  NumberAnyLevel = -2;
 
 { Numbers formatted as XSLT 2.0 12.3 says: the alphanumeric tokens of the
   format and the separators between them (prefix and suffix kept; the
@@ -9235,10 +9253,81 @@ var
     Numbers[High(Numbers)] := N;
   end;
 
-  { 1 + the preceding siblings of Node that match the count pattern }
+  { Numbering the children of one parent one after the other (the usual
+    case: a template per item) would count the preceding siblings anew
+    for each: the last number of the instruction under a parent is kept
+    and counted on from. Only where the count depends on nothing but the
+    nodes: without count (the nodes with the name and kind of the node)
+    and with element names (CountPlain); a pattern may read variables
+    or current(). Without count the nodes of each kind and name have a
+    number of their own, so an entry each. Is the entry I the one of the
+    node X of the tree (an index) under Parent? }
+  function IsKept(I, Parent, X: Integer): Boolean;
+  var
+    Last: Integer;
+  begin
+    Result := (FNumberKept[I].Instr = Instr) and (FNumberKept[I].Tree = T) and (FNumberKept[I].Parent = Parent);
+    if Result and (Length(Instr.CountPatterns) = 0) then
+    begin
+      Last := FNumberKept[I].Last;
+      Result := (T.Kind[Last] = T.Kind[X]) and (T.LocalNameUtf8(Last) = T.LocalNameUtf8(X)) and
+        (T.NamespaceUriUtf8(Last) = T.NamespaceUriUtf8(X));
+    end;
+  end;
+
+  { the entry the number of X under Parent can be counted on from (its
+    node is not after X), -1 if there is none }
+  function KeptNumber(Parent, X: Integer): Integer;
+  var
+    I: Integer;
+  begin
+    Result := -1;
+    if (Length(Instr.CountPatterns) > 0) and not Instr.CountPlain then
+      Exit;
+    for I := 0 to High(FNumberKept) do
+      if IsKept(I, Parent, X) then
+      begin
+        if FNumberKept[I].Last <= X then
+          Result := I;
+        Exit;
+      end;
+  end;
+
+  { An entry that makes room for another is the one with the smallest sum
+    of Used and Value: a high number, which costs most to count again,
+    stays as many numbers longer as it is high (the cells of a table
+    numbered with level="multiple" take an entry per row and must not
+    push out the number of the rows) }
+  procedure KeepNumber(Parent, X, Value: Integer);
+  var
+    I, Slot: Integer;
+  begin
+    if (Length(Instr.CountPatterns) > 0) and not Instr.CountPlain then
+      Exit;
+    Slot := -1;
+    for I := 0 to High(FNumberKept) do
+      if IsKept(I, Parent, X) then
+        Slot := I;
+    if Slot < 0 then
+    begin
+      Slot := 0;
+      for I := 1 to High(FNumberKept) do
+        if FNumberKept[I].Used + FNumberKept[I].Value < FNumberKept[Slot].Used + FNumberKept[Slot].Value then
+          Slot := I;
+    end;
+    Inc(FNumberClock);
+    FNumberKept[Slot].Used := FNumberClock;
+    FNumberKept[Slot].Instr := Instr;
+    FNumberKept[Slot].Tree := T;
+    FNumberKept[Slot].Parent := Parent;
+    FNumberKept[Slot].Last := X;
+    FNumberKept[Slot].Value := Value;
+  end;
+
+  { 1 + the preceding siblings of N that match the count pattern }
   function SiblingNumber(N: Integer): Integer;
   var
-    P, X: Integer;
+    P, X, Kept: Integer;
   begin
     Result := 1;
     if T.Kind[N - B] = xnkAttribute then
@@ -9247,12 +9336,19 @@ var
     if P < 0 then
       Exit;
     X := T.FirstChild(P);
+    Kept := KeptNumber(P, N - B);
+    if Kept >= 0 then
+    begin
+      Result := FNumberKept[Kept].Value;
+      X := FNumberKept[Kept].Last;
+    end;
     while (X >= 0) and (X <> N - B) do
     begin
       if NumberMatches(Instr, True, X + B, Node) then
         Inc(Result);
       X := T.NextSibling[X];
     end;
+    KeepNumber(P, N - B, Result);
   end;
 
 begin
@@ -9366,7 +9462,19 @@ begin
         { the nodes before Node (not attributes) and its ancestors-or-self
           that match count, after the last one that matches from }
         C := 0;
-        for K := 0 to Node - B do
+        A := 0;
+        { counted on from the last node of this instruction, as for the
+          siblings above: without from, and not for an attribute (the
+          only one that is counted is the node itself) }
+        I := -1;
+        if (Length(Instr.FromPatterns) = 0) and (T.Kind[Node - B] <> xnkAttribute) then
+          I := KeptNumber(NumberAnyLevel, Node - B);
+        if I >= 0 then
+        begin
+          C := FNumberKept[I].Value;
+          A := FNumberKept[I].Last + 1;
+        end;
+        for K := A to Node - B do
         begin
           if (T.Kind[K] = xnkAttribute) and (K <> Node - B) then
             Continue;
@@ -9375,6 +9483,8 @@ begin
           if NumberMatches(Instr, True, K + B, Node) then
             Inc(C);
         end;
+        if (Length(Instr.FromPatterns) = 0) and (T.Kind[Node - B] <> xnkAttribute) then
+          KeepNumber(NumberAnyLevel, Node - B, C);
         if C > 0 then
           Add(C);
       end;

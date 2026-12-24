@@ -215,6 +215,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dynamic error on one of the siblings before one that reads the
   position): it is evaluated once for the document, not once per node
   (the parenthesized step on 2,000 items: 0.2 s, was 52 s).
+- `xsl:number` in a template that is applied to the children of one
+  element counted the preceding siblings anew for every child, and with
+  `level="any"` the nodes from the start of the document: quadratic in
+  the number of children. The last number of an instruction is now kept
+  per parent (for `level="any"` per document; without `count` for each
+  element name) and counted on from, if
+  the instruction has no `count` or one made of element names
+  (`count="item | note"`) and, for `level="any"`, no `from`. A list of
+  20,000 items: `<xsl:number/>` 0.14 s instead of 22 s,
+  `level="any"` 0.13 s instead of 52 s; the cells of a table of 5,000
+  rows numbered with `level="multiple" count="item | cell"` together
+  with three numbers per row 0.2 s instead of 11.6 s. Other `count`
+  patterns and `level="any"` with `from` are counted as before.
 
 ## Releases
 
