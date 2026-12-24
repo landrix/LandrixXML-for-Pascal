@@ -8,7 +8,7 @@ engines themselves.
       --saxon validator-1.6.3-standalone.jar --blocks DIR [--check unicodeBlocks.xml]
 
 DIR holds the Unicode files Blocks.txt of the versions 3.1 to 6.0 (any
-file names; Saxon's table ends with Unicode 6.0, Xerces' with 3.1):
+file names; exactly these nine, checked by their SHA-256):
 
   https://www.unicode.org/Public/3.1-Update/Blocks-4.txt
   https://www.unicode.org/Public/3.2-Update/Blocks-3.2.0.txt
@@ -29,6 +29,7 @@ unicodeBlocks.xml (only as a check; the file is not used for the table).
 """
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -46,7 +47,38 @@ def xml_char(cp):
     return cp in (9, 10, 13) or 0x20 <= cp <= 0xD7FF or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF
 
 
+# the SHA-256 of the nine files (see above)
+BLOCK_FILES = {
+    "00cdecb26876e7576abb724e39fafb78be24c2f34fe59b94deb70e8262f7bba5": "3.1",
+    "8b367b02089762e753a0b5554182a6a132b9394431c0fe9f1dffb7a3338d86b9": "3.2.0",
+    "9cc457320b30c411dada320d98a8a83b5db551225a598637473c851861e75496": "4.0.0",
+    "c9dba71655b8787c381b3421ba2bf9a3df9e6168b5835f93fd3931c1eeff90cf": "4.0.1",
+    "00519447128049219595ca8649d50160b613eb30fcfdb05acdac5da5287e8bd5": "4.1.0",
+    "4116c568ac01b49f1c27bf9ef3b4e9e9d9b10452997732e165a7bfd78862f16f": "5.0.0",
+    "9c389049fcd4bba01164301e1efa16ab3058328d5a4913ad35d974401978062a": "5.1.0",
+    "5d4594643c0b46ca5124f8bf3f840e624c18e7ab232d268120f0ef0097547c12": "5.2.0",
+    "bddae53925efebe265e170e9dfd34811a584e5f59d2b18e3d9f9c7f5c8eb9c08": "6.0.0",
+}
+
+
+def check_block_files(folder):
+    """Stops unless the folder holds exactly the nine files."""
+    found = {}
+    for fn in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, fn), "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        if digest not in BLOCK_FILES:
+            sys.exit("%s: not one of the nine Blocks files (SHA-256 %s)" % (fn, digest))
+        if digest in found:
+            sys.exit("%s and %s are the same file (Blocks %s)" % (found[digest], fn, BLOCK_FILES[digest]))
+        found[digest] = fn
+    missing = sorted(v for d, v in BLOCK_FILES.items() if d not in found)
+    if missing:
+        sys.exit("the Blocks files of these versions are missing: %s" % ", ".join(missing))
+
+
 def read_candidates(folder):
+    check_block_files(folder)
     names, bounds = set(), {0, 0x110000, 0xD800, 0xE000}
     for fn in sorted(os.listdir(folder)):
         with open(os.path.join(folder, fn), encoding="utf-8", errors="replace") as f:
