@@ -662,6 +662,14 @@ begin
   for I := 1 to Length(Decoded) do
     if Decoded[I] = '/' then
       Decoded[I] := '\';
+  { Only a path on a drive is a local file. The host can also stand in
+    the path (file:////server/share/x, or with the slashes or backslashes
+    percent-encoded), which would be a network path as well; so every
+    path that does not begin with a drive letter is refused, as a host
+    is. }
+  if (Length(Decoded) < 3) or not (Decoded[1] in ['A'..'Z', 'a'..'z']) or (Decoded[2] <> ':') or
+    (Decoded[3] <> '\') then
+    Exit;
   {$ENDIF}
   Result := LandrixXmlUtf8ToString(Decoded);
 end;

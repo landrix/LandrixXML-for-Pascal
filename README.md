@@ -1486,8 +1486,11 @@ to `TLandrixXmlXsltTransformer.Resolver` (`doc()`, `document()`,
 `parameter-document` of `xsl:result-document`, read each time the
 instruction runs, outside the document cache). A `file:`
 URI with a host other than `localhost` (`file://server/share/x.xsl`) is
-not read: it would be a network path. For stylesheets on a network share,
-let your resolver map such URIs.
+not read: it would be a network path. On Windows the same holds when
+the host stands in the path (`file:////server/share/x.xsl`, also with
+the slashes or backslashes percent-encoded): only a path that begins
+with a drive letter (`file:///D:/x.xsl`) is read. For stylesheets on a
+network share, let your resolver map such URIs.
 
 `xsl:result-document` never writes anything itself. With an `href`, its
 result is collected by the transformer: after a run without error,

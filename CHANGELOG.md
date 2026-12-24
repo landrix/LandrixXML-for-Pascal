@@ -74,6 +74,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT, default resolver on Windows: a `file:` URI that names another
+  machine in its path was still opened as a network path
+  (`file:////server/share/x.xml`, also with the slashes or backslashes
+  percent-encoded, e.g. `file:%5C%5Cserver%5Cshare%5Cx.xml`); only the
+  form with the host in the authority (`file://server/share/x.xml`) was
+  refused. A stylesheet that passes a URI taken from the source document
+  to `doc()`, `document()` or `unparsed-text()` could so be made to
+  connect to a host the document names. On Windows only a path that
+  begins with a drive letter is read now (`file:///D:/x.xml`); every
+  other path is refused, as a host is. A resolver of the application
+  can still map such URIs.
 - XSLT: grouping keys (`xsl:for-each-group`) and key values (`xsl:key`,
   `key()`) that are `xs:dateTime`, `xs:date`, `xs:time` or Gregorian values
   without a time zone are compared in the implicit time zone, as `eq`

@@ -2266,7 +2266,8 @@ end;
 
 { file: URIs of the default resolver: an empty host and localhost are the
   local machine; another host is no file (neither the local path without
-  the host nor a UNC path). }
+  the host nor a UNC path), also when the host stands in the path: on
+  Windows only a path on a drive is a file. }
 procedure TestFileUris;
 begin
   CheckEqualsStr('', LandrixXmlXsltUriToFileName('http://x/a.xsl'), 'not a file URI');
@@ -2275,6 +2276,16 @@ begin
   CheckEqualsStr('D:\x\a.xsl', LandrixXmlXsltUriToFileName('file://localhost/D:/x/a.xsl'), 'localhost');
   CheckEqualsStr('D:\x\a.xsl', LandrixXmlXsltUriToFileName('file:/D:/x/a.xsl'), 'no authority');
   CheckEqualsStr('', LandrixXmlXsltUriToFileName('file://server/share/rules.xsl'), 'other host');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:////server/share/rules.xsl'), 'host in the path');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file://///server/share/rules.xsl'), 'host after five slashes');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:%5C%5Cserver%5Cshare%5Crules.xsl'), 'encoded backslashes');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:///%5C%5Cserver/share/rules.xsl'), 'backslashes after the root');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:/%2F%2Fserver/share/rules.xsl'), 'encoded slashes');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file://localhost//server/share/rules.xsl'), 'host after localhost');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:////./pipe/x'), 'no drive, two separators');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:///%3F%3F/UNC/server/share/rules.xsl'), 'no drive, encoded');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:///x/a.xsl'), 'no drive');
+  CheckEqualsStr('', LandrixXmlXsltUriToFileName('file:///D:a.xsl'), 'drive without a root');
   {$ELSE}
   CheckEqualsStr('/x/a.xsl', LandrixXmlXsltUriToFileName('file:///x/a.xsl'), 'empty host');
   CheckEqualsStr('/x/a.xsl', LandrixXmlXsltUriToFileName('file://LocalHost/x/a.xsl'), 'localhost');
