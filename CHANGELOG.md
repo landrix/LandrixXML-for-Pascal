@@ -74,6 +74,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT: a transformation that writes very many result documents
+  (`xsl:result-document` once per record) took quadratic time, as the
+  list of the URIs written was searched from its start for each new one
+  (20,000 result documents: 0.4 s, was 7.4 s). The list is sorted now.
 - Writer: after one element with very many attributes, every later
   element with 13 or more attributes cost time in proportion to that
   first element, because the table of the duplicate check was cleared

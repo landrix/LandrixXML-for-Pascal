@@ -3153,6 +3153,7 @@ begin
   { URIs are compared as written (ordinal, case matters) }
   FResultUris := TXsltStringList.Create;
   FResultUris.CaseSensitive := True;
+  FResultUris.Sorted := True;
   FReadUris := TXsltStringList.Create;
   FReadUris.CaseSensitive := True;
   FReadUris.Sorted := True;
