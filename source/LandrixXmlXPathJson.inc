@@ -15,7 +15,8 @@
 
 type
   { the encodings of text resources }
-  TTextEncoding = (teUnknown, teUtf8, teUtf16, teUtf16LE, teUtf16BE, teLatin1, teUtf32, teUtf32LE, teUtf32BE);
+  TTextEncoding = (teUnknown, teUtf8, teUtf16, teUtf16LE, teUtf16BE, teLatin1, teUtf32, teUtf32LE, teUtf32BE,
+    teCp1252, teLatin9, teAscii);
 
   { UTF-8 text that grows by doubling: Data[1 .. Len], at most Limit
     bytes (set by BufInit) }
@@ -178,6 +179,14 @@ begin
   else if NameIn(S, 'iso-8859-1|iso8859-1|iso_8859-1|iso_8859_1|iso8859_1|8859_1|iso_8859-1:1987|' +
     'iso-ir-100|latin1|l1|ibm819|ibm-819|cp819|819|csisolatin1') then
     Result := teLatin1
+  else if NameIn(S, 'windows-1252|cp1252|cp5348|ibm-1252|ibm1252') then
+    Result := teCp1252
+  else if NameIn(S, 'iso-8859-15|iso8859-15|iso_8859-15|iso8859_15|iso8859_15_fdis|8859_15|latin9|latin-9|' +
+    'l9|latin0|csisolatin0|csisolatin9|csiso885915|ibm923|ibm-923|cp923|923') then
+    Result := teLatin9
+  else if NameIn(S, 'us-ascii|ascii|iso646-us|iso-ir-6|ansi_x3.4-1968|ansi_x3.4-1986|iso_646.irv:1991|' +
+    'iso_646.irv:1983|us|ibm367|cp367|csascii|646|ascii7') then
+    Result := teAscii
   else if NameIn(S, 'utf-32|utf32|utf_32') then
     Result := teUtf32
   else if NameIn(S, 'utf-32le|utf_32le|x-utf-32le') then
@@ -395,6 +404,30 @@ begin
         end;
         if I < Len then
           Bad := True;
+        Text := BufText(B);
+      end;
+    teCp1252, teLatin9, teAscii:
+      begin
+        { a byte the encoding does not define is an error (as Saxon) }
+        while not Bad and (I < Len) do
+        begin
+          W := Ord(P[I]);
+          if W >= $80 then
+            if Enc = teAscii then
+              Bad := True
+            else if Enc = teLatin9 then
+              W := LandrixXmlSingleByteCodePoint(xenIso885915, Byte(W))
+            else
+            begin
+              { the undefined bytes map to themselves }
+              C := LandrixXmlSingleByteCodePoint(xenWindows1252, Byte(W));
+              Bad := (C = W) and (W < $A0);
+              W := C;
+            end;
+          if not Bad then
+            Emit(W);
+          Inc(I);
+        end;
         Text := BufText(B);
       end;
   else

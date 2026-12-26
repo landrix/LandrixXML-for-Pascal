@@ -1,0 +1,9 @@
+<html xmlns="http://www.w3.org/1999/xhtml" lang="de">
+   <head>
+      <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+      <title>t</title>
+   </head>
+   <body>
+      <p>a<br/>b</p>
+      <p/><script>a&lt;b</script><input checked="checked"/><a href="%C3%A4">x</a></body>
+</html>

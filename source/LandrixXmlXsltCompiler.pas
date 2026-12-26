@@ -936,7 +936,8 @@ function XsltParameterCount(Compiled: TObject): Integer;
 function XsltIsStaticParameter(Compiled: TObject; const Name: TLandrixXmlUtf8): Boolean;
 function XsltParameterName(Compiled: TObject; Index: Integer): TLandrixXmlUtf8;
 function XsltParameterRequired(Compiled: TObject; Index: Integer): Boolean;
-{ a copy of the stylesheet's output properties; the caller frees it }
+{ a copy of the stylesheet's output properties, those of the implicit
+  result (XhtmlAsXml); the caller frees it }
 function XsltOutputProperties(Compiled: TObject): TXPathOutputProperties;
 { the Clark name of an expanded name }
 function XsltClarkOf(const NamespaceUri, LocalName: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -1872,6 +1873,7 @@ end;
 function XsltOutputProperties(Compiled: TObject): TXPathOutputProperties;
 begin
   Result := TXsltCompiled(Compiled).Output.Clone;
+  Result.XhtmlAsXml := TXsltCompiled(Compiled).Output.XhtmlAsXml;
 end;
 
 { --- compiler ---------------------------------------------------------------- }
@@ -14114,6 +14116,7 @@ begin
   CompileModes;
   { the initial mode when none is given }
   FC.DefaultMode := DefaultModeOf(FMain, FMain.Tree.DocumentElement);
+  FC.Output.XhtmlAsXml := Backwards(FMain, FMain.Tree.DocumentElement);
   ModeOf(FC.DefaultMode);
   FC.IsPackage := FPackage;
   CheckDeclaredModes;

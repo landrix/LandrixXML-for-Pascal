@@ -14,8 +14,9 @@
   returns everywhere as character references) and writes the namespace
   declarations each element holds, ordered by prefix; indent="yes"
   indents as Saxon's indenter does, byte for byte (see
-  TSerializer.Element). html writes HTML5 as Saxon's HTML emitter and
-  HTML indenter do (see THtmlSerializer); xhtml as its XHTML
+  TSerializer.Element). html writes HTML5, and HTML 4 for the version 4.0
+  or 4.01, as Saxon's HTML emitters and HTML indenter do (see
+  THtmlSerializer); xhtml as its XHTML
   serializer does (XML syntax, the HTML indentation), XHTML5 with
   html-version 5. Encodings UTF-8, US-ASCII and
   ISO-8859-1: a character the encoding does not have is a hexadecimal
@@ -64,6 +65,11 @@ type
     { a parameter document has output:use-character-maps, which may be
       empty: its map replaces another one all the same (TakeValues) }
     MapGiven: Boolean;
+    { the default method (no method given) of an html root element in the
+      XHTML namespace is xml, not xhtml: the implicit result of a
+      stylesheet whose principal module has a version below 2.0 (XSLT
+      3.0 section 26.2, as Saxon). Not copied by Clone }
+    XhtmlAsXml: Boolean;
     { disable-output-escaping: the parts of text nodes of the result tree
       written without escaping (the node, the first byte and the length;
       in the order of the nodes; not copied by Clone) }
@@ -664,7 +670,7 @@ end;
 
 const
   XhtmlNamespace = 'http://www.w3.org/1999/xhtml';
-  { the namespaces of prefix normalization (html, XHTML5) }
+  { the namespaces of prefix normalization (HTML5, XHTML5) }
   SvgNamespace = 'http://www.w3.org/2000/svg';
   MathMLNamespace = 'http://www.w3.org/1998/Math/MathML';
 
@@ -850,7 +856,7 @@ end;
   7.4.3; the names prepared in FPrep): Mode 0 (xml) an element matches a
   name of the list if their expanded names are equal; 1 (xhtml) also if
   both are in no namespace and their local names equal without regard to
-  case (of the ASCII letters); 2 (html, which writes HTML5 only) also if
+  case (of the ASCII letters); 2 (html, HTML 4 too as in Saxon) also if
   one is in no namespace, the other in the XHTML namespace and their
   local names equal without regard to case. Only with indent: it changes
   nothing else. }
@@ -878,7 +884,7 @@ begin
     Exit;
   { without regard to case: an element in no namespace and a name in no
     namespace (xhtml and html), or one of them in the XHTML namespace
-    (html: HTML5). An element and a name both in the XHTML namespace
+    (html). An element and a name both in the XHTML namespace
     match by their expanded names only, as for xml (the three cases of
     Serialization 3.1 section 7.4.3 name no other) }
   Local := Lower8(Local);
@@ -1851,6 +1857,10 @@ const
   { the void elements of HTML5: no end tag }
   HtmlEmpty = ' area base basefont br col embed frame hr img input isindex keygen link meta param source ' +
     'track wbr ';
+  { the elements without an end tag of HTML 4 (html-version 4.0 or 4.01,
+    as Saxon). Saxon difference: html4-after-html5, Saxon takes those of
+    HTML5 once it has written HTML5 in the same process }
+  Html4Empty = ' area base basefont br col embed frame hr img input isindex link meta param ';
   { element+attribute written as the name alone when its value is the name
     (* any element) }
   HtmlBoolean = ' *+hidden area+nohref audio+autoplay audio+controls audio+loop audio+muted button+disabled ' +
@@ -1876,12 +1886,17 @@ const
 
 type
   { Writes a tree as Saxon HE's HTML5 serializer and HTML indenter do;
+    with FHtml4 as its HTML 4 serializer (no DOCTYPE unless one is asked
+    for, only elements in no namespace are HTML ones, the others keep
+    their prefixes and declarations and are <p/> when empty, SERE0014
+    for a C1 control);
     with FXhtml as its XHTML serializer (XML names, namespaces and
     escaping, <br /> for the empty XHTML elements, the HTML indentation);
     with FXhtml5 too as its XHTML5 serializer (html-version 5: prefix
     normalization, <!DOCTYPE html>, <br/> for the void elements) }
   THtmlSerializer = class(TSerializer)
   private
+    FHtml4: Boolean;
     FXhtml: Boolean;
     FXhtml5: Boolean;
     FHtmlLevel: Integer;
@@ -1986,7 +2001,8 @@ end;
 
 { Text as Saxon's HTML emitter escapes it: in text < > &, in attributes
   > & (not before "{") " and line breaks; U+00A0 as &nbsp;, the C1
-  controls as character references; nothing inside script and style }
+  controls as character references (HTML 4: SERE0014); nothing inside
+  script and style }
 procedure THtmlSerializer.HtmlText(const AText: TLandrixXmlUtf8; Attribute: Boolean);
 var
   I, Start, N: Integer;
@@ -2064,7 +2080,12 @@ begin
           else if Code = 160 then
             R := '&nbsp;'
           else if (Code >= 127) and (Code < 160) then
+          begin
+            if FHtml4 then
+              raise ELandrixXmlXPathError.CreateXPath('SERE0014', 'the character x' +
+                LowerCase(IntToHex(Code, 1)) + ' is not allowed in HTML 4');
             R := '&#x' + Lower8(LandrixXmlStringToUtf8(IntToHex(Code, 1))) + ';';
+          end;
         end;
       #127:
         { Saxon writes nothing for DEL }
@@ -2214,7 +2235,11 @@ begin
   PushDefault;
   if I >= 0 then
   begin
-    NormalizedDeclarations(I, Prefixes, Uris);
+    { HTML 4: the declarations of the tree, as xml }
+    if FHtml4 then
+      FTree.GetDeclarations(I, Prefixes, Uris)
+    else
+      NormalizedDeclarations(I, Prefixes, Uris);
     SortDeclarations(Prefixes, Uris);
     for K := 0 to Integer(Length(Prefixes)) - 1 do
     begin
@@ -2266,7 +2291,7 @@ begin
   Dec(FInScript);
   if FInScript = 0 then
     FInScript := -1000000;
-  if IsHtml and InList(HtmlEmpty, Local) then
+  if IsHtml and (FHtml4 and InList(Html4Empty, Local) or not FHtml4 and InList(HtmlEmpty, Local)) then
   begin
     CloseTag;
     Exit;
@@ -2365,7 +2390,7 @@ begin
   Result := (Uri = XhtmlNamespace) or (Uri = SvgNamespace) or (Uri = MathMLNamespace);
 end;
 
-{ XHTML5 (Serialization 3.1 section 6, prefix normalization) and html
+{ XHTML5 (Serialization 3.1 section 6, prefix normalization) and HTML5
   (the same, as Saxon): the namespace declarations of the start tag of the
   element I, which PushDefault put on the stack of the output's
   namespaces. An
@@ -2486,11 +2511,12 @@ begin
     xnkElement:
       begin
         Name := FTree.NameUtf8(I);
-        { html and XHTML5: prefix normalization }
-        if (FXhtml5 or not FXhtml) and IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
+        { HTML5 and XHTML5: prefix normalization }
+        if (FXhtml5 or not FXhtml and not FHtml4) and IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
           Name := FTree.LocalNameUtf8(I);
         Local := Lower8(FTree.LocalNameUtf8(I));
-        IsHtml := (FTree.NamespaceUriUtf8(I) = '') or (FTree.NamespaceUriUtf8(I) = XhtmlNamespace);
+        IsHtml := (FTree.NamespaceUriUtf8(I) = '') or
+          not FHtml4 and (FTree.NamespaceUriUtf8(I) = XhtmlNamespace);
         { xhtml: the content type only in an XHTML head (XHTML5: also in
           a head in no namespace) }
         Meta := FContentType and (not FXhtml or (FTree.NamespaceUriUtf8(I) = XhtmlNamespace) or
@@ -2550,7 +2576,7 @@ begin
           end
           else if (FDocSystem <> '') or (FDocPublic <> '') then
             PutDocType('html')
-          else if Local = 'html' then
+          else if (Local = 'html') and not FHtml4 then
           begin
             Put('<!DOCTYPE HTML>');
             if FIndent then
@@ -2593,7 +2619,7 @@ begin
             ContentTypeMeta('', True)
           else if FXhtml then
             ContentTypeMeta(FTree.PrefixUtf8(I), True)
-          else if FTree.NamespaceUriUtf8(I) = XhtmlNamespace then
+          else if not FHtml4 and (FTree.NamespaceUriUtf8(I) = XhtmlNamespace) then
             ContentTypeMeta('', True)
           else
             ContentTypeMeta(FTree.PrefixUtf8(I), IsHtml);
@@ -3004,7 +3030,7 @@ var
   H: THtmlSerializer;
   E, C: Integer;
   MaxChar: Cardinal;
-  Normalize, Bom: Boolean;
+  Normalize, Bom, Html4: Boolean;
   Form: TLandrixXmlNormalizationForm;
   Empty: TXPathOutputProperties;
   NoMap: TXPathOutputPrepared;
@@ -3014,8 +3040,8 @@ begin
   if Method = '' then
   begin
     { html for an html root element without namespace (xhtml for one in
-      the XHTML namespace, as Saxon) and only white space text before it,
-      else xml }
+      the XHTML namespace, as Saxon, but see XhtmlAsXml) and only white
+      space text before it, else xml }
     Method := 'xml';
     E := Tree.DocumentElement;
     if (E >= 0) and ((Tree.NamespaceUriUtf8(E) = '') and SameText8(Tree.LocalNameUtf8(E), 'html') or
@@ -3023,7 +3049,7 @@ begin
     begin
       if Tree.NamespaceUriUtf8(E) = '' then
         Method := 'html'
-      else
+      else if not Props.XhtmlAsXml then
         Method := 'xhtml';
       C := Tree.FirstChild(0);
       while (C >= 0) and (C <> E) do
@@ -3087,18 +3113,17 @@ begin
   if (Method = 'html') or (Method = 'xhtml') then
   begin
     { html: html-version decides over version, as in Saxon; 5 in any
-      decimal form is HTML5, 4.0 and 4.01 HTML 4 (Saxon writes it, not
-      supported here), another version SESU0013 (as Saxon) }
+      decimal form is HTML5, 4.0 and 4.01 (written so) HTML 4, another
+      version SESU0013 (as Saxon, also for 4) }
+    Html4 := False;
     if Method = 'html' then
     begin
       if Props.Has('html-version') then
         HtmlVersion := Trim8Ws(Props.Value('html-version', ''))
       else
         HtmlVersion := Trim8Ws(Props.Value('version', '5'));
-      if (HtmlVersion = '4.0') or (HtmlVersion = '4.01') then
-        raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: HTML version ' +
-          LandrixXmlUtf8ToString(HtmlVersion) + ' is not supported (HTML5 only)');
-      if not DecimalIsFive(HtmlVersion) then
+      Html4 := (HtmlVersion = '4.0') or (HtmlVersion = '4.01');
+      if not Html4 and not DecimalIsFive(HtmlVersion) then
         raise ELandrixXmlXPathError.CreateXPath('SESU0013', 'serialization: HTML version ' +
           LandrixXmlUtf8ToString(HtmlVersion) + ' is not supported');
     end;
@@ -3114,6 +3139,7 @@ begin
         H.FStackBudget := StackBudget;
       H.FLimit := Limit;
       H.FXhtml := Method = 'xhtml';
+      H.FHtml4 := Html4;
       { xhtml: html-version 5 (in any decimal form) is XHTML5, another
         one (or none) XHTML 1.0, as Saxon }
       H.FXhtml5 := H.FXhtml and Props.Has('html-version') and

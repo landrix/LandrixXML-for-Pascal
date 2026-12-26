@@ -987,9 +987,10 @@ type
       are decoded on each call as F&O 3.1 section 14.6.1 says: Encoding,
       else the encoding argument, else a byte order mark, else UTF-8
       (json-doc: UTF-16 and UTF-32 are told from the first bytes too).
-      Encodings: UTF-8, UTF-16 (LE, BE), UTF-32 (LE, BE) and ISO-8859-1,
-      others are FOUT1190. Nothing else is read: no files, no network
-      (a URI that was not added is FOUT1170). Kept values and evaluated
+      Encodings: UTF-8, UTF-16 (LE, BE), UTF-32 (LE, BE), ISO-8859-1,
+      ISO-8859-15, Windows-1252 and US-ASCII, others are FOUT1190.
+      Nothing else is read: no files, no network (a URI that was not
+      added is FOUT1170). Kept values and evaluated
       variables are forgotten (they may have read the resource), and the
       dynamic context changes as with AddDocument (function items that
       took it fail with FOER0000). }
@@ -1114,8 +1115,9 @@ function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLan
 { The bytes of a text resource decoded as fn:unparsed-text (Json False)
   or fn:json-doc (Json True) decode them; for the XSLT units, not part of
   the documented API yet. Given: Encoding is the encoding (a name of
-  UTF-8, UTF-16, UTF-16LE, UTF-16BE, UTF-32, UTF-32LE, UTF-32BE or
-  ISO-8859-1 or one of their aliases, case ignored; any other is FOUT1190;
+  UTF-8, UTF-16, UTF-16LE, UTF-16BE, UTF-32, UTF-32LE, UTF-32BE,
+  ISO-8859-1, ISO-8859-15, Windows-1252 or US-ASCII or one of their
+  aliases, case ignored; any other is FOUT1190;
   UTF-16 and UTF-32 take the order from a byte order mark, else big
   endian; a leading U+FEFF is dropped afterwards); otherwise a byte
   order mark of UTF-8 or UTF-16 (json-doc: of UTF-32 too, and the zero
@@ -1203,6 +1205,7 @@ function LandrixXmlDefaultMaxStackBytes: Integer;
 implementation
 
 uses
+  LandrixXmlEncoding,
   LandrixXmlReader,
   LandrixXmlXPathFormat,
   LandrixXmlXPathSerialize;

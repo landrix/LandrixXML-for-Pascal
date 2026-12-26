@@ -149,6 +149,12 @@ function LandrixXmlScanDeclaration(P: PAnsiChar; Len: Integer;
 { Canonical name, e.g. 'UTF-8', 'UTF-16LE', 'windows-1252'. }
 function LandrixXmlEncodingName(Encoding: TLandrixXmlEncoding): string;
 
+{ The code point of the byte B in Encoding (ISO-8859-1, Windows-1252 or
+  ISO-8859-15; the byte itself for another one). The five bytes
+  Windows-1252 does not define ($81, $8D, $8F, $90, $9D) give the C1
+  control. }
+function LandrixXmlSingleByteCodePoint(Encoding: TLandrixXmlEncoding; B: Byte): Cardinal;
+
 implementation
 
 type
@@ -334,7 +340,7 @@ begin
   end;
 end;
 
-function SingleByteCodePoint(Encoding: TLandrixXmlEncoding; B: Byte): Cardinal;
+function LandrixXmlSingleByteCodePoint(Encoding: TLandrixXmlEncoding; B: Byte): Cardinal;
 begin
   Result := B;
   if B < $80 then
@@ -1008,7 +1014,7 @@ begin
     end;
     if B < $80 then
       Inc(Total)
-    else if SingleByteCodePoint(Encoding, B) < $800 then
+    else if LandrixXmlSingleByteCodePoint(Encoding, B) < $800 then
       Inc(Total, 2)
     else
       Inc(Total, 3);
@@ -1028,7 +1034,7 @@ begin
     end
     else
     begin
-      CodePoint := SingleByteCodePoint(Encoding, B);
+      CodePoint := LandrixXmlSingleByteCodePoint(Encoding, B);
       Inc(O, LandrixXmlEncodeUtf8(CodePoint, Dest + O));
     end;
   end;

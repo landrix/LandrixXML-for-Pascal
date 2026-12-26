@@ -2181,7 +2181,8 @@ begin
       SerializeItems }
     if not IsDecimalLexical(V) or not LandrixXmlTryParseDecimal(V, D) then
       FailParams('SEPM0017', 'html-version="' + LandrixXmlEscapeForMessage(V, 40) + '" is not a valid value');
-    Props.SetValue(L, LandrixXmlFormatDecimal(D));
+    { as written: the html method takes 4.0 and 4.01 (as Saxon) }
+    Props.SetValue(L, V);
     Exit;
   end;
   if L = 'encoding' then
@@ -3235,24 +3236,33 @@ begin
     begin
       Version := LandrixXmlDecimalCompare(LandrixXmlParseDecimal(Props.Value('html-version', '')),
         LandrixXmlDecimalFromInt64(5));
-      { the html method writes HTML5 only: another requested version is
-        SESU0013 (Serialization 3.1 section 7.4.1); the xhtml method
+      { the html method writes HTML5, and HTML 4 for 4.0 and 4.01
+        (written so, as Saxon; the 4.0 of the map form is the decimal
+        4): another requested version is SESU0013 (Serialization 3.1
+        section 7.4.1); the xhtml method
         writes XHTML5 for html-version 5 (also the default of the map
         form: Saxon difference: serialize-map-html-version, Saxon writes
         XHTML 1 then), XHTML 1 for another version }
-      if (Method = 'html') and (Version <> 0) then
-        Fail('SESU0013', 'serialize(): HTML version ' + LandrixXmlUtf8ToString(Props.Value('html-version', '')) +
-          ' is not supported (HTML5 only)');
+      S := Props.Value('html-version', '');
+      if (Method = 'html') and (Version <> 0) and (S <> '4.0') and (S <> '4.01') then
+        Fail('SESU0013', 'serialize(): HTML version ' + LandrixXmlUtf8ToString(S) +
+          ' is not supported (5, 4.0 and 4.01 only)');
     end
     else if (Method = 'html') and Props.Has('version') then
     begin
       { no html-version (the element form): the requested version is
-        version, compared as a number ("5.00" is 5) and passed on as "5" }
+        version, 4.0 or 4.01 (HTML 4) or compared as a number ("5.00"
+        is 5) and passed on as "5" }
       S := Trimmed(Props.Value('version', ''));
-      if not IsDecimalLexical(S) or not LandrixXmlTryParseDecimal(S, D) or
-        (LandrixXmlDecimalCompare(D, LandrixXmlDecimalFromInt64(5)) <> 0) then
-        Fail('SESU0013', 'serialize(): HTML version ' + LandrixXmlEscapeForMessage(S, 40) + ' is not supported (HTML5 only)');
-      Props.SetValue('version', '5');
+      if (S <> '4.0') and (S <> '4.01') then
+      begin
+        if not IsDecimalLexical(S) or not LandrixXmlTryParseDecimal(S, D) or
+          (LandrixXmlDecimalCompare(D, LandrixXmlDecimalFromInt64(5)) <> 0) then
+          Fail('SESU0013', 'serialize(): HTML version ' + LandrixXmlEscapeForMessage(S, 40) +
+            ' is not supported (5, 4.0 and 4.01 only)');
+        S := '5';
+      end;
+      Props.SetValue('version', S);
     end;
     { the version and the encoding; of the adaptive method only when it
       writes a node with the xml method (SerializeAdaptive) }

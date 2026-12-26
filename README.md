@@ -49,7 +49,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,529 of the 7,785 applicable cases of the W3C XSLT test
+  awareness. 7,531 of the 7,786 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -632,10 +632,12 @@ document: `key('by-number', @ref)` finds a key made with
 extension instruction is known: their `xsl:fallback` runs, without one
 `XTDE1450` when evaluated); `key()`, `generate-id()`, `regex-group()`,
 `current-group()`, `current-grouping-key()`, `format-number()`,
-`unparsed-text()`, `unparsed-text-lines()`, `unparsed-text-available()`
-and `json-doc()` (UTF-8, UTF-16, UTF-32, ISO-8859-1; another encoding
-raises FOUT1190; decoded as the XPath evaluator decodes its text
-resources), `type-available()` (true for the built-in types of XML
+`unparsed-text()`, `unparsed-text-lines()` and
+`unparsed-text-available()` (UTF-8, UTF-16, UTF-32, ISO-8859-1,
+ISO-8859-15, Windows-1252 and US-ASCII with their usual alias names;
+another encoding raises FOUT1190, as does a byte the encoding does not
+define, and `unparsed-text-available()` is false) and `json-doc()` (no encoding argument: UTF-8, UTF-16 and
+UTF-32), decoded as the XPath evaluator decodes its text resources, `type-available()` (true for the built-in types of XML
 Schema the XPath units know and `xs:numeric`; an unprefixed name is in
 no namespace; a string that is no name is `XTDE1428`), `unparsed-entity-uri()` and `unparsed-entity-public-id()`
 (no DTD is read, so they give the zero-length string; `XTDE1370` and
@@ -652,9 +654,12 @@ follows the transformer's `AllowEvaluate`, see below; cases
 `capabilities*`) and `format-date()`, `format-time()` and
 `format-dateTime()` in English (numbers, roman numerals, letters, words,
 ordinals, names, widths);
-output methods xml, html (HTML5), xhtml (XHTML 1.0 elements with the
+output methods xml, html (HTML5, HTML 4 with `version="4.0"`), xhtml
+(XHTML 1.0 elements with the
 HTML indentation, as Saxon writes it; also the default for an `html`
-root element in the XHTML namespace, as in Saxon; XHTML5 with
+root element in the XHTML namespace, as in Saxon, but xml when the
+principal stylesheet module has a version below 2.0 and no
+`xsl:result-document` writes the result; XHTML5 with
 `html-version="5"`, see below), text, and json and
 adaptive of XSLT 3.0 (see below) in UTF-8, UTF-16 (also UTF-16BE and
 UTF-16LE), US-ASCII or
@@ -668,16 +673,23 @@ NFKC, NFKD; applied after the character map, as in Saxon) and
 `byte-order-mark` (UTF-8, UTF-16BE and UTF-16LE only with `yes`, UTF-16
 big endian with a byte order mark unless `no`). XSLT 3.0
 output properties (section 26.1): `html-version` (an `xs:decimal`; the
-`html` method writes HTML5 for 5 in any decimal form and raises an
-unsupported error for 4.0 and 4.01, HTML 4, the `xhtml` method writes
+`html` method writes HTML5 for 5 in any decimal form and HTML 4 for 4.0
+and 4.01, the `xhtml` method writes
 XHTML5 for 5 and XHTML 1 for any other version, another value with the
-`html` method is SESU0013, as in Saxon). XHTML5 as Saxon writes it
+`html` method, 4 too, is SESU0013, as in Saxon; without `html-version`
+the `version` property decides). HTML 4 as Saxon writes it: no DOCTYPE
+unless `doctype-public` or `doctype-system` asks for one, `source`,
+`track`, `wbr` and `keygen` with end tags, elements in a namespace (also
+XHTML) with their prefixes and, when empty, as `<p/>` (URI attributes and
+the Content-Type `meta` as in HTML), SERE0014 for a control character
+from U+0080 to U+009F in escaped text or an attribute value that is not a
+URI, unless a character map replaces it. XHTML5 as Saxon writes it
 (Serialization 3.1 section 6): the void elements of HTML5 as `<br/>`,
 `<!DOCTYPE html>` before an `html` document element in no namespace or
 the XHTML namespace when there is no `doctype-system` (also after text
 before it, as Saxon; white space before the first element is dropped),
 the prefixes of the XHTML, SVG and MathML namespaces removed from
-element names (so also with the `html` method). `item-separator` (also `#absent` on `xsl:output` and
+element names (so also with the `html` method when it writes HTML5). `item-separator` (also `#absent` on `xsl:output` and
 `xsl:result-document`) with the `xml`, `html`, `xhtml` and `text`
 methods and in the tree of `TransformToTree` (XSLT 3.0 section
 2.3.6.1): the items of the result, arrays flattened, are written into
@@ -1474,9 +1486,9 @@ XSLT 1.0 processor may recover from are reported as Saxon reports them.
 A call of an unknown function in such an expression is an error only
 when it is evaluated (`XTDE1425`; elsewhere the static error
 `XPST0017`), so a stylesheet may test `function-available()` first.
-Not yet: the default output
-method for an XHTML `html` element stays `xhtml` (XSLT 3.0: `xml` when
-the principal stylesheet module has version 1.0).
+The default output method for an XHTML `html` element is `xml` when the
+principal stylesheet module has a version below 2.0 (not for the result
+of an `xsl:result-document`).
 Work in progress: the cases in
 `tests/data/xslt` give the output Saxon gives, byte for byte (but those
 with a `.ours` file, see the list of Saxon differences below). Errors
@@ -1484,7 +1496,7 @@ raise `ELandrixXmlXsltError` with the code in `XPathCode` (the local name
 of a W3C code; the EQName of a code the stylesheet gives itself in
 another namespace or in none, as for XPath above), the stylesheet module
 and the line of the instruction. An output setting the serializer does
-not support (HTML version 4.0 or 4.01, for example) is raised as a plain
+not support (XML version 1.1, for example) is raised as a plain
 `ELandrixXmlError` with `xecUnsupported`, the base class, without an
 `XPathCode`: catch the base class around a transformation. An error the serializer reports while it
 writes a result (an `SE` code) has no module and line (with the tree
@@ -1717,6 +1729,11 @@ without such a comment and on a comment without an entry.
   public only through `xsl:expose` and its value is a constant (case
   `tests/data/xslt/package-override-exposed`, our result in its `.ours`
   file) (mark `override-exposed-variable`).
+- HTML 4 output has the elements without an end tag of HTML 4 whatever
+  was written before; Saxon takes those of HTML5 (`<wbr>`, `<source>`,
+  `<track>`, `<keygen>`) for HTML 4 as soon as it has written HTML5 in the
+  same process (case `tests/data/xslt/html4-after-html5`, our result in
+  its `.ours` file) (mark `html4-after-html5`).
 - `byte-order-mark="yes"` with UTF-16BE or UTF-16LE writes a byte order
   mark with every method (Serialization 3.1 section 7.4.11 for `html`);
   Saxon writes none with the `html`, `json` and `adaptive` methods, for
@@ -2565,8 +2582,10 @@ Differences from Xerces, also on purpose:
   appendix B, see the list "XSLT: the specification, not Saxon"), with
   the output properties the XSLT output supports (but `build-tree` and
   `parameter-document`) plus
-  `item-separator` and `html-version` (the `html` method writes HTML5 only, another version
-  SESU0013, a `version` of 5 written in any decimal form; the `xhtml`
+  `item-separator` and `html-version` (the `html` method writes HTML5
+  for 5 and HTML 4 for 4.0 and 4.01, another version is SESU0013, as is
+  the number 4.0 in a map (a decimal has no trailing zero, Saxon does the
+  same: write 4.01); the `xhtml`
   method writes XHTML5 for 5 and XHTML 1 for another version). The XML `version` of the `xml` and
   `xhtml` methods is 1.0 (another one, 1.1 too, SESU0013; in the map
   form a value that is no VersionNum of XML is SEPM0016). An
@@ -2970,11 +2989,13 @@ Differences from Xerces, also on purpose:
   the resource has one), else a byte order mark (UTF-8, UTF-16; for
   `json-doc` also UTF-32 and, without one, the zero bytes of the first
   characters), else UTF-8. Encodings: UTF-8, UTF-16, UTF-16LE, UTF-16BE,
-  UTF-32, UTF-32LE, UTF-32BE and ISO-8859-1 and the aliases Saxon takes
+  UTF-32, UTF-32LE, UTF-32BE, ISO-8859-1, ISO-8859-15, Windows-1252 and
+  US-ASCII and the aliases Saxon takes
   for them (such as `utf8`, `utf16`, `utf32`, `latin1`, `iso8859-1`,
-  `l1`, `ISO_8859_1`, `UnicodeBigUnmarked`; the list is in
-  `TextEncodingByName`, cases in `tests/data/xpath/json/c.txt`; case
-  ignored, not trimmed); any other name raises FOUT1190, as do bytes
+  `l1`, `ISO_8859_1`, `cp1252`, `latin9`, `ascii`, `UnicodeBigUnmarked`;
+  the list is in `TextEncodingByName`, cases in
+  `tests/data/xpath/json/c.txt` and
+  `tests/data/xslt/unparsed-text-encodings`; case ignored, not trimmed); any other name raises FOUT1190, as do bytes
   that are not in an encoding given and a character that is no XML
   character; bytes that are not in the encoding found raise FOUT1200.
   `json-doc` leaves a character that is no XML character to the parser:
@@ -3175,7 +3196,7 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,785 are
+  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,786 are
   applicable. 1,119 cases are left out because the suite marks them as
   cases for older processors only (`spec` is `XSLT10`, `XSLT20` or both; 987 of them
   are the set `regex-syntax-xslt20`, whose XSLT 3.0 version
@@ -3195,16 +3216,16 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,529 of them pass and 14 more raise an error where one is expected,
+  7,531 of them pass and 14 more raise an error where one is expected,
   but with another code. 66 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
   than an initial function, which are not run, or an assertion on the
   namespace axis, which the library's XPath does not have; such a case
-  counts only if its other assertions pass). The other 137 fail: 42 use
+  counts only if its other assertions pass). The other 136 fail: 42 use
   the namespace axis without the catalog saying so, 7 call
-  `fn:transform`, 49 give another result than the expected one (22 of
+  `fn:transform`, 48 give another result than the expected one (22 of
   the failing cases are in the set `regex-classes`), and the rest raise
   an error where none is expected (a DTD entity, a type such as
   `xs:IDREFS`) or none where one is. The assertions on the raw

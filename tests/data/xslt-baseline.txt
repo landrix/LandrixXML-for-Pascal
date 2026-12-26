@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 16; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 17; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -665,6 +665,7 @@ backwards/backwards-015 pass
 backwards/backwards-016 pass
 backwards/backwards-017 pass
 backwards/backwards-018 pass
+backwards/backwards-019 pass
 backwards/backwards-019b pass
 backwards/backwards-020 pass
 backwards/backwards-021 pass
@@ -6116,6 +6117,7 @@ result-document/result-document-0231 pass
 result-document/result-document-0232 pass
 result-document/result-document-0233 pass
 result-document/result-document-0234 pass
+result-document/result-document-0235 pass
 result-document/result-document-0236 pass
 result-document/result-document-0237 pass
 result-document/result-document-0238 pass

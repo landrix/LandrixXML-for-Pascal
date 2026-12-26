@@ -1673,7 +1673,7 @@ begin
   Stream := TMemoryStream.Create;
   try
     Sheet.LoadFromUtf8(U('<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
-      '<xsl:output method="html" version="4.0" byte-order-mark="yes"/>' +
+      '<xsl:output method="xml" version="1.1" byte-order-mark="yes"/>' +
       '<xsl:template name="main"><html/></xsl:template></xsl:stylesheet>'), U('urn:case'));
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.InitialTemplate := U('main');
@@ -1684,8 +1684,13 @@ begin
       on E: ELandrixXmlError do
         Code := IntToStr(Ord(E.Code));
     end;
-    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'byte-order-mark: html version 4.0');
+    CheckEqualsStr(IntToStr(Ord(xecUnsupported)), Code, 'byte-order-mark: xml version 1.1');
     CheckEquals(0, Integer(Stream.Size), 'byte-order-mark: nothing written before the error');
+    { HTML 4 asked for by the transformer }
+    T.SetOutputProperty(U('method'), U('html'));
+    T.SetOutputProperty(U('version'), U('4.0'));
+    T.SetOutputProperty(U('byte-order-mark'), U('no'));
+    CheckEqualsUtf8(U('<html></html>'), T.TransformToUtf8(nil), 'SetOutputProperty: HTML 4');
   finally
     Stream.Free;
     T.Free;

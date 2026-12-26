@@ -1982,6 +1982,12 @@ begin
     CheckEqualsStr('error FOUT1200', F.Text('unparsed-text(''l.txt'')', nil), 'without it: not UTF-8');
     F.Evaluator.AddTextResource(U('l.txt'), Raw([97, $E9, 98]), U('nonsense'));
     CheckEqualsStr('error FOUT1190', F.Text('unparsed-text(''l.txt'')', nil), 'an unknown resource encoding');
+    F.Evaluator.AddTextResource(U('c.txt'), Raw([$80, $93, $E9]), U('windows-1252'));
+    CheckEqualsStr('8364 8220 233', F.Text('string-to-codepoints(unparsed-text(''c.txt''))', nil),
+      'Windows-1252 as the encoding of the resource');
+    F.Evaluator.AddTextResource(U('c.json'), Raw([$22, $A4, $E9, $22]), U('ISO-8859-15'));
+    CheckEqualsStr('8364 233', F.Text('string-to-codepoints(json-doc(''c.json''))', nil),
+      'ISO-8859-15 as the encoding of a json-doc resource');
     F.Evaluator.AddTextResource(U('w.txt'), Raw([104, 0, 105, 0]), U('UTF-16LE'));
     CheckEqualsStr('hi', F.Text('unparsed-text(''w.txt'')', nil), 'UTF-16LE without byte order mark');
     F.Evaluator.AddTextResource(U('j.json'), U('{"a":[1,2]}'));

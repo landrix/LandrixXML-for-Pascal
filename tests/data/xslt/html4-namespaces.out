@@ -1,0 +1,15 @@
+<html xmlns:xlink="http://www.w3.org/1999/xlink">
+   <head>
+      <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+      <title>t</title>
+   </head>
+   <body>
+      <p>x</p><svg xmlns="http://www.w3.org/2000/svg" width="1">
+         <g>
+            <circle r="1" xlink:href="#a"/>
+            <title/>
+         </g></svg><s:svg xmlns:s="http://www.w3.org/2000/svg">
+         <s:rect/></s:svg><m:math xmlns:m="http://www.w3.org/1998/Math/MathML">
+         <m:mi>x</m:mi></m:math><o:p xmlns:o="urn:schemas-microsoft-com:office:office"/>
+   </body>
+</html>

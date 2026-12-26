@@ -47,6 +47,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rejected as unsupported before. Case checked with Saxon:
   `tests/data/xslt/number-start-at`.
 
+- HTML 4 output: `method="html"` with `version` (`output-version` of
+  `xsl:result-document`) or `html-version` 4.0 or 4.01, also with
+  `SetOutputProperty` and `fn:serialize` (with an options map only
+  `html-version` 4.01), was rejected as unsupported. It is now written as Saxon
+  writes it: no DOCTYPE unless one is asked for, `source`, `track`, `wbr`
+  and `keygen` with end tags, elements in a namespace (XHTML too) with
+  their prefixes and `<p/>` when empty, SERE0014 for the control
+  characters U+0080 to U+009F in escaped text and attribute values. Cases `tests/data/xslt/html4*`.
+- `unparsed-text()`, `unparsed-text-lines()`, `unparsed-text-available()`
+  and the encoding of a text resource (`AddTextResource`, also for
+  `json-doc()`): Windows-1252, ISO-8859-15 and US-ASCII with their usual
+  alias names (`cp1252`, `latin9`, `ascii`). They were FOUT1190 before (false
+  with `unparsed-text-available()`); a byte the encoding does not define
+  still is. Case
+  `tests/data/xslt/unparsed-text-encodings`.
 - `format-date()`, `format-dateTime()` and `format-time()`: a width
   modifier on the am/pm component and on a time zone, and the time zone
   as a name (`[ZN]`, `[Zn]`, `[ZNn]`), were rejected as unsupported. They
@@ -109,6 +124,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   call gave the empty sequence before. Not for composite keys and
   `xs:QName` values. Case `tests/data/xslt/key-untyped-value`.
 
+- XSLT: without an output method, the implicit result with an `html`
+  root element in the XHTML namespace is written with the `xml` method
+  when the principal stylesheet module has a version below 2.0, as in
+  Saxon (XSLT 3.0 section 26.2); it was `xhtml` before (indented, with a
+  Content-Type `meta`). Name `method="xhtml"` in `xsl:output` to keep
+  that. Case `tests/data/xslt/backwards-xhtml-default`.
 - XPath and XSLT: the URI made from a file name (`base-uri()`,
   `document-uri()` and `static-base-uri()` of a document or stylesheet
   loaded from a file, the `documents` of SVRL) keeps the characters
