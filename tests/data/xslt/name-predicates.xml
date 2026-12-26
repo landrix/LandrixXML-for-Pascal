@@ -1,0 +1,1 @@
+<doc xmlns:a="urn:a" xmlns:b="urn:b"><a:x/><x/><b:x/><!--c--><?x data?>text<a:x/><y x="1"/><x/><x xmlns="urn:a"/><a:y/><x/><b:x/></doc>

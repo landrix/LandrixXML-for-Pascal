@@ -611,7 +611,7 @@ list that names one, the other collations Saxon knows are rejected as
 unsupported; the default collation holds for the XPath expressions
 (not for `use-when` and static variables, which have the codepoint
 collation), `xsl:key`, `xsl:for-each-group`, `xsl:merge-key` and an
-`xsl:sort` without `collation` and `case-order`; cases
+`xsl:sort` and `xsl:merge-key` without `collation` and `case-order`; cases
 `collation-html-ascii`, `collation-default-html`), `xsl:analyze-string`, `xsl:next-match`,
 `xsl:apply-imports`, `xsl:result-document` (with named `xsl:output`
 formats), `xsl:attribute-set` (with `use-attribute-sets` on literal

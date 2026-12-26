@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <node name="a:x" same="0" local="9" other="11"/>
+   <node name="x" same="0" local="9" other="7"/>
+   <node name="b:x" same="0" local="9" other="9"/>
+   <node name="" same="0" local="2" other="8"/>
+   <node name="x" same="1" local="9" other="5"/>
+   <node name="" same="1" local="2" other="7"/>
+   <node name="a:x" same="1" local="9" other="6"/>
+   <node name="y" same="0" local="2" other="5"/>
+   <node name="x" same="2" local="9" other="2"/>
+   <node name="x" same="3" local="9" other="2"/>
+   <node name="a:y" same="0" local="2" other="2"/>
+   <node name="x" same="4" local="9" other="1"/>
+   <node name="b:x" same="1" local="9" other="0"/>
+   <mixed>6 12</mixed>
+   <order>5 7</order>
+   <list>6 0 10</list>
+   <position>5 0</position>
+   <old>4,11,0,13</old>
+</out>

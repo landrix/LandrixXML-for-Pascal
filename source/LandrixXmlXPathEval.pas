@@ -39,7 +39,8 @@
 
   Not supported (a dynamic error XPST0017 or FOER0000, never a wrong
   value): ranges ("to") of more than 10,000,000 items (FOAR0002;
-  Saxon would stream them). Unlike Saxon the binding sequence of for,
+  Saxon would stream them; not in "X = (A to B)" for integers, which
+  compares with the bounds). Unlike Saxon the binding sequence of for,
   some and every is evaluated before the first item is used, so an error
   in a later item is raised even if an earlier one decides. Errors of the
   number units (an exponent out of range) are raised as FOAR0002 or
@@ -378,6 +379,12 @@ type
     FDocBases: TLandrixXmlXPathIntArray;
     FDocNamed: array of Boolean;
     FDocCount: Integer;
+    { the first node number after the added trees (only if there are any);
+      the entry of a released tree (ReleaseTree) is nil and keeps its
+      numbers }
+    FDocEnd: Int64;
+    { see HeldNodes }
+    FHeldNodes: Int64;
     { AddTextResource: the URIs, bytes and encodings (the first
       FTextCount entries, one per URI; the arrays grow by doubling) and
       their index by URI (open addressing: entry + 1, 0 for a free slot;
@@ -515,6 +522,16 @@ type
     FKeptFailedSerial: Int64;
     FKeptFailedIndex: Integer;
     FKeptFailedContext: Integer;
+    { the long operands of the last general comparisons with "="
+      (TValueList; nil: free), FValueListNext the one replaced next if
+      all were used again (see ListValues) }
+    FValueLists: array[0..7] of TObject;
+    FValueListNext: Integer;
+    { the last long results of a sequence expression "E1, E2, ...", whose
+      storage may be extended where it is (see EvalSequenceExpr), and the
+      one replaced next }
+    FGrown: array[0..3] of TLandrixXmlXPathSequence;
+    FGrownNext: Integer;
     { EnterExpression calls not yet left }
     FNesting: Integer;
     { always empty: the item MatchesPattern gives MatchItem (this path is
@@ -565,7 +582,7 @@ type
     procedure DropKeyIndexes;
     function FindKeyIndex(Parent, ChildName, AttributeName: Integer; Deep, Build: Boolean): TObject;
     function KeyedStep(Index, Node: Integer; Deep: Boolean; var Output: TLandrixXmlXPathSequence): Boolean;
-    function StepName(Index: Integer; Tree: TLandrixXmlXPathTree): Integer;
+    function StepName(Index: Integer; Tree: TLandrixXmlXPathTree; Base: Integer): Integer;
     function AttributePredicate(P: Integer; const Current: TLandrixXmlXPathSequence;
       var Kept: TLandrixXmlXPathSequence): Integer;
     procedure DropKeptNodes;
@@ -582,6 +599,7 @@ type
     procedure ComputeBases;
     procedure AppendTree(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree; Named: Boolean);
     procedure VolatileEvent;
+    procedure NoteHeld(const S: TLandrixXmlXPathSequence);
     function TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
     function NodeMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
     function SequenceMatches(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -647,8 +665,15 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function LoopOperand(Index, Which: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): Boolean;
+    function RangeOperand(Index, Context: Integer): Integer;
+    procedure EvalRangeCompare(Index, Side: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalGeneralCompare(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    function FindValueList(const S: TLandrixXmlXPathSequence): TObject;
+    function ListValues(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function InValueList(const S, Values: TLandrixXmlXPathSequence; out Found: Boolean): Boolean;
+    function CompareLists(const RawA, A, RawB, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPathCompare): Boolean;
     procedure EvalOperator(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalOperator10(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1001,6 +1026,19 @@ type
       which numbers all trees again). Not owned: it must live as long as
       the evaluator and the values that hold its nodes. }
     function AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
+    { A tree added with AddTree (Node0: the number AddTree gave) that no
+      value holds a node of any more: the evaluator forgets it, the caller
+      frees it (for the XSLT units, not part of the documented API). Its
+      node numbers and its tree number are not given again: kept values
+      and indexes that still list them are never asked for them, and
+      looking a node of a released tree up raises an error
+      (xecInvalidOperation). }
+    procedure ReleaseTree(Node0: Integer);
+    { counts the values with nodes, maps, arrays or function items that the
+      evaluator kept outside the expression being evaluated: a lazily bound
+      variable evaluated, the third argument of fn:error (for the XSLT
+      units: what they hold is not to be released) }
+    property HeldNodes: Int64 read FHeldNodes;
     { user functions (TLandrixXmlXPathFunctionDef) by their index in the
       static context; not owned }
     property Functions: TList read FFunctions write FFunctions;
@@ -1253,13 +1291,15 @@ type
       looked at (see KeepsNodes) }
     FocusOnly: array of Byte;
     { a step with a name test: the name's number in the tree it was last
-      looked up in (see StepName) }
-    NameTree: array of TLandrixXmlXPathTree;
+      looked up in (NameTree: the number of the tree's first node; see
+      StepName) }
+    NameTree: array of Integer;
     NameSerial: array of Int64;
     NameId: array of Integer;
-    { a general comparison of an attribute step ("@name", no predicates)
-      with a value that does not depend on the focus: the attribute step
-      and the value (-1 if the node is not one; see AttributePredicate) }
+    { a general comparison of an attribute step ("@name", no predicates),
+      name() or local-name() of the context item with a value that does
+      not depend on the focus: the attribute step or the call, and the
+      value (-1 if the node is not one; see AttributePredicate) }
     CompareAttribute: array of Integer;
     CompareValue: array of Integer;
   end;
@@ -2314,6 +2354,8 @@ begin
   FRegexes := TObjectList.Create(True);
   FCaches := TObjectList.Create(True);
   FKeyIndexes := TObjectList.Create(True);
+  { an entry of StepName never written has 0 }
+  FNameSerial := 1;
   FBypass := -1;
   FLoopBody := -1;
   FIdentity := TInterfacedObject.Create;
@@ -2324,6 +2366,8 @@ destructor TLandrixXmlXPathEvaluator.Destroy;
 var
   I: Integer;
 begin
+  for I := 0 to High(FValueLists) do
+    FValueLists[I].Free;
   if FSignatures <> nil then
     for I := 0 to FSignatures.Count - 1 do
       FSignatures.Objects[I].Free;
@@ -2601,9 +2645,20 @@ begin
   end;
 end;
 
-{ A general comparison "@attribute op value" (either order) whose value
-  depends neither on the focus nor on the root of its tree: Attribute
-  and Value receive the attribute step and the value, otherwise -1. }
+{ True if the node is name() or local-name() of the context item, without
+  an argument or with "." }
+function IsNameCall(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
+begin
+  Result := (Nodes[Index].Kind = xakFunction) and (Nodes[Index].Op >= 0) and
+    (TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnName, xfnLocalName]) and
+    ((Length(Nodes[Index].Children) = 0) or
+    (Length(Nodes[Index].Children) = 1) and (Nodes[Nodes[Index].Children[0]].Kind = xakContextItem));
+end;
+
+{ A general comparison "@attribute op value" or "name() op value" (either
+  order, also local-name()) whose value depends neither on the focus nor
+  on the root of its tree: Attribute and Value receive the attribute step
+  (the call) and the value, otherwise -1. }
 procedure FindAttributeCompare(const Nodes: TLandrixXmlXPathAstNodes; Index, GlobalCount, FirstLocalSlot: Integer;
   var Free, Rooted: array of Boolean; out Attribute, Value: Integer);
 var
@@ -2617,8 +2672,8 @@ begin
   begin
     A := Nodes[Index].Children[Side];
     B := Nodes[Index].Children[1 - Side];
-    if (Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xntName) and
-      (Length(Nodes[A].Predicates) = 0) and
+    if ((Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xntName) and
+      (Length(Nodes[A].Predicates) = 0) or IsNameCall(Nodes, A)) and
       (Dependencies(Nodes, B, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdFocus, xdRoot, xdVolatile] = []) then
     begin
       Attribute := A;
@@ -2767,6 +2822,10 @@ var
   C: TExpressionCache;
 begin
   DropKeptNodes;
+  for I := 0 to High(FValueLists) do
+    FreeAndNil(FValueLists[I]);
+  for I := 0 to High(FGrown) do
+    FGrown[I] := LandrixXmlXPathEmpty;
   for I := 0 to Integer(FCaches.Count) - 1 do
   begin
     C := TExpressionCache(FCaches[I]);
@@ -2899,7 +2958,7 @@ begin
   if FDocCount = 0 then
     Next := FTree.Count
   else
-    Next := Int64(FDocBases[FDocCount - 1]) + FDocTrees[FDocCount - 1].Count;
+    Next := FDocEnd;
   if Next + Tree.Count > MaxInt then
     raise ELandrixXmlError.CreateCode(xecLimit, 'XPath evaluator: too many nodes');
   if FDocCount = Length(FDocTrees) then
@@ -2918,6 +2977,7 @@ begin
   FDocTrees[FDocCount] := Tree;
   FDocBases[FDocCount] := Integer(Next);
   FDocNamed[FDocCount] := Named;
+  FDocEnd := Next + Tree.Count;
   Inc(FDocCount);
   VolatileEvent;
 end;
@@ -2951,7 +3011,7 @@ end;
 procedure TLandrixXmlXPathEvaluator.ComputeBases;
 var
   K: Integer;
-  Next: Int64;
+  Next, Old, OldNext: Int64;
 begin
   { the node numbers change: the indexes hold them }
   DropKeyIndexes;
@@ -2960,16 +3020,49 @@ begin
   Next := FTree.Count;
   for K := 0 to FDocCount - 1 do
   begin
-    if Next + FDocTrees[K].Count > MaxInt then
+    { a released tree keeps as many numbers as it had }
+    Old := FDocBases[K];
+    OldNext := FDocEnd;
+    if K < FDocCount - 1 then
+      OldNext := FDocBases[K + 1];
+    if FDocTrees[K] <> nil then
+      OldNext := Old + FDocTrees[K].Count;
+    if Next + (OldNext - Old) > MaxInt then
       raise ELandrixXmlError.CreateCode(xecLimit, 'AddDocument: too many nodes');
     FDocBases[K] := Integer(Next);
-    Next := Next + FDocTrees[K].Count;
+    Next := Next + (OldNext - Old);
   end;
+  FDocEnd := Next;
+end;
+
+procedure TLandrixXmlXPathEvaluator.ReleaseTree(Node0: Integer);
+var
+  K: Integer;
+begin
+  K := TreeNumber(Node0) - 1;
+  if (K < 0) or (FDocBases[K] <> Node0) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'ReleaseTree: not the first node of an added tree');
+  FDocTrees[K] := nil;
+end;
+
+{ S is kept outside the expression being evaluated (see HeldNodes) }
+procedure TLandrixXmlXPathEvaluator.NoteHeld(const S: TLandrixXmlXPathSequence);
+var
+  I: Integer;
+begin
+  for I := 0 to S.Count - 1 do
+    if (S.Items[I].Kind = xikNode) or (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+    begin
+      Inc(FHeldNodes);
+      Exit;
+    end;
 end;
 
 function TLandrixXmlXPathEvaluator.TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
 begin
   Result := TreeOfNumber(FTree, FDocTrees, FDocBases, FDocCount, Node, Base);
+  if Result = nil then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'XPath evaluator: a node of a released tree');
 end;
 
 { The name and type annotation of element(N, T) or attribute(N, T) on an
@@ -4418,6 +4511,7 @@ begin
         end;
         P^.State := xssValue;
         P^.Value := Value;
+        NoteHeld(Value);
         Result := Value;
       end;
     xssEvaluating:
@@ -4484,16 +4578,7 @@ begin
   else if A.Items[0].Kind = xikDouble then
     Result := A.Items[0]
   else
-    try
-      Result := CastTo(A.Items[0], xikDouble, Xp20);
-    except
-      on E: ELandrixXmlXPathError do
-      begin
-        if (E.XPathCode <> 'FORG0001') and (E.XPathCode <> 'XPTY0004') then
-          raise;
-        Result := DoubleItem(LandrixXmlDoubleNaN);
-      end;
-    end;
+    Result := NumberItem(A.Items[0], Xp20);
 end;
 
 function TLandrixXmlXPathEvaluator.String10(const S: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
@@ -5910,10 +5995,19 @@ end;
 
 function TLandrixXmlXPathEvaluator.EvaluateInFocusShared(Expr: TLandrixXmlXPathExpression;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  G: Integer;
 begin
+  Result := EvaluateFocus(Expr, Focus);
+  { a list that may still grow (a parameter "$list, $x") as it is: a copy
+    would be extended by another copy (see EvalSequenceExpr) }
+  if Result.Count > 0 then
+    for G := 0 to High(FGrown) do
+      if (Pointer(FGrown[G].Items) = Pointer(Result.Items)) and (FGrown[G].Count = Result.Count) then
+        Exit;
   { no spare room, so that an append to it makes a new array (see
     SharedSequence) }
-  Result := SharedSequence(EvaluateFocus(Expr, Focus));
+  Result := SharedSequence(Result);
 end;
 
 { EvaluateInFocus without the copy: the focus checked }
@@ -5928,7 +6022,7 @@ begin
   if FDocCount = 0 then
     NodeLimit := FTree.Count
   else
-    NodeLimit := Int64(FDocBases[FDocCount - 1]) + FDocTrees[FDocCount - 1].Count;
+    NodeLimit := FDocEnd;
   Has := (Focus.Node >= 0) or (Focus.Item.Count > 0);
   if (Focus.Node < -1) or (Focus.Item.Count < 0) or (Focus.Item.Count > Length(Focus.Item.Items)) or
     (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind in [xikNone, xikAnyAtomic]) then
@@ -6939,12 +7033,12 @@ end;
   tree: a step in a predicate or after another step is evaluated once per
   node. A name the tree does not have is not kept (a tree being built may
   get it). }
-function TLandrixXmlXPathEvaluator.StepName(Index: Integer; Tree: TLandrixXmlXPathTree): Integer;
+function TLandrixXmlXPathEvaluator.StepName(Index: Integer; Tree: TLandrixXmlXPathTree; Base: Integer): Integer;
 var
   C: TExpressionCache;
 begin
   C := TExpressionCache(FCache);
-  if (C <> nil) and (C.NameTree[Index] = Tree) and (C.NameSerial[Index] = FNameSerial) then
+  if (C <> nil) and (C.NameTree[Index] = Base) and (C.NameSerial[Index] = FNameSerial) then
   begin
     Result := C.NameId[Index];
     Exit;
@@ -6952,14 +7046,14 @@ begin
   Result := Tree.FindExpandedName(FNodes[Index].NamespaceUri, FNodes[Index].LocalName);
   if (C <> nil) and (Result >= 0) then
   begin
-    C.NameTree[Index] := Tree;
+    C.NameTree[Index] := Base;
     C.NameSerial[Index] := FNameSerial;
     C.NameId[Index] := Result;
   end;
 end;
 
-{ The predicate P, a general comparison of an attribute step with a value
-  that does not depend on the focus (see TExpressionCache.CompareAttribute),
+{ The predicate P, a general comparison of an attribute step, name() or
+  local-name() with a value that does not depend on the focus (see TExpressionCache.CompareAttribute),
   on the items of Current: appends the items it keeps to Kept and returns
   how many items it has decided, from the first on (the others are left
   to the caller: an item that is no node, for which the step is an
@@ -6973,19 +7067,29 @@ end;
   tree or called a volatile function not flagged xffStable (another
   evaluation may give another value) and, in XPath 1.0 compatibility mode, if the value is a
   single boolean (then the attributes are compared as a boolean, not by
-  their values). }
+  their values). For name() and local-name() the result for a name is
+  kept in Known, so a name is compared once and not once per item. }
 function TLandrixXmlXPathEvaluator.AttributePredicate(P: Integer; const Current: TLandrixXmlXPathSequence;
   var Kept: TLandrixXmlXPathSequence): Integer;
 var
   C: TExpressionCache;
   A, I, J, L, Base, Name: Integer;
   Op: TLandrixXmlXPathCompare;
-  AttributeFirst, Match: Boolean;
+  AttributeFirst, Match, OfName, Local: Boolean;
   Events: Int64;
   Raw, Keys, Values, Ctx: TLandrixXmlXPathSequence;
   T, NameTree: TLandrixXmlXPathTree;
+  { the name numbers of the tree NameTree plus 1 (0: none) whose result is
+    known, and the results }
+  Known: array [0..15] of Integer;
+  KnownMatch: array [0..15] of Boolean;
 begin
   Result := 0;
+  for I := 0 to Integer(High(Known)) do
+  begin
+    Known[I] := 0;
+    KnownMatch[I] := False;
+  end;
   if (Current.Count = 0) or (Current.Items[0].Kind <> xikNode) then
     Exit;
   C := TExpressionCache(FCache);
@@ -6994,11 +7098,15 @@ begin
   AttributeFirst := FNodes[P].Children[0] = A;
   Events := FUnstableEvents;
   Ctx := SingleSeq(Current.Items[0]);
+  OfName := FNodes[A].Kind = xakFunction;
+  Local := OfName and (FNodes[A].Op = Ord(xfnLocalName));
   { in the order of the operands, as the usual evaluation }
-  if AttributeFirst then
+  if OfName then
+    Values := Eval(A, Current.Items[0].Node, 1, Current.Count, Ctx)
+  else if AttributeFirst then
     Values := EvalStep(A, Current.Items[0].Node, xaxAttribute);
   Raw := Eval(C.CompareValue[P], Current.Items[0].Node, 1, Current.Count, Ctx);
-  if not AttributeFirst then
+  if not AttributeFirst and not OfName then
     Values := EvalStep(A, Current.Items[0].Node, xaxAttribute);
   Keys := LandrixXmlXPathEmpty;
   if Xp10 then
@@ -7029,9 +7137,14 @@ begin
     Keys := Atomize(Raw);
   end;
   Raw := LandrixXmlXPathEmpty;
+  { a long list of strings is looked up, not compared (CompareLists) }
+  if (Op = xpcEq) and not Xp10 then
+    Keys := ListValues(Keys);
   { the atomized attributes of one item: untypedAtomic items whose
-    strings are replaced for every item }
+    strings are replaced for every item; or its name, one string }
   Values := LandrixXmlXPathEmpty;
+  if OfName then
+    Values := LandrixXmlXPathStringItem('');
   NameTree := nil;
   Name := -1;
   for I := 1 to Current.Count - 1 do
@@ -7043,10 +7156,31 @@ begin
     if T <> NameTree then
     begin
       NameTree := T;
-      Name := StepName(A, T);
+      if OfName then
+        for J := 0 to Integer(High(Known)) do
+          Known[J] := 0
+      else
+        Name := StepName(A, T, Base);
     end;
-    Values.Count := 0;
-    if (Name >= 0) and (T.Kind[L] = xnkElement) then
+    if OfName then
+    begin
+      Name := T.NameNumber[L];
+      J := Name and 15;
+      if (Name >= 0) and (Known[J] = Name + 1) then
+      begin
+        if KnownMatch[J] then
+          LandrixXmlXPathAppend(Kept, Current.Items[I]);
+        Result := I + 1;
+        Continue;
+      end;
+      if Local then
+        Values.Items[0].Text := T.LocalNameUtf8(L)
+      else
+        Values.Items[0].Text := T.NameUtf8(L);
+    end
+    else
+      Values.Count := 0;
+    if not OfName and (Name >= 0) and (T.Kind[L] = xnkElement) then
       for J := L + 1 to L + T.AttributeCount[L] do
         if (T.Kind[J] = xnkAttribute) and (T.ExpandedName[J] = Name) then
         begin
@@ -7066,9 +7200,14 @@ begin
         Match := CompareAtomized10(Keys, Values, Op);
     end
     else if AttributeFirst then
-      Match := GeneralCompare(Values, Keys, Op, Xp20, FImplicitTimeZone, FExpr)
+      Match := CompareLists(Values, Values, Keys, Keys, Op)
     else
-      Match := GeneralCompare(Keys, Values, Op, Xp20, FImplicitTimeZone, FExpr);
+      Match := CompareLists(Keys, Keys, Values, Values, Op);
+    if OfName and (Name >= 0) then
+    begin
+      Known[Name and 15] := Name + 1;
+      KnownMatch[Name and 15] := Match;
+    end;
     if Match then
       LandrixXmlXPathAppend(Kept, Current.Items[I]);
     Result := I + 1;
@@ -7291,7 +7430,7 @@ begin
   Node := Node - Base;
   if T.Kind[Node] <> xnkElement then
     Exit;
-  Name := StepName(Index, T);
+  Name := StepName(Index, T, Base);
   if Name < 0 then
     Exit;
   for I := Node + 1 to Node + T.AttributeCount[Node] do
@@ -7443,7 +7582,7 @@ begin
   AttributeAxis := Axis = xaxAttribute;
   Expanded := -1;
   if N^.NodeTest = xntName then
-    Expanded := StepName(Index, T);
+    Expanded := StepName(Index, T, Base);
   { not in a pattern's own evaluation, which tracks failed items }
   Limit := MaxInt;
   Last := False;
@@ -8367,17 +8506,52 @@ begin
   end;
 end;
 
+{ E1, E2, ...: a list that grows by one expression at a time ("$list, $x"
+  in fn:fold-left, a recursive function or xsl:iterate) is not copied
+  each time: if E1 is the whole result of an earlier sequence expression
+  (the same storage and number of items, one of FGrown), the other items
+  are written behind its last one. Whoever holds the shorter value still
+  sees its own items, as nothing reads behind Count and nothing changes
+  the items of a value. Only one value may continue the storage: its
+  entry is taken out of FGrown before the others are evaluated and put
+  back with the new number of items, so a second "$list, $y" from the
+  same $list finds none and copies it. }
 procedure TLandrixXmlXPathEvaluator.EvalSequenceExpr(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+const
+  { shorter results are copied }
+  MinGrown = 32;
 var
   A: TLandrixXmlXPathSequence;
-  I: Integer;
+  I, G: Integer;
 begin
   Output := LandrixXmlXPathEmpty;
+  G := -1;
   for I := 0 to Integer(High(FNodes[Index].Children)) do
   begin
     A := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem);
+    if (I = 0) and (A.Count >= MinGrown) then
+    begin
+      G := Integer(High(FGrown));
+      while (G >= 0) and ((Pointer(FGrown[G].Items) <> Pointer(A.Items)) or (FGrown[G].Count <> A.Count)) do
+        Dec(G);
+      if G >= 0 then
+      begin
+        FGrown[G] := LandrixXmlXPathEmpty;
+        Output := A;
+        Continue;
+      end;
+    end;
     AppendAll(Output, A);
+  end;
+  if Output.Count >= MinGrown then
+  begin
+    if G < 0 then
+    begin
+      G := FGrownNext;
+      FGrownNext := (FGrownNext + 1) mod Length(FGrown);
+    end;
+    FGrown[G] := Output;
   end;
 end;
 
@@ -8667,16 +8841,291 @@ end;
 
 { "=", "!=", "<", ...: in a procedure of its own, as the most frequent
   operator in predicates }
+const
+  { the operands of a general comparison with fewer items are compared
+    item by item }
+  MinValueList = 32;
+
+type
+  { A long operand of a general comparison with "=", kept while the same
+    sequence (the value of a variable, a list of literals) is compared
+    again: atomized once, and from its second comparison on (or the first
+    with several values) with a hash table of its strings }
+  TValueList = class
+  public
+    { the sequence as evaluated: the reference keeps its array from being
+      freed, so the same array is the same sequence }
+    Raw: TLandrixXmlXPathSequence;
+    Values: TLandrixXmlXPathSequence;
+    Used: Integer;
+    { Looked: whether all values are strings (or untyped) was looked at }
+    Looked, Strings: Boolean;
+    { open addressing over Values: index + 1, 0 = free }
+    Slots: array of Integer;
+    function Find(const Text: TLandrixXmlUtf8; out Slot: Integer): Boolean;
+    procedure Look;
+  end;
+
+{ compared by its text with every other such value (xs:anyURI is not
+  one: an untyped value beside it is cast, see ComparePairConverted) }
+function IsPlainText(Kind: TLandrixXmlXPathItemKind): Boolean;
+begin
+  Result := IsStringLike(Kind) and (Kind <> xikAnyUri);
+end;
+
+{ The values come from documents: the salted hash. }
+function TValueList.Find(const Text: TLandrixXmlUtf8; out Slot: Integer): Boolean;
+var
+  H: Cardinal;
+  Mask: Integer;
+begin
+  Mask := Integer(Length(Slots)) - 1;
+  H := LandrixXmlHashSalt;
+  if Text <> '' then
+    H := LandrixXmlHashBytes(PAnsiChar(Text), Length(Text), H);
+  Slot := Integer(LandrixXmlHashFinish(H) and Cardinal(Mask));
+  Result := True;
+  while Slots[Slot] <> 0 do
+  begin
+    if Values.Items[Slots[Slot] - 1].Text = Text then
+      Exit;
+    Slot := (Slot + 1) and Mask;
+  end;
+  Result := False;
+end;
+
+procedure TValueList.Look;
+var
+  I, Size, Slot: Integer;
+begin
+  Looked := True;
+  for I := 0 to Values.Count - 1 do
+    if not IsPlainText(Values.Items[I].Kind) then
+      Exit;
+  Size := 64;
+  while Size div 2 < Values.Count do
+    Size := 2 * Size;
+  SetLength(Slots, Size);
+  for I := 0 to Size - 1 do
+    Slots[I] := 0;
+  for I := 0 to Values.Count - 1 do
+    if not Find(Values.Items[I].Text, Slot) then
+      Slots[Slot] := I + 1;
+  Strings := True;
+end;
+
+function TLandrixXmlXPathEvaluator.FindValueList(const S: TLandrixXmlXPathSequence): TObject;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FValueLists) do
+    if (FValueLists[I] <> nil) and
+      (Pointer(TValueList(FValueLists[I]).Raw.Items) = Pointer(S.Items)) and
+      (TValueList(FValueLists[I]).Raw.Count = S.Count) then
+    begin
+      Result := FValueLists[I];
+      Exit;
+    end;
+  Result := nil;
+end;
+
+{ S atomized; a long sequence is remembered with its values. One that was
+  compared only once makes room for another first. }
+function TLandrixXmlXPathEvaluator.ListValues(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  L: TValueList;
+  I, Free: Integer;
+begin
+  if S.Count < MinValueList then
+  begin
+    Result := Atomize(S);
+    Exit;
+  end;
+  L := TValueList(FindValueList(S));
+  if L <> nil then
+  begin
+    Result := L.Values;
+    Exit;
+  end;
+  Result := Atomize(S);
+  Free := -1;
+  for I := High(FValueLists) downto 0 do
+    if (FValueLists[I] = nil) or (TValueList(FValueLists[I]).Used < 2) then
+      Free := I;
+  if Free < 0 then
+  begin
+    Free := FValueListNext;
+    FValueListNext := (FValueListNext + 1) mod Length(FValueLists);
+  end;
+  if FValueLists[Free] = nil then
+    FValueLists[Free] := TValueList.Create;
+  L := TValueList(FValueLists[Free]);
+  L.Raw := S;
+  L.Values := Result;
+  L.Used := 0;
+  L.Looked := False;
+  L.Strings := False;
+  L.Slots := nil;
+end;
+
+{ Found: whether one of Values is in the remembered sequence S. False if
+  that is not decided here: S is not remembered or compared for the
+  first time (with a few values a table costs more), or a value on
+  either side is not compared by its text. }
+function TLandrixXmlXPathEvaluator.InValueList(const S, Values: TLandrixXmlXPathSequence;
+  out Found: Boolean): Boolean;
+var
+  L: TValueList;
+  I, Slot: Integer;
+begin
+  Result := False;
+  Found := False;
+  L := TValueList(FindValueList(S));
+  if L = nil then
+    Exit;
+  if L.Used < 2 then
+    Inc(L.Used);
+  if (L.Used < 2) and (Values.Count < 4) then
+    Exit;
+  if not L.Looked then
+    L.Look;
+  if not L.Strings then
+    Exit;
+  for I := 0 to Values.Count - 1 do
+    if not IsPlainText(Values.Items[I].Kind) then
+      Exit;
+  Result := True;
+  for I := 0 to Values.Count - 1 do
+    if L.Find(Values.Items[I].Text, Slot) then
+    begin
+      Found := True;
+      Exit;
+    end;
+end;
+
+{ GeneralCompare of A and B (ListValues of RawA and RawB); strings are
+  looked up in the longer operand instead of compared pair by pair. }
+function TLandrixXmlXPathEvaluator.CompareLists(const RawA, A, RawB, B: TLandrixXmlXPathSequence;
+  Op: TLandrixXmlXPathCompare): Boolean;
+begin
+  { the table has the strings as they are, not folded }
+  if (Op = xpcEq) and not FExpr.IgnoreCase then
+    if (B.Count >= A.Count) and (RawB.Count >= MinValueList) then
+    begin
+      if InValueList(RawB, A, Result) then
+        Exit;
+    end
+    else if RawA.Count >= MinValueList then
+      if InValueList(RawA, B, Result) then
+        Exit;
+  Result := GeneralCompare(A, B, Op, Xp20, FImplicitTimeZone, FExpr);
+end;
+
+{ The operand (1 or 0) of the comparison Index that is a range "A to B"
+  whose integers need not be made (see EvalRangeCompare), else -1. A
+  range that is kept (its bounds do not depend on the focus) stays as it
+  is unless its bounds are literals or variables: they would be
+  evaluated each time. }
+function TLandrixXmlXPathEvaluator.RangeOperand(Index, Context: Integer): Integer;
+var
+  I, N: Integer;
+
+  function Simple(Bound: Integer): Boolean;
+  begin
+    if FNodes[Bound].Kind = xakNegate then
+      Bound := FNodes[Bound].Children[0];
+    Result := FNodes[Bound].Kind in [xakInteger, xakVariable];
+  end;
+
+begin
+  Result := -1;
+  for I := 1 downto 0 do
+  begin
+    N := FNodes[Index].Children[I];
+    if (FNodes[N].Kind = xakRange) and ((FCache = nil) or (Context < 0) or
+      not TExpressionCache(FCache).Flags[N] or
+      Simple(FNodes[N].Children[0]) and Simple(FNodes[N].Children[1])) then
+    begin
+      Result := I;
+      Exit;
+    end;
+  end;
+end;
+
+{ "X = (A to B)", the range in the operand Side: integers are compared
+  with the bounds, so a long range (the characters of XML) costs
+  nothing. Any other operand is compared with the integers of the range. }
+procedure TLandrixXmlXPathEvaluator.EvalRangeCompare(Index, Side: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  X, Lo, Hi: TLandrixXmlXPathSequence;
+  I: Integer;
+  Bounds, Found: Boolean;
+
+  procedure EvalBounds(N: Integer);
+  begin
+    Lo := Atomize(Eval(FNodes[N].Children[0], Context, Position, Size, ContextItem));
+    Hi := Atomize(Eval(FNodes[N].Children[1], Context, Position, Size, ContextItem));
+  end;
+
+begin
+  if Side = 0 then
+    EvalBounds(FNodes[Index].Children[0]);
+  X := Atomize(Eval(FNodes[Index].Children[1 - Side], Context, Position, Size, ContextItem));
+  if Side = 1 then
+    EvalBounds(FNodes[Index].Children[1]);
+  Bounds := (Lo.Count = 1) and (Hi.Count = 1) and (BasicKind(Lo.Items[0].Kind) = xikInteger) and
+    (BasicKind(Hi.Items[0].Kind) = xikInteger);
+  I := 0;
+  while Bounds and (I < X.Count) do
+  begin
+    Bounds := BasicKind(X.Items[I].Kind) = xikInteger;
+    Inc(I);
+  end;
+  if Bounds then
+  begin
+    Found := False;
+    I := 0;
+    while not Found and (I < X.Count) do
+    begin
+      Found := (LandrixXmlDecimalCompare(ItemDecimal(X.Items[I]), ItemDecimal(Lo.Items[0])) >= 0) and
+        (LandrixXmlDecimalCompare(ItemDecimal(X.Items[I]), ItemDecimal(Hi.Items[0])) <= 0);
+      Inc(I);
+    end;
+  end
+  else if Side = 0 then
+    Found := GeneralCompare(RangeOf(Lo, Hi, Xp20), X, xpcEq, Xp20, FImplicitTimeZone, FExpr)
+  else
+    Found := GeneralCompare(X, RangeOf(Lo, Hi, Xp20), xpcEq, Xp20, FImplicitTimeZone, FExpr);
+  Output := BooleanSeq(Found);
+end;
+
 procedure TLandrixXmlXPathEvaluator.EvalGeneralCompare(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
-  A, B: TLandrixXmlXPathSequence;
+  A, B, RawA, RawB: TLandrixXmlXPathSequence;
+  Side: Integer;
 begin
   if Xp10 then
   begin
     A := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
     B := Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem);
     Output := BooleanSeq(GeneralCompare10(A, B, TLandrixXmlXPathCompare(FNodes[Index].Op)));
+    Exit;
+  end;
+  if TLandrixXmlXPathCompare(FNodes[Index].Op) = xpcEq then
+  begin
+    Side := RangeOperand(Index, Context);
+    if Side >= 0 then
+    begin
+      EvalRangeCompare(Index, Side, Context, Position, Size, ContextItem, Output);
+      Exit;
+    end;
+    RawA := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+    A := ListValues(RawA);
+    RawB := Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem);
+    B := ListValues(RawB);
+    Output := BooleanSeq(CompareLists(RawA, A, RawB, B, xpcEq));
     Exit;
   end;
   A := Atomize(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));

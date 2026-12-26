@@ -515,7 +515,19 @@ type
       and the source as given (a parameter may be that tree) }
     FStripped: TLandrixXmlXPathTree;
     FGivenSource: TLandrixXmlXPathTree;
+    { the trees the run made or read that may still be used, in the order
+      they were added, and the evaluator's number of their first nodes;
+      the first FTreesHeld stay until the end of the run (see
+      ReleaseTrees), FHeldNodes the evaluator's HeldNodes when that was
+      last looked at }
     FTrees: TObjectList;
+    FTreeNodes: TLandrixXmlXPathIntArray;
+    FTreesHeld: Integer;
+    FHeldNodes: Int64;
+    { FTrees.Count and ReceivedItems when the template at each depth (two
+      entries from 2 * FTemplateDepth on) began: here and not in the stack
+      frame of InvokeIn, which deep recursion goes through }
+    FTemplateMarks: TLandrixXmlXPathIntArray;
     FFunctions: TList;
     FDefs: TObjectList;
     FTemplateDepth: Integer;
@@ -926,6 +938,15 @@ type
     destructor Destroy; override;
     { a finished tree: owned by the run, added to the evaluator }
     function AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
+    { all trees so far stay until the end of the run (a node of one of
+      them is kept somewhere ReleaseTrees does not look) }
+    procedure HoldTrees;
+    procedure ReleaseTrees(Start: Integer; const S: TLandrixXmlXPathSequence; First: Integer;
+      const More: TSequenceArray);
+    function ReceivedItems(R: TReceiver): Integer;
+    procedure ReleaseUnused(Start: Integer; R: TReceiver; First: Integer; const More: TSequenceArray);
+    procedure MarkTemplate(R: TReceiver);
+    procedure ReleaseTemplate(R: TReceiver);
     procedure CopyNode(Node: Integer; R: TReceiver; Ancestors: Integer = -1);
     procedure AddRawText(Node: Integer);
     function IsRawText(Node: Integer): Boolean;
@@ -3562,6 +3583,7 @@ begin
             end;
             Entry.Node := AddTree(Tree, Uri);
             Tree := nil;
+            HoldTrees;
             if Uri <> '' then
               FReadUris.Add(LandrixXmlUtf8ToKey(Uri));
           except
@@ -3813,7 +3835,203 @@ end;
 function TRun.AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
 begin
   FTrees.Add(Tree);
+  if FTrees.Count > Length(FTreeNodes) then
+    SetLength(FTreeNodes, 2 * FTrees.Count + 16);
   Result := FEvaluator.AddTree(Tree, DocumentUri);
+  FTreeNodes[FTrees.Count - 1] := Result;
+end;
+
+procedure TRun.HoldTrees;
+begin
+  FTreesHeld := Integer(FTrees.Count);
+end;
+
+{ Frees temporary trees no value holds a node of any more. Called where a
+  stylesheet function, a template or an iteration ends that began with
+  Start trees in FTrees: what it made can only be held by
+  - what it gives: the items of S from First on and those of More (all
+    trees stay if one of them is a map, an array or a function item,
+    which may hold nodes inside);
+  - what outlives it: a global variable evaluated first in it and the
+    value of fn:error (the evaluator counts them: HeldNodes), documents
+    read, accumulator values and copies with accumulators, the value of
+    a terminating xsl:message, the raw result of xsl:result-document
+    (these call HoldTrees).
+  Its variables and parameters end with it, results built in a tree are
+  copies, the results of functions with cache="yes" have no nodes, and
+  the values of variables, groups and tunnel parameters around it were
+  made before it. An index of xsl:key holds nodes of its own tree only
+  and goes with it, as do the kept numbers of xsl:number and
+  generate-id(). After an error nothing is freed here; the next end of a
+  call around it does it. Node and tree numbers are not given again, so
+  the document order and generate-id() do not change. }
+procedure TRun.ReleaseTrees(Start: Integer; const S: TLandrixXmlXPathSequence; First: Integer;
+  const More: TSequenceArray);
+var
+  Keep: array of Boolean;
+  I, J, N, Low0, Total, Kept, B: Integer;
+
+  { False: an item that may hold nodes inside }
+  function Mark(const V: TLandrixXmlXPathSequence; From: Integer): Boolean;
+  var
+    K, Lo, Hi, M: Integer;
+  begin
+    Result := True;
+    for K := From to V.Count - 1 do
+      if V.Items[K].Kind = xikNode then
+      begin
+        if V.Items[K].Node < Low0 then
+          Continue;
+        { the last tree whose first node is not after it }
+        Lo := Start;
+        Hi := Total - 1;
+        while Lo < Hi do
+        begin
+          M := Lo + (Hi - Lo + 1) div 2;
+          if FTreeNodes[M] <= V.Items[K].Node then
+            Lo := M
+          else
+            Hi := M - 1;
+        end;
+        if not Keep[Lo - Start] then
+        begin
+          Keep[Lo - Start] := True;
+          Inc(Kept);
+          if Kept = Total - Start then
+            Exit;
+        end;
+      end
+      else if V.Items[K].Kind in LandrixXmlXPathFunctionItemKinds then
+      begin
+        Result := False;
+        Exit;
+      end;
+  end;
+
+  { the node belongs to a tree released now (a node from Low0 on of a
+    tree of the evaluator's own is taken for one of the tree before it) }
+  function Released(Node: Integer): Boolean;
+  var
+    Lo, Hi, M: Integer;
+  begin
+    Result := False;
+    if Node < Low0 then
+      Exit;
+    Lo := Start;
+    Hi := Total - 1;
+    while Lo < Hi do
+    begin
+      M := Lo + (Hi - Lo + 1) div 2;
+      if FTreeNodes[M] <= Node then
+        Lo := M
+      else
+        Hi := M - 1;
+    end;
+    Result := not Keep[Lo - Start] and
+      (Node < FTreeNodes[Lo] + TLandrixXmlXPathTree(FTrees[Lo]).Count);
+  end;
+
+begin
+  if FEvaluator.HeldNodes <> FHeldNodes then
+  begin
+    FHeldNodes := FEvaluator.HeldNodes;
+    HoldTrees;
+  end;
+  if Start < FTreesHeld then
+    Start := FTreesHeld;
+  Total := Integer(FTrees.Count);
+  if Start >= Total then
+    Exit;
+  Low0 := FTreeNodes[Start];
+  Keep := nil;
+  SetLength(Keep, Total - Start);
+  Kept := 0;
+  if not Mark(S, First) then
+    Exit;
+  for I := 0 to Integer(Length(More)) - 1 do
+    if not Mark(More[I], 0) then
+      Exit;
+  if Kept = Total - Start then
+    Exit;
+  { what the run keeps for the nodes of a tree }
+  for I := Integer(FKeyIndexes.Count) - 1 downto 0 do
+    if Released(TKeyIndex(FKeyIndexes[I]).Root) then
+      FKeyIndexes.Delete(I);
+  if FNumberClock > 0 then
+    for I := 0 to High(FNumberKept) do
+      if FNumberKept[I].Instr <> nil then
+        for J := Start to Total - 1 do
+          if not Keep[J - Start] and (FTrees[J] = FNumberKept[I].Tree) then
+          begin
+            FNumberKept[I].Instr := nil;
+            FNumberKept[I].Tree := nil;
+            Break;
+          end;
+  N := FRawTextCount;
+  while (N > 0) and (FRawTexts[N - 1] >= Low0) do
+    Dec(N);
+  J := N;
+  for I := N to FRawTextCount - 1 do
+    if not Released(FRawTexts[I]) then
+    begin
+      FRawTexts[J] := FRawTexts[I];
+      Inc(J);
+    end;
+  FRawTextCount := J;
+  FTrees.OwnsObjects := False;
+  try
+    N := Start;
+    for I := Start to Total - 1 do
+      if Keep[I - Start] then
+      begin
+        FTrees[N] := FTrees[I];
+        FTreeNodes[N] := FTreeNodes[I];
+        Inc(N);
+      end
+      else
+      begin
+        B := FEvaluator.TreeNumber(FTreeNodes[I]);
+        if B < Length(FIdTrees) then
+        begin
+          FIdTrees[B] := nil;
+          FIdNumbers[B] := nil;
+        end;
+        if B < Length(FAccumulatorTrees) then
+        begin
+          FAccumulatorTrees[B].Free;
+          FAccumulatorTrees[B] := nil;
+        end;
+        FEvaluator.ReleaseTree(FTreeNodes[I]);
+        TObject(FTrees[I]).Free;
+      end;
+    FTrees.Count := N;
+  finally
+    FTrees.OwnsObjects := True;
+  end;
+end;
+
+{ the items a sequence receiver has so far, 0 for one that builds a tree,
+  -1 for one that keeps events (ReleaseUnused does nothing then) }
+function TRun.ReceivedItems(R: TReceiver): Integer;
+begin
+  if R is TTreeReceiver then
+    Result := 0
+  else if R is TSequenceReceiver then
+    Result := TSequenceReceiver(R).FItems.Count
+  else
+    Result := -1;
+end;
+
+{ ReleaseTrees after instructions that wrote to R, which had First items
+  (ReceivedItems) and the run Start trees when they began }
+procedure TRun.ReleaseUnused(Start: Integer; R: TReceiver; First: Integer; const More: TSequenceArray);
+begin
+  if (First < 0) or (FTrees.Count <= Start) then
+    Exit;
+  if R is TSequenceReceiver then
+    ReleaseTrees(Start, TSequenceReceiver(R).FItems, First, More)
+  else
+    ReleaseTrees(Start, LandrixXmlXPathEmpty, 0, More);
 end;
 
 procedure TRun.Fail(Instr: TXsltInstr; const Code, Msg: string);
@@ -4505,8 +4723,12 @@ end;
 { the simple content of the body's result }
 function TRun.BodyString(Body: TObjectList; const Focus: TLandrixXmlXPathFocus;
   const Mode: TXsltMode; const Separator: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  Start: Integer;
 begin
+  Start := Integer(FTrees.Count);
   Result := SimpleContent(BodySequence(Body, '', Focus, Mode), Separator);
+  ReleaseTrees(Start, LandrixXmlXPathEmpty, 0, nil);
 end;
 
 function TRun.VariableValue(Instr: TXsltInstr; const BaseUri: TLandrixXmlUtf8; Select: TLandrixXmlXPathExpression;
@@ -5792,7 +6014,7 @@ end;
   the same arguments, as in Saxon). }
 function TRun.CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  I, K, SavedNode: Integer;
+  I, K, SavedNode, Start: Integer;
   P: TXsltInstr;
   V, SavedCurrent: TLandrixXmlXPathSequence;
   Converted: TSequenceArray;
@@ -5831,6 +6053,7 @@ begin
   FOutputUri := '';
   SavedTunnel := FTunnel;
   FTunnel := nil;
+  Start := Integer(FTrees.Count);
   FEvaluator.PushFrame(T.FrameSize);
   Converted := nil;
   Memo := False;
@@ -5871,6 +6094,7 @@ begin
       FunctionResult(T, Result);
     if Memo then
       Remember(Key, Result);
+    ReleaseTrees(Start, Result, 0, nil);
   finally
     FEvaluator.PopFrame;
     FEvaluator.CurrentNode := SavedNode;
@@ -5946,6 +6170,20 @@ begin
     InvokeIn(T, Focus, Mode, Params, R);
 end;
 
+{ ReleaseUnused around a template }
+procedure TRun.MarkTemplate(R: TReceiver);
+begin
+  if 2 * FTemplateDepth + 1 >= Length(FTemplateMarks) then
+    SetLength(FTemplateMarks, 4 * FTemplateDepth + 32);
+  FTemplateMarks[2 * FTemplateDepth] := Integer(FTrees.Count);
+  FTemplateMarks[2 * FTemplateDepth + 1] := ReceivedItems(R);
+end;
+
+procedure TRun.ReleaseTemplate(R: TReceiver);
+begin
+  ReleaseUnused(FTemplateMarks[2 * FTemplateDepth], R, FTemplateMarks[2 * FTemplateDepth + 1], nil);
+end;
+
 { Invoke after the checks of xsl:context-item }
 procedure TRun.InvokeIn(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
   const Params: TSuppliedArray; R: TReceiver);
@@ -5953,6 +6191,7 @@ begin
   { a template (also an attribute set) has no current merge group (XSLT
     3.0 15.6): FMergeDepth is another depth than this one }
   Inc(FTemplateDepth);
+  MarkTemplate(R);
   FEvaluator.PushFrame(T.FrameSize);
   try
     BindParams(T, Focus, Mode, Params);
@@ -5960,6 +6199,7 @@ begin
       TypedBody(T, Focus, Mode, R)
     else
       Exec(T.Body, Focus, Mode, R);
+    ReleaseTemplate(R);
   finally
     FEvaluator.PopFrame;
     Dec(FTemplateDepth);
@@ -6656,6 +6896,7 @@ begin
           Seq.IgnoreRaw := True;
           Exec(Instr.Body, Focus, Mode, Seq);
           FRawItems := Seq.Items;
+          HoldTrees;
           FPrincipalMade := True;
         finally
           Seq.Free;
@@ -7769,11 +8010,17 @@ end;
 procedure TRun.DoForEach(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   S: TLandrixXmlXPathSequence;
-  I: Integer;
+  I, Start, First: Integer;
 begin
   S := Sorted(Instr, Focus, Mode, Eval(Instr, Instr.Select, Focus));
+  Start := Integer(FTrees.Count);
   for I := 0 to Integer(S.Count) - 1 do
+  begin
+    First := ReceivedItems(R);
     Exec(Instr.Body, ItemFocus(S.Items[I], I + 1, S.Count), Mode, R);
+    ReleaseUnused(Start, R, First, nil);
+    Start := Integer(FTrees.Count);
+  end;
 end;
 
 { xsl:iterate: the parameters get their initial values with the focus of
@@ -7788,7 +8035,7 @@ end;
 procedure TRun.DoIterate(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   S: TLandrixXmlXPathSequence;
-  I, J: Integer;
+  I, J, Start, First: Integer;
   SavedRule: TXsltRule;
   P: TXsltInstr;
   V: TLandrixXmlXPathSequence;
@@ -7837,7 +8084,14 @@ begin
     begin
       FBreak := False;
       FNext := nil;
+      Start := Integer(FTrees.Count);
+      First := ReceivedItems(R);
       Exec(Instr.Body, ItemFocus(S.Items[I], I + 1, S.Count), Mode, R);
+      { the parameters of the next iteration may have nodes }
+      if FNext <> nil then
+        ReleaseUnused(Start, R, First, FNextValues)
+      else
+        ReleaseUnused(Start, R, First, nil);
       if FBreak then
       begin
         Broken := True;
@@ -8486,6 +8740,7 @@ begin
   FMessageCodeUri := Uri;
   FMessageCodeLocal := Code;
   FMessageValue := Doc;
+  HoldTrees;
   FMessageError := X.Message;
   FMessageDescription := Name + Text;
   raise X;
@@ -10504,6 +10759,7 @@ begin
   T.Counts[T.RangeCount] := Count;
   T.Origins[T.RangeCount] := Original;
   Inc(T.RangeCount);
+  HoldTrees;
 end;
 
 { the node Copy is a deep copy of the node Original: node by node, if
@@ -10778,6 +11034,8 @@ begin
       end;
     end;
   finally
+    { the values may have nodes }
+    HoldTrees;
     FEvaluator.SlotFailure := SavedFailure;
     FEvaluator.CurrentNode := SavedNode;
     FCurrent := SavedCurrent;
@@ -10904,7 +11162,7 @@ var
   GroupNext: TSortOrder;
   Parts: TLandrixXmlUtf8Array;
   Map: TXsltStringList;
-  I, J, G, P, Count: Integer;
+  I, J, G, P, Count, Start, Received: Integer;
   Key, Previous, Exact: TLandrixXmlUtf8;
   Starts, Matched, HasNaN: Boolean;
   { the keys compare as html-ascii-case-insensitive does; an xs:float is
@@ -11319,7 +11577,10 @@ begin
       FGroupActive := True;
       FGroupHasKey := Instr.GroupKind <= 1;
       FGroupLazyDepth := FEvaluator.LazyDepth;
+      Start := Integer(FTrees.Count);
+      Received := ReceivedItems(R);
       Exec(Instr.Body, ItemFocus(Groups[G].Items[0], J + 1, Count), Mode, R);
+      ReleaseUnused(Start, R, Received, nil);
     end;
   finally
     FGroup := SavedGroup;

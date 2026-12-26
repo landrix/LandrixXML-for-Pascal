@@ -3151,13 +3151,14 @@ procedure TestTemporaryTrees;
 const
   Many = 1000;
 var
-  Tree, Codes: TLandrixXmlXPathTree;
+  Tree, Codes, Added: TLandrixXmlXPathTree;
   Temps: array of TLandrixXmlXPathTree;
   Bases: array of Integer;
   Evaluator: TLandrixXmlXPathEvaluator;
   Expr: TLandrixXmlXPathExpression;
   R: TLandrixXmlXPathResult;
   I, CodeNode, Base: Integer;
+  Raised: Boolean;
 
   function Run(const S: string; Node: Integer): string;
   begin
@@ -3175,6 +3176,7 @@ var
 begin
   Tree := TLandrixXmlXPathTree.Create;
   Codes := TLandrixXmlXPathTree.Create;
+  Added := TLandrixXmlXPathTree.Create;
   Evaluator := nil;
   Expr := nil;
   R := nil;
@@ -3187,6 +3189,7 @@ begin
   try
     Tree.LoadFromUtf8(U('<r><a/></r>'));
     Codes.LoadFromUtf8(U('<codes><c v="1"/></codes>'));
+    Added.LoadFromUtf8(U('<x/>'));
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
     Evaluator.AddDocument(U('codes.xml'), Codes);
     Expr := TLandrixXmlXPathExpression.Create(U('document(''codes.xml'')/codes/c/@v'), nil);
@@ -3227,12 +3230,53 @@ begin
     CheckEqualsStr('false', Run('doc-available('''')', 0), 'not found by an empty URI');
     CheckEqualsStr('true', Run('document(''codes.xml'')/codes << root(.)', Bases[Many - 1]),
       'document order: an added document before a later temporary tree');
+    { released trees: the numbers of the others stay, also when the trees
+      are numbered again }
+    for I := 0 to Many - 1 do
+      if I mod 3 <> 0 then
+      begin
+        Evaluator.ReleaseTree(Bases[I]);
+        FreeAndNil(Temps[I]);
+      end;
+    for Base := 1 to 2 do
+    begin
+      for I := 0 to Many - 1 do
+        if I mod 3 = 0 then
+          CheckEqualsStr(IntToStr(I), Run('string(.)', Bases[I]), 'after ReleaseTree: temporary tree ' + IntToStr(I));
+      Evaluator.ClearCache;
+    end;
+    Expr.Free;
+    Expr := nil;
+    Expr := TLandrixXmlXPathExpression.Create(U('string(.)'), nil);
+    Raised := False;
+    try
+      Evaluator.EvaluateString(Expr, Bases[1]);
+    except
+      on E: ELandrixXmlError do
+        Raised := True;
+    end;
+    Check(Raised, 'a node of a released tree is an error');
+    Raised := False;
+    try
+      Evaluator.ReleaseTree(Bases[0] + 1);
+    except
+      on E: ELandrixXmlError do
+        Raised := True;
+    end;
+    Check(Raised, 'ReleaseTree: not the first node of a tree');
+    { the last tree released: the next one gets the numbers after it }
+    Base := Bases[Many - 1] + Temps[Many - 1].Count;
+    Evaluator.ReleaseTree(Bases[Many - 1]);
+    FreeAndNil(Temps[Many - 1]);
+    CheckEquals(Base, Evaluator.AddTree(Added), 'the numbers of a released tree are not given again');
+    CheckEqualsStr('x', Run('name(*)', Base), 'a tree added after a release');
   finally
     R.Free;
     Expr.Free;
     Evaluator.Free;
     for I := 0 to Many - 1 do
       Temps[I].Free;
+    Added.Free;
     Codes.Free;
     Tree.Free;
   end;

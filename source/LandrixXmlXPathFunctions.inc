@@ -113,6 +113,21 @@ begin
       dynamically), and XPTY0004 when some built-ins' single-item
       argument has more items (string-length, not abs). Saxon
       difference: function-item-argument }
+    { a list whose items all have the type (and could not be converted):
+      as it is, so that a parameter with a type can take a list that
+      grows without a copy (see EvalSequenceExpr) }
+    if (S.Count > 1) and (T.Occurrence in [xocMany, xocOneOrMore]) and
+      not (T.AtomicType in [xikNone, xikAnyAtomic, xikNumeric, xikNode] + LandrixXmlXPathFunctionItemKinds) then
+    begin
+      I := 0;
+      while (I < S.Count) and (S.Items[I].Kind = T.AtomicType) do
+        Inc(I);
+      if I = S.Count then
+      begin
+        Result := S;
+        Exit;
+      end;
+    end;
     A := Atomize(S);
     Result := LandrixXmlXPathEmpty;
     for I := 0 to A.Count - 1 do
@@ -4718,69 +4733,140 @@ var
     end;
   end;
 
-  { distinct-values(): a string-like value (equal only to one with the
-    same text) through a hash table of its text, every other value
-    compared with the other values kept }
+  { distinct-values(): a hash table of the values kept. The hash is the
+    same for values that are equal (SameValue): the text of a string-like
+    or binary value, the point in time of a date, the months and seconds
+    of a duration, and for numbers what all comparisons among those of V
+    keep: the exact value if there is neither an xs:double nor an
+    xs:float, the xs:double value if there is no xs:float, else the
+    xs:float value of the xs:double value. That one may differ by one
+    unit in the last place from the xs:float value two numbers are
+    compared by (rounded twice), so its neighbours are looked at too
+    (not for subnormal xs:float values, below 1.2e-38).
+    SameValue decides between the values with one hash, so the result is
+    that of comparing each value with all kept before it, also where eq
+    is not transitive (an integer equal to an xs:float equal to another
+    integer). }
   function DistinctValues(const V: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
   var
-    Slots, Others: array of Integer;
-    Size, Mask, OtherCount, X, Y, Slot: Integer;
+    { the slots: index in Result + 1, 0 = free; the hash per item of
+      Result }
+    Slots: array of Integer;
+    Hashes: array of Cardinal;
+    Size, Mask, X, Step, Slot: Integer;
     H: Cardinal;
-    Dup: Boolean;
+    Dup, HasFloat, HasDouble: Boolean;
+
+    function HashText(Tag: AnsiChar; const Text: TLandrixXmlUtf8): Cardinal;
+    begin
+      Result := LandrixXmlHashBytes(@Tag, 1, LandrixXmlHashSalt);
+      if Text <> '' then
+        Result := LandrixXmlHashBytes(PAnsiChar(Text), Length(Text), Result);
+      Result := LandrixXmlHashFinish(Result);
+    end;
+
+    { Neighbour: 0, or -1 and 1 for the xs:float before and after }
+    function HashOf(const Item: TLandrixXmlXPathItem; Neighbour: Integer): Cardinal;
+    var
+      D: TLandrixXmlDouble;
+      Bits: Int64;
+      Form: TLandrixXmlUtf8;
+    begin
+      if IsStringLike(Item.Kind) then
+        Result := HashText('s', Item.Text)
+      else if IsNumeric(Item.Kind) then
+      begin
+        if HasFloat or HasDouble then
+        begin
+          D := ToDouble(Item);
+          if HasFloat then
+            D := LandrixXmlDoubleRoundToFloat(D);
+          Bits := D.Bits;
+          if LandrixXmlDoubleIsNaN(D) then
+            Bits := -1
+          else if LandrixXmlDoubleIsZero(D) then
+            Bits := 0;
+          if HasFloat then
+            Bits := Bits div (Int64(1) shl 29) + Neighbour;
+          Form := '';
+          SetLength(Form, 8);
+          Move(Pointer(@Bits)^, PAnsiChar(Form)^, 8);
+          Result := HashText('n', Form);
+        end
+        else
+          Result := HashText('n', LandrixXmlFormatDecimal(ItemDecimal(Item)));
+      end
+      else if Item.Kind in [xikDate, xikDateTime, xikTime] then
+        Result := HashText('t', LandrixXmlFormatDecimal(UtcSeconds(ItemDateTime(Item), Item.Kind,
+          FImplicitTimeZone, Xp20)))
+      else if Item.Kind = xikDateTimeStamp then
+        { equal to the xs:dateTime of the same instant }
+        Result := HashText('t', LandrixXmlFormatDecimal(UtcSeconds(ItemDateTime(Item), xikDateTime,
+          FImplicitTimeZone, Xp20)))
+      else if Item.Kind in GregorianKinds then
+        Result := HashText('g', LandrixXmlFormatDecimal(GregorianInstant(Item, FImplicitTimeZone, Xp20)))
+      else if Item.Kind in DurationKinds then
+        Result := HashText('d', LandrixXmlStringToUtf8(IntToStr(ItemMonths(Item))) + ' ' +
+          LandrixXmlFormatDecimal(ItemSeconds(Item)))
+      else if Item.Kind in BinaryKinds then
+        Result := HashText('b', Item.Text)
+      else if Item.Kind = xikQName then
+        Result := HashText('q', ItemQName(Item).LocalName)
+      else
+        Result := 0;
+    end;
+
   begin
     Result := LandrixXmlXPathEmpty;
+    HasFloat := False;
+    HasDouble := False;
+    for X := 0 to V.Count - 1 do
+      if V.Items[X].Kind = xikFloat then
+        HasFloat := True
+      else if V.Items[X].Kind = xikDouble then
+        HasDouble := True;
     Size := 16;
     while Size < 2 * V.Count do
       Size := Size * 2;
     Mask := Size - 1;
     Slots := nil;
-    Others := nil;
+    Hashes := nil;
     SetLength(Slots, Size);
     for X := 0 to Size - 1 do
-      Slots[X] := -1;
-    OtherCount := 0;
+      Slots[X] := 0;
+    SetLength(Hashes, V.Count);
     for X := 0 to V.Count - 1 do
     begin
       Dup := False;
-      if IsStringLike(V.Items[X].Kind) then
+      Slot := 0;
+      H := 0;
+      { the value's own hash last: H and the free slot are used below }
+      for Step := -1 to 1 do
       begin
-        { the values come from the document: the salted hash and its
-          finish step, so that texts with a common tail spread too }
-        H := LandrixXmlHashSalt;
-        if V.Items[X].Text <> '' then
-          H := LandrixXmlHashBytes(PAnsiChar(V.Items[X].Text), Length(V.Items[X].Text), H);
-        Slot := Integer(LandrixXmlHashFinish(H) and Cardinal(Mask));
-        while Slots[Slot] >= 0 do
+        if (Step <> 1) and not (HasFloat and IsNumeric(V.Items[X].Kind)) then
+          Continue;
+        if Step = 1 then
+          H := HashOf(V.Items[X], 0)
+        else
+          H := HashOf(V.Items[X], 2 * Step + 1);
+        Slot := Integer(H and Cardinal(Mask));
+        while Slots[Slot] <> 0 do
         begin
-          if Result.Items[Slots[Slot]].Text = V.Items[X].Text then
+          if (Hashes[Slots[Slot] - 1] = H) and SameValue(V.Items[X], Result.Items[Slots[Slot] - 1], True) then
           begin
             Dup := True;
             Break;
           end;
           Slot := (Slot + 1) and Mask;
         end;
-        if not Dup then
-        begin
-          Slots[Slot] := Result.Count;
-          LandrixXmlXPathAppend(Result, V.Items[X]);
-        end;
-      end
-      else
+        if Dup then
+          Break;
+      end;
+      if not Dup then
       begin
-        for Y := 0 to OtherCount - 1 do
-          if SameValue(V.Items[X], Result.Items[Others[Y]], True) then
-          begin
-            Dup := True;
-            Break;
-          end;
-        if not Dup then
-        begin
-          if OtherCount >= Length(Others) then
-            SetLength(Others, 2 * OtherCount + 8);
-          Others[OtherCount] := Result.Count;
-          Inc(OtherCount);
-          LandrixXmlXPathAppend(Result, V.Items[X]);
-        end;
+        Hashes[Result.Count] := H;
+        LandrixXmlXPathAppend(Result, V.Items[X]);
+        Slots[Slot] := Result.Count;
       end;
     end;
   end;
@@ -5285,18 +5371,7 @@ begin
         if A.Count = 0 then
           Result := SingleSeq(DoubleItem(LandrixXmlDoubleNaN))
         else
-        begin
-          try
-            Result := SingleSeq(CastTo(A.Items[0], xikDouble, Xp20));
-          except
-            on E: ELandrixXmlXPathError do
-            begin
-              if (E.XPathCode <> 'FORG0001') and (E.XPathCode <> 'XPTY0004') then
-                raise;
-              Result := SingleSeq(DoubleItem(LandrixXmlDoubleNaN));
-            end;
-          end;
-        end;
+          Result := SingleSeq(NumberItem(A.Items[0], Xp20));
       end;
     xfnAbs, xfnRound, xfnRoundHalfToEven, xfnFloor, xfnCeiling:
       begin
@@ -5771,7 +5846,10 @@ begin
           T := ReqStrArg(1);
         FRaisedValue := LandrixXmlXPathEmpty;
         if ArgCount > 2 then
-          FRaisedValue := Arg(2);
+        begin
+            FRaisedValue := Arg(2);
+          NoteHeld(FRaisedValue);
+        end;
         if Found then
         begin
           FRaisedCodeUri := ItemQName(Item).NamespaceUri;

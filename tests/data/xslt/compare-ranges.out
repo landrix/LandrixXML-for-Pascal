@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <chars>false true false true true false false true true false true true false</chars>
+   <position>2 2 3</position>
+   <types>true false true true false true false</types>
+   <attributes>3 12</attributes>
+   <empty>false false false false</empty>
+   <not>false true true</not>
+   <error>XPTY0004,XPTY0004,XPTY0004,</error>
+</out>

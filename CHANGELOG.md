@@ -209,6 +209,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tools/bench.py` (5,000 numbered rows among 20,000 siblings) takes 1.2 s
   instead of 8.2 s.
 
+- XSLT: temporary trees (the values of variables with content, nodes made
+  in a stylesheet function, a template or an iteration) are freed when
+  the function, template, `xsl:for-each`, `xsl:for-each-group` or
+  `xsl:iterate` iteration that made them ends and its result has no node
+  of them; before they stayed until the end of the run. The trees at
+  hand stay when it gives a map, an array or a function item, reads a
+  document or a global variable for the first time or raises an error
+  with a value; what is made inside `xsl:try` is freed after it. The first step
+  of the XRechnung visualization of an invoice with 100 long lines takes
+  29 MB instead of 498 MB. Results, document order and `generate-id()`
+  do not change. Case `temporary-trees-released`.
+
+- XPath: a general comparison with `=` and a long list of strings
+  (`cbc:ID[. = $codes]`, `//cbc:ID = $blocked`) looks the values up in a
+  hash table of the list, which is kept while the same list is compared
+  again, instead of comparing every pair: 5,000 IDs against 10,000
+  strings take 0.1 s instead of 3 s. Results and errors do not change.
+
+- XPath: `distinct-values()` compares numbers, dates and durations
+  through a hash table, as it did for strings: 30,000 different decimal
+  numbers take 0.2 s instead of minutes. Results do not change.
+
+- Predicates such as `preceding-sibling::*[name(.) = name(current())]` and
+  `*[local-name() = 'x']` compare a name about once and not once per
+  item: counting equal siblings of 1,500 elements takes 1.2 s instead
+  of 93 s, the XR stage of the XRechnung visualization for an invoice with
+  100 lines 3.7 s instead of 31 s.
+
+- A list that grows by one expression at a time (`$list, $x` in
+  `fold-left()`, `xsl:iterate` or a recursive template) is
+  extended and not copied at every step: `fold-left()` over 40,000 items
+  takes 0.3 s instead of 62 s, `xsl:iterate` over 20,000 items 0.2 s
+  instead of 29 s.
+
+- A general comparison with a range (`$c = (32 to 55295)`) compares
+  integers with the bounds and no longer makes the integers of the range:
+  the test of a character against the ranges of XML takes no time and no
+  memory, and such a range may have more than 10,000,000 integers.
+
+- `number()`, the comparisons of XPath 1.0 compatibility mode and
+  `castable as` with xs:double, xs:decimal or xs:integer test a string
+  without raising an exception inside, which halves the time for lists
+  with many values that are no numbers.
+
 ### Fixed
 
 - XSLT: `TransformToTree` left a half built target tree after an error;

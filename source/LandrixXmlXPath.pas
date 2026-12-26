@@ -167,7 +167,8 @@ type
     of XPath 3.1 (profile xppSaxon), function items too: a map has no
     typed value, an array's is that of its members. Of XML Schema 1.1
     (profile xppSaxon): xikDateTimeStamp, a type derived from xs:dateTime;
-    xikError (xs:error, the type no value has) and the list types
+    xikError (xs:error, the type no value has) is the type of a cast or a
+    sequence type (xs:error? holds for the empty sequence); the list types
     xikNMTOKENS, xikIDREFS and xikENTITIES only label the type of a cast
     (their values are sequences of items of the member type). }
   TLandrixXmlXPathItemKind = (xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikBoolean, xikInteger,
@@ -649,7 +650,8 @@ function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
   "function(*)" for xikFunction, "map(*)" and "array(*)" for xikMap and
   xikArray. }
 function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
-{ The atomic type with this local name in the xs namespace; xikNone if it
+{ The atomic or list type (xs:NMTOKENS, xs:IDREFS, xs:ENTITIES, no
+  sequence types) with this local name in the xs namespace; xikNone if it
   is not supported. }
 function LandrixXmlXPathAtomicTypeByName(const LocalName: TLandrixXmlUtf8): TLandrixXmlXPathItemKind;
 { Whether a built-in function (in the fn or the math namespace, or a

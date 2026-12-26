@@ -84,11 +84,16 @@ end;
 
 { untypedAtomic or a string as xs:double, as Saxon parses it; XPath 2.0
   uses the lexical forms of XML Schema 1.0, which has no "+INF". }
-function ParseDouble(const S: TLandrixXmlUtf8; Xp20: Boolean): TLandrixXmlDouble;
+function TryParseDouble(const S: TLandrixXmlUtf8; Xp20: Boolean; out Value: TLandrixXmlDouble): Boolean;
 begin
   { the parser skips the white space around the number itself }
-  if not LandrixXmlDoubleTryParse(S, Result) or
-    (Xp20 and LandrixXmlDoubleIsInfinite(Result) and (Trimmed(S) = '+INF')) then
+  Result := LandrixXmlDoubleTryParse(S, Value) and
+    not (Xp20 and LandrixXmlDoubleIsInfinite(Value) and (Trimmed(S) = '+INF'));
+end;
+
+function ParseDouble(const S: TLandrixXmlUtf8; Xp20: Boolean): TLandrixXmlDouble;
+begin
+  if not TryParseDouble(S, Xp20, Result) then
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:double');
 end;
 
@@ -834,32 +839,31 @@ end;
   instants as dateTimes (F&O 2.0 10.4.13 to 10.4.17), the missing parts
   from the reference date 1972-12-31 (a leap year, so --02-29 exists);
   the other comparisons are type errors. }
+function GregorianInstant(const Item: TLandrixXmlXPathItem; Tz: Integer; Xp20: Boolean): TLandrixXmlDecimal;
+var
+  D: TLandrixXmlXsdDateTime;
+begin
+  D := ItemDateTime(Item);
+  if Item.Kind in [xikGMonthDay, xikGDay, xikGMonth] then
+    D.Year := 1972;
+  if Item.Kind = xikGDay then
+    D.Month := 12;
+  if Item.Kind in [xikGYearMonth, xikGYear, xikGMonth] then
+    D.Day := 1;
+  if Item.Kind = xikGYear then
+    D.Month := 1;
+  D.Hour := 0;
+  D.Minute := 0;
+  D.Second := LandrixXmlDecimalZero;
+  Result := UtcSeconds(D, xikDateTime, Tz, Xp20);
+end;
+
 function CompareGregorian(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Tz: Integer;
   Xp20: Boolean): Integer;
-
-  function Instant(const Item: TLandrixXmlXPathItem): TLandrixXmlDecimal;
-  var
-    D: TLandrixXmlXsdDateTime;
-  begin
-    D := ItemDateTime(Item);
-    if Item.Kind in [xikGMonthDay, xikGDay, xikGMonth] then
-      D.Year := 1972;
-    if Item.Kind = xikGDay then
-      D.Month := 12;
-    if Item.Kind in [xikGYearMonth, xikGYear, xikGMonth] then
-      D.Day := 1;
-    if Item.Kind = xikGYear then
-      D.Month := 1;
-    D.Hour := 0;
-    D.Minute := 0;
-    D.Second := LandrixXmlDecimalZero;
-    Result := UtcSeconds(D, xikDateTime, Tz, Xp20);
-  end;
-
 begin
   if not (Op in [xpcEq, xpcNe]) then
     Fail('XPTY0004', KindName(A.Kind) + ' values have no order');
-  Result := LandrixXmlDecimalCompare(Instant(A), Instant(B));
+  Result := LandrixXmlDecimalCompare(GregorianInstant(A, Tz, Xp20), GregorianInstant(B, Tz, Xp20));
 end;
 
 function CastTo(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind;
@@ -2003,8 +2007,49 @@ begin
     end;
 end;
 
-function Castable(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind; Xp20: Boolean): Boolean;
+{ fn:number of one atomic value: NaN for what is no number. A string is
+  tested without raising an exception (a list may have many that are no
+  numbers). }
+function NumberItem(const Item: TLandrixXmlXPathItem; Xp20: Boolean): TLandrixXmlXPathItem;
+var
+  D: TLandrixXmlDouble;
 begin
+  if BasicKind(Item.Kind) in [xikString, xikUntypedAtomic] then
+  begin
+    if not TryParseDouble(Item.Text, Xp20, D) then
+      D := LandrixXmlDoubleNaN;
+    Result := DoubleItem(D);
+    Exit;
+  end;
+  try
+    Result := CastTo(Item, xikDouble, Xp20);
+  except
+    on E: ELandrixXmlXPathError do
+    begin
+      if (E.XPathCode <> 'FORG0001') and (E.XPathCode <> 'XPTY0004') then
+        raise;
+      Result := DoubleItem(LandrixXmlDoubleNaN);
+    end;
+  end;
+end;
+
+function Castable(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind; Xp20: Boolean): Boolean;
+var
+  D: TLandrixXmlDouble;
+  M: TLandrixXmlDecimal;
+begin
+  { the tests of a string for a number, as CastTo makes them, without an
+    exception }
+  if (T in [xikDouble, xikDecimal, xikInteger]) and (BasicKind(Item.Kind) in [xikString, xikUntypedAtomic]) then
+  begin
+    case T of
+      xikDouble: Result := TryParseDouble(Item.Text, Xp20, D);
+      xikDecimal: Result := LandrixXmlTryParseDecimal(Item.Text, M);
+    else
+      Result := LandrixXmlTryParseDecimalInteger(Item.Text, M);
+    end;
+    Exit;
+  end;
   try
     CastToSequence(Item, T, Xp20);
     Result := True;

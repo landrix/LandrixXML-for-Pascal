@@ -161,6 +161,7 @@ type
     function GetSubtreeEnd(Index: Integer): Integer;
     function GetAttributeCount(Index: Integer): Integer;
     function GetExpandedName(Index: Integer): Integer;
+    function GetNameNumber(Index: Integer): Integer;
     function GetLine(Index: Integer): Integer;
     function GetColumn(Index: Integer): Integer;
     function GetDomNode(Index: Integer): TLandrixXmlNode;
@@ -211,6 +212,10 @@ type
     { an integer for namespace URI plus local name, -1 for unnamed nodes;
       the name of a processing instruction is its target }
     property ExpandedName[Index: Integer]: Integer read GetExpandedName;
+    { an integer for prefix, namespace URI and local name together, -1 for
+      unnamed nodes: nodes of one tree with the same one have the same
+      name() and local-name() }
+    property NameNumber[Index: Integer]: Integer read GetNameNumber;
     { the id of the expanded name, -1 if no node of the tree has it }
     function FindExpandedName(const NamespaceUri, LocalName: TLandrixXmlUtf8): Integer;
     function LocalNameUtf8(Index: Integer): TLandrixXmlUtf8;
@@ -1394,6 +1399,11 @@ begin
   Result := FirstChild(0);
   while (Result >= 0) and (FKinds[Result] <> xnkElement) do
     Result := FNexts[Result];
+end;
+
+function TLandrixXmlXPathTree.GetNameNumber(Index: Integer): Integer;
+begin
+  Result := FNameIds[Index];
 end;
 
 function TLandrixXmlXPathTree.GetExpandedName(Index: Integer): Integer;

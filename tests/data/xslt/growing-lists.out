@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <a>40 38 39 a</a>
+   <b>41 38 39 a b</b>
+   <c>42 38 39 a c c</c>
+   <d>44 38 39 a b d 43 d</d>
+   <e>43 38 39 a b e z</e>
+   <g>88 b d 43 d 1 2 b d 43 d</g>
+   <up>100 100 51 1 3105</up>
+   <fold>334</fold>
+   <branches>1 2 s 33 34 s 34 35 s 40 41 s 61 62 s</branches>
+   <iterate>50 1275 99 1 20 30</iterate>
+</out>
