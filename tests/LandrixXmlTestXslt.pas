@@ -1760,7 +1760,7 @@ const
     '<xsl:value-of select="format-date(xs:date(''2013-09-23''), ''[Da,3]'') = ''w'' and true()"/>',
     '<xsl:value-of select="format-date(xs:date(''2013-09-23''), ''[Dw,15]'')"/>',
     '<xsl:value-of select="format-date(xs:date(''2013-09-23''), ''[DWc]'')"/>',
-    '<xsl:number value="3" format="wW"/>');
+    '<xsl:number value="3" format="&#x430;"/>');
 var
   Sheet: TLandrixXmlXsltStylesheet;
   T: TLandrixXmlXsltTransformer;

@@ -52,6 +52,8 @@ format-number(xs:untypedAtomic('12.5'), '000.0')	error XPST0017	xs:string 012.5	
 format-number(1, '0', 'x')	error XPST0017	error FODF1280	the same; only the default decimal format is known
 format-number(1, '0', ())	error XPST0017	xs:string 1	the same; an empty name is the default decimal format
 format-number('1', '0')	error XPST0017	error XPTY0004	the same; a string is no number
+format-number(1234.5678, '0.0e0')	error XPST0017	xs:string 1.2e3	the same; an exponent
+format-number(1, '0', 'p:x')	error XPST0017	error FODF1280	the same; no decimal format in a namespace
 format-date(xs:date('2026-11-17'), '[D1o] [MNn] [Y]')	error XPST0017	xs:string 17th November 2026	format-date is XPath 3.0
 format-time(xs:time('13:05:00'), '[h]:[m01] [P]')	error XPST0017	xs:string 1:05 p.m.	format-time is XPath 3.0
 format-dateTime(xs:untypedAtomic('2026-11-17T10:00:00'), '[Y]-[M01]')	error XPST0017	xs:string 2026-11	format-dateTime is XPath 3.0; an untyped value is cast

@@ -35,22 +35,23 @@ uses
 type
   TXPathDateKind = (xdkDate, xdkTime, xdkDateTime);
 
-  { an xsl:decimal-format: its characters and strings (UTF-8) }
+  { an xsl:decimal-format: its characters and strings (UTF-8);
+    ExponentSeparator is of XPath functions 3.1 }
   TXPathDecimalFormat = class
   public
     DecimalSeparator, GroupingSeparator, Infinity, MinusSign, NaN, Percent, PerMille, ZeroDigit, Digit,
-      PatternSeparator: TLandrixXmlUtf8;
+      PatternSeparator, ExponentSeparator: TLandrixXmlUtf8;
     { per property (PropertyIndex) the value and the import precedence of
       the declaration that set it (-1: the default), and a declaration of
       the same precedence that gives another value (XTSE1290 unless one of
       a higher precedence gives the property too); LastDecl: the last
       declaration of the format. The declarations belong to the compiler
       of the stylesheet and are nil afterwards. }
-    Values: array[0..9] of TLandrixXmlUtf8;
-    Precedences: array[0..9] of Integer;
-    Conflicts: array[0..9] of TObject;
+    Values: array[0..10] of TLandrixXmlUtf8;
+    Precedences: array[0..10] of Integer;
+    Conflicts: array[0..10] of TObject;
     LastDecl: TObject;
-    { the defaults of XSLT 2.0 }
+    { the defaults of XSLT 3.0 }
     constructor Create;
     function PropertyIndex(const Name: TLandrixXmlUtf8): Integer;
   end;
@@ -82,13 +83,28 @@ function XPathPictureScale(const Picture: TLandrixXmlUtf8; DF: TXPathDecimalForm
   the other format tokens are a and A (letters), i and I (roman
   numerals up to 9999), w, W and Ww (words), any other ASCII letter (the
   letters from it to z or Z; also i and I with the modifier a; zero in
-  digits), and any other character (digits, at least as many as the
+  digits), the Greek alpha, small and capital (the 25 code points from it
+  to omega), and any other character (digits, at least as many as the
   token has characters). Words, letters and roman numerals beyond the
   Int64 range are written as digits. The other letters below U+1100
-  (Greek, Cyrillic, Hebrew, ...), kana and kanji numerals and circled
+  (Cyrillic, Hebrew, ...), kana and kanji numerals and circled
   and parenthesized numbers, for which Saxon has sequences of its own,
   are not supported. }
 function XPathFormatInteger(const Value, Picture: TLandrixXmlUtf8): TLandrixXmlUtf8;
+
+{ One number of xsl:number in a format token (letters and digits) as Saxon
+  HE formats it: Digits is an integer of any size (no sign), and the first
+  character of the token says how it is written (format "ii" is "i"). A
+  decimal digit of any family: its digits, at least as many as the token
+  has characters, with the grouping separator (GroupSize 0: none) and,
+  for 0 and 1 within the Int64 range, the ordinal suffix; any other token
+  as in XPathFormatInteger. Alphabetic: letter-value="alphabetic", i and I
+  are letters from i to z. }
+function XPathFormatNumberToken(const Digits, Token, GroupSep: TLandrixXmlUtf8; GroupSize: Integer;
+  Ordinal, Alphabetic: Boolean): TLandrixXmlUtf8;
+{ the digits of the integral, not negative number Value: the lexical form
+  of an xs:integer, xs:decimal or xs:double (3.0E9) }
+function XPathIntegralDigits(const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
 
 { N (0 or more) in English words as Saxon writes them: title case with
   "and" in lower case ("One Hundred and Twenty One"); Ordinal: the
@@ -529,6 +545,25 @@ end;
 
 { --- format-integer ----------------------------------------------------- }
 
+{ N (1 or more) in the 25 code points from First on (the Greek alphabet
+  with the final sigma; the capital there is the unassigned U+03A2, as
+  Saxon writes it: case number-greek) as a bijective numeral }
+function GreekLetters(N: Int64; First: Integer): TLandrixXmlUtf8;
+var
+  Point: TLandrixXmlCodePoints;
+begin
+  Result := '';
+  Point := nil;
+  SetLength(Point, 1);
+  while N > 0 do
+  begin
+    Dec(N);
+    Point[0] := First + Integer(N mod 25);
+    Result := LandrixXmlCodePointsToUtf8(Point, 0, 1) + Result;
+    N := N div 25;
+  end;
+end;
+
 { the integer of the digits D (no sign, no leading zero); False beyond
   the Int64 range }
 function DigitsToInt64(const D: TLandrixXmlUtf8; out V: Int64): Boolean;
@@ -816,17 +851,88 @@ begin
       else
         Result := XPathLetters(N, AnsiChar(C));
     end
+    else if (C = $0391) or (C = $03B1) then
+    begin
+      if not Fits or (N = 0) then
+        Result := D
+      else
+        Result := GreekLetters(N, C);
+    end
     else if ((C < $1100) and (LandrixXmlUnicodeCategory(C) in LandrixXmlCategoriesL)) or
       (C = $2460) or (C = $2474) or (C = $2488) or (C = $24F5) or (C = $2776) or (C = $2780) or
       (C = $278A) or (C = $3220) or (C = $3280) or (C = $3042) or (C = $3044) or (C = $30A2) or
-      (C = $30A4) or (C = $4E00) then
-      Unsupported('format-integer(): the format token "' +
+      (C = $30A4) or (C = $4E00) or (C = $10107) or (C = $10E60) or (C = $1F102) then
+      Unsupported('the number format token "' +
         LandrixXmlUtf8ToString(LandrixXmlCodePointsToUtf8(P, 0, TokenEnd)) + '"')
     else
       Result := Plain;
   end;
   if Negative then
     Result := '-' + Result;
+end;
+
+function XPathFormatNumberToken(const Digits, Token, GroupSep: TLandrixXmlUtf8; GroupSize: Integer;
+  Ordinal, Alphabetic: Boolean): TLandrixXmlUtf8;
+var
+  P: TLandrixXmlCodePoints;
+  S, Digit, Modifier: TLandrixXmlUtf8;
+  First, Zero, Width, I, K: Integer;
+  N: Int64;
+begin
+  P := LandrixXmlUtf8ToCodePoints(Token);
+  First := P[0];
+  Width := Integer(Length(P));
+  Zero := -1;
+  if (First < $80) and (AnsiChar(First) in ['0'..'9', 'x', 'X']) then
+    { x and X are digits too (Saxon) }
+    Zero := Ord('0')
+  else if (First >= $80) and (LandrixXmlUnicodeCategory(First) = xucNd) then
+    Zero := DigitZero(First);
+  if Zero < 0 then
+  begin
+    Modifier := '';
+    if Ordinal and DigitsToInt64(Digits, N) then
+      Modifier := 'o';
+    if Alphabetic then
+      Modifier := Modifier + 'a';
+    { without the other characters, which count for words only (W and w are
+      words in upper and lower case, a longer token in title case) }
+    S := Token;
+    if First >= $80 then
+      S := LandrixXmlCodePointsToUtf8(P, 0, 1)
+    else if (First <> Ord('W')) and (First <> Ord('w')) then
+      S := Copy(Token, 1, 1)
+    else if Width > 1 then
+      S := 'Ww';
+    if Modifier <> '' then
+      S := S + ';' + Modifier;
+    Result := XPathFormatInteger(Digits, S);
+    Exit;
+  end;
+  Result := Pad(Digits, Width, '0', True);
+  if (Zero <> Ord('0')) or (GroupSep <> '') and (GroupSize > 0) then
+  begin
+    S := '';
+    SetLength(P, 1);
+    K := 0;
+    for I := Length(Result) downto 1 do
+    begin
+      if (K > 0) and (GroupSize > 0) and (K mod GroupSize = 0) then
+        S := GroupSep + S;
+      if Zero = Ord('0') then
+        Digit := Copy(Result, I, 1)
+      else
+      begin
+        P[0] := Zero + Ord(Result[I]) - Ord('0');
+        Digit := LandrixXmlCodePointsToUtf8(P, 0, 1);
+      end;
+      S := Digit + S;
+      Inc(K);
+    end;
+    Result := S;
+  end;
+  if Ordinal and (First < $80) and (AnsiChar(First) in ['0', '1', 'x', 'X']) and DigitsToInt64(Digits, N) then
+    Result := Result + DigitsSuffix(Digits);
 end;
 
 { the presentation of a name: N upper case, n lower case, Nn title case;
@@ -887,23 +993,22 @@ end;
 function NumberValue(N: Integer; const Token: TLandrixXmlUtf8; MinW, MaxW: Integer; IsYear,
   Ordinal: Boolean): TLandrixXmlUtf8;
 var
-  I, Width, Limit: Integer;
-  Words: Boolean;
+  I, Width, Pads, Limit: Integer;
+  Words, IsRoman: Boolean;
 begin
-  if (Token = 'I') or (Token = 'i') then
-  begin
-    Result := Roman(N);
-    if Token = 'i' then
-      Result := Lower8(Result);
-    Exit;
-  end;
+  IsRoman := (Token = 'I') or (Token = 'i');
   Words := (Token = 'W') or (Token = 'w') or (Token = 'Ww');
   Width := 0;
-  if not Words and (Token <> 'a') and (Token <> 'A') then
+  Pads := 0;
+  if not Words and not IsRoman and (Token <> 'a') and (Token <> 'A') then
   begin
     for I := 1 to Length(Token) do
       if Token[I] in ['0'..'9'] then
         Inc(Width)
+      else if (I > 1) and (Token[I] in ['A'..'Z', 'a'..'z']) then
+        { a letter after a digit says nothing, but counts for the width of
+          the number (as Saxon) }
+        Inc(Pads)
       else
         Unsupported('the format token "' + LandrixXmlUtf8ToString(Token) + '"');
     if Width = 0 then
@@ -920,6 +1025,16 @@ begin
       Limit := Limit * 10;
     N := N mod Limit;
   end;
+  if IsRoman then
+  begin
+    Result := Roman(N);
+    if Token = 'i' then
+      Result := Lower8(Result);
+    { spaces after it up to the minimum width }
+    Result := Pad(Result, MinW, ' ', False);
+    Exit;
+  end;
+  Inc(Width, Pads);
   if Words or (Width = 0) then
   begin
     if Words then
@@ -939,10 +1054,13 @@ begin
     Result := Result + XPathOrdinalSuffix(N);
 end;
 
-{ a time zone: tokens "01:01" (the default), "00:00", "0000", "01", "0" }
+{ a time zone: tokens "01:01" (the default), "00:00", "0000", "01", "0",
+  also another separator than the colon ("00.00"): one or two digits are
+  the hours, of more the last two the minutes. More than two hour digits
+  are two (as Saxon) }
 function ZoneValue(Minutes: Integer; const Token: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
-  H, M, Colon, HourDigits: Integer;
+  H, M, I, Colon, HourDigits: Integer;
   Sign: TLandrixXmlUtf8;
 begin
   if Minutes < 0 then
@@ -951,7 +1069,10 @@ begin
     Sign := '+';
   H := Abs(Minutes) div 60;
   M := Abs(Minutes) mod 60;
-  Colon := Pos(':', LandrixXmlUtf8ToString(Token));
+  Colon := 0;
+  for I := Length(Token) downto 1 do
+    if not (Token[I] in ['0'..'9']) then
+      Colon := I;
   if Colon > 0 then
     HourDigits := Colon - 1
   else if Length(Token) >= 3 then
@@ -959,9 +1080,11 @@ begin
     HourDigits := Length(Token) - 2
   else
     HourDigits := Length(Token);
+  if HourDigits > 2 then
+    HourDigits := 2;
   Result := Sign + Pad(LandrixXmlStringToUtf8(IntToStr(H)), HourDigits, '0', True);
   if Colon > 0 then
-    Result := Result + ':' + Pad(LandrixXmlStringToUtf8(IntToStr(M)), 2, '0', True)
+    Result := Result + Copy(Token, Colon, 1) + Pad(LandrixXmlStringToUtf8(IntToStr(M)), 2, '0', True)
   else if Length(Token) >= 3 then
     Result := Result + Pad(LandrixXmlStringToUtf8(IntToStr(M)), 2, '0', True)
   else if M <> 0 then
@@ -989,10 +1112,11 @@ var
   Token, Width: TLandrixXmlUtf8;
   K, MinW, MaxW, N: Integer;
   MinS, MaxS: TLandrixXmlUtf8;
-  Ordinal: Boolean;
+  Ordinal, Traditional: Boolean;
 begin
   Result := '';
   Ordinal := False;
+  Traditional := False;
   if Spec = '' then
     Fail('FOFD1340', 'an empty variable marker in a picture');
   C := Spec[1];
@@ -1046,12 +1170,22 @@ begin
   if (Token <> '') and (Token[Length(Token)] in ['o', 't', 'c']) and (Length(Token) > 1) then
   begin
     Ordinal := Token[Length(Token)] = 'o';
-    if Token[Length(Token)] = 't' then
-      Unsupported('the traditional modifier "t" in a picture');
+    { "traditional" matters for a time zone only: Z for UTC }
+    Traditional := Token[Length(Token)] = 't';
     { Saxon writes words with "c" in title case whatever the token }
     if (Token[Length(Token)] = 'c') and (Token[1] in ['W', 'w']) then
       Unsupported('words with the modifier "c" in a picture');
     Token := Copy(Token, 1, Length(Token) - 1);
+  end
+  { a modifier or x alone is no format token: decimal digits (as Saxon;
+    for a time zone and am/pm the default) }
+  else if (Token = 'o') or (Token = 't') or ((Token = 'x') or (Token = 'X')) and not (C in ['P', 'Z', 'z']) then
+  begin
+    Traditional := Token = 't';
+    if C in ['P', 'Z', 'z', 'C', 'E'] then
+      Token := ''
+    else
+      Token := '1';
   end;
   case C of
     'Y', 'M', 'D', 'd', 'W', 'H', 'h', 'm', 's':
@@ -1163,6 +1297,12 @@ begin
         Result := '';
         if not D.HasZone then
           Exit;
+        { the modifier "t": Z for UTC, without "GMT" }
+        if Traditional and (D.Zone = 0) then
+        begin
+          Result := 'Z';
+          Exit;
+        end;
         { the offset as a name ("N", "n", "Nn"): the default form without
           "GMT", Z (z for "n") for UTC, whatever the width. A width
           modifier counts without a format token only: one hour digit
@@ -1193,15 +1333,18 @@ begin
               Token := Token + ':01';
           end;
         end;
+        { digits and the separator, a colon or another punctuation character }
         for K := 1 to Length(Token) do
-          if not (Token[K] in ['0'..'9', ':']) then
+          if not (Token[K] in ['0'..'9', ':']) and ((K = 1) or
+            not (Token[K] in ['!'..'@', '['..'`', '{'..'~'])) then
             Unsupported('the time zone format "' + LandrixXmlUtf8ToString(Token) + '"');
         Result := ZoneValue(D.Zone, Token);
         if C = 'z' then
           Result := 'GMT' + Result;
       end;
     'C':
-      Result := NameValue('Gregorian', 'Nn', MinW, MaxW);
+      { whatever the format token and the width (as Saxon) }
+      Result := 'Gregorian';
     'E':
       if D.Year < 0 then
         Result := 'BC'
@@ -1293,7 +1436,8 @@ begin
   ZeroDigit := '0';
   Digit := '#';
   PatternSeparator := ';';
-  for I := 0 to 9 do
+  ExponentSeparator := 'e';
+  for I := 0 to 10 do
     Precedences[I] := -1;
 end;
 
@@ -1317,8 +1461,10 @@ begin
     Result := 7
   else if Name = 'digit' then
     Result := 8
+  else if Name = 'pattern-separator' then
+    Result := 9
   else
-    Result := 9;
+    Result := 10;
 end;
 
 { the characters of S (UTF-8 sequences) }
@@ -1393,6 +1539,16 @@ begin
     Delete(FracPart, Length(FracPart), 1);
 end;
 
+function XPathIntegralDigits(const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  Negative: Boolean;
+  Frac: TLandrixXmlUtf8;
+begin
+  SplitNumber(Value, Negative, Result, Frac);
+  if Result = '' then
+    Result := '0';
+end;
+
 { Rounds IntPart.FracPart to Places fraction digits, half to even }
 procedure RoundHalfEven(var IntPart, FracPart: TLandrixXmlUtf8; Places: Integer);
 var
@@ -1443,7 +1599,10 @@ end;
 type
   TSubPicture = record
     Prefix, Suffix: TLandrixXmlUtf8;
-    MinInt, MinFrac, MaxFrac: Integer;
+    { IntSigns: the digit signs of the integer part; MinExp: the digits of
+      the exponent, 0 without one; Scaling: the integer digits of the
+      mantissa of a number with an exponent }
+    MinInt, MinFrac, MaxFrac, IntSigns, MinExp, Scaling: Integer;
     { grouping positions of the integer part (digits to their right) and
       of the fraction part (digits to their left) }
     IntGroups, FracGroups: array of Integer;
@@ -1459,7 +1618,7 @@ end;
 function ParseSubPicture(const P: TLandrixXmlUtf8Array; First, Last: Integer; DF: TXPathDecimalFormat;
   const Picture: TLandrixXmlUtf8): TSubPicture;
 var
-  I, A, Z, Point, Digits: Integer;
+  I, A, Z, Point, Digits, ExpAt: Integer;
   C: TLandrixXmlUtf8;
   AfterZero: Boolean;
 
@@ -1475,6 +1634,7 @@ begin
   Result.MinInt := 0;
   Result.MinFrac := 0;
   Result.MaxFrac := 0;
+  Result.MinExp := 0;
   Result.IntGroups := nil;
   Result.FracGroups := nil;
   Result.Percent := False;
@@ -1502,6 +1662,24 @@ begin
       Result.Percent := P[I] = DF.Percent;
       Result.PerMille := P[I] = DF.PerMille;
     end;
+  end;
+  { the exponent separator between two active characters; elsewhere it is a
+    passive character like any other. Only digits follow it }
+  ExpAt := -1;
+  for I := A + 1 to Z - 1 do
+    if (ExpAt < 0) and (P[I] = DF.ExponentSeparator) and Active(P[I - 1]) and Active(P[I + 1]) then
+      ExpAt := I;
+  if ExpAt >= 0 then
+  begin
+    for I := ExpAt + 1 to Z do
+      if (Length(P[I]) <> 1) or not (P[I][1] in ['0'..'9']) then
+        PictureError(Picture, 'has another character than a digit in the exponent');
+    { Saxon takes a percent sign before the digits, not after them }
+    for I := Z + 1 to Last do
+      if (P[I] = DF.Percent) or (P[I] = DF.PerMille) then
+        PictureError(Picture, 'has an exponent and a percent or per-mille sign');
+    Result.MinExp := Z - ExpAt;
+    Z := ExpAt - 1;
   end;
   Point := -1;
   for I := A to Z do
@@ -1556,6 +1734,8 @@ begin
       Inc(Result.MinInt);
     end;
   end;
+  Result.IntSigns := Digits;
+  Result.Scaling := Result.MinInt;
   { the fraction part }
   Digits := 0;
   AfterZero := False;
@@ -1581,14 +1761,28 @@ begin
       end;
     end;
   end;
-  if (Result.MinInt = 0) and (Result.MaxFrac = 0) then
+  if Result.MinExp > 0 then
+  begin
+    if (Result.MinInt = 0) and (Result.MaxFrac = 0) then
+    begin
+      Result.MinFrac := 1;
+      Result.MaxFrac := 1;
+    end;
+    if (Result.MinInt = 0) and (Result.IntSigns > 0) then
+      Result.MinInt := 1;
+    if (Result.MinInt = 0) and (Result.MinFrac = 0) then
+      Result.MinFrac := 1;
+  end
+  else if (Result.MinInt = 0) and (Result.MaxFrac = 0) then
     Result.MinInt := 1
   else if (Result.MinInt = 0) and (Result.MinFrac = 0) then
     Result.MinFrac := 1;
 end;
 
-{ the integer digits with grouping separators }
-function Group(const Digits: TLandrixXmlUtf8; const Positions: array of Integer; const Sep: TLandrixXmlUtf8): TLandrixXmlUtf8;
+{ the integer digits with grouping separators; Signs: the digit signs of
+  the integer part of the picture }
+function Group(const Digits: TLandrixXmlUtf8; const Positions: array of Integer; Signs: Integer;
+  const Sep: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
   I, K, N, Every: Integer;
   Regular, Insert: Boolean;
@@ -1597,7 +1791,8 @@ begin
   N := Integer(Length(Positions));
   if N = 0 then
     Exit;
-  { regular: the positions are n, 2n, 3n, ... (then repeated) }
+  { regular: the positions are n, 2n, 3n, ... with none of them missing in
+    the picture ('0000,000' is not regular; F&O 3.1 4.7.4), then repeated }
   Every := Positions[0];
   for I := 1 to N - 1 do
     if Positions[I] < Every then
@@ -1608,7 +1803,7 @@ begin
       if Positions[I] mod Every <> 0 then
         Regular := False;
   if Regular then
-    for K := 1 to N do
+    for K := 1 to (Signs - 1) div Every do
     begin
       Insert := False;
       for I := 0 to N - 1 do
@@ -1687,7 +1882,8 @@ var
   I, Sep: Integer;
   Sub: TSubPicture;
   Negative, HasNegative: Boolean;
-  IntPart, FracPart, Frac: TLandrixXmlUtf8;
+  Exponent: Integer;
+  IntPart, FracPart, Frac, ExpDigits: TLandrixXmlUtf8;
 begin
   Negative := (Value <> '') and (Value[1] = '-');
   { the picture is checked also for NaN }
@@ -1727,13 +1923,33 @@ begin
     while (Length(IntPart) > 0) and (IntPart[1] = '0') do
       Delete(IntPart, 1, 1);
   end;
+  { the mantissa has Scaling digits (none of them a leading zero) before
+    the decimal point, 0 the exponent 0 }
+  Exponent := 0;
+  if (Sub.MinExp > 0) and (IntPart + FracPart <> '') then
+  begin
+    Exponent := Length(IntPart);
+    Frac := IntPart + FracPart;
+    while Frac[1] = '0' do
+    begin
+      Delete(Frac, 1, 1);
+      Dec(Exponent);
+    end;
+    Dec(Exponent, Sub.Scaling);
+    IntPart := Pad(Copy(Frac, 1, Sub.Scaling), Sub.Scaling, '0', False);
+    FracPart := Copy(Frac, Sub.Scaling + 1, MaxInt);
+    while (FracPart <> '') and (FracPart[Length(FracPart)] = '0') do
+      Delete(FracPart, Length(FracPart), 1);
+  end;
   RoundHalfEven(IntPart, FracPart, Sub.MaxFrac);
   while Length(IntPart) < Sub.MinInt do
     IntPart := '0' + IntPart;
   while Length(FracPart) < Sub.MinFrac do
     FracPart := FracPart + '0';
-  IntPart := Group(IntPart, Sub.IntGroups, DF.GroupingSeparator);
+  IntPart := Group(IntPart, Sub.IntGroups, Sub.IntSigns, DF.GroupingSeparator);
   Frac := FracPart;
+  { Saxon difference: fraction-grouping. The positions count from the
+    decimal separator (F&O 3.1, 4.7), whatever the integer part has }
   if Length(Sub.FracGroups) > 0 then
   begin
     Frac := '';
@@ -1748,6 +1964,14 @@ begin
   Result := Sub.Prefix + IntPart;
   if Frac <> '' then
     Result := Result + DF.DecimalSeparator + Frac;
+  if Sub.MinExp > 0 then
+  begin
+    ExpDigits := Pad(LandrixXmlStringToUtf8(IntToStr(Abs(Exponent))), Sub.MinExp, '0', True);
+    { the hyphen whatever the minus sign of the format (as Saxon) }
+    if Exponent < 0 then
+      ExpDigits := '-' + ExpDigits;
+    Result := Result + DF.ExponentSeparator + ExpDigits;
+  end;
   Result := Result + Sub.Suffix;
   if Negative and not HasNegative then
     Result := DF.MinusSign + Result;

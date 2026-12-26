@@ -2108,6 +2108,7 @@ evaluate/evaluate-005 pass
 evaluate/evaluate-006 pass
 evaluate/evaluate-007 pass
 evaluate/evaluate-008 pass
+evaluate/evaluate-011 pass
 evaluate/evaluate-015 pass
 evaluate/evaluate-016 pass
 evaluate/evaluate-017 pass
@@ -2467,6 +2468,7 @@ format-date/format-date-002a pass
 format-date/format-date-003a pass
 format-date/format-date-004 pass
 format-date/format-date-005 pass
+format-date/format-date-006 pass
 format-date/format-date-012 pass
 format-date/format-date-013a pass
 format-date/format-date-014 pass
@@ -2511,6 +2513,7 @@ format-number/format-number-015 pass
 format-number/format-number-016 pass
 format-number/format-number-017 pass
 format-number/format-number-018 pass
+format-number/format-number-019 pass
 format-number/format-number-020 pass
 format-number/format-number-021 pass
 format-number/format-number-022 pass
@@ -2528,6 +2531,7 @@ format-number/format-number-034 pass
 format-number/format-number-035 pass
 format-number/format-number-036 pass
 format-number/format-number-037 pass
+format-number/format-number-038 pass
 format-number/format-number-039 pass
 format-number/format-number-040 pass
 format-number/format-number-041 pass
@@ -2548,11 +2552,13 @@ format-number/format-number-059 pass
 format-number/format-number-060n pass
 format-number/format-number-061 pass
 format-number/format-number-062 pass
+format-number/format-number-063 pass
 format-number/format-number-064 pass
 format-number/format-number-065 pass
 format-number/format-number-066 pass
 format-number/format-number-067 pass
 format-number/format-number-068 pass
+format-number/format-number-069a pass
 forwards/forwards-001 pass
 forwards/forwards-002 pass
 forwards/forwards-003 pass
@@ -3969,6 +3975,7 @@ number/number-0107 pass
 number/number-0108 pass
 number/number-0109 pass
 number/number-0110 pass
+number/number-0111 pass
 number/number-0201 pass
 number/number-0202 pass
 number/number-0301 pass

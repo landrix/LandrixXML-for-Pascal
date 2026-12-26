@@ -121,6 +121,7 @@ function XsltRunRaw(Compiled: TObject; Settings: TXsltRunSettings; Source: TLand
 implementation
 
 uses
+  LandrixXmlDecimal,
   LandrixXmlReader,
   LandrixXmlUnicode,
   LandrixXmlRegex,
@@ -546,7 +547,8 @@ type
     { json-doc(): parse-json(.) and parse-json(?1, ?2), compiled at the
       first call }
     FJsonExprs: array[0..1] of TLandrixXmlXPathExpression;
-    { xsl:number value: round(number(.)) as an integer, -1 for NaN }
+    { xsl:number value: the number rounded (an integer or decimal exactly),
+      -1 for NaN, a negative number and infinity }
     FRoundExpr: TLandrixXmlXPathExpression;
     { number(.), to compare numeric keys }
     FNumberExpr: TLandrixXmlXPathExpression;
@@ -3287,8 +3289,10 @@ begin
     'xs:dayTimeDuration(''PT0S'')))', nil);
   FKeyIndexes := TObjectList.Create;
   FRoundExpr := TLandrixXmlXPathExpression.Create(
-    'if (number(.) != number(.) or round(number(.)) lt 0) then -1 ' +
-    'else if (round(number(.)) gt 2147483647) then -2 else xs:integer(round(number(.)))', nil);
+    { an integer or decimal of any size exactly, not as a double }
+    'if (. instance of xs:decimal) then (if (round(.) lt 0) then -1 else round(.)) ' +
+    'else if (not(round(number(.)) ge 0) or number(.) eq xs:double(''INF'')) then -1 ' +
+    'else round(number(.))', nil);
   FDateTypes[xdkDateTime] := LandrixXmlXPathParseSequenceType('xs:dateTime?', nil);
   FDateTypes[xdkDate] := LandrixXmlXPathParseSequenceType('xs:date?', nil);
   FDateTypes[xdkTime] := LandrixXmlXPathParseSequenceType('xs:time?', nil);
@@ -9149,151 +9153,70 @@ begin
       end;
 end;
 
-{ The text of one number in a format token: decimal digits (their number
-  the minimum width), a, A, i, I, English words (W, w, Ww). Ordinal: an
-  ordinal (digits and words; Saxon ignores it for letters and roman
-  numerals); Alphabetic: letter-value="alphabetic", i and I are letters
-  from i to z (as Saxon). }
-function NumberToken(N: Integer; const Token: TLandrixXmlUtf8; const GroupSep: TLandrixXmlUtf8;
-  GroupSize: Integer; Ordinal, Alphabetic: Boolean): TLandrixXmlUtf8;
 const
-  Values: array[0..12] of Integer = (1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1);
-  Symbols: array[0..12] of string = ('M', 'CM', 'D', 'CD', 'C', 'XC', 'L', 'XL', 'X', 'IX', 'V', 'IV', 'I');
-var
-  I, K, Width: Integer;
-  Digits: Boolean;
-  S, Letters: TLandrixXmlUtf8;
-begin
-  Result := '';
-  if (Token = 'W') or (Token = 'w') or (Token = 'Ww') then
-  begin
-    Result := XPathWordsCase(XPathNumberWords(N, Ordinal), Token);
-    Exit;
-  end;
-  if Alphabetic and ((Token = 'i') or (Token = 'I')) then
-  begin
-    Result := XPathLetters(N, Token[1]);
-    Exit;
-  end;
-  Letters := 'abcdefghijklmnopqrstuvwxyz';
-  if Token = 'A' then
-    Letters := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  if (Token = 'a') or (Token = 'A') then
-  begin
-    K := N;
-    while K > 0 do
-    begin
-      Dec(K);
-      Result := Copy(Letters, K mod 26 + 1, 1) + Result;
-      K := K div 26;
-    end;
-    if Result = '' then
-      Result := '0';
-    Exit;
-  end;
-  if (Token = 'i') or (Token = 'I') then
-  begin
-    K := N;
-    if (K <= 0) or (K > 9999) then
-      Result := LandrixXmlStringToUtf8(IntToStr(K))
-    else
-      for I := 0 to 12 do
-        while K >= Values[I] do
-        begin
-          Result := Result + LandrixXmlStringToUtf8(Symbols[I]);
-          Dec(K, Values[I]);
-        end;
-    if Token = 'i' then
-      Result := LandrixXmlStringToUtf8(LowerCase(LandrixXmlUtf8ToString(Result)));
-    Exit;
-  end;
-  Digits := Token <> '';
-  for I := 1 to Length(Token) do
-    if not (Token[I] in ['0'..'9']) then
-      Digits := False;
-  if not Digits then
-    raise ELandrixXmlError.CreateCode(xecUnsupported, 'XSLT: the xsl:number format token "' +
-      LandrixXmlUtf8ToString(Token) + '" is not supported');
-  Width := Length(Token);
-  Result := LandrixXmlStringToUtf8(IntToStr(N));
-  while Length(Result) < Width do
-    Result := '0' + Result;
-  if (GroupSep <> '') and (GroupSize > 0) then
-  begin
-    S := '';
-    K := 0;
-    for I := Length(Result) downto 1 do
-    begin
-      if (K > 0) and (K mod GroupSize = 0) then
-        S := GroupSep + S;
-      S := Copy(Result, I, 1) + S;
-      Inc(K);
-    end;
-    Result := S;
-  end;
-  if Ordinal then
-    Result := Result + XPathOrdinalSuffix(N);
-end;
-
-const
-  { the number xsl:number formats as NaN }
-  NumberNaN = -MaxInt - 1;
   { TNumberKept.Parent of a number of level="any" }
   NumberAnyLevel = -2;
 
-{ Numbers formatted as XSLT 2.0 12.3 says: the alphanumeric tokens of the
-  format and the separators between them (prefix and suffix kept; the
-  last token and separator for further numbers). }
-function FormatNumbers(const Numbers: array of Integer; const Format, GroupSep: TLandrixXmlUtf8;
+{ Numbers (integers of any size, or NaN) formatted as XSLT 2.0 12.3 says:
+  the alphanumeric tokens of the format and the separators between them
+  (prefix and suffix kept; the last token and separator for further
+  numbers). }
+function FormatNumbers(const Numbers: TLandrixXmlUtf8Array; const Format, GroupSep: TLandrixXmlUtf8;
   GroupSize: Integer; Ordinal, Alphabetic: Boolean): TLandrixXmlUtf8;
 var
   Tokens, Seps: TLandrixXmlUtf8Array;
   Prefix, Suffix, Sep, Token: TLandrixXmlUtf8;
-  I, Start, K: Integer;
+  I, Start, K, Len: Integer;
   Points: TLandrixXmlCodePoints;
 
-  { the bytes of a character outside ASCII are no token characters: it is
-    punctuation (checked below) }
-  function Alnum(C: AnsiChar): Boolean;
+  { a letter or digit is (part of) a format token (XSLT 3.0 12.4: the
+    categories Nd, Nl, No, Lu, Ll, Lt, Lm, Lo), another character is
+    punctuation }
+  function Alnum(C: Integer): Boolean;
   begin
-    Result := C in ['0'..'9', 'A'..'Z', 'a'..'z'];
+    if C < $80 then
+      Result := AnsiChar(C) in ['0'..'9', 'A'..'Z', 'a'..'z']
+    else
+      Result := LandrixXmlUnicodeCategory(C) in LandrixXmlCategoriesL + LandrixXmlCategoriesN;
+  end;
+
+  { the characters from Lo up to Hi - 1 (an ASCII format, the usual one,
+    is copied: this runs for every number) }
+  function Part(Lo, Hi: Integer): TLandrixXmlUtf8;
+  begin
+    if Len = Length(Format) then
+      Result := Copy(Format, Lo + 1, Hi - Lo)
+    else
+      Result := LandrixXmlCodePointsToUtf8(Points, Lo, Hi);
   end;
 
 begin
   Tokens := nil;
   Seps := nil;
-  Prefix := '';
   Suffix := '';
-  { a letter or digit outside ASCII would be (part of) a format token
-    (XSLT 3.0 12.4: the categories Nd, Nl, No, Lu, Ll, Lt, Lm, Lo); the
-    other characters outside ASCII are punctuation like the ASCII ones }
   Points := LandrixXmlUtf8ToCodePoints(Format);
-  for I := 0 to Integer(High(Points)) do
-    if (Points[I] >= $80) and
-      (LandrixXmlUnicodeCategory(Points[I]) in LandrixXmlCategoriesL + LandrixXmlCategoriesN) then
-      raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'an xsl:number format token with ' +
-        'letters or digits other than ASCII is not supported', 0, 0);
-  I := 1;
-  while (I <= Length(Format)) and not Alnum(Format[I]) do
+  Len := Integer(Length(Points));
+  I := 0;
+  while (I < Len) and not Alnum(Points[I]) do
     Inc(I);
-  Prefix := Copy(Format, 1, I - 1);
-  while I <= Length(Format) do
+  Prefix := Part(0, I);
+  while I < Len do
   begin
     Start := I;
-    while (I <= Length(Format)) and Alnum(Format[I]) do
+    while (I < Len) and Alnum(Points[I]) do
       Inc(I);
     K := Integer(Length(Tokens));
     SetLength(Tokens, K + 1);
-    Tokens[K] := Copy(Format, Start, I - Start);
+    Tokens[K] := Part(Start, I);
     Start := I;
-    while (I <= Length(Format)) and not Alnum(Format[I]) do
+    while (I < Len) and not Alnum(Points[I]) do
       Inc(I);
-    if I > Length(Format) then
-      Suffix := Copy(Format, Start, I - Start)
+    if I = Len then
+      Suffix := Part(Start, I)
     else
     begin
       SetLength(Seps, K + 1);
-      Seps[K] := Copy(Format, Start, I - Start);
+      Seps[K] := Part(Start, I);
     end;
   end;
   if Length(Tokens) = 0 then
@@ -9320,21 +9243,19 @@ begin
       Token := Tokens[I]
     else
       Token := Tokens[High(Tokens)];
-    if Numbers[I] = NumberNaN then
-      Result := Result + 'NaN'
-    else if Numbers[I] < 0 then
-      { a number start-at moved below 0: the plain integer, whatever
-        the token (as Saxon: tests/data/xslt number-start-at) }
-      Result := Result + LandrixXmlStringToUtf8(IntToStr(Numbers[I]))
+    { a number start-at moved below 0: the plain integer, whatever the
+      token (as Saxon: tests/data/xslt number-start-at) }
+    if (Numbers[I] = 'NaN') or (Numbers[I][1] = '-') then
+      Result := Result + Numbers[I]
     else
-      Result := Result + NumberToken(Numbers[I], Token, GroupSep, GroupSize, Ordinal, Alphabetic);
+      Result := Result + XPathFormatNumberToken(Numbers[I], Token, GroupSep, GroupSize, Ordinal, Alphabetic);
   end;
   Result := Result + Suffix;
 end;
 
 procedure TRun.DoNumber(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
 var
-  Numbers: array of Integer;
+  Numbers: TLandrixXmlUtf8Array;
   S: TLandrixXmlXPathSequence;
   T: TLandrixXmlXPathTree;
   Node, B, I, A, C, K: Integer;
@@ -9345,10 +9266,15 @@ var
   Starts: TLandrixXmlXPathIntArray;
   Ordinal, Alphabetic, FromFound: Boolean;
 
-  procedure Add(N: Integer);
+  procedure AddText(const N: TLandrixXmlUtf8);
   begin
     SetLength(Numbers, Length(Numbers) + 1);
     Numbers[High(Numbers)] := N;
+  end;
+
+  procedure Add(N: Integer);
+  begin
+    AddText(LandrixXmlStringToUtf8(IntToStr(N)));
   end;
 
   { Numbering the children of one parent one after the other (the usual
@@ -9480,26 +9406,16 @@ begin
     end;
     for I := 0 to Integer(S.Count) - 1 do
     begin
-      { round(number(.)), -1 for NaN }
-      K := StrToIntDef(LandrixXmlUtf8ToString(FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FRoundExpr,
-        ItemFocus(S.Items[I], 1, 1)).Items[0])), -1);
-      if (K = -2) and Instr.Backwards and (FEvaluator.DataOf(FirstOf(S)).Count = 1) and
-        (FEvaluator.ItemString(FEvaluator.NumberOf(FEvaluator.DataOf(FirstOf(S)).Items[0])) = 'INF') then
-        K := -1;
-      if K = -2 then
-        raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:number: a value above ' +
-          IntToStr(MaxInt) + ' is not supported', Instr.Module, Instr.Line, Instr.Column);
-      { backwards compatible mode: NaN, a negative number and infinity
-        are formatted as NaN (-1 here), as Saxon }
-      if (K < 0) and Instr.Backwards then
-        K := -1
-      else if K < 0 then
+      { the number rounded, -1 for NaN, a negative number and infinity:
+        formatted as NaN in backwards compatible mode, as Saxon }
+      V := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FRoundExpr, ItemFocus(S.Items[I], 1, 1)).Items[0]);
+      if V <> '-1' then
+        AddText(XPathIntegralDigits(V))
+      else if Instr.Backwards then
+        AddText('NaN')
+      else
         Fail(Instr, 'XTDE0980', 'xsl:number: ' + LandrixXmlUtf8ToString(FEvaluator.ItemString(S.Items[I])) +
           ' is no number from 0 on');
-      if K < 0 then
-        Add(NumberNaN)
-      else
-        Add(K);
     end;
   end
   else
@@ -9601,17 +9517,15 @@ begin
         'beyond 32 bits is not supported', Instr.Module, Instr.Line, Instr.Column);
     end;
     for I := 0 to Integer(High(Numbers)) do
-      if Numbers[I] <> NumberNaN then
+      if Numbers[I] <> 'NaN' then
       begin
         if I < Length(Starts) then
           Big := Starts[I]
         else
           Big := Starts[High(Starts)];
-        Big := Big + Numbers[I] - 1;
-        if (Big > MaxInt) or (Big < -MaxInt) then
-          raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:number: a number beyond ' +
-            IntToStr(MaxInt) + ' is not supported', Instr.Module, Instr.Line, Instr.Column);
-        Numbers[I] := Integer(Big);
+        if Big <> 1 then
+          Numbers[I] := LandrixXmlFormatDecimal(LandrixXmlDecimalAdd(LandrixXmlParseDecimalInteger(Numbers[I]),
+            LandrixXmlDecimalFromInt64(Big - 1)));
       end;
   end;
   GroupSep := '';
@@ -9852,13 +9766,13 @@ end;
 
 { format-number(value, picture[, name]): the value as a function argument
   of type xs:numeric? (an untyped value or node as xs:double, the empty
-  sequence as NaN), the decimal format by name (XTDE1280) }
+  sequence as NaN), the decimal format by name (FODF1280) }
 function TRun.FormatNumber(const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  Value, Picture, Name: TLandrixXmlUtf8;
+  Value, Picture, Name, Uri, Local: TLandrixXmlUtf8;
   It: TLandrixXmlXPathItem;
   S: TLandrixXmlXPathSequence;
-  K, Scale: Integer;
+  Scale: Integer;
   Scaled: Boolean;
   DecFormat: TXPathDecimalFormat;
 begin
@@ -9871,19 +9785,10 @@ begin
     S := FEvaluator.ConvertSequence(Args[2], FOptionalStringType, 'format-number()');
     if S.Count > 0 then
     begin
-      Name := Trim8(FEvaluator.ItemString(S.Items[0]));
-      if Name = '' then
-        raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): an empty decimal format name');
+      { a QName, its prefix bound by the calling expression, or an EQName }
+      XsltNameArgument(FEvaluator, S, 'FODF1280', 'format-number()', '', Uri, Local);
+      Name := XsltClarkOf(Uri, Local);
     end;
-  end;
-  { an EQName in no namespace (Q, empty braces, the local name) }
-  K := Pos8('}', Name);
-  if (Copy(Name, 1, 2) = 'Q{') and (K > 0) and (Trim8(Copy(Name, 3, K - 3)) = '') then
-  begin
-    Name := Copy(Name, K + 1, MaxInt);
-    { Q and empty braces alone are no name, not the default format }
-    if Name = '' then
-      raise ELandrixXmlXPathError.CreateXPath('FODF1280', 'format-number(): Q{} is no decimal format name');
   end;
   DecFormat := CallerPart(FEvaluator).FindDecimalFormat(Name);
   if DecFormat = nil then

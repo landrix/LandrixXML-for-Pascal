@@ -448,3 +448,19 @@ xs:string 0
 xs:string 0
 # format-integer((), codepoints-to-string(9312))
 xs:string 
+# format-integer(0, codepoints-to-string(945))
+xs:string 0
+# format-integer(3, codepoints-to-string(945))
+xs:string γ
+# format-integer(30, codepoints-to-string(945))
+xs:string αε
+# format-integer(651, codepoints-to-string(945))
+xs:string ααα
+# format-integer(18, codepoints-to-string(913))
+xs:string ΢
+# format-integer(26, codepoints-to-string(913))
+xs:string ΑΑ
+# format-integer(-3, codepoints-to-string(913))
+xs:string -Γ
+# format-integer(10000000000, codepoints-to-string(945) || ';o')
+xs:string αοχψψψψω

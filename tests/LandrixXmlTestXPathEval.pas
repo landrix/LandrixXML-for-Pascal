@@ -2022,11 +2022,11 @@ begin
 end;
 
 { format-integer(): the format tokens Saxon has sequences of its own for
-  (letters below U+1100, the first kana, kanji, circled numbers) are not
+  (letters below U+1100 but the Greek alpha, the first kana, kanji, circled numbers) are not
   supported; another character gives digits; z and Z beyond 9999 too }
 procedure TestFormatIntegerUnsupported;
 const
-  Unsupported: array[0..15] of Integer = (945, 913, 1072, 1488, 228, 9312, 9332, 9352, 9461, 10102, 10112,
+  Unsupported: array[0..17] of Integer = (65799, 69216, 127234, 946, 1072, 1488, 228, 9312, 9332, 9352, 9461, 10102, 10112,
     10122, 12832, 12928, 12354, 19968);
 var
   Tree: TLandrixXmlXPathTree;

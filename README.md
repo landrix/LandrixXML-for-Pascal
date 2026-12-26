@@ -39,7 +39,7 @@ Schematron and XSLT 3.0.
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
-  XPath 2.0; 20,607 of the 20,950 applicable cases of the W3C test suite
+  XPath 2.0; 20,681 of the 20,950 applicable cases of the W3C test suite
   QT3 pass.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
@@ -49,7 +49,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,531 of the 7,786 applicable cases of the W3C XSLT test
+  awareness. 7,538 of the 7,786 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -534,8 +534,8 @@ is processed as a tree), schema awareness (`xsl:import-schema`,
 and `input-type-annotations`), the namespace axis,
 `namespace-node()` and namespace nodes in a sequence, DTD entities,
 `inherit-namespaces="no"`,
-`lang` on `xsl:sort`, on `xsl:decimal-format` a name with
-a prefix, a `zero-digit` other than `0` and `exponent-separator`, some
+`lang` on `xsl:sort`, on `xsl:decimal-format` a
+`zero-digit` other than `0`, some
 width modifiers and format tokens of `format-date()`,
 `format-dateTime()` and `format-time()`, `disable-output-escaping` for
 text in a temporary tree or a node built in a sequence (see below),
@@ -577,10 +577,18 @@ level, the last one for the further levels, also with `value`;
 `XTSE0020` for a literal value of another form, white space around the
 integers included, `XTDE0030` for a computed one; a number that
 `start-at` moves below 0 is written as the plain integer, as in Saxon:
-case `tests/data/xslt/number-start-at`; an integer beyond 32 bits is
-rejected as unsupported, and so is a format token of letters or digits
-outside ASCII, while other characters outside ASCII are punctuation of
-the format),
+case `tests/data/xslt/number-start-at`; an integer of `start-at` beyond
+32 bits is rejected as unsupported. The numbers themselves have no
+upper limit; beyond the Int64 range only decimal digits are written,
+whatever the format token: case `number-large`. The first character of a
+format token says how the number is written: a digit of any decimal
+digit family of the Unicode 6.2 tables (`x` and `X` count as digits, as
+in Saxon), a letter from which the letters to z or Z are counted, `i`
+and `I`, `w` and `W`, the Greek alpha, small or capital: cases
+`number-tokens` and `number-greek`. The tokens of other scripts that
+`format-integer()` does not support (see below) are rejected here too;
+characters outside ASCII that are neither letters nor digits or numerals
+are punctuation of the format),
 `xsl:function`, `xsl:for-each-group` (with `composite="yes"` the whole
 value of `group-by` or `group-adjacent` is one grouping key, the empty
 sequence too, and `current-grouping-key()` gives the sequence; two keys
@@ -1022,8 +1030,7 @@ It can call the functions of XPath 3.1 this library has, the stylesheet
 functions with visibility `public` or `final` (not a private one, which
 is the default in `xsl:stylesheet`), and of the functions of XSLT
 `format-date()`, `format-time()`, `format-dateTime()`, `format-number()`
-(with the decimal formats of the stylesheet whose name is in no
-namespace; a name with a prefix is not supported), `generate-id()`,
+(with the decimal formats of the stylesheet), `generate-id()`,
 `copy-of()` and `snapshot()`; the other functions of XSLT (`current()`,
 `key()`, `document()`, `system-property()`, `current-group()`,
 `regex-group()`, the accumulator functions and so on) are unknown in it,
@@ -1601,6 +1608,13 @@ without such a comment and on a comment without an entry.
   (an SSCC of 18 digits as `xs:integer`) Saxon can return the node of
   another number (case `tests/data/xslt/key-long-number`, our result in
   its `.ours` file) (mark `key-long-number`).
+- The grouping separators of a fraction in a `format-number()` picture
+  stand at their distance from the decimal separator (F&O 3.1 section
+  4.7), and those of a mantissa at theirs too: `#,##0.000,0` writes
+  1234.5678 as `1,234.567,8`. Saxon moves them by the separators of the
+  integer part (`1,234.56,78`) (case
+  `tests/data/xslt/fraction-grouping`, our result in its `.ours` file)
+  (mark `fraction-grouping`).
 - `current()` in a pattern such as `.[current() instance of node()]` is
   the item the pattern is matched against (XSLT 3.0 section 20.4.1);
   with Saxon such a pattern matches nothing (case
@@ -2518,7 +2532,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,607 pass today. The XPath 3.0 parts it has so far:
+  20,681 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -2529,7 +2543,8 @@ Differences from Xerces, also on purpose:
   `let` (a binding is evaluated when its variable is first read, as in
   Saxon: one the result does not use raises no dynamic error; static
   errors such as an unknown variable are reported as always); the
-  functions `format-number` (the default decimal format only),
+  functions `format-number` (the default decimal format only; pictures
+  with an exponent such as `0.00e0` too),
   `format-dateTime`, `format-date` and `format-time`, formatted as Saxon
   HE formats them (in English; the place argument is ignored, so a time
   zone name such as `America/New_York` does not adjust the value, which
@@ -2537,9 +2552,10 @@ Differences from Xerces, also on purpose:
   `outermost` and `path`; `format-integer` as Saxon HE formats (in
   English whatever the language; digits of any decimal digit family of
   the Unicode 6.2 tables, grouping as XPath 3.1 says, letters, roman
-  numerals up to 9999, words and ordinals; the format tokens Saxon has sequences of its own for,
-  letters other than ASCII below U+1100 such as Greek or Cyrillic, kana,
-  kanji and circled numbers, raise an unsupported error; words, letters
+  numerals up to 9999, words, ordinals and the Greek alpha; the other
+  format tokens Saxon has sequences of its own for,
+  letters other than ASCII below U+1100 such as Cyrillic or Hebrew, kana,
+  kanji, circled and a few other numbers, raise an unsupported error; words, letters
   and roman numerals of a value beyond the Int64 range are written as
   digits, where Saxon overflows, and so are the tokens z and Z, which
   repeat the letter, beyond 9999); the functions of the math namespace
@@ -3216,7 +3232,7 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,531 of them pass and 14 more raise an error where one is expected,
+  7,538 of them pass and 14 more raise an error where one is expected,
   but with another code. 66 use an instruction or option that is not
   supported and are rejected as
   such, and 39 expect a result the harness cannot check (an assertion on

@@ -10092,8 +10092,8 @@ begin
     Fail(M, E, 'XTSE0010', 'xsl:accumulator needs an xsl:accumulator-rule');
 end;
 
-{ xsl:decimal-format: a name without prefix (format-number() gets it as a
-  string and resolves no prefixes), the characters one each (XTSE0020) }
+{ xsl:decimal-format: the name a QName or EQName, the characters one each
+  (XTSE0020) }
 
 procedure TCompiler.CompileDecimalFormat(D: TDecl);
 var
@@ -10118,19 +10118,7 @@ begin
   Name := '';
   if Attr(M, E, 'name', V) then
   begin
-    V := Trim8(V);
-    { an EQName in no namespace is the local name (as Saxon) }
-    if Copy(V, 1, 2) = 'Q{' then
-    begin
-      V := QNameToClark(M, E, V, False);
-      if Copy(V, 1, 1) = '{' then
-        Unsupported(M, E, 'a decimal format name in a namespace');
-    end;
-    if Pos8(':', V) > 0 then
-      Unsupported(M, E, 'a decimal format name with a prefix');
-    if not IsNCName8(V) then
-      Fail(M, E, 'XTSE0020', 'not a decimal format name: "' + LandrixXmlUtf8ToString(V) + '"');
-    Name := V;
+    Name := DeclName(M, E, V);
   end;
   F := FC.FindDecimalFormat(Name);
   if F = nil then
@@ -10152,7 +10140,8 @@ begin
       { standard attributes (CheckStandard): no property }
       Continue
     else if (L = 'decimal-separator') or (L = 'grouping-separator') or (L = 'minus-sign') or (L = 'percent') or
-      (L = 'per-mille') or (L = 'zero-digit') or (L = 'digit') or (L = 'pattern-separator') then
+      (L = 'per-mille') or (L = 'zero-digit') or (L = 'digit') or (L = 'pattern-separator') or
+      (L = 'exponent-separator') then
     begin
       if CharCount(V) <> 1 then
         Fail(M, E, 'XTSE0020', 'xsl:decimal-format ' + LandrixXmlUtf8ToString(L) + ' must be one character');
@@ -10197,7 +10186,9 @@ begin
     else if L = 'digit' then
       F.Digit := V
     else if L = 'pattern-separator' then
-      F.PatternSeparator := V;
+      F.PatternSeparator := V
+    else if L = 'exponent-separator' then
+      F.ExponentSeparator := V;
   end;
   F.LastDecl := D;
 end;
@@ -10208,11 +10199,12 @@ end;
 procedure TCompiler.CheckDecimalFormat(F: TXPathDecimalFormat; const Name: TLandrixXmlUtf8);
 var
   M: TModule;
-  E, J: Integer;
+  E, I, J: Integer;
+  Signs: array[0..6] of TLandrixXmlUtf8;
 begin
   if F.LastDecl = nil then
     Exit;
-  for J := 0 to 9 do
+  for J := 0 to 10 do
     if F.Conflicts[J] <> nil then
       Fail(TDecl(F.Conflicts[J]).Module, TDecl(F.Conflicts[J]).Element, 'XTSE1290',
         'two values of one property for the decimal format "' + LandrixXmlUtf8ToString(Name) + '"');
@@ -10226,20 +10218,21 @@ begin
     Unsupported(M, E, 'a zero digit other than 0');
   end;
   { the characters that format a number are distinct }
-  if (F.DecimalSeparator = F.GroupingSeparator) or (F.DecimalSeparator = F.Percent) or
-    (F.DecimalSeparator = F.PerMille) or (F.DecimalSeparator = F.Digit) or
-    (F.DecimalSeparator = F.PatternSeparator) or (F.GroupingSeparator = F.Percent) or
-    (F.GroupingSeparator = F.PerMille) or (F.GroupingSeparator = F.Digit) or
-    (F.GroupingSeparator = F.PatternSeparator) or (F.Percent = F.PerMille) or (F.Percent = F.Digit) or
-    (F.Percent = F.PatternSeparator) or (F.PerMille = F.Digit) or (F.PerMille = F.PatternSeparator) or
-    (F.Digit = F.PatternSeparator) or
-    (Length(F.DecimalSeparator) = 1) and (F.DecimalSeparator[1] in ['0'..'9']) or
-    (Length(F.GroupingSeparator) = 1) and (F.GroupingSeparator[1] in ['0'..'9']) or
-    (Length(F.Digit) = 1) and (F.Digit[1] in ['0'..'9']) or
-    (Length(F.PatternSeparator) = 1) and (F.PatternSeparator[1] in ['0'..'9']) or
-    (Length(F.Percent) = 1) and (F.Percent[1] in ['0'..'9']) or
-    (Length(F.PerMille) = 1) and (F.PerMille[1] in ['0'..'9']) then
-    Fail(M, E, 'XTSE1300', 'the characters of a decimal format must be distinct');
+  Signs[0] := F.DecimalSeparator;
+  Signs[1] := F.GroupingSeparator;
+  Signs[2] := F.Percent;
+  Signs[3] := F.PerMille;
+  Signs[4] := F.Digit;
+  Signs[5] := F.PatternSeparator;
+  Signs[6] := F.ExponentSeparator;
+  for I := 0 to High(Signs) do
+  begin
+    if (Length(Signs[I]) = 1) and (Signs[I][1] in ['0'..'9']) then
+      Fail(M, E, 'XTSE1300', 'the characters of a decimal format must be distinct');
+    for J := I + 1 to High(Signs) do
+      if Signs[I] = Signs[J] then
+        Fail(M, E, 'XTSE1300', 'the characters of a decimal format must be distinct');
+  end;
 end;
 
 procedure TCompiler.AddRules(D: TDecl; T: TXsltTemplate; const Match: TLandrixXmlUtf8; const Modes: TLandrixXmlUtf8;

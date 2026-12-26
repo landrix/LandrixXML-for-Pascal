@@ -73,6 +73,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of zero when the maximum is at most the hour digits plus two, and is
   ignored with a format token. Cases `format-ampm-width` and
   `format-zone-name`.
+- `format-number()`: an exponent in the picture (`0.00e0`), and
+  `exponent-separator` on `xsl:decimal-format`. Case
+  `format-number-exponent`.
+- XSLT: a decimal format in a namespace (`name="f:de"`, or an EQName);
+  `format-number()` resolves the prefix with the namespaces of the calling
+  expression, also in `xsl:evaluate`. Case `decimal-format-names`.
+- `xsl:number`: numbers above 2147483647, of any size (case
+  `number-large`), the digits of every decimal digit family (Unicode 6.2) and
+  the Greek alpha as format token, and every other token of ASCII letters and
+  digits (`ii`, `b`, `wW`), of which the first character counts (cases
+  `number-tokens` and `number-greek`). `format-integer()` takes the Greek
+  alpha too. All were rejected as unsupported before.
+- `format-date()`, `format-dateTime()` and `format-time()`: the modifier
+  `t` (`[Z00:00t]` gives `Z` for UTC), a modifier without a format token
+  (`[Do]`), letters after a digit (`[D1w]`) and a separator other than
+  the colon in a time zone (`[Z00.00]`). Case `format-date-modifiers`.
 
 - XSLT: `node-set()` of EXSLT (`http://exslt.org/common`) and MSXML
   (`urn:schemas-microsoft-com:xslt`), which stylesheets for XSLT 1.0
@@ -174,6 +190,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XSLT: the base URI and `document-uri()` of a file whose name has a
   space, read by `doc()` or `document()` through a relative reference,
   have `%20`.
+- `format-number()`: grouping separators were repeated to the left also
+  when the picture leaves a place of them out: `0000,000` gave
+  `123,456,789` instead of `123456,789`. Case `format-number-regular`.
+- `format-date()` and its siblings: a roman numeral is padded with
+  spaces to a minimum width (`[MI,4]`), and the maximum width cuts a year
+  written in roman numerals to its last decimal digits (`[YI,2-2]`: 2003 is `III`); the calendar (`[C]`) is neither
+  cut nor padded; a time zone has two hour digits at most (`[Z00000]`
+  gave `+00100`). Case `format-date-modifiers`.
+- `xsl:number ordinal` with a format token such as `2` wrote the ordinal
+  suffix; it is written for tokens that start with `0`, `1`, `x` or `X`,
+  as Saxon does, up to the Int64 range (case `number-tokens`).
 - XSLT: `key()` compared integers and decimals as `xs:double`, so with
   `use="xs:integer(.)"` numbers of more than 15 digits that differ only
   at the end (an SSCC) were found for each other. Two integers or
@@ -262,8 +289,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   between the tokens (`format="§ 1"`, `"«1–a»"`, `"1°"`), and the error had
   no code. Such characters are punctuation of the format now, as the
   ASCII ones (case `tests/data/xslt/number-format-punctuation`, checked
-  with Saxon). Only a format token of letters or digits outside ASCII
-  (Greek, Arabic-Indic digits) is still unsupported; the error is
+  with Saxon). The error of a format token that is still unsupported is
   `FOER0000` with the position of the instruction.
 
 - Documentation: the README now says that a file that cannot be opened
