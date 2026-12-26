@@ -47,6 +47,12 @@
   files) are deleted at the end of the call, also after an error; the
   cross-check prints only names and verdicts of these files.
 
+  rules (not in the default list) runs tools/rules-crosscheck.py there with
+  the same Java and jar: the rule sets of phive-rules (downloaded there
+  into tests\data\phive-suite) with Saxon and with the helper. Back comes
+  build/rules-crosscheck/results.txt; to look at a difference, run the
+  tool here with --filter.
+
   bench (not in the default list, and only alone: the times need an idle
   machine) runs tools/bench.py there with the stored times of that machine
   in D:\AI-Work\landrix-xml-bench-times.json (outside the work tree, so
@@ -60,6 +66,7 @@
   ./tools/x86-suites.ps1 crosscheck -Config xrechnung
   ./tools/x86-suites.ps1 crosscheck -Local     # also tests/data/local/zugferd
   ./tools/x86-suites.ps1 crosscheck -Jar D:/path/validator-1.6.3-standalone.jar   # first call
+  ./tools/x86-suites.ps1 rules
   ./tools/x86-suites.ps1 bench
 #>
 param(
@@ -107,6 +114,9 @@ $Known = [ordered]@{
                    SetsOption = $false; Back = @('build/xslt-crosscheck'); Baseline = $null
                    # each job a Saxon JVM (the validator besides): fewer than threads
                    MaxJobs = 12 }
+  'rules'     = @{ Helper = 'LandrixXmlXsltRun'
+                   Args = "tools\rules-crosscheck.py --java $RemoteJava --jar $RemoteJar"; Jobs = $true
+                   SetsOption = $false; Back = @('build/rules-crosscheck/results.txt'); Baseline = $null }
   'bench'     = @{ Helper = @('LandrixXmlPerf', 'LandrixXmlQt3', 'LandrixXmlXsltRun', 'LandrixXmlKosit')
                    Args = 'tools\bench.py --times D:\AI-Work\landrix-xml-bench-times.json'; Jobs = $false
                    SetsOption = $false; Back = @(); Baseline = $null; Build = $true }
@@ -210,9 +220,9 @@ try {
   }
   $locked = $true
 
-  # the validator jar of the cross-check, outside the work tree: copied
+  # the validator jar of the cross-checks, outside the work tree: copied
   # once, after checking it here (the cross-check checks it there again)
-  if ($list -contains 'crosscheck') {
+  if ($list -contains 'crosscheck' -or $list -contains 'rules') {
     $code = Invoke-Remote "if exist $RemoteJar (exit 0) else (exit 3)"
     if ($code -eq 3) {
       if ($Jar -eq '' -or -not (Test-Path -LiteralPath $Jar -PathType Leaf)) {

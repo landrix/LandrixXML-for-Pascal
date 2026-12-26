@@ -113,3 +113,7 @@ tests/data/xsts-suite/
 
 # Unicode NormalizationTest.txt (downloaded by tools/fetch-unicode-tests.py)
 tests/data/unicode-suite/
+
+# Rule sets and samples of phax/phive-rules (downloaded by tools/rules-crosscheck.py)
+tests/data/phive-suite/
+tests/data/phive-suite.part/

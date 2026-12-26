@@ -3106,6 +3106,17 @@ Differences from Xerces, also on purpose:
   document with a schema error, one that is not well-formed (a
   processing error) and one no scenario matches: all equal. It needs
   Java and the validator jar.
+- `tools/rules-crosscheck.py` runs the business rules of other invoice
+  and order formats, compiled Schematron collected by
+  [phive-rules](https://github.com/phax/phive-rules) (pinned commit,
+  downloaded and not part of this repository), on the sample documents
+  that come with them, with Saxon and with the XSLT units: Peppol (also
+  PINT and national rules), EN 16931, ZUGFeRD and Factur-X, XRechnung,
+  EHF, CIUS-RO, CIUS-PT, NLCIUS, OIOUBL, ZATCA and others, 551
+  stylesheets with up to 12 documents each. Of 5,795 runs 5,762 give
+  the same output byte for byte and 21 end with the same error code; the
+  other 12 are the one stylesheet that does not run here, the Turkish
+  UBL-TR rules (they use the namespace axis).
 - The XSLT cases in `tests/data/xslt` hold the output (or the error
   code) of Saxon HE for each stylesheet, generated with
   `tools/gen-xslt-testdata.py` (a case that starts with an initial

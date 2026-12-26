@@ -8,7 +8,8 @@ new baseline).
 
 The pins are read from the scripts that use them:
   commits   run-qt3.py (w3c/qt3tests), run-xslt-tests.py (w3c/xslt30-test),
-            run-xsts.py (w3c/xsdtests), xslt-crosscheck.py (Peppol examples)
+            run-xsts.py (w3c/xsdtests), xslt-crosscheck.py (Peppol examples),
+            rules-crosscheck.py (phax/phive-rules)
   releases  GitHub release downloads in run-kosit-suite.py,
             xslt-crosscheck.py and gen-schematron-rules.py
   other     the W3C XML conformance archive (run-xmlconf.py), the
@@ -53,6 +54,7 @@ COMMIT_PINS = [
     ("run-xslt-tests.py", r'^COMMIT = "([0-9a-f]{40})"', "w3c/xslt30-test"),
     ("run-xsts.py", r'^COMMIT = "([0-9a-f]{40})"', "w3c/xsdtests"),
     ("xslt-crosscheck.py", r'OpenPEPPOL/peppol-bis-invoice-3/"\s*"([0-9a-f]{40})/', "OpenPEPPOL/peppol-bis-invoice-3"),
+    ("rules-crosscheck.py", r'^COMMIT = "([0-9a-f]{40})"', "phax/phive-rules"),
 ]
 RELEASE_SCRIPTS = ["run-kosit-suite.py", "xslt-crosscheck.py", "gen-schematron-rules.py"]
 RELEASE_URL = re.compile(r'https://github\.com/([\w.-]+/[\w.-]+)/releases/download/(?:"\s*")?([^/"]+)/')
