@@ -14,9 +14,10 @@
   (let, the functions of 3.0/3.1 that Saxon runs; see the README). What
   is not supported is rejected with the XPath error code and the
   position, when the expression is compiled or, for some function
-  arguments (format pictures), when it is evaluated; never ignored. The only collation is
-  the code point collation; a collation argument naming another gives
-  FOCH0002.
+  arguments (format pictures), when it is evaluated; never ignored. The
+  collations are the code point collation and, in the profile xppSaxon,
+  html-ascii-case-insensitive (F&O 3.1); a collation argument naming
+  another gives FOCH0002.
 
   Names in the expression are resolved when it is compiled, with the
   namespaces of the static context: an unprefixed element name test is
@@ -164,7 +165,11 @@ type
     LandrixXmlXPathFunctionItemKinds); it has no string value and no
     effective boolean value. xikMap and xikArray are the maps and arrays
     of XPath 3.1 (profile xppSaxon), function items too: a map has no
-    typed value, an array's is that of its members. }
+    typed value, an array's is that of its members. Of XML Schema 1.1
+    (profile xppSaxon): xikDateTimeStamp, a type derived from xs:dateTime;
+    xikError (xs:error, the type no value has) and the list types
+    xikNMTOKENS, xikIDREFS and xikENTITIES only label the type of a cast
+    (their values are sequences of items of the member type). }
   TLandrixXmlXPathItemKind = (xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikBoolean, xikInteger,
     xikDecimal, xikDouble, xikDate, xikDateTime, xikTime, xikFloat, xikAnyAtomic, xikNone,
     xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte, xikNonNegativeInteger,
@@ -172,7 +177,7 @@ type
     xikNormalizedString, xikToken, xikLanguage, xikNMTOKEN, xikName, xikNCName, xikID, xikIDREF, xikENTITY,
     xikDuration, xikYearMonthDuration, xikDayTimeDuration,
     xikGYearMonth, xikGYear, xikGMonthDay, xikGDay, xikGMonth, xikHexBinary, xikBase64Binary, xikQName,
-    xikNumeric, xikFunction, xikMap, xikArray);
+    xikNumeric, xikFunction, xikMap, xikArray, xikDateTimeStamp, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES);
 
 const
   { The kinds of the items that are neither nodes nor atomic values: the
@@ -345,7 +350,8 @@ type
     xfnRandomNumberGenerator,
     { XPath 3.0 and 3.1: the functions added last }
     xfnApply, xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables,
-    xfnElementWithId, xfnCollationKey, xfnParseIetfDate, xfnUriCollection
+    xfnElementWithId, xfnCollationKey, xfnParseIetfDate, xfnUriCollection,
+    xfnXsDateTimeStamp, xfnXsError, xfnXsNMTOKENS, xfnXsIDREFS, xfnXsENTITIES
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -412,6 +418,7 @@ type
     FUnknownCallCode: TLandrixXmlUtf8;
     FDefaultElementNamespace: TLandrixXmlUtf8;
     FBaseUri: TLandrixXmlUtf8;
+    FDefaultCollation: TLandrixXmlUtf8;
     FPrefixes: TLandrixXmlUtf8Array;
     FUris: TLandrixXmlUtf8Array;
     FVariables: TLandrixXmlUtf8Array;
@@ -482,6 +489,12 @@ type
       make. Every expression keeps the base URI it was compiled with (a
       function item too, wherever it is called). }
     property BaseUri: TLandrixXmlUtf8 read FBaseUri write FBaseUri;
+    { The default collation, an absolute URI ('' unless set: the code
+      point collation): of the comparison operators on strings and of the
+      functions that take a collation, where the call has none. Compiling
+      raises FOCH0002 for a collation LandrixXmlXPathCollationKnown does
+      not know. }
+    property DefaultCollation: TLandrixXmlUtf8 read FDefaultCollation write FDefaultCollation;
   end;
 
   { Undocumented, for the evaluator: the compiled form of an expression,
@@ -506,6 +519,7 @@ type
       uses fn:function-lookup }
     FUserFunctions: TLandrixXmlXPathUserFunctions;
     FBaseUri: TLandrixXmlUtf8;
+    FIgnoreCase: Boolean;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
     function GetNodeCount: Integer;
     { called once, after an interface holds the object: a failed compile
@@ -518,9 +532,11 @@ type
       evaluator calls a function item of a built-in function through it.
       The namespaces, the default element namespace and the user
       functions are those of Namespaces (shared with it; nil: xml, xs and
-      fn), the static base URI is BaseUri. Ref holds the result. }
+      fn), the static base URI is BaseUri, IgnoreCase the default
+      collation. Ref holds the result. }
     class function CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer; Profile: TLandrixXmlXPathProfile;
-      Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8; out Ref: IInterface): TLandrixXmlXPathCode;
+      Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8; IgnoreCase: Boolean;
+      out Ref: IInterface): TLandrixXmlXPathCode;
     { The namespaces of the static context when the expression was compiled
       (xml, xs and fn included); a cast to xs:QName resolves its prefix
       with them. False if Prefix is not bound. }
@@ -560,6 +576,9 @@ type
     property DefaultElementNamespace: TLandrixXmlUtf8 read FDefaultElementNamespace;
     { the static context's static base URI when compiled }
     property BaseUri: TLandrixXmlUtf8 read FBaseUri;
+    { the static context's default collation when compiled: True for
+      html-ascii-case-insensitive, False for the code point collation }
+    property IgnoreCase: Boolean read FIgnoreCase;
   end;
 
   { A compiled expression; immutable, usable from several threads. The
@@ -601,6 +620,21 @@ type
     property XPath10Compatible: Boolean read GetXPath10Compatible;
     property DefaultElementNamespace: TLandrixXmlUtf8 read GetDefaultElementNamespace;
   end;
+
+const
+  { the collations: the code point collation, and the one of XPath 3.1
+    (profile xppSaxon) that takes the ASCII letters a to z for A to Z }
+  LandrixXmlXPathCodepointCollation = 'http://www.w3.org/2005/xpath-functions/collation/codepoint';
+  LandrixXmlXPathHtmlAsciiCollation =
+    'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive';
+
+{ Whether Profile has the collation Uri (absolute); IgnoreCase: it is
+  html-ascii-case-insensitive. }
+function LandrixXmlXPathCollationKnown(const Uri: TLandrixXmlUtf8; Profile: TLandrixXmlXPathProfile;
+  out IgnoreCase: Boolean): Boolean;
+{ S as html-ascii-case-insensitive compares it (F&O 3.1 section 5.3.4):
+  two strings compare as their forms do by code points. As long as S. }
+function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
 
 { The error code of a QName as ELandrixXmlXPathError.XPathCode holds it:
   LocalName in the W3C error namespace, else Q, NamespaceUri in curly
@@ -935,7 +969,12 @@ const
     (Name: 'element-with-id'; Xs: False),
     (Name: 'collation-key'; Xs: False),
     (Name: 'parse-ietf-date'; Xs: False),
-    (Name: 'uri-collection'; Xs: False)
+    (Name: 'uri-collection'; Xs: False),
+    (Name: 'dateTimeStamp'; Xs: True),
+    (Name: 'error'; Xs: True),
+    (Name: 'NMTOKENS'; Xs: True),
+    (Name: 'IDREFS'; Xs: True),
+    (Name: 'ENTITIES'; Xs: True)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -945,7 +984,29 @@ const
     'unsignedLong', 'unsignedInt', 'unsignedShort', 'unsignedByte', 'positiveInteger',
     'normalizedString', 'token', 'language', 'NMTOKEN', 'Name', 'NCName', 'ID', 'IDREF', 'ENTITY',
     'duration', 'yearMonthDuration', 'dayTimeDuration', 'gYearMonth', 'gYear', 'gMonthDay', 'gDay', 'gMonth',
-    'hexBinary', 'base64Binary', 'QName', 'numeric', '', '', '');
+    'hexBinary', 'base64Binary', 'QName', 'numeric', '', '', '', 'dateTimeStamp', 'error', 'NMTOKENS', 'IDREFS',
+    'ENTITIES');
+  { the types only the Saxon profile (XPath 3.1, XML Schema 1.1) has, and
+    those of them no sequence type can name }
+  XPath31Types = [xikNumeric, xikDateTimeStamp, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES];
+  ListTypes = [xikNMTOKENS, xikIDREFS, xikENTITIES];
+
+function LandrixXmlXPathCollationKnown(const Uri: TLandrixXmlUtf8; Profile: TLandrixXmlXPathProfile;
+  out IgnoreCase: Boolean): Boolean;
+begin
+  IgnoreCase := (Profile <> xppXPath20) and (Uri = LandrixXmlXPathHtmlAsciiCollation);
+  Result := IgnoreCase or (Uri = LandrixXmlXPathCodepointCollation);
+end;
+
+function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  Result := S;
+  for I := 1 to Length(S) do
+    if S[I] in ['a'..'z'] then
+      Result[I] := AnsiChar(Ord(S[I]) - 32);
+end;
 
 function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
 begin
@@ -2542,20 +2603,28 @@ end;
 procedure TParser.ParseSingleType(Node: Integer);
 var
   Uri, Local: TLandrixXmlUtf8;
+  Unknown: string;
 begin
-  if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
+  { an unknown type has an error code of its own since XPath 3.1 }
+  Unknown := 'XQST0052';
+  if FContext.Profile = xppXPath20 then
+    Unknown := 'XPST0051';
+  if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) or
+    (FContext.Profile <> xppXPath20) and NextIsSymbol('(') then
     Error('an atomic type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
   if Uri <> LandrixXmlXPathSchemaNamespace then
-    ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
+    ErrorCode(Unknown, 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
   FNodes[Node].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
-  if (FNodes[Node].AtomicType = xikNumeric) and (FContext.Profile = xppXPath20) then
+  if (FNodes[Node].AtomicType in XPath31Types) and (FContext.Profile = xppXPath20) then
     ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '" (XPath 3.1)',
       FToken.Position);
-  if (FNodes[Node].AtomicType = xikAnyAtomic) or (Local = 'NOTATION') then
+  { xs:anySimpleType: XPST0080 since XPath 3.0 }
+  if (FNodes[Node].AtomicType = xikAnyAtomic) or (Local = 'NOTATION') or
+    (Local = 'anySimpleType') and (FContext.Profile <> xppXPath20) then
     ErrorCode('XPST0080', 'cannot cast to "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
   if FNodes[Node].AtomicType = xikNone then
-    ErrorCode('XPST0051', 'the type "' + LandrixXmlUtf8ToString(FToken.Text) + '" is not supported here',
+    ErrorCode(Unknown, 'the type "' + LandrixXmlUtf8ToString(FToken.Text) + '" is not supported here',
       FToken.Position);
   Next;
   if IsSymbol('?') then
@@ -2724,9 +2793,9 @@ begin
       ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '"', Position);
     T.Kind := xtkAtomic;
     T.AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
-    if (T.AtomicType = xikNumeric) and (FContext.Profile = xppXPath20) then
+    if (T.AtomicType in XPath31Types) and (FContext.Profile = xppXPath20) then
       ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '" (XPath 3.1)', Position);
-    if (T.AtomicType = xikNone) and (Local <> 'NOTATION') then
+    if (T.AtomicType = xikNone) and (Local <> 'NOTATION') or (T.AtomicType in ListTypes) then
       ErrorCode('XPST0051', 'the type "' + LandrixXmlUtf8ToString(Name) + '" is not supported here', Position);
     Next;
   end;
@@ -2903,7 +2972,8 @@ begin
     Error('a type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
   if (Uri <> LandrixXmlXPathSchemaNamespace) or not (KnownTypeName(Local) or
-    (Local = 'numeric') and (FContext.Profile <> xppXPath20)) then
+    ((Local = 'numeric') or (Local = 'dateTimeStamp') or (Local = 'error')) and
+    (FContext.Profile <> xppXPath20)) then
     ErrorCode('XPST0008', 'unknown type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
   T.ContentType := Local;
   Next;
@@ -3718,7 +3788,7 @@ const
     xfnFormatNumber, xfnFormatInteger, xfnFormatDate, xfnFormatTime, xfnFormatDateTime, xfnParseXml,
     xfnParseXmlFragment, xfnJsonToXml,
     { constants here: the default language, no environment variables,
-      the code point collation as the only one }
+      the default collation of the expression }
     xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables, xfnCollationKey];
 
 { The reference to the built-in function Uri:Local#Arity of Profile:
@@ -3758,7 +3828,7 @@ begin
         depends on the rest of the dynamic context (the time, the
         implicit time zone in comparisons, the documents) takes that and
         is marked xffVolatile; one that depends on the static context
-        only (namespaces, the codepoint collation, the base URI, the
+        only (namespaces, the default collation, the base URI, the
         decimal formats) is valid everywhere, and so is current#0, whose
         call always fails (XTDE1360) }
       if xfpFocusDependent in Signatures[Row].Properties then
@@ -4164,6 +4234,11 @@ begin
   if not LandrixXmlValidateUtf8(Text, Bad) then
     raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'XPST0003', 'the expression is not UTF-8 (byte ' +
       IntToStr(Bad) + ')', 0, 0);
+  FIgnoreCase := False;
+  if (Context <> nil) and (Context.DefaultCollation <> '') and
+    not LandrixXmlXPathCollationKnown(Context.DefaultCollation, Context.Profile, FIgnoreCase) then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'FOCH0002', 'the default collation ' +
+      LandrixXmlUtf8ToString(Context.DefaultCollation) + ' is not supported', 0, 0);
   FText := Text;
   FSerial := LandrixXmlXPathNextSerial;
   P := TParser.Create(Text, Context);
@@ -4188,7 +4263,7 @@ end;
 
 class function TLandrixXmlXPathCode.CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   Profile: TLandrixXmlXPathProfile; Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8;
-  out Ref: IInterface): TLandrixXmlXPathCode;
+  IgnoreCase: Boolean; out Ref: IInterface): TLandrixXmlXPathCode;
 var
   I: Integer;
   Defaults: TLandrixXmlXPathStaticContext;
@@ -4229,6 +4304,7 @@ begin
   C.FSerial := 0;
   C.FIsCall := True;
   C.FBaseUri := BaseUri;
+  C.FIgnoreCase := IgnoreCase;
   SetLength(C.FNodes, Arity + 1);
   InitNode(0, xakFunction);
   C.FNodes[0].Op := Ord(Id);

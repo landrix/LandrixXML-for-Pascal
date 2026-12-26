@@ -19,7 +19,7 @@
   and the overlay tools/xpath-signatures-overlay.txt. }
 
 const
-  SignatureCount = 322;
+  SignatureCount = 328;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -311,7 +311,9 @@ const
       FirstParam: 177; ResultType: 'xs:time?'; Properties: []),
     (Id: xfnDateTime; Profiles: [xppXPath20, xppSaxon]; Arity: 2; Variadic: False; FirstParam: 179;
       ResultType: 'xs:dateTime?'; Properties: []),
-    (Id: xfnCurrentDateTime; Profiles: [xppXPath20, xppSaxon]; Arity: 0; Variadic: False; FirstParam: 181;
+    (Id: xfnCurrentDateTime; Profiles: [xppSaxon]; Arity: 0; Variadic: False; FirstParam: 181;
+      ResultType: 'xs:dateTimeStamp'; Properties: [xfpContextDependent]),
+    (Id: xfnCurrentDateTime; Profiles: [xppXPath20]; Arity: 0; Variadic: False; FirstParam: 181;
       ResultType: 'xs:dateTime'; Properties: [xfpContextDependent]),
     (Id: xfnCurrentDate; Profiles: [xppXPath20, xppSaxon]; Arity: 0; Variadic: False; FirstParam: 181;
       ResultType: 'xs:date'; Properties: [xfpContextDependent]),
@@ -664,10 +666,20 @@ const
     (Id: xfnUriCollection; Profiles: [xppSaxon]; Arity: 0; Variadic: False; FirstParam: 441;
       ResultType: 'xs:anyURI*'; Properties: [xfpContextDependent]),
     (Id: xfnUriCollection; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 441;
-      ResultType: 'xs:anyURI*'; Properties: [xfpContextDependent])
+      ResultType: 'xs:anyURI*'; Properties: [xfpContextDependent]),
+    (Id: xfnXsDateTimeStamp; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 442;
+      ResultType: 'xs:dateTimeStamp?'; Properties: []),
+    (Id: xfnXsError; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 443;
+      ResultType: 'xs:error?'; Properties: []),
+    (Id: xfnXsNMTOKENS; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 444;
+      ResultType: 'xs:NMTOKEN*'; Properties: []),
+    (Id: xfnXsIDREFS; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 445;
+      ResultType: 'xs:IDREF*'; Properties: []),
+    (Id: xfnXsENTITIES; Profiles: [xppSaxon]; Arity: 1; Variadic: False; FirstParam: 446;
+      ResultType: 'xs:ENTITY*'; Properties: [])
   );
 
-  SignatureParamCount = 442;
+  SignatureParamCount = 447;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1110,7 +1122,12 @@ const
     (Name: 'key'; SequenceType: 'xs:string'; ContextDefault: False),
     (Name: 'collation'; SequenceType: 'xs:string'; ContextDefault: False),
     (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
-    (Name: 'arg'; SequenceType: 'xs:string?'; ContextDefault: False)
+    (Name: 'arg'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1119,11 +1136,12 @@ const
     80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
     103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
     122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 140, 142,
-    144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 164,
-    165, 166, 167, 169, 171, 172, 173, 174, 175, 176, 181, 182, 183, 184, 186, 188, 190, 191, 192,
-    195, 197, 200, 201, 203, 207, 209, 211, 213, 215, 217, 219, 220, 221, 223, 225, 226, 227, 229,
-    231, 233, 234, 235, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251,
-    252, 253, 254, 255, 256, 257, 258, 259, 262, 263, 265, 266, 267, 268, 269, 270, 271, 272, 273,
-    274, 275, 276, 277, 278, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 295,
-    297, 299, 301, 303, 305, 307, 309, 311, 312, 313, 314, 315, 317, 319, 320
+    144, 145, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 165,
+    166, 167, 168, 170, 172, 173, 174, 175, 176, 177, 182, 183, 184, 185, 187, 189, 191, 192, 193,
+    196, 198, 201, 202, 204, 208, 210, 212, 214, 216, 218, 220, 221, 222, 224, 226, 227, 228, 230,
+    232, 234, 235, 236, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252,
+    253, 254, 255, 256, 257, 258, 259, 260, 263, 264, 266, 267, 268, 269, 270, 271, 272, 273, 274,
+    275, 276, 277, 278, 279, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 296,
+    298, 300, 302, 304, 306, 308, 310, 312, 313, 314, 315, 316, 318, 320, 321, 323, 324, 325, 326,
+    327
   );

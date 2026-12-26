@@ -113,10 +113,16 @@ saxon	fn:element-with-id
 saxon	fn:collation-key
 saxon	fn:parse-ietf-date
 saxon	fn:uri-collection
+saxon	xs:dateTimeStamp
+saxon	xs:error
+saxon	xs:NMTOKENS
+saxon	xs:IDREFS
+saxon	xs:ENTITIES
 
 # XPath 2.0 signatures that differ from F&O 3.1
 xpath20	fn:string-join#2	arg1;arg2	xs:string*;xs:string	xs:string	-
 xpath20	fn:error#1	code	xs:QName	none	nondeterministic
+xpath20	fn:current-dateTime#0	-	-	xs:dateTime	context-dependent
 xpath20	fn:collection#0	-	-	node()*	context-dependent
 xpath20	fn:collection#1	arg	xs:string?	node()*	context-dependent
 
@@ -150,9 +156,10 @@ props	fn:random-number-generator#1	context-dependent;higher-order
 # section 3.1.1 has no default
 nodefault	fn:error#3
 
-# xs:dateTimeStamp (F&O 3.1) is not a type of this library; the value is an
-# xs:dateTime with a timezone
-result	fn:current-dateTime#0	xs:dateTime
+# the list types: a sequence of the member type
+result	xs:NMTOKENS#1	xs:NMTOKEN*
+result	xs:IDREFS#1	xs:IDREF*
+result	xs:ENTITIES#1	xs:ENTITY*
 
 # the XSLT functions (their properties from the function catalog of XSLT 3.0)
 extra	fn:current#0	-	-	item()	context-dependent;focus-dependent

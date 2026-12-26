@@ -979,6 +979,9 @@ castable/castable-001 pass
 castable/castable-002 pass
 castable/castable-003 pass
 castable/castable-004 pass
+castable/castable-007 pass
+castable/castable-008 pass
+castable/castable-009 pass
 catalog/catalog-002 pass
 catalog/catalog-003 pass
 catalog/catalog-006b pass
@@ -1046,6 +1049,7 @@ choose/choose-1101 pass
 choose/choose-1201 pass
 choose/choose-1202 pass
 choose/choose-1203 pass
+choose/choose-1204 pass
 choose/choose-1301 pass
 choose/choose-1401 pass
 choose/choose-1501 pass
@@ -2408,6 +2412,7 @@ for-each-group/for-each-group-064 pass
 for-each-group/for-each-group-065 pass
 for-each-group/for-each-group-066 pass
 for-each-group/for-each-group-067 pass
+for-each-group/for-each-group-068 pass
 for-each-group/for-each-group-069 pass
 for-each-group/for-each-group-070 pass
 for-each-group/for-each-group-071 pass
@@ -2675,6 +2680,7 @@ function/function-1301 pass
 function/function-1401 pass
 function/function-1501 pass
 function/function-1601 pass
+function/function-1901 pass
 function/function-2001 pass
 function/function-2101 pass
 function/function-2102 pass
@@ -5072,6 +5078,7 @@ regex-syntax/regex-syntax-0052 pass
 regex-syntax/regex-syntax-0053 pass
 regex-syntax/regex-syntax-0054 pass
 regex-syntax/regex-syntax-0055 pass
+regex-syntax/regex-syntax-0056a pass
 regex-syntax/regex-syntax-0057 pass
 regex-syntax/regex-syntax-0058 pass
 regex-syntax/regex-syntax-0059 pass
@@ -5101,6 +5108,7 @@ regex-syntax/regex-syntax-0082 pass
 regex-syntax/regex-syntax-0083 pass
 regex-syntax/regex-syntax-0084 pass
 regex-syntax/regex-syntax-0085 pass
+regex-syntax/regex-syntax-0086a pass
 regex-syntax/regex-syntax-0087 pass
 regex-syntax/regex-syntax-0088 pass
 regex-syntax/regex-syntax-0089 pass
@@ -5116,6 +5124,7 @@ regex-syntax/regex-syntax-0098 pass
 regex-syntax/regex-syntax-0099 pass
 regex-syntax/regex-syntax-0100 pass
 regex-syntax/regex-syntax-0101 pass
+regex-syntax/regex-syntax-0102a pass
 regex-syntax/regex-syntax-0103 pass
 regex-syntax/regex-syntax-0104 pass
 regex-syntax/regex-syntax-0105 pass
@@ -6558,6 +6567,7 @@ shadow/shadow-004 pass
 shadow/shadow-005 pass
 shadow/shadow-006 pass
 shadow/shadow-007 pass
+shadow/shadow-008 pass
 snapshot/snapshot-0105 pass
 sort/sort-001 pass
 sort/sort-002 pass
@@ -6968,7 +6978,7 @@ tunnel/tunnel-0406 pass
 tunnel/tunnel-0501 pass
 type-available/type-available-0146 pass
 type-available/type-available-0150 pass
-type-available/type-available-0151 pass
+type-available/type-available-0151a pass
 type/type-0116 pass
 type/type-0117 pass
 type/type-0118 pass

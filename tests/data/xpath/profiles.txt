@@ -103,3 +103,12 @@ count(abs(?))	error XPST0003	xs:integer 1	partial function application is XPath 
 count(tokenize(' a b '))	error XPST0017	xs:integer 2	tokenize with one argument is XPath 3.1
 count(data())	error XPST0017	xs:integer 1	data with no argument is XPath 3.0
 count(sort((2, 1)))	error XPST0017	xs:integer 2	sort is XPath 3.1
+compare('A', 'a', 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')	error FOCH0002	xs:integer 0	html-ascii-case-insensitive is a collation of F&O 3.1
+xs:dateTimeStamp('2026-12-23T10:00:00Z') castable as xs:dateTime	error XPST0017	xs:boolean true	xs:dateTimeStamp is a type of XML Schema 1.1
+current-dateTime() instance of xs:dateTimeStamp	error XPST0051	xs:boolean true	the same as a sequence type
+count(xs:error(()))	error XPST0017	xs:integer 0	xs:error is a type of XML Schema 1.1
+count('a b' cast as xs:NMTOKENS)	error XPST0051	xs:integer 2	XPath 3.0 casts to the list types
+'a' cast as xs:anySimpleType	error XPST0051	error XPST0080	XPath 3.1 has a code of its own for a cast to xs:anySimpleType
+'a' cast as xs:anyType	error XPST0051	error XQST0052	the same for a type that is no simple type
+xs:date('0000-01-01')	error FORG0001	xs:date 0000-01-01	XML Schema 1.1 has the year 0
+xs:date('0001-01-01') - xs:dayTimeDuration('P1D')	xs:date -0001-12-31	xs:date 0000-12-31	the same in date arithmetic

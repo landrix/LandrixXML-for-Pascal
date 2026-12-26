@@ -1,0 +1,91 @@
+# compare('ABC','abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer 0
+# compare('_','a','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer 1
+# compare('_','A','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer 1
+# compare('_','Z','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer 1
+# compare('Ä','ä','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer -1
+# contains('xABCy','abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# starts-with('ABCd','abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# ends-with('xABC','bc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# substring-before('xxABCy','abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string xx
+# substring-after('xxABCyZ','abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string yZ
+# index-of(('a','A','b'),'a','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer 1
+xs:integer 2
+# distinct-values(('a','A','b','B',1),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string a
+xs:string b
+xs:integer 1
+# deep-equal('A','a','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# deep-equal(parse-xml('<a x="Q">T<b>U</b></a>'),parse-xml('<a x="q">t<b>u</b></a>'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# deep-equal(parse-xml('<A/>'),parse-xml('<a/>'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean false
+# deep-equal(parse-xml('<a><?p X?></a>')/a/node(),parse-xml('<a><?p x?></a>')/a/node(),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# deep-equal([1,'A'],[1,'a'],'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# deep-equal(map{'k':'A'},map{'k':'a'},'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# deep-equal(map{'K':'A'},map{'k':'a'},'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean false
+# min(('b','A','a'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string A
+# max(('b','B','a'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string b
+# max(('B','b','a'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string B
+# min(('_','A','a'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string A
+# sort(('b','A','a','C'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string A
+xs:string a
+xs:string b
+xs:string C
+# array:sort(['b','A','a','C'],'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+array
+# sort(('b','A','a','C'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive',function($x){$x})
+xs:string A
+xs:string a
+xs:string b
+xs:string C
+# contains-token('x ABC y','abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# collation-key('Abc','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive') eq collation-key('aBC','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# default-collation()
+xs:string http://www.w3.org/2005/xpath-functions/collation/codepoint
+# compare('a','b','http://nope')
+error FOCH0002
+# let $f := compare('ABC', ?, 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive') return $f('abc')
+xs:integer 0
+# contains#3('ABC', 'b', 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# collation-key('b', 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive') gt collation-key('A', 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# function-lookup(QName('http://www.w3.org/2005/xpath-functions','index-of'),3)(('a','A'),'A','http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:integer 1
+xs:integer 2
+# codepoint-equal('a','A')
+xs:boolean false
+# deep-equal(('a',1,xs:anyURI('B')),('A',1,'b'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:boolean true
+# distinct-values(('ä','Ä','x','X'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string ä
+xs:string Ä
+xs:string x
+# sort(('a','_','Z','B'),'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive')
+xs:string a
+xs:string B
+xs:string Z
+xs:string _

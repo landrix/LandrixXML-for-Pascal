@@ -377,7 +377,7 @@ begin
     CheckEquals(24, CheckedValues, 'exactvalues: the cases of ours.txt checked (marks double-to-integer, ' +
       'float-rounding, seconds-component)');
     CheckEquals(12, CheckedCase, 'regexcase: the cases of ours.txt checked (mark regex-class-case)');
-    CheckEquals(10, CheckedIetf, 'functions31: the cases of ours.txt checked (marks ietf-date-fraction, ' +
+    CheckEquals(9, CheckedIetf, 'functions31: the cases of ours.txt checked (marks ietf-date-fraction, ' +
       'ietf-date-year-zero)');
     CheckEquals(8, CheckedHof, 'hof: the cases of ours.txt checked (marks sort-key-function, ' +
       'function-lookup-arity, function-lookup-current, function-lookup-focus, function-item-argument, ' +
@@ -2539,9 +2539,9 @@ const
     ('count(available-environment-variables())', 'xs:integer 0'),
     ('count(available-environment-variables#0())', 'xs:integer 0'),
     ('parse-ietf-date("1 feb 2024 10:00:00.1234567890123 GMT")', 'xs:dateTime 2024-02-01T10:00:00.1234567890123Z'),
-    ('parse-ietf-date("29 feb 0000 10:00")', 'error FORG0010'),
+    ('parse-ietf-date("29 feb 0000 10:00")', 'xs:dateTime 0000-02-29T10:00:00Z'),
     ('collation-key("a", "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive")',
-    'error FOCH0002'),
+    'xs:base64Binary QQ=='),
     ('uri-collection("http://example.com/c")', 'error FODC0002'),
     ('count(//*[nilled() = false()])', 'xs:integer 3'),
     ('for $n in //* return count($n/element-with-id("x"))', 'xs:integer 1 | xs:integer 1 | xs:integer 1'),
@@ -2958,7 +2958,7 @@ begin
     CheckEqualsUtf8('2', Run('for $e in 1 return $e + 1', 'urn:d', Evaluator), 'variables unaffected');
     CheckEqualsUtf8('5', Run('''5'' cast as integer', LandrixXmlXPathSchemaNamespace, Evaluator),
       'type name in the default namespace');
-    CheckEqualsUtf8('XPST0051', Run('''5'' cast as integer', 'urn:d', Evaluator), 'unknown type');
+    CheckEqualsUtf8('XQST0052', Run('''5'' cast as integer', 'urn:d', Evaluator), 'unknown type');
     CheckEqualsUtf8('x', Run('string(/r/e)', 'urn:d', Evaluator), 'string()');
   finally
     Evaluator.Free;

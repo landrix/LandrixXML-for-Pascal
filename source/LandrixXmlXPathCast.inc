@@ -199,7 +199,7 @@ begin
 end;
 
 { 24:00:00 is 00:00:00 (of the next day for xs:dateTime). }
-procedure NormalizeMidnight(var D: TLandrixXmlXsdDateTime; Kind: TLandrixXmlXPathItemKind);
+procedure NormalizeMidnight(var D: TLandrixXmlXsdDateTime; Kind: TLandrixXmlXPathItemKind; Xp20: Boolean);
 var
   Days: Integer;
 begin
@@ -226,8 +226,8 @@ begin
     if D.Month > 12 then
     begin
       D.Month := 1;
-      { no year 0 }
-      if D.Year = -1 then
+      { no year 0 in XML Schema 1.0 }
+      if Xp20 and (D.Year = -1) then
         D.Year := 1
       else if D.Year = High(Integer) then
         Fail('FODT0001', 'the year of the date is out of range')
@@ -275,14 +275,17 @@ begin
 end;
 
 { An xs:date, xs:dateTime, xs:time or Gregorian type from its lexical
-  form. }
+  form. The schema type is that of XML Schema 1.0, which has no year
+  0000: outside XPath 2.0 its place is taken by the year 2000, a leap
+  year too. }
 function ParseDateKind(const S: TLandrixXmlUtf8; Kind: TLandrixXmlXPathItemKind; Xp20: Boolean): TLandrixXmlXPathItem;
 var
   T: TLandrixXmlXsdSimpleType;
   V: TLandrixXmlXsdValue;
   E: TLandrixXmlXsdError;
-  Name, Text: TLandrixXmlUtf8;
+  Name, Text, Lexical: TLandrixXmlUtf8;
   D: TLandrixXmlXsdDateTime;
+  YearZero: Boolean;
 begin
   Name := LandrixXmlStringToUtf8(LandrixXmlXPathAtomicTypeName(Kind));
   { the local name after "xs:" }
@@ -293,7 +296,20 @@ begin
   Text := Trimmed(S);
   if (Kind = xikGMonth) and (Length(Text) >= 6) and (Copy(Text, 5, 2) = '--') then
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:gMonth');
-  if not T.Validate(S, V, E) then
+  Lexical := S;
+  YearZero := False;
+  if not Xp20 and (Kind in [xikDate, xikDateTime, xikGYearMonth, xikGYear]) then
+  begin
+    if Copy(Text, 1, 1) = '-' then
+      Delete(Text, 1, 1);
+    YearZero := (Copy(Text, 1, 4) = '0000') and not ((Length(Text) > 4) and (Text[5] in ['0'..'9']));
+    if YearZero then
+    begin
+      Text[1] := '2';
+      Lexical := Text;
+    end;
+  end;
+  if not T.Validate(Lexical, V, E) then
   begin
     if (Kind in [xikDate, xikDateTime, xikGYearMonth, xikGYear]) and TooLargeYear(T, S, Xp20) then
       Fail('FODT0001', 'the year of ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is out of range');
@@ -304,7 +320,9 @@ begin
   { -2^31 is no year of the arithmetic (it has no positive counterpart) }
   if D.Year = Low(Integer) then
     Fail('FODT0001', 'the year of ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is out of range');
-  NormalizeMidnight(D, Kind);
+  if YearZero then
+    D.Year := 0;
+  NormalizeMidnight(D, Kind, Xp20);
   Result := DateItem(Kind, D, DateText(D, Kind));
 end;
 
@@ -816,7 +834,8 @@ end;
   instants as dateTimes (F&O 2.0 10.4.13 to 10.4.17), the missing parts
   from the reference date 1972-12-31 (a leap year, so --02-29 exists);
   the other comparisons are type errors. }
-function CompareGregorian(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Tz: Integer): Integer;
+function CompareGregorian(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Tz: Integer;
+  Xp20: Boolean): Integer;
 
   function Instant(const Item: TLandrixXmlXPathItem): TLandrixXmlDecimal;
   var
@@ -834,7 +853,7 @@ function CompareGregorian(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPath
     D.Hour := 0;
     D.Minute := 0;
     D.Second := LandrixXmlDecimalZero;
-    Result := UtcSeconds(D, xikDateTime, Tz);
+    Result := UtcSeconds(D, xikDateTime, Tz, Xp20);
   end;
 
 begin
@@ -861,6 +880,26 @@ begin
 end;
 function DoubleToInteger(const D: TLandrixXmlDouble): TLandrixXmlDecimal; forward;
 
+{ An xs:dateTimeStamp as the xs:dateTime it is derived from; any other
+  item as it is. }
+function PlainDateTime(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+begin
+  Result := Item;
+  if Result.Kind = xikDateTimeStamp then
+    Result.Kind := xikDateTime;
+end;
+
+function CompareAtomic(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
+  Tz: Integer): Boolean; forward;
+
+{ CompareAtomic for an xs:dateTimeStamp; outside it, without temporaries
+  there }
+function CompareStamp(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
+  Tz: Integer): Boolean;
+begin
+  Result := CompareAtomic(PlainDateTime(A), PlainDateTime(B), Op, Xp20, Tz);
+end;
+
 { Outside CompareAtomic, so that its message is no temporary there }
 procedure FailCompare(AKind, BKind: TLandrixXmlXPathItemKind);
 begin
@@ -881,15 +920,20 @@ begin
   else if (A.Kind = xikBoolean) and (B.Kind = xikBoolean) then
     Order := Ord(ItemBoolean(A)) - Ord(ItemBoolean(B))
   else if (A.Kind in [xikDate, xikDateTime, xikTime]) and (A.Kind = B.Kind) then
-    Order := CompareDates(A, B, Tz)
+    Order := CompareDates(A, B, Tz, Xp20)
   else if (A.Kind in DurationKinds) and (B.Kind in DurationKinds) then
     Order := CompareDurations(A, B, Op)
   else if (A.Kind in GregorianKinds) and (A.Kind = B.Kind) then
-    Order := CompareGregorian(A, B, Op, Tz)
+    Order := CompareGregorian(A, B, Op, Tz, Xp20)
   else if (A.Kind in BinaryKinds) and (A.Kind = B.Kind) then
     Order := CompareBinary(A, B, Op, Xp20)
   else if (A.Kind = xikQName) and (B.Kind = xikQName) then
     Order := CompareQNames(A, B, Op)
+  else if (A.Kind = xikDateTimeStamp) or (B.Kind = xikDateTimeStamp) then
+  begin
+    Result := CompareStamp(A, B, Op, Xp20, Tz);
+    Exit;
+  end
   else
   begin
     FailCompare(A.Kind, B.Kind);
@@ -926,7 +970,7 @@ begin
       case Y.Kind of
         xikBoolean: X := CastTo(X, xikBoolean, Xp20);
         xikDate: X := CastTo(X, xikDate, Xp20);
-        xikDateTime: X := CastTo(X, xikDateTime, Xp20);
+        xikDateTime, xikDateTimeStamp: X := CastTo(X, xikDateTime, Xp20);
         xikTime: X := CastTo(X, xikTime, Xp20);
         xikDuration, xikYearMonthDuration, xikDayTimeDuration, xikGYearMonth .. xikGMonth, xikHexBinary,
         xikBase64Binary:
@@ -949,7 +993,7 @@ begin
       case X.Kind of
         xikBoolean: Y := CastTo(Y, xikBoolean, Xp20);
         xikDate: Y := CastTo(Y, xikDate, Xp20);
-        xikDateTime: Y := CastTo(Y, xikDateTime, Xp20);
+        xikDateTime, xikDateTimeStamp: Y := CastTo(Y, xikDateTime, Xp20);
         xikTime: Y := CastTo(Y, xikTime, Xp20);
         xikDuration, xikYearMonthDuration, xikDayTimeDuration, xikGYearMonth .. xikGMonth, xikHexBinary,
         xikBase64Binary:
@@ -981,11 +1025,60 @@ begin
     Result := CompareAtomic(A, B, Op, Xp20, Tz);
 end;
 
+{ Two strings (or untypedAtomic or anyURI values) as the collation
+  html-ascii-case-insensitive compares them; other pairs stay }
+procedure FoldPair(var A, B: TLandrixXmlXPathItem);
+begin
+  if IsStringLike(A.Kind) and IsStringLike(B.Kind) then
+  begin
+    A.Text := LandrixXmlXPathFoldCase(A.Text);
+    B.Text := LandrixXmlXPathFoldCase(B.Text);
+  end;
+end;
+
+{ ValueCompare where the default collation ignores the case (on copies:
+  the items may belong to a variable) }
+function ValueCompareFolded(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
+  Tz: Integer): Boolean;
+var
+  X, Y: TLandrixXmlXPathItem;
+begin
+  X := A;
+  Y := B;
+  FoldPair(X, Y);
+  Result := ValueCompare(X, Y, Op, Xp20, Tz);
+end;
+
+{ GeneralCompare where the default collation ignores the case }
+function GeneralCompareFolded(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPathCompare;
+  Xp20: Boolean; Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
+var
+  I, J: Integer;
+  X, Y: TLandrixXmlXPathItem;
+begin
+  Result := True;
+  for I := 0 to A.Count - 1 do
+    for J := 0 to B.Count - 1 do
+    begin
+      X := A.Items[I];
+      Y := B.Items[J];
+      FoldPair(X, Y);
+      if ComparePair(X, Y, Op, Xp20, Tz, Expr) then
+        Exit;
+    end;
+  Result := False;
+end;
+
 function GeneralCompare(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPathCompare;
   Xp20: Boolean; Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 var
   I, J: Integer;
 begin
+  if (Expr <> nil) and Expr.IgnoreCase then
+  begin
+    Result := GeneralCompareFolded(A, B, Op, Xp20, Tz, Expr);
+    Exit;
+  end;
   for I := 0 to A.Count - 1 do
     for J := 0 to B.Count - 1 do
       if ComparePair(A.Items[I], B.Items[J], Op, Xp20, Tz, Expr) then
@@ -1129,7 +1222,7 @@ begin
   InitItem(Result, xikDayTimeDuration);
   if DateOperator then
   begin
-    Result := DateArithmetic(A, B, Op);
+    Result := DateArithmetic(A, B, Op, Xp20);
     Exit;
   end;
   if (A.Kind in DurationKinds) and (B.Kind in DurationKinds) then
@@ -1192,6 +1285,11 @@ var
   DA, DB, Q: TLandrixXmlDouble;
   IsInt, Float: Boolean;
 begin
+  if (A0.Kind = xikDateTimeStamp) or (B0.Kind = xikDateTimeStamp) then
+  begin
+    Result := Arithmetic(PlainDateTime(A0), PlainDateTime(B0), Op, Xp20, Tz);
+    Exit;
+  end;
   if (A0.Kind in DurationKinds) or (B0.Kind in DurationKinds) then
   begin
     Result := DurationArithmetic(A0, B0, Op, Xp20);
@@ -1199,7 +1297,7 @@ begin
   end;
   if (A0.Kind in [xikDate, xikDateTime, xikTime]) and (B0.Kind = A0.Kind) and (Op = xpaSubtract) then
   begin
-    Result := DateDifference(A0, B0, Tz);
+    Result := DateDifference(A0, B0, Tz, Xp20);
     Exit;
   end;
   A := NumericOperand(A0, Xp20);
@@ -1651,6 +1749,11 @@ begin
       end;
     Exit;
   end;
+  if (Item.Kind = xikDateTimeStamp) and not (T in [xikDateTimeStamp, xikAnyAtomic]) then
+  begin
+    Result := CastTo(PlainDateTime(Item), T, Xp20);
+    Exit;
+  end;
   { xs:anyURI casts only to strings (and anyURI) }
   StringSource := BasicKind(Item.Kind) in [xikString, xikUntypedAtomic];
   case T of
@@ -1789,6 +1892,21 @@ begin
         else
           NotAllowed;
       end;
+    xikDateTimeStamp:
+      if Item.Kind = xikDateTimeStamp then
+        Result := Item
+      else
+      begin
+        { an xs:dateTime with a time zone }
+        Result := CastTo(Item, xikDateTime, Xp20);
+        if not ItemDateTime(Result).HasTimeZone then
+          Fail('FORG0001', 'the xs:dateTime ' + LandrixXmlUtf8ToString(Result.Text) +
+            ' has no time zone: no xs:dateTimeStamp');
+        Result.Kind := xikDateTimeStamp;
+      end;
+    { a type without values }
+    xikError:
+      Fail('FORG0001', 'no value can be cast to xs:error');
     xikGYearMonth .. xikGMonth:
       if StringSource then
         Result := ParseDateKind(Item.Text, T, Xp20)
@@ -1851,10 +1969,44 @@ begin
   end;
 end;
 
+{ cast as and the constructor functions of xs:NMTOKENS, xs:IDREFS and
+  xs:ENTITIES (F&O 3.1 sections 18.3 and 19.3.6: from a string or untypedAtomic):
+  the items between the white space, at least one, each cast to the
+  member type; any other type T as CastTo has it. }
+function CastToSequence(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind;
+  Xp20: Boolean): TLandrixXmlXPathSequence;
+var
+  Member: TLandrixXmlXPathItemKind;
+  S: TLandrixXmlUtf8;
+  I, Start: Integer;
+begin
+  case T of
+    xikNMTOKENS: Member := xikNMTOKEN;
+    xikIDREFS: Member := xikIDREF;
+    xikENTITIES: Member := xikENTITY;
+  else
+    Result := SingleSeq(CastTo(Item, T, Xp20));
+    Exit;
+  end;
+  if not (BasicKind(Item.Kind) in [xikString, xikUntypedAtomic]) then
+    Fail('XPTY0004', 'cannot cast ' + KindName(Item.Kind) + ' to ' + LandrixXmlXPathAtomicTypeName(T));
+  S := NormalizeSpace(Item.Text);
+  if S = '' then
+    Fail('FORG0001', LandrixXmlXPathAtomicTypeName(T) + ' has at least one item');
+  Result := LandrixXmlXPathEmpty;
+  Start := 1;
+  for I := 1 to Length(S) + 1 do
+    if (I > Length(S)) or (S[I] = ' ') then
+    begin
+      LandrixXmlXPathAppend(Result, CastTo(StringItem(xikString, Copy(S, Start, I - Start)), Member, Xp20));
+      Start := I + 1;
+    end;
+end;
+
 function Castable(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind; Xp20: Boolean): Boolean;
 begin
   try
-    CastTo(Item, T, Xp20);
+    CastToSequence(Item, T, Xp20);
     Result := True;
   except
     on E: ELandrixXmlXPathError do

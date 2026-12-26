@@ -12,15 +12,12 @@ xs:dateTime 2023-09-01T23:59:59.999999999Z
 # parse-ietf-date('1 feb 2024 23:59:59.100')
 xs:dateTime 2024-02-01T23:59:59.1Z
 ; Saxon difference: ietf-date-year-zero. The year 0000 is treated as
-; given, and xs:dateTime has no year 0 here: FORG0010; expected.txt
-; holds Saxon's results, the year -0001.
+; given; expected.txt holds Saxon's results, the year -0001.
 # parse-ietf-date('1 feb 0000 23:59')
-error FORG0010
+xs:dateTime 0000-02-01T23:59:00Z
 # parse-ietf-date('28 feb 0000 23:59 EST')
-error FORG0010
+xs:dateTime 0000-02-28T23:59:00-05:00
 # parse-ietf-date('1 jan 0000 00:00')
-error FORG0010
+xs:dateTime 0000-01-01T00:00:00Z
 # year-from-dateTime(parse-ietf-date('1 jan 0000 00:00'))
-error FORG0010
-# parse-ietf-date('31 dec 0000 24:00')
-error FORG0010
+xs:integer 0

@@ -1346,7 +1346,8 @@ begin
       { whatever the format token and the width (as Saxon) }
       Result := 'Gregorian';
     'E':
-      if D.Year < 0 then
+      { the year 0 of XML Schema 1.1 is 1 BC }
+      if D.Year <= 0 then
         Result := 'BC'
       else
         Result := 'AD';

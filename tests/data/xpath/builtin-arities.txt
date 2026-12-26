@@ -481,3 +481,13 @@ parse-ietf-date	xpath20	-
 parse-ietf-date	saxon	1
 uri-collection	xpath20	-
 uri-collection	saxon	0 1
+xs:dateTimeStamp	xpath20	-
+xs:dateTimeStamp	saxon	1
+xs:error	xpath20	-
+xs:error	saxon	1
+xs:NMTOKENS	xpath20	-
+xs:NMTOKENS	saxon	1
+xs:IDREFS	xpath20	-
+xs:IDREFS	saxon	1
+xs:ENTITIES	xpath20	-
+xs:ENTITIES	saxon	1

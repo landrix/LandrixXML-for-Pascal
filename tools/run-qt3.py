@@ -11,14 +11,15 @@ the profile (tests/data/qt3-baseline.txt, qt3-baseline-saxon.txt).
 Applicability: the dependencies of the test set and of the test case
 must all hold (the tokens of one spec value are alternatives): spec
 XP20 or XP20+ (profile saxon: XP20+, XP30+, XP31 or XP31+), no optional
-feature (profile saxon: higherOrderFunctions), XML 1.0 (fifth edition), XSD 1.0, the normalization forms NFC,
+feature (profile saxon: higherOrderFunctions), XML 1.0 (fifth edition), XSD 1.0 (profile saxon: 1.1), the normalization forms NFC,
 NFD, NFKC and NFKD (not FULLY-NORMALIZED).
 Text resources (unparsed-text, json-doc) are registered with the helper
 under their URI, with the encoding the catalog gives them; so is a file
 that a case names in a string literal as the first argument of one of
 these functions (a URI relative to the test set, its static base URI;
 a file within the suite). Environments
-with schemas, typed sources, collections, collations, a static base URI
+with schemas, typed sources, collections, collations (except
+html-ascii-case-insensitive in the profile saxon), a static base URI
 or decimal formats are not provided.
 
 Assertions: values are checked here from the typed lines the helper
@@ -114,7 +115,7 @@ BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
              "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt")}
 BASELINE = BASELINES["xpath20"]
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "5"
+HARNESS_VERSION = "6"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
@@ -135,7 +136,10 @@ SPECS = SPECS_BY_PROFILE["xpath20"]
 FEATURES_BY_PROFILE = {"xpath20": set(), "saxon": {"higherOrderFunctions"}}
 FEATURES = FEATURES_BY_PROFILE["xpath20"]
 XML_VERSIONS = {"1.0", "1.0:5+"}
-XSD_VERSIONS = {"1.0"}
+# the Saxon profile has the types and the year 0 of XSD 1.1
+HTML_COLLATION = "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"
+XSD_VERSIONS_BY_PROFILE = {"xpath20": {"1.0"}, "saxon": {"1.1"}}
+XSD_VERSIONS = XSD_VERSIONS_BY_PROFILE["xpath20"]
 NORMALIZATION_FORMS = {"NFC", "NFD", "NFKC", "NFKD"}
 
 
@@ -250,6 +254,9 @@ class Environment:
                                            os.path.join(base, ch.get("file"))))
             elif tag == "description" or tag == "created" or tag == "modified":
                 pass
+            elif (tag == "collation" and PROFILE == "saxon" and ch.get("uri") == HTML_COLLATION
+                  and ch.get("default") != "true"):
+                pass                    # built in
             else:
                 self.problem = "environment " + tag
 
@@ -717,7 +724,8 @@ def temporal_key(t, v):
         year, month, day = int(year), int(month), int(day)
         if t == "xs:date":
             hh = mi = ss = "00"
-    if year > 0:
+    if year > 0 or "1.1" in XSD_VERSIONS:
+        # XSD 1.1: with a year 0
         days = days_from_civil(year, month, day)
     else:
         # XSD 1.0 as Xerces and the engine count: no year 0, the year -N as
@@ -2177,10 +2185,11 @@ def main():
         sys.exit("--update-baseline needs the whole suite (no --filter)")
     if args.force_baseline and not args.update_baseline:
         sys.exit("--force-baseline only goes with --update-baseline")
-    global BASELINE, PROFILE, SPECS, FEATURES
+    global BASELINE, PROFILE, SPECS, FEATURES, XSD_VERSIONS
     PROFILE = args.profile
     SPECS = SPECS_BY_PROFILE[PROFILE]
     FEATURES = FEATURES_BY_PROFILE[PROFILE]
+    XSD_VERSIONS = XSD_VERSIONS_BY_PROFILE[PROFILE]
     BASELINE = BASELINES[PROFILE]
     if not os.path.exists(os.path.join(SUITE, "catalog.xml")):
         download()

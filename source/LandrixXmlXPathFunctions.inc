@@ -167,12 +167,12 @@ begin
             else
               Ok := Item.Kind = xikFloat;
           xikDate: Ok := Item.Kind = xikDate;
-          xikDateTime: Ok := Item.Kind = xikDateTime;
+          xikDateTime: Ok := AtomicKindMatches(Item.Kind, xikDateTime);
           xikTime: Ok := Item.Kind = xikTime;
           xikAnyUri: Ok := Item.Kind = xikAnyUri;
           xikNonPositiveInteger .. xikPositiveInteger, xikNormalizedString .. xikENTITY,
           xikDuration, xikYearMonthDuration, xikDayTimeDuration, xikGYearMonth .. xikGMonth, xikHexBinary,
-          xikBase64Binary, xikQName:
+          xikBase64Binary, xikQName, xikDateTimeStamp:
             Ok := AtomicKindMatches(Item.Kind, T.AtomicType);
         else
           Ok := False;
@@ -261,9 +261,6 @@ begin
   Result := LandrixXmlDoubleRound(D, 0, xdrHalfCeiling);
 end;
 
-const
-  CodepointCollation = 'http://www.w3.org/2005/xpath-functions/collation/codepoint';
-
 { C or the next sibling after it that fn:deep-equal compares (comments and
   processing instructions are skipped); -1 if none. }
 function NextCompared(Tree: TLandrixXmlXPathTree; C: Integer): Integer;
@@ -277,11 +274,22 @@ end;
   same expanded name (elements, attributes, processing instructions),
   for elements the same attributes in any order, for the other nodes
   but documents the same string value (an attribute's typed value is
-  untypedAtomic). }
-function ShallowEqual(TX: TLandrixXmlXPathTree; P: Integer; TY: TLandrixXmlXPathTree; Q: Integer): Boolean;
+  untypedAtomic). Folds: the values compare without the case of ASCII
+  letters. }
+function ShallowEqual(TX: TLandrixXmlXPathTree; P: Integer; TY: TLandrixXmlXPathTree; Q: Integer;
+  Folds: Boolean): Boolean;
 var
   I, J: Integer;
   Same: Boolean;
+
+  function SameText(const X, Y: TLandrixXmlUtf8): Boolean;
+  begin
+    if Folds then
+      Result := (Length(X) = Length(Y)) and (LandrixXmlXPathFoldCase(X) = LandrixXmlXPathFoldCase(Y))
+    else
+      Result := X = Y;
+  end;
+
 begin
   Result := False;
   if TX.Kind[P] <> TY.Kind[Q] then
@@ -302,7 +310,7 @@ begin
           for J := Q + 1 to Q + TY.AttributeCount[Q] do
             if (TX.LocalNameUtf8(I) = TY.LocalNameUtf8(J)) and (TX.NamespaceUriUtf8(I) = TY.NamespaceUriUtf8(J)) then
             begin
-              Same := TX.ValueUtf8(I) = TY.ValueUtf8(J);
+              Same := SameText(TX.ValueUtf8(I), TY.ValueUtf8(J));
               Break;
             end;
           if not Same then
@@ -311,7 +319,7 @@ begin
         Result := True;
       end;
   else
-    Result := TX.ValueUtf8(P) = TY.ValueUtf8(Q);
+    Result := SameText(TX.ValueUtf8(P), TY.ValueUtf8(Q));
   end;
 end;
 
@@ -1203,6 +1211,7 @@ begin
     place as xs:string? }
   if HasValue then
   begin
+    Item := PlainDateTime(Item);
     if Item.Kind = xikUntypedAtomic then
       Item := CastTo(Item, DateTypes[Id], False)
     else if Item.Kind <> DateTypes[Id] then
@@ -2799,6 +2808,8 @@ begin
   case Kind of
     xikDuration, xikYearMonthDuration, xikDayTimeDuration:
       Result := 'xs:duration';
+    xikDateTimeStamp:
+      Result := 'xs:dateTime';
   else
     Result := LandrixXmlStringToUtf8(LandrixXmlXPathAtomicTypeName(Kind));
   end;
@@ -3498,8 +3509,10 @@ end;
 
 { The sort key of an item (fn:sort) or a member (array:sort) Value: Value
   atomized, or the result of the coerced key function Key; each
-  xs:untypedAtomic as an xs:string }
-function TLandrixXmlXPathEvaluator.SortKey(const Value, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+  xs:untypedAtomic as an xs:string. Folds: the strings as the collation
+  html-ascii-case-insensitive compares them. }
+function TLandrixXmlXPathEvaluator.SortKey(const Value, Key: TLandrixXmlXPathSequence;
+  Folds: Boolean): TLandrixXmlXPathSequence;
 var
   CallArgs: array of TLandrixXmlXPathSequence;
   J: Integer;
@@ -3520,13 +3533,15 @@ begin
     Result := Atomize(Value);
   Copied := False;
   for J := 0 to Result.Count - 1 do
-    if Result.Items[J].Kind = xikUntypedAtomic then
+    if (Result.Items[J].Kind = xikUntypedAtomic) or Folds and IsStringLike(Result.Items[J].Kind) then
     begin
       { a copy first: the array may be shared }
       if not Copied then
         Result.Items := Copy(Result.Items, 0, Result.Count);
       Copied := True;
       Result.Items[J].Kind := xikString;
+      if Folds then
+        Result.Items[J].Text := LandrixXmlXPathFoldCase(Result.Items[J].Text);
     end;
 end;
 
@@ -3603,7 +3618,8 @@ begin
 end;
 
 { fn:sort: the keys of the items (SortKey), then their stable order }
-function TLandrixXmlXPathEvaluator.SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+function TLandrixXmlXPathEvaluator.SortSequence(const Input, Key: TLandrixXmlXPathSequence;
+  Folds: Boolean): TLandrixXmlXPathSequence;
 var
   Keys: TLandrixXmlXPathSequences;
   Order: TLandrixXmlXPathIntArray;
@@ -3612,7 +3628,7 @@ begin
   Keys := nil;
   SetLength(Keys, Input.Count);
   for I := 0 to Input.Count - 1 do
-    Keys[I] := SortKey(SingleSeq(Input.Items[I]), Key);
+    Keys[I] := SortKey(SingleSeq(Input.Items[I]), Key, Folds);
   Order := SortOrder(Keys);
   Result.Items := nil;
   SetLength(Result.Items, Input.Count);
@@ -3621,14 +3637,30 @@ begin
     Result.Items[I] := Input.Items[Order[I]];
 end;
 
-{ the collation argument of fn:sort and array:sort: the code point
-  collation or the empty sequence (FOCH0002 for another one) }
-procedure TLandrixXmlXPathEvaluator.CheckSortCollation(const Collation: TLandrixXmlXPathSequence;
-  const FunctionName: string);
+{ Whether the collation Collation, resolved against the static base URI,
+  ignores the case of ASCII letters; FOCH0002 for one that is not
+  supported }
+function TLandrixXmlXPathEvaluator.CollationIgnoresCase(const Collation: TLandrixXmlUtf8;
+  const FunctionName: string): Boolean;
+var
+  Uri: TLandrixXmlUtf8;
 begin
-  if (Collation.Count > 0) and (Collation.Items[0].Text <> CodepointCollation) then
-    Fail('FOCH0002', FunctionName + ': the collation ' + LandrixXmlUtf8ToString(Collation.Items[0].Text) +
-      ' is not supported (only the code point collation)');
+  if LandrixXmlXPathCollationKnown(Collation, FExpr.Profile, Result) then
+    Exit;
+  Uri := ResolveUriReference(Collation, FExpr.BaseUri);
+  if not LandrixXmlXPathCollationKnown(Uri, FExpr.Profile, Result) then
+    Fail('FOCH0002', FunctionName + ': the collation ' + LandrixXmlUtf8ToString(Uri) + ' is not supported');
+end;
+
+{ The collation argument of fn:sort and array:sort: the default collation
+  for the empty sequence }
+function TLandrixXmlXPathEvaluator.SortIgnoresCase(const Collation: TLandrixXmlXPathSequence;
+  const FunctionName: string): Boolean;
+begin
+  if Collation.Count > 0 then
+    Result := CollationIgnoresCase(Collation.Items[0].Text, FunctionName)
+  else
+    Result := FExpr.IgnoreCase;
 end;
 
 { fn:function-lookup: the function Name#Arity of the static context of
@@ -3653,7 +3685,8 @@ end;
 
 { fn:collation-key for the code point collation: the octets of the UTF-8
   form as xs:base64Binary. Two keys are equal exactly for equal strings
-  and compare as the code points of the strings do. }
+  and compare as the code points of the strings do. (For
+  html-ascii-case-insensitive S is the folded string.) }
 function CodepointCollationKey(const S: TLandrixXmlUtf8): TLandrixXmlXPathItem;
 const
   HexDigits: array[0..15] of AnsiChar = '0123456789ABCDEF';
@@ -3687,9 +3720,8 @@ end;
   FORG0010 for anything else. Seconds with a fraction may end the input
   (the production "seconds"; Saxon raises FORG0010 for them at the end
   of the datespec form. Saxon difference: ietf-date-fraction). The year
-  0000 is "treated as given", and xs:dateTime has no year 0 here:
-  FORG0010 (Saxon gives the year -0001. Saxon difference:
-  ietf-date-year-zero). }
+  0000 is "treated as given" (Saxon gives the year -0001. Saxon
+  difference: ietf-date-year-zero). }
 function ParseIetfDate(const S: TLandrixXmlUtf8): TLandrixXmlXPathItem;
 const
   DayNames: array[0..13] of string = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'monday', 'tuesday',
@@ -3955,7 +3987,7 @@ begin
   Space;
   if P <= L then
     Invalid;
-  if (Year = 0) or (Day < 1) or (Day > DaysInMonth(Year, Month)) or (Minute > 59) or (Second > 59) then
+  if (Day < 1) or (Day > DaysInMonth(Year, Month)) or (Minute > 59) or (Second > 59) then
     Invalid;
   { 24:00:00 is the start of the next day }
   if Hour = 24 then
@@ -4002,6 +4034,8 @@ var
   V64: Int64;
   Re: TLandrixXmlRegex;
   Found, HasDouble, HasFloat, Second: Boolean;
+  { the collation of the call ignores the case of ASCII letters }
+  Folds: Boolean;
   NaNAt: Integer;
   Name: string;
   T2: TLandrixXmlXPathItemKind;
@@ -4252,17 +4286,20 @@ var
       Fail('XPTY0004', Name + ': argument ' + IntToStr(Arg0 + 1) + ' must be a single element');
   end;
 
-  { a collation argument K, if given: only the code point collation }
+  { a collation argument K, if given: sets Folds }
   procedure CheckCollation(K: Integer);
-  var
-    C: TLandrixXmlUtf8;
   begin
-    if K >= ArgCount then
-      Exit;
-    C := ReqStrArg(K);
-    if C <> CodepointCollation then
-      Fail('FOCH0002', Name + ': the collation ' + LandrixXmlUtf8ToString(C) +
-        ' is not supported (only the code point collation)');
+    if K < ArgCount then
+      Folds := CollationIgnoresCase(ReqStrArg(K), Name);
+  end;
+
+  { S as the collation of the call compares it }
+  function Folded(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  begin
+    if Folds then
+      Result := LandrixXmlXPathFoldCase(S)
+    else
+      Result := S;
   end;
 
   { fn:deep-equal of two nodes (numbers across all trees): both subtrees
@@ -4278,7 +4315,7 @@ var
     TY := TreeOf(Y, BY);
     P := X - BX;
     Q := Y - BY;
-    Result := ShallowEqual(TX, P, TY, Q);
+    Result := ShallowEqual(TX, P, TY, Q, Folds);
     if not Result or not (TX.Kind[P] in [xnkDocument, xnkElement]) then
       Exit;
     Result := False;
@@ -4306,7 +4343,7 @@ var
           Qs[Depth - 1] := NextCompared(TY, TY.NextSibling[Qs[Depth - 1]]);
         end;
       end
-      else if not ShallowEqual(TX, P, TY, Q) then
+      else if not ShallowEqual(TX, P, TY, Q, Folds) then
         Exit
       else if TX.Kind[P] = xnkElement then
       begin
@@ -4368,13 +4405,17 @@ var
       Fail('XPTY0004', Name + ': argument ' + IntToStr(K + 1) + ' must not be empty');
   end;
 
-  { equality as fn:distinct-values and fn:index-of see it }
+  { equality as fn:distinct-values, fn:index-of and fn:deep-equal see it }
   function SameValue(const X, Y: TLandrixXmlXPathItem; NaNEqual: Boolean): Boolean;
   var
     P, Q: TLandrixXmlXPathItem;
   begin
     P := X;
     Q := Y;
+    if P.Kind = xikDateTimeStamp then
+      P.Kind := xikDateTime;
+    if Q.Kind = xikDateTimeStamp then
+      Q.Kind := xikDateTime;
     if P.Kind = xikUntypedAtomic then
       P.Kind := xikString;
     if Q.Kind = xikUntypedAtomic then
@@ -4390,15 +4431,15 @@ var
       Result := CompareNumbers(P, Q) = 0;
     end
     else if IsStringLike(P.Kind) and IsStringLike(Q.Kind) then
-      Result := P.Text = Q.Text
+      Result := Folded(P.Text) = Folded(Q.Text)
     else if (P.Kind = xikBoolean) and (Q.Kind = xikBoolean) then
       Result := ItemBoolean(P) = ItemBoolean(Q)
     else if (P.Kind in [xikDate, xikDateTime, xikTime]) and (P.Kind = Q.Kind) then
-      Result := CompareDates(P, Q, FImplicitTimeZone) = 0
+      Result := CompareDates(P, Q, FImplicitTimeZone, Xp20) = 0
     else if (P.Kind in DurationKinds) and (Q.Kind in DurationKinds) then
       Result := CompareDurations(P, Q, xpcEq) = 0
     else if (P.Kind in GregorianKinds) and (P.Kind = Q.Kind) then
-      Result := CompareGregorian(P, Q, xpcEq, FImplicitTimeZone) = 0
+      Result := CompareGregorian(P, Q, xpcEq, FImplicitTimeZone, Xp20) = 0
     else if (P.Kind in BinaryKinds) and (P.Kind = Q.Kind) then
       Result := P.Text = Q.Text
     else if (P.Kind = xikQName) and (Q.Kind = xikQName) then
@@ -4744,12 +4785,36 @@ var
     end;
   end;
 
+  { distinct-values() with Folds: the values of the folded strings, each
+    given as its first string was }
+  function DistinctFolded(const V: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+  var
+    Forms: TLandrixXmlXPathSequence;
+    X, Y: Integer;
+  begin
+    Forms := V;
+    Forms.Items := Copy(V.Items, 0, V.Count);
+    for X := 0 to V.Count - 1 do
+      if IsStringLike(Forms.Items[X].Kind) then
+        Forms.Items[X].Text := LandrixXmlXPathFoldCase(Forms.Items[X].Text);
+    Result := DistinctValues(Forms);
+    Y := 0;
+    for X := 0 to Result.Count - 1 do
+      if IsStringLike(Result.Items[X].Kind) then
+      begin
+        while not IsStringLike(Forms.Items[Y].Kind) or (Forms.Items[Y].Text <> Result.Items[X].Text) do
+          Inc(Y);
+        Result.Items[X].Text := V.Items[Y].Text;
+      end;
+  end;
+
 begin
   CPs := nil;
   Map := nil;
   Trans := nil;
   Parts := nil;
   K := 0;
+  Folds := FExpr.IgnoreCase;
   N := @FNodes[Index];
   ArgCount := Integer(Length(N^.Children));
   Id := TLandrixXmlXPathFunctionId(N^.Op);
@@ -4768,9 +4833,7 @@ begin
         begin
           if not IsStringLike(Item.Kind) then
             Fail('XPTY0004', Name + ': argument 3 is ' + KindName(Item.Kind) + ', not xs:string');
-          if Item.Text <> CodepointCollation then
-            Fail('FOCH0002', Name + ': the collation ' + LandrixXmlUtf8ToString(Item.Text) +
-              ' is not supported (only the code point collation)');
+          Folds := CollationIgnoresCase(Item.Text, Name);
         end;
       end
       { XPath 1.0 compatibility mode: a literal () is the default
@@ -4946,6 +5009,8 @@ begin
         begin
           Item := A.Items[I];
           Acc := A.Items[K];
+          if Folds then
+            FoldPair(Item, Acc);
           try
             if (Id = xfnMin) and CompareAtomic(Item, Acc, xpcLt, Xp20, FImplicitTimeZone) or
               (Id = xfnMax) and CompareAtomic(Item, Acc, xpcGt, Xp20, FImplicitTimeZone) then
@@ -5032,7 +5097,8 @@ begin
         end
         else
         begin
-          I := Pos(T, S);
+          { folding keeps the positions }
+          I := Pos(Folded(T), Folded(S));
           if I > 0 then
           begin
             if Id = xfnSubstringBefore then
@@ -5045,20 +5111,20 @@ begin
       end;
     xfnContains:
       begin
-        S := StrArg(0);
-        T := StrArg(1);
+        S := Folded(StrArg(0));
+        T := Folded(StrArg(1));
         Result := BooleanSeq((T = '') or (Pos(T, S) > 0));
       end;
     xfnStartsWith:
       begin
-        S := StrArg(0);
-        T := StrArg(1);
+        S := Folded(StrArg(0));
+        T := Folded(StrArg(1));
         Result := BooleanSeq(Copy(S, 1, Length(T)) = T);
       end;
     xfnEndsWith:
       begin
-        S := StrArg(0);
-        T := StrArg(1);
+        S := Folded(StrArg(0));
+        T := Folded(StrArg(1));
         Result := BooleanSeq((Length(T) <= Length(S)) and (Copy(S, Length(S) - Length(T) + 1, Length(T)) = T));
       end;
     xfnTranslate:
@@ -5347,14 +5413,16 @@ begin
           Fail('XPTY0004', Name + ': the arguments must be strings');
         if not Found or not Second then
           Exit;
-        I := CompareStrings(Item.Text, Acc.Text);
         if Id = xfnCompare then
-          Result := SingleSeq(IntegerItemOf(I))
+          Result := SingleSeq(IntegerItemOf(CompareStrings(Folded(Item.Text), Folded(Acc.Text))))
         else
-          Result := BooleanSeq(I = 0);
+          Result := BooleanSeq(CompareStrings(Item.Text, Acc.Text) = 0);
       end;
     xfnDefaultCollation:
-      Result := SingleSeq(StringItem(xikString, CodepointCollation));
+      if FExpr.IgnoreCase then
+        Result := SingleSeq(StringItem(xikString, LandrixXmlXPathHtmlAsciiCollation))
+      else
+        Result := SingleSeq(StringItem(xikString, LandrixXmlXPathCodepointCollation));
     xfnRemove:
       begin
         A := Arg(0);
@@ -5806,11 +5874,11 @@ begin
       begin
         A := Arg(0);
         if ArgCount > 1 then
-          CheckSortCollation(SigArg(1), Name);
+          Folds := SortIgnoresCase(SigArg(1), Name);
         if ArgCount > 2 then
-          Result := SortSequence(A, SigArg(2))
+          Result := SortSequence(A, SigArg(2), Folds)
         else
-          Result := SortSequence(A, LandrixXmlXPathEmpty);
+          Result := SortSequence(A, LandrixXmlXPathEmpty, Folds);
       end;
     xfnApply:
       begin
@@ -5842,7 +5910,7 @@ begin
       begin
         S := ReqStrArg(0);
         CheckCollation(1);
-        Result := SingleSeq(CodepointCollationKey(S));
+        Result := SingleSeq(CodepointCollationKey(Folded(S)));
       end;
     xfnParseIetfDate:
       if OptStr(0, Item) then
@@ -6030,12 +6098,12 @@ begin
           Inc(J);
         while (Len >= J) and (AnsiChar(T[Len]) in [' ', #9, #10, #13]) do
           Dec(Len);
-        T := Copy(T, J, Len - J + 1);
+        T := Folded(Copy(T, J, Len - J + 1));
         Found := False;
         if T <> '' then
           for I := 0 to A.Count - 1 do
           begin
-            S := A.Items[I].Text;
+            S := Folded(A.Items[I].Text);
             { each token of S: from J up to the white space at K }
             J := 1;
             while not Found and (J <= Length(S)) do
@@ -6113,7 +6181,10 @@ begin
         end;
       end;
     xfnDistinctValues:
-      Result := DistinctValues(Atomize(Arg(0)));
+      if Folds then
+        Result := DistinctFolded(Atomize(Arg(0)))
+      else
+        Result := DistinctValues(Atomize(Arg(0)));
     xfnSubsequence:
       begin
         A := Arg(0);
@@ -6193,6 +6264,7 @@ begin
         else
           T2 := xikTime;
         end;
+        Item := PlainDateTime(Item);
         if Item.Kind = xikUntypedAtomic then
           Item := CastTo(Item, T2, Xp20);
         if Item.Kind <> T2 then
@@ -6215,14 +6287,15 @@ begin
         else
           T2 := xikTime;
         end;
+        Item := PlainDateTime(Item);
         if Item.Kind = xikUntypedAtomic then
           Item := CastTo(Item, T2, Xp20);
         if Item.Kind <> T2 then
           Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not ' + KindName(T2));
         if ArgCount = 1 then
-          Result := SingleSeq(AdjustToTimeZone(Item, True, FImplicitTimeZone))
+          Result := SingleSeq(AdjustToTimeZone(Item, True, FImplicitTimeZone, Xp20))
         else if not OptAtom(1, Acc) then
-          Result := SingleSeq(AdjustToTimeZone(Item, False, 0))
+          Result := SingleSeq(AdjustToTimeZone(Item, False, 0, Xp20))
         else
         begin
           if Acc.Kind = xikUntypedAtomic then
@@ -6233,7 +6306,7 @@ begin
           if not LandrixXmlDecimalTryToInt64(ItemSeconds(Acc), V64) or (V64 mod 60 <> 0) or (V64 > 50400) or
             (V64 < -50400) or not LandrixXmlDecimalIsInteger(ItemSeconds(Acc)) then
             Fail('FODT0003', Name + ': invalid time zone ' + LandrixXmlUtf8ToString(Acc.Text));
-          Result := SingleSeq(AdjustToTimeZone(Item, True, Integer(V64 div 60)));
+          Result := SingleSeq(AdjustToTimeZone(Item, True, Integer(V64 div 60), Xp20));
         end;
       end;
     xfnDateTime:
@@ -6257,7 +6330,12 @@ begin
         end;
       end;
     xfnCurrentDateTime:
-      Result := SingleSeq(ClockItem(xikDateTime));
+      begin
+        Item := ClockItem(xikDateTime);
+        if not Xp20 then
+          Item.Kind := xikDateTimeStamp;
+        Result := SingleSeq(Item);
+      end;
     xfnCurrentDate:
       Result := SingleSeq(ClockItem(xikDate));
     xfnCurrentTime:
@@ -6304,7 +6382,7 @@ begin
     xfnXsString, xfnXsBoolean, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsDate,
     xfnXsDateTime, xfnXsTime, xfnXsAnyUri, xfnXsUntypedAtomic, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
     xfnXsNormalizedString .. xfnXsENTITY, xfnXsDuration .. xfnXsDayTimeDuration,
-    xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
+    xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric, xfnXsDateTimeStamp .. xfnXsENTITIES:
       begin
         { in XPath 1.0 compatibility mode the union constructor takes the
           first item (the function conversion rules of 1.0), before it is
@@ -6333,6 +6411,8 @@ begin
           xfnXsNonPositiveInteger .. xfnXsPositiveInteger, xfnXsNormalizedString .. xfnXsENTITY,
           xfnXsDuration .. xfnXsDayTimeDuration, xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
             Result := SingleSeq(CastTo(Item, FNodes[Index].AtomicType, Xp20));
+          xfnXsDateTimeStamp .. xfnXsENTITIES:
+            Result := CastToSequence(Item, FNodes[Index].AtomicType, Xp20);
         else
           { every constructor function is listed above }
         end;

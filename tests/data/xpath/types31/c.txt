@@ -1,0 +1,134 @@
+ns xs http://www.w3.org/2001/XMLSchema
+ns map http://www.w3.org/2005/xpath-functions/map
+ns array http://www.w3.org/2005/xpath-functions/array
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z')
+expr xs:dateTimeStamp('2026-12-23T10:00:00')
+expr xs:dateTime('2026-12-23T10:00:00Z') instance of xs:dateTimeStamp
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') instance of xs:dateTimeStamp
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') instance of xs:dateTime
+expr xs:dateTime('2026-12-23T10:00:00Z') cast as xs:dateTimeStamp
+expr xs:dateTime('2026-12-23T10:00:00') cast as xs:dateTimeStamp
+expr xs:dateTime('2026-12-23T10:00:00') castable as xs:dateTimeStamp
+expr xs:date('2026-12-23Z') cast as xs:dateTimeStamp
+expr xs:date('2026-12-23') castable as xs:dateTimeStamp
+expr xs:date('2026-12-23Z') castable as xs:dateTimeStamp
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') + xs:dayTimeDuration('P1D')
+expr (xs:dateTimeStamp('2026-12-23T10:00:00Z') + xs:dayTimeDuration('P1D')) instance of xs:dateTimeStamp
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') cast as xs:dateTime instance of xs:dateTimeStamp
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') cast as xs:date
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') eq xs:dateTime('2026-12-23T10:00:00Z')
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') treat as xs:dateTimeStamp
+expr xs:dateTimeStamp(())
+expr xs:dateTimeStamp('2026-12-23T24:00:00Z')
+expr year-from-dateTime(xs:dateTimeStamp('2026-12-23T10:00:00Z'))
+expr function($x as xs:dateTimeStamp){$x}(xs:dateTime('2026-12-23T10:00:00Z'))
+expr current-dateTime() instance of xs:dateTimeStamp
+expr xs:error(())
+expr xs:error('a')
+expr () cast as xs:error
+expr () cast as xs:error?
+expr 'a' cast as xs:error
+expr 'a' castable as xs:error
+expr () castable as xs:error?
+expr () castable as xs:error
+expr 'a' castable as xs:error?
+expr 'a' instance of xs:error
+expr () instance of xs:error?
+expr () instance of xs:error
+expr xs:error#1
+expr function($x as xs:error?){1}(())
+expr 'a' cast as xs:anySimpleType
+expr 'a' castable as xs:anySimpleType
+expr 'a' instance of xs:anySimpleType
+expr 'a' cast as xs:anyAtomicType
+expr xs:anyAtomicType('a')
+expr 'a' cast as xs:anyType
+expr 'a' instance of xs:anyType
+expr 'a' cast as xs:untyped
+expr 'a' cast as xs:NOTATION
+expr xs:NMTOKENS('a b c')
+expr count(xs:NMTOKENS(' a b  c '))
+expr xs:NMTOKENS('')
+expr xs:NMTOKENS(())
+expr xs:NMTOKENS('a (')
+expr xs:NMTOKENS('a b')[1] instance of xs:NMTOKEN
+expr 'a b' cast as xs:NMTOKENS
+expr 'a b' castable as xs:NMTOKENS
+expr '' castable as xs:NMTOKENS
+expr () cast as xs:NMTOKENS?
+expr () cast as xs:NMTOKENS
+expr () castable as xs:NMTOKENS
+expr () castable as xs:NMTOKENS?
+expr 12 cast as xs:NMTOKENS
+expr 12 castable as xs:NMTOKENS
+expr xs:untypedAtomic('a b') cast as xs:NMTOKENS
+expr xs:token('a b') cast as xs:NMTOKENS
+expr xs:NMTOKEN('a') cast as xs:NMTOKENS
+expr xs:anyURI('a') cast as xs:NMTOKENS
+expr ('a','b') cast as xs:NMTOKENS
+expr count(xs:IDREFS('a b'))
+expr xs:IDREFS('1')
+expr xs:IDREFS('a b')[2] instance of xs:IDREF
+expr count(xs:ENTITIES('a b'))
+expr xs:ENTITIES('a b')[1] instance of xs:ENTITY
+expr 'a b' instance of xs:NMTOKENS
+expr xs:NMTOKENS#1
+expr xs:NMTOKENS#1('a b')
+expr 'a' treat as xs:NMTOKENS
+expr a/b[1] cast as xs:NMTOKENS
+expr xs:date('0000-01-01')
+expr xs:date('-0001-01-01') + xs:yearMonthDuration('P1Y')
+expr xs:date('0001-01-01') - xs:yearMonthDuration('P1Y')
+expr xs:date('0001-01-01') - xs:dayTimeDuration('P1D')
+expr xs:date('0001-01-01') - xs:date('-0001-01-01')
+expr xs:date('0001-01-01') - xs:date('0000-01-01')
+expr year-from-date(xs:date('0000-01-01'))
+expr year-from-date(xs:date('-0001-01-01'))
+expr xs:date('0000-02-29')
+expr xs:date('-0001-02-29')
+expr xs:date('-0004-02-29')
+expr xs:date('-0005-02-29')
+expr xs:date('-0000-01-01')
+expr xs:gYear('0000')
+expr xs:gYear('-0001')
+expr xs:gYearMonth('0000-01')
+expr xs:dateTime('0000-01-01T00:00:00Z')
+expr xs:dateTime('-0001-12-31T24:00:00')
+expr xs:dateTime('0000-12-31T23:00:00-05:00') eq xs:dateTime('0001-01-01T04:00:00Z')
+expr adjust-dateTime-to-timezone(xs:dateTime('0001-01-01T00:00:00Z'),xs:dayTimeDuration('-PT5H'))
+expr format-date(xs:date('0000-01-01'),'[Y]')
+expr format-date(xs:date('0000-01-01'),'[Y0001] [E]')
+expr format-date(xs:date('-0001-01-01'),'[Y0001] [E]')
+expr format-date(xs:date('0000-01-01'),'[F] [d] [W]')
+expr format-date(xs:date('-0001-01-01'),'[F] [d] [W]')
+expr xs:date('-0001-01-01') lt xs:date('0000-01-01')
+expr xs:date('0000-01-01') castable as xs:gYear
+expr '0000-01-01' castable as xs:date
+expr xs:untypedAtomic('0000-01-01') cast as xs:gYear
+expr xs:float('16777216') eq 16777217.0
+expr xs:float('0.1') eq 0.1
+expr 0.1 eq xs:float('0.1')
+expr index-of(xs:float('0.1'),0.1)
+expr serialize(xs:dateTimeStamp('2026-12-23T10:00:00Z'),map{'method':'adaptive'})
+expr xs:dateTimeStamp('0000-12-23T10:00:00Z')
+expr max((xs:dateTimeStamp('2026-12-23T10:00:00Z'),xs:dateTime('2026-12-24T10:00:00Z')))
+expr min((xs:dateTimeStamp('2026-12-23T10:00:00Z'),xs:dateTime('2026-12-24T10:00:00Z'))) instance of xs:dateTimeStamp
+expr map{xs:dateTimeStamp('2026-12-23T10:00:00Z'):1}(xs:dateTime('2026-12-23T10:00:00Z'))
+expr a instance of element(*,xs:dateTimeStamp)
+expr a instance of element(*,xs:error)
+expr a instance of element(*,xs:NMTOKENS)
+expr format-dateTime(xs:dateTimeStamp('2026-12-23T10:00:00Z'),'[Y]')
+expr sort((xs:dateTimeStamp('2026-12-23T10:00:00Z'),xs:dateTime('2026-12-22T10:00:00Z')))
+expr xs:dateTimeStamp('2026-12-23T10:00:00Z') = '2026-12-23T10:00:00Z'
+expr xs:untypedAtomic('2026-12-23T10:00:00Z') = xs:dateTimeStamp('2026-12-23T10:00:00Z')
+expr function($x as xs:dateTimeStamp){$x}(xs:untypedAtomic('2026-12-23T10:00:00Z')) instance of xs:dateTimeStamp
+expr xs:date('-0001-12-31') + xs:dayTimeDuration('P1D')
+expr xs:gYearMonth('0000-01') eq xs:gYearMonth('-0001-01')
+expr dateTime(xs:date('0000-01-01'),xs:time('10:00:00'))
+expr xs:date('-0400-02-29')
+expr xs:date('-0100-02-29')
+expr xs:date('-10000-02-29')
+expr for $t in current-dateTime() return $t instance of xs:dateTimeStamp
+expr xs:error#1 instance of function(xs:anyAtomicType?) as empty-sequence()
+expr xs:error#1 instance of function(xs:anyAtomicType?) as xs:string?
+expr xs:error#1 instance of function(xs:anyAtomicType?) as xs:string

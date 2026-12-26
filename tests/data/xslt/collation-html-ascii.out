@@ -1,0 +1,12 @@
+<r>
+   <e n="keys">2 4 2</e>
+   <e n="sort">aAbBC_</e>
+   <e n="sortavt">_CbBaA</e>
+   <e n="sortcase">aAbBC_</e>
+   <e n="sortrel"
+      xml:base="http://www.w3.org/2005/xpath-functions/collation/">aAbBC_0 -1 A b B</e>
+   <e n="reldef" xml:base="http://www.w3.org/2005/xpath-functions/collation/">http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive true</e>
+   <e n="group">b 2 a 2 C 1 _ 1 </e>
+   <e n="groupadj">b 2 a 1 C 1 A 1 _ 1 </e>
+   <e n="merge">[a a A][b b][C C]</e>
+</r>

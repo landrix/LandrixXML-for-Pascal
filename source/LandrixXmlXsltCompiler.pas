@@ -174,9 +174,9 @@ function XsltOutputConflict(Props: TXPathOutputProperties): string;
   into Props (fn:serialize's checks: SEPM0017, SEPM0018, SEPM0019) }
 procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties);
 
-{ How a collation URI is treated: 0 the Unicode codepoint collation (the
-  only one supported), 1 a collation Saxon recognizes (UCA, Saxon's own,
-  html-ascii-case-insensitive): not supported, 2 a URI that is not
+{ How a collation URI is treated: 0 the Unicode codepoint collation, 3
+  html-ascii-case-insensitive (the two supported ones), 1 a collation
+  Saxon recognizes (UCA, Saxon's own): not supported, 2 a URI that is not
   recognized as a collation (the error of the instruction). }
 function XsltCollationKind(const Uri: TLandrixXmlUtf8): Integer;
 
@@ -227,6 +227,8 @@ type
     DataType: TXsltAvt;
     CaseOrder: TXsltAvt;
     Collation: TXsltAvt;
+    { the default collation is html-ascii-case-insensitive }
+    IgnoreCase: Boolean;
     Stable: TXsltAvt;
     { the xsl:sort element, for the position of its errors (owned) }
     Where: TXsltInstr;
@@ -314,6 +316,8 @@ type
     BaseUri: TXsltAvt;
     SchemaAware: TXsltAvt;
     DefaultNamespace: TLandrixXmlUtf8;
+    { the default collation is html-ascii-case-insensitive }
+    IgnoreCase: Boolean;
     Prefixes: TLandrixXmlUtf8Array;
     Uris: TLandrixXmlUtf8Array;
     FunctionUris: TLandrixXmlUtf8Array;
@@ -414,8 +418,10 @@ type
     GroupingSize: TXsltAvt;
     { xsl:number start-at (XSLT 3.0 12.1; nil if absent) }
     StartAt: TXsltAvt;
-    { xsl:for-each-group: the collation (nil if absent) }
+    { xsl:for-each-group: the collation (nil if absent), and whether the
+      default collation is html-ascii-case-insensitive }
     CollationAvt: TXsltAvt;
+    IgnoreCase: Boolean;
     { xsl:text, xsl:value-of: disable-output-escaping="yes" }
     NoEscape: Boolean;
     { xsl:copy, xsl:copy-of: copy-namespaces="no" }
@@ -664,6 +670,9 @@ type
       specifier is one key value; the same in every declaration of the
       name (XTSE1222) }
     Composite: Boolean;
+    { its collation is html-ascii-case-insensitive; the same in every
+      declaration of the name (XTSE1220) }
+    IgnoreCase: Boolean;
     Decls: TObjectList;
     constructor Create;
     destructor Destroy; override;
@@ -1083,7 +1092,7 @@ const
   XsltDynamicEvaluation = 'supports-dynamic-evaluation';
   { the system properties in the XSLT namespace (any other: ''), those of
     XSLT 3.0 20.4.4. The XML Schema version is that of the types a
-    stylesheet can use: xs:dateTimeStamp and xs:error are unknown. }
+    stylesheet can use, with xs:dateTimeStamp and xs:error. }
   XsltSystemProperties: array[0..13] of TXsltPropertyInfo = (
     (Name: 'version'; Value: XsltClaimedVersion),
     (Name: 'vendor'; Value: 'Landrix Software'),
@@ -1099,7 +1108,7 @@ const
     (Name: XsltDynamicEvaluation; Value: 'yes'),
     (Name: 'supports-higher-order-functions'; Value: 'yes'),
     (Name: 'xpath-version'; Value: '3.1'),
-    (Name: 'xsd-version'; Value: '1.0'));
+    (Name: 'xsd-version'; Value: '1.1'));
   { the XSLT functions of the fixed part of the function table, by index
     (XfnCurrent ...; index XfnGlobal is the internal global()) }
   XsltFixedFunctions: array[XfnCurrent..XfnFixedCount - 1] of TXsltFunctionInfo = (
@@ -2398,6 +2407,7 @@ type
     procedure Fail(M: TModule; E: Integer; const Code, Msg: string);
     procedure Unsupported(M: TModule; E: Integer; const Msg: string);
     procedure CheckDefaultCollation(M: TModule; E: Integer; const V: TLandrixXmlUtf8);
+    function DefaultIgnoresCase(M: TModule; E: Integer): Boolean;
     function ExpandText(M: TModule; E: Integer): Boolean;
     procedure CompileText(M: TModule; E: Integer; Instr: TXsltInstr; Scope: TScope);
     function NoEscape(M: TModule; E: Integer): Boolean;
@@ -2843,8 +2853,7 @@ end;
 
 { [xsl:]default-collation: the first URI of the list (resolved against
   the static base URI) that is recognized as a collation is the default
-  collation (XTSE0125 if there is none); only the codepoint collation is
-  supported }
+  collation (XTSE0125 if there is none); FOER0000 if it is not supported }
 procedure TCompiler.CheckDefaultCollation(M: TModule; E: Integer; const V: TLandrixXmlUtf8);
 var
   K, Start: Integer;
@@ -2860,7 +2869,7 @@ begin
       if W = '' then
         Continue;
       case XsltCollationKind(LandrixXmlXPathResolveUri(W, StaticBase(M, E))) of
-        0:
+        0, 3:
           Exit;
         1:
           Unsupported(M, E, 'default-collation="' + LandrixXmlUtf8ToString(W) + '"');
@@ -2868,6 +2877,65 @@ begin
     end;
   Fail(M, E, 'XTSE0125', 'default-collation names no known collation: "' +
     LandrixXmlUtf8ToString(V) + '"');
+end;
+
+{ whether the default collation of E, the first known one of the nearest
+  [xsl:]default-collation (see CheckDefaultCollation), is
+  html-ascii-case-insensitive }
+function TCompiler.DefaultIgnoresCase(M: TModule; E: Integer): Boolean;
+var
+  A, I, K, Start: Integer;
+  Xsl, Found: Boolean;
+  S: TLandrixXmlUtf8;
+begin
+  Result := False;
+  A := E;
+  while A >= 0 do
+  begin
+    if M.Tree.Kind[A] = xnkElement then
+    begin
+      Xsl := M.Tree.NamespaceUriUtf8(A) = XsltNamespace;
+      Found := False;
+      S := '';
+      { a shadow attribute evaluated so far (see Attr) }
+      if Xsl and (Length(M.ShadowElements) > 0) and (M.ShadowAt(A, 'default-collation') >= 0) then
+      begin
+        S := M.ShadowValues[M.ShadowAt(A, 'default-collation')];
+        Found := True;
+      end
+      else
+        for I := A + 1 to A + M.Tree.AttributeCount[A] do
+          if (M.Tree.LocalNameUtf8(I) = 'default-collation') and
+            ((Xsl and (M.Tree.NamespaceUriUtf8(I) = '')) or
+            (not Xsl and (M.Tree.NamespaceUriUtf8(I) = XsltNamespace))) then
+          begin
+            S := M.Tree.ValueUtf8(I);
+            Found := True;
+          end;
+      if Found then
+      begin
+        S := S + ' ';
+        Start := 1;
+        for K := 1 to Length(S) do
+          if S[K] in [#9, #10, #13, ' '] then
+          begin
+            if K > Start then
+              case XsltCollationKind(LandrixXmlXPathResolveUri(Copy(S, Start, K - Start), StaticBase(M, A))) of
+                0:
+                  Exit;
+                3:
+                  begin
+                    Result := True;
+                    Exit;
+                  end;
+              end;
+            Start := K + 1;
+          end;
+        Exit;
+      end;
+    end;
+    A := M.Tree.Parent[A];
+  end;
 end;
 
 { an XPath error of an expression at E, as an XSLT error with E's position }
@@ -5717,6 +5785,9 @@ begin
       Result.UnknownCallCode := 'XTDE1425';
     Result.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     Result.BaseUri := StaticBase(M, E);
+    { a static expression has the codepoint collation (XSLT 3.0 3.13.2) }
+    if not FStaticSelect and DefaultIgnoresCase(M, E) then
+      Result.DefaultCollation := LandrixXmlXPathHtmlAsciiCollation;
     { the stylesheet's expressions see only the namespaces declared in
       it: XSLT predeclares neither xs nor fn (XSLT 2.0 5.4.1; Saxon
       XPST0081, namespace-6202) }
@@ -6633,9 +6704,10 @@ begin
   if Uri = CodepointCollation then
     Result := 0
   else if (Uri = 'http://www.w3.org/2013/collation/UCA') or Starts('http://www.w3.org/2013/collation/UCA?') or
-    (Uri = 'http://saxon.sf.net/collation') or Starts('http://saxon.sf.net/collation?') or
-    (Uri = 'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive') then
+    (Uri = 'http://saxon.sf.net/collation') or Starts('http://saxon.sf.net/collation?') then
     Result := 1
+  else if Uri = LandrixXmlXPathHtmlAsciiCollation then
+    Result := 3
   else
     Result := 2;
 end;
@@ -6643,12 +6715,15 @@ end;
 { a collation attribute (literal, after trimming; resolved against the
   static base URI): XTDE1035 (xsl:sort), XTDE1110 (xsl:for-each-group)
   or XTSE1210 (xsl:key) for an unknown one (Saxon raises the dynamic ones
-  when compiling too) }
-procedure CheckCollation(C: TCompiler; M: TModule; E: Integer; const V, Code: TLandrixXmlUtf8);
+  when compiling too); whether it is html-ascii-case-insensitive }
+function CheckCollation(C: TCompiler; M: TModule; E: Integer; const V, Code: TLandrixXmlUtf8): Boolean;
 begin
+  Result := False;
   case XsltCollationKind(LandrixXmlXPathResolveUri(V, C.StaticBase(M, E))) of
+    3:
+      Result := True;
     1:
-      C.Unsupported(M, E, 'a collation other than the codepoint collation');
+      C.Unsupported(M, E, 'the collation "' + LandrixXmlUtf8ToString(V) + '"');
     2:
       C.Fail(M, E, LandrixXmlUtf8ToString(Code), 'the collation "' + LandrixXmlUtf8ToString(V) + '" is not known');
   end;
@@ -6697,6 +6772,7 @@ begin
   else
     Elem := 'xsl:sort';
   K.Where := NewInstr(xskText, M, E);
+  K.IgnoreCase := DefaultIgnoresCase(M, E);
   HasContent := False;
   C := M.Tree.FirstChild(E);
   while C >= 0 do
@@ -6777,7 +6853,7 @@ end;
   in the same position have the same order, collation, case-order,
   data-type and lang (XTDE2210): compared here where both are literal,
   with the values Saxon gives an absent attribute (ascending, the
-  codepoint collation, and none for the others, which so differs from
+  default collation, and none for the others, which so differs from
   every value: tests/data/xslt merge-key-compatible and
   err-merge-key-*), and in the run for the others. }
 procedure TCompiler.CompileMerge(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
@@ -6808,6 +6884,8 @@ var
       Value := '';
       if I = 0 then
         Value := 'ascending'
+      else if (I = 1) and DefaultIgnoresCase(M, K) then
+        Value := LandrixXmlXPathHtmlAsciiCollation
       else if I = 1 then
         Value := CodepointCollation;
       Exit;
@@ -7326,6 +7404,7 @@ begin
     C := M.Tree.NextSibling[C];
   end;
   Ev.DefaultNamespace := XPathDefaultNamespace(M, E);
+  Ev.IgnoreCase := DefaultIgnoresCase(M, E);
   Prefixes := M.Tree.InScopePrefixesUtf8(E);
   N := 0;
   SetLength(Ev.Prefixes, Length(Prefixes));
@@ -9261,8 +9340,7 @@ begin
 end;
 
 { xsl:for-each-group: the population, one of group-by, group-adjacent,
-  group-starting-with and group-ending-with (XTSE1080), the body. Only
-  the Unicode codepoint collation. }
+  group-starting-with and group-ending-with (XTSE1080), the body. }
 procedure TCompiler.CompileGroup(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   V, Pattern: TLandrixXmlUtf8;
@@ -9299,6 +9377,7 @@ begin
   if Count <> 1 then
     Fail(M, E, 'XTSE1080', 'xsl:for-each-group needs exactly one of group-by, group-adjacent, ' +
       'group-starting-with and group-ending-with');
+  Instr.IgnoreCase := DefaultIgnoresCase(M, E);
   if (Instr.GroupKind <= 1) and Attr(M, E, 'collation', V) then
   begin
     Instr.CollationAvt := CompileAvt(M, E, V, Scope);
@@ -9783,7 +9862,7 @@ var
   Branches: TLandrixXmlUtf8Array;
   K: TXsltKey;
   Decl: TXsltKeyDecl;
-  HasUse, HasBody, Composite: Boolean;
+  HasUse, HasBody, Composite, IgnoreCase: Boolean;
   Scope: TScope;
 begin
   M := D.Module;
@@ -9794,7 +9873,9 @@ begin
     Fail(M, E, 'XTSE0020', 'the name of xsl:key is not a QName: "' + LandrixXmlUtf8ToString(V) + '"');
   Name := DeclName(M, E, V);
   if Attr(M, E, 'collation', V) then
-    CheckCollation(Self, M, E, Trim8(V), 'XTSE1210');
+    IgnoreCase := CheckCollation(Self, M, E, Trim8(V), 'XTSE1210')
+  else
+    IgnoreCase := DefaultIgnoresCase(M, E);
   { composite="yes": the whole key one value (XSLT 3.0 20.2.1) }
   Composite := YesNoAttr(M, E, 'composite');
   HasUse := Attr(M, E, 'use', V);
@@ -9818,8 +9899,12 @@ begin
     K.Name := Name;
     K.Index := Integer(FC.Keys.Count);
     K.Composite := Composite;
+    K.IgnoreCase := IgnoreCase;
     FC.Keys.AddObject(LandrixXmlUtf8ToKey(Name), K);
   end
+  else if K.IgnoreCase <> IgnoreCase then
+    Fail(M, E, 'XTSE1220', 'the declarations of the key ' + LandrixXmlUtf8ToString(Name) +
+      ' differ in the collation')
   else if K.Composite <> Composite then
     Fail(M, E, 'XTSE1222', 'the declarations of the key ' + LandrixXmlUtf8ToString(Name) +
       ' differ in composite');

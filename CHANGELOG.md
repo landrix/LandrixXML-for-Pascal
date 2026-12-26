@@ -13,8 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   functions `fn:apply` (FOAP0001 if the array has not as many members as
   the function has parameters), `fn:parse-ietf-date` (the grammar of
   F&O 3.1 section 9.9.1, FORG0010 for other input), `fn:collation-key`
-  (code point collation only, FOCH0002 for another one; the key is the
-  UTF-8 form of the string as `xs:base64Binary`), `fn:element-with-id`
+  (the key is the UTF-8 form of the string as `xs:base64Binary`, for
+  `html-ascii-case-insensitive` with the letters a-z in upper case), `fn:element-with-id`
   (as `fn:id`: the IDs are the `xml:id` attributes; also as the start of
   an XSLT pattern), `fn:default-language` (always `en`, no locale is
   read), `fn:environment-variable` and
@@ -25,9 +25,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   them also as named function references and through
   `fn:function-lookup`. `parse-ietf-date` follows the grammar where
   Saxon does not: seconds with a fraction may end the input, and the
-  year `0000` is FORG0010 (no year 0 in `xs:dateTime` here; Saxon gives
-  the year -0001). Cases checked with Saxon:
+  year `0000` is the year 0 (Saxon gives the year -0001). Cases checked with Saxon:
   `tests/data/xpath/functions31`.
+- XPath 3.1 and XSLT: the collation
+  `http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive`
+  (F&O 3.1 section 5.3.4) in every function with a collation argument,
+  in the `collation` attributes of `xsl:sort`, `xsl:for-each-group`,
+  `xsl:key` and `xsl:merge-key`, and as the default collation:
+  `[xsl:]default-collation` in XSLT, the new property `DefaultCollation`
+  of `TLandrixXmlXPathStaticContext` in XPath. It was rejected before. A
+  relative collation URI is resolved against the static base URI, also
+  in the function calls (FOCH0002 before). Declarations of one key with
+  different collations are `XTSE1220`. Cases checked with Saxon:
+  `tests/data/xslt/collation-html-ascii`, `collation-default-html`.
+- XPath 3.1 (profile `xppSaxon`): the types `xs:dateTimeStamp` (also the
+  type of `current-dateTime()`) and `xs:error`, and the list types
+  `xs:NMTOKENS`, `xs:IDREFS` and `xs:ENTITIES` in constructor functions
+  and casts. A cast to `xs:anySimpleType` is XPST0080 and one to an
+  unknown type XQST0052, both were XPST0051. `system-property()` gives
+  `1.1` for `xsl:xsd-version` (was `1.0`).
+- XPath 3.1 (profile `xppSaxon`): the year 0 of XML Schema 1.1.
+  `xs:date('0000-01-01')` is a date, date arithmetic passes through it
+  (`xs:date('0001-01-01') - xs:dayTimeDuration('P1D')` is `0000-12-31`,
+  was `-0001-12-31`). The XPath 2.0 profile and the XML Schema validator keep
+  the calendar of XML Schema 1.0, which has no year 0.
 - XSLT 3.0: composite keys. `xsl:key composite="yes"` makes the whole
   value of the key one key value, and `key()` then takes its second
   argument as one value (`key('emp', ('Tim', 'Lee'))`); declarations of
@@ -206,6 +227,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `xsl:number ordinal` with a format token such as `2` wrote the ordinal
   suffix; it is written for tokens that start with `0`, `1`, `x` or `X`,
   as Saxon does, up to the Int64 range (case `number-tokens`).
+- XSLT: `xsl:for-each-group` puts an `xs:decimal` and an equal
+  `xs:float` key into one group (0.1 and `xs:float('0.1')`), as
+  `fn:distinct-values` and Saxon do; they made two groups. Case
+  `group-key-float`.
 - XSLT: `key()` compared integers and decimals as `xs:double`, so with
   `use="xs:integer(.)"` numbers of more than 15 digits that differ only
   at the end (an SSCC) were found for each other. Two integers or

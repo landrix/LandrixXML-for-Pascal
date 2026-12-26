@@ -5141,6 +5141,7 @@ fn-substring-after/fn-substring-after-2 pass
 fn-substring-after/fn-substring-after-20 pass
 fn-substring-after/fn-substring-after-21 pass
 fn-substring-after/fn-substring-after-22 pass
+fn-substring-after/fn-substring-after-23 pass
 fn-substring-after/fn-substring-after-25 pass
 fn-substring-after/fn-substring-after-3 pass
 fn-substring-after/fn-substring-after-4 pass
@@ -5175,6 +5176,7 @@ fn-substring-before/fn-substring-before-2 pass
 fn-substring-before/fn-substring-before-20 pass
 fn-substring-before/fn-substring-before-21 pass
 fn-substring-before/fn-substring-before-22 pass
+fn-substring-before/fn-substring-before-23 pass
 fn-substring-before/fn-substring-before-25 pass
 fn-substring-before/fn-substring-before-3 pass
 fn-substring-before/fn-substring-before-4 pass

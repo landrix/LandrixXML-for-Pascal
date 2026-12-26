@@ -720,7 +720,7 @@ begin
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.InitialTemplate := U('main');
     CheckEqualsUtf8(U('3.0|Landrix Software|https://github.com/landrix/LandrixXML-for-Pascal|LandrixXML|' +
-      LandrixXmlVersion + '|yes|no|no|no|yes|3.1|1.0'), T.TransformToUtf8(nil), 'system-property()');
+      LandrixXmlVersion + '|yes|no|no|no|yes|3.1|1.1'), T.TransformToUtf8(nil), 'system-property()');
   finally
     T.Free;
     Sheet.Free;

@@ -597,6 +597,8 @@ type
     FIdNumbers: array of TSortOrder;
     { the canonical form of a QName, xs:dateTime or xs:time key }
     FKeyNormExpr: TLandrixXmlXPathExpression;
+    { xs:float(.), made by the first xs:float grouping key }
+    FFloatExpr: TLandrixXmlXPathExpression;
     { key(): the cast of an untyped value to a type, made on first use }
     FKeyCastExprs: array[TLandrixXmlXPathItemKind] of TLandrixXmlXPathExpression;
     { the indexes of xsl:key built so far (TKeyIndex) }
@@ -715,9 +717,11 @@ type
     function AccumulatorFunction(After: Boolean; const NameArg: TLandrixXmlXPathSequence;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function FormatDate(Kind: TXPathDateKind; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    function AtomKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function StringKey(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
+    function FloatKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function AtomKey(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
     function ExactNumber(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
-    function CompositeKey(const Values: TLandrixXmlXPathSequence; Exact: Boolean;
+    function CompositeKey(const Values: TLandrixXmlXPathSequence; Exact, Folds: Boolean;
       out HasNaN: Boolean): TLandrixXmlUtf8;
     { a declaration of K in backwards compatible mode: all values of K
       are compared as strings (XSLT 2.0 section 16.3.1) }
@@ -790,7 +794,7 @@ type
     function HostConverted(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     procedure Fail(Instr: TXsltInstr; const Code, Msg: string);
-    procedure CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string);
+    function CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string): Boolean;
     function Eval(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function EvalAs(Instr: TXsltInstr; Expr: TLandrixXmlXPathExpression;
@@ -2873,6 +2877,8 @@ type
     FEmpty: array of array of Boolean;
     FDescending: array of Boolean;
     FCaseOrder, FDataType: array of Integer;
+    { the collation is html-ascii-case-insensitive }
+    FFolds: array of Boolean;
     FTemp: TSortOrder;
     procedure Settings(const Focus: TLandrixXmlXPathFocus);
   public
@@ -3213,6 +3219,7 @@ var
   I: Integer;
   Lit: TLandrixXmlUtf8;
   Def: TLandrixXmlXPathFunctionDef;
+  Ctx: TLandrixXmlXPathStaticContext;
 begin
   inherited Create;
   { CheckStack while stripping the source (Start sets it again) }
@@ -3264,29 +3271,36 @@ begin
   FDoubleExpr := TLandrixXmlXPathExpression.Create('xs:double(.)', nil);
   FTimes100Expr := TLandrixXmlXPathExpression.Create('. * 100', nil);
   FTimes1000Expr := TLandrixXmlXPathExpression.Create('. * 1000', nil);
-  FKeyNormExpr := TLandrixXmlXPathExpression.Create(
-    'if (. instance of xs:QName) then concat(''{'', namespace-uri-from-QName(.), ''}'', local-name-from-QName(.)) ' +
-    { a value without a time zone has the implicit one, as in eq; a time
-      is compared as a dateTime of one day (23:00:00-05:00 is not 04:00:00Z) }
-    'else if (. instance of xs:dateTime) ' +
-    'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(.), xs:dayTimeDuration(''PT0S''))) ' +
-    'else if (. instance of xs:date) ' +
-    'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(xs:dateTime(.)), ' +
-    'xs:dayTimeDuration(''PT0S''))) ' +
-    'else if (. instance of xs:time) ' +
-    'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(dateTime(xs:date(''1972-12-31''), .)), ' +
-    'xs:dayTimeDuration(''PT0S''))) ' +
-    { a Gregorian value: the dateTime it starts at (F&O 3.1 9.4: the year
-      1972, its December for a day) }
-    'else string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(xs:dateTime(' +
-    'if (. instance of xs:gYear) then replace(string(.), ''^(-?[0-9]+)(.*)$'', ''$1-01-01T00:00:00$2'') ' +
-    'else if (. instance of xs:gYearMonth) ' +
-    'then replace(string(.), ''^(-?[0-9]+-[0-9][0-9])(.*)$'', ''$1-01T00:00:00$2'') ' +
-    'else if (. instance of xs:gMonthDay) ' +
-    'then replace(string(.), ''^--([0-9][0-9]-[0-9][0-9])(.*)$'', ''1972-$1T00:00:00$2'') ' +
-    'else if (. instance of xs:gDay) then replace(string(.), ''^---([0-9][0-9])(.*)$'', ''1972-12-$1T00:00:00$2'') ' +
-    'else replace(string(.), ''^--([0-9][0-9])(.*)$'', ''1972-$1-01T00:00:00$2''))), ' +
-    'xs:dayTimeDuration(''PT0S'')))', nil);
+  { the Saxon profile: it has the year 0 }
+  Ctx := TLandrixXmlXPathStaticContext.Create;
+  try
+    Ctx.Profile := xppSaxon;
+    FKeyNormExpr := TLandrixXmlXPathExpression.Create(
+      'if (. instance of xs:QName) then concat(''{'', namespace-uri-from-QName(.), ''}'', local-name-from-QName(.)) ' +
+      { a value without a time zone has the implicit one, as in eq; a time
+        is compared as a dateTime of one day (23:00:00-05:00 is not 04:00:00Z) }
+      'else if (. instance of xs:dateTime) ' +
+      'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(.), xs:dayTimeDuration(''PT0S''))) ' +
+      'else if (. instance of xs:date) ' +
+      'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(xs:dateTime(.)), ' +
+      'xs:dayTimeDuration(''PT0S''))) ' +
+      'else if (. instance of xs:time) ' +
+      'then string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(dateTime(xs:date(''1972-12-31''), .)), ' +
+      'xs:dayTimeDuration(''PT0S''))) ' +
+      { a Gregorian value: the dateTime it starts at (F&O 3.1 9.4: the year
+        1972, its December for a day) }
+      'else string(adjust-dateTime-to-timezone(adjust-dateTime-to-timezone(xs:dateTime(' +
+      'if (. instance of xs:gYear) then replace(string(.), ''^(-?[0-9]+)(.*)$'', ''$1-01-01T00:00:00$2'') ' +
+      'else if (. instance of xs:gYearMonth) ' +
+      'then replace(string(.), ''^(-?[0-9]+-[0-9][0-9])(.*)$'', ''$1-01T00:00:00$2'') ' +
+      'else if (. instance of xs:gMonthDay) ' +
+      'then replace(string(.), ''^--([0-9][0-9]-[0-9][0-9])(.*)$'', ''1972-$1T00:00:00$2'') ' +
+      'else if (. instance of xs:gDay) then replace(string(.), ''^---([0-9][0-9])(.*)$'', ''1972-12-$1T00:00:00$2'') ' +
+      'else replace(string(.), ''^--([0-9][0-9])(.*)$'', ''1972-$1-01T00:00:00$2''))), ' +
+      'xs:dayTimeDuration(''PT0S'')))', Ctx);
+  finally
+    Ctx.Free;
+  end;
   FKeyIndexes := TObjectList.Create;
   FRoundExpr := TLandrixXmlXPathExpression.Create(
     { an integer or decimal of any size exactly, not as a double }
@@ -3365,6 +3379,7 @@ begin
   FNumberExpr.Free;
   FDoubleExpr.Free;
   FKeyNormExpr.Free;
+  FFloatExpr.Free;
   for Kind := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
     FKeyCastExprs[Kind].Free;
   FTimes100Expr.Free;
@@ -3810,13 +3825,18 @@ begin
 end;
 
 { the value of a collation attribute value template (resolved against the
-  static base URI): Code if it is not known as a collation }
-procedure TRun.CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string);
+  static base URI): Code if it is not known as a collation; whether it is
+  html-ascii-case-insensitive }
+function TRun.CheckCollation(Instr: TXsltInstr; const Uri: TLandrixXmlUtf8; const Code: string): Boolean;
 begin
+  Result := False;
   case XsltCollationKind(LandrixXmlXPathResolveUri(Uri, Instr.BaseUri)) of
+    3:
+      Result := True;
     1:
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000',
-        'a collation other than the codepoint collation is not supported', Instr.Module, Instr.Line, Instr.Column);
+        'the collation "' + LandrixXmlUtf8ToString(Uri) + '" is not supported', Instr.Module, Instr.Line,
+        Instr.Column);
     2:
       Fail(Instr, Code, 'the collation "' + LandrixXmlUtf8ToString(Uri) + '" is not known');
   end;
@@ -6906,6 +6926,7 @@ begin
   SetLength(FDescending, FKeyCount);
   SetLength(FCaseOrder, FKeyCount);
   SetLength(FDataType, FKeyCount);
+  SetLength(FFolds, FKeyCount);
   for K := 0 to FKeyCount - 1 do
   begin
     Key := TXsltSortKey(FList[K]);
@@ -6955,9 +6976,11 @@ begin
       if not XsltIsYesNo(S) then
         FRun.Fail(Instr, 'XTDE0030', 'xsl:sort stable is yes or no');
     end;
+    { the default collation: only without a case-order }
+    FFolds[K] := Key.IgnoreCase and (Key.CaseOrder = nil);
     if Key.Collation <> nil then
     begin
-      FRun.CheckCollation(Instr, Value(K, 1, Key.Collation, Instr), 'XTDE1035');
+      FFolds[K] := FRun.CheckCollation(Instr, Value(K, 1, Key.Collation, Instr), 'XTDE1035');
       { a collation given: case-order does not apply }
       FCaseOrder[K] := 0;
     end;
@@ -7045,6 +7068,9 @@ begin
         FKeys[K][I] := LandrixXmlXPathStringItem(FRun.FEvaluator.ItemString(V.Items[0])).Items[0]
       else
         FKeys[K][I] := V.Items[0];
+      if FFolds[K] and (FKeys[K][I].Kind in [xikString, xikAnyUri, xikNormalizedString .. xikENTITY]) then
+        FKeys[K][I] := LandrixXmlXPathStringItem(LandrixXmlXPathFoldCase(
+          FRun.FEvaluator.ItemString(FKeys[K][I]))).Items[0];
     end;
   end;
 end;
@@ -7332,6 +7358,8 @@ var
       Result := '';
       if Attribute = 0 then
         Result := 'ascending'
+      else if (Attribute = 1) and Key.IgnoreCase then
+        Result := LandrixXmlXPathHtmlAsciiCollation
       else if Attribute = 1 then
         Result := XsltCodepointCollation;
     end
@@ -8570,6 +8598,8 @@ begin
     Result.XPath10Compatible := False;
     Result.DefaultElementNamespace := DefaultNamespace;
     Result.BaseUri := Base;
+    if Ev.IgnoreCase then
+      Result.DefaultCollation := LandrixXmlXPathHtmlAsciiCollation;
     Result.AddNamespace('xs', '');
     Result.AddNamespace('fn', '');
     for I := 0 to Integer(Length(Prefixes)) - 1 do
@@ -9835,17 +9865,30 @@ begin
   Result := LandrixXmlXPathStringItem(XPathFormatNumber(Value, Picture, DecFormat, Scaled));
 end;
 
+{ 's' and the string value of It, for Folds as html-ascii-case-insensitive
+  compares it }
+function TRun.StringKey(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
+begin
+  Result := FEvaluator.ItemString(It);
+  if Folds then
+    Result := LandrixXmlXPathFoldCase(Result);
+  Result := 's' + Result;
+end;
+
 { The value an atomic item (or a node: its string value) is compared by
   in grouping and key(): strings and untyped values as strings, numbers
   as xs:double (NaN equal to NaN; grouping tells integers and decimals
   apart by ExactNumber), durations of all three types alike, other types
-  by their type and value. }
-function TRun.AtomKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+  by their type and value. Folds: the strings as
+  html-ascii-case-insensitive compares them. }
+function TRun.AtomKey(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
+var
+  Kind: TLandrixXmlXPathItemKind;
 begin
   case It.Kind of
     xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikNormalizedString, xikToken, xikLanguage, xikNMTOKEN,
     xikName, xikNCName, xikID, xikIDREF, xikENTITY:
-      Result := 's' + FEvaluator.ItemString(It);
+      Result := StringKey(It, Folds);
     xikInteger, xikDecimal, xikDouble, xikFloat, xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt,
     xikShort, xikByte, xikNonNegativeInteger, xikUnsignedLong, xikUnsignedInt, xikUnsignedShort,
     xikUnsignedByte, xikPositiveInteger:
@@ -9864,12 +9907,30 @@ begin
       end;
     xikBoolean:
       Result := 'b' + FEvaluator.ItemString(It);
-    xikQName, xikDate, xikDateTime, xikTime, xikGYearMonth .. xikGMonth:
-      Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(It.Kind))) + ':' +
-        FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr, ItemFocus(It, 1, 1)).Items[0]);
+    xikQName, xikDate, xikDateTime, xikDateTimeStamp, xikTime, xikGYearMonth .. xikGMonth:
+      begin
+        Kind := It.Kind;
+        if Kind = xikDateTimeStamp then
+          Kind := xikDateTime;
+        Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(Kind))) + ':' +
+          FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr, ItemFocus(It, 1, 1)).Items[0]);
+      end;
   else
     Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(It.Kind))) + ':' + FEvaluator.ItemString(It);
   end;
+end;
+
+{ the number It as an xs:float, '' for another type }
+function TRun.FloatKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+begin
+  Result := '';
+  if not (It.Kind in [xikInteger, xikDecimal, xikDouble, xikFloat, xikNonPositiveInteger .. xikPositiveInteger]) then
+    Exit;
+  if FFloatExpr = nil then
+    FFloatExpr := TLandrixXmlXPathExpression.Create('xs:float(.)', nil);
+  Result := 'n' + FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FFloatExpr, ItemFocus(It, 1, 1)).Items[0]);
+  if Result = 'n-0' then
+    Result := 'n0';
 end;
 
 { Whether the exact value S (ExactNumber) of an integer or decimal has
@@ -9913,6 +9974,8 @@ begin
     xikDouble, xikFloat, xikBoolean, xikAnyUri, xikDate, xikDateTime, xikTime, xikGYearMonth .. xikGMonth,
     xikHexBinary, xikBase64Binary:
       Result := Kind;
+    xikDateTimeStamp:
+      Result := xikDateTime;
   else
     Result := xikNone;
   end;
@@ -9926,7 +9989,7 @@ end;
   20.2.2). HasNaN: one of the items is NaN. Exact: a long integer or
   decimal (LongNumber) by its exact value (xsl:key; grouping compares
   the exact values itself). }
-function TRun.CompositeKey(const Values: TLandrixXmlXPathSequence; Exact: Boolean;
+function TRun.CompositeKey(const Values: TLandrixXmlXPathSequence; Exact, Folds: Boolean;
   out HasNaN: Boolean): TLandrixXmlUtf8;
 var
   I: Integer;
@@ -9936,7 +9999,7 @@ begin
   HasNaN := False;
   for I := 0 to Integer(Values.Count) - 1 do
   begin
-    Part := AtomKey(Values.Items[I]);
+    Part := AtomKey(Values.Items[I], Folds);
     if Part = 'nNaN' then
       HasNaN := True;
     if Exact and (Part[1] = 'n') and LongNumber(ExactNumber(Values.Items[I])) then
@@ -10123,7 +10186,7 @@ begin
           { the whole value is one key value, the empty sequence too; one
             with NaN is found by no value (as in Saxon: tests/data/xslt
             key-composite) }
-          Value := LandrixXmlUtf8ToKey(CompositeKey(V, True, HasNaN));
+          Value := LandrixXmlUtf8ToKey(CompositeKey(V, True, K.IgnoreCase, HasNaN));
           if not HasNaN then
             AddNode;
           Continue;
@@ -10133,9 +10196,9 @@ begin
           { a declaration of the key in backwards compatible mode: all
             values as strings }
           if Strings then
-            Value := 's' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(V.Items[J]))
+            Value := LandrixXmlUtf8ToKey(StringKey(V.Items[J], K.IgnoreCase))
           else
-            Value := LandrixXmlUtf8ToKey(AtomKey(V.Items[J]));
+            Value := LandrixXmlUtf8ToKey(AtomKey(V.Items[J], K.IgnoreCase));
           { NaN is equal to no value }
           if Value = 'nNaN' then
             Continue;
@@ -10234,7 +10297,7 @@ var
     Value: string;
     Exact: TLandrixXmlUtf8;
   begin
-    Value := LandrixXmlUtf8ToKey(AtomKey(It));
+    Value := LandrixXmlUtf8ToKey(AtomKey(It, K.IgnoreCase));
     if Value[1] <> 'n' then
     begin
       AddFound(Index.Map.IndexOf(Value));
@@ -10332,12 +10395,12 @@ begin
   begin
     if K.Composite then
     begin
-      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(CompositeKey(Values, True, HasNaN)));
+      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(CompositeKey(Values, True, K.IgnoreCase, HasNaN)));
       if not HasNaN then
         AddFound(J);
     end
     else if Strings then
-      AddFound(Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Values.Items[I]))))
+      AddFound(Index.Map.IndexOf(LandrixXmlUtf8ToKey(StringKey(Values.Items[I], K.IgnoreCase))))
     else
     begin
       Find(Values.Items[I]);
@@ -10844,6 +10907,9 @@ var
   I, J, G, P, Count: Integer;
   Key, Previous, Exact: TLandrixXmlUtf8;
   Starts, Matched, HasNaN: Boolean;
+  { the keys compare as html-ascii-case-insensitive does; an xs:float is
+    among the keys }
+  Folds, HasFloat: Boolean;
   SavedGroup, SavedKey: TLandrixXmlXPathSequence;
   SavedActive, SavedHasKey: Boolean;
   SavedLazy: Integer;
@@ -10887,6 +10953,101 @@ var
   function SameNumber(G: Integer; const E: TLandrixXmlUtf8): Boolean;
   begin
     Result := (E = '') or (GroupExact[G] = '') or (GroupExact[G] = E);
+  end;
+
+  { whether two keys are equal, with xs:float among them: an xs:float
+    and an xs:decimal are compared as xs:float (0.1 is the key of
+    xs:float('0.1')), otherwise as without one }
+  function SameKeys(const A, B: TLandrixXmlXPathSequence): Boolean;
+  var
+    X: Integer;
+    EA, EB: TLandrixXmlUtf8;
+  begin
+    Result := A.Count = B.Count;
+    X := 0;
+    while Result and (X < A.Count) do
+    begin
+      if (A.Items[X].Kind = xikFloat) and (B.Items[X].Kind = xikDecimal) or
+        (A.Items[X].Kind = xikDecimal) and (B.Items[X].Kind = xikFloat) then
+        Result := FloatKey(A.Items[X]) = FloatKey(B.Items[X])
+      else
+      begin
+        EA := ExactNumber(A.Items[X]);
+        EB := ExactNumber(B.Items[X]);
+        Result := (AtomKey(A.Items[X], Folds) = AtomKey(B.Items[X], Folds)) and
+          ((EA = '') or (EB = '') or (EA = EB));
+      end;
+      Inc(X);
+    end;
+  end;
+
+  { the entry of the map for the groups whose keys may equal K, with
+    xs:float among the keys: equal numbers are equal as xs:float }
+  function FloatForm(const K: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+  var
+    X: Integer;
+    Part: TLandrixXmlUtf8;
+  begin
+    Result := '4';
+    for X := 0 to Integer(K.Count) - 1 do
+    begin
+      Part := FloatKey(K.Items[X]);
+      if Part = '' then
+        Part := AtomKey(K.Items[X], Folds);
+      Result := Result + LandrixXmlStringToUtf8(IntToStr(Length(Part))) + ':' + Part;
+    end;
+  end;
+
+  { group G for FloatGroup }
+  procedure AddFloat(G: Integer);
+  var
+    Form: string;
+    X: Integer;
+    Box: TKeyNodes;
+  begin
+    Form := LandrixXmlUtf8ToKey(FloatForm(GroupKeys[G]));
+    if Map.Find(Form, X) then
+      Box := TKeyNodes(Map.Objects[X])
+    else
+    begin
+      Box := TKeyNodes.Create;
+      Map.AddObject(Form, Box);
+    end;
+    Box.Add(G);
+  end;
+
+  { the first group whose key equals K (SameKeys), -1 if none }
+  function FloatGroup(const K: TLandrixXmlXPathSequence): Integer;
+  var
+    X, N: Integer;
+    Box: TKeyNodes;
+  begin
+    Result := -1;
+    if not Map.Find(LandrixXmlUtf8ToKey(FloatForm(K)), X) then
+      Exit;
+    Box := TKeyNodes(Map.Objects[X]);
+    for N := 0 to Box.Count - 1 do
+      if SameKeys(GroupKeys[Box.Nodes[N]], K) then
+      begin
+        Result := Box.Nodes[N];
+        Exit;
+      end;
+  end;
+
+  { with the first xs:float in Keys: the groups so far for FloatGroup }
+  procedure CheckFloats;
+  var
+    X, G: Integer;
+  begin
+    X := 0;
+    while not HasFloat and (X < Keys.Count) do
+    begin
+      HasFloat := Keys.Items[X].Kind = xikFloat;
+      Inc(X);
+    end;
+    if (X > 0) and HasFloat then
+      for G := 0 to Count - 1 do
+        AddFloat(G);
   end;
 
   { composite keys: the exact numbers of the parts of the key in Keys }
@@ -10958,7 +11119,10 @@ begin
   { a computed unknown collation: XTDE1110 as for a literal one (XSLT 3.0
     14.1). Saxon difference: computed-attribute-codes }
   if Instr.CollationAvt <> nil then
-    CheckCollation(Instr, Trim8(EvalAvt(Instr, Instr.CollationAvt, Focus)), 'XTDE1110');
+    Folds := CheckCollation(Instr, Trim8(EvalAvt(Instr, Instr.CollationAvt, Focus)), 'XTDE1110')
+  else
+    Folds := Instr.IgnoreCase;
+  HasFloat := False;
   Population := Eval(Instr, Instr.Select, Focus);
   Map := TXsltStringList.Create;
   try
@@ -10972,12 +11136,26 @@ begin
             { atomized first: an array gives its members }
             Keys := FEvaluator.DataOf(Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1,
               Population.Count)));
+            CheckFloats;
             if Instr.GroupComposite then
             begin
               { one key, the whole sequence (the empty one too), equal as
                 deep-equal has it: item by item, NaN equal to NaN; the
                 first group whose key is equal }
-              Key := '1' + CompositeKey(Keys, False, HasNaN);
+              if HasFloat then
+              begin
+                G := FloatGroup(Keys);
+                if G >= 0 then
+                  LandrixXmlXPathAppend(Groups[G], Population.Items[I])
+                else
+                begin
+                  ExactParts;
+                  NewCompositeGroup(Population.Items[I]);
+                  AddFloat(Count - 1);
+                end;
+                Continue;
+              end;
+              Key := '1' + CompositeKey(Keys, False, Folds, HasNaN);
               ExactParts;
               G := GroupOf(Key);
               P := -1;
@@ -11000,12 +11178,18 @@ begin
             end;
             for J := 0 to Integer(Keys.Count) - 1 do
             begin
-              Key := AtomKey(Keys.Items[J]);
+              Key := AtomKey(Keys.Items[J], Folds);
               Exact := ExactNumber(Keys.Items[J]);
               { the first group whose key is equal: any of the same key
                 for a double (or a value that is no number), else one
                 of the same exact number or one a double made }
-              if Exact = '' then
+              if HasFloat then
+              begin
+                One.Item := LandrixXmlXPathEmpty;
+                LandrixXmlXPathAppend(One.Item, Keys.Items[J]);
+                G := FloatGroup(One.Item);
+              end
+              else if Exact = '' then
                 G := GroupOf('1' + Key)
               else
               begin
@@ -11026,6 +11210,8 @@ begin
                 G := Count - 1;
                 GroupExact[G] := Exact;
                 LandrixXmlXPathAppend(GroupKeys[G], KeyValue(Keys.Items[J]));
+                if HasFloat then
+                  AddFloat(G);
                 Remember('1' + Key, G);
                 { the doubles of a number key, for the exact ones }
                 if Exact <> '' then
@@ -11040,12 +11226,17 @@ begin
           begin
             Keys := FEvaluator.DataOf(Eval(Instr, Instr.Test, ItemFocus(Population.Items[I], I + 1,
               Population.Count)));
+            CheckFloats;
             if Instr.GroupComposite then
             begin
               { any number of values, compared as with group-by }
-              Key := CompositeKey(Keys, False, HasNaN);
+              Key := CompositeKey(Keys, False, Folds, HasNaN);
               ExactParts;
-              if (Count > 0) and (Key = Previous) and SameParts(Count - 1) then
+              if HasFloat then
+                Starts := (Count = 0) or not SameKeys(GroupKeys[Count - 1], Keys)
+              else
+                Starts := (Count = 0) or (Key <> Previous) or not SameParts(Count - 1);
+              if not Starts then
                 LandrixXmlXPathAppend(Groups[Count - 1], Population.Items[I])
               else
                 NewCompositeGroup(Population.Items[I]);
@@ -11054,9 +11245,13 @@ begin
             end;
             if Keys.Count <> 1 then
               Fail(Instr, 'XTTE1100', 'xsl:for-each-group: group-adjacent must give one value');
-            Key := AtomKey(Keys.Items[0]);
+            Key := AtomKey(Keys.Items[0], Folds);
             Exact := ExactNumber(Keys.Items[0]);
-            if (Count > 0) and (Key = Previous) and SameNumber(Count - 1, Exact) then
+            if HasFloat then
+              Starts := (Count = 0) or not SameKeys(GroupKeys[Count - 1], Keys)
+            else
+              Starts := (Count = 0) or (Key <> Previous) or not SameNumber(Count - 1, Exact);
+            if not Starts then
               LandrixXmlXPathAppend(Groups[Count - 1], Population.Items[I])
             else
             begin

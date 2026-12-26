@@ -39,7 +39,7 @@ Schematron and XSLT 3.0.
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
-  XPath 2.0; 20,681 of the 20,950 applicable cases of the W3C test suite
+  XPath 2.0; 20,699 of the 21,012 applicable cases of the W3C test suite
   QT3 pass.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
@@ -49,7 +49,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,538 of the 7,786 applicable cases of the W3C XSLT test
+  awareness. 7,539 of the 7,785 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -540,11 +540,10 @@ width modifiers and format tokens of `format-date()`,
 `format-dateTime()` and `format-time()`, `disable-output-escaping` for
 text in a temporary tree or a node built in a sequence (see below),
 collations other than the codepoint
-collation, the functions
-`fn:transform` and `fn:load-xquery-module`, the types `xs:dateTimeStamp` and
-`xs:error`, and the constructor functions `xs:NMTOKENS()`, `xs:IDREFS()`
-and `xs:ENTITIES()` (all these are missing in XPath outside XSLT too,
-and there also `fn:generate-id`, which only XSLT has). Apart from
+collation and `html-ascii-case-insensitive` (F&O 3.1 section 5.3.4),
+the functions `fn:transform` and `fn:load-xquery-module` (these are
+missing in XPath outside XSLT too, and there also `fn:generate-id`,
+which only XSLT has). Apart from
 streaming they are rejected, never run differently.
 
 Supported are templates with match patterns, modes and priorities,
@@ -604,11 +603,16 @@ there `function-available()` answers false for `current()`,
 and `document()`, as Saxon does: case `function-available-use-when`),
 `xsl:strip-space` and `xsl:preserve-space` (for the source and the
 documents `doc()` and `document()` read), `xsl:sort` (in `xsl:for-each`, `xsl:apply-templates`,
-`xsl:for-each-group` and `xsl:perform-sort`; the codepoint collation,
-`case-order`, no `lang`; a collation URI that names no collation is the
-error of the instruction, `default-collation` takes the first URI of its
+`xsl:for-each-group` and `xsl:perform-sort`; the codepoint collation and
+`html-ascii-case-insensitive`, `case-order`, no `lang`; a collation URI
+that names no collation is the error of the instruction,
+`default-collation` takes the first URI of its
 list that names one, the other collations Saxon knows are rejected as
-unsupported), `xsl:analyze-string`, `xsl:next-match`,
+unsupported; the default collation holds for the XPath expressions
+(not for `use-when` and static variables, which have the codepoint
+collation), `xsl:key`, `xsl:for-each-group`, `xsl:merge-key` and an
+`xsl:sort` without `collation` and `case-order`; cases
+`collation-html-ascii`, `collation-default-html`), `xsl:analyze-string`, `xsl:next-match`,
 `xsl:apply-imports`, `xsl:result-document` (with named `xsl:output`
 formats), `xsl:attribute-set` (with `use-attribute-sets` on literal
 result elements, `xsl:element` and `xsl:copy`), `xsl:character-map`
@@ -653,7 +657,7 @@ no namespace; a string that is no name is `XTDE1428`), `unparsed-entity-uri()` a
 `function-available()`, `element-available()` (true for every XSLT
 element the processor supports; for `xsl:evaluate` see below) and
 `system-property()` (`xsl:version` is `3.0`, `xsl:xpath-version` `3.1`,
-`xsl:xsd-version` `1.0`; vendor and product are this library's;
+`xsl:xsd-version` `1.1`; vendor and product are this library's;
 `xsl:supports-serialization`, `xsl:supports-backwards-compatibility` and
 `xsl:supports-higher-order-functions` are `yes`,
 `xsl:is-schema-aware`, `xsl:supports-namespace-axis` and
@@ -959,7 +963,7 @@ does not name all of them, as for `xsl:source-document` (case
 `merge-accumulators`).
 As in Saxon,
 the merge keys of two merge sources are compared (`XTDE2210`) by their
-effective values, so `order="ascending"`, the codepoint collation and
+effective values, so `order="ascending"`, the default collation and
 white space around a value count as the attribute left out (when the
 stylesheet is loaded for literal values, in the run for attribute value
 templates; case `merge-key-compatible`, `err-merge-key-*`), and
@@ -978,7 +982,8 @@ the outer `xsl:merge`, as the `select` of its merge sources does (case
 A function item such as `current-merge-group#0` or `current-merge-key#0`
 and the body of an inline function have no current merge group and key:
 their call is `XTDE3480` or `XTDE3510` (case `merge-function-items`).
-Not supported: a `collation` other than the codepoint collation, `lang`
+Not supported: a `collation` other than the codepoint collation and
+`html-ascii-case-insensitive`, `lang`
 on `xsl:merge-key`, `validation` other than `strip` and `preserve`, and
 `type` (no schema awareness). `last()` in a merge key is 1 (section
 15.5: the focus is the one item; case `merge-key-last`).
@@ -2182,9 +2187,9 @@ without such a comment and on a comment without an entry.
   begins with the day, and takes the fraction before a time zone and
   in the asctime form (cases in
   `tests/data/xpath/functions31/ours.txt`) (mark `ietf-date-fraction`).
-- `parse-ietf-date()` raises FORG0010 for the year `0000` (F&O 3.1
-  section 9.9.1: a year "is to be treated as given", and `xs:dateTime`
-  has no year 0 in this library); Saxon gives the year -0001 (cases in
+- `parse-ietf-date()` gives the year 0 for the year `0000` (F&O 3.1
+  section 9.9.1: a year "is to be treated as given"); Saxon gives the
+  year -0001 (cases in
   `tests/data/xpath/functions31/ours.txt`) (mark
   `ietf-date-year-zero`).
 
@@ -2524,7 +2529,7 @@ Differences from Xerces, also on purpose:
   read back unchanged.
 - The [W3C XPath/XQuery test suite QT3](https://github.com/w3c/qt3tests)
   measures how much of XPath 2.0 the evaluator covers (`tools/run-qt3.py`,
-  pinned suite revision): of 15,157 applicable XPath 2.0 cases 15,132
+  pinned suite revision): of 15,157 applicable XPath 2.0 cases 15,134
   pass (99.8 %) and 9 more raise an error where one is expected, but
   with another code.
   The passing cases are a baseline: the CI fails if one of them stops
@@ -2540,8 +2545,8 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
-  resources of the catalog are registered); of 20,950 applicable cases
-  20,681 pass today. The XPath 3.0 parts it has so far:
+  resources of the catalog are registered); of 21,012 applicable cases
+  20,699 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -2575,9 +2580,16 @@ Differences from Xerces, also on purpose:
   which may be one unit in the last place off (`math:sin(2.5)` gives
   0.5984721441039565, Saxon 0.5984721441039564), and they are slower
   than native floating point; of XPath 3.1
-  `contains-token` (the code point collation only), `tokenize` with one
+  `contains-token`, `tokenize` with one
   argument and `sort` (see the function items below); `data` without an
-  argument (the context item). Of XPath 3.0 also
+  argument (the context item); the collation
+  `html-ascii-case-insensitive` besides the code point collation, as an
+  argument (a relative URI is resolved against `BaseUri`) and as the
+  `DefaultCollation` of the static context (cases in
+  `tests/data/xpath/collations`); the types `xs:dateTimeStamp` and
+  `xs:error`, casts to `xs:NMTOKENS`, `xs:IDREFS` and `xs:ENTITIES`, and
+  the year 0 of XML Schema 1.1 in dates and their arithmetic (cases in
+  `tests/data/xpath/types31`). Of XPath 3.0 also
   `analyze-string`, its groups nested as Saxon nests them (a group
   captured by an earlier repetition stands next to the later one); every
   call makes a new tree, as in Saxon (also a call with constant arguments,
@@ -2977,9 +2989,8 @@ Differences from Xerces, also on purpose:
   error of a callback ends the call. `sort` orders by the atomized items
   or the keys of its key function, item by item as F&O 3.1 says
   (`xs:untypedAtomic` as `xs:string`, NaN before every other value, a
-  shorter key first, XPTY0004 for keys that cannot be compared), stable,
-  with the code point collation only (another collation raises
-  FOCH0002). `function-lookup` gives the function of that name and arity
+  shorter key first, XPTY0004 for keys that cannot be compared), stable.
+  `function-lookup` gives the function of that name and arity
   as a named function reference would (a user or host function of the
   static context first, also an XSLT function, then a built-in of the
   profile), made in the focus of the call, or the empty sequence; an
@@ -3116,10 +3127,10 @@ Differences from Xerces, also on purpose:
   `uri-collection()` fails as `collection()` does, as there are no
   collections (FODC0002, FODC0004 for an invalid URI).
   `element-with-id()` is `id()`: the trees have no type annotations, so
-  the IDs are the `xml:id` attributes. `collation-key()` takes the code
-  point collation only (FOCH0002 for another one); a key is the UTF-8
-  form of the string as `xs:base64Binary`, so keys are equal for equal
-  strings and compare as the code points do (the value itself is
+  the IDs are the `xml:id` attributes. `collation-key()` gives the UTF-8
+  form of the string (for `html-ascii-case-insensitive` with the ASCII
+  letters in upper case) as `xs:base64Binary`, so keys are equal for equal
+  strings and compare as the strings do (the value itself is
   implementation-dependent). `parse-ietf-date()` reads the grammar of
   F&O 3.1 section 9.9.1 (day and month names in any case, years of two
   or four digits, the time zone names UT, UTC, GMT, EST, EDT, CST, CDT,
@@ -3241,19 +3252,19 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,538 of them pass and 14 more raise an error where one is expected,
-  but with another code. 66 use an instruction or option that is not
+  7,539 of them pass and 14 more raise an error where one is expected,
+  but with another code. 64 use an instruction or option that is not
   supported and are rejected as
-  such, and 39 expect a result the harness cannot check (an assertion on
+  such, and 40 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
   than an initial function, which are not run, or an assertion on the
   namespace axis, which the library's XPath does not have; such a case
-  counts only if its other assertions pass). The other 136 fail: 42 use
+  counts only if its other assertions pass). The other 128 fail: 42 use
   the namespace axis without the catalog saying so, 7 call
-  `fn:transform`, 48 give another result than the expected one (22 of
+  `fn:transform`, 47 give another result than the expected one (22 of
   the failing cases are in the set `regex-classes`), and the rest raise
-  an error where none is expected (a DTD entity, a type such as
-  `xs:IDREFS`) or none where one is. The assertions on the raw
+  an error where none is expected (a DTD entity, for
+  example) or none where one is. The assertions on the raw
   result of an initial function (`assert-eq`, `assert-count`,
   `assert-deep-eq`, `assert-type`) are checked with `TransformToRaw`. The test set `unicode-90` is left out: its cases never pass
   the parameter the stylesheet needs. The passing cases are a baseline

@@ -204,7 +204,8 @@ const
     'xs:normalizedString', 'xs:token', 'xs:language', 'xs:NMTOKEN', 'xs:Name', 'xs:NCName', 'xs:ID',
     'xs:IDREF', 'xs:ENTITY', 'xs:duration', 'xs:yearMonthDuration', 'xs:dayTimeDuration',
     'xs:gYearMonth', 'xs:gYear', 'xs:gMonthDay', 'xs:gDay', 'xs:gMonth', 'xs:hexBinary', 'xs:base64Binary',
-    'xs:QName', 'xs:numeric', 'function(*)', 'map(*)', 'array(*)');
+    'xs:QName', 'xs:numeric', 'function(*)', 'map(*)', 'array(*)', 'xs:dateTimeStamp', 'xs:error', 'xs:NMTOKENS',
+    'xs:IDREFS', 'xs:ENTITIES');
   NodeKindNames: array[TLandrixXmlXPathNodeKind] of string = ('document-node', 'element', 'attribute', 'text',
     'comment', 'processing-instruction');
 

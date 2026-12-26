@@ -628,7 +628,7 @@ begin
       begin
         case Key.Kind of
           xikDate: KeyClass := 'a';
-          xikDateTime: KeyClass := 'c';
+          xikDateTime, xikDateTimeStamp: KeyClass := 'c';
           xikTime: KeyClass := 'e';
           xikGYearMonth: KeyClass := 'f';
           xikGYear: KeyClass := 'g';
@@ -638,7 +638,7 @@ begin
           KeyClass := 'j';
         end;
         DT := ItemDateTime(Key);
-        Kind := Key.Kind;
+        Kind := BasicKind(Key.Kind);
         { the Gregorian types as the dateTime that starts them, the
           missing parts from the reference date 1972-12-31 }
         if Kind in GregorianKinds then
@@ -656,7 +656,7 @@ begin
           DT.Second := LandrixXmlDecimalZero;
           Kind := xikDateTime;
         end;
-        Seconds := LocalSeconds(DT, Kind);
+        Seconds := LocalSeconds(DT, Kind, False);
         if DT.HasTimeZone then
           Seconds := LandrixXmlDecimalSubtract(Seconds, LandrixXmlDecimalFromInt64(Int64(DT.TimeZone) * 60));
         { a time as its time of day (on UTC if it has a time zone), so
@@ -667,7 +667,7 @@ begin
         if Kind = xikTime then
         begin
           Day := LandrixXmlDecimalFromInt64(86400);
-          Seconds := LandrixXmlDecimalSubtract(Seconds, LandrixXmlDecimalFromInt64(DaysFromCivil(1972, 12, 31) * 86400));
+          Seconds := LandrixXmlDecimalSubtract(Seconds, LandrixXmlDecimalFromInt64(DaysFromCivil(1972, 12, 31, False) * 86400));
           if LandrixXmlDecimalSign(Seconds) < 0 then
             Seconds := LandrixXmlDecimalAdd(Seconds, Day)
           else if LandrixXmlDecimalCompare(Seconds, Day) >= 0 then
@@ -3897,6 +3897,7 @@ var
   Bindings: TMemberBindings;
   Positions: TArrayPositions;
   CallArgs, Keys: TLandrixXmlXPathSequences;
+  Folds: Boolean;
   Order: TLandrixXmlXPathIntArray;
   Builder: TArrayBuilder;
   R, Acc, Key: TLandrixXmlXPathSequence;
@@ -4059,17 +4060,18 @@ begin
             end;
           end;
       else
-        { array:sort: the members in the order of their keys (as fn:sort,
-          the code point collation only), the members shared }
+        { array:sort: the members in the order of their keys (as
+          fn:sort), the members shared }
+        Folds := FExpr.IgnoreCase;
         if Length(Args) > 1 then
-          CheckSortCollation(Args[1], 'array:sort()');
+          Folds := SortIgnoresCase(Args[1], 'array:sort()');
         Key := LandrixXmlXPathEmpty;
         if Length(Args) > 2 then
           Key := Args[2];
         Keys := nil;
         SetLength(Keys, A.Count);
         for I := 0 to A.Count - 1 do
-          Keys[I] := SortKey(SharedSequence(M[I]), Key);
+          Keys[I] := SortKey(SharedSequence(M[I]), Key, Folds);
         Order := SortOrder(Keys);
         for I := 0 to A.Count - 1 do
           Builder.AddMember(M[Order[I]], BindingAt(Bindings, Order[I]), A.Owner, A.ContextOwner);

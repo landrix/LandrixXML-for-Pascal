@@ -39,13 +39,14 @@
 
   Not supported (a dynamic error XPST0017 or FOER0000, never a wrong
   value): ranges ("to") of more than 10,000,000 items (FOAR0002;
-  Saxon would stream them), the year 0000 (XML Schema 1.0). Unlike Saxon
-  the binding sequence of for, some and every is evaluated before the
-  first item is used, so an error in a later item is raised even if an
-  earlier one decides. Errors of the number units (an exponent out of
-  range) are raised as FOAR0002 or FOCA0002. Dates follow XML Schema 1.0
-  as LandrixXmlXsdTypes reads them (time zones up to 14:00, any number of
-  fraction digits), where Saxon accepts more and keeps nanoseconds.
+  Saxon would stream them). Unlike Saxon the binding sequence of for,
+  some and every is evaluated before the first item is used, so an error
+  in a later item is raised even if an earlier one decides. Errors of the
+  number units (an exponent out of range) are raised as FOAR0002 or
+  FOCA0002. Dates follow XML Schema 1.0 as LandrixXmlXsdTypes reads them
+  (time zones up to 14:00, any number of fraction digits), where Saxon
+  accepts more and keeps nanoseconds; the Saxon profile has the year 0
+  of XML Schema 1.1 besides.
   fn:round and fn:round-half-to-even round large integers exactly
   (Saxon goes through xs:double there).
 
@@ -704,10 +705,11 @@ type
     function CallHigherOrder(Id: TLandrixXmlXPathFunctionId;
       const Input, Second, F: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
-    function SortKey(const Value, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function SortKey(const Value, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
     function SortOrder(const Keys: TLandrixXmlXPathSequences): TLandrixXmlXPathIntArray;
-    function SortSequence(const Input, Key: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    procedure CheckSortCollation(const Collation: TLandrixXmlXPathSequence; const FunctionName: string);
+    function SortSequence(const Input, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
+    function CollationIgnoresCase(const Collation: TLandrixXmlUtf8; const FunctionName: string): Boolean;
+    function SortIgnoresCase(const Collation: TLandrixXmlXPathSequence; const FunctionName: string): Boolean;
     function LookupFunctionItem(const Name, Arity: TLandrixXmlXPathItem; Context: Integer;
       Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1903,14 +1905,16 @@ const
   BinaryKinds = [xikHexBinary, xikBase64Binary];
   DurationKinds = [xikDuration, xikYearMonthDuration, xikDayTimeDuration];
 
-{ The kind an operation sees: xs:integer and xs:string for the types
-  derived from them. }
+{ The kind an operation sees: xs:integer, xs:string and xs:dateTime for
+  the types derived from them. }
 function BasicKind(Kind: TLandrixXmlXPathItemKind): TLandrixXmlXPathItemKind;
 begin
   if Kind in IntegerKinds then
     Result := xikInteger
   else if Kind in StringKinds then
     Result := xikString
+  else if Kind = xikDateTimeStamp then
+    Result := xikDateTime
   else
     Result := Kind;
 end;
@@ -2700,8 +2704,13 @@ begin
   SetLength(KeyFree, Count);
   SetLength(KeyRooted, Count);
   for I := 0 to Count - 1 do
+  begin
     FindKey(Expr.NodeArray, I, FGlobalCount, Expr.FirstLocalSlot, KeyFree, KeyRooted, C.KeyAttribute[I],
       C.KeyValue[I]);
+    { the index knows equal strings only }
+    if Expr.IgnoreCase then
+      C.KeyAttribute[I] := -1;
+  end;
   { new arrays: no tree, so no name is kept yet }
   SetLength(C.NameTree, Count);
   SetLength(C.NameSerial, Count);
@@ -2872,7 +2881,7 @@ begin
     FClock.TimeZone := 0;
     FHasClock := True;
   end;
-  Result := AdjustToTimeZone(DateItem(xikDateTime, FClock, DateText(FClock, xikDateTime)), True, FImplicitTimeZone);
+  Result := AdjustToTimeZone(DateItem(xikDateTime, FClock, DateText(FClock, xikDateTime)), True, FImplicitTimeZone, Xp20);
   if Kind <> xikDateTime then
     Result := CastDateKind(Result, Kind);
 end;
@@ -3048,6 +3057,7 @@ begin
     xikNCName: Result := xikName;
     xikID, xikIDREF, xikENTITY: Result := xikNCName;
     xikYearMonthDuration, xikDayTimeDuration: Result := xikDuration;
+    xikDateTimeStamp: Result := xikDateTime;
   else
     Result := xikAnyAtomic;
   end;
@@ -3138,7 +3148,9 @@ begin
     KB := xikAnyAtomic
   else if B = 'untypedAtomic' then
     KB := xikUntypedAtomic;
-  if (KA = xikNone) or (KB = xikNone) then
+  { xs:error is no atomic type; the list types neither }
+  if (KA in [xikNone, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES]) or
+    (KB in [xikNone, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES]) then
     Exit;
   Result := AtomicSubtype(KA, KB);
 end;
@@ -3360,7 +3372,9 @@ begin
     Result := True
   else if not A.Declared then
     Result := False
-  else if A.Kind = xtkEmpty then
+  else if (A.Kind = xtkEmpty) or (A.Kind = xtkAtomic) and (A.AtomicType = xikError) and
+    (A.Occurrence in [xocOptional, xocMany]) then
+    { xs:error has no values: only the empty sequence is an xs:error? }
     Result := (B.Kind = xtkEmpty) or (B.Occurrence in [xocOptional, xocMany])
   else if (B.Kind = xtkEmpty) or not Within[A.Occurrence, B.Occurrence] then
     Result := False
@@ -4549,7 +4563,7 @@ begin
       { two strings or untypedAtomic values (attribute and element values
         beside strings): ConvertedPair10 would make both strings and
         compare these; here without the copies }
-      if (A.Items[I].Kind in StringKinds + [xikUntypedAtomic]) and
+      if not FExpr.IgnoreCase and (A.Items[I].Kind in StringKinds + [xikUntypedAtomic]) and
         (B.Items[J].Kind in StringKinds + [xikUntypedAtomic]) then
         Match := Holds(CompareStrings(A.Items[I].Text, B.Items[J].Text), Op)
       else
@@ -4609,6 +4623,8 @@ begin
         Y := StringItem(xikString, AtomicString(Y));
     end;
   end;
+  if FExpr.IgnoreCase then
+    FoldPair(X, Y);
   Result := ComparePair10(X, Y, Op);
 end;
 
@@ -4620,7 +4636,7 @@ end;
 function TLandrixXmlXPathEvaluator.ComparePair10(const X, Y: TLandrixXmlXPathItem;
   Op: TLandrixXmlXPathCompare): Boolean;
 const
-  Calendar = [xikDate, xikDateTime, xikTime, xikGYearMonth .. xikGMonth];
+  Calendar = [xikDate, xikDateTime, xikDateTimeStamp, xikTime, xikGYearMonth .. xikGMonth];
 begin
   if (X.Kind in Calendar) or (Y.Kind in Calendar) then
   begin
@@ -8748,8 +8764,12 @@ begin
       begin
         if (A.Count > 1) or (B.Count > 1) then
           Fail('XPTY0004', 'a value comparison needs single items');
-        Output := BooleanSeq(ValueCompare(A.Items[0], B.Items[0], TLandrixXmlXPathCompare(FNodes[Index].Op),
-          Xp20, FImplicitTimeZone));
+        if FExpr.IgnoreCase then
+          Output := BooleanSeq(ValueCompareFolded(A.Items[0], B.Items[0],
+            TLandrixXmlXPathCompare(FNodes[Index].Op), Xp20, FImplicitTimeZone))
+        else
+          Output := BooleanSeq(ValueCompare(A.Items[0], B.Items[0], TLandrixXmlXPathCompare(FNodes[Index].Op),
+            Xp20, FImplicitTimeZone));
       end;
     xakRange:
       Output := RangeOf(A, B, Xp20);
@@ -8870,7 +8890,7 @@ begin
     if N^.AtomicType = xikQName then
       Output := SingleSeq(CastToQName(A.Items[0], FExpr, Xp20, FNodes[N^.Children[0]].Kind = xakString))
     else
-      Output := SingleSeq(CastTo(A.Items[0], N^.AtomicType, Xp20));
+      Output := CastToSequence(A.Items[0], N^.AtomicType, Xp20);
   end;
 end;
 
@@ -9334,13 +9354,29 @@ begin
   end;
 end;
 
+{ Whether the form Id#Arity has a collation argument }
+function CollationArgument(Id: TLandrixXmlXPathFunctionId; Arity: Integer): Boolean;
+begin
+  case Id of
+    xfnContains, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnIndexOf, xfnCompare,
+    xfnDeepEqual, xfnContainsToken:
+      Result := Arity >= 3;
+    xfnDistinctValues, xfnMin, xfnMax, xfnSort, xfnArraySort, xfnCollationKey:
+      Result := Arity >= 2;
+  else
+    Result := False;
+  end;
+end;
+
 { The trampoline of a built-in function item: the code of the call
   name($1, ..., $N), kept per evaluator (xs:QName#1 resolves a prefix
   with the namespaces of the expression that refers to it, and
   function-lookup#2 finds the user functions of its static context: not
   kept). A built-in that uses the static base URI gets the one of the
   expression that refers to it: the trampoline kept for the function has
-  it, or a new one is made (and kept, one per function and arity). }
+  it, or a new one is made (and kept, one per function and arity).
+  So does one that takes a collation (relative to that base URI) or uses
+  the default collation. }
 function TLandrixXmlXPathEvaluator.CallCode(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   out Ref: IInterface): TLandrixXmlXPathCode;
 var
@@ -9351,11 +9387,11 @@ begin
     (function-lookup), its base URI }
   if (Id = xfnXsQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) then
   begin
-    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, Ref);
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, FExpr.IgnoreCase, Ref);
     Exit;
   end;
   Base := '';
-  if Id in BaseFunctions then
+  if (Id in BaseFunctions) or CollationArgument(Id, Arity) then
     Base := FExpr.BaseUri;
   K := Ord(Id) * MaxCachedArity + Arity;
   if Length(FCallRefs) = 0 then
@@ -9365,9 +9401,10 @@ begin
   end;
   { an item made before keeps the trampoline it has (its CodeRef); both
     entries are replaced once the new one is made }
-  if (FCallRefs[K] = nil) or (FCallCodes[K].Profile <> FExpr.Profile) or (FCallCodes[K].BaseUri <> Base) then
+  if (FCallRefs[K] = nil) or (FCallCodes[K].Profile <> FExpr.Profile) or (FCallCodes[K].BaseUri <> Base) or
+    (FCallCodes[K].IgnoreCase <> FExpr.IgnoreCase) then
   begin
-    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, Base, Ref);
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, Base, FExpr.IgnoreCase, Ref);
     FCallRefs[K] := Ref;
     FCallCodes[K] := Result;
     Exit;
@@ -9421,19 +9458,19 @@ var
   D: TLandrixXmlXsdDateTime;
   Value: TLandrixXmlXPathItem;
 begin
-  Value := Seed;
-  if Seed.Kind in [xikDate, xikDateTime, xikTime] + GregorianKinds then
+  Value := PlainDateTime(Seed);
+  if Value.Kind in [xikDate, xikDateTime, xikTime] + GregorianKinds then
   begin
-    D := ItemDateTime(Seed);
+    D := ItemDateTime(Value);
     if not D.HasTimeZone then
     begin
       D.HasTimeZone := True;
       D.TimeZone := ImplicitZone;
-      Value := DateItem(Seed.Kind, D, DateText(D, Seed.Kind));
+      Value := DateItem(Value.Kind, D, DateText(D, Value.Kind));
     end;
   end;
   KeyForm(Value, KeyClass, Form);
-  TypeName := LandrixXmlStringToUtf8(KindName(Seed.Kind));
+  TypeName := LandrixXmlStringToUtf8(KindName(Value.Kind));
   Text := ' ' + Form;
   Text[1] := KeyClass;
   H1 := LandrixXmlHashBytes(PAnsiChar(TypeName), Integer(Length(TypeName)), LandrixXmlHashSeed);
@@ -9664,7 +9701,7 @@ begin
   { a built-in: the trampoline with the arguments in its local slots }
   Code := F.Code;
   if Code = nil then
-    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, '', CodeRef);
+    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, '', False, CodeRef);
   EnterUser(@SavedBase);
   SavedPattern := FPattern;
   SavedFinal := FFinal;

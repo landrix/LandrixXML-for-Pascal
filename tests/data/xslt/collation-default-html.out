@@ -1,0 +1,30 @@
+<r>
+   <e n="eq">true true false false true true true false</e>
+   <e n="untyped">a A true true</e>
+   <e n="fn">true true true A C 0 1 2 true false</e>
+   <e n="fn2">A b A B A a b B true http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive</e>
+   <e n="emptycoll">true A a b A b B</e>
+   <e n="hof">true A a b http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive true 0 true</e>
+   <e n="map">false 1 ["A","a","b"]</e>
+   <e n="tokenize">false xAx A A</e>
+   <e n="keys">2 1 2 2</e>
+   <e n="sort">aAbBC</e>
+   <e n="sortupper">AaBbC</e>
+   <e n="sortcp">ABCab</e>
+   <e n="group">b 2 a 2 C 1 </e>
+   <e n="groupadj">b 2 a 1 C 1 A 1 </e>
+   <e n="groupcp">b 1 B 1 a 1 C 1 A 1 </e>
+   <e n="groupcomp">b 1 2 a 1 2 C 1 1 </e>
+   <e n="merge">[a a A][b b][C C]</e>
+   <e n="switch">yes</e>
+   <e n="func">true true</e>
+   <e n="avt" x="true"/>
+   <e n="eval">true</e>
+   <e n="inner">false http://www.w3.org/2005/xpath-functions/collation/codepointfalse</e>
+   <e n="pattern">..(a).(A)</e>
+   <e n="perform">A a b B</e>
+   <e n="docsort">true true</e>
+   <e n="same">1</e>
+   <e n="varkept">true true adele</e>
+   <e n="usewhencp" use-when="1"/>
+</r>

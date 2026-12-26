@@ -1,0 +1,264 @@
+# xs:dateTimeStamp('2026-12-23T10:00:00Z')
+xs:dateTimeStamp 2026-12-23T10:00:00Z
+# xs:dateTimeStamp('2026-12-23T10:00:00')
+error FORG0001
+# xs:dateTime('2026-12-23T10:00:00Z') instance of xs:dateTimeStamp
+xs:boolean false
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') instance of xs:dateTimeStamp
+xs:boolean true
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') instance of xs:dateTime
+xs:boolean true
+# xs:dateTime('2026-12-23T10:00:00Z') cast as xs:dateTimeStamp
+xs:dateTimeStamp 2026-12-23T10:00:00Z
+# xs:dateTime('2026-12-23T10:00:00') cast as xs:dateTimeStamp
+error FORG0001
+# xs:dateTime('2026-12-23T10:00:00') castable as xs:dateTimeStamp
+xs:boolean false
+# xs:date('2026-12-23Z') cast as xs:dateTimeStamp
+xs:dateTimeStamp 2026-12-23T00:00:00Z
+# xs:date('2026-12-23') castable as xs:dateTimeStamp
+xs:boolean false
+# xs:date('2026-12-23Z') castable as xs:dateTimeStamp
+xs:boolean true
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') + xs:dayTimeDuration('P1D')
+xs:dateTime 2026-12-24T10:00:00Z
+# (xs:dateTimeStamp('2026-12-23T10:00:00Z') + xs:dayTimeDuration('P1D')) instance of xs:dateTimeStamp
+xs:boolean false
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') cast as xs:dateTime instance of xs:dateTimeStamp
+xs:boolean false
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') cast as xs:date
+xs:date 2026-12-23Z
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') eq xs:dateTime('2026-12-23T10:00:00Z')
+xs:boolean true
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') treat as xs:dateTimeStamp
+xs:dateTimeStamp 2026-12-23T10:00:00Z
+# xs:dateTimeStamp(())
+# xs:dateTimeStamp('2026-12-23T24:00:00Z')
+xs:dateTimeStamp 2026-12-24T00:00:00Z
+# year-from-dateTime(xs:dateTimeStamp('2026-12-23T10:00:00Z'))
+xs:integer 2026
+# function($x as xs:dateTimeStamp){$x}(xs:dateTime('2026-12-23T10:00:00Z'))
+error XPTY0004
+# current-dateTime() instance of xs:dateTimeStamp
+xs:boolean true
+# xs:error(())
+# xs:error('a')
+error FORG0001
+# () cast as xs:error
+error XPTY0004
+# () cast as xs:error?
+# 'a' cast as xs:error
+error FORG0001
+# 'a' castable as xs:error
+xs:boolean false
+# () castable as xs:error?
+xs:boolean true
+# () castable as xs:error
+xs:boolean false
+# 'a' castable as xs:error?
+xs:boolean false
+# 'a' instance of xs:error
+xs:boolean false
+# () instance of xs:error?
+xs:boolean true
+# () instance of xs:error
+xs:boolean false
+# xs:error#1
+function
+# function($x as xs:error?){1}(())
+xs:integer 1
+# 'a' cast as xs:anySimpleType
+error XPST0080
+# 'a' castable as xs:anySimpleType
+error XPST0080
+# 'a' instance of xs:anySimpleType
+error XPST0051
+# 'a' cast as xs:anyAtomicType
+error XPST0080
+# xs:anyAtomicType('a')
+error XPST0017
+# 'a' cast as xs:anyType
+error XQST0052
+# 'a' instance of xs:anyType
+error XPST0051
+# 'a' cast as xs:untyped
+error XQST0052
+# 'a' cast as xs:NOTATION
+error XPST0080
+# xs:NMTOKENS('a b c')
+xs:NMTOKEN a
+xs:NMTOKEN b
+xs:NMTOKEN c
+# count(xs:NMTOKENS(' a b  c '))
+xs:integer 3
+# xs:NMTOKENS('')
+error FORG0001
+# xs:NMTOKENS(())
+# xs:NMTOKENS('a (')
+error FORG0001
+# xs:NMTOKENS('a b')[1] instance of xs:NMTOKEN
+xs:boolean true
+# 'a b' cast as xs:NMTOKENS
+xs:NMTOKEN a
+xs:NMTOKEN b
+# 'a b' castable as xs:NMTOKENS
+xs:boolean true
+# '' castable as xs:NMTOKENS
+xs:boolean false
+# () cast as xs:NMTOKENS?
+# () cast as xs:NMTOKENS
+error XPTY0004
+# () castable as xs:NMTOKENS
+xs:boolean false
+# () castable as xs:NMTOKENS?
+xs:boolean true
+# 12 cast as xs:NMTOKENS
+error XPTY0004
+# 12 castable as xs:NMTOKENS
+xs:boolean false
+# xs:untypedAtomic('a b') cast as xs:NMTOKENS
+xs:NMTOKEN a
+xs:NMTOKEN b
+# xs:token('a b') cast as xs:NMTOKENS
+xs:NMTOKEN a
+xs:NMTOKEN b
+# xs:NMTOKEN('a') cast as xs:NMTOKENS
+xs:NMTOKEN a
+# xs:anyURI('a') cast as xs:NMTOKENS
+error XPTY0004
+# ('a','b') cast as xs:NMTOKENS
+error XPTY0004
+# count(xs:IDREFS('a b'))
+xs:integer 2
+# xs:IDREFS('1')
+error FORG0001
+# xs:IDREFS('a b')[2] instance of xs:IDREF
+xs:boolean true
+# count(xs:ENTITIES('a b'))
+xs:integer 2
+# xs:ENTITIES('a b')[1] instance of xs:ENTITY
+xs:boolean true
+# 'a b' instance of xs:NMTOKENS
+error XPST0051
+# xs:NMTOKENS#1
+function
+# xs:NMTOKENS#1('a b')
+xs:NMTOKEN a
+xs:NMTOKEN b
+# 'a' treat as xs:NMTOKENS
+error XPST0051
+# a/b[1] cast as xs:NMTOKENS
+xs:NMTOKEN Ab
+# xs:date('0000-01-01')
+xs:date 0000-01-01
+# xs:date('-0001-01-01') + xs:yearMonthDuration('P1Y')
+xs:date 0000-01-01
+# xs:date('0001-01-01') - xs:yearMonthDuration('P1Y')
+xs:date 0000-01-01
+# xs:date('0001-01-01') - xs:dayTimeDuration('P1D')
+xs:date 0000-12-31
+# xs:date('0001-01-01') - xs:date('-0001-01-01')
+xs:dayTimeDuration P731D
+# xs:date('0001-01-01') - xs:date('0000-01-01')
+xs:dayTimeDuration P366D
+# year-from-date(xs:date('0000-01-01'))
+xs:integer 0
+# year-from-date(xs:date('-0001-01-01'))
+xs:integer -1
+# xs:date('0000-02-29')
+xs:date 0000-02-29
+# xs:date('-0001-02-29')
+error FORG0001
+# xs:date('-0004-02-29')
+xs:date -0004-02-29
+# xs:date('-0005-02-29')
+error FORG0001
+# xs:date('-0000-01-01')
+xs:date 0000-01-01
+# xs:gYear('0000')
+xs:gYear 0000
+# xs:gYear('-0001')
+xs:gYear -0001
+# xs:gYearMonth('0000-01')
+xs:gYearMonth 0000-01
+# xs:dateTime('0000-01-01T00:00:00Z')
+xs:dateTime 0000-01-01T00:00:00Z
+# xs:dateTime('-0001-12-31T24:00:00')
+xs:dateTime 0000-01-01T00:00:00
+# xs:dateTime('0000-12-31T23:00:00-05:00') eq xs:dateTime('0001-01-01T04:00:00Z')
+xs:boolean true
+# adjust-dateTime-to-timezone(xs:dateTime('0001-01-01T00:00:00Z'),xs:dayTimeDuration('-PT5H'))
+xs:dateTime 0000-12-31T19:00:00-05:00
+# format-date(xs:date('0000-01-01'),'[Y]')
+xs:string 0
+# format-date(xs:date('0000-01-01'),'[Y0001] [E]')
+xs:string 0000 BC
+# format-date(xs:date('-0001-01-01'),'[Y0001] [E]')
+xs:string 0001 BC
+# format-date(xs:date('0000-01-01'),'[F] [d] [W]')
+xs:string Saturday 1 52
+# format-date(xs:date('-0001-01-01'),'[F] [d] [W]')
+xs:string Friday 1 53
+# xs:date('-0001-01-01') lt xs:date('0000-01-01')
+xs:boolean true
+# xs:date('0000-01-01') castable as xs:gYear
+xs:boolean true
+# '0000-01-01' castable as xs:date
+xs:boolean true
+# xs:untypedAtomic('0000-01-01') cast as xs:gYear
+error FORG0001
+# xs:float('16777216') eq 16777217.0
+xs:boolean true
+# xs:float('0.1') eq 0.1
+xs:boolean true
+# 0.1 eq xs:float('0.1')
+xs:boolean true
+# index-of(xs:float('0.1'),0.1)
+xs:integer 1
+# serialize(xs:dateTimeStamp('2026-12-23T10:00:00Z'),map{'method':'adaptive'})
+xs:string xs:dateTime("2026-12-23T10:00:00Z")
+# xs:dateTimeStamp('0000-12-23T10:00:00Z')
+xs:dateTimeStamp 0000-12-23T10:00:00Z
+# max((xs:dateTimeStamp('2026-12-23T10:00:00Z'),xs:dateTime('2026-12-24T10:00:00Z')))
+xs:dateTime 2026-12-24T10:00:00Z
+# min((xs:dateTimeStamp('2026-12-23T10:00:00Z'),xs:dateTime('2026-12-24T10:00:00Z'))) instance of xs:dateTimeStamp
+xs:boolean true
+# map{xs:dateTimeStamp('2026-12-23T10:00:00Z'):1}(xs:dateTime('2026-12-23T10:00:00Z'))
+xs:integer 1
+# a instance of element(*,xs:dateTimeStamp)
+xs:boolean false
+# a instance of element(*,xs:error)
+xs:boolean false
+# a instance of element(*,xs:NMTOKENS)
+xs:boolean false
+# format-dateTime(xs:dateTimeStamp('2026-12-23T10:00:00Z'),'[Y]')
+xs:string 2026
+# sort((xs:dateTimeStamp('2026-12-23T10:00:00Z'),xs:dateTime('2026-12-22T10:00:00Z')))
+xs:dateTime 2026-12-22T10:00:00Z
+xs:dateTimeStamp 2026-12-23T10:00:00Z
+# xs:dateTimeStamp('2026-12-23T10:00:00Z') = '2026-12-23T10:00:00Z'
+error XPTY0004
+# xs:untypedAtomic('2026-12-23T10:00:00Z') = xs:dateTimeStamp('2026-12-23T10:00:00Z')
+xs:boolean true
+# function($x as xs:dateTimeStamp){$x}(xs:untypedAtomic('2026-12-23T10:00:00Z')) instance of xs:dateTimeStamp
+xs:boolean true
+# xs:date('-0001-12-31') + xs:dayTimeDuration('P1D')
+xs:date 0000-01-01
+# xs:gYearMonth('0000-01') eq xs:gYearMonth('-0001-01')
+xs:boolean false
+# dateTime(xs:date('0000-01-01'),xs:time('10:00:00'))
+xs:dateTime 0000-01-01T10:00:00
+# xs:date('-0400-02-29')
+xs:date -0400-02-29
+# xs:date('-0100-02-29')
+error FORG0001
+# xs:date('-10000-02-29')
+xs:date -10000-02-29
+# for $t in current-dateTime() return $t instance of xs:dateTimeStamp
+xs:boolean true
+# xs:error#1 instance of function(xs:anyAtomicType?) as empty-sequence()
+xs:boolean true
+# xs:error#1 instance of function(xs:anyAtomicType?) as xs:string?
+xs:boolean true
+# xs:error#1 instance of function(xs:anyAtomicType?) as xs:string
+xs:boolean false
