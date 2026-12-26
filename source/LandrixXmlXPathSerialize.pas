@@ -18,8 +18,8 @@
   or 4.01, as Saxon's HTML emitters and HTML indenter do (see
   THtmlSerializer); xhtml as its XHTML
   serializer does (XML syntax, the HTML indentation), XHTML5 with
-  html-version 5. Encodings UTF-8, US-ASCII and
-  ISO-8859-1: a character the encoding does not have is a hexadecimal
+  html-version 5. Encodings UTF-8, US-ASCII,
+  ISO-8859-1, ISO-8859-15 and windows-1252: a character the encoding does not have is a hexadecimal
   character reference in text and attribute values and SERE0008 elsewhere,
   as in Saxon; UTF-16, UTF-16BE and UTF-16LE for the stream and byte
   forms (XPathSerialize, XPathSerializeToBytes; written as UTF-8 into
@@ -183,7 +183,8 @@ function XPathSerializeToString(Tree: TLandrixXmlXPathTree; Props: TXPathOutputP
   read back as characters as XPathSerializeToString does (the adaptive
   method of fn:serialize), after the checks the xml method makes of
   Props (SEPM0009, SEPM0010). An encoding other than UTF-8, UTF-16,
-  US-ASCII and ISO-8859-1 raises xecUnsupported, an unknown normalization form
+  US-ASCII, ISO-8859-1, ISO-8859-15 and windows-1252 raises
+  xecUnsupported, an unknown normalization form
   SESU0011, more than 1 GB of output xecLimit. Prepared: made from Props
   (nil: made here). }
 function XPathSerializeAttribute(const Name, Value: TLandrixXmlUtf8; Props: TXPathOutputProperties;
@@ -192,6 +193,7 @@ function XPathSerializeAttribute(const Name, Value: TLandrixXmlUtf8; Props: TXPa
 implementation
 
 uses
+  LandrixXmlEncoding,
   LandrixXmlXPath,
   LandrixXmlXPathEval,
   LandrixXmlNormalize;
@@ -205,34 +207,6 @@ uses
 
 { the value of a yes/no output property (and standalone) as Saxon reads
   it: white space trimmed, true and 1 for yes, false and 0 for no }
-{ the highest code point the output encoding Name has (case ignored):
-  UTF-8, US-ASCII (ASCII) and ISO-8859-1 (latin1), white space around it
-  allowed; 0 for another }
-function EncodingMaxChar(const Name: TLandrixXmlUtf8): Cardinal;
-var
-  S: TLandrixXmlUtf8;
-  A, B, I: Integer;
-begin
-  { trimmed and in lower case on the bytes (no code page) }
-  A := 1;
-  B := Length(Name);
-  while (A <= B) and (Name[A] in [#9, #10, #13, ' ']) do
-    Inc(A);
-  while (B >= A) and (Name[B] in [#9, #10, #13, ' ']) do
-    Dec(B);
-  S := Copy(Name, A, B - A + 1);
-  for I := 1 to Length(S) do
-    if S[I] in ['A'..'Z'] then
-      S[I] := AnsiChar(Ord(S[I]) + 32);
-  if (S = 'utf-8') or (S = 'utf8') then
-    Result := $10FFFF
-  else if (S = 'us-ascii') or (S = 'ascii') then
-    Result := $7F
-  else if (S = 'iso-8859-1') or (S = 'latin1') then
-    Result := $FF
-  else
-    Result := 0;
-end;
 
 function YesNoValue(const Name, Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
@@ -335,7 +309,7 @@ begin
       Result := xosInvalid
     else if (Name = 'name') or (Name = 'use-character-maps') or (Name = 'method') and (Value <> 'xml') and
       (Value <> 'text') and (Value <> 'html') and (Value <> 'xhtml') or (Name = 'encoding') and
-      (EncodingMaxChar(Value) = 0) then
+      (LandrixXmlOutputEncodingByName(Value) = xoeNone) then
       Result := xosUnsupported;
   end
   else if Name = 'html-version' then
@@ -558,10 +532,9 @@ type
     FHasPending: Boolean;
     { the pending white space is a raw part (disable-output-escaping) }
     FPendingRaw: Boolean;
-    { the highest code point of the encoding, and whether a character above
-      it is written as a character reference (text and attribute values)
+    { the encoding, and whether a character it does not have is written as a character reference (text and attribute values)
       or an error }
-    FMaxChar: Cardinal;
+    FOutput: TLandrixXmlOutputEncoding;
     FEscape: Boolean;
     { the character map and suppress-indentation, prepared (not owned);
       FHasMap: there is a character map; FInMap while a text is mapped;
@@ -658,7 +631,7 @@ begin
   FStream := Stream;
   FIndent := Indent;
   FSuppressedAt := -1;
-  FMaxChar := $10FFFF;
+  FOutput := xoeUtf8;
   SetLength(FBuffer, 65536);
 end;
 
@@ -697,6 +670,7 @@ var
   S, Sys: TLandrixXmlUtf8;
   I, N: Integer;
   Code: Cardinal;
+  B: Byte;
 begin
   { a character the encoding lacks is a question mark (as Saxon's writer
     replaces it) }
@@ -715,7 +689,7 @@ begin
         Code := $FFFD;
       end;
     end;
-    if Code > FMaxChar then
+    if not LandrixXmlOutputEncodingHas(FOutput, Code, B) then
       Sys := Sys + '?'
     else
       Sys := Sys + Copy(FDocSystem, I, N);
@@ -920,6 +894,7 @@ procedure TSerializer.PutCData(const S: TLandrixXmlUtf8);
 var
   I, N, Start: Integer;
   Code: Cardinal;
+  B: Byte;
   Open: Boolean;
 begin
   Open := False;
@@ -938,7 +913,7 @@ begin
         Code := $FFFD;
       end;
     end;
-    if Code > FMaxChar then
+    if not LandrixXmlOutputEncodingHas(FOutput, Code, B) then
     begin
       if Open then
       begin
@@ -1221,7 +1196,7 @@ procedure TSerializer.Put(const S: TLandrixXmlUtf8);
 var
   I: Integer;
 begin
-  if FMaxChar < $10FFFF then
+  if FOutput <> xoeUtf8 then
     for I := 1 to Length(S) do
       if Ord(S[I]) >= $80 then
       begin
@@ -1236,6 +1211,7 @@ procedure TSerializer.PutEncoded(const S: TLandrixXmlUtf8);
 var
   I, N, Count: Integer;
   Code: Cardinal;
+  B: Byte;
   R: TLandrixXmlUtf8;
 begin
   R := '';
@@ -1257,10 +1233,10 @@ begin
       N := 1;
       Code := $FFFD;
     end;
-    if Code <= FMaxChar then
+    if LandrixXmlOutputEncodingHas(FOutput, Code, B) then
     begin
       Inc(Count);
-      R[Count] := AnsiChar(Code);
+      R[Count] := AnsiChar(B);
     end
     else if FEscape then
     begin
@@ -2717,7 +2693,7 @@ end;
 { The text of all text nodes (method text), a character the encoding does
   not have SERE0008. }
 procedure WriteText(Tree: TLandrixXmlXPathTree; Prep: TXPathOutputPrepared; Stream: TStream;
-  MaxChar: Cardinal; Normalize: Boolean; Form: TLandrixXmlNormalizationForm; Limit: Int64);
+  Output: TLandrixXmlOutputEncoding; Normalize: Boolean; Form: TLandrixXmlNormalizationForm; Limit: Int64);
 var
   I: Integer;
   S: TSerializer;
@@ -2725,7 +2701,7 @@ begin
   S := TSerializer.Create(Tree, Stream, False);
   try
     S.FLimit := Limit;
-    S.FMaxChar := MaxChar;
+    S.FOutput := Output;
     S.FPlain := True;
     S.FNormalize := Normalize;
     S.FNormForm := Form;
@@ -3029,7 +3005,7 @@ var
   S: TSerializer;
   H: THtmlSerializer;
   E, C: Integer;
-  MaxChar: Cardinal;
+  Output: TLandrixXmlOutputEncoding;
   Normalize, Bom, Html4: Boolean;
   Form: TLandrixXmlNormalizationForm;
   Empty: TXPathOutputProperties;
@@ -3063,24 +3039,25 @@ begin
   Encoding := Trim8Ws(Props.Value('encoding', 'UTF-8'));
   if ForceUtf8 then
     Encoding := 'UTF-8';
-  MaxChar := EncodingMaxChar(Encoding);
+  Output := LandrixXmlOutputEncodingByName(Encoding);
   { UTF-16: written as UTF-8 here, the caller (SerializeTree) converts it }
   if Utf16 then
-    MaxChar := $10FFFF;
+    Output := xoeUtf8;
   { the XML declaration names utf8 UTF-8 (Saxon) }
   DeclEncoding := Encoding;
   if Lower8(Encoding) = 'utf8' then
     DeclEncoding := 'UTF-8';
   if (Method = 'xml') or (Method = 'xhtml') then
     CheckXmlParameters(Props);
-  if MaxChar = 0 then
+  if Output = xoeNone then
     raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: the encoding ' +
-      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII and ISO-8859-1 only)');
+      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII, ISO-8859-1, ' +
+        'ISO-8859-15 and windows-1252 only)');
   { byte-order-mark: as Saxon only for UTF-8 (the encoding asked for, also
     when the result is returned as UTF-8 anyway); written once the settings
     are checked }
   Bom := (Props.Value('byte-order-mark', 'no') = 'yes') and
-    (EncodingMaxChar(Trim8Ws(Props.Value('encoding', 'UTF-8'))) = $10FFFF) and (Method <> 'json') and
+    (LandrixXmlOutputEncodingByName(Props.Value('encoding', 'UTF-8')) = xoeUtf8) and (Method <> 'json') and
     (Method <> 'adaptive');
   { the byte order mark goes to the stream directly: counted here }
   if Bom and (Limit > 0) then
@@ -3089,7 +3066,7 @@ begin
   begin
     if Bom then
       WriteUtf8Bom(Stream);
-    WriteText(Tree, Prep, Stream, MaxChar, Normalize, Form, Limit);
+    WriteText(Tree, Prep, Stream, Output, Normalize, Form, Limit);
     Exit;
   end;
   if (Method = 'json') or (Method = 'adaptive') then
@@ -3103,7 +3080,7 @@ begin
     NoMap := nil;
     try
       NoMap := TXPathOutputPrepared.Create(Empty);
-      WriteText(Tree, NoMap, Stream, MaxChar, False, Form, Limit);
+      WriteText(Tree, NoMap, Stream, Output, False, Form, Limit);
     finally
       NoMap.Free;
       Empty.Free;
@@ -3150,7 +3127,7 @@ begin
       H.FContentType := Props.Value('include-content-type', 'yes') = 'yes';
       H.FMediaType := Props.Value('media-type', 'text/html');
       H.FEncoding := Encoding;
-      H.FMaxChar := MaxChar;
+      H.FOutput := Output;
       H.SetMap(Prep);
       { cdata-section-elements: not for html }
       if H.FXhtml then
@@ -3195,7 +3172,7 @@ begin
     if StackBudget > 0 then
       S.FStackBudget := StackBudget;
     S.FLimit := Limit;
-    S.FMaxChar := MaxChar;
+    S.FOutput := Output;
     S.SetMap(Prep);
     S.FUseCData := True;
     S.SetSuppress(0);
@@ -3408,9 +3385,10 @@ begin
   ReadNormalization(Props, Normalize, Form);
   CheckXmlParameters(Props);
   Encoding := Trim8Ws(Props.Value('encoding', 'UTF-8'));
-  if (EncodingMaxChar(Encoding) = 0) and (Utf16Kind(Encoding) = 0) then
+  if (LandrixXmlOutputEncodingByName(Encoding) = xoeNone) and (Utf16Kind(Encoding) = 0) then
     raise ELandrixXmlError.CreateCode(xecUnsupported, 'serialization: the encoding ' +
-      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII and ISO-8859-1 only)');
+      LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII, ISO-8859-1, ' +
+        'ISO-8859-15 and windows-1252 only)');
   Own := nil;
   M := TMemoryStream.Create;
   try
@@ -3425,9 +3403,9 @@ begin
       S.FNormalize := Normalize;
       S.FNormForm := Form;
       if Utf16Kind(Encoding) > 0 then
-        S.FMaxChar := $10FFFF
+        S.FOutput := xoeUtf8
       else
-        S.FMaxChar := EncodingMaxChar(Encoding);
+        S.FOutput := LandrixXmlOutputEncodingByName(Encoding);
       S.SetMap(Prepared);
       S.PutAttr(Name, Value);
       S.Flush;
@@ -3448,38 +3426,58 @@ end;
 
 function OutputText(const Bytes: TLandrixXmlUtf8; Props: TXPathOutputProperties): TLandrixXmlUtf8;
 var
-  I, N: Integer;
-  B: Byte;
+  I, J, N: Integer;
+  Encoding: TLandrixXmlEncoding;
+  Chars: array[$80..$FF] of TLandrixXmlUtf8;
+  C: Cardinal;
 begin
-  if EncodingMaxChar(Trim8Ws(Props.Value('encoding', 'UTF-8'))) <> $FF then
-  begin
+  case LandrixXmlOutputEncodingByName(Props.Value('encoding', 'UTF-8')) of
+    xoeIso88591: Encoding := xenIso88591;
+    xoeWindows1252: Encoding := xenWindows1252;
+    xoeIso885915: Encoding := xenIso885915;
+  else
     { UTF-8, or US-ASCII (a subset of it) }
     Result := Bytes;
     Exit;
   end;
-  { ISO-8859-1: each byte is the character of that code point }
+  { each byte is a character: two or three bytes in UTF-8 above 7F }
+  for I := $80 to $FF do
+  begin
+    C := LandrixXmlSingleByteCodePoint(Encoding, Byte(I));
+    if C < $800 then
+    begin
+      SetLength(Chars[I], 2);
+      Chars[I][1] := AnsiChar($C0 or (C shr 6));
+    end
+    else
+    begin
+      SetLength(Chars[I], 3);
+      Chars[I][1] := AnsiChar($E0 or (C shr 12));
+      Chars[I][2] := AnsiChar($80 or ((C shr 6) and $3F));
+    end;
+    Chars[I][Length(Chars[I])] := AnsiChar($80 or (C and $3F));
+  end;
   N := 0;
   for I := 1 to Length(Bytes) do
     if Byte(Bytes[I]) >= $80 then
-      Inc(N);
-  { two bytes in UTF-8 for each above 7F: the same limit as the output }
+      Inc(N, Length(Chars[Byte(Bytes[I])]) - 1);
+  { the same limit as the output }
   if Int64(Length(Bytes)) + N > MaxSerialOutput then
     OutputTooLarge;
   SetLength(Result, Length(Bytes) + N);
   N := 0;
   for I := 1 to Length(Bytes) do
-  begin
-    B := Byte(Bytes[I]);
-    Inc(N);
-    if B < $80 then
-      Result[N] := AnsiChar(B)
-    else
+    if Byte(Bytes[I]) < $80 then
     begin
-      Result[N] := AnsiChar($C0 or (B shr 6));
       Inc(N);
-      Result[N] := AnsiChar($80 or (B and $3F));
-    end;
-  end;
+      Result[N] := Bytes[I];
+    end
+    else
+      for J := 1 to Length(Chars[Byte(Bytes[I])]) do
+      begin
+        Inc(N);
+        Result[N] := Chars[Byte(Bytes[I])][J];
+      end;
 end;
 
 end.

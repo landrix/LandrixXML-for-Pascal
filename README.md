@@ -39,7 +39,7 @@ Schematron and XSLT 3.0.
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
-  XPath 2.0; 20,699 of the 21,012 applicable cases of the W3C test suite
+  XPath 2.0; 20,789 of the 21,012 applicable cases of the W3C test suite
   QT3 pass.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
@@ -49,7 +49,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,539 of the 7,785 applicable cases of the W3C XSLT test
+  awareness. 7,548 of the 7,786 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -610,7 +610,7 @@ that names no collation is the error of the instruction,
 list that names one, the other collations Saxon knows are rejected as
 unsupported; the default collation holds for the XPath expressions
 (not for `use-when` and static variables, which have the codepoint
-collation), `xsl:key`, `xsl:for-each-group`, `xsl:merge-key` and an
+collation), `xsl:key`, `xsl:for-each-group`, and for
 `xsl:sort` and `xsl:merge-key` without `collation` and `case-order`; cases
 `collation-html-ascii`, `collation-default-html`), `xsl:analyze-string`, `xsl:next-match`,
 `xsl:apply-imports`, `xsl:result-document` (with named `xsl:output`
@@ -674,8 +674,8 @@ principal stylesheet module has a version below 2.0 and no
 `xsl:result-document` writes the result; XHTML5 with
 `html-version="5"`, see below), text, and json and
 adaptive of XSLT 3.0 (see below) in UTF-8, UTF-16 (also UTF-16BE and
-UTF-16LE), US-ASCII or
-ISO-8859-1 (with xml, html and xhtml a character of text or an attribute
+UTF-16LE), US-ASCII,
+ISO-8859-1, ISO-8859-15 or windows-1252 (with xml, html and xhtml a character of text or an attribute
 value the encoding does not have is a character reference, as in Saxon;
 in a name, and with method text, it is the error SERE0008, raised as
 `ELandrixXmlXPathError`), indented as Saxon indents, with
@@ -2529,7 +2529,7 @@ Differences from Xerces, also on purpose:
   read back unchanged.
 - The [W3C XPath/XQuery test suite QT3](https://github.com/w3c/qt3tests)
   measures how much of XPath 2.0 the evaluator covers (`tools/run-qt3.py`,
-  pinned suite revision): of 15,157 applicable XPath 2.0 cases 15,134
+  pinned suite revision): of 15,157 applicable XPath 2.0 cases 15,136
   pass (99.8 %) and 9 more raise an error where one is expected, but
   with another code.
   The passing cases are a baseline: the CI fails if one of them stops
@@ -2546,7 +2546,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 21,012 applicable cases
-  20,699 pass today. The XPath 3.0 parts it has so far:
+  20,789 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -2640,7 +2640,8 @@ Differences from Xerces, also on purpose:
   `json` (Serialization 3.1 section 9, also in the element form) writes
   maps, arrays and atomic values without recursion (any depth), nodes by `json-node-output-method`, with
   `indent`, `allow-duplicate-names`, a character map, the encodings
-  UTF-8, UTF-16, US-ASCII and ISO-8859-1 (other characters escaped) and
+  UTF-8, UTF-16, US-ASCII, ISO-8859-1, ISO-8859-15 and windows-1252
+  (other characters escaped) and
   the normalization forms; doubles as Saxon writes them (`1.0E18` from
   1e18 on, `0.0E0` for zero). With `indent` the line layout follows
   Saxon by the value, not by how Saxon computed it: Saxon writes
@@ -3252,16 +3253,16 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,539 of them pass and 14 more raise an error where one is expected,
-  but with another code. 64 use an instruction or option that is not
+  7,548 of them pass and 14 more raise an error where one is expected,
+  but with another code. 59 use an instruction or option that is not
   supported and are rejected as
   such, and 40 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
   than an initial function, which are not run, or an assertion on the
   namespace axis, which the library's XPath does not have; such a case
-  counts only if its other assertions pass). The other 128 fail: 42 use
+  counts only if its other assertions pass). The other 125 fail: 42 use
   the namespace axis without the catalog saying so, 7 call
-  `fn:transform`, 47 give another result than the expected one (22 of
+  `fn:transform`, 45 give another result than the expected one (22 of
   the failing cases are in the set `regex-classes`), and the rest raise
   an error where none is expected (a DTD entity, for
   example) or none where one is. The assertions on the raw

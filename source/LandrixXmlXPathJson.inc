@@ -2035,14 +2035,11 @@ begin
     FillChar(PAnsiChar(Result)^, N, '0');
 end;
 
-{ The highest code point of the output encoding Name of the json method
-  (white space around it allowed, case ignored): UTF-8, US-ASCII (ASCII)
-  and ISO-8859-1 (latin1), the encodings of the other methods (the
-  EncodingMaxChar of LandrixXmlXPathSerialize, which its interface does
-  not export), and UTF-16, which fn:serialize can take here because it
-  skips the encoding stage (every character can be written); 0 for
-  another one }
-function JsonEncodingMaxChar(const Name: TLandrixXmlUtf8): Cardinal;
+{ The output encoding Name of the json method: those of the other methods
+  and UTF-16, which fn:serialize can take here because it skips the
+  encoding stage (every character can be written, so xoeUtf8); xoeNone
+  for another one }
+function JsonOutputEncoding(const Name: TLandrixXmlUtf8): TLandrixXmlOutputEncoding;
 var
   S: TLandrixXmlUtf8;
   I: Integer;
@@ -2051,15 +2048,10 @@ begin
   for I := 1 to Length(S) do
     if S[I] in ['A' .. 'Z'] then
       S[I] := AnsiChar(Ord(S[I]) + 32);
-  if (S = 'utf-8') or (S = 'utf8') or (S = 'utf-16') or (S = 'utf-16be') or (S = 'utf-16le') or
-    (S = 'utf16') then
-    Result := $10FFFF
-  else if (S = 'us-ascii') or (S = 'ascii') then
-    Result := $7F
-  else if (S = 'iso-8859-1') or (S = 'latin1') then
-    Result := $FF
+  if (S = 'utf-16') or (S = 'utf-16be') or (S = 'utf-16le') or (S = 'utf16') then
+    Result := xoeUtf8
   else
-    Result := 0;
+    Result := LandrixXmlOutputEncodingByName(S);
 end;
 
 { A finite xs:double (or xs:float) as a JSON number, as Saxon writes it:
@@ -2263,7 +2255,7 @@ var
   V: TLandrixXmlXPathSequence;
   Indent, AllowDuplicates, Normalize: Boolean;
   Form: TLandrixXmlNormalizationForm;
-  MaxChar: Cardinal;
+  Encoding: TLandrixXmlOutputEncoding;
   NodeMethod, NF: TLandrixXmlUtf8;
   { the character map }
   CharMap: TSortedCharacterMap;
@@ -2292,6 +2284,7 @@ var
     J, Start, N: Integer;
     C: Cardinal;
     B: AnsiChar;
+    Code: Byte;
   begin
     J := 0;
     Start := 0;
@@ -2327,14 +2320,14 @@ var
       begin
         { a byte that is no UTF-8 (a string the host bound): U+FFFD }
         BufAdd(Output, P + Start, J - Start);
-        if MaxChar < $FFFD then
+        if Encoding <> xoeUtf8 then
           EscapeUnit($FFFD)
         else
           BufCodePoint(Output, $FFFD);
         N := 1;
         Start := J + N;
       end
-      else if (C <= $9F) or (C > MaxChar) then
+      else if (C <= $9F) or not LandrixXmlOutputEncodingHas(Encoding, C, Code) then
       begin
         BufAdd(Output, P + Start, J - Start);
         if C > $FFFF then
@@ -2372,10 +2365,11 @@ var
   var
     J, N: Integer;
     C: Cardinal;
+    Code: Byte;
     T: TLandrixXmlUtf8;
   begin
     T := JsonUtf8Repaired(CharMap.Strings[M]);
-    if MaxChar < $10FFFF then
+    if Encoding <> xoeUtf8 then
     begin
       J := 0;
       while J < Length(T) do
@@ -2383,7 +2377,7 @@ var
         N := LandrixXmlDecodeUtf8(PAnsiChar(T) + J, Length(T) - J, C);
         if N = 0 then
           N := 1
-        else if C > MaxChar then
+        else if not LandrixXmlOutputEncodingHas(Encoding, C, Code) then
           Fail('SERE0008', 'serialize(): the character map writes a character the encoding does not have (x' +
             IntToHex(C, 4) + ')');
         Inc(J, N);
@@ -2578,7 +2572,7 @@ var
     AllowDuplicates := Props.Value('allow-duplicate-names', 'no') = 'yes';
     NodeMethod := Props.Value('json-node-output-method', 'xml');
     { an encoding the method does not write was rejected by SerializeItems }
-    MaxChar := JsonEncodingMaxChar(Props.Value('encoding', 'UTF-8'));
+    Encoding := JsonOutputEncoding(Props.Value('encoding', 'UTF-8'));
     { normalization-form NFC, NFD, NFKC, NFKD or none (SESU0011 for
       another one, as the other methods) }
     NF := Trimmed(Props.Value('normalization-form', 'none'));

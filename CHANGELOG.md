@@ -76,6 +76,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and `keygen` with end tags, elements in a namespace (XHTML too) with
   their prefixes and `<p/>` when empty, SERE0014 for the control
   characters U+0080 to U+009F in escaped text and attribute values. Cases `tests/data/xslt/html4*`.
+- Output in windows-1252 (`cp1252`) and ISO-8859-15 (`latin9`), with
+  `xsl:output`, `SetOutputProperty` and `fn:serialize`; they were
+  rejected as unsupported. A character the encoding does not have is
+  treated as with ISO-8859-1. Cases `output-windows-1252`,
+  `output-iso-8859-15` and `html-windows-1252`.
 - `unparsed-text()`, `unparsed-text-lines()`, `unparsed-text-available()`
   and the encoding of a text resource (`AddTextResource`, also for
   `json-doc()`): Windows-1252, ISO-8859-15 and US-ASCII with their usual
@@ -216,7 +221,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of them; before they stayed until the end of the run. The trees at
   hand stay when it gives a map, an array or a function item, reads a
   document or a global variable for the first time or raises an error
-  with a value; what is made inside `xsl:try` is freed after it. The first step
+  with a value; what is made inside `xsl:try` is freed after it. A tree
+  made by `json-to-xml()`, `parse-xml()` or `parse-xml-fragment()` stays
+  as before. The first step
   of the XRechnung visualization of an invoice with 100 long lines takes
   29 MB instead of 498 MB. Results, document order and `generate-id()`
   do not change. Case `temporary-trees-released`.

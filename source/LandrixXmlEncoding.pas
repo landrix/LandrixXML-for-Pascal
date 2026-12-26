@@ -155,6 +155,20 @@ function LandrixXmlEncodingName(Encoding: TLandrixXmlEncoding): string;
   control. }
 function LandrixXmlSingleByteCodePoint(Encoding: TLandrixXmlEncoding; B: Byte): Cardinal;
 
+type
+  { the encodings of one byte or UTF-8 a result can be written in; for the
+    XPath units, not part of the documented API }
+  TLandrixXmlOutputEncoding = (xoeNone, xoeUtf8, xoeAscii, xoeIso88591, xoeWindows1252, xoeIso885915);
+
+{ The output encoding Name (case ignored, white space around it allowed):
+  UTF-8 (utf8), US-ASCII (ascii), ISO-8859-1 (latin1), windows-1252
+  (cp1252) and ISO-8859-15 (latin9); xoeNone for another name. }
+function LandrixXmlOutputEncodingByName(const Name: TLandrixXmlUtf8): TLandrixXmlOutputEncoding;
+
+{ Whether Encoding has the character Code; B: its byte (0 with UTF-8).
+  Windows-1252 has none of the controls U+0080 to U+009F. }
+function LandrixXmlOutputEncodingHas(Encoding: TLandrixXmlOutputEncoding; Code: Cardinal; out B: Byte): Boolean;
+
 implementation
 
 type
@@ -363,6 +377,87 @@ begin
   else
     { ISO-8859-1: byte value = code point }
   end;
+end;
+
+function LandrixXmlOutputEncodingByName(const Name: TLandrixXmlUtf8): TLandrixXmlOutputEncoding;
+var
+  S: TLandrixXmlUtf8;
+  A, B, I: Integer;
+begin
+  { trimmed and in lower case on the bytes (no code page) }
+  A := 1;
+  B := Length(Name);
+  while (A <= B) and (Name[A] in [#9, #10, #13, ' ']) do
+    Inc(A);
+  while (B >= A) and (Name[B] in [#9, #10, #13, ' ']) do
+    Dec(B);
+  S := Copy(Name, A, B - A + 1);
+  for I := 1 to Length(S) do
+    if S[I] in ['A'..'Z'] then
+      S[I] := AnsiChar(Ord(S[I]) + 32);
+  if (S = 'utf-8') or (S = 'utf8') then
+    Result := xoeUtf8
+  else if (S = 'us-ascii') or (S = 'ascii') then
+    Result := xoeAscii
+  else if (S = 'iso-8859-1') or (S = 'latin1') then
+    Result := xoeIso88591
+  else if (S = 'windows-1252') or (S = 'cp1252') then
+    Result := xoeWindows1252
+  else if (S = 'iso-8859-15') or (S = 'latin9') then
+    Result := xoeIso885915
+  else
+    Result := xoeNone;
+end;
+
+function LandrixXmlOutputEncodingHas(Encoding: TLandrixXmlOutputEncoding; Code: Cardinal; out B: Byte): Boolean;
+var
+  I: Integer;
+begin
+  B := 0;
+  if Encoding = xoeUtf8 then
+  begin
+    Result := Code <= $10FFFF;
+    Exit;
+  end;
+  Result := Encoding <> xoeNone;
+  if Code < $80 then
+  begin
+    B := Byte(Code);
+    Exit;
+  end;
+  Result := False;
+  case Encoding of
+    xoeIso88591:
+      Result := Code <= $FF;
+    xoeWindows1252:
+      if Code > $FF then
+      begin
+        for I := $80 to $9F do
+          if Cp1252High[I] = Code then
+          begin
+            B := Byte(I);
+            Result := True;
+            Exit;
+          end;
+      end
+      else
+        Result := Code >= $A0;
+    xoeIso885915:
+      if Code > $FF then
+      begin
+        for I := $A4 to $BE do
+          if LandrixXmlSingleByteCodePoint(xenIso885915, Byte(I)) = Code then
+          begin
+            B := Byte(I);
+            Result := True;
+            Exit;
+          end;
+      end
+      else
+        Result := LandrixXmlSingleByteCodePoint(xenIso885915, Byte(Code)) = Code;
+  end;
+  if Result then
+    B := Byte(Code);
 end;
 
 { --- declaration scanner ---------------------------------------------------- }

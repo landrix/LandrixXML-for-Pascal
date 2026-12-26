@@ -371,7 +371,8 @@ type
       InitialFunction or an initial match selection; conflicting entry
       points raise xecInvalidArgument, see there) and writes the principal
       result to Output at its position (UTF-8, UTF-16, UTF-16BE,
-      UTF-16LE, US-ASCII or ISO-8859-1; another encoding raises
+      UTF-16LE, US-ASCII, ISO-8859-1, ISO-8859-15 or windows-1252;
+      another encoding raises
       xecUnsupported; SESU0007 with the json method, and with the
       adaptive method once it writes a node). A serialization error
       (for example a character the encoding lacks in a name) can come

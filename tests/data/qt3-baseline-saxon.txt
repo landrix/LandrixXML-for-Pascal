@@ -1,5 +1,5 @@
 # QT3 baseline: the cases of the profile that pass (or give another error code)
-# profile saxon, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 5; written by tools/run-qt3.py --update-baseline
+# profile saxon, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 6; written by tools/run-qt3.py --update-baseline
 app-FunctxFn/functx-fn-QName-1 pass
 app-FunctxFn/functx-fn-QName-2 pass
 app-FunctxFn/functx-fn-QName-3 pass

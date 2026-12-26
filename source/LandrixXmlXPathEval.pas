@@ -8934,7 +8934,7 @@ end;
 function TLandrixXmlXPathEvaluator.ListValues(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
   L: TValueList;
-  I, Free: Integer;
+  I, N, Free: Integer;
 begin
   if S.Count < MinValueList then
   begin
@@ -8949,14 +8949,16 @@ begin
   end;
   Result := Atomize(S);
   Free := -1;
+  { round robin: the other operand, remembered just before, stays }
   for I := High(FValueLists) downto 0 do
-    if (FValueLists[I] = nil) or (TValueList(FValueLists[I]).Used < 2) then
-      Free := I;
-  if Free < 0 then
   begin
-    Free := FValueListNext;
-    FValueListNext := (FValueListNext + 1) mod Length(FValueLists);
+    N := (FValueListNext + I) mod Length(FValueLists);
+    if (FValueLists[N] = nil) or (TValueList(FValueLists[N]).Used < 2) then
+      Free := N;
   end;
+  if Free < 0 then
+    Free := FValueListNext;
+  FValueListNext := (Free + 1) mod Length(FValueLists);
   if FValueLists[Free] = nil then
     FValueLists[Free] := TValueList.Create;
   L := TValueList(FValueLists[Free]);

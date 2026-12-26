@@ -2586,7 +2586,7 @@ begin
   if Props.Has('encoding') then
   begin
     if Method = 'json' then
-      Supported := JsonEncodingMaxChar(Props.Value('encoding', '')) > 0
+      Supported := JsonOutputEncoding(Props.Value('encoding', '')) <> xoeNone
     else if Utf16 and IsUtf16Name(Props.Value('encoding', '')) then
       Supported := True
     else
