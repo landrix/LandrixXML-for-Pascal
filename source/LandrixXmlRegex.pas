@@ -29,7 +29,11 @@
   instructions and groups and class subtractions to a nesting depth of
   1000 and, on Windows, to 64 KB of stack while parsing (ELandrixXmlError
   with xecLimit); a single character counted
-  2147483647 or more times never matches (no string is that long).
+  2147483647 or more times never matches (no string is that long), and
+  one counted at least less than 50000 times and up to a number too
+  large for the program (1 to 6826666, say) is compiled without an upper
+  limit: the same for every string of at most that many characters, and
+  xecLimit for a longer one.
 
   Supported: alternation, groups (xrmXPath also non-capturing (?:...)),
   the quantifiers ? * + and counted repetitions (n; n or more; n to m),
@@ -146,6 +150,9 @@ type
     FGroupParent: array of Integer;
     FOpenGroup: Integer;
     FHasBackRef: Boolean;
+    { the longest string the program decides: the smallest upper limit
+      ParsePiece left out, MaxInt if none }
+    FMaxText: Integer;
     FLoopHead: array of Boolean;
     { the number of loop bodies around each PC (for a loop head the depth
       of its loop), and where the marks of the Pike VM start for each PC
@@ -1152,6 +1159,9 @@ function RunMatch(R: TLandrixXmlRegex; var State: TVmState; const Text: TLandrix
 var
   Start, I: Integer;
 begin
+  if Length(Text) > R.FMaxText then
+    raise ELandrixXmlError.CreateCode(xecLimit, 'Regular expression quantifier too large for a string of ' +
+      IntToStr(Length(Text)) + ' characters');
   if not R.FHasBackRef then
   begin
     Result := RunVm(R, State, Text, StartPos, Search, Captures);
@@ -1245,6 +1255,7 @@ var
 begin
   inherited Create;
   FStackBase := @Body;
+  FMaxText := MaxInt;
   FMode := Mode;
   FSource := Pattern;
   if not LandrixXmlRegexFlagsValid(Flags, Mode) then
@@ -1554,6 +1565,15 @@ begin
     never matches, as Saxon finds }
   if (Min = MaxInt) and (Length(Atom) = 1) and (Atom[0].Op = xroSet) then
     Result := Instr(xroSet, AddSet(nil), 0)
+  else if (Max <> Unbounded) and (Min < MaxInstructions div 2) and (Length(Atom) = 1) and (Atom[0].Op = xroSet) and
+    (Int64(Min) + 2 * (Int64(Max) - Min) > MaxInstructions) then
+  begin
+    { up to Max single characters, more than the program could hold: a
+      string of at most Max characters has no more of them }
+    if Max < FMaxText then
+      FMaxText := Max;
+    Result := Repeated(Atom, Min, Unbounded, Reluctant);
+  end
   else if (Min > MaxInstructions) or (Max > MaxInstructions) then
     raise ELandrixXmlError.CreateCode(xecLimit, 'Regular expression quantifier too large')
   else

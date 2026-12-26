@@ -256,6 +256,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `sum(preceding-sibling::x/@a)` 4.7 s instead of 20 s,
   `count(preceding-sibling::x[@t = 'a'])` 2.3 s instead of 25 s,
   `count(following-sibling::x[@t = current()/@t])` 2.3 s instead of 44 s.
+- A single character counted up to a very large number, as in
+  `^(.{1,6826666})$` (the Portuguese rules CIUS-PT), was refused with
+  `xecLimit`. If only the upper limit is too large for the compiled
+  program (the lower one is below 50,000), it is now compiled without
+  it, which is the same for every string of at most that many
+  characters; a longer one is `xecLimit`.
 
 ## Releases
 

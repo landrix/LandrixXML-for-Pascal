@@ -590,6 +590,7 @@ end;
 
 procedure TestLimits;
 var
+  Raised: Boolean;
   R: TLandrixXmlRegex;
   Started: TDateTime;
   S: string;
@@ -606,6 +607,20 @@ begin
   CheckLimit('a{1000000000}', 'a character 10^9 times');
   Check(not XPathMatches('a{99999999999999999999}', 'aaa'), 'a character more often than any string is long');
   Check(not XsdMatches('a{2147483647}', 'a'), 'the same in XSD');
+  { an upper limit too large for the program (CIUS-PT has the first one) }
+  Check(XPathMatches('^(.{1,6826666})$', 'abc'), 'up to 6826666 characters');
+  Check(not XPathMatches('^(.{1,6826666})$', ''), 'up to 6826666 characters: at least one');
+  Check(not XPathMatches('^(.{4,6826666})$', 'abc'), 'up to 6826666 characters: at least four');
+  Check(XsdMatches('[a-c]{0,99999999999}', 'abc'), 'an upper limit above MaxInt');
+  Check(XPathMatches('^.{1,100000}$', StringOfChar('a', 100000)), 'a string as long as the limit');
+  Raised := False;
+  try
+    XPathMatches('^.{1,100000}$', StringOfChar('a', 100001));
+  except
+    on E: ELandrixXmlError do
+      Raised := E.Code = xecLimit;
+  end;
+  Check(Raised, 'a string longer than the limit');
   CheckLimit(StringOfChar('(', 1001) + 'a' + StringOfChar(')', 1001), 'nested groups');
   Check(XPathMatches(StringOfChar('(', 50) + 'a' + StringOfChar(')', 50), 'a'), '50 nested groups within the parser''s stack');
 {$IFDEF MSWINDOWS}
