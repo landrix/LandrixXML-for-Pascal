@@ -1550,6 +1550,14 @@ without such a comment and on a comment without an entry.
   (mark `analyze-string-rule`).
 - `xsl:next-match` in the body of `xsl:key` is `XTDE0560`; Saxon runs it
   (case `tests/data/xslt/saxon-key-rule`) (mark `key-rule`).
+- `key()` compares integers and decimals exactly, as `eq` does (XSLT 3.0
+  section 20.2), also those with more digits than an `xs:double` keeps;
+  an `xs:double` finds every number that gives it (in a composite key
+  an integer or decimal of more than 15 digits is found by an integer or
+  decimal only). With such numbers
+  (an SSCC of 18 digits as `xs:integer`) Saxon can return the node of
+  another number (case `tests/data/xslt/key-long-number`, our result in
+  its `.ours` file) (mark `key-long-number`).
 - `current()` in a pattern such as `.[current() instance of node()]` is
   the item the pattern is matched against (XSLT 3.0 section 20.4.1);
   with Saxon such a pattern matches nothing (case
@@ -1791,7 +1799,7 @@ without such a comment and on a comment without an entry.
   the built-in rules against the base URI of the original's parent; Saxon
   applies the relative `xml:base` twice (cases
   `tests/data/xslt/copy-relative-base`, `xml-base-copy-of`,
-  `copy-of-relative-base` and
+  `copy-of-relative-base`, `where-populated-base` and
   `mode-base`, our results in their `.ours` files) (mark
   `copy-relative-base`).
 - A static variable whose value does not match its declared type is

@@ -61,6 +61,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- XPath and XSLT, faster on large documents:
+  - `//item[@id = $value]`, evaluated repeatedly (typically with
+    `current()/@ref` in a loop), uses an index of the attribute values
+    of the document from the second time on, as `/list/item[@id =
+    $value]` did before (10,000 lookups among 10,000 items: 0.2 instead
+    of 24 seconds);
+  - `key()` with a sequence that has the same value many times looks
+    its nodes up once per value (10,000 values, two of them different:
+    0.1 instead of 7.8 seconds);
+  - a call of a partial application of an inline or built-in function no
+    longer copies the arguments bound before, except those of a
+    parameter with a declared type (10,000 calls with a
+    sequence of 10,000 nodes: 0.5 instead of 4 seconds).
 - XSLT: `key()` with an untyped value (a node, an `xs:untypedAtomic`)
   found no key whose value is typed, such as one made with
   `use="xs:integer(@id)"` or `xs:date(@d)`, because the value was
@@ -110,6 +123,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instead of 8.2 s.
 
 ### Fixed
+
+- XSLT: `key()` compared integers and decimals as `xs:double`, so with
+  `use="xs:integer(.)"` numbers of more than 15 digits that differ only
+  at the end (an SSCC) were found for each other. Two integers or
+  decimals are compared exactly now, as `eq` does (case
+  `tests/data/xslt/key-long-number`; Saxon returns another node there,
+  see the README).
+- XSLT patterns (checked with Saxon, case
+  `tests/data/xslt/pattern-error-parts`):
+  - `match="$rows[1]"` on a variable with several nodes without parent
+    matched each of them, not only the first one;
+  - an error in the right operand of `except` made the node match
+    (`line except line[xs:decimal(@amount) le 0]` with an `amount` that
+    is no number); it does not match now;
+  - an error in a predicate before one with a position made all siblings
+    in a temporary tree without document node (a variable
+    `as="element()"`) fail to match, not only those from the failing
+    one on;
+  - `match="doc('x.xml')//item"` with a document that is not there ended
+    the transformation with `FODC0002`; it matches nothing now.
+- XSLT, one case each in `tests/data/xslt`, all but the last as Saxon:
+  - `xsl:copy-of` wrote a space between two atomic values with an empty
+    temporary document between them (`copy-of-empty-document`);
+  - a zero-length text node in an element built in `xsl:try` counted as
+    content, so an attribute after it was `XTDE0410`
+    (`try-empty-text`);
+  - `xsl:on-non-empty` in `xsl:iterate` could see the parameters of the
+    next iteration (`iterate-on-non-empty`);
+  - an attribute alone as a final result is `SENR0001`, not `XTDE0420`
+    (`err-attribute-result`);
+  - after an empty copy that `xsl:where-populated` dropped, the next
+    copy with a relative `xml:base` lost the base URI it is resolved
+    against (`where-populated-base`).
+- XML Schema: `ValidateFile` with a file that cannot be read or decoded
+  left the errors of the document validated before in `Errors`.
 
 - XSLT: `xsl:number` rejected every `format` with a character outside
   ASCII as unsupported, also when it was only punctuation around or

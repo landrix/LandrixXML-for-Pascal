@@ -433,6 +433,8 @@ type
 
     { load options }
     property WhitespaceMode: TLandrixXmlWhitespaceMode read FWhitespaceMode write FWhitespaceMode;
+    { False: left out when loading; text on both sides of one stays two
+      text nodes (one after saving and loading) }
     property KeepComments: Boolean read FKeepComments write FKeepComments;
     property KeepProcessingInstructions: Boolean read FKeepProcessingInstructions
       write FKeepProcessingInstructions;

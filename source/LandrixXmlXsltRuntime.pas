@@ -209,7 +209,8 @@ type
       name (xsl:message) }
     FAttributesAsText: Boolean;
     { a final result tree (the principal result, xsl:result-document): a
-      function item at its top cannot be serialized (SENR0001) }
+      function item or an attribute at its top cannot be serialized
+      (SENR0001) }
     FFinalTree: Boolean;
     { a final result tree: where its raw text parts go (nil for a
       temporary tree: disable-output-escaping is ignored) }
@@ -404,6 +405,7 @@ type
     procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
+    procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
   end;
 
   { xsl:try (XSLT 3.0 8.3): an error in the content of an element that is
@@ -548,6 +550,8 @@ type
     FRoundExpr: TLandrixXmlXPathExpression;
     { number(.), to compare numeric keys }
     FNumberExpr: TLandrixXmlXPathExpression;
+    { the calls of key() that looked a value up }
+    FKeyCalls: Int64;
     { xs:double(.): a function argument of type xs:double }
     FDoubleExpr: TLandrixXmlXPathExpression;
     { . * 100 and . * 1000 for a double in a percent or per-mille picture }
@@ -640,6 +644,10 @@ type
     FTunnel: TSuppliedArray;
     { xsl:break ran in the current iteration of xsl:iterate }
     FBreak: Boolean;
+    { the xsl:next-iteration that ended the iteration running (nil: none)
+      and the values of its parameters }
+    FNext: TXsltInstr;
+    FNextValues: TSequenceArray;
     FResults: TObjectList;
     FResultUris: TStringList;
     { the documents LoadDocument has read so far (XTDE1500) }
@@ -707,7 +715,8 @@ type
     function FormatDate(Kind: TXPathDateKind; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function AtomKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function ExactNumber(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
-    function CompositeKey(const Values: TLandrixXmlXPathSequence; out HasNaN: Boolean): TLandrixXmlUtf8;
+    function CompositeKey(const Values: TLandrixXmlXPathSequence; Exact: Boolean;
+      out HasNaN: Boolean): TLandrixXmlUtf8;
     { a declaration of K in backwards compatible mode: all values of K
       are compared as strings (XSLT 2.0 section 16.3.1) }
     function KeyStrings(K: TXsltKey): Boolean;
@@ -1573,7 +1582,12 @@ begin
       Exit;
     end;
     if FDepth = 0 then
-      raise ELandrixXmlXPathError.CreateXPath('XTDE0420', 'an attribute without an element')
+    begin
+      { as for a function item in a final result tree }
+      if FFinalTree then
+        raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'an attribute without an element cannot be serialized');
+      raise ELandrixXmlXPathError.CreateXPath('XTDE0420', 'an attribute without an element');
+    end
     else
       raise ELandrixXmlXPathError.CreateXPath('XTDE0410', 'an attribute after the content of an element');
   end;
@@ -1723,6 +1737,8 @@ end;
 { xsl:copy-of: a copy is never raw (Saxon) }
 procedure TTreeReceiver.CopyItem(const It: TLandrixXmlXPathItem);
 begin
+  { an empty document node too, as in AddItem }
+  FLastAtomic := False;
   FRun.CopyNode(It.Node, Self);
 end;
 
@@ -2409,6 +2425,10 @@ begin
       xnkDocument:
         if T.FirstChild(It.Node - B) >= 0 then
           FEmpty := False;
+      { a zero-length text node adds nothing }
+      xnkText:
+        if T.ValueUtf8(It.Node - B) <> '' then
+          FEmpty := False;
     else
       FEmpty := False;
     end;
@@ -2809,6 +2829,16 @@ begin
   end;
 end;
 
+{ the base for all copies that follow, not of the next item alone: at the
+  top it is not dropped with an item deemed empty }
+procedure TPopulatedReceiver.SetCopyBase(const Uri: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    FTarget.SetCopyBase(Uri)
+  else
+    inherited SetCopyBase(Uri);
+end;
+
 { asked where content follows (a copy without its namespaces): the element
   kept has a child }
 procedure TPopulatedReceiver.InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array);
@@ -2874,10 +2904,18 @@ type
       into the items kept here) }
     Sequence: TLandrixXmlXPathSequence;
     HasSequence: Boolean;
+    { the last key() call that found the value }
+    FoundBy: Int64;
     procedure Add(Node: Integer);
   end;
 
-  { the index of a key in one tree: key value (AtomKey) -> TKeyNodes }
+  { the index of a key in one tree: key value -> TKeyNodes. The key value
+    is AtomKey (a composite key: CompositeKey), but numbers are equal as
+    eq has it: two integers or decimals exactly, else as xs:double. So a
+    node has its number D (xs:double) as nD (an integer or decimal D
+    gives exactly), as dD (xs:double or xs:float) or, for an integer or
+    decimal with more digits than an xs:double is sure to keep, as eX (X
+    exactly) and as xD. Saxon difference: key-long-number }
   TKeyIndex = class
   public
     Key: TXsltKey;
@@ -2885,6 +2923,8 @@ type
     { being built (a use expression that needs the same key: XTDE0640) }
     Building: Boolean;
     Map: TXsltStringList;
+    { it has a dD, an eX }
+    HasDouble, HasLong: Boolean;
     { the types an untyped value of key() is cast to: one for every
       kind of typed value in the index (KeyCastKind) }
     Casts: set of TLandrixXmlXPathItemKind;
@@ -7674,16 +7714,20 @@ end;
   item (a parameter it does not set keeps its value). Without a break,
   xsl:on-completion runs without a focus. xsl:break and
   xsl:next-iteration are in a tail position (checked when compiled):
-  nothing of the iteration runs after them. }
+  nothing of the iteration runs after them but an xsl:on-non-empty kept
+  back until there was content: the parameters change when the iteration
+  is over. }
 procedure TRun.DoIterate(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   S: TLandrixXmlXPathSequence;
-  I: Integer;
+  I, J: Integer;
   SavedRule: TXsltRule;
   P: TXsltInstr;
   V: TLandrixXmlXPathSequence;
   AnyType: TLandrixXmlXPathSequenceType;
   Broken: Boolean;
+  SavedNext: TXsltInstr;
+  SavedValues: TSequenceArray;
 begin
   S := Eval(Instr, Instr.Select, Focus);
   for I := 0 to Integer(Instr.Branches.Count) - 1 do
@@ -7718,16 +7762,22 @@ begin
   SavedRule := FRule;
   FRule := nil;
   Broken := False;
+  SavedNext := FNext;
+  SavedValues := FNextValues;
   try
     for I := 0 to Integer(S.Count) - 1 do
     begin
       FBreak := False;
+      FNext := nil;
       Exec(Instr.Body, ItemFocus(S.Items[I], I + 1, S.Count), Mode, R);
       if FBreak then
       begin
         Broken := True;
         Break;
       end;
+      if FNext <> nil then
+        for J := 0 to Integer(FNext.Params.Count) - 1 do
+          FEvaluator.BindOwnValue(TXsltWithParam(FNext.Params[J]).Target.Slot, FNextValues[J]);
     end;
     FBreak := False;
     if not Broken and (Instr.Completion <> nil) then
@@ -7739,6 +7789,8 @@ begin
     end;
   finally
     FBreak := False;
+    FNext := SavedNext;
+    FNextValues := SavedValues;
     FRule := SavedRule;
   end;
 end;
@@ -7752,9 +7804,9 @@ begin
   FBreak := True;
 end;
 
-{ the values of all xsl:with-param first (with the parameters as they
-  are), converted to the types of the parameters (XTTE0590), then the
-  parameters set: an error an xsl:try catches changes none }
+{ the values of all xsl:with-param (with the parameters as they are),
+  converted to the types of the parameters (XTTE0590), for DoIterate: an
+  error an xsl:try catches changes no parameter }
 procedure TRun.DoNextIteration(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
   I: Integer;
@@ -7783,8 +7835,8 @@ begin
               System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), Instr.Module, Instr.Line, Instr.Column);
       end;
   end;
-  for I := 0 to Integer(Instr.Params.Count) - 1 do
-    FEvaluator.BindOwnValue(TXsltWithParam(Instr.Params[I]).Target.Slot, Values[I]);
+  FNext := Instr;
+  FNextValues := Values;
 end;
 
 procedure TRun.DoSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
@@ -8132,6 +8184,7 @@ var
   Value, SavedCurrent, Number: TLandrixXmlXPathSequence;
   Line, Column, SavedDepth, SavedNode, K: Integer;
   SavedRule: TXsltRule;
+  SavedNext: TXsltInstr;
   SavedTemporary, SavedInFunction, SavedNoNamespaces, SavedBreak: Boolean;
   It: TLandrixXmlXPathItem;
 begin
@@ -8145,6 +8198,7 @@ begin
   SavedInFunction := FInFunction;
   SavedNoNamespaces := FNoNamespaces;
   SavedBreak := FBreak;
+  SavedNext := FNext;
   SavedDepth := FTemplateDepth;
   SavedNode := FEvaluator.CurrentNode;
   FEvaluator.SlotFailure := '';
@@ -8190,6 +8244,8 @@ begin
     FInFunction := SavedInFunction;
     FNoNamespaces := SavedNoNamespaces;
     FBreak := SavedBreak;
+    { an error after an xsl:next-iteration: as if it had not run }
+    FNext := SavedNext;
     FTemplateDepth := SavedDepth;
     FEvaluator.CurrentNode := SavedNode;
     FArgumentsConverted := False;
@@ -9875,6 +9931,30 @@ begin
   end;
 end;
 
+{ Whether the exact value S (ExactNumber) of an integer or decimal has
+  more significant digits than an xs:double is sure to keep }
+function LongNumber(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Digits, Zeros: Integer;
+begin
+  Digits := 0;
+  Zeros := 0;
+  for I := 1 to Length(S) do
+    case S[I] of
+      '0':
+        if Digits > 0 then
+          Inc(Zeros);
+      '1'..'9':
+        begin
+          Digits := Digits + Zeros + 1;
+          Zeros := 0;
+        end;
+    else
+      { sign, decimal point }
+    end;
+  Result := Digits > 15;
+end;
+
 { The type an untyped value of key() is cast to when the index of the key
   holds a value of this kind: xs:decimal for the integers and decimals,
   xs:duration for the durations, the type itself for the other numbers,
@@ -9902,8 +9982,11 @@ end;
   of the atomized sequence Values, each with its length before it, so
   that two sequences have the same value only item by item. A composite
   key is not processed in backwards compatible mode (XSLT 3.0 section
-  20.2.2). HasNaN: one of the items is NaN. }
-function TRun.CompositeKey(const Values: TLandrixXmlXPathSequence; out HasNaN: Boolean): TLandrixXmlUtf8;
+  20.2.2). HasNaN: one of the items is NaN. Exact: a long integer or
+  decimal (LongNumber) by its exact value (xsl:key; grouping compares
+  the exact values itself). }
+function TRun.CompositeKey(const Values: TLandrixXmlXPathSequence; Exact: Boolean;
+  out HasNaN: Boolean): TLandrixXmlUtf8;
 var
   I: Integer;
   Part: TLandrixXmlUtf8;
@@ -9915,6 +9998,8 @@ begin
     Part := AtomKey(Values.Items[I]);
     if Part = 'nNaN' then
       HasNaN := True;
+    if Exact and (Part[1] = 'n') and LongNumber(ExactNumber(Values.Items[I])) then
+      Part := 'e' + ExactNumber(Values.Items[I]);
     Result := Result + LandrixXmlStringToUtf8(IntToStr(Length(Part))) + ':' + Part;
   end;
 end;
@@ -9999,6 +10084,7 @@ var
   Decl: TXsltKeyDecl;
   V: TLandrixXmlXPathSequence;
   Value: string;
+  Exact: TLandrixXmlUtf8;
   Nodes: TKeyNodes;
   SavedNode: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
@@ -10096,7 +10182,7 @@ begin
           { the whole value is one key value, the empty sequence too; one
             with NaN is found by no value (as in Saxon: tests/data/xslt
             key-composite) }
-          Value := LandrixXmlUtf8ToKey(CompositeKey(V, HasNaN));
+          Value := LandrixXmlUtf8ToKey(CompositeKey(V, True, HasNaN));
           if not HasNaN then
             AddNode;
           Continue;
@@ -10114,6 +10200,22 @@ begin
             Continue;
           if not Strings and (KeyCastKind(V.Items[J].Kind) <> xikNone) then
             Include(Index.Casts, KeyCastKind(V.Items[J].Kind));
+          if not Strings and (Value[1] = 'n') then
+          begin
+            Exact := ExactNumber(V.Items[J]);
+            if Exact = '' then
+            begin
+              Value[1] := 'd';
+              Index.HasDouble := True;
+            end
+            else if LongNumber(Exact) then
+            begin
+              Value[1] := 'x';
+              AddNode;
+              Value := 'e' + LandrixXmlUtf8ToKey(Exact);
+              Index.HasLong := True;
+            end;
+          end;
           AddNode;
         end;
       end;
@@ -10169,17 +10271,52 @@ var
   Kind: TLandrixXmlXPathItemKind;
   Ctx: TLandrixXmlXPathStaticContext;
 
-  { the key value number J of the index was found (not found: J < 0);
-    the same one twice in a row counts once (others stay twice: their
-    nodes are sorted and made unique) }
+  { the key value number J of the index was found (not found: J < 0), each
+    one counts once }
   procedure AddFound(J: Integer);
   begin
-    if (J < 0) or (HitCount > 0) and (Hits[HitCount - 1] = J) then
+    if J < 0 then
       Exit;
+    Nodes := TKeyNodes(Index.Map.Objects[J]);
+    if Nodes.FoundBy = FKeyCalls then
+      Exit;
+    Nodes.FoundBy := FKeyCalls;
     if HitCount = Length(Hits) then
       SetLength(Hits, 2 * HitCount + 4);
     Hits[HitCount] := J;
     Inc(HitCount);
+  end;
+
+  { the key values equal to It (see TKeyIndex) }
+  procedure Find(const It: TLandrixXmlXPathItem);
+  var
+    Value: string;
+    Exact: TLandrixXmlUtf8;
+  begin
+    Value := LandrixXmlUtf8ToKey(AtomKey(It));
+    if Value[1] <> 'n' then
+    begin
+      AddFound(Index.Map.IndexOf(Value));
+      Exit;
+    end;
+    Exact := ExactNumber(It);
+    if (Exact <> '') and LongNumber(Exact) then
+    begin
+      if Index.HasLong then
+        AddFound(Index.Map.IndexOf('e' + LandrixXmlUtf8ToKey(Exact)));
+    end
+    else
+      AddFound(Index.Map.IndexOf(Value));
+    if Index.HasDouble then
+    begin
+      Value[1] := 'd';
+      AddFound(Index.Map.IndexOf(Value));
+    end;
+    if Index.HasLong and (Exact = '') then
+    begin
+      Value[1] := 'x';
+      AddFound(Index.Map.IndexOf(Value));
+    end;
   end;
 
   { the nodes under the key value number J of the index that lie in Top }
@@ -10249,19 +10386,20 @@ begin
   Lookups := Values.Count;
   if K.Composite then
     Lookups := 1;
+  Inc(FKeyCalls);
   for I := 0 to Lookups - 1 do
   begin
     if K.Composite then
     begin
-      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(CompositeKey(Values, HasNaN)));
-      if HasNaN then
-        J := -1;
+      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(CompositeKey(Values, True, HasNaN)));
+      if not HasNaN then
+        AddFound(J);
     end
     else if Strings then
-      J := Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Values.Items[I])))
+      AddFound(Index.Map.IndexOf('s' + LandrixXmlUtf8ToKey(FEvaluator.ItemString(Values.Items[I]))))
     else
     begin
-      J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(Values.Items[I])));
+      Find(Values.Items[I]);
       { an untyped value (a node, xs:untypedAtomic) is a string and, as
         in Saxon, also cast to the type of every kind of typed value
         the index holds; a cast that fails is FORG0001 (case
@@ -10283,11 +10421,9 @@ begin
                 Ctx.Free;
               end;
             end;
-            AddFound(Index.Map.IndexOf(LandrixXmlUtf8ToKey(AtomKey(FEvaluator.EvaluateInFocus(
-              FKeyCastExprs[Kind], ItemFocus(Values.Items[I], 1, 1)).Items[0]))));
+            Find(FEvaluator.EvaluateInFocus(FKeyCastExprs[Kind], ItemFocus(Values.Items[I], 1, 1)).Items[0]);
           end;
     end;
-    AddFound(J);
   end;
   { One key value in the whole document, the usual call (and once per
     node in the grouping idiom key(...)[1] of XSLT 1.0): its nodes are
@@ -10900,7 +11036,7 @@ begin
               { one key, the whole sequence (the empty one too), equal as
                 deep-equal has it: item by item, NaN equal to NaN; the
                 first group whose key is equal }
-              Key := '1' + CompositeKey(Keys, HasNaN);
+              Key := '1' + CompositeKey(Keys, False, HasNaN);
               ExactParts;
               G := GroupOf(Key);
               P := -1;
@@ -10966,7 +11102,7 @@ begin
             if Instr.GroupComposite then
             begin
               { any number of values, compared as with group-by }
-              Key := CompositeKey(Keys, HasNaN);
+              Key := CompositeKey(Keys, False, HasNaN);
               ExactParts;
               if (Count > 0) and (Key = Previous) and SameParts(Count - 1) then
                 LandrixXmlXPathAppend(Groups[Count - 1], Population.Items[I])

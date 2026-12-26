@@ -1346,6 +1346,16 @@ begin
         Raised := E.Code = xecInvalidArgument;
     end;
     Check(Raised, 'a document without a root element');
+    { a file that cannot be loaded: no errors of the document before }
+    Reader.LoadFromUtf8(U('<i>x</i>'));
+    Check(not V.ValidateReader(Reader) and (V.ErrorCount > 0), 'an invalid document');
+    Raised := False;
+    try
+      V.ValidateFile(FileName + '.missing');
+    except
+      Raised := True;
+    end;
+    Check(Raised and (V.ErrorCount = 0), 'a file that is not there: the old errors are gone');
   finally
     Doc.Free;
     Reader.Free;

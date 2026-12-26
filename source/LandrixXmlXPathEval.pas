@@ -566,8 +566,8 @@ type
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure DropCachedValues;
     procedure DropKeyIndexes;
-    function FindKeyIndex(Parent, ChildName, AttributeName: Integer): TObject;
-    function KeyedStep(Index, Node: Integer; var Output: TLandrixXmlXPathSequence): Boolean;
+    function FindKeyIndex(Parent, ChildName, AttributeName: Integer; Deep, Build: Boolean): TObject;
+    function KeyedStep(Index, Node: Integer; Deep: Boolean; var Output: TLandrixXmlXPathSequence): Boolean;
     function StepName(Index: Integer; Tree: TLandrixXmlXPathTree): Integer;
     function AttributePredicate(P: Integer; const Current: TLandrixXmlXPathSequence;
       var Kept: TLandrixXmlXPathSequence): Integer;
@@ -874,8 +874,9 @@ type
       Relative: Expr is "//" followed by a relative pattern (the caller
       gives patterns starting with "/" or document-node() as rooted
       paths); then a node without parent matches the first step, as in
-      XSLT 3.0. In a tree without document node a positional predicate
-      with a dynamic error does not match. current() is CurrentNode, as the caller sets it. }
+      XSLT 3.0. In a tree without document node, after a dynamic error
+      in a step with a positional predicate, that step alone is evaluated
+      as by EvaluatePattern. current() is CurrentNode, as the caller sets it. }
     function MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     { MatchesPattern for the context item of Focus, which may be any item:
       one that is no node matches only a predicate pattern of XSLT 3.0,
@@ -1259,15 +1260,19 @@ type
     CompareValue: array of Integer;
   end;
 
-  { The element children of one parent with one name, by the value of one
-    of their attributes (see KeyedStep). Children without the attribute
-    are not in it. }
+  { The element children (Deep: descendants) of one parent with one name,
+    by the value of one of their attributes (see KeyedStep). Those without
+    the attribute are not in it. }
   TKeyIndex = class
   public
     { the parent (node number) and the expanded names in its tree }
     Parent: Integer;
     ChildName: Integer;
     AttributeName: Integer;
+    Deep: Boolean;
+    { False: not looked at yet (Deep: on the second use, as a scan is
+      cheaper for a single one) }
+    Built: Boolean;
     { False: too few children, the step is evaluated as usual }
     Indexed: Boolean;
     { the distinct values: the first and the last child with Values[K]
@@ -3884,14 +3889,15 @@ end;
 
 { The call of a partial application: the arguments in the places of the
   placeholders (converted to the parameter types of the partial
-  application), copies of the fixed ones in the others, the target
-  called with them. It counts towards MaxDepth
+  application), the fixed ones in the others, the target called with
+  them. It counts towards MaxDepth
   and MaxStackBytes as the other calls of a function item. }
 function CallPartial(E: TLandrixXmlXPathEvaluator; F: TFunctionValue;
   const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
   Values: array of TLandrixXmlXPathSequence;
   I: Integer;
+  Direct: Boolean;
 begin
   Values := nil;
   E.EnterUser(@Values);
@@ -3899,12 +3905,18 @@ begin
   try
     SetLength(Values, Length(F.Captures));
     { the fixed arguments as copies: a host function may change the
-      items of its arguments }
+      items of its arguments. An inline function and a built-in one read
+      them like the value of a variable: no copy, so a long sequence
+      bound to an argument costs nothing per call }
+    Direct := (F.Target.Kind = xikFunction) and (ItemFunction(F.Target).Kind in [fkInline, fkBuiltin]);
     for I := 0 to Integer(Length(F.Captures)) - 1 do
-    begin
-      Values[I].Items := Copy(F.Captures[I].Items, 0, F.Captures[I].Count);
-      Values[I].Count := F.Captures[I].Count;
-    end;
+      if Direct then
+        Values[I] := F.Captures[I]
+      else
+      begin
+        Values[I].Items := Copy(F.Captures[I].Items, 0, F.Captures[I].Count);
+        Values[I].Count := F.Captures[I].Count;
+      end;
     { the arguments converted to the parameter types of the partial
       application (a target may not look at an argument at all); for a
       map or array unchanged: its call converts the key itself, and in
@@ -5298,6 +5310,8 @@ var
   SavedExpr: TLandrixXmlXPathCode;
   SavedBase, PathIndex, Dot, I, Root: Integer;
   Slow, HasExcept, HasCalls, Keep: Boolean;
+  { the right operands of "except" Selects is in }
+  Excluding: Integer;
   Events, Serial: Int64;
   S: TLandrixXmlXPathSequence;
 
@@ -5331,7 +5345,9 @@ var
 
   { The node test of Step (child or attribute axis) on X, then its
     predicates on X alone (position 1 of 1); a dynamic error in them: no
-    match (XSLT 3.0, 5.5.4, as EvaluatePattern keeps the other nodes). }
+    match (XSLT 3.0, 5.5.4, as EvaluatePattern keeps the other nodes).
+    Below the right operand of "except" that would be a match: raised, so
+    that the whole pattern does not match. }
   function Alone(Step, X: Integer): Boolean;
   var
     T: TLandrixXmlXPathTree;
@@ -5381,11 +5397,69 @@ var
     except
       { limits and circular variables stay errors, as in EvaluatePattern }
       on E: ELandrixXmlError do
-        if PatternMismatch(E) then
+        if (Excluding = 0) and PatternMismatch(E) then
           Result := False
         else
           raise;
     end;
+  end;
+
+  { SelectsKept. After an error EvaluatePattern decides which nodes still
+    match, but it has no root to start from in a tree without document
+    node: there the step or filter alone is evaluated as it does it, from
+    its context node (kept under an index of its own). Not in the right
+    operand of "except". }
+  function Among(Index, C, X: Integer): Boolean;
+  var
+    S, One: TLandrixXmlXPathSequence;
+    SavedPattern, SavedFinal, Keep, Failed: Boolean;
+    SavedCount, SavedMin, I: Integer;
+    Events: Int64;
+  begin
+    Result := False;
+    Failed := False;
+    try
+      Result := SelectsKept(Index, C, X);
+    except
+      on E: ELandrixXmlError do
+        if (Excluding = 0) and PatternMismatch(E) and (KindOf(RootOf(X)) <> xnkDocument) then
+          Failed := True
+        else
+          raise;
+    end;
+    if not Failed then
+      Exit;
+    Keep := KeepsNodes(Index);
+    if Keep and FindKept(FExpr.Serial, -2 - Index, C, X, Result) then
+      Exit;
+    Events := FVolatileEvents;
+    SavedPattern := FPattern;
+    SavedFinal := FFinal;
+    SavedCount := FFailedCount;
+    SavedMin := FMinFailed;
+    FPattern := True;
+    FFinal := True;
+    FMinFailed := MaxInt;
+    try
+      if FNodes[Index].Kind = xakStep then
+        S := EvalStep(Index, C, FNodes[Index].Axis)
+      else
+      begin
+        One := LandrixXmlXPathNodeItem(C);
+        S := Eval(Index, C, 1, 1, One);
+      end;
+    finally
+      FPattern := SavedPattern;
+      FFinal := SavedFinal;
+      FFailedCount := SavedCount;
+      FMinFailed := SavedMin;
+    end;
+    Result := False;
+    for I := 0 to S.Count - 1 do
+      if (S.Items[I].Kind = xikNode) and (S.Items[I].Node = X) then
+        Result := True;
+    if Keep and (FVolatileEvents = Events) then
+      KeepNodes(FExpr.Serial, -2 - Index, C, S, MinKeptWork);
   end;
 
   { Does X belong to the nodes of the steps 0 to K (X = -1: no node, the
@@ -5454,10 +5528,9 @@ var
         Result := Alone(Step, X);
       Exit;
     end;
-    { a predicate that may read the position needs the siblings (an error
-      there: EvaluatePattern decides) }
+    { a predicate that may read the position needs the siblings }
     if Positional(Step) then
-      Ok := SelectsKept(Step, P, X)
+      Ok := Among(Step, P, X)
     else
       Ok := Alone(Step, X);
     Result := Ok and Match(K - 1, P);
@@ -5513,6 +5586,29 @@ var
             for I := 0 to Integer(High(FNodes[Index].Children)) do
               if not Structural(FNodes[Index].Children[I]) then
                 Result := False;
+        end;
+    else
+      Result := False;
+    end;
+  end;
+
+  { Do the nodes of the pattern part Index come from a variable or a
+    function, whatever the context node? }
+  function Called(Index: Integer): Boolean;
+  var
+    I: Integer;
+  begin
+    case FNodes[Index].Kind of
+      xakVariable, xakFunction:
+        Result := True;
+      xakFilter:
+        Result := Called(FNodes[Index].Children[0]);
+      xakUnion, xakIntersectExcept:
+        begin
+          Result := False;
+          for I := 0 to Integer(High(FNodes[Index].Children)) do
+            if Called(FNodes[Index].Children[I]) then
+              Result := True;
         end;
     else
       Result := False;
@@ -5589,7 +5685,7 @@ var
               Exit;
           end;
           if not Alike and Positional(Index) then
-            Result := SelectsKept(Index, C, X)
+            Result := Among(Index, C, X)
           else
             Result := Alone(Index, X);
         end;
@@ -5615,14 +5711,23 @@ var
             Result := Selects(FNodes[Index].Children[I], C, X, Top);
       xakIntersectExcept:
         { Op 0 intersect, 1 except }
-        Result := Selects(FNodes[Index].Children[0], C, X, Top) and
-          (Selects(FNodes[Index].Children[1], C, X, Top) = (FNodes[Index].Op = 0));
+        if Selects(FNodes[Index].Children[0], C, X, Top) then
+        begin
+          { an error ends the match: Excluding is not used any more }
+          if FNodes[Index].Op = 1 then
+            Inc(Excluding);
+          Result := Selects(FNodes[Index].Children[1], C, X, Top) = (FNodes[Index].Op = 0);
+          if FNodes[Index].Op = 1 then
+            Dec(Excluding);
+        end;
       xakFilter:
-        if Positional(Index) and not (Top and (C = X) and (ParentOf(X) < 0) and (KindOf(X) <> xnkDocument)) then
+        if Positional(Index) and (not (Top and (C = X) and (ParentOf(X) < 0) and (KindOf(X) <> xnkDocument)) or
+          Called(FNodes[Index].Children[0])) then
         begin
           { the position is the one among all nodes selected from C (a node
-            without parent, child-or-top, is the only one from itself) }
-          Result := SelectsKept(Index, C, X);
+            without parent, child-or-top, is the only one from itself, but
+            not among the nodes of a variable or function) }
+          Result := Among(Index, C, X);
         end
         else if Selects(FNodes[Index].Children[0], C, X, Top) then
         begin
@@ -5657,6 +5762,7 @@ var
 begin
   Result := False;
   Slow := False;
+  Excluding := 0;
   Keep := False;
   Serial := 0;
   EnterExpression(CodeOf(Expr), SavedExpr, SavedBase);
@@ -5731,15 +5837,15 @@ begin
     Exit;
   Result := False;
   Events := FVolatileEvents;
+  S := LandrixXmlXPathEmpty;
   try
     S := EvaluatePattern(Expr, Root);
   except
-    { a tree without document node: "/" and key() have no root to start
-      from (XTDE1270), no match as in Saxon }
-    on E: ELandrixXmlXPathError do
-      if (E.XPathCode = 'XPDY0050') or (E.XPathCode = 'XTDE1270') then
-        Exit
-      else
+    { an error outside the predicates, such as a document that is not
+      there, or "/" and key() in a tree without document node: no match
+      (XSLT 3.0, 5.5.4) }
+    on E: ELandrixXmlError do
+      if not PatternMismatch(E) then
         raise;
   end;
   { not always in document order (a variable's nodes) }
@@ -6650,11 +6756,13 @@ begin
   FKeyTable := nil;
 end;
 
-{ The index of the children named ChildName of Parent by their attribute
-  AttributeName, built on first use. }
-function TLandrixXmlXPathEvaluator.FindKeyIndex(Parent, ChildName, AttributeName: Integer): TObject;
+{ The index of the children (Deep: descendants) named ChildName of Parent
+  by their attribute AttributeName, built on first use (Deep: on the
+  second one, or with Build). }
+function TLandrixXmlXPathEvaluator.FindKeyIndex(Parent, ChildName, AttributeName: Integer;
+  Deep, Build: Boolean): TObject;
 var
-  H, Mask, I, J, A, K, Count, Size, Local, Base: Integer;
+  H, Mask, I, Count, Local, Base: Integer;
   X: TKeyIndex;
   T: TLandrixXmlXPathTree;
 
@@ -6662,6 +6770,88 @@ var
   begin
     Result := Integer((Cardinal(Parent) xor (Cardinal(ChildName) shl 11) xor (Cardinal(AttributeName) shl 21)) and
       Cardinal(Mask));
+  end;
+
+  { the first (I < 0) and the next element of that name }
+  function Next(I: Integer): Integer;
+  var
+    Last: Integer;
+  begin
+    if Deep then
+    begin
+      Last := T.SubtreeEnd[Local];
+      if I < 0 then
+        I := Local;
+      repeat
+        Inc(I);
+      until (I > Last) or (T.Kind[I] = xnkElement) and (T.ExpandedName[I] = ChildName);
+      if I > Last then
+        I := -1;
+    end
+    else
+    begin
+      if I < 0 then
+        I := T.FirstChild(Local)
+      else
+        I := T.NextSibling[I];
+      while (I >= 0) and not ((T.Kind[I] = xnkElement) and (T.ExpandedName[I] = ChildName)) do
+        I := T.NextSibling[I];
+    end;
+    Result := I;
+  end;
+
+  { fills X }
+  procedure Fill;
+  var
+    I, J, A, K, Count, Size: Integer;
+  begin
+    X.Built := True;
+    T := TreeOf(Parent, Base);
+    Local := Parent - Base;
+    Count := 0;
+    I := Next(-1);
+    while I >= 0 do
+    begin
+      Inc(Count);
+      I := Next(I);
+    end;
+    if (Count < MinKeyedChildren) or (Count > MaxKeyedChildren) then
+      Exit;
+    Size := 64;
+    while Size < 2 * Count do
+      Size := 2 * Size;
+    SetLength(X.Table, Size);
+    for I := 0 to Size - 1 do
+      X.Table[I] := 0;
+    SetLength(X.Values, Count);
+    SetLength(X.FirstOf, Count);
+    SetLength(X.LastOf, Count);
+    SetLength(X.Marks, Count);
+    SetLength(X.Nodes, Count);
+    SetLength(X.NextOf, Count);
+    J := 0;
+    I := Next(-1);
+    while I >= 0 do
+    begin
+      A := I + 1;
+      while (A <= I + T.AttributeCount[I]) and
+        not ((T.Kind[A] = xnkAttribute) and (T.ExpandedName[A] = AttributeName)) do
+        Inc(A);
+      if A <= I + T.AttributeCount[I] then
+      begin
+        K := X.Find(T.StringValueUtf8(A), True);
+        X.Nodes[J] := I + Base;
+        X.NextOf[J] := -1;
+        if X.LastOf[K] >= 0 then
+          X.NextOf[X.LastOf[K]] := J
+        else
+          X.FirstOf[K] := J;
+        X.LastOf[K] := J;
+        Inc(J);
+      end;
+      I := Next(I);
+    end;
+    X.Indexed := True;
   end;
 
 begin
@@ -6672,8 +6862,11 @@ begin
   while FKeyTable[H] <> nil do
   begin
     X := TKeyIndex(FKeyTable[H]);
-    if (X.Parent = Parent) and (X.ChildName = ChildName) and (X.AttributeName = AttributeName) then
+    if (X.Parent = Parent) and (X.ChildName = ChildName) and (X.AttributeName = AttributeName) and
+      (X.Deep = Deep) then
     begin
+      if not X.Built then
+        Fill;
       Result := X;
       Exit;
     end;
@@ -6693,59 +6886,12 @@ begin
   X.Parent := Parent;
   X.ChildName := ChildName;
   X.AttributeName := AttributeName;
+  X.Deep := Deep;
+  X.Built := False;
   X.Indexed := False;
   X.ValueCount := 0;
-  T := TreeOf(Parent, Base);
-  Local := Parent - Base;
-  Count := 0;
-  I := T.FirstChild(Local);
-  while I >= 0 do
-  begin
-    if (T.Kind[I] = xnkElement) and (T.ExpandedName[I] = ChildName) then
-      Inc(Count);
-    I := T.NextSibling[I];
-  end;
-  if (Count >= MinKeyedChildren) and (Count <= MaxKeyedChildren) then
-  begin
-    Size := 64;
-    while Size < 2 * Count do
-      Size := 2 * Size;
-    SetLength(X.Table, Size);
-    for I := 0 to Size - 1 do
-      X.Table[I] := 0;
-    SetLength(X.Values, Count);
-    SetLength(X.FirstOf, Count);
-    SetLength(X.LastOf, Count);
-    SetLength(X.Marks, Count);
-    SetLength(X.Nodes, Count);
-    SetLength(X.NextOf, Count);
-    J := 0;
-    I := T.FirstChild(Local);
-    while I >= 0 do
-    begin
-      if (T.Kind[I] = xnkElement) and (T.ExpandedName[I] = ChildName) then
-      begin
-        A := I + 1;
-        while (A <= I + T.AttributeCount[I]) and
-          not ((T.Kind[A] = xnkAttribute) and (T.ExpandedName[A] = AttributeName)) do
-          Inc(A);
-        if A <= I + T.AttributeCount[I] then
-        begin
-          K := X.Find(T.StringValueUtf8(A), True);
-          X.Nodes[J] := I + Base;
-          X.NextOf[J] := -1;
-          if X.LastOf[K] >= 0 then
-            X.NextOf[X.LastOf[K]] := J
-          else
-            X.FirstOf[K] := J;
-          X.LastOf[K] := J;
-          Inc(J);
-        end;
-      end;
-      I := T.NextSibling[I];
-    end;
-    X.Indexed := True;
-  end;
+  if Build or not Deep then
+    Fill;
   { at most half full }
   if 2 * FKeyIndexes.Count > Length(FKeyTable) then
   begin
@@ -6925,8 +7071,11 @@ end;
   made one when it was first read), and a value the index cannot answer
   (not string-like, or xs:anyURI), is that of the first child only: the
   others go through ApplyPredicates; the next call tries the index
-  again. }
-function TLandrixXmlXPathEvaluator.KeyedStep(Index, Node: Integer; var Output: TLandrixXmlXPathSequence): Boolean;
+  again. Deep: the descendants (the step follows "//", see
+  TExpressionCache.Fuse), only from a document node or its children, as
+  an index per context node would take too much memory. }
+function TLandrixXmlXPathEvaluator.KeyedStep(Index, Node: Integer; Deep: Boolean;
+  var Output: TLandrixXmlXPathSequence): Boolean;
 var
   C: TExpressionCache;
   T: TLandrixXmlXPathTree;
@@ -6949,7 +7098,9 @@ begin
     FNodes[C.KeyAttribute[Index]].LocalName);
   if (ChildName < 0) or (AttributeName < 0) then
     Exit;
-  if not TKeyIndex(FindKeyIndex(Node, ChildName, AttributeName)).Indexed then
+  if Deep and (Node <> Base) and ((T.Parent[Node - Base] <> 0) or (T.Kind[0] <> xnkDocument)) then
+    Exit;
+  if not TKeyIndex(FindKeyIndex(Node, ChildName, AttributeName, Deep, False)).Indexed then
     Exit;
   Events := FUnstableEvents;
   Raw := Eval(C.KeyValue[Index], Node, 1, 1, LandrixXmlXPathEmpty);
@@ -6984,7 +7135,10 @@ begin
     Others := LandrixXmlXPathEmpty;
     InitItem(Item, xikNode);
     K := -1;
-    I := T.FirstChild(Node - Base);
+    if Deep then
+      I := Node - Base + 1
+    else
+      I := T.FirstChild(Node - Base);
     while I >= 0 do
     begin
       if (T.Kind[I] = xnkElement) and (T.ExpandedName[I] = ChildName) then
@@ -6995,7 +7149,12 @@ begin
         else
           LandrixXmlXPathAppend(Others, Item);
       end;
-      I := T.NextSibling[I];
+      if not Deep then
+        I := T.NextSibling[I]
+      else if I < T.SubtreeEnd[Node - Base] then
+        Inc(I)
+      else
+        I := -1;
     end;
     Value := Eval(C.KeyAttribute[Index], K, 1, 1, LandrixXmlXPathEmpty);
     if Xp10 then
@@ -7039,7 +7198,7 @@ begin
     Exit;
   end;
   { the evaluation of the value may have started the indexes again }
-  X := TKeyIndex(FindKeyIndex(Node, ChildName, AttributeName));
+  X := TKeyIndex(FindKeyIndex(Node, ChildName, AttributeName, Deep, True));
   SetLength(Hit, Keys.Count);
   Found := 0;
   for I := 0 to Keys.Count - 1 do
@@ -7245,8 +7404,8 @@ var
 
 begin
   Out1 := LandrixXmlXPathEmpty;
-  if (Axis = xaxChild) and not FPattern and (FCache <> nil) and
-    (TExpressionCache(FCache).KeyAttribute[Index] >= 0) and KeyedStep(Index, Node, Out1) then
+  if (Axis in [xaxChild, xaxDescendant]) and not FPattern and (FCache <> nil) and
+    (TExpressionCache(FCache).KeyAttribute[Index] >= 0) and KeyedStep(Index, Node, Axis = xaxDescendant, Out1) then
   begin
     if Output.Count = 0 then
       Output := Out1

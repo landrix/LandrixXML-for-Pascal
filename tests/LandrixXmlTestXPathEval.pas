@@ -4848,11 +4848,13 @@ begin
     Compile('//b[xs:integer(@k) = 1]');
     Check(Evaluator.MatchesPattern(Expr, Base + 1, True), 'the b before the failing one');
     Check(not Evaluator.MatchesPattern(Expr, Base + 3, True), 'the failing b');
-    { with a positional predicate the siblings count: the error on one goes
-      to EvaluatePattern, which needs a document node (documented: no
-      match) }
-    Check(not Evaluator.MatchesPattern(Compile('//b[xs:integer(@k) = 1][1]'), Base + 1, True),
-      'a positional predicate and an error without document node');
+    { with a positional predicate the siblings count: the error on one
+      concerns only that one and those after it (as in Saxon, case
+      tests/data/xslt/pattern-error-parts) }
+    Check(Evaluator.MatchesPattern(Compile('//b[xs:integer(@k) = 1][1]'), Base + 1, True),
+      'a positional predicate and an error on a later sibling without document node');
+    Check(not Evaluator.MatchesPattern(Expr, Base + 3, True),
+      'a positional predicate and the failing node without document node');
     { an implementation limit stays an error, as in EvaluatePattern }
     for J := 0 to 1 do
     begin

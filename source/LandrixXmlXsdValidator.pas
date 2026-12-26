@@ -2610,6 +2610,8 @@ function TLandrixXmlXsdValidator.ValidateFile(const FileName: string): Boolean;
 var
   Reader: TLandrixXmlReader;
 begin
+  { a file that cannot be loaded leaves no errors of the last document }
+  Reset;
   Reader := TLandrixXmlReader.Create;
   try
     Reader.LoadFromFile(FileName);

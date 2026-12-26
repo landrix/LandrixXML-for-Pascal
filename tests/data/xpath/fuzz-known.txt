@@ -27,7 +27,7 @@ evaluator-integer-div  div 	=types xs:integer xs:decimal
 saxon-quantified-single ^\((some|every) \$	^xs:boolean [^|]*\|\| (?!xs:boolean |error )
 # Saxon's optimizer: contains() whose second argument is a substring-before()
 # with a zero-length second argument is false
-saxon-contains-substring-before contains\((?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*, substring-before\(	^xs:boolean true \|\| xs:boolean false$
+saxon-contains-substring-before contains\((?:[^(),]|\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\))*, substring-before\(	^xs:boolean true \|\| xs:boolean false$
 # Saxon: contains() whose second argument is substring-after(S, B) with a
 # substring-before() that gives a zero-length string as B is true, also in
 # the empty string; S on its own is right there

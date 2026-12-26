@@ -156,3 +156,7 @@ xs:double NaN
 # string-join(Q{http://www.w3.org/2005/xpath-functions/map}merge((map { 'a' : Q{http://www.w3.org/2005/xpath-functions/map}contains(Q{http://www.w3.org/2005/xpath-functions/map}remove(map { 1 : tokenize('a b c', ' '), 'b' : 2 }, 1e3), 2.0) }, map { 'a' : string(100), 'b' : 1 }), map { 'duplicates' : 'combine' })?a, '')
 xs:string false
 = known saxon-join-combined-values
+
+# contains(string((for-each(('a', 'b', 'a'), function($x) { string($x) = '1' }))[1]), substring-before('abc', normalize-unicode('')))
+xs:boolean false
+= known saxon-contains-substring-before

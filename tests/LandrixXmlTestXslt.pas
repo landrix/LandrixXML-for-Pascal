@@ -2892,7 +2892,7 @@ begin
     'count(distinct-values(for $i in 1 to 3 return xs:integer(''1000000000000000000000000'') + $i))' +
     ' - 2"/>'), 'many integers with one double');
   { grouping: integers and decimals exactly unless they are the same as
-    their double (key(): as doubles); durations equal across their types }
+    their double; durations equal across their types }
   CheckEqualsStr('<r>gg|gg|g|g|gg|gg|ggg</r>', RunReviewSheet(
     '<xsl:for-each-group select="(xs:integer(''9007199254740993''), xs:integer(''9007199254740992''))"' +
     ' group-by=".">g</xsl:for-each-group>|' +
@@ -2905,7 +2905,8 @@ begin
     '<xsl:for-each-group select="(xs:duration(''P1D''), xs:dayTimeDuration(''PT24H''),' +
     ' xs:yearMonthDuration(''P12M''), xs:duration(''P1Y''), xs:yearMonthDuration(''P0M''),' +
     ' xs:dayTimeDuration(''PT0S''))" group-by=".">g</xsl:for-each-group>'), 'grouping keys');
-  CheckEqualsStr('<r>1 1 1</r>', RunReviewSheet('<xsl:value-of select="count(key(''d'', xs:duration(''P1D''))), ' +
+  { integers are compared exactly (eq): 2^53 does not find 2^53 + 1 }
+  CheckEqualsStr('<r>1 0 1</r>', RunReviewSheet('<xsl:value-of select="count(key(''d'', xs:duration(''P1D''))), ' +
     'count(key(''i'', xs:integer(''9007199254740992''))), count(key(''i'', xs:integer(''9007199254740993'')))"/>'),
     'key values');
   CheckEqualsStr('XTDE1061', RunReviewSheet('<xsl:for-each-group select="/*" group-by="1">' +
