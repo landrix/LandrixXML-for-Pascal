@@ -131,8 +131,6 @@ begin
       Result := DblStr(FromHex(A))
     else if Op = 'todecimal' then
       Result := N(LandrixXmlFormatDecimal(LandrixXmlDoubleToDecimal(FromHex(A))))
-    else if Op = 'tointeger' then
-      Result := N(LandrixXmlFormatDecimal(LandrixXmlDoubleToInteger(FromHex(A))))
     else if Op = 'fromdecimal' then
       Result := ToHex(LandrixXmlDoubleFromDecimal(LandrixXmlParseDecimal(U(A))))
     else if Op = 'add' then
@@ -461,16 +459,12 @@ var
 begin
   CheckEqualsStr('0.1000000000000000055511151231257827021181583404541015625',
     N(LandrixXmlFormatDecimal(LandrixXmlDoubleToDecimal(Dbl('0.1')))), 'exact 0.1');
-  CheckEqualsStr('2', N(LandrixXmlFormatDecimal(LandrixXmlDoubleToInteger(Dbl('2.9')))), 'trunc 2.9');
-  CheckEqualsStr('-2', N(LandrixXmlFormatDecimal(LandrixXmlDoubleToInteger(Dbl('-2.9')))), 'trunc -2.9');
-  CheckEqualsStr('1361129467683754000000000000000000000000',
-    N(LandrixXmlFormatDecimal(LandrixXmlDoubleToInteger(Dbl('1.361129467683754e39')))), '2^130');
   try
-    LandrixXmlDoubleToInteger(LandrixXmlDoubleNaN);
-    FailNotRaised('ELandrixXmlError for xs:integer(NaN)');
+    LandrixXmlDoubleToDecimal(LandrixXmlDoubleNaN);
+    FailNotRaised('ELandrixXmlError for xs:decimal(NaN)');
   except
     on E: ELandrixXmlError do
-      CheckEquals(Ord(xecConversion), Ord(E.Code), 'xs:integer(NaN)');
+      CheckEquals(Ord(xecConversion), Ord(E.Code), 'xs:decimal(NaN)');
   end;
   CheckEqualsStr('0.1', DblStr(LandrixXmlDoubleFromDecimal(LandrixXmlParseDecimal(U('0.1')))), 'from 0.1');
   CheckEqualsStr('-9.223372036854776E18', DblStr(LandrixXmlDoubleFromInt64(Low(Int64))), 'Low(Int64)');

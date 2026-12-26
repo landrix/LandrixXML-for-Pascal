@@ -251,10 +251,6 @@ type
       (see TLandrixXmlXPathHostFunction); Tag is the caller's }
     Host: TLandrixXmlXPathHostFunction;
     Tag: Integer;
-    { a host function as a named function reference (name#N): the error
-      code raised when the reference is evaluated ('', the default, for
-      none; the functions of XSLT have none) }
-    ReferenceError: string;
     constructor Create;
     { a number no other definition of the process has (a function item
       tells its definition from a later one at the same address) }
@@ -4657,6 +4653,8 @@ function TLandrixXmlXPathEvaluator.Argument10(const S: TLandrixXmlXPathSequence;
   const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequence;
 begin
   Result := S;
+  { a type that allows more than one item keeps them all, xs:numeric*
+    too. Saxon difference: numeric-sequence-compatible }
   if not T.Declared or not (T.Occurrence in [xocOne, xocOptional]) then
     Exit;
   Result := FirstOnly(S);
@@ -9026,8 +9024,6 @@ begin
       Fail('XPST0017', 'user function ' + IntToStr(F.DefIndex) + ' is not defined');
     F.DefSerial := Def.Serial;
     F.Signature := DefinitionSignature(Def, F.Arity);
-    if Def.ReferenceError <> '' then
-      Fail(Def.ReferenceError, Def.Name + ' cannot be referred to as a function item');
     F.Code := FExpr;
     F.CodeRef := FExpr;
     F.Owner := FIdentity;

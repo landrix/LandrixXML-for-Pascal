@@ -97,6 +97,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Removed: the function `LandrixXmlDoubleToInteger` (unit
+  `LandrixXmlDouble`) and the field `ReferenceError` of
+  `TLandrixXmlXPathFunctionDef`. The library did not use them. For the
+  former, `LandrixXmlDecimalRound(LandrixXmlDoubleToDecimal(A), 0,
+  xdrDown)` gives the exact integer part.
 - XSLT: a string given to the transformer or the stylesheet
   (`SetParameter`, `SetInitialTemplateParameter`, `AddFunctionArgument`,
   `SetStaticParameter`) must be UTF-8 (`xecInvalidUnicode`) of

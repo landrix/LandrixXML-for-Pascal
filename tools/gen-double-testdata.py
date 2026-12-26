@@ -13,19 +13,16 @@ KoSIT validator) and the script stops on the first difference:
 
   python tools/gen-double-testdata.py --java PATH/java.exe --saxon PATH/saxon-he-12.9.jar
 
-Two documented deviations are not compared with Saxon: the string value of
+One documented deviation is not compared with Saxon: the string value of
 subnormal doubles, for which Saxon uses Java's Double.toString (on Java
 17, bundled with the KoSIT validator, not always the shortest form; this
-library and this script use the shortest digits), and the whole numbers
-of LandrixXmlDoubleToInteger for doubles >= 2^53 (the shortest digits
-padded with zeros; the XPath cast to xs:integer takes the exact value,
-see tests/data/xpath/exactvalues).
+library and this script use the shortest digits).
 
 Line format (TAB separated): op, a, b, expected. Doubles are written as 16
 hex digits of their bit pattern.
   parse                 a is a lexical form; expected bits or "error"
   format                a bits; expected XPath string
-  todecimal tointeger   a bits; expected decimal / integer or "error"
+  todecimal             a bits; expected decimal or "error"
   fromdecimal           a is an xs:decimal lexical form; expected bits
   add sub mul div mod   a, b bits; expected bits
   cmp                   a, b bits; expected -1, 0, 1 or 2 (unordered)
@@ -212,15 +209,6 @@ def py_mod(a, b):
     return math.fmod(a, b)
 
 
-def to_integer(x):
-    """LandrixXmlDoubleToInteger: exact below 2^53, else the shortest
-    digits padded with zeros (not the cast of the XPath evaluator)."""
-    if abs(x) < 2.0 ** 53:
-        return plain_decimal(Decimal(x).to_integral_value("ROUND_DOWN"))
-    digits, k = shortest_digits(x)
-    return ("-" if x < 0 else "") + digits + "0" * (k - len(digits))
-
-
 def compare(a, b):
     if math.isnan(a) or math.isnan(b):
         return 2
@@ -309,10 +297,8 @@ def build_cases(seed, count):
         cases.append(("format", hexbits(a), "-", xpath_string(a)))
         if math.isnan(a) or math.isinf(a):
             cases.append(("todecimal", hexbits(a), "-", "error"))
-            cases.append(("tointeger", hexbits(a), "-", "error"))
         else:
             cases.append(("todecimal", hexbits(a), "-", plain_decimal(Decimal(a))))
-            cases.append(("tointeger", hexbits(a), "-", to_integer(a)))
         dec = "".join(rng.choice("0123456789") for _ in range(rng.randint(1, 25)))
         p = rng.randint(0, len(dec))
         dec = rng.choice(["", "-"]) + (dec[:p] or "0") + ("." + dec[p:] if dec[p:] else "")
@@ -396,10 +382,8 @@ def is_subnormal_hex(h):
 
 
 def compared_with_saxon(case):
-    """False for the two documented deviations from Saxon on Java 17."""
+    """False for the documented deviation from Saxon on Java 17."""
     op, a, b, expected = case
-    if op == "tointeger" and expected != "error" and abs(from_bits(int(a, 16))) >= 2.0 ** 53:
-        return False  # Java 17 Double.toString digits, see LandrixXmlDoubleToInteger
     if op == "format" and is_subnormal_hex(a):
         return False  # Java 17 Double.toString digits for subnormals
     if op in ("parse", "fromdecimal", "add", "sub", "mul", "div", "mod", "round", "rhe", "floor",
@@ -418,9 +402,8 @@ def saxon_case(op, a, b, expected):
                 expected if expected == "error" else s(expected))
     if op == "format":
         return "string(%s)" % xq_double(a), expected
-    if op in ("todecimal", "tointeger"):
-        t = "xs:decimal" if op == "todecimal" else "xs:integer"
-        return "try { string(%s(%s)) } catch * { 'error' }" % (t, xq_double(a)), expected
+    if op == "todecimal":
+        return "try { string(xs:decimal(%s)) } catch * { 'error' }" % xq_double(a), expected
     if op == "fromdecimal":
         return "string(xs:double(xs:decimal(%s)))" % xq_string(a), s(expected)
     if op in ("add", "sub", "mul", "div", "mod"):
@@ -471,7 +454,7 @@ def check_with_saxon(cases, java, saxon):
                 print("MISMATCH %s %r %r: python %r, saxon %r" % (case[0], case[1], case[2], want, actual))
     if bad:
         sys.exit("%d mismatches" % bad)
-    print("Saxon agrees on all %d cases (%d not compared: subnormal output, xs:integer of doubles >= 2^53)"
+    print("Saxon agrees on all %d cases (%d not compared: subnormal output)"
           % (len(cases) - skipped, skipped))
 
 

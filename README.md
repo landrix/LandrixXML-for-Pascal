@@ -1883,8 +1883,17 @@ without such a comment and on a comment without an entry.
   reports `XTDE0700`, the code for template parameters (cases
   `tests/data/xslt/err-global-param-required` and
   `err-static-param-type`, our results in their `.ours` files); the W3C
-  cases `error-0610d` and `static-012` expect `XTDE0700` (mark
-  `implicitly-mandatory`).
+  cases `error-0610d` and `static-012` expect `XTDE0700`. For a
+  parameter that is not static the error is raised when the
+  transformation starts, also if it is never read, which Saxon does not
+  notice (case
+  `err-global-param-unread`) (mark `implicitly-mandatory`).
+- In a stylesheet with a version below 2.0 the argument of a stylesheet
+  function whose parameter is declared `as="xs:numeric*"` keeps all its
+  items (XPath 3.1 section 3.1.5.2 takes the first item only for a type
+  of one item); Saxon passes the first number alone, though all of them
+  for `xs:double*` (case `tests/data/xslt/numeric-sequence-compatible`,
+  our result in its `.ours` file) (mark `numeric-sequence-compatible`).
 - An invalid `regex` or `flags` of `xsl:analyze-string` and an unknown
   `collation` of `xsl:for-each-group` have the codes `XTDE1140`,
   `XTDE1145` and `XTDE1110` (XSLT 3.0 sections 17.1 and 14.1) also when

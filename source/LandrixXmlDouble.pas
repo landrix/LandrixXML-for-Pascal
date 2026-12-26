@@ -95,13 +95,6 @@ function LandrixXmlDoubleFormat(const A: TLandrixXmlDouble): TLandrixXmlUtf8;
   0.1e0 gives 0.1000000000000000055511151231257827021181583404541015625).
   Raises xecConversion for NaN and infinity. }
 function LandrixXmlDoubleToDecimal(const A: TLandrixXmlDouble): TLandrixXmlDecimal;
-{ A truncated towards zero: the exact value below 2^53, above the shortest
-  digits that read back as A, filled up with zeros (2^130 gives
-  1361129467683754 followed by zeros). The cast to xs:integer of the XPath
-  evaluator truncates the exact value of every double instead
-  (LandrixXmlDoubleToDecimal). Raises xecConversion for NaN and
-  infinity. }
-function LandrixXmlDoubleToInteger(const A: TLandrixXmlDouble): TLandrixXmlDecimal;
 { The double nearest to A (ties to even), as for xs:double(decimal). }
 function LandrixXmlDoubleFromDecimal(const A: TLandrixXmlDecimal): TLandrixXmlDouble;
 function LandrixXmlDoubleFromInt64(Value: Int64): TLandrixXmlDouble;
@@ -173,8 +166,6 @@ const
   BitsMillion = Int64($412E848000000000);
   BitsMillionth = Int64($3EB0C6F7A0B5ED8D);
   BitsMaxDouble = Int64($7FEFFFFFFFFFFFFF);
-  { 2^53: below, every double's integer part is exact in any decimal form }
-  BitsTwoPow53 = Int64($4340000000000000);
   { the float nearest to 1E-6, the lower limit of the plain notation of
     floats, and 2^-126, the smallest normal float }
   BitsFloatMillionth = Int64($3EB0C6F7A0000000);
@@ -1216,33 +1207,6 @@ begin
       LandrixXmlDecimalMultiply(Result, DecimalPower(5, -E2)), E2);
   if A.Bits < 0 then
     Result := LandrixXmlDecimalNegate(Result);
-end;
-
-function LandrixXmlDoubleToInteger(const A: TLandrixXmlDouble): TLandrixXmlDecimal;
-var
-  Digits: AnsiString;
-  K, I: Integer;
-  Text: TLandrixXmlUtf8;
-begin
-  if (A.Bits and not SignMask) < BitsTwoPow53 then
-    Result := LandrixXmlDecimalRound(LandrixXmlDoubleToDecimal(A), 0, xdrDown)
-  else
-  begin
-    if not IsFiniteBits(A.Bits) then
-      RaiseNotFinite;
-    { an integer of K digits: Digits padded with zeros }
-    ShortestDigits(A.Bits, Digits, K);
-    Text := '';
-    SetLength(Text, K);
-    for I := 1 to K do
-      if I <= Length(Digits) then
-        Text[I] := Digits[I]
-      else
-        Text[I] := '0';
-    Result := LandrixXmlParseDecimalInteger(Text);
-    if A.Bits < 0 then
-      Result := LandrixXmlDecimalNegate(Result);
-  end;
 end;
 
 { ---------------------------------------------------------------------- }
