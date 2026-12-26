@@ -44,7 +44,7 @@ helper writes the subtrees of the result nodes, the expected XML is
 parsed here with expat, and both are compared exactly as the XML
 serialization of the sequence (arrays flattened, adjacent atomic values
 separated by a space, a document node by its children, adjacent text
-merged; a map or function item fails, SENR0001): names
+merged, white space around the only element of a document left out; a map or function item fails, SENR0001): names
 with prefix (unless ignore-prefixes), attributes as a set, text,
 comments and processing instructions; namespace declarations are not
 compared. The serialization assertions (serialization-matches,
@@ -114,7 +114,7 @@ BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
              "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt")}
 BASELINE = BASELINES["xpath20"]
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "4"
+HARNESS_VERSION = "5"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
@@ -1290,6 +1290,31 @@ def xml_events(data, ignore_prefixes):
     return normalize_events(events[1:-1])
 
 
+def document_events(events):
+    """events without white space text outside the element if they are a
+    document (one element, no other text at the top): parsed as a document
+    (canonical XML) that white space does not exist"""
+    if events is None:
+        return None
+    depth = 0
+    elements = 0
+    top = []
+    for i, e in enumerate(events):
+        if e[0] == "start":
+            if depth == 0:
+                elements += 1
+            depth += 1
+        elif e[0] == "end":
+            depth -= 1
+        elif e[0] == "text" and depth == 0:
+            if e[1].strip(" \t\r\n"):
+                return events
+            top.append(i)
+    if elements != 1:
+        return events
+    return [e for i, e in enumerate(events) if i not in top]
+
+
 # the first line of the subtree lines of a node by its kind (a document
 # node may have none)
 TREE_START = {"node:element": "start ", "node:attribute": "attr ", "node:text": "text ",
@@ -1511,7 +1536,7 @@ def check(el, r, idx):
         got_e = result_events(items, r.get("TR", {}), ignore)
         if got_e is None:
             return "fail", "assert-xml: attribute node outside an element, map or function item (SENR0001)"
-        if got_e == want:
+        if got_e == want or document_events(got_e) == document_events(want):
             return "pass", ""
         k = 0
         while k < min(len(got_e), len(want)) and got_e[k] == want[k]:
@@ -1765,6 +1790,10 @@ def self_test():
         ("<assert-xml>x='1'</assert-xml>", {"R": items(("node:attribute", "1")), "TR": {0: ["attr - Q{}x 1"]}},
          "fail"),
         ("<assert-xml>&lt;a></assert-xml>", {"R": []}, "assertion-error"),
+        ("<assert-xml>&lt;a>t&lt;/a>\n </assert-xml>",
+         {"R": items(("node:element", "t")), "TR": {0: ["start - Q{}a", "text t", "end"]}}, "pass"),
+        ("<assert-xml>&lt;a>t &lt;/a></assert-xml>",
+         {"R": items(("node:element", "t")), "TR": {0: ["start - Q{}a", "text t", "end"]}}, "fail"),
         ("<assert-type>document-node(element(a))</assert-type>",
          {"R": items(("node:document", "")), "C1": items(b_true)}, "pass"),
         ("<assert-type>document-node(element(a))</assert-type>",

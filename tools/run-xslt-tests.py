@@ -757,31 +757,6 @@ def expected_text(el, case):
     return (el.text or "").encode("utf-8")
 
 
-def document_events(events):
-    """events without white space text outside the element if they are a
-    document (one element, no other text at the top): parsed as a document
-    (canonical XML) that white space does not exist"""
-    if events is None:
-        return None
-    depth = 0
-    elements = 0
-    top = []
-    for i, e in enumerate(events):
-        if e[0] == "start":
-            if depth == 0:
-                elements += 1
-            depth += 1
-        elif e[0] == "end":
-            depth -= 1
-        elif e[0] == "text" and depth == 0:
-            if e[1].strip(" \t\r\n"):
-                return events
-            top.append(i)
-    if elements != 1:
-        return events
-    return [e for i, e in enumerate(events) if i not in top]
-
-
 def decode_output(data):
     """data as text: UTF-16 after its byte order mark (or "<" as the first
     character in UTF-16 without one); ISO-8859-1 if its XML declaration
@@ -841,8 +816,8 @@ def check(el, r, case):
         if r.get("xml") is None:
             return False
         ignore = el.get("ignore-prefixes") == "true"
-        got = document_events(QT3.xml_events(r["xml"], ignore))
-        want = document_events(QT3.xml_events(expected_text(el, case), ignore))
+        got = QT3.document_events(QT3.xml_events(r["xml"], ignore))
+        want = QT3.document_events(QT3.xml_events(expected_text(el, case), ignore))
         return got is not None and want is not None and got == want
     serialized = r.get("serialized")
     if serialized is None:
