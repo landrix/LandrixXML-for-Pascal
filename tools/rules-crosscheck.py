@@ -179,8 +179,9 @@ def make_jobs(args):
         folder = os.path.join(DATA, module)
         if not os.path.isdir(folder) or args.module not in ("", module):
             continue
-        sheets = unique(tree_files(os.path.join(folder, "rules"), (".xsl", ".xslt")))
-        sheets = [s for s in sheets if args.filter in rule_name(s)]
+        # filtered first: of equal files the one the filter names stays
+        sheets = unique([s for s in tree_files(os.path.join(folder, "rules"), (".xsl", ".xslt"))
+                         if args.filter in rule_name(s)])
         if not sheets:
             continue
         docs = unique(tree_files(os.path.join(folder, "samples"), (".xml",)))

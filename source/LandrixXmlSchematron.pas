@@ -372,8 +372,9 @@ end;
 { Splits a rule context at the "|" outside brackets and strings and
   prefixes the branches that are not rooted with "//": the nodes an XSLT
   match pattern matches. A branch document-node() becomes "/", with
-  predicates "(/)[..]"; document-node() with an argument and comments
-  are not supported. }
+  predicates "(/)[..]"; one that starts with "." is tested on attributes
+  too ("//." has none). document-node() with an argument and comments are
+  not supported. }
 function ContextExpression(const S: TLandrixXmlUtf8; const Where: string): TLandrixXmlUtf8;
 var
   I, Depth, Start: Integer;
@@ -469,6 +470,9 @@ var
     end
     else if (Branch <> '') and (Branch[1] = '/') then
       Result := Result + Branch
+    else if (Branch <> '') and (Branch[1] = '.') and ((Length(Branch) = 1) or
+      (Trim(Copy(Branch, 2, MaxInt))[1] = '[')) then
+      Result := Result + '//' + Branch + ' | //@*/' + Branch
     else
       Result := Result + '//' + Branch;
   end;
@@ -781,13 +785,24 @@ var
 
   procedure DeclareNamespaces(Target: TLandrixXmlXPathStaticContext);
   var
-    X: TLandrixXmlNode;
+    X, Y: TLandrixXmlNode;
   begin
     X := Root.FirstChildElement;
     while X <> nil do
     begin
       if IsRules(X, 'ns') then
+      begin
+        Y := Root.FirstChildElement;
+        while Y <> X do
+        begin
+          if IsRules(Y, 'ns') and (AttrOf(Y, 'prefix') = AttrOf(X, 'prefix')) and
+            (AttrOf(Y, 'uri') <> AttrOf(X, 'uri')) then
+            SchemaError('the prefix ' + LandrixXmlUtf8ToString(AttrOf(X, 'prefix')) +
+              ' is bound to two namespaces (line ' + IntToStr(X.Line) + ' of the rule file)');
+          Y := Y.NextSiblingElement;
+        end;
         Target.AddNamespace(AttrOf(X, 'prefix'), AttrOf(X, 'uri'));
+      end;
       X := X.NextSiblingElement;
     end;
   end;
@@ -833,17 +848,34 @@ var
     end;
   end;
 
-  { "!" outside the predicates: no XSLT pattern (Saxon: XTSE0340) }
-  function UsesSimpleMap(Expr: TLandrixXmlXPathExpression; Index: Integer): Boolean;
+  { whether a rule context is made as an XSLT pattern is: paths, their
+    unions and predicates, the axes of a pattern (an expression of another
+    kind, such as "a or b", has no nodes, so its rule would never fire) }
+  function IsPattern(Expr: TLandrixXmlXPathExpression; Index: Integer): Boolean;
   var
+    N: TLandrixXmlXPathAstNode;
     J: Integer;
   begin
-    Result := Expr.Nodes[Index].Kind = xakSimpleMap;
-    J := 0;
-    while not Result and (J < Length(Expr.Nodes[Index].Children)) do
-    begin
-      Result := UsesSimpleMap(Expr, Expr.Nodes[Index].Children[J]);
-      Inc(J);
+    N := Expr.Nodes[Index];
+    case N.Kind of
+      xakRoot, xakContextItem, xakVariable:
+        Result := True;
+      xakStep:
+        Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+      xakFunction:
+        Result := (N.Op = Ord(xfnId)) or (N.Op = Ord(xfnElementWithId)) or (N.Op = Ord(xfnRoot)) or
+          (N.Op = Ord(xfnDoc));
+      xakFilter:
+        Result := IsPattern(Expr, N.Children[0]);
+      xakPath, xakUnion:
+        begin
+          Result := True;
+          for J := 0 to Integer(Length(N.Children)) - 1 do
+            if not IsPattern(Expr, N.Children[J]) then
+              Result := False;
+        end;
+    else
+      Result := False;
     end;
   end;
 
@@ -897,7 +929,10 @@ var
     HasText := False;
     if Kind = 'rules' then
     begin
-      Children := ' ns document let function pattern ';
+      Children := ' ns let function pattern ';
+      { format 2: with embedded documents }
+      if AttrOf(Root, 'format') <> '1' then
+        Children := Children + 'document ';
       Attributes := ' format source sha256 title url ';
     end
     else if Kind = 'ns' then
@@ -983,9 +1018,9 @@ var
 
   begin
     Vocabulary(Kind, Children, Attributes, HasText);
-    Place := LandrixXmlUtf8ToString(AttrOf(Node, 'line'));
-    if Place = '' then
-      Place := Outer;
+    Place := Outer;
+    if (Pos(' line ', Attributes) > 0) and (AttrOf(Node, 'line') <> '') then
+      Place := LandrixXmlUtf8ToString(AttrOf(Node, 'line'));
     for J := 0 to Node.AttributeCount - 1 do
       if not Node.IsNamespaceDeclaration(J) then
         if (Node.AttributeNamespaceUriUtf8(J) <> '') or
@@ -1082,6 +1117,8 @@ begin
           Doc := TLandrixXmlXPathTree.Create;
           FDocuments.Add(Doc);
           Doc.LoadFromUtf8(TextOf(N));
+          { shared by the validators of several threads, also for fn:path }
+          Doc.PreparePaths;
           I := Integer(Length(FDocumentUris));
           SetLength(FDocumentUris, I + 1);
           FDocumentUris[I] := Name;
@@ -1234,9 +1271,10 @@ begin
               if UsesSetOperator(Rule.Context, Rule.Context.Root) then
                 raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Rule.SourceLine +
                   ': intersect and except in a rule context are not supported');
-              if UsesSimpleMap(Rule.Context, Rule.Context.Root) then
+              if not IsPattern(Rule.Context, Rule.Context.Root) then
                 raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'XTSE0340', 'Schematron rules: ' +
-                  Rule.SourceLine + ': "!" is not allowed in a rule context (an XSLT pattern)', 0, 0);
+                  Rule.SourceLine + ': the rule context "' + LandrixXmlEscapeForMessage(Rule.ContextText, 60) +
+                  '" is not an XSLT pattern', 0, 0);
               C := R.FirstChildElement;
               while C <> nil do
               begin

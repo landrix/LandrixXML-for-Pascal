@@ -882,6 +882,28 @@ begin
     'union in a rule context');
   CheckLoadError('<pattern id="A"><rule context="p:a[1]union p:b" id="" line="1"/></pattern>', xecUnsupported,
     'union after a predicate');
+  { no pattern: the rule would never fire }
+  CheckLoadError('<pattern id="A"><rule context="p:a or p:b" id="" line="1"/></pattern>', xecXPath,
+    'or in a rule context');
+  CheckLoadError('<pattern id="A"><rule context="p:a/.." id="" line="1"/></pattern>', xecXPath,
+    'the parent axis in a rule context');
+  { "." with a predicate: tested on attributes too }
+  Rules := SmallRules('<pattern id="A"><rule context=".[local-name() = (''k'', ''b'')]" id="" line="1">' +
+    '<report id="R" flag="" role="" test="true()" line="2"><value-of select="."/></report></rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p"><p:a k="1">foo</p:a><p:b k="2">bar</p:b></p:r>'));
+    V.ValidateTree(Tree);
+    CheckEquals(3, V.ResultCount, 'a context "." with a predicate');
+    if V.ResultCount = 3 then
+      CheckEqualsUtf8(U('1bar2'), V.Results[0].RawMessage + V.Results[1].RawMessage + V.Results[2].RawMessage,
+        'its nodes');
+  finally
+    Tree.Free;
+    V.Free;
+    Rules.Free;
+  end;
   { union as the name of a step }
   Rules := SmallRules('<pattern id="A"><rule context="p:r / union / p:b" id="" line="1"/></pattern>');
   Rules.Free;
@@ -1149,6 +1171,10 @@ begin
   CheckLoadError('<pattern id="A"><![CDATA[x]]></pattern>', xecSchema, 'a CDATA section in a pattern');
   CheckLoadError('<ns prefix="q" uri="urn:q"><ns prefix="r" uri="urn:r"/></ns>', xecSchema, 'a child of ns');
   CheckLoadError('<ns prefix="q" uri="urn:q" id="n"/>', xecSchema, 'an unknown attribute of ns');
+  CheckLoadError('<ns prefix="q" uri="urn:q"/><ns prefix="q" uri="urn:r"/>', xecSchema,
+    'a prefix bound to two namespaces');
+  CheckLoadError('<document href="a.xml" sha256="">&lt;a/></document>', xecSchema,
+    'an embedded document in format 1');
   CheckLoadError('<let name="g" value="1" line="1" as="xs:integer"/>', xecSchema, 'an unknown attribute of a let');
   CheckLoadError('<let name="g" value="1" line="1"><let name="h" value="2" line="2"/></let>', xecSchema,
     'a child of a let');
@@ -1629,11 +1655,14 @@ begin
         begin
           { the a elements with k="2" (every second of 200) }
           Check(V.ResultCount = 100, 'threads.sch: ' + IntToStr(V.ResultCount) + ' results');
-          CheckEqualsUtf8('value DEFG', V.Results[0].Message, 'threads.sch: message');
+          CheckEqualsUtf8('value DEFG at /Q{}r[1]/Q{}v[2]', V.Results[0].Message, 'threads.sch: message');
         end;
       finally
         V.Free;
       end;
+      { loaded again: what the validator above computed is not there }
+      if Pass = 2 then
+        Rules.LoadFromSchematronFile(DataPath('compiler' + PathDelim + 'threads.sch'));
       for T := 0 to ThreadCount - 1 do
         Threads[T] := TValidatorThread.Create(Rules, Files, 2 * T);
       for T := 0 to ThreadCount - 1 do

@@ -1321,7 +1321,7 @@ const
     (Name: 'output-character'; Kinds: []; Since: 20; Last: 0; Implemented: True;
       Attributes: ' character string '),
     (Name: 'override'; Kinds: []; Since: 30; Last: 0; Implemented: True;
-      Attributes: ''),
+      Attributes: ' '),
     (Name: 'package'; Kinds: [xekRoot]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' id name package-version input-type-annotations declared-modes '),
     (Name: 'param'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
@@ -2326,6 +2326,7 @@ type
     procedure CheckDeclaredModes;
     procedure ParseExpose(D: TDecl; Tokens: TObjectList);
     procedure SetVisibility(P: TPackageComponent; Tokens: TObjectList);
+    procedure CheckAbstract(M: TModule; E: Integer; Variable: Boolean);
     procedure CheckVisibility;
     function OverrideApplies(O: TOverride): Boolean;
     function SameType(MA: TModule; A: Integer; MB: TModule; B: Integer; const Default: TLandrixXmlUtf8): Boolean;
@@ -3524,6 +3525,10 @@ begin
       if (L = 'static') and (IsXsl(M, E, 'variable') or IsXsl(M, E, 'param')) and
         (M.Simplified or (M.Tree.Parent[E] <> M.Tree.DocumentElement)) and not Forwards(M, E) then
         Fail(M, E, 'XTSE0090', DisplayName(M, E) + ' has the attribute static only as a declaration');
+      { visibility on a variable that is no component }
+      if (L = 'visibility') and IsXsl(M, E, 'variable') and not Forwards(M, E) and
+        (M.Simplified or (M.Tree.Parent[E] <> M.Tree.DocumentElement) and not IsXsl(M, M.Tree.Parent[E], 'override')) then
+        Fail(M, E, 'XTSE0090', 'a local variable has no attribute visibility');
       { an attribute the element does not define (Saxon checks every
         element; forwards compatible processing ignores it) }
       if Known and not IsStandardAttribute(L, False) and (Pos8(' ' + L + ' ', Allowed) = 0) and
@@ -3853,7 +3858,7 @@ begin
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'resolve-uri', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'type-available', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'available-system-properties', 0);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 0);
+    Ctx.SetFunctionFlags(Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 0), [xffFocus]);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 1);
     Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     FUseWhenModule := M;
@@ -4621,6 +4626,30 @@ begin
   Result := False;
 end;
 
+{ The component E, declared abstract, has no content besides parameters
+  and xsl:context-item (XTSE0010), a variable neither content nor select
+  (XTSE0620) }
+procedure TCompiler.CheckAbstract(M: TModule; E: Integer; Variable: Boolean);
+var
+  C: Integer;
+  V: TLandrixXmlUtf8;
+begin
+  if Variable then
+  begin
+    if Attr(M, E, 'select', V) or HasContent(M, E) then
+      Fail(M, E, 'XTSE0620', 'the abstract ' + DisplayName(M, E) + ' has a value');
+    Exit;
+  end;
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if not IsXsl(M, C, 'param') and not IsXsl(M, C, 'context-item') and ((M.Tree.Kind[C] = xnkElement) or
+      (M.Tree.Kind[C] = xnkText) and ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C))) then
+      Fail(M, E, 'XTSE0010', 'the abstract ' + DisplayName(M, E) + ' has content');
+    C := M.Tree.NextSibling[C];
+  end;
+end;
+
 { the number of leading xsl:param children of the xsl:function E, its
   arity (a later xsl:param is XTSE0010 when the body is compiled) }
 function FunctionArity(M: TModule; E: Integer): Integer;
@@ -5311,7 +5340,8 @@ end;
   xsl:expose and its named templates and modes are public by default
   (XSLT 3.0 3.5); the initial template of a stylesheet is not checked at all.
   Errors in this order: XTSE0020 for a visibility attribute with another
-  value than public, private, final or abstract, XTSE0010 (DropReplaced:
+  value than public, private, final or abstract, XTSE0010 or XTSE0620 (an
+  abstract component with content, CheckAbstract), XTSE0010 (DropReplaced:
   the declarations of an attribute set differ in it), XTSE3010 (a name in
   xsl:expose with a visibility the attribute does not allow), XTSE3025
   (xsl:expose makes a component abstract), XTSE3020 (a name in xsl:expose
@@ -5438,6 +5468,8 @@ begin
           (P.Declared <> 'abstract') then
           Fail(M, D.Element, 'XTSE0020', 'visibility is public, private, final or abstract, not "' +
             LandrixXmlUtf8ToString(P.Declared) + '"');
+        if P.Declared = 'abstract' then
+          CheckAbstract(M, D.Element, Elem = xelVariable);
       end;
     end;
     DropReplaced;
@@ -8921,7 +8953,14 @@ begin
         "./b" or "a | .") }
       Result := not First or FDotPattern;
     xakStep:
-      Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+      begin
+        { document-node() without an axis is on the self axis in a pattern
+          (XSLT 3.0 5.5.3) }
+        if (N.Axis = xaxChild) and ((N.NodeTest = xntDocumentNode) or (N.NodeTest = xntKindTest) and
+          (N.SequenceType.KindTest = xktDocument)) and (Copy(X.Text, N.Position, 5) <> 'child') then
+          X.NodeArray[Index].Axis := xaxSelf;
+        Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+      end;
     xakPath:
       begin
         { the "//" PatternBranch puts before a relative branch (at its
@@ -8986,6 +9025,29 @@ begin
   end;
 end;
 
+{ whether the pattern branch S (without comments and white space before
+  it) starts with a call of id, key, doc, root or element-with-id, with
+  or without a prefix (a function of a stylesheet is no pattern) }
+function StartsWithRootCall(const S: TLandrixXmlUtf8): Boolean;
+var
+  I, Start: Integer;
+  Name: TLandrixXmlUtf8;
+begin
+  I := 1;
+  Start := 1;
+  while (I <= Length(S)) and (S[I] in ['a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.', ':']) do
+  begin
+    if S[I] = ':' then
+      Start := I + 1;
+    Inc(I);
+  end;
+  Name := Copy(S, Start, I - Start);
+  while (I <= Length(S)) and (S[I] in [#9, #10, #13, ' ']) do
+    Inc(I);
+  Result := (I <= Length(S)) and (S[I] = '(') and ((Name = 'id') or (Name = 'key') or (Name = 'doc') or
+    (Name = 'root') or (Name = 'element-with-id'));
+end;
+
 { A branch of a pattern as the expression MatchesPattern takes: "//"
   before a relative path (Relative), rooted ones as they are (also one
   that starts with a variable reference, XSLT 3.0 5.5.2, so that it
@@ -9011,8 +9073,7 @@ begin
     B := '/'
   else if Copy(StripSpace(B), 1, 14) = 'document-node(' then
     B := '/self::' + B;
-  if (B[1] = '/') or (B[1] = '$') or (Copy(B, 1, 3) = 'id(') or (Copy(B, 1, 4) = 'key(') or
-    (Copy(B, 1, 4) = 'doc(') or (Copy(B, 1, 5) = 'root(') or (Copy(B, 1, 16) = 'element-with-id(') then
+  if (B[1] = '/') or (B[1] = '$') or StartsWithRootCall(B) then
   begin
     Text := B;
     Relative := False;

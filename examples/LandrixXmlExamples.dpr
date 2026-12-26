@@ -103,9 +103,11 @@ begin
         xttStartElement:
           if Reader.NamespaceUriUtf8 = NsCbc then
           begin
+            { Depth = 1: of the invoice itself, not of a line or a referenced
+              invoice }
             if (Reader.LocalNameUtf8 = 'ID') and (Reader.Depth = 1) then
-              Number := Reader.ReadElementText   { the invoice's own ID, not a line's }
-            else if Reader.LocalNameUtf8 = 'IssueDate' then
+              Number := Reader.ReadElementText
+            else if (Reader.LocalNameUtf8 = 'IssueDate') and (Reader.Depth = 1) then
               Issued := LandrixXmlParseDate(Reader.ReadElementTextUtf8)
             else if InTotal and (Reader.LocalNameUtf8 = 'PayableAmount') then
               Amount := LandrixXmlParseCurrency(Reader.ReadElementTextUtf8);
@@ -129,35 +131,58 @@ end;
 
 { --- reading GAEB long texts (mixed content) with the DOM --------------- }
 
-procedure ReadLongTexts;
-const
-  Xml = '<GAEB xmlns="' + NsGaeb + '"><Award><BoQ><BoQBody>' +
-    '<Item ID="1"><Qty>12.500</Qty><Description><CompleteText><DetailTxt><Text>' +
-    '<p>Mauerwerk <span style="font-weight:bold">KS</span> 24 cm</p>' +
-    '</Text></DetailTxt></CompleteText></Description></Item>' +
-    '</BoQBody></BoQ></Award></GAEB>';
+{ the items below Parent: a BoQBody holds categories (BoQCtgy), each with
+  a BoQBody of its own, or an Itemlist. Ns: the namespace of the file, which
+  differs between the phases and versions of GAEB }
+procedure ReadItems(Parent: TLandrixXmlNode; const Ns: TLandrixXmlUtf8; var Count: Integer);
 var
-  Doc: TLandrixXmlDocument;
-  Body, Item, Text: TLandrixXmlNode;
+  Node, Text: TLandrixXmlNode;
   Qty: Double;
   LongText: string;
 begin
+  Node := Parent.FirstChildElement;
+  while Node <> nil do
+  begin
+    if Node.LocalNameUtf8 = 'Item' then
+    begin
+      Qty := 0;
+      if Node.FindChild(Ns, 'Qty') <> nil then
+        Qty := LandrixXmlParseDouble(Node.ChildTextUtf8(Ns, 'Qty'));
+      LongText := '';
+      Text := Node.FindDescendant(Ns, 'Text');
+      if Text <> nil then
+        LongText := Text.Text;        { all text of the paragraphs and spans }
+      Inc(Count);
+      Expect(Node.AttributeValue('', 'ID') = '1', 'item ID');
+      Expect(Qty = 12.5, 'quantity');
+      Expect(LongText = 'Mauerwerk KS 24 cm', 'long text');
+    end
+    else if (Node.LocalNameUtf8 = 'BoQCtgy') or (Node.LocalNameUtf8 = 'BoQBody') or
+      (Node.LocalNameUtf8 = 'Itemlist') then
+      ReadItems(Node, Ns, Count);
+    Node := Node.NextSiblingElement;
+  end;
+end;
+
+procedure ReadLongTexts;
+const
+  Xml = '<GAEB xmlns="' + NsGaeb + '"><Award><BoQ><BoQBody><Remark/>' +
+    '<BoQCtgy ID="c"><BoQBody><Itemlist><Item ID="1"><Qty>12.500</Qty><Description><CompleteText><DetailTxt><Text>' +
+    '<p>Mauerwerk <span style="font-weight:bold">KS</span> 24 cm</p>' +
+    '</Text></DetailTxt></CompleteText></Description></Item>' +
+    '</Itemlist></BoQBody></BoQCtgy></BoQBody></BoQ></Award></GAEB>';
+var
+  Doc: TLandrixXmlDocument;
+  Ns: TLandrixXmlUtf8;
+  Count: Integer;
+begin
+  Count := 0;
   Doc := TLandrixXmlDocument.Create;
   try
     Doc.LoadFromString(Xml);            { or LoadFromFile('bill.x86') }
-    Body := Doc.Root.FindChild(NsGaeb, 'Award').FindChild(NsGaeb, 'BoQ')
-      .FindChild(NsGaeb, 'BoQBody');
-    Item := Body.FirstChildElement;
-    while Item <> nil do
-    begin
-      Qty := LandrixXmlParseDouble(Item.ChildTextUtf8(NsGaeb, 'Qty'));
-      Text := Item.FindDescendant(NsGaeb, 'Text');
-      LongText := Text.Text;            { all text of the paragraphs and spans }
-      Expect(Item.AttributeValue('', 'ID') = '1', 'item ID');
-      Expect(Qty = 12.5, 'quantity');
-      Expect(LongText = 'Mauerwerk KS 24 cm', 'long text');
-      Item := Item.NextSiblingElement;
-    end;
+    Ns := Doc.Root.NamespaceUriUtf8;
+    ReadItems(Doc.Root.FindChild(Ns, 'Award').FindChild(Ns, 'BoQ'), Ns, Count);
+    Expect(Count = 1, 'one item');
   finally
     Doc.Free;
   end;

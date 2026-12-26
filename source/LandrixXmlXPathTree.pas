@@ -7,10 +7,11 @@
   A read-only tree of a document for XPath: the nodes of the XPath data
   model in flat arrays, numbered in document order. It is built once,
   from the pull reader or from a loaded DOM, and does not change; a DOM
-  changed afterwards needs a new tree. Every accessor but LocationPathUtf8
-  and PathUtf8 only reads, so threads may share a tree they do not ask for
-  location paths (both compute sibling positions when first needed; so
-  does fn:path in an evaluator).
+  changed afterwards needs a new tree. Every accessor but LocationPathUtf8,
+  PathUtf8 and LocationPathLength only reads, so threads may share a tree
+  they do not ask for location paths (these compute sibling positions when
+  first needed; so does fn:path in an evaluator), or any tree after
+  PreparePaths.
 
   Node 0 is the document node, except in a tree built with BeginBuild
   without one: there node 0 is the only node without a parent (an
@@ -291,11 +292,20 @@ type
     procedure BuildProcessingInstruction(const Target, Value: TLandrixXmlUtf8);
     procedure BuildEndElement;
     procedure EndBuild;
+    { computes what LocationPathUtf8, PathUtf8 and LocationPathLength need,
+      so that threads that share the tree may call them }
+    procedure PreparePaths;
   end;
 
 { A file name as LoadFromFile sets BaseUri (file:/D:/x/y.xml); for the
   XSLT units, not part of the documented API yet. }
 function LandrixXmlFileUri(const FileName: string): TLandrixXmlUtf8;
+
+{ The number of bytes of the C1 control character (U+0080..U+009F) or
+  Unicode space separator (U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029,
+  U+202F, U+205F, U+3000) at S[Index], 0 for another character; for the
+  XPath units, not part of the documented API. }
+function LandrixXmlUnicodeSpaceAt(const S: TLandrixXmlUtf8; Index: Integer): Integer;
 
 implementation
 
@@ -944,26 +954,60 @@ end;
 
 { A file name as a file URI (file:/D:/x.xml, file:/home/x.xml): every
   ASCII character but those a URI path may contain as they are is
-  percent-encoded (spaces, '#', '?', '%', ...); the other characters
-  stay as they are, so a name with umlauts can be read in base-uri(). }
+  percent-encoded (spaces, '#', '?', '%', ...), and so are the spaces
+  outside ASCII (a no-break space), which cannot be resolved against; the
+  other characters stay as they are, so a name with umlauts can be read
+  in base-uri(). }
+function LandrixXmlUnicodeSpaceAt(const S: TLandrixXmlUtf8; Index: Integer): Integer;
+var
+  B1, B2, B3: Byte;
+begin
+  Result := 0;
+  if (Index >= Length(S)) or (Ord(S[Index]) < $C2) then
+    Exit;
+  B1 := Ord(S[Index]);
+  B2 := Ord(S[Index + 1]);
+  if B1 = $C2 then
+  begin
+    if (B2 >= $80) and (B2 <= $A0) then
+      Result := 2;
+    Exit;
+  end;
+  if Index + 2 > Length(S) then
+    Exit;
+  B3 := Ord(S[Index + 2]);
+  if (B1 = $E1) and (B2 = $9A) and (B3 = $80) or
+    (B1 = $E2) and (B2 = $80) and ((B3 <= $8A) or (B3 = $A8) or (B3 = $A9) or (B3 = $AF)) or
+    (B1 = $E2) and (B2 = $81) and (B3 = $9F) or
+    (B1 = $E3) and (B2 = $80) and (B3 = $80) then
+    Result := 3;
+end;
+
 function FileUri(const FileName: string): TLandrixXmlUtf8;
 var
   Path, Name, Hex: TLandrixXmlUtf8;
-  I: Integer;
+  I, Encoded: Integer;
   B: Byte;
 begin
   Hex := '0123456789ABCDEF';
   Name := LandrixXmlStringToUtf8(ExpandFileName(FileName));
   Path := '';
+  { the bytes left of a space character outside ASCII, which a URI has
+    no place for }
+  Encoded := 0;
   for I := 1 to Length(Name) do
   begin
     B := Ord(Name[I]);
+    if Encoded > 0 then
+      Dec(Encoded);
+    if Encoded = 0 then
+      Encoded := LandrixXmlUnicodeSpaceAt(Name, I);
     {$IFDEF MSWINDOWS}
     if Name[I] = '\' then
       Path := Path + '/'
     else
     {$ENDIF}
-    if (B >= $80) or (AnsiChar(B) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~', '/', ':', '!', '$', '&', '''',
+    if (B >= $80) and (Encoded = 0) or (AnsiChar(B) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '.', '_', '~', '/', ':', '!', '$', '&', '''',
       '(', ')', '*', '+', ',', ';', '=', '@']) then
       Path := Path + Copy(Name, I, 1)
     else
@@ -1533,6 +1577,15 @@ begin
       FPositionInstructions[FNameExpanded[FNameIds[P]]] := 0;
     P := FNexts[P];
   end;
+end;
+
+procedure TLandrixXmlXPathTree.PreparePaths;
+var
+  I: Integer;
+begin
+  for I := 0 to FCount - 1 do
+    if (FKinds[I] in [xnkDocument, xnkElement]) and (FirstChild(I) >= 0) then
+      ComputePositions(I);
 end;
 
 function TLandrixXmlXPathTree.LocationPathUtf8(Index: Integer): TLandrixXmlUtf8;

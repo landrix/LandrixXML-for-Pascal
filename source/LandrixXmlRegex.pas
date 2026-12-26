@@ -1566,9 +1566,10 @@ begin
   if (Min = MaxInt) and (Length(Atom) = 1) and (Atom[0].Op = xroSet) then
     Result := Instr(xroSet, AddSet(nil), 0)
   else if (Max <> Unbounded) and (Min < MaxInstructions div 2) and (Length(Atom) = 1) and (Atom[0].Op = xroSet) and
-    (Int64(Min) + 2 * (Int64(Max) - Min) > MaxInstructions) then
+    (Int64(Min) + 2 * (Int64(Max) - Min) > MaxInstructions - 1000) then
   begin
-    { up to Max single characters, more than the program could hold: a
+    { up to Max single characters, more than the program could hold with
+      the rest of an ordinary expression (anchors, groups): a
       string of at most Max characters has no more of them }
     if Max < FMaxText then
       FMaxText := Max;

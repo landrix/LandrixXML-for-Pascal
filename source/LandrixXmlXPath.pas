@@ -4158,7 +4158,12 @@ end;
 procedure TLandrixXmlXPathCode.Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
 var
   P: TParser;
+  Bad: Integer;
 begin
+  { a string literal would go into values and results as it is }
+  if not LandrixXmlValidateUtf8(Text, Bad) then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'XPST0003', 'the expression is not UTF-8 (byte ' +
+      IntToStr(Bad) + ')', 0, 0);
   FText := Text;
   FSerial := LandrixXmlXPathNextSerial;
   P := TParser.Create(Text, Context);

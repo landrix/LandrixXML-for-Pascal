@@ -920,7 +920,7 @@ type
     destructor Destroy; override;
     { a finished tree: owned by the run, added to the evaluator }
     function AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
-    procedure CopyNode(Node: Integer; R: TReceiver);
+    procedure CopyNode(Node: Integer; R: TReceiver; Ancestors: Integer = -1);
     procedure AddRawText(Node: Integer);
     function IsRawText(Node: Integer): Boolean;
     procedure Start(Target: TLandrixXmlXPathTree);
@@ -4704,7 +4704,7 @@ function TRun.SnapshotNode(Node: Integer; const Base: TLandrixXmlUtf8): Integer;
 var
   Tree, T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
-  B, L, P, I, A, Cur, Levels, Original: Integer;
+  B, L, P, I, A, Cur, Levels, Original, HasDefault, InDefault: Integer;
   Chain: array of Integer;
   IsDoc: Boolean;
   Prefixes, Uris: TLandrixXmlUtf8Array;
@@ -4733,6 +4733,7 @@ begin
     R := TTreeReceiver.Create(Self, T, IsDoc);
     try
       Levels := 0;
+      InDefault := 0;
       for I := Integer(Length(Chain)) - 1 downto 0 do
       begin
         A := Chain[I];
@@ -4741,14 +4742,23 @@ begin
         R.StartElement(Tree.NamespaceUriUtf8(A), Tree.PrefixUtf8(A), Tree.LocalNameUtf8(A));
         Inc(Levels);
         Tree.InScopeNamespacesUtf8(A, Prefixes, Uris);
+        HasDefault := 0;
         for P := 0 to Integer(Length(Prefixes)) - 1 do
+        begin
+          if Prefixes[P] = '' then
+            HasDefault := 1;
           if Prefixes[P] <> 'xml' then
             R.NamespaceNode(Prefixes[P], Uris[P]);
+        end;
+        { xmlns="" (see CopyNode) }
+        if HasDefault < InDefault then
+          R.NamespaceNode('', '');
+        InDefault := HasDefault;
         for P := A + 1 to A + Tree.AttributeCount[A] do
           R.Attribute(Tree.NamespaceUriUtf8(P), Tree.PrefixUtf8(P), Tree.LocalNameUtf8(P), Tree.ValueUtf8(P));
       end;
       if Tree.Kind[L] <> xnkAttribute then
-        CopyNode(Node, R);
+        CopyNode(Node, R, InDefault);
       for I := 1 to Levels do
         R.EndElement;
       R.Finish;
@@ -5138,8 +5148,10 @@ end;
   the copy an element has the namespaces its names need and those of the
   place the copy goes to (InsPrefixes, InsUris; its own names win), not
   those of its copied parent; one its names need that the copied parent
-  does not have is declared again }
-procedure TRun.CopyNode(Node: Integer; R: TReceiver);
+  does not have is declared again. Ancestors: -1, or for snapshot(), which
+  has copied the ancestors already, 1 if the parent has a default
+  namespace, else 0 }
+procedure TRun.CopyNode(Node: Integer; R: TReceiver; Ancestors: Integer);
 var
   T: TLandrixXmlXPathTree;
   Base, Root: Integer;
@@ -5239,10 +5251,13 @@ var
         R.ForceNamespace(T.PrefixUtf8(A), T.NamespaceUriUtf8(A));
   end;
 
-  procedure Walk(I, Depth: Integer);
+  { InDefault: the parent in the tree has a default namespace }
+  procedure Walk(I, Depth: Integer; InDefault: Boolean);
   var
     C, A, K: Integer;
     Prefixes, Uris: TLandrixXmlUtf8Array;
+    HasDefault: Boolean;
+    Uri: TLandrixXmlUtf8;
   begin
     { a tree built through the API has no depth limit }
     CheckCopy(@C, Depth);
@@ -5254,19 +5269,33 @@ var
           C := T.FirstChild(I);
           while C >= 0 do
           begin
-            Walk(C, Depth + 1);
+            Walk(C, Depth + 1, False);
             C := T.NextSibling[C];
           end;
         end;
       xnkElement:
         begin
+          HasDefault := False;
           R.StartElement(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I));
           if not FNoNamespaces then
           begin
             T.InScopeNamespacesUtf8(I, Prefixes, Uris);
             for K := 0 to Integer(Length(Prefixes)) - 1 do
+            begin
+              if Prefixes[K] = '' then
+                HasDefault := True;
               if Prefixes[K] <> 'xml' then
                 R.NamespaceNode(Prefixes[K], Uris[K]);
+            end;
+            { xmlns="" on an element with a prefix: it has the default
+              namespace of the place of the copy, if any, not that of its
+              copied parent }
+            if InDefault and not HasDefault and (T.PrefixUtf8(I) <> '') then
+            begin
+              if not Inserted('', Uri) then
+                Uri := '';
+              R.NamespaceNode('', Uri);
+            end;
           end
           else if I <> Root then
             NoNamespaces(I);
@@ -5275,7 +5304,7 @@ var
           C := T.FirstChild(I);
           while C >= 0 do
           begin
-            Walk(C, Depth + 1);
+            Walk(C, Depth + 1, HasDefault);
             C := T.NextSibling[C];
           end;
           R.EndElement;
@@ -5296,11 +5325,13 @@ begin
   Root := Node - Base;
   InsPrefixes := nil;
   InsUris := nil;
-  { only where content follows: an element, a document with children }
+  { only where content follows: an element, a document with children;
+    with the namespaces only for an element with more than one text }
   if FNoNamespaces and ((T.Kind[Root] = xnkElement) or (T.Kind[Root] = xnkDocument) and
-    (T.FirstChild(Root) >= 0)) then
+    (T.FirstChild(Root) >= 0)) or not FNoNamespaces and (Ancestors < 0) and (T.Kind[Root] in [xnkElement, xnkDocument]) and
+    (T.SubtreeEnd[Root] > Root + T.AttributeCount[Root] + 1) then
     R.InheritedNamespaces(InsPrefixes, InsUris);
-  Walk(Root, 0);
+  Walk(Root, 0, Ancestors = 1);
 end;
 
 { xsl:copy: a shallow copy of the context item, or of the item select

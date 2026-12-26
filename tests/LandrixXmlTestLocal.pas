@@ -127,7 +127,8 @@ begin
 end;
 
 { Damaged copies (truncated, single bytes replaced) must either load or be
-  rejected with ELandrixXmlError and a position - never another exception. }
+  rejected with ELandrixXmlError and a position - never another exception;
+  a truncated one and one with a null byte are always rejected. }
 procedure CheckDamaged(const FileName, Folder: string);
 const
   Replacements: array[0..3] of Byte = (Ord('<'), Ord('&'), 0, 255);
@@ -138,18 +139,23 @@ var
   K: Integer;
   Name: string;
 
-  procedure Probe(const Bytes: AnsiString; const What: string);
+  procedure Probe(const Bytes: AnsiString; const What: string; Invalid: Boolean);
+  var
+    Accepted: Boolean;
   begin
+    Accepted := False;
     try
       Reader.LoadFromBuffer(PAnsiChar(Bytes)^, Length(Bytes));
       while Reader.Read do
         ;
+      Accepted := True;
     except
       on E: ELandrixXmlError do
         Check(E.Offset >= 0, Name + ' ' + What + ': rejection without a position');
       on E: Exception do
         Fail(Name + ' ' + What + ': ' + E.ClassName + ' instead of ELandrixXmlError');
     end;
+    Check(not (Accepted and Invalid), Name + ' ' + What + ': accepted');
   end;
 
 begin
@@ -168,13 +174,13 @@ begin
   Reader := TLandrixXmlReader.Create;
   try
     for K := 1 to 4 do
-      Probe(Copy(Data, 1, Length(Data) * K div 5), 'truncated');
+      Probe(Copy(Data, 1, Length(Data) * K div 5), 'truncated', True);
     for K := 0 to 3 do
     begin
       Damaged := Data;
       UniqueString(Damaged);
       Damaged[1 + Length(Data) * (K + 1) div 6] := AnsiChar(Replacements[K]);
-      Probe(Damaged, 'damaged');
+      Probe(Damaged, 'damaged', Replacements[K] = 0);
     end;
   finally
     Reader.Free;

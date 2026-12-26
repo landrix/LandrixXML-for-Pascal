@@ -93,3 +93,5 @@ json-indent-layout ^serialize\(.*, map \{ 'method' : 'json', 'indent' : true\(\)
 # allows both. Only when the constructor alone raises the same error here
 # ("=operand error"), so an error of the type check itself is still found
 evaluator-constructor-instance-of ^\((?:\[|array \{ |map \{ ')	=operand error
+saxon-contains-first-substring-before ^\(let \$v0 := \(-3 mod -\(index-of\(\(3, 1, 2\), count\(//a\)\)\[1\], 0\)\[1\]\) return \(if \(contains\(substring-before\(string\(/r/b\), ''\), 'a'\)\) then \$v0 else xs:float\(number\('2024-01-31'\)\)\)\)$	^xs:float NaN \|\| xs:integer 0$
+saxon-contains-substring-before ^//a\[contains\(substring\(xs:string\(true\(\)\), number\(//a\[1\]\), 1\), substring-before\(string\(\(\(1, 'a', 2\.5\)\)\[1\]\), ''\)\)\]$	^node element Q\{\}a 10 \| node element Q\{\}a -2\.5 \| node element Q\{\}a abc \|\| $

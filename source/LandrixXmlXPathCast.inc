@@ -293,12 +293,13 @@ begin
   Text := Trimmed(S);
   if (Kind = xikGMonth) and (Length(Text) >= 6) and (Copy(Text, 5, 2) = '--') then
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:gMonth');
-  if not T.Validate(S, V, E) and (Kind in [xikDate, xikDateTime, xikGYearMonth, xikGYear]) and
-    TooLargeYear(T, S, Xp20) then
-    Fail('FODT0001', 'the year of ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is out of range');
   if not T.Validate(S, V, E) then
+  begin
+    if (Kind in [xikDate, xikDateTime, xikGYearMonth, xikGYear]) and TooLargeYear(T, S, Xp20) then
+      Fail('FODT0001', 'the year of ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is out of range');
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:' +
       LandrixXmlUtf8ToString(Name));
+  end;
   D := V.DateTime;
   { -2^31 is no year of the arithmetic (it has no positive counterpart) }
   if D.Year = Low(Integer) then

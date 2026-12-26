@@ -609,6 +609,7 @@ begin
   Check(not XsdMatches('a{2147483647}', 'a'), 'the same in XSD');
   { an upper limit too large for the program (CIUS-PT has the first one) }
   Check(XPathMatches('^(.{1,6826666})$', 'abc'), 'up to 6826666 characters');
+  Check(XPathMatches('^.{1,50000}$', 'abc'), 'up to 50,000 characters, just too large with the anchors');
   Check(not XPathMatches('^(.{1,6826666})$', ''), 'up to 6826666 characters: at least one');
   Check(not XPathMatches('^(.{4,6826666})$', 'abc'), 'up to 6826666 characters: at least four');
   Check(XsdMatches('[a-c]{0,99999999999}', 'abc'), 'an upper limit above MaxInt');

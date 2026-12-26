@@ -450,6 +450,22 @@ begin
     CheckEqualsStr('error FOJS0003', F.Text('map:merge(($a, map{5: -5}), map{''duplicates'': ''reject''})', nil),
       'reject into a large map');
     CheckEqualsStr('1000', F.Text('map:size(map:merge(($a, map{})))', nil), 'an empty map into a large map');
+    { a few entries before a large map: first in the order }
+    CheckEqualsStr('x 5 y 1 2 3 4 6 / 1002 a', F.Text('let $m := map:merge((map{''x'': 1, 5: ''a''}, ' +
+      'map{5: ''c'', ''y'': 2}, $a)) return (subsequence(map:keys($m), 1, 8), ''/'', map:size($m), $m(5))', nil),
+      'use-first before a large map');
+    CheckEqualsStr('x 5 y 1 / 5', F.Text('let $m := map:merge((map{''x'': 1, 5: ''a''}, map{''y'': 2}, $a), ' +
+      'map{''duplicates'': ''use-last''}) return (subsequence(map:keys($m), 1, 4), ''/'', $m(5))', nil),
+      'use-last before a large map');
+    CheckEqualsStr('x 5 1 / a c 5', F.Text('let $m := map:merge((map{''x'': 1, 5: ''a''}, map{5: ''c''}, $a), ' +
+      'map{''duplicates'': ''combine''}) return (subsequence(map:keys($m), 1, 3), ''/'', $m(5))', nil),
+      'combine before a large map');
+    CheckEqualsStr('error FOJS0003', F.Text('map:merge((map{5: 1}, $a), map{''duplicates'': ''reject''})', nil),
+      'reject before a large map');
+    CheckEqualsStr('y x 1 2 1000 z', F.Text('let $m := map:put(map:merge((map{''y'': 1}, map:merge((map{''x'': 1}, $a)))), ' +
+      '''z'', 1) return (map:keys($m)[position() = (1 to 4, 1002, 1003)])', nil), 'put after two merges in front');
+    CheckEqualsStr('3 2 1', F.Text('map:keys(map:remove(fold-left(1 to 1000, map{}, function($m, $i) { ' +
+      'map:merge((map{$i: $i}, $m)) }), 4 to 1000))', nil), 'back to a small map, the order kept');
     CheckEqualsStr('1', F.Text('map:size(map:merge(map{1: 2}, map{''x'': 1}))', nil), 'one map');
   finally
     F.Free;
@@ -475,8 +491,12 @@ begin
     CheckEqualsStr('true', F.Text('deep-equal($a, $a)', nil), 'deep-equal of the nesting');
     F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
     Check(True, 'released');
-    { the order: of a map the value of the key first, then what its
-      values hold, in the order of the map (F&O 3.1 section 17.1.7) }
+    { the order: of a map the value of the key and what it holds first,
+      then what the other values hold, in the order of the map (F&O 3.1
+      section 17.1.7) }
+    CheckEqualsStr('Kit Part R', F.Text('map:find(map{''returns'': map{''items'': [map{''id'': ''R''}]}, ' +
+      '''items'': [map{''id'': ''Kit'', ''items'': [map{''id'': ''Part''}]}]}, ''items'')?*?1?id', nil),
+      'map:find: the value of the key searched before the others');
     CheckEqualsStr('C C B', F.Text('map:find(map{''k'': map{''k'': ''C''}, ''branch'': map{''k'': ''B''}}, ''k'')?* ! ' +
       '(if (. instance of map(*)) then ?k else .)', nil), 'the order of map:find');
     { a value shared 2^30 times: each part searched once }
@@ -517,6 +537,9 @@ begin
     F.Evaluator.BindValue(F.SlotB, LandrixXmlXPathEmpty);
     CheckEqualsStr('20000 20000', F.Text('let $m := fold-left(1 to 20000, map{}, function($m, $i) { ' +
       'map:merge(($m, map{$i: $i})) }) return (map:size($m), map:keys($m)[last()])', nil), 'merged one at a time');
+    CheckEqualsStr('100000 100000 1', F.Text('let $m := fold-left(1 to 100000, map{}, function($m, $i) { ' +
+      'map:merge((map:entry($i, $i), $m)) }) return (map:size($m), map:keys($m)[position() = (1, last())])', nil),
+      'merged one at a time in front');
     CheckEqualsStr('100000 1 100000', F.Text('let $v := map:merge((1 to 100000) ! map{0: .}, ' +
       'map{''duplicates'': ''combine''})(0) return (count($v), $v[1], $v[last()])', nil), 'one key combined 100,000 times');
     CheckEqualsStr('5000 517', F.Text('let $s := map:merge((1 to 5000) ! map{''k'' || .: .}) return ' +
@@ -910,6 +933,13 @@ begin
     CheckEqualsStr('error FOER0000', F.Text('$a(1)', Second), 'map:entry with a node: bound');
     Second.BindValue(F.SlotA, One(F.Item('map:find(map{1: map{1: /r/a}}, 1)')));
     CheckEqualsStr('error FOER0000', F.Text('$a(2)', Second), 'map:find with a node: bound');
+    Second.BindValue(F.SlotA, One(F.Item('map:merge((map{0: /r/a}, map:merge((1 to 100) ! map{.: .})))')));
+    CheckEqualsStr('error FOER0000', F.Text('$a(1)', Second), 'a node merged before a large map: bound');
+    Second.BindValue(F.SlotA, One(F.Item('map:merge((map{1: /r/a}, map:merge((1 to 100) ! map{.: .})), ' +
+      'map{''duplicates'': ''use-last''})')));
+    CheckEqualsStr('1', F.Text('$a(1)', Second), 'a node replaced by one of a large map: free');
+    Second.BindValue(F.SlotA, One(F.Item('[/r/a]')));
+    CheckEqualsStr('error FOER0000', F.Text('apply(string#1, $a)', Second), 'fn:apply in another evaluator');
     CheckEqualsStr('error FOER0000', F.Text('map:size($m)', Second), 'map:size in another evaluator');
     CheckEqualsStr('error FOER0000', F.Text('map:merge($m)', Second), 'map:merge in another evaluator');
     CheckEqualsStr('error FOER0000', F.Text('map:merge(map{}, $m)', Second), 'options of another evaluator');

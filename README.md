@@ -140,9 +140,11 @@ try
       xttStartElement:
         if Reader.NamespaceUriUtf8 = NsCbc then
         begin
+          { Depth = 1: of the invoice itself, not of a line or a referenced
+            invoice }
           if (Reader.LocalNameUtf8 = 'ID') and (Reader.Depth = 1) then
-            Number := Reader.ReadElementText   { the invoice's own ID, not a line's }
-          else if Reader.LocalNameUtf8 = 'IssueDate' then
+            Number := Reader.ReadElementText
+          else if (Reader.LocalNameUtf8 = 'IssueDate') and (Reader.Depth = 1) then
             Issued := LandrixXmlParseDate(Reader.ReadElementTextUtf8)
           else if InTotal and (Reader.LocalNameUtf8 = 'PayableAmount') then
             Amount := LandrixXmlParseCurrency(Reader.ReadElementTextUtf8);
@@ -174,19 +176,41 @@ occurred.
 ### Reading GAEB long texts (mixed content) with the DOM
 
 ```pascal
+{ the items below Parent: a BoQBody holds categories (BoQCtgy), each with
+  a BoQBody of its own, or an Itemlist. Ns: the namespace of the file, which
+  differs between the phases and versions of GAEB }
+procedure ReadItems(Parent: TLandrixXmlNode; const Ns: TLandrixXmlUtf8);
+var
+  Node, Text: TLandrixXmlNode;
+  Qty: Double;
+  LongText: string;
+begin
+  Node := Parent.FirstChildElement;
+  while Node <> nil do
+  begin
+    if Node.LocalNameUtf8 = 'Item' then
+    begin
+      Qty := 0;
+      if Node.FindChild(Ns, 'Qty') <> nil then
+        Qty := LandrixXmlParseDouble(Node.ChildTextUtf8(Ns, 'Qty'));
+      LongText := '';
+      Text := Node.FindDescendant(Ns, 'Text');
+      if Text <> nil then
+        LongText := Text.Text;        { all text of the paragraphs and spans }
+      { ... use Qty and LongText }
+    end
+    else if (Node.LocalNameUtf8 = 'BoQCtgy') or (Node.LocalNameUtf8 = 'BoQBody') or
+      (Node.LocalNameUtf8 = 'Itemlist') then
+      ReadItems(Node, Ns);
+    Node := Node.NextSiblingElement;
+  end;
+end;
+
 Doc := TLandrixXmlDocument.Create;
 try
   Doc.LoadFromFile('bill.x86');
-  Body := Doc.Root.FindChild(NsGaeb, 'Award').FindChild(NsGaeb, 'BoQ')
-    .FindChild(NsGaeb, 'BoQBody');
-  Item := Body.FirstChildElement;
-  while Item <> nil do
-  begin
-    Qty := LandrixXmlParseDouble(Item.ChildTextUtf8(NsGaeb, 'Qty'));
-    Text := Item.FindDescendant(NsGaeb, 'Text');
-    LongText := Text.Text;            { all text of the paragraphs and spans }
-    Item := Item.NextSiblingElement;
-  end;
+  Ns := Doc.Root.NamespaceUriUtf8;
+  ReadItems(Doc.Root.FindChild(Ns, 'Award').FindChild(Ns, 'BoQ'), Ns);
 finally
   Doc.Free;
 end;
@@ -440,7 +464,9 @@ end;
 
 Every error of the library raises `ELandrixXmlError` with `Code`
 (`TLandrixXmlErrorCode`), `Line` and `Column` (1-based, 0 = unknown) and
-`Offset` (0-based byte offset in the original file, -1 = unknown). Messages
+`Offset` (0-based byte offset in the original file, -1 = unknown; an
+error of a conversion routine such as `LandrixXmlParseDate` counts from
+the start of the value it was given and has no line). Messages
 are English diagnostics; use `Code` to react programmatically. A failed
 load leaves the document empty. A file that cannot be opened, read or
 written is not such an error: `LoadFromFile`, `SaveToFile` and the other
@@ -460,7 +486,10 @@ All text is stored internally as UTF-8. Text is available in three forms:
 | no suffix | native `string` | Delphi 2009+: yes. Delphi 6-2007: converted to the system code page, characters outside it become `?`. Free Pascal: passed through when the code page is UTF-8, otherwise converted by the RTL (on Unix add the `cwstring` unit to your program). |
 
 Names, namespace URIs and other parameters are passed as
-`TLandrixXmlUtf8`; string literals work everywhere. Values passed to the
+`TLandrixXmlUtf8`; string literals of ASCII characters work everywhere
+(on Delphi 6-2007 one with umlauts is in the code page of the source
+file, not UTF-8: pass it through a `string` parameter or
+`LandrixXmlStringToUtf8`). Values passed to the
 writer and the DOM come in the same three forms (`TextUtf8`, `TextW`,
 `Text`).
 
@@ -2843,14 +2872,16 @@ Differences from Xerces, also on purpose:
   repeats); other options are ignored;
   `map:size`, `map:keys`, `map:contains`, `map:get`, `map:find` (every
   value of the key in maps and arrays nested in the argument, at any
-  depth, as an array: of a map the value of the key first, then what
-  its values hold; a value shared within the argument is searched
-  once), `map:put`, `map:remove` (every key of a
+  depth, as an array: of a map the value of the key and what it holds
+  first, then what the other values hold; a value shared within the
+  argument is searched once), `map:put`, `map:remove` (every key of a
   sequence), `map:entry` and `map:for-each`. A map is never changed:
   `map:put` and `map:remove` give a new map that shares the unchanged
   entries with the old one, and `map:merge` of many maps builds its
-  result once, so a map of 100,000 entries built by `map:put` in
-  `fold-left` or by `map:merge` takes linear time. In this library's
+  result once, or adds a few entries to a large first or last map, so a
+  map of 100,000 entries built in `fold-left` by `map:put` or
+  `map:merge((map:entry($k, $v), $m))`, or by one `map:merge`, takes
+  linear time. In this library's
   order of entries `map:put` of an existing key keeps its place, a new
   key comes last, and `map:merge` keeps the place where a key occurs
   first.
@@ -2953,12 +2984,12 @@ Differences from Xerces, also on purpose:
   missing integer or fraction part, unknown escapes as the character,
   unquoted keys of ASCII letters, digits, `_`, `-` and `.` that start
   with a letter or `_`, and of characters of XML names below U+10000
-  anywhere), `duplicates` (`use-first`, the default, `use-last` or
+  anywhere, but not `true`, `false` and `null`), `duplicates` (`use-first`, the default, `use-last` or
   `reject`: FOJS0003), `escape` (special characters written as JSON
   escapes) and `fallback` (a function called with the six-character
   escape of a character that is no XML character, U+FFFD replaces it
   without one); other keys are ignored, a wrong value raises FOJS0005
-  (`escape` with `fallback`, an unknown `duplicates`) or XPTY0004 (a
+  (`escape` true with `fallback`, an unknown `duplicates`) or XPTY0004 (a
   wrong type). `json-doc` reads the resource as `unparsed-text` does and
   parses it as `parse-json` (with the differences from Saxon listed in
   [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon)).

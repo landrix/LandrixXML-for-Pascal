@@ -253,7 +253,7 @@ type
     { Static parameters (xsl:param static="yes", XSLT 3.0 9.6), set before
       loading (afterwards xecInvalidOperation): their values are used
       when the stylesheet is loaded (use-when, shadow attributes, other
-      static variables) and again at the start of each run; a
+      static variables) and in each run; a
       transformer cannot set them (SetParameter raises
       xecInvalidArgument). Names in Clark notation; a name the
       stylesheet does not declare as a static parameter is ignored. A
@@ -261,8 +261,9 @@ type
       declared type as by SetParameter). }
     procedure SetStaticParameter(const Name, Value: TLandrixXmlUtf8);
     { the value of an XPath expression (Saxon profile, no focus, the
-      namespaces xml, xs and fn), evaluated when the stylesheet is loaded
-      and again at the start of each run }
+      namespaces xml, xs and fn), evaluated when the stylesheet is loaded;
+      a value of atomic items is kept for every run, one with nodes is
+      evaluated again at the start of each run }
     procedure SetStaticParameterXPath(const Name, Expression: TLandrixXmlUtf8);
     procedure ClearStaticParameters;
     { The library packages xsl:use-package can name (XSLT 3.0 3.5.2), set
@@ -1558,6 +1559,8 @@ var
 begin
   if Target = nil then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: TransformToTree needs a target tree');
+  if Target = Source then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: the target tree cannot be the source tree');
   Run(Source, Target, Props, False, False);
   Props.Free;
 end;

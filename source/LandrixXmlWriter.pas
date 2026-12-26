@@ -30,7 +30,8 @@
     False. Options cannot be changed once output has started.
   - Every call is atomic: a call that raises leaves the output and the
     writer state unchanged, and the writer stays usable. Only a failing
-    target stream makes it unusable (until Clear). Checks that need the
+    target stream, or a source stream of Base64FromStream that fails or
+    ends early after a part was written, makes it unusable (until Clear). Checks that need the
     complete start tag (namespace prefixes, duplicate attributes after
     namespace resolution) run when the start tag is closed, i.e. in the
     next call that writes content or ends the element.

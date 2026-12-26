@@ -948,6 +948,16 @@ begin
     Tail := U('M') + Utf8Bytes([$C3, $BC]) + U('ller%20Stra') + Utf8Bytes([$C3, $9F]) + U('e.xml');
     CheckEqualsUtf8(Tail, Copy(Uri, Length(Uri) - Length(Tail) + 1, MaxInt), 'other characters stay as they are');
   end;
+  { no-break spaces and a narrow one: no characters of a URI, so
+    percent-encoded }
+  Utf8 := U('A') + Utf8Bytes([$C2, $A0, $C2, $A0]) + U('1') + Utf8Bytes([$E2, $80, $AF]) + U('.xml');
+  Name := LandrixXmlUtf8ToString(Utf8);
+  if LandrixXmlStringToUtf8(Name) = Utf8 then
+  begin
+    Uri := LandrixXmlFileUri(Name);
+    Tail := U('A%C2%A0%C2%A01%E2%80%AF.xml');
+    CheckEqualsUtf8(Tail, Copy(Uri, Length(Uri) - Length(Tail) + 1, MaxInt), 'spaces outside ASCII');
+  end;
 end;
 
 procedure TestKeptValues;
@@ -2701,7 +2711,7 @@ end;
   with an xs:anyURI (cast to it, which collapses white space). }
 procedure TestFunctionReviewEdges;
 const
-  Cases: array[0..29, 0..3] of string = (
+  Cases: array[0..31, 0..3] of string = (
     ('s', '0', 'sum(1, (2, 3))', 'XPTY0004'),
     ('s', '0', 'sum((), (2, 3))', 'XPTY0004'),
     ('s', '0', 'sum((), 5)', '5'),
@@ -2721,6 +2731,8 @@ const
     ('s', '0', 'resolve-uri(''/./g/..'', ''http://a/b/c/d;p?q'')', 'http://a/'),
     ('2', '0', 'sum((16777217, -16777216, xs:float(0)))', '0'),
     ('s', '0', 'count(round-half-to-even(//none, //none))', '0'),
+    ('2', '0', 'count(round-half-to-even(//none, //none))', 'XPTY0004'),
+    ('2', '0', 'count(round-half-to-even(//none, 2))', '0'),
     ('s', '0', 'xs:untypedAtomic('' urn:test '') = xs:anyURI(''urn:test'')', 'true'),
     ('2', '0', 'xs:anyURI(''a b'') != xs:untypedAtomic(''a  b'')', 'false'),
     ('s', '0', 'xs:untypedAtomic('' urn:test '') = '' urn:test ''', 'true'),

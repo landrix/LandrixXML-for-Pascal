@@ -5,8 +5,9 @@
   or https://opensource.org/licenses/MIT for the full license text.
 
   Evaluates compiled XPath expressions (LandrixXmlXPath) on a tree
-  (LandrixXmlXPathTree) as Saxon HE does without a schema: every node's
-  typed value is xs:untypedAtomic, which becomes xs:double in arithmetic
+  (LandrixXmlXPathTree) as Saxon HE does without a schema: the typed
+  value of a node is xs:untypedAtomic (xs:string for comments and
+  processing instructions), which becomes xs:double in arithmetic
   and in comparisons with numbers and xs:string in comparisons with
   strings; decimal division follows Saxon's scale rule
   (LandrixXmlDecimal); doubles are computed in software (LandrixXmlDouble)
@@ -89,10 +90,8 @@
   matches: a dynamic error in a predicate of one of its steps means that
   the item does not match (XSLT 3.0, 5.5.4), so the other items are kept.
   Later predicates that may use the position count as in Saxon (see
-  ApplyPredicates): a[p][1] is still the first item when it comes before
-  the failing one, a[p][last()] matches nothing. Saxon may stop early for
-  position(): a[p][position() < 3] can still match before the failure
-  there, here it does not. In a union a node one branch failed on does
+  ApplyPredicates): a[p][1] and a[p][position() < 3] still match the
+  items before the failing one, a[p][last()] matches nothing. In a union a node one branch failed on does
   not match a later branch; only a failure on the branch's last step
   counts for that, not one on a step above it (MatchesPattern, for the
   XSLT units, tries the later branches: tests/data/xslt,

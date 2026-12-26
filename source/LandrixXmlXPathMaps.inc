@@ -76,11 +76,16 @@ type
     FCount: Integer;
     FFlat: TMapEntries;
     FRoot: ILandrixXmlXPathValue;
-    FNextOrdinal: Int64;
+    { the insertion number of the next entry put at the end, and one
+      above that of the next entry put in front }
+    FNextOrdinal, FFirstOrdinal: Int64;
     FOwner: IInterface;
     FContextOwner: IInterface;
     { the entries or members bound to FOwner, to FContextOwner }
     FOwnerCount, FContextCount: Integer;
+    function Ordered: TMapEntries;
+    function PutAt(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+      Evaluator: TLandrixXmlXPathEvaluator; Front: Boolean): TLandrixXmlXPathItem;
   public
     destructor Destroy; override;
     function Instance: TObject;
@@ -99,10 +104,17 @@ type
     { a new map with Key bound to Value }
     function Put(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
       Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+    { a new map with Key, which is not in this one, bound to Value as
+      its first entry }
+    function PutFront(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+      Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
     { a new map without Key (the same map if it has none) }
     function Remove(const Key: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
     { the keys and values in insertion order }
     procedure GetEntries(out Keys: TLandrixXmlXPathItems; out Values: TArrayMembers);
+    { the values in insertion order, that of the entry First (nil for
+      none) before the others }
+    procedure GetValues(First: PMapEntry; out Values: TArrayMembers);
     property Owner: IInterface read FOwner;
     property ContextOwner: IInterface read FContextOwner;
   end;
@@ -1284,17 +1296,33 @@ end;
 
 function TMapValue.Put(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+begin
+  Result := PutAt(Key, Value, Evaluator, False);
+end;
+
+function TMapValue.PutFront(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+begin
+  Result := PutAt(Key, Value, Evaluator, True);
+end;
+
+{ Put and PutFront: a new key at the end or in front }
+function TMapValue.PutAt(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+  Evaluator: TLandrixXmlXPathEvaluator; Front: Boolean): TLandrixXmlXPathItem;
 var
   M: TMapValue;
   Item: TLandrixXmlXPathItem;
   E: TMapEntry;
   I: Integer;
   Added: Boolean;
-  All: TMapEntries;
+  Flat: TMapEntries;
   Root: ILandrixXmlXPathValue;
   Old: PMapEntry;
 begin
-  MakeEntry(E, Key, Value, FNextOrdinal);
+  if Front then
+    MakeEntry(E, Key, Value, FFirstOrdinal - 1)
+  else
+    MakeEntry(E, Key, Value, FNextOrdinal);
   M := TMapValue.Create;
   Item := MapItemOf(M);
   { the owners without the value replaced, then with the new one }
@@ -1313,7 +1341,8 @@ begin
   end;
   MergeOwners(Value, Evaluator, M.FOwner, M.FContextOwner);
   CountBinding(E.Binding, 1, M.FOwnerCount, M.FContextCount);
-  M.FNextOrdinal := FNextOrdinal + 1;
+  M.FNextOrdinal := FNextOrdinal + 1 - Ord(Front);
+  M.FFirstOrdinal := FFirstOrdinal - Ord(Front);
   if FRoot = nil then
   begin
     I := FlatFind(FFlat, FCount, E.KeyClass, E.Form, E.Hash);
@@ -1326,21 +1355,18 @@ begin
       M.FFlat[I] := E;
       M.FCount := FCount;
     end
-    else if FCount < MapFlatMax then
-    begin
-      M.FFlat := Copy(FFlat, 0, FCount);
-      CountCopies(FCount);
-      SetLength(M.FFlat, FCount + 1);
-      M.FFlat[FCount] := E;
-      M.FCount := FCount + 1;
-    end
     else
     begin
-      All := Copy(FFlat, 0, FCount);
+      Flat := Copy(FFlat, 0, FCount);
       CountCopies(FCount);
-      SetLength(All, FCount + 1);
-      All[FCount] := E;
-      M.FRoot := HamtFromEntries(All, FCount + 1);
+      if Front then
+        InsertEntry(Flat, 0, E)
+      else
+        InsertEntry(Flat, FCount, E);
+      if FCount < MapFlatMax then
+        M.FFlat := Flat
+      else
+        M.FRoot := HamtFromEntries(Flat, FCount + 1);
       M.FCount := FCount + 1;
     end;
   end
@@ -1420,6 +1446,7 @@ begin
       M.FRoot := RootRef;
   end;
   M.FNextOrdinal := FNextOrdinal;
+  M.FFirstOrdinal := FFirstOrdinal;
   M.FOwner := FOwner;
   M.FContextOwner := FContextOwner;
   M.FOwnerCount := FOwnerCount;
@@ -1429,23 +1456,31 @@ begin
   Result := Item;
 end;
 
+{ the entries in insertion order }
+function TMapValue.Ordered: TMapEntries;
+var
+  N: Integer;
+begin
+  if FRoot = nil then
+  begin
+    Result := FFlat;
+    Exit;
+  end;
+  Result := nil;
+  SetLength(Result, FCount);
+  N := 0;
+  HamtCollect(HamtOf(FRoot), Result, N);
+  SortByOrdinal(Result, N);
+end;
+
 procedure TMapValue.GetEntries(out Keys: TLandrixXmlXPathItems; out Values: TArrayMembers);
 var
   E: TMapEntries;
-  I, N: Integer;
+  I: Integer;
 begin
   Keys := nil;
   Values := nil;
-  if FRoot = nil then
-    E := FFlat
-  else
-  begin
-    E := nil;
-    SetLength(E, FCount);
-    N := 0;
-    HamtCollect(HamtOf(FRoot), E, N);
-    SortByOrdinal(E, N);
-  end;
+  E := Ordered;
   SetLength(Keys, FCount);
   SetLength(Values, FCount);
   for I := 0 to FCount - 1 do
@@ -1453,6 +1488,28 @@ begin
     Keys[I] := E[I].Key;
     Values[I] := E[I].Value;
   end;
+end;
+
+procedure TMapValue.GetValues(First: PMapEntry; out Values: TArrayMembers);
+var
+  E: TMapEntries;
+  I, N: Integer;
+begin
+  Values := nil;
+  E := Ordered;
+  SetLength(Values, FCount);
+  N := 0;
+  if First <> nil then
+  begin
+    Values[0] := First^.Value;
+    N := 1;
+  end;
+  for I := 0 to FCount - 1 do
+    if (First = nil) or (E[I].Ordinal <> First^.Ordinal) then
+    begin
+      Values[N] := E[I].Value;
+      Inc(N);
+    end;
 end;
 
 { --- map builder ------------------------------------------------------------ }
@@ -3351,7 +3408,9 @@ end;
   use-last and combine take the key of the last occurrence (as map:put
   in the definition of the function). A first map much larger than the
   others gets the entries of the others put in (shared, not copied; the
-  values combined for a key are collected first and put in once);
+  values combined for a key are collected first and put in once), a
+  last map much larger than the others (map:merge((map:entry($k, $v),
+  $m)) in a fold) the merged entries of the others in front;
   otherwise the result is built once. A map or function item as the
   value of duplicates is atomized (FOTY0013). Saxon difference:
   map-merge-option-code (Saxon reports XPTY0117 there). }
@@ -3366,7 +3425,37 @@ var
   I, J: Integer;
   Rest: Int64;
   Exists: Boolean;
-  Cur: TLandrixXmlXPathItem;
+  Cur, Last: TLandrixXmlXPathItem;
+  E: PMapEntry;
+
+  procedure Repeated(const K: TLandrixXmlXPathItem);
+  begin
+    Fail('FOJS0003', 'map:merge(): the key "' + LandrixXmlEscapeForMessage(StringOf(K), 60) +
+      '" is in more than one map');
+  end;
+
+  { the entries of Map merged into B as the option says }
+  procedure MergeInto(const Map: TLandrixXmlXPathItem);
+  var
+    K: TLandrixXmlXPathItems;
+    S: TArrayMembers;
+    N: Integer;
+  begin
+    ItemMap(Map).GetEntries(K, S);
+    for N := 0 to Integer(Length(K)) - 1 do
+      case Policy of
+        mdReject:
+          if not B.Add(K[N], S[N], False) then
+            Repeated(K[N]);
+        mdUseFirst:
+          B.Add(K[N], S[N], False);
+        mdUseLast:
+          B.Add(K[N], S[N], True);
+      else
+        B.Combine(K[N], S[N]);
+      end;
+  end;
+
 begin
   Policy := mdUseFirst;
   if Options.Count > 0 then
@@ -3440,8 +3529,7 @@ begin
           begin
             Exists := ItemMap(Cur).Get(Keys[J], Old);
             if Exists and (Policy = mdReject) then
-              Fail('FOJS0003', 'map:merge(): the key "' + LandrixXmlEscapeForMessage(StringOf(Keys[J]), 60) +
-                '" is in more than one map');
+              Repeated(Keys[J]);
             if not Exists then
               Cur := ItemMap(Cur).Put(Keys[J], Values[J], Self);
           end;
@@ -3455,25 +3543,46 @@ begin
     Result := Cur;
     Exit;
   end;
+  { the same for the last map }
+  Last := Maps.Items[Maps.Count - 1];
+  Rest := 0;
+  for I := 0 to Maps.Count - 2 do
+  begin
+    Inc(Rest, ItemMap(Maps.Items[I]).Count);
+    if Rest * 32 > ItemMap(Last).Count then
+      Break;
+  end;
   B := TMapBuilder.Create(Self);
   try
-    for I := 0 to Maps.Count - 1 do
+    if Rest * 32 <= ItemMap(Last).Count then
     begin
-      ItemMap(Maps.Items[I]).GetEntries(Keys, Values);
-      for J := 0 to Integer(Length(Keys)) - 1 do
-        case Policy of
-          mdReject:
-            if not B.Add(Keys[J], Values[J], False) then
-              Fail('FOJS0003', 'map:merge(): the key "' + LandrixXmlEscapeForMessage(StringOf(Keys[J]), 60) +
-                '" is in more than one map');
-          mdUseFirst:
-            B.Add(Keys[J], Values[J], False);
-          mdUseLast:
-            B.Add(Keys[J], Values[J], True);
-        else
-          B.Combine(Keys[J], Values[J]);
+      { the others merged, then put in front of the last map, which
+        stays persistent, from the last entry to the first }
+      for I := 0 to Maps.Count - 2 do
+        MergeInto(Maps.Items[I]);
+      Cur := Last;
+      for J := B.Count - 1 downto 0 do
+      begin
+        E := ItemMap(Last).FindEntry(B.FEntries[J].KeyClass, B.FEntries[J].Form, B.FEntries[J].Hash);
+        if E <> nil then
+        begin
+          case Policy of
+            mdReject:
+              Repeated(E^.Key);
+            mdUseLast:
+              B.Add(E^.Key, E^.Value, True);
+            mdCombine:
+              B.Combine(E^.Key, E^.Value);
+          end;
+          Cur := ItemMap(Cur).Remove(E^.Key);
         end;
+        Cur := ItemMap(Cur).PutFront(B.FEntries[J].Key, B.FEntries[J].Value, Self);
+      end;
+      Result := Cur;
+      Exit;
     end;
+    for I := 0 to Maps.Count - 1 do
+      MergeInto(Maps.Items[I]);
     Result := B.Freeze;
   finally
     B.Free;
@@ -3482,9 +3591,9 @@ end;
 
 { map:find (F&O 3.1 section 17.1.7): an array of the values of the key in
   every map within Input, at any depth (in the values of maps and the
-  members of arrays): Input in order, of a map the value of the key
-  first, then what its values in their order hold (the order of the
-  definition of the function in the specification). Without recursion:
+  members of arrays): Input in order, of a map the value of the key and
+  what it holds first, then what the other values in their order hold
+  (the definition of the function completes one entry before the next). Without recursion:
   a stack of the values of the containers being searched, each read in
   place (the value and the item reached; the items of a flat array as
   one value). A container met again (a
@@ -3501,8 +3610,7 @@ var
   Memo: TFindMemo;
   Top, I, Slot, Start: Integer;
   It: TLandrixXmlXPathItem;
-  V: TLandrixXmlXPathSequence;
-  Keys: TLandrixXmlXPathItems;
+  E: PMapEntry;
   Values: TArrayMembers;
   KeyClass: AnsiChar;
   Form: TLandrixXmlUtf8;
@@ -3573,9 +3681,10 @@ begin
         array, read where they are }
       if It.Kind = xikMap then
       begin
-        if ItemMap(It).GetByForm(KeyClass, Form, Hash, V) then
-          B.Add(V);
-        ItemMap(It).GetEntries(Keys, Values);
+        E := ItemMap(It).FindEntry(KeyClass, Form, Hash);
+        if E <> nil then
+          B.Add(E^.Value);
+        ItemMap(It).GetValues(E, Values);
       end
       else if (ItemArray(It).FRoot = nil) and (ItemArray(It).FCount > 0) then
       begin

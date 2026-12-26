@@ -291,7 +291,9 @@ def deviation(data, code):
     """Documented differences that explain a disagreement with expat. code
     is our error code name ('' when LandrixXml accepted the document)."""
     text = as_text(data)
-    if "<!DOCTYPE" in text or "<!doctype" in text:
+    # not the word in a comment, a CDATA section or a processing instruction
+    markup = re.sub(r"(?s)<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>", "", text)
+    if "<!DOCTYPE" in markup or "<!doctype" in markup:
         return "DOCTYPE"
     if data[:2] in (b"<\x00", b"\x00<") and code == "Encoding":
         # accepted only with an encoding declaration (see the README)

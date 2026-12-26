@@ -62,6 +62,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - XPath and XSLT, faster on large documents:
+  - `map:merge` with a few entries before a large map, as in
+    `fold-left(..., map{}, function($m, $i) { map:merge((map:entry(...),
+    $m)) })`, shares the large map instead of building it anew (10,000
+    entries: 0.5 instead of 100 seconds);
   - `//item[@id = $value]`, evaluated repeatedly (typically with
     `current()/@ref` in a loop), uses an index of the attribute values
     of the document from the second time on, as `/list/item[@id =
@@ -142,7 +146,55 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `as="element()"`) fail to match, not only those from the failing
     one on;
   - `match="doc('x.xml')//item"` with a document that is not there ended
-    the transformation with `FODC0002`; it matches nothing now.
+    the transformation with `FODC0002`; it matches nothing now;
+  - `document-node()` in parentheses with more steps
+    (`match="(document-node() | Batch)/Invoice"`) matched nothing (case
+    `pattern-document-node`).
+- XSLT, stylesheet errors that were not reported (one case each, checked
+  with Saxon): an attribute `visibility` on a local `xsl:variable`
+  (`err-local-visibility`) or on `xsl:override` (`err-override-attribute`)
+  is `XTSE0090`; an abstract function, template or attribute set with
+  content is `XTSE0010`, an abstract variable with a value `XTSE0620`
+  (`err-abstract-*`).
+- Schematron rules, context of a rule:
+  - `.[...]` was not tested on attributes, only on the other nodes;
+  - an expression that is no XSLT pattern is `XTSE0340` now:
+    `cac:InvoiceLine or cac:CreditNoteLine` was accepted and never fired;
+    a context with a step on the parent axis outside a predicate
+    (`cbc:ID/..`) was accepted and fired.
+- Schematron rule files: a prefix bound to two namespaces and an embedded
+  document in a file of format 1 are `xecSchema`; the error for a `line`
+  attribute where none is allowed names the source line of the rule.
+- Schematron: `fn:path` on a document embedded in the rules was not safe
+  when validators in several threads share the rules.
+- XPath: an expression that is not valid UTF-8 (on Delphi 6 to 2007 a
+  literal with umlauts passed as it is) was accepted and could give wrong
+  results; it is `XPST0003` now.
+- Regular expressions: `^.{1,50000}$` was `xecLimit` although the same
+  expression with a larger upper limit was accepted.
+- XSLT: `xsl:copy-of`, `copy-of()`, `snapshot()` and other deep copies
+  lost an `xmlns=""` on an element with a prefix (`<s:element xmlns=""
+  ref="abcd"/>` below an element with a default namespace), so a QName
+  in its content got the default namespace of the parent. The element
+  has the default namespace of the place of the copy now, if there is
+  one, as in Saxon (case `copy-of-undeclared-default`).
+- XSLT: `generate-id()` without an argument in a static expression could
+  give the id of the first context item for all others (case
+  `static-focus-generate-id`).
+- `TLandrixXmlXsltTransformer.TransformToTree` with the source tree as the
+  target emptied the source and transformed nothing; it raises
+  `xecInvalidArgument` now and leaves the tree as it is.
+- `map:find` returned the matches in the value of the key after those in
+  entries that stand before it in the map. They follow the value now, as
+  the function is defined.
+- `fn:apply` with an array of another evaluator read its nodes in the
+  wrong document; it raises `FOER0000` now, as every other access.
+- `round-half-to-even` in the XPath 2.0 profile accepted an empty second
+  argument when the first was empty (now `XPTY0004`; `xppSaxon` is
+  unchanged).
+- The URI of a file name with a no-break space or another space outside
+  ASCII could not be used to resolve a relative reference; such spaces
+  are percent-encoded now.
 - XSLT, one case each in `tests/data/xslt`, all but the last as Saxon:
   - `xsl:copy-of` wrote a space between two atomic values with an empty
     temporary document between them (`copy-of-empty-document`);
@@ -181,7 +233,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ancestors, so an instance with a very long element name kept its size
   once per error (an instance of 416 KB took 211 MB, with `MaxErrors`
   at its default of 1000). `MaxErrors` now also bounds the messages and
-  paths kept: more than 64 KB per allowed error together stops the
+  paths kept: more than 65,536 per allowed error together (characters of
+  the message, UTF-8 bytes of the path) stop the
   validation with `Truncated`, as too many errors do (the first error
   is always kept). `MaxErrors := 0` still means no limit.
 - XSLT: a transformation that writes very many result documents

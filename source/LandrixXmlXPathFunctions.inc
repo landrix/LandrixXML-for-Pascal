@@ -642,28 +642,11 @@ end;
 function HasUnicodeSpaceOrControl(const S: TLandrixXmlUtf8): Boolean;
 var
   I: Integer;
-  B1, B2, B3: Byte;
 begin
   Result := True;
   for I := 1 to Length(S) - 1 do
-  begin
-    B1 := Ord(S[I]);
-    B2 := Ord(S[I + 1]);
-    if (B1 = $C2) and (B2 >= $80) and (B2 <= $A0) then
+    if LandrixXmlUnicodeSpaceAt(S, I) > 0 then
       Exit;
-    if I + 2 <= Length(S) then
-    begin
-      B3 := Ord(S[I + 2]);
-      if (B1 = $E1) and (B2 = $9A) and (B3 = $80) then
-        Exit;
-      if (B1 = $E2) and (B2 = $80) and ((B3 <= $8A) or (B3 = $A8) or (B3 = $A9) or (B3 = $AF)) then
-        Exit;
-      if (B1 = $E2) and (B2 = $81) and (B3 = $9F) then
-        Exit;
-      if (B1 = $E3) and (B2 = $80) and (B3 = $80) then
-        Exit;
-    end;
-  end;
   Result := False;
 end;
 
@@ -5236,7 +5219,13 @@ begin
         if Xp10 then
           Item := Number10(Arg(0))
         else if not OptAtom(0, Item) then
+        begin
+          { the XPath 2.0 profile keeps to the specification: exactly one
+            precision }
+          if (FExpr.Profile <> xppSaxon) and (Id = xfnRoundHalfToEven) and (ArgCount > 1) then
+            PrecisionArg(1);
           Exit;
+        end;
         { the argument as it was }
         Acc := Item;
         Item := NumericKind(Item);
@@ -5800,6 +5789,7 @@ begin
           dynamic call) }
         A := SigArg(0);
         B := SigArg(1);
+        CheckContainer(B.Items[0]);
         Len := ItemArray(B.Items[0]).Count;
         if Len <> ItemArity(A.Items[0]) then
           Fail('FOAP0001', Name + ': the array has ' + IntToStr(Len) + ' members, the function ' +

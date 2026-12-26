@@ -390,6 +390,14 @@ begin
     CheckEqualsUtf8(U('m1'), T.Messages[0].TextUtf8, 'its text');
     T.TransformToTree(Source, Target);
     CheckEqualsUtf8(U('r'), Target.LocalNameUtf8(Target.DocumentElement), 'TransformToTree');
+    Raised := '';
+    try
+      T.TransformToTree(Source, Source);
+    except
+      on E: ELandrixXmlError do
+        Raised := E.Message;
+    end;
+    Check((Raised <> '') and (Source.DocumentElement > 0), 'the source as target: rejected, the source kept');
     T.InitialTemplate := U('start');
     CheckEqualsUtf8(U('<start/>'), T.TransformToUtf8(nil), 'an initial template without source');
     T.InitialTemplate := U('none');

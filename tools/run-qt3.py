@@ -434,13 +434,14 @@ def job_text(cases, profile):
                 lines.append("ns %s %s" % (esc(prefix, True), esc(uri)))
             for n, s in env.params:
                 lines.append("param %s %s" % (esc(n, True), esc(s)))
-        # the assertions are XQuery 3.1, which predeclares the prefixes map
-        # and array; for them only (not the expression), unless the
+        # the assertions are XQuery 3.1, which predeclares the prefixes map,
+        # array and math; for them only (not the expression), unless the
         # environment binds the prefix
         if profile == "saxon":
             bound = set(prefix for prefix, uri in env.ns) if env else set()
             for prefix, uri in (("map", "http://www.w3.org/2005/xpath-functions/map"),
-                                ("array", "http://www.w3.org/2005/xpath-functions/array")):
+                                ("array", "http://www.w3.org/2005/xpath-functions/array"),
+                                ("math", "http://www.w3.org/2005/xpath-functions/math")):
                 if prefix not in bound:
                     lines.append("assertns %s %s" % (prefix, esc(uri)))
         for u, e, p in c.resources:
