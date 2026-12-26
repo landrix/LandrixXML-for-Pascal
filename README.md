@@ -6,7 +6,7 @@ DOM and locale-independent conversion helpers for XML Schema values, and
 on top of them, as optional units, XML Schema 1.0 validation, XPath 3.1,
 Schematron and XSLT 3.0.
 
-> **Status:** version 0.6.4. The API may still change in details before
+> **Status:** version 0.7.0. The API may still change in details before
 > 1.0; see the [CHANGELOG](CHANGELOG.md).
 
 ## Features

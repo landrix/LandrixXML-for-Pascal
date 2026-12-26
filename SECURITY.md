@@ -7,7 +7,7 @@ only.
 
 | Version | Supported |
 |---|---|
-| 0.6.x | yes |
+| 0.7.x | yes |
 | older | no |
 
 ## Reporting a vulnerability
