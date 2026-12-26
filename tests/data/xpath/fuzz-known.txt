@@ -65,6 +65,7 @@ saxon-arith-atomized-array ^tokenize\(string\(\(\(Q\{http://www\.w3\.org/2005/xp
 # only when the items are the same once Saxon's escaped pairs are read back
 json-escape-supplementary ^parse-json\(.*, map \{ 'escape' : true\(\) \}\)(?:\?[*a])?$	=surrogate escapes
 json-escape-supplementary ^string-join\(parse-json\(.*, map \{ 'escape' : true\(\) \}\)\?\*, '[^']*'\)$	=surrogate escapes
+json-escape-supplementary ^\(-?\d+, parse-json\(.*, map \{ 'escape' : true\(\) \}\)\?\*\)$	=surrogate escapes
 #
 # Owner 2026-12-20: with indent the json output method lays out a map or
 # array by its value; Saxon writes [1 to count(1), 2] on several lines but
@@ -95,3 +96,9 @@ json-indent-layout ^serialize\(.*, map \{ 'method' : 'json', 'indent' : true\(\)
 evaluator-constructor-instance-of ^\((?:\[|array \{ |map \{ ')	=operand error
 saxon-contains-first-substring-before ^\(let \$v0 := \(-3 mod -\(index-of\(\(3, 1, 2\), count\(//a\)\)\[1\], 0\)\[1\]\) return \(if \(contains\(substring-before\(string\(/r/b\), ''\), 'a'\)\) then \$v0 else xs:float\(number\('2024-01-31'\)\)\)\)$	^xs:float NaN \|\| xs:integer 0$
 saxon-contains-substring-before ^//a\[contains\(substring\(xs:string\(true\(\)\), number\(//a\[1\]\), 1\), substring-before\(string\(\(\(1, 'a', 2\.5\)\)\[1\]\), ''\)\)\]$	^node element Q\{\}a 10 \| node element Q\{\}a -2\.5 \| node element Q\{\}a abc \|\| $
+#
+# A map whose values are all empty is a function(xs:integer) as
+# xs:anyAtomicType*. Saxon answers true for map{1:()} but false for
+# map{1:@n} where the element has no attribute n, the same value. Only a
+# map with the value @n against this function type
+saxon-map-function-type ^\(map \{ [^{}]* : @n \} instance of function\(xs:integer\) as xs:anyAtomicType\*\)$	^xs:boolean true \|\| xs:boolean false$

@@ -160,3 +160,15 @@ xs:string false
 # contains(string((for-each(('a', 'b', 'a'), function($x) { string($x) = '1' }))[1]), substring-before('abc', normalize-unicode('')))
 xs:boolean false
 = known saxon-contains-substring-before
+
+# (7, parse-json('[' || string-join(([data(//a), '😀x']?(1 to 2)) ! ('"' || string(.) || '"'), ',') || ']', map { 'escape' : true() })?*)
+xs:integer 7
+xs:string 10
+xs:string -2.5
+xs:string abc
+xs:string \x5CuD83D\x5CuDE00x
+= known json-escape-supplementary
+
+# (map { 'a' : (), 1 : @n } instance of function(xs:integer) as xs:anyAtomicType*)
+xs:boolean false
+= known saxon-map-function-type
