@@ -707,6 +707,88 @@ begin
   Result := PackRoundedTo(Negative, Q, E2, Sticky, False);
 end;
 
+{ PackRounded for a Q below 2^63 that is held in an Int64 (Q >= 0, no
+  rest): the same steps without big integers. }
+function PackRoundedInt64(Negative: Boolean; Q: Int64; E2: Integer): Int64;
+var
+  L, X, P, Drop: Integer;
+  M, T: Int64;
+  Guard, Rest: Boolean;
+begin
+  if Negative then
+    Result := SignMask
+  else
+    Result := 0;
+  { the bit length }
+  L := 0;
+  T := Q;
+  if T >= Int64(1) shl 32 then
+  begin
+    L := 32;
+    T := T shr 32;
+  end;
+  if T >= 65536 then
+  begin
+    Inc(L, 16);
+    T := T shr 16;
+  end;
+  if T >= 256 then
+  begin
+    Inc(L, 8);
+    T := T shr 8;
+  end;
+  while T > 0 do
+  begin
+    Inc(L);
+    T := T shr 1;
+  end;
+  if L = 0 then
+    Exit;
+  { leading bit at 2^X }
+  X := L - 1 + E2;
+  if X > 1023 then
+  begin
+    Result := Result or BitsInfinity;
+    Exit;
+  end;
+  { significant bits to keep: 53, fewer for subnormals }
+  if X >= -1022 then
+    P := 53
+  else
+    P := X + 1022 + 53;
+  if P < 0 then
+    Exit; { below half of the smallest subnormal }
+  Drop := L - P;
+  if Drop <= 0 then
+    M := Q shl (-Drop)
+  else
+  begin
+    { Drop <= 63, as L <= 63 }
+    M := Q shr Drop;
+    Guard := ((Q shr (Drop - 1)) and 1) <> 0;
+    Rest := (Q and ((Int64(1) shl (Drop - 1)) - 1)) <> 0;
+    if Guard and (Rest or ((M and 1) <> 0)) then
+      Inc(M);
+  end;
+  if X >= -1022 then
+  begin
+    if M = 2 * HiddenBit then
+    begin
+      M := HiddenBit;
+      Inc(X);
+      if X > 1023 then
+      begin
+        Result := Result or BitsInfinity;
+        Exit;
+      end;
+    end;
+    Result := Result or ((Int64(X) + 1023) shl 52) or (M - HiddenBit);
+  end
+  else
+    { subnormal; a carry into 2^52 gives the smallest normal number }
+    Result := Result or M;
+end;
+
 { The double nearest to N * 10^E (N > 0 with DigitCount decimal digits),
   with Float the nearest binary32 value. }
 function NearestDouble(Negative: Boolean; const N: TBig; DigitCount, E: Integer; Float: Boolean): Int64;
@@ -806,7 +888,7 @@ const
 function TryParseNumber(const S: TLandrixXmlUtf8; Float: Boolean; out Value: TLandrixXmlDouble): Boolean;
 var
   First, Last, I, DigitCount, FracDigits, ExtraIntDigits, E, Chunk, ChunkLen, J: Integer;
-  ExpValue, ExpLimit, E64: Int64;
+  ExpValue, ExpLimit, E64, Small: Int64;
   Negative, SeenPoint, ExpNegative, AnyDigit, AnyExpDigit, Dropped: Boolean;
   N: TBig;
   C: AnsiChar;
@@ -843,6 +925,7 @@ begin
   { mantissa; up to MaxKeptDigits significant digits go into N in chunks
     of four, later ones only count as integer digits or set Dropped }
   DigitCount := 0;
+  Small := 0;
   FracDigits := 0;
   ExtraIntDigits := 0;
   Dropped := False;
@@ -869,15 +952,23 @@ begin
         if (DigitCount > 0) or (C <> '0') then
         begin
           Inc(DigitCount);
-          Chunk := Chunk * 10 + (Ord(C) - Ord('0'));
-          Inc(ChunkLen);
-          if ChunkLen = 4 then
+          { the first 15 digits in an Int64 (most numbers have no more) }
+          if DigitCount <= 15 then
+            Small := Small * 10 + (Int64(Ord(C)) - Ord('0'))
+          else
           begin
-            N := BigMulSmall(N, 10000);
-            if Chunk <> 0 then
-              N := BigAdd(N, BigFromInt64(Chunk));
-            Chunk := 0;
-            ChunkLen := 0;
+            if DigitCount = 16 then
+              N := BigFromInt64(Small);
+            Chunk := Chunk * 10 + (Ord(C) - Ord('0'));
+            Inc(ChunkLen);
+            if ChunkLen = 4 then
+            begin
+              N := BigMulSmall(N, 10000);
+              if Chunk <> 0 then
+                N := BigAdd(N, BigFromInt64(Chunk));
+              Chunk := 0;
+              ChunkLen := 0;
+            end;
           end;
         end;
         if SeenPoint then
@@ -938,6 +1029,16 @@ begin
   begin
     Value := LandrixXmlDoubleZero(Negative);
     Exit;
+  end;
+  if DigitCount <= 15 then
+  begin
+    { an integer below 10^15 < 2^53 is exact (see NearestDouble) }
+    if not Float and (ExpValue = 0) and (FracDigits = 0) then
+    begin
+      Value.Bits := PackRoundedInt64(Negative, Small, 0);
+      Exit;
+    end;
+    N := BigFromInt64(Small);
   end;
   { |E64| below 2^32; beyond +-10^8 only the sign matters for the range
     checks of NearestDouble (at most 801 digits are kept) }
@@ -1167,9 +1268,9 @@ end;
 function LandrixXmlDoubleAdd(const A, B: TLandrixXmlDouble): TLandrixXmlDouble;
 var
   MA, MB: Int64;
-  EA, EB, E, C: Integer;
+  EA, EB, E, C, D: Integer;
   QA, QB: TBig;
-  NA, NB: Boolean;
+  NA, NB, Small: Boolean;
 begin
   QA := nil;
   QB := nil;
@@ -1207,6 +1308,40 @@ begin
   end;
   Decompose(A.Bits, MA, EA);
   Decompose(B.Bits, MB, EB);
+  { exponents at most 9 apart, or the low bits of the smaller operand
+    zero (two integers below 2^53): both on one exponent below 2^62, the
+    exact sum or difference in an Int64 }
+  D := EA - EB;
+  Small := True;
+  E := EB;
+  if (D >= 0) and (D <= 9) then
+    MA := MA shl D
+  else if (D < 0) and (D >= -9) then
+  begin
+    MB := MB shl (-D);
+    E := EA;
+  end
+  else if (D > 9) and (D <= 52) and ((MB and ((Int64(1) shl D) - 1)) = 0) then
+  begin
+    MB := MB shr D;
+    E := EA;
+  end
+  else if (D < -9) and (D >= -52) and ((MA and ((Int64(1) shl (-D)) - 1)) = 0) then
+    MA := MA shr (-D)
+  else
+    Small := False;
+  if Small then
+  begin
+    if NA = NB then
+      Result.Bits := PackRoundedInt64(NA, MA + MB, E)
+    else if MA = MB then
+      Result.Bits := 0 { x + (-x) = +0 when rounding to nearest }
+    else if MA > MB then
+      Result.Bits := PackRoundedInt64(NA, MA - MB, E)
+    else
+      Result.Bits := PackRoundedInt64(NB, MB - MA, E);
+    Exit;
+  end;
   if EA < EB then
     E := EA
   else

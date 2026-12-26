@@ -3984,13 +3984,13 @@ function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Positio
 var
   N: ^TLandrixXmlXPathAstNode;
   Id: TLandrixXmlXPathFunctionId;
-  ArgCount, I, J, K, Len, Tok, DecimalPrecision: Integer;
+  ArgCount, I, J, K, Len, Tok, DecimalPrecision, First: Integer;
   A, B: TLandrixXmlXPathSequence;
   S, T, R: TLandrixXmlUtf8;
   Item, Acc: TLandrixXmlXPathItem;
   CPs, Map, Trans: TLandrixXmlCodePoints;
   Parts: TLandrixXmlUtf8Array;
-  Start, Stop: TLandrixXmlDouble;
+  Start, Stop, Sum: TLandrixXmlDouble;
   V64: Int64;
   Re: TLandrixXmlRegex;
   Found, HasDouble, HasFloat, Second: Boolean;
@@ -4846,7 +4846,25 @@ begin
             end;
           end;
           Acc := NumericOperand(A.Items[0], Xp20);
-          for I := 1 to A.Count - 1 do
+          First := 1;
+          { an xs:double plus the next xs:double or untypedAtomic values
+            (the attributes and elements of a document): added as
+            Arithmetic adds them, without an item for every sum }
+          if Acc.Kind = xikDouble then
+          begin
+            Sum := ItemDouble(Acc);
+            while (First < A.Count) and (A.Items[First].Kind in [xikDouble, xikUntypedAtomic]) do
+            begin
+              if A.Items[First].Kind = xikDouble then
+                Sum := LandrixXmlDoubleAdd(Sum, ItemDouble(A.Items[First]))
+              else
+                Sum := LandrixXmlDoubleAdd(Sum, ParseDouble(A.Items[First].Text, Xp20));
+              Inc(First);
+            end;
+            if First > 1 then
+              Acc := DoubleItem(Sum);
+          end;
+          for I := First to A.Count - 1 do
           begin
             Item := A.Items[I];
             if not IsNumeric(Item.Kind) and (Item.Kind <> xikUntypedAtomic) then

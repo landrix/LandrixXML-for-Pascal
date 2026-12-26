@@ -1094,7 +1094,7 @@ const
   { the XSLT functions of the fixed part of the function table, by index
     (XfnCurrent ...; index XfnGlobal is the internal global()) }
   XsltFixedFunctions: array[XfnCurrent..XfnFixedCount - 1] of TXsltFunctionInfo = (
-    (Name: 'current'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'current'; Arity: 0; Flags: [xffVolatile, xffStable]; UseWhen: False),
     (Name: 'format-dateTime'; Arity: 2; Flags: []; UseWhen: True),
     (Name: 'format-dateTime'; Arity: 5; Flags: []; UseWhen: True),
     (Name: 'format-date'; Arity: 2; Flags: []; UseWhen: True),

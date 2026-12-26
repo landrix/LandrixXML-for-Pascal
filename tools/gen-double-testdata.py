@@ -336,6 +336,45 @@ def build_cases(seed, count):
     return cases
 
 
+def near_cases(rng, count):
+    """Sums, differences and lexical forms where the library adds and
+    parses in 64-bit integers: exponents up to 60 apart, operands with
+    many zero low bits, near cancellation, ties, 14 to 17 digits."""
+    cases = []
+    for _ in range(count):
+        exp = rng.choice([0, 0, 1, 52, 60, -1022, -1021, -1000, 960, 1023])
+        ma = 2 ** 52 + rng.getrandbits(52)
+        shape = rng.random()
+        if shape < 0.3:
+            mb = 2 ** 52 + rng.getrandbits(52)
+        elif shape < 0.6:
+            mb = (2 ** 52 + rng.getrandbits(52)) >> (z := rng.randint(1, 52)) << z
+        elif shape < 0.8:
+            mb = ma ^ rng.choice([0, 1, 2, 3, 2 ** 51])
+        else:
+            mb = rng.choice([2 ** 52, 2 ** 52 + 1, 2 ** 53 - 1])
+        d = rng.choice([0, 0, 1, 2, 8, 9, 10, 11, rng.randint(0, 60), 51, 52, 53, 54])
+        a = math.ldexp(ma, exp - 52)
+        b = math.ldexp(mb, max(exp - d, -1074) - 52)
+        if rng.random() < 0.5:
+            a, b = b, a
+        a = rng.choice([a, -a])
+        b = rng.choice([b, -b])
+        cases.append(("add", hexbits(a), hexbits(b), hexbits(a + b)))
+        cases.append(("sub", hexbits(a), hexbits(b), hexbits(a - b)))
+        digits = rng.choice("123456789") + "".join(rng.choice("0123456789") for _ in range(rng.randint(13, 16)))
+        if rng.random() < 0.3:
+            digits = digits[0] + rng.choice("09") * (len(digits) - 1)
+        text = rng.choice(["", "-", "+"]) + rng.choice(["", "0", "000"]) + digits
+        if rng.random() < 0.5:
+            k = rng.randint(1, 16)
+            text = text[:-k] + "." + text[-k:] if len(text) > k + 1 else text + "."
+        text += rng.choice(["", "", "", "e0", "E1", "e-3", "e22"])
+        v = parse(text)
+        cases.append(("parse", text, "-", "error" if v is None else hexbits(v)))
+    return cases
+
+
 def xq_string(s):
     return '"' + s.replace("&", "&amp;").replace('"', '""') + '"'
 
@@ -447,6 +486,7 @@ def main():
         ap.error("--java and --saxon go together")
     saxonjar.check(args.saxon)
     cases = build_cases(args.seed, args.count)
+    cases += near_cases(random.Random(args.seed), args.count)
     if args.java and args.saxon:
         check_with_saxon(cases, args.java, args.saxon)
     os.makedirs(OUT, exist_ok=True)

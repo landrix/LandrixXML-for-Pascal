@@ -86,7 +86,9 @@ end;
   uses the lexical forms of XML Schema 1.0, which has no "+INF". }
 function ParseDouble(const S: TLandrixXmlUtf8; Xp20: Boolean): TLandrixXmlDouble;
 begin
-  if not LandrixXmlDoubleTryParse(Trimmed(S), Result) or (Xp20 and (Trimmed(S) = '+INF')) then
+  { the parser skips the white space around the number itself }
+  if not LandrixXmlDoubleTryParse(S, Result) or
+    (Xp20 and LandrixXmlDoubleIsInfinite(Result) and (Trimmed(S) = '+INF')) then
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:double');
 end;
 

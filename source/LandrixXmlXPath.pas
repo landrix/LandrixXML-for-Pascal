@@ -235,8 +235,12 @@ type
     a function: xffNoLookup, static calls and named function references
     only (fn:function-lookup does not find it); xffLookupOnly,
     fn:function-lookup only (FindFunction does not find it). A function
-    with one of them may share its name with another one. }
-  TLandrixXmlXPathFunctionFlag = (xffFocus, xffVolatile, xffNoLookup, xffLookupOnly);
+    with one of them may share its name with another one. xffStable
+    beside xffVolatile: the function only reads the dynamic context (the
+    current item of XSLT), so while one expression is being evaluated
+    every call at the same place gives the same value; the evaluator
+    keeps a value of it only within one step or predicate. }
+  TLandrixXmlXPathFunctionFlag = (xffFocus, xffVolatile, xffNoLookup, xffLookupOnly, xffStable);
   TLandrixXmlXPathFunctionFlags = set of TLandrixXmlXPathFunctionFlag;
 
   TLandrixXmlXPathAstNode = record

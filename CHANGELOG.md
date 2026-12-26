@@ -245,6 +245,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `preceding::x`) sorted its nodes into document order although they
   only had to be turned round: `count(preceding-sibling::x)` for each
   of 4,000 siblings takes 1.2 s instead of 4.2 s.
+- The sibling idioms of XSLT 1.0 stylesheets, a count or sum over the
+  preceding or following siblings of every element, cost 2.5 to 5.5
+  microseconds per sibling visited, now 0.3 to 0.6. The name of a step
+  is no longer looked up for every element it starts from, a predicate that
+  compares an attribute with a value that does not depend on the context
+  item (`[@t = 'a']`, `[@t = current()/@t]`) no longer evaluates that
+  value for every sibling, and most xs:double sums and the parsing of
+  numbers of up to 15 digits use 64-bit integers. For each of 4,000 siblings:
+  `sum(preceding-sibling::x/@a)` 4.7 s instead of 20 s,
+  `count(preceding-sibling::x[@t = 'a'])` 2.3 s instead of 25 s,
+  `count(following-sibling::x[@t = current()/@t])` 2.3 s instead of 44 s.
 
 ## Releases
 

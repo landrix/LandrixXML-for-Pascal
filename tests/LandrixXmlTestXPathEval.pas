@@ -5425,11 +5425,11 @@ begin
     CheckEqualsStr('20', Run('let $fn := function-lookup(QName(''urn:h'', ''counter''), 0) ' +
       'return count(/r/b[@k = f:apply($fn)])'), 'a volatile function from function-lookup');
     CheckEquals(20, Host.Calls, 'the function from function-lookup once per child');
-    { a key the index cannot answer (a number): evaluated once per child,
-      the first evaluation for the first child }
+    { a key the index cannot answer (a number): evaluated for the first
+      child and once more for all the others }
     Host.Calls := 0;
     CheckEqualsStr('1', Run('for $i in 1 return count(/r/b[@k = h:echo($i)])'), 'a numeric key');
-    CheckEquals(20, Host.Calls, 'a numeric key once per child');
+    CheckEquals(2, Host.Calls, 'a numeric key: not once per child');
     { a key that makes no tree is indexed: evaluated once per step (h:echo
       of a local variable is kept by nothing else) }
     Host.Calls := 0;
@@ -5437,11 +5437,12 @@ begin
       'string(count(/r/a[@id = h:echo($i)])), '' '')'), 'a plain key');
     CheckEquals(2, Host.Calls, 'indexed');
     { one that made a tree once (a lazy variable read first there): the
-      first step as without the index, the next one indexed }
+      first step without the index (as for a numeric key), the next one
+      indexed }
     Host.Calls := 0;
     CheckEqualsStr('20 0', Run('let $p := parse-xml(''<p>d</p>'')/p return string-join(for $i in (2, 3) return ' +
       'string(count(/r/a[@id = h:echo(concat($p, $i))])), '' '')'), 'a key that made a tree once');
-    CheckEquals(21, Host.Calls, 'indexed from the second step on');
+    CheckEquals(3, Host.Calls, 'indexed from the second step on');
   finally
     Expr.Free;
     Evaluator.Free;
