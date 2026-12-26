@@ -141,3 +141,18 @@ error internal
 # (2.5 le min(()))
 error internal
 = saxon-internal
+
+# //a[contains(normalize-unicode('a'), substring-before('abc', ''))]
+= known saxon-contains-substring-before
+
+# string-join(parse-json('[' || string-join((tokenize('😀x', ' ')) ! ('"' || string(.) || '"'), ',') || ']', map { 'escape' : true() })?*, ', ')
+xs:string \x5CuD83D\x5CuDE00x
+= known json-escape-supplementary
+
+# (if (contains(' x  y ', substring-before('10', ''))) then --1 else (xs:double('INF') * -xs:double('NaN')))
+xs:double NaN
+= known saxon-contains-substring-before
+
+# string-join(Q{http://www.w3.org/2005/xpath-functions/map}merge((map { 'a' : Q{http://www.w3.org/2005/xpath-functions/map}contains(Q{http://www.w3.org/2005/xpath-functions/map}remove(map { 1 : tokenize('a b c', ' '), 'b' : 2 }, 1e3), 2.0) }, map { 'a' : string(100), 'b' : 1 }), map { 'duplicates' : 'combine' })?a, '')
+xs:string false
+= known saxon-join-combined-values

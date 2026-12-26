@@ -32,6 +32,15 @@ saxon-contains-substring-before contains\((?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()
 # substring-before() that gives a zero-length string as B is true, also in
 # the empty string; S on its own is right there
 saxon-contains-substring-after contains\(.*, substring-after\([^()]*, substring-before\(	^xs:boolean false \|\| xs:boolean true$
+# Saxon: string-join() over the two values map:merge() combined under one key
+# joins the first one only (count() of them is 2 there), only this one
+# expression the fuzzer found
+saxon-join-combined-values ^string\-join\(Q\{http://www\.w3\.org/2005/xpath\-functions/map\}merge\(\(map \{ 'a' : Q\{http://www\.w3\.org/2005/xpath\-functions/map\}contains\(Q\{http://www\.w3\.org/2005/xpath\-functions/map\}remove\(map \{ 1 : tokenize\('a b c', ' '\), 'b' : 2 \}, 1e3\), 2\.0\) \}, map \{ 'a' : string\(100\), 'b' : 1 \}\), map \{ 'duplicates' : 'combine' \}\)\?a, ''\)$	^xs:string false100 \|\| xs:string false$
+# The defect saxon-contains-substring-before above as the condition of a
+# predicate (no node there) and of an if (its else branch there), only
+# these two expressions the fuzzer found
+saxon-contains-substring-before ^//a\[contains\(normalize-unicode\('a'\), substring-before\('abc', ''\)\)\]$	^node element Q\{\}a 10 \| node element Q\{\}a -2\.5 \| node element Q\{\}a abc \|\| $
+saxon-contains-substring-before ^\(if \(contains\(' x  y ', substring-before\('10', ''\)\)\) then --1 else \(xs:double\('INF'\) \* -xs:double\('NaN'\)\)\)$	^xs:integer 1 \|\| xs:double NaN$
 # Saxon's optimizer: contains() whose first argument is a substring-before()
 # with a zero-length second argument is true (the empty string contains
 # only the empty string)
@@ -55,6 +64,7 @@ saxon-arith-atomized-array ^tokenize\(string\(\(\(Q\{http://www\.w3\.org/2005/xp
 # tests/data/xpath/json/ours.txt). Only parse-json with escape true, and
 # only when the items are the same once Saxon's escaped pairs are read back
 json-escape-supplementary ^parse-json\(.*, map \{ 'escape' : true\(\) \}\)(?:\?[*a])?$	=surrogate escapes
+json-escape-supplementary ^string-join\(parse-json\(.*, map \{ 'escape' : true\(\) \}\)\?\*, '[^']*'\)$	=surrogate escapes
 #
 # Owner 2026-12-20: with indent the json output method lays out a map or
 # array by its value; Saxon writes [1 to count(1), 2] on several lines but
