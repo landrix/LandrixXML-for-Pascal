@@ -785,6 +785,21 @@ begin
     Result := Result + '#' + T.Fragment;
 end;
 
+{ The URI doc() and the text functions look for: a relative Href against
+  the static base URI Base if that is absolute and hierarchical (F&O 3.1
+  14.6 and 14.8), else, and an invalid Href, as written }
+function HrefAgainst(const Href, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  B: TUriParts;
+begin
+  Result := Href;
+  if (Base = '') or SplitUri(Href).HasScheme or not UriResolvable(Href) or not UriResolvable(Base) then
+    Exit;
+  B := SplitUri(Base);
+  if B.HasScheme and (B.HasAuthority or (Copy(B.Path, 1, 1) = '/')) then
+    Result := ResolveUriReference(Href, Base);
+end;
+
 { Relative resolved against Base when both are relative paths (no
   scheme, no authority, not from the root), as java.net.URI does: the
   base path up to its last "/" and Relative's path, "." and empty
@@ -5412,7 +5427,8 @@ begin
       end;
     xfnDoc, xfnDocAvailable:
       begin
-        { a URI AddDocument knows, as document() }
+        { a URI AddDocument knows, a relative one resolved against the
+          static base URI if there is one }
         Found := OptStr(0, Item);
         if Found then
         begin
@@ -5426,7 +5442,10 @@ begin
         end;
         I := -1;
         if Found then
+        begin
+          S := HrefAgainst(S, FExpr.BaseUri);
           I := DocumentNode(S);
+        end;
         if Id = xfnDocAvailable then
           Result := BooleanSeq(I >= 0)
         else if Found then

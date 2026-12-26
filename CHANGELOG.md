@@ -59,8 +59,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ignored with a format token. Cases `format-ampm-width` and
   `format-zone-name`.
 
+- XSLT: `node-set()` of EXSLT (`http://exslt.org/common`) and MSXML
+  (`urn:schemas-microsoft-com:xslt`), which stylesheets for XSLT 1.0
+  call on a temporary tree. It gives its argument.
+- `TLandrixXmlXPathTree.Clear`.
+
 ### Changed
 
+- XSLT: a string given to the transformer or the stylesheet
+  (`SetParameter`, `SetInitialTemplateParameter`, `AddFunctionArgument`,
+  `SetStaticParameter`) must be UTF-8 (`xecInvalidUnicode`) of
+  characters XML allows (`xecInvalidArgument`). A form feed went into
+  the result as `&#xc;`, which no XML parser reads.
+- XPath: `fn:doc`, `fn:doc-available`, `fn:unparsed-text`,
+  `fn:unparsed-text-lines`, `fn:unparsed-text-available` and
+  `fn:json-doc` resolve a relative URI against
+  `TLandrixXmlXPathStaticContext.BaseUri` if that is set to an absolute
+  URI, before they look it up among the documents and text resources
+  added to the evaluator. Without a base URI it counts as written, as
+  before.
+- Schematron rule files: a function with two results and a missing or
+  empty attribute the format needs (such as a `let` without `name`) are
+  `xecSchema`.
 - XPath and XSLT, faster on large documents:
   - `map:merge` with a few entries before a large map, as in
     `fold-left(..., map{}, function($m, $i) { map:merge((map:entry(...),
@@ -128,6 +148,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT: `TransformToTree` left a half built target tree after an error;
+  it holds only the document node now.
+- XSLT: the base URI and `document-uri()` of a file whose name has a
+  space, read by `doc()` or `document()` through a relative reference,
+  have `%20`.
 - XSLT: `key()` compared integers and decimals as `xs:double`, so with
   `use="xs:integer(.)"` numbers of more than 15 digits that differ only
   at the end (an SSCC) were found for each other. Two integers or

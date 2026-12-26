@@ -857,6 +857,16 @@ var
   Expr: TLandrixXmlXPathExpression;
   Value: TLandrixXmlXPathSequence;
   Ok: Boolean;
+
+  { the URI the evaluator looks for: a relative one against the static
+    base URI }
+  function Known(const Uri: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  begin
+    Result := Uri;
+    if C.BaseUri <> '' then
+      Result := LandrixXmlXPathResolveUri(Uri, C.BaseUri);
+  end;
+
 begin
   Slots := nil;
   ContextNode := -1;
@@ -902,9 +912,10 @@ begin
         'namespace-uri-from-QName($i), ''}'', local-name-from-QName($i))'));
       R.Evaluator := TLandrixXmlXPathEvaluator.Create(R.Main);
       for I := 0 to Integer(R.Trees.Count) - 1 do
-        R.Evaluator.AddDocument(R.TreeUris[I], TLandrixXmlXPathTree(R.Trees[I]));
+        R.Evaluator.AddDocument(Known(R.TreeUris[I]), TLandrixXmlXPathTree(R.Trees[I]));
       for I := 0 to Integer(Length(C.ResourceUris)) - 1 do
-        R.Evaluator.AddTextResource(C.ResourceUris[I], FileBytes(C.ResourceFiles[I]), C.ResourceEncodings[I]);
+        R.Evaluator.AddTextResource(Known(C.ResourceUris[I]), FileBytes(C.ResourceFiles[I]),
+          C.ResourceEncodings[I]);
       R.Evaluator.SetGlobalCount(R.Context.VariableCount);
       for I := 0 to Integer(Length(C.VarNames)) - 1 do
         R.Evaluator.BindValue(R.Context.DeclareVariable(C.VarNames[I]), LandrixXmlXPathNodeItem(Slots[I]));

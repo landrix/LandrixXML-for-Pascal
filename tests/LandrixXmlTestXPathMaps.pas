@@ -1958,11 +1958,14 @@ end;
 procedure TestTextResources;
 var
   F: TFixture;
+  Doc: TLandrixXmlXPathTree;
   T: TLandrixXmlUtf8;
   Code: string;
 begin
   F := TFixture.Create;
+  Doc := TLandrixXmlXPathTree.Create;
   try
+    Doc.LoadFromUtf8(U('<d/>'));
     CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''r.txt'')', nil), 'empty catalog');
     CheckEqualsStr('false', F.Text('unparsed-text-available(''r.txt'')', nil), 'not available');
     F.Evaluator.AddTextResource(U('r.txt'), U('one'));
@@ -1985,6 +1988,24 @@ begin
     CheckEqualsStr('2', F.Text('json-doc(''j.json'')?a?2', nil), 'json-doc');
     CheckEqualsStr('1', F.Text('count(unparsed-text-lines(''j.json''))', nil), 'one line');
     CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''file:///etc/hostname'')', nil), 'no file access');
+    { a relative URI against the static base URI, if there is one }
+    F.Context.BaseUri := U('http://h.org/p/q.xq');
+    CheckEqualsStr('error FOUT1170', F.Text('unparsed-text(''r.txt'')', nil), 'resolved, not as written');
+    F.Evaluator.AddTextResource(U('http://h.org/p/r.txt'), U('absolute'));
+    CheckEqualsStr('absolute', F.Text('unparsed-text(''r.txt'')', nil), 'the resolved URI');
+    CheckEqualsStr('absolute', F.Text('unparsed-text-lines(''../p/r.txt'')', nil), 'a relative path');
+    CheckEqualsStr('absolute', F.Text('unparsed-text(''http://h.org/p/r.txt'')', nil), 'an absolute URI');
+    F.Evaluator.AddTextResource(U('http://h.org/p/j.json'), U('[7]'));
+    CheckEqualsStr('7', F.Text('json-doc(''j.json'')?1', nil), 'json-doc');
+    F.Evaluator.AddDocument(U('http://h.org/p/d.xml'), Doc);
+    CheckEqualsStr('true', F.Text('doc-available(''d.xml'') and doc(''d.xml'') is doc(''http://h.org/p/d.xml'')', nil),
+      'doc');
+    CheckEqualsStr('absolute absolute 7 true true true', F.Text('string-join((unparsed-text#1(''r.txt''), unparsed-text-lines#1(''r.txt''), ' +
+      'json-doc#1(''j.json'')?1, unparsed-text-available#1(''r.txt''), doc-available#1(''d.xml''), ' +
+      'doc#1(''d.xml'') is doc(''d.xml'')) ! string(), '' '')', nil), 'function references');
+    F.Context.BaseUri := U('rel/');
+    CheckEqualsStr('two', F.Text('unparsed-text(''r.txt'')', nil), 'a base URI that is not absolute');
+    F.Context.BaseUri := '';
     { a query is part of the URI; a fragment or an invalid URI is no
       resource, also when the catalog has it }
     F.Evaluator.AddTextResource(U('q.json?v=2'), U('[5]'));
@@ -2043,6 +2064,7 @@ begin
     Check(not LandrixXmlXPathTextUriOk(U('a[b]')), 'brackets in a path');
   finally
     F.Free;
+    Doc.Free;
   end;
 end;
 

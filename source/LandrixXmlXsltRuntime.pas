@@ -3110,7 +3110,9 @@ const
     'function(xs:string) as item()*',
     'function() as item()*',
     'function(xs:string) as item()*',
-    'function() as xs:anyAtomicType*');
+    'function() as xs:anyAtomicType*',
+    'function(item()*) as item()*',
+    'function(item()*) as item()*');
   { the same for the functions of each module (doc, document and the
     others resolve against its base URI) }
   XsltModuleSignatures: array[0..XfnPerModule - 1] of string = (
@@ -3906,7 +3908,7 @@ begin
     sequence of copy-of() and snapshot() }
   for I := 0 to Integer(High(A)) do
     if not (((Def.Tag = XfnKey2) or (Def.Tag = XfnKey3)) and (I = 1)) and (Def.Tag <> XfnCopyOf1) and
-      (Def.Tag <> XfnSnapshot1) then
+      (Def.Tag <> XfnSnapshot1) and (Def.Tag < XfnExslNodeSet) then
       A[I] := FirstOf(A[I]);
   case Def.Tag of
     XfnKey2, XfnKey3:
@@ -4066,6 +4068,9 @@ begin
       Result := UnparsedEntity(Def.Tag, Args, Focus);
     XfnAccumulatorBefore, XfnAccumulatorAfter:
       Result := AccumulatorFunction(Def.Tag = XfnAccumulatorAfter, Args[0], Focus);
+    XfnExslNodeSet, XfnMsxslNodeSet:
+      if High(Args) >= 0 then
+        Result := Args[0];
     XfnCurrentMergeGroup0:
       Result := MergeGroup(Evaluator, False, LandrixXmlXPathEmpty);
     XfnCurrentMergeGroup1:

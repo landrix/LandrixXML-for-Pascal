@@ -343,7 +343,9 @@ type
     constructor Create(Stylesheet: TLandrixXmlXsltStylesheet);
     destructor Destroy; override;
     { a string parameter: an xs:untypedAtomic value (converted to the
-      declared type as Saxon's command line does) }
+      declared type as Saxon's command line does). Here and in the other
+      routines that take a string: invalid UTF-8 is xecInvalidUnicode, a
+      character XML does not allow xecInvalidArgument }
     procedure SetParameter(const Name, Value: TLandrixXmlUtf8);
     { a document: the tree's document node; the tree is not owned }
     procedure SetParameterTree(const Name: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
@@ -756,6 +758,11 @@ begin
   FileName := LandrixXmlXsltUriToFileName(Uri);
   if (FileName = '') or not FileExists(FileName) then
     Exit;
+  { the base URI and document-uri() of a file whose name has a space }
+  if Kind = xrkDocument then
+    for I := Length(Uri) downto 1 do
+      if Uri[I] = ' ' then
+        Uri := Copy(Uri, 1, I - 1) + '%20' + Copy(Uri, I + 1, MaxInt);
   Content := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
   Result := True;
 end;
@@ -897,12 +904,32 @@ begin
     LandrixXmlUtf8ToString(PackageName) + ' version ' + LandrixXmlUtf8ToString(PackageVersion));
 end;
 
+{ a string the caller supplies (Kind 0): UTF-8 of characters XML allows,
+  as it may go into a result (a form feed would make one no XML parser
+  reads); the XPath expressions are checked when they are compiled }
+procedure CheckSuppliedText(Kind: Integer; const Value: TLandrixXmlUtf8);
+var
+  I, Bad: Integer;
+begin
+  if Kind <> 0 then
+    Exit;
+  if not LandrixXmlValidateUtf8(Value, Bad) then
+    raise ELandrixXmlError.CreateAt(xecInvalidUnicode, 'XSLT: a parameter value: invalid UTF-8 byte sequence', 0, 0,
+      Bad);
+  for I := 1 to Length(Value) do
+    if (Value[I] < ' ') and not (Value[I] in [#9, #10, #13]) or
+      (Value[I] = #$EF) and (Value[I + 1] = #$BF) and (Value[I + 2] in [#$BE, #$BF]) then
+      raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: a parameter value has a character XML does ' +
+        'not allow (byte ' + IntToStr(I) + ')');
+end;
+
 procedure TLandrixXmlXsltPackageLibrary.SetStatic(const PackageName, PackageVersion, Name: TLandrixXmlUtf8;
   Kind: Integer; const Value: TLandrixXmlUtf8);
 var
   P, I: Integer;
   N: TLandrixXmlUtf8;
 begin
+  CheckSuppliedText(Kind, Value);
   P := IndexOfPackage(PackageName, PackageVersion);
   N := LandrixXmlXsltClark(Name);
   if N = '' then
@@ -1057,6 +1084,7 @@ var
   I: Integer;
   N: TLandrixXmlUtf8;
 begin
+  CheckSuppliedText(Kind, Value);
   CheckUnloaded;
   N := LandrixXmlXsltClark(Name);
   if N = '' then
@@ -1260,6 +1288,7 @@ procedure TLandrixXmlXsltTransformer.SetParam(const Name: TLandrixXmlUtf8; Kind:
 var
   N: TLandrixXmlUtf8;
 begin
+  CheckSuppliedText(Kind, Value);
   N := SuppliedName(Name);
   if (FStylesheet.Compiled <> nil) and XsltIsStaticParameter(FStylesheet.Compiled, N) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: ' + LandrixXmlUtf8ToString(N) +
@@ -1291,6 +1320,7 @@ end;
 procedure TLandrixXmlXsltTransformer.SetTemplateParam(const Name: TLandrixXmlUtf8; Kind: Integer;
   const Value: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree; Tunnel: Boolean);
 begin
+  CheckSuppliedText(Kind, Value);
   PutSupplied(FTemplateParams, SuppliedValue(SuppliedName(Name), Kind, Value, Tree, Tunnel));
 end;
 
@@ -1335,6 +1365,7 @@ procedure TLandrixXmlXsltTransformer.AddArgument(Kind: Integer; const Value: TLa
 var
   N: Integer;
 begin
+  CheckSuppliedText(Kind, Value);
   N := Integer(Length(FFunctionArgs));
   SetLength(FFunctionArgs, N + 1);
   FFunctionArgs[N] := SuppliedValue('', Kind, Value, Tree, False);
@@ -1561,7 +1592,13 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: TransformToTree needs a target tree');
   if Target = Source then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XSLT: the target tree cannot be the source tree');
-  Run(Source, Target, Props, False, False);
+  try
+    Run(Source, Target, Props, False, False);
+  except
+    { no half of a result: the document node alone }
+    Target.Clear;
+    raise;
+  end;
   Props.Free;
 end;
 

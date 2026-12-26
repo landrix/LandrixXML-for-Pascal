@@ -1,5 +1,5 @@
 # QT3 baseline: the cases of the profile that pass (or give another error code)
-# profile saxon, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 4; written by tools/run-qt3.py --update-baseline
+# profile saxon, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 5; written by tools/run-qt3.py --update-baseline
 app-FunctxFn/functx-fn-QName-1 pass
 app-FunctxFn/functx-fn-QName-2 pass
 app-FunctxFn/functx-fn-QName-3 pass
@@ -4581,7 +4581,9 @@ fn-json-to-xml/json-to-xml-032 pass
 fn-json-to-xml/json-to-xml-033 pass
 fn-json-to-xml/json-to-xml-034 pass
 fn-json-to-xml/json-to-xml-035 pass
+fn-json-to-xml/json-to-xml-039 pass
 fn-json-to-xml/json-to-xml-041 pass
+fn-json-to-xml/json-to-xml-043 pass
 fn-json-to-xml/json-to-xml-048 pass
 fn-json-to-xml/json-to-xml-049 pass
 fn-json-to-xml/json-to-xml-error-001 pass
@@ -9166,8 +9168,12 @@ fn-unparsed-text-available/fn-unparsed-text-available-023 pass
 fn-unparsed-text-available/fn-unparsed-text-available-024 pass
 fn-unparsed-text-available/fn-unparsed-text-available-025 pass
 fn-unparsed-text-available/fn-unparsed-text-available-026 pass
+fn-unparsed-text-available/fn-unparsed-text-available-027 pass
+fn-unparsed-text-available/fn-unparsed-text-available-028 pass
 fn-unparsed-text-available/fn-unparsed-text-available-029 pass
 fn-unparsed-text-available/fn-unparsed-text-available-030 pass
+fn-unparsed-text-available/fn-unparsed-text-available-031 pass
+fn-unparsed-text-available/fn-unparsed-text-available-032 pass
 fn-unparsed-text-available/fn-unparsed-text-available-033 pass
 fn-unparsed-text-available/fn-unparsed-text-available-034 pass
 fn-unparsed-text-available/fn-unparsed-text-available-035 pass
@@ -9213,8 +9219,12 @@ fn-unparsed-text-lines/fn-unparsed-text-lines-023 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-024 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-025 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-026 pass
+fn-unparsed-text-lines/fn-unparsed-text-lines-027 pass
+fn-unparsed-text-lines/fn-unparsed-text-lines-028 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-029 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-030 pass
+fn-unparsed-text-lines/fn-unparsed-text-lines-031 pass
+fn-unparsed-text-lines/fn-unparsed-text-lines-032 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-033 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-034 pass
 fn-unparsed-text-lines/fn-unparsed-text-lines-035 pass
@@ -9261,8 +9271,12 @@ fn-unparsed-text/fn-unparsed-text-023 pass
 fn-unparsed-text/fn-unparsed-text-024 pass
 fn-unparsed-text/fn-unparsed-text-025 pass
 fn-unparsed-text/fn-unparsed-text-026 pass
+fn-unparsed-text/fn-unparsed-text-027 pass
+fn-unparsed-text/fn-unparsed-text-028 pass
 fn-unparsed-text/fn-unparsed-text-029 pass
 fn-unparsed-text/fn-unparsed-text-030 pass
+fn-unparsed-text/fn-unparsed-text-031 pass
+fn-unparsed-text/fn-unparsed-text-032 pass
 fn-unparsed-text/fn-unparsed-text-033 pass
 fn-unparsed-text/fn-unparsed-text-034 pass
 fn-unparsed-text/fn-unparsed-text-035 pass

@@ -51,6 +51,9 @@ const
   XsltErrorNamespace = LandrixXmlXPathErrorNamespace;
   { the namespace of the functions the runtime adds (global) }
   XsltInternalNamespace = 'urn:landrix:xslt-internal';
+  { the namespaces of node-set() }
+  ExslCommonNamespace = 'http://exslt.org/common';
+  MsxslNamespace = 'urn:schemas-microsoft-com:xslt';
 
   { the fixed functions, in this order in every static context }
   XfnGlobal = 0;
@@ -105,7 +108,12 @@ const
   XfnCurrentMergeGroup0 = 35;
   XfnCurrentMergeGroup1 = 36;
   XfnCurrentMergeKey = 37;
-  XfnFixedCount = 38;
+  { exsl:node-set#1 and msxsl:node-set#1, which stylesheets for XSLT 1.0
+    call on a temporary tree: their argument (Saxon: its first item.
+    Saxon difference: exsl-node-set-several) }
+  XfnExslNodeSet = 38;
+  XfnMsxslNodeSet = 39;
+  XfnFixedCount = 40;
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
     document#2, static-base-uri#0, resolve-uri#1, unparsed-text#1/#2,
@@ -1132,7 +1140,9 @@ const
     (Name: 'accumulator-after'; Arity: 1; Flags: [xffFocus]; UseWhen: False),
     (Name: 'current-merge-group'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
     (Name: 'current-merge-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
-    (Name: 'current-merge-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False));
+    (Name: 'current-merge-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'node-set'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'node-set'; Arity: 1; Flags: []; UseWhen: True));
   { the XSLT functions of the part per static base URI, by index (XfnDoc
     ...) }
   XsltModuleFunctions: array[0..XfnPerModule - 1] of TXsltFunctionInfo = (
@@ -1153,6 +1163,17 @@ const
       value at every call: as the built-in json-doc, no value kept and no
       key index (a fallback that makes nodes is found anyway) }
     (Name: 'json-doc'; Arity: 2; Flags: [xffVolatile]; UseWhen: True));
+
+{ the namespace of the fixed function I }
+function XsltFixedFunctionUri(I: Integer): TLandrixXmlUtf8;
+begin
+  if I = XfnExslNodeSet then
+    Result := ExslCommonNamespace
+  else if I = XfnMsxslNodeSet then
+    Result := MsxslNamespace
+  else
+    Result := LandrixXmlXPathFunctionNamespace;
+end;
 
 { --- the XSLT elements ------------------------------------------------------- }
 
@@ -3751,7 +3772,7 @@ procedure TCompiler.StartUseWhen;
 const
   { the signatures of the functions below as function items (as at run
     time, see XsltSignatures), by tag }
-  Signatures: array[0..9] of string = (
+  Signatures: array[0..11] of string = (
     'function(xs:string) as xs:string',
     'function(xs:string) as xs:boolean',
     'function(xs:string, xs:integer) as xs:boolean',
@@ -3761,7 +3782,9 @@ const
     'function(xs:string) as xs:boolean',
     'function() as xs:QName*',
     'function() as xs:string',
-    'function(node()?) as xs:string');
+    'function(node()?) as xs:string',
+    'function(item()*) as item()*',
+    'function(item()*) as item()*');
 var
   Ctx: TLandrixXmlXPathStaticContext;
   I, J, N: Integer;
@@ -3860,6 +3883,8 @@ begin
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'available-system-properties', 0);
     Ctx.SetFunctionFlags(Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 0), [xffFocus]);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 1);
+    Ctx.DeclareFunction(ExslCommonNamespace, 'node-set', 1);
+    Ctx.DeclareFunction(MsxslNamespace, 'node-set', 1);
     Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
     FUseWhenModule := M;
     FUseWhenBase := StaticBase(M, E);
@@ -4282,6 +4307,12 @@ begin
     7:
       begin
         Result := XsltAvailableSystemProperties;
+        Exit;
+      end;
+    10, 11:
+      begin
+        { node-set() }
+        Result := Arg0;
         Exit;
       end;
     8, 9:
@@ -5605,6 +5636,18 @@ begin
     Result := (All.FunctionModules[I] >= 0) and (All.FunctionNames[I] <> 'document');
 end;
 
+{ whether a stylesheet function has the name and arity of function I }
+function OwnFunction(All: TXsltCompiled; I: Integer): Boolean;
+var
+  J: Integer;
+begin
+  Result := False;
+  for J := All.UserFunctionBase to Integer(Length(All.FunctionNames)) - 1 do
+    if (All.FunctionNames[J] = All.FunctionNames[I]) and (All.FunctionUris[J] = All.FunctionUris[I]) and
+      (All.FunctionArities[J] = All.FunctionArities[I]) then
+      Result := True;
+end;
+
 { The name and flags function I of the function table has in a static
   context of the package whose per-module functions are those of the
   base index Base; Original: the function xsl:original stands for (-1
@@ -5633,6 +5676,9 @@ begin
   else if FStaticSelect and not StaticFunction(FAll, I) then
     Hidden := True
   else if (FAll.FunctionModules[I] >= 0) and (FAll.FunctionModules[I] <> Base) then
+    Hidden := True
+  else if ((I = XfnExslNodeSet) or (I = XfnMsxslNodeSet)) and OwnFunction(FAll, I) then
+    { the stylesheet has a function of this name }
     Hidden := True
   else if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[I] then
   begin
@@ -7304,7 +7350,7 @@ begin
     if (I >= XfnCurrent) and (I < XfnFixedCount) then
       LookupOnly := not ((I >= XfnFormatDateTime2) and (I <= XfnFormatTime5) or (I = XfnGenerateId0) or
         (I = XfnGenerateId1) or (I = XfnFormatNumber2) or (I = XfnFormatNumber3) or
-        (I >= XfnCopyOf0) and (I <= XfnSnapshot1))
+        (I >= XfnCopyOf0) and (I <= XfnSnapshot1) or (I >= XfnExslNodeSet))
     else if (I >= XfnFixedCount) and (I < FAll.UserFunctionBase) and (FAll.FunctionModules[I] = FAll.EvaluateBlock) then
     begin
       K := (I - XfnFixedCount) mod XfnPerModule;
@@ -9539,14 +9585,16 @@ begin
   begin
     { a static expression: the XSLT functions of the tables (also where the XPath
       units have a function of the name: current, document) }
-    if Uri = LandrixXmlXPathFunctionNamespace then
+    if (Uri = LandrixXmlXPathFunctionNamespace) or (Uri = ExslCommonNamespace) or (Uri = MsxslNamespace) then
     begin
       Named := False;
       Listed := False;
       for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
-        Check(XsltFixedFunctions[I]);
-      for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
-        Check(XsltModuleFunctions[I]);
+        if XsltFixedFunctionUri(I) = Uri then
+          Check(XsltFixedFunctions[I]);
+      if Uri = LandrixXmlXPathFunctionNamespace then
+        for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
+          Check(XsltModuleFunctions[I]);
       if Named then
       begin
         Result := Listed;
@@ -11947,7 +11995,7 @@ begin
     F := 0;
     Add(XsltInternalNamespace, 'global', 1, [], -1);
     for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
-      Add(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(XsltFixedFunctions[I].Name),
+      Add(XsltFixedFunctionUri(I), LandrixXmlStringToUtf8(XsltFixedFunctions[I].Name),
         XsltFixedFunctions[I].Arity, XsltFixedFunctions[I].Flags, -1);
     SetLength(FAll.ModuleUris, Blocks);
     SetLength(FAll.ModuleParts, Blocks);

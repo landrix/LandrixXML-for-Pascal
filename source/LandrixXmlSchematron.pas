@@ -918,14 +918,16 @@ var
   end;
 
   { What the format has below an element of a kind: its element children
-    and its attributes (names between spaces) and whether it holds text.
+    and its attributes (names between spaces; Required: those it must have
+    and that are not empty) and whether it holds text.
     The kinds are the element names, but a let of a rule is 'rule-let'
     (no line) and assert and report are 'check'. This is what the
     compiler unit and tools/sch-compile.py write, nothing more. }
-  procedure Vocabulary(const Kind: string; out Children, Attributes: string; out HasText: Boolean);
+  procedure Vocabulary(const Kind: string; out Children, Attributes, Required: string; out HasText: Boolean);
   begin
     Children := '';
     Attributes := '';
+    Required := '';
     HasText := False;
     if Kind = 'rules' then
     begin
@@ -936,25 +938,42 @@ var
       Attributes := ' format source sha256 title url ';
     end
     else if Kind = 'ns' then
-      Attributes := ' prefix uri '
+    begin
+      Attributes := ' prefix uri ';
+      Required := Attributes;
+    end
     else if Kind = 'document' then
     begin
+      Required := ' href ';
       Attributes := ' href sha256 ';
       HasText := True;
     end
     else if Kind = 'let' then
-      Attributes := ' name value line '
+    begin
+      Attributes := ' name value line ';
+      Required := ' name value ';
+    end
     else if Kind = 'function' then
     begin
       Children := ' param variable result ';
       Attributes := ' name as line ';
+      Required := ' name ';
     end
     else if Kind = 'param' then
-      Attributes := ' name as '
+    begin
+      Attributes := ' name as ';
+      Required := ' name ';
+    end
     else if Kind = 'variable' then
-      Attributes := ' name as value '
+    begin
+      Attributes := ' name as value ';
+      Required := ' name value ';
+    end
     else if Kind = 'result' then
-      Attributes := ' value '
+    begin
+      Attributes := ' value ';
+      Required := Attributes;
+    end
     else if Kind = 'pattern' then
     begin
       Children := ' rule ';
@@ -964,18 +983,26 @@ var
     begin
       Children := ' let assert report ';
       Attributes := ' context id flag role line ';
+      Required := ' context ';
     end
     else if Kind = 'rule-let' then
-      Attributes := ' name value '
+    begin
+      Attributes := ' name value ';
+      Required := Attributes;
+    end
     else if Kind = 'check' then
     begin
       Children := ' text value-of name ';
       Attributes := ' id flag role test line original ';
+      Required := ' test ';
     end
     else if Kind = 'text' then
       HasText := True
     else if Kind = 'value-of' then
-      Attributes := ' select '
+    begin
+      Attributes := ' select ';
+      Required := Attributes;
+    end
     else if Kind = 'name' then
       Attributes := ' path ';
   end;
@@ -999,16 +1026,16 @@ var
     the nearest element around Node that has one. }
   procedure CheckContent(Node: TLandrixXmlNode; const Kind, Outer: string);
   var
-    Children, Attributes, Place, Local, Sub: string;
-    HasText: Boolean;
+    Children, Attributes, Required, Place, Local, Sub, Missing: string;
+    HasText, HasResult: Boolean;
     J: Integer;
     X: TLandrixXmlNode;
 
-    procedure Unexpected(const What: string; At: TLandrixXmlNode);
+    procedure Problem(const What: string; At: TLandrixXmlNode);
     var
       Msg: string;
     begin
-      Msg := 'unexpected ' + What + ' in ' + LandrixXmlUtf8ToString(Node.NameUtf8);
+      Msg := What + ' in ' + LandrixXmlUtf8ToString(Node.NameUtf8);
       if Place <> '' then
         Msg := Place + ': ' + Msg;
       if At.Line > 0 then
@@ -1016,8 +1043,14 @@ var
       SchemaError(Msg);
     end;
 
+    procedure Unexpected(const What: string; At: TLandrixXmlNode);
+    begin
+      Problem('unexpected ' + What, At);
+    end;
+
   begin
-    Vocabulary(Kind, Children, Attributes, HasText);
+    Vocabulary(Kind, Children, Attributes, Required, HasText);
+    HasResult := False;
     Place := Outer;
     if (Pos(' line ', Attributes) > 0) and (AttrOf(Node, 'line') <> '') then
       Place := LandrixXmlUtf8ToString(AttrOf(Node, 'line'));
@@ -1026,6 +1059,15 @@ var
         if (Node.AttributeNamespaceUriUtf8(J) <> '') or
           (Pos(' ' + LandrixXmlUtf8ToString(Node.AttributeLocalNameUtf8(J)) + ' ', Attributes) = 0) then
           Unexpected('attribute ' + LandrixXmlUtf8ToString(Node.AttributeNameUtf8(J)), Node);
+    while Length(Required) > 1 do
+    begin
+      { the first name between the spaces }
+      Delete(Required, 1, 1);
+      Missing := Copy(Required, 1, Pos(' ', Required) - 1);
+      Delete(Required, 1, Length(Missing));
+      if AttrOf(Node, Missing) = '' then
+        Problem('no attribute ' + Missing, Node);
+    end;
     X := Node.FirstChild;
     while X <> nil do
     begin
@@ -1036,6 +1078,12 @@ var
           Local := LandrixXmlUtf8ToString(X.LocalNameUtf8);
         if (Local = '') or (Pos(' ' + Local + ' ', Children) = 0) then
           Unexpected('element ' + LandrixXmlUtf8ToString(X.NameUtf8), X);
+        if (Kind = 'function') and (Local = 'result') then
+        begin
+          if HasResult then
+            Problem('a second result', X);
+          HasResult := True;
+        end;
         Sub := Local;
         if Kind = 'rule' then
         begin

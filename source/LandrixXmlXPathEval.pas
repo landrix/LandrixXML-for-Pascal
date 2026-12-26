@@ -81,7 +81,8 @@
 
   Text resources (profile xppSaxon): AddTextResource gives
   fn:unparsed-text, fn:unparsed-text-lines, fn:unparsed-text-available
-  and fn:json-doc the bytes of a URI as the expression writes it; the
+  and fn:json-doc the bytes of a URI (relative: against the static base
+  URI of the expression, if it has one); the
   evaluator never reads a file or the network. The decoding, the JSON
   tokenizer and parser (fn:parse-json, without recursion) are in
   LandrixXmlXPathJson.inc.
@@ -970,7 +971,9 @@ type
       Variables keep their values (their context nodes belong to the old
       tree): bind them again. }
     procedure ClearCache;
-    { the tree document(Uri) returns (the URI as written in the expression),
+    { the tree doc(Uri) and document(Uri) return (the URI as written in the
+      expression; doc and doc-available resolve a relative one against
+      TLandrixXmlXPathStaticContext.BaseUri if that is set),
       which has a document node; not owned, it must live as long as the
       evaluator and its results }
     procedure AddDocument(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
@@ -978,8 +981,9 @@ type
       fn:unparsed-text-available and fn:json-doc read (profile xppSaxon):
       Bytes as they are stored (a byte string, not converted), Encoding
       its encoding from outside (as a charset of a media type; '' for
-      none). The URI is compared as written in the expression (no base
-      URI); adding one again replaces it (the last one counts). The bytes
+      none). The URI is compared as written in the expression, a
+      relative one resolved against
+      TLandrixXmlXPathStaticContext.BaseUri if that is set; adding one again replaces it (the last one counts). The bytes
       are decoded on each call as F&O 3.1 section 14.6.1 says: Encoding,
       else the encoding argument, else a byte order mark, else UTF-8
       (json-doc: UTF-16 and UTF-32 are told from the first bytes too).
@@ -2354,7 +2358,8 @@ const
     { the option fallback }
     xfnParseJson, xfnJsonDoc, xfnJsonToXml];
   { the built-ins that use the static base URI }
-  BaseFunctions = [xfnJsonToXml, xfnParseXml, xfnParseXmlFragment, xfnStaticBaseUri, xfnResolveUri];
+  BaseFunctions = [xfnJsonToXml, xfnParseXml, xfnParseXmlFragment, xfnStaticBaseUri, xfnResolveUri,
+    xfnDoc, xfnDocAvailable, xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnJsonDoc];
 
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the

@@ -135,7 +135,6 @@ type
     FTextNode: Integer;
     FTextLen: Integer;
     procedure FlushText;
-    procedure Clear;
     procedure CheckBuild(Top: Boolean);
     function NameId(const NamespaceUri, Prefix, LocalName: TLandrixXmlUtf8): Integer;
     function LookupExpanded(const Key: TLandrixXmlUtf8; Add: Boolean): Integer;
@@ -172,6 +171,8 @@ type
     function BuildPath(Index: Integer; FnPath: Boolean): TLandrixXmlUtf8;
   public
     constructor Create;
+    { a tree with nothing but the document node, as after Create }
+    procedure Clear;
     { Reads the document (positions: start of each node; an attribute has
       the position of its element). Malformed XML raises ELandrixXmlError
       and leaves the tree empty. }

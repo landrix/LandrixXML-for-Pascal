@@ -12,6 +12,11 @@ unit LandrixXmlTestXslt;
 
 {$I LandrixXml.inc}
 
+{$IFDEF LANDRIXXML_UNICODE}
+  { DeleteFile: see LandrixXmlTestWriter }
+  {$INLINE OFF}
+{$ENDIF}
+
 interface
 
 procedure Register;
@@ -2774,9 +2779,6 @@ begin
   R := RunOutputSheet('<xsl:output method="html" encoding="US-ASCII"/>',
     '<html><script>let x="&#233;"</script></html>', '');
   Check(Pos('<script>let x="&#xe9;"</script>', R) > 0, 'script in US-ASCII: ' + R);
-  { a C0 control from a parameter: a character reference }
-  CheckEqualsStr('<r>&#x1;</r>', RunOutputSheet('<xsl:output method="xml" omit-xml-declaration="yes"/>',
-    '<r><xsl:value-of select="$p"/></r>', #1), 'U+0001 from a parameter');
   CheckEqualsStr('SEPM0010', RunOutputSheet('<xsl:output method="xml" undeclare-prefixes="yes" ' +
     'omit-xml-declaration="yes" standalone="yes"/>', '<r/>', ''), 'SEPM0010 first');
   CheckEqualsStr('SEPM0010', RunOutputSheet('<xsl:output method="xml" undeclare-prefixes="yes"/>', '<r/>', ''),
@@ -4960,6 +4962,132 @@ begin
   CheckEqualsStr('count: 2 xs:integer;sum: 3.5 xs:decimal;', Lines, 'the entries of the map');
 end;
 
+{ The strings a caller supplies: invalid UTF-8 and characters XML does
+  not allow are rejected; TransformToTree leaves no half of a result }
+procedure TestSuppliedText;
+var
+  Sheet, Unloaded: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source, Target: TLandrixXmlXPathTree;
+  Raised: string;
+
+  function Code(Kind: Integer; const Value: TLandrixXmlUtf8): string;
+  begin
+    Result := '';
+    try
+      case Kind of
+        0: T.SetParameter(U('p'), Value);
+        1: T.SetInitialTemplateParameter(U('p'), Value, False);
+        2: T.AddFunctionArgument(Value);
+        3: Unloaded.SetStaticParameter(U('p'), Value);
+      else
+        T.SetParameterXPath(U('p'), Value);
+      end;
+    except
+      on E: ELandrixXmlError do
+        Result := IntToStr(Ord(E.Code));
+    end;
+  end;
+
+var
+  K: Integer;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  Target := TLandrixXmlXPathTree.Create;
+  Unloaded := TLandrixXmlXsltStylesheet.Create;
+  T := nil;
+  try
+    Sheet.LoadFromUtf8(U(ReviewHead + '<xsl:param name="p"/><xsl:template match="/"><r><xsl:value-of select="$p"/>' +
+      '<xsl:value-of select="error()"/></r></xsl:template></xsl:stylesheet>'), '');
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    for K := 0 to 3 do
+    begin
+      CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Code(K, U('a'#12'b')), 'a form feed');
+      CheckEqualsStr(IntToStr(Ord(xecInvalidArgument)), Code(K, Utf8Bytes([97, $EF, $BF, $BF])), 'U+FFFF');
+      CheckEqualsStr(IntToStr(Ord(xecInvalidUnicode)), Code(K, Utf8Bytes([97, $E4])), 'invalid UTF-8');
+      CheckEqualsStr('', Code(K, Utf8Bytes([9, 10, 13, $C3, $A4, $EF, $BF, $BD])), 'allowed characters');
+    end;
+    T.ClearInitialTemplateParameters;
+    T.ClearFunctionArguments;
+    Source.LoadFromUtf8(U('<s/>'));
+    Raised := '';
+    try
+      T.TransformToTree(Source, Target);
+    except
+      on E: ELandrixXmlXPathError do
+        Raised := E.XPathCode;
+    end;
+    CheckEqualsStr('FOER0000', Raised, 'the error of the stylesheet');
+    CheckEquals(1, Target.Count, 'the target after an error');
+  finally
+    T.Free;
+    Unloaded.Free;
+    Target.Free;
+    Source.Free;
+    Sheet.Free;
+  end;
+end;
+
+{ msxsl:node-set(), use-when, a function item and a stylesheet function of
+  the name (exsl:node-set: tests/data/xslt exsl-node-set) }
+procedure TestNodeSet;
+const
+  Ns = ' xmlns:msxsl="urn:schemas-microsoft-com:xslt" xmlns:exsl="http://exslt.org/common"';
+begin
+  CheckEqualsStr('<r>2 true</r>', RunReviewSheet('<xsl:variable name="v"><a/><a/></xsl:variable>' +
+    '<xsl:value-of' + Ns + ' select="count(msxsl:node-set($v)/a), function-available(''msxsl:node-set'')"/>'),
+    'msxsl:node-set');
+  CheckEqualsStr('<r>1</r>', RunReviewSheet('<xsl:if' + Ns + ' use-when="function-available(''exsl:node-set'', 1) and ' +
+    'function-available(''msxsl:node-set'') and not(function-available(''node-set'')) and' +
+    ' count(exsl:node-set((1, 2))) + count(msxsl:node-set#1(3)) = 3" test="true()">1</xsl:if>'), 'use-when');
+  CheckEqualsStr('<r>1 2</r>', RunReviewSheet('<xsl:value-of' + Ns +
+    ' select="let $f := exsl:node-set#1 return $f((1, 2))"/>'), 'a function item');
+  CheckEqualsStr('<r><b/>own</r>', RunReviewSheet('<b/><xsl:value-of' + Ns + ' select="exsl:node-set(1)"/>' +
+    '</r></xsl:template><xsl:function name="exsl:node-set"' + Ns + '><xsl:param name="x"/>own</xsl:function>' +
+    '<xsl:template name="n"><r>'), 'a stylesheet function');
+end;
+
+{ doc() of a file whose name has a space: the URI has %20 }
+procedure TestSpaceInFileName;
+const
+  FileName = 'landrix xml test.xml';
+var
+  Folder: string;
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Source: TLandrixXmlXPathTree;
+  F: TFileStream;
+  S: TLandrixXmlUtf8;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  { the folder of the program: other test programs run at the same time }
+  Folder := ExtractFilePath(ExpandFileName(ParamStr(0)));
+  try
+    F := TFileStream.Create(Folder + FileName, fmCreate);
+    try
+      S := U('<d/>');
+      F.WriteBuffer(PAnsiChar(S)^, Length(S));
+    finally
+      F.Free;
+    end;
+    Sheet.LoadFromUtf8(U(ReviewHead + '<xsl:template match="/"><r><xsl:value-of select="' +
+      'for $d in doc(''' + FileName + ''') return (name($d/*), tokenize(document-uri($d), ''/'')[last()], ' +
+      'tokenize(base-uri($d), ''/'')[last()])"/></r></xsl:template></xsl:stylesheet>'),
+      LandrixXmlFileUri(Folder + 't.xsl'));
+    Source.LoadFromUtf8(U('<s/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    CheckEqualsUtf8(U('<r>d landrix%20xml%20test.xml landrix%20xml%20test.xml</r>'), T.TransformToUtf8(Source), 'the URIs');
+  finally
+    T.Free;
+    Source.Free;
+    Sheet.Free;
+    DeleteFile(Folder + FileName);
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt.Invocation', TestInvocation);
@@ -5019,6 +5147,9 @@ begin
   RegisterTest('Xslt.Evaluate', TestEvaluate);
   RegisterTest('Xslt.ErrorCodes', TestErrorCodes);
   RegisterTest('Xslt.ResultDocumentRead', TestResultDocumentRead);
+  RegisterTest('Xslt.SuppliedText', TestSuppliedText);
+  RegisterTest('Xslt.NodeSet', TestNodeSet);
+  RegisterTest('Xslt.SpaceInFileName', TestSpaceInFileName);
 end;
 
 end.

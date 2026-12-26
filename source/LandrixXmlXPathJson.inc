@@ -432,6 +432,7 @@ begin
 end;
 
 function UriResolvable(const S: TLandrixXmlUtf8): Boolean; forward;
+function HrefAgainst(const Href, Base: TLandrixXmlUtf8): TLandrixXmlUtf8; forward;
 
 function LandrixXmlXPathTextUriOk(const Href: TLandrixXmlUtf8): Boolean;
 var
@@ -594,7 +595,8 @@ end;
 { unparsed-text#1/#2, unparsed-text-lines#1/#2, unparsed-text-available#1/#2
   and json-doc#1/#2 (F&O 3.1 sections 14.6 and 17.5.2), the arguments
   converted to their declared types: the resources of AddTextResource by
-  the URI as written (no base URI; nothing else is read). json-doc reads
+  the URI, a relative one resolved against the static base URI if there
+  is one (else as written); nothing else is read. json-doc reads
   the resource before its options. }
 function TLandrixXmlXPathEvaluator.CallTextFunction(Id: TLandrixXmlXPathFunctionId;
   const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -610,7 +612,7 @@ begin
       Result := BooleanSeq(False);
     Exit;
   end;
-  Href := Args[0].Items[0].Text;
+  Href := HrefAgainst(Args[0].Items[0].Text, FExpr.BaseUri);
   if Id = xfnJsonDoc then
   begin
     Code := ReadText(Href, '', False, True, False, Text);

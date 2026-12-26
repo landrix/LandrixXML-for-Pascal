@@ -1182,6 +1182,14 @@ begin
     xecSchema, 'a let in a function');
   CheckLoadError('<function name="p:f" as="" line="1"><param name="a" as="" value="1"/><result value="1"/>' +
     '</function>', xecSchema, 'value of a parameter');
+  CheckLoadError('<function name="p:f" as="" line="1"><result value="1"/><result value="2"/></function>', xecSchema,
+    'two results');
+  CheckLoadError('<let value="1" line="1"/>', xecSchema, 'a let without a name');
+  CheckLoadError('<let name="g" value="" line="1"/>', xecSchema, 'a let with an empty value');
+  CheckLoadError('<ns prefix="q"/>', xecSchema, 'an ns without a uri');
+  CheckLoadError('<pattern id="A"><rule id="" line="1"/></pattern>', xecSchema, 'a rule without a context');
+  CheckLoadError(Rule + '<assert id="X" flag="" role="" line="r.sch:6"/></rule></pattern>', xecSchema,
+    'an assert without a test');
   CheckLoadError('<function name="p:f" as="" line="1"><result value="1">1</result></function>', xecSchema,
     'text in a result');
   CheckLoadError('<function name="p:f" as="" line="1"><variable name="a" as="" value="1"><x/></variable>' +

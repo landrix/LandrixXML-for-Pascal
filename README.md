@@ -39,7 +39,7 @@ Schematron and XSLT 3.0.
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
-  XPath 2.0; 20,588 of the 20,950 applicable cases of the W3C test suite
+  XPath 2.0; 20,607 of the 20,950 applicable cases of the W3C test suite
   QT3 pass.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
@@ -1465,9 +1465,11 @@ of XSLT and stylesheet functions convert their arguments as XPath 1.0
 does. `system-property('xsl:supports-backwards-compatibility')` is
 `yes`. It is not an XSLT 1.0 processor: a double of a million or
 more is written as `1.0E6` without `format-number()` (Saxon does the
-same, an XSLT 1.0 processor writes `1000000`), the EXSLT and MSXML
-extension functions (`exsl:node-set()`, `msxsl:node-set()` and others)
-are not available, the namespace axis is not supported, and errors an
+same, an XSLT 1.0 processor writes `1000000`), of the EXSLT and MSXML
+extension functions there is only `node-set()` (`exsl:node-set()` in
+`http://exslt.org/common` and `msxsl:node-set()` in
+`urn:schemas-microsoft-com:xslt`: the argument itself, as a temporary
+tree is a document already), the namespace axis is not supported, and errors an
 XSLT 1.0 processor may recover from are reported as Saxon reports them.
 A call of an unknown function in such an expression is an error only
 when it is evaluated (`XTDE1425`; elsewhere the static error
@@ -1668,6 +1670,10 @@ without such a comment and on a comment without an entry.
   the relative `xml:base` twice (case
   `tests/data/xslt/snapshot-relative-base`, our result in its `.ours`
   file) (mark `snapshot-relative-base`).
+- `exsl:node-set()` with several nodes gives all of them (EXSLT: the
+  argument of a node-set is returned); Saxon takes the first one in an
+  XSLT 1.0 stylesheet (case `tests/data/xslt/exsl-node-set-several`, our
+  result in its `.ours` file) (mark `exsl-node-set-several`).
 - Two used packages that both give a mode of one name (accepted with a
   visibility other than hidden) are `XTSE3050` (XSLT 3.0 section 3.5.4,
   as for the other kinds of components); Saxon applies the mode of the
@@ -2495,7 +2501,7 @@ Differences from Xerces, also on purpose:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 20,950 applicable cases
-  20,588 pass today. The XPath 3.0 parts it has so far:
+  20,607 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -2953,7 +2959,8 @@ Differences from Xerces, also on purpose:
   The evaluator never reads a file or the network: a text resource comes
   from its catalog, filled by
   `AddTextResource(Uri, Bytes, Encoding = '')` with the raw bytes under
-  the URI as the expression writes it (no base URI is applied; the last
+  the URI as the expression writes it, a relative one resolved against
+  `TLandrixXmlXPathStaticContext.BaseUri` if that is set (the last
   call for a URI wins; Encoding is the encoding the resource is known to
   have, such as the charset of a media type). A URI that is not in the
   catalog, or has a fragment, a space or a control character or is no
