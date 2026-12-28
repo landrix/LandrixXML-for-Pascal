@@ -15,6 +15,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   document has no declaration for it, and the DOM adds the declaration to
   the root element; without it the prefix is an error as before.
   `TLandrixXmlReader.FallbackNamespaceUsed` tells whether one was used.
+- `AutoDeclareNamespaces` on `TLandrixXmlReader`, `TLandrixXmlDocument` and
+  `TLandrixXmlXPathTree`, for documents whose prefixes are not known in
+  advance: an undeclared prefix is bound to `urn:undeclared-prefix:` and
+  the prefix, and the element gets the declaration. Off by default.
+- XPath: `TLandrixXmlXPathStaticContext.AddNamespacesFrom` takes the
+  prefixes and the default namespace of a document's root element; a prefix
+  not declared there stands for the same `urn:undeclared-prefix:` namespace
+  instead of raising `XPST0081`.
 - XSLT: `lang` on `xsl:sort` and `xsl:merge-key`, also as an attribute
   value template and with `case-order`: the order Saxon HE gives, that of
   `java.text.Collator`. Supported are `cs`, `da`, `es`, `hr`, `hu`, `pl`,

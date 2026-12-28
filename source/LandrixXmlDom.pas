@@ -386,6 +386,7 @@ type
     FFallbackEncoding: TLandrixXmlEncoding;
     FLatin1AsWindows1252: Boolean;
     FFallbacks: TLandrixXmlFallbackNamespaces;
+    FAutoDeclare: Boolean;
     FVersion: TLandrixXmlUtf8;
     FStandalone: TLandrixXmlUtf8;
     FSourceEncoding: TLandrixXmlEncoding;
@@ -451,6 +452,12 @@ type
       ClearFallbackNamespaces. The same prefix again replaces the URI. }
     procedure AddFallbackNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
     procedure ClearFallbackNamespaces;
+    { True: a prefix of a name that neither the document nor
+      AddFallbackNamespace declares is no error; the element gets a
+      declaration that binds it to LandrixXmlUndeclaredPrefixNamespace and
+      the prefix (urn:undeclared-prefix:cbc). For all later loads; False
+      unless set. }
+    property AutoDeclareNamespaces: Boolean read FAutoDeclare write FAutoDeclare;
 
     { metadata of the last load; Standalone '', 'yes' or 'no' is also
       written when saving }
@@ -2820,6 +2827,7 @@ var
 begin
   for I := 0 to FFallbacks.Count - 1 do
     Reader.AddFallbackNamespace(FFallbacks.Prefix(I), FFallbacks.NamespaceUri(I));
+  Reader.AutoDeclareNamespaces := FAutoDeclare;
   Reader.MaxDepth := FMaxDepth;
   Reader.Input.FallbackEncoding := FFallbackEncoding;
   Reader.Input.Latin1AsWindows1252 := FLatin1AsWindows1252;

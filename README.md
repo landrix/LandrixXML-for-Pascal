@@ -263,7 +263,7 @@ end;
 
 A fallback namespace is used only where the document has no declaration for
 the prefix in scope; other undeclared prefixes of element and attribute
-names stay an error. The root
+names stay an error (see the next section). The root
 element gets a declaration for each one that a name or the value of an
 `xsi:type` attribute needs, so a saved document is complete; a prefix that
 occurs in other values only (an XPath expression in an attribute) is not
@@ -278,6 +278,44 @@ element, not one that only an `xsi:type` value uses. A reader set up this way al
 `TLandrixXmlXsdValidator.ValidateReader`. For XPath and Schematron load the
 document with the DOM: a tree read directly from such a reader does not
 record the added declarations.
+
+### Loading documents with prefixes not known in advance
+
+With `AutoDeclareNamespaces` no undeclared prefix is an error, and
+`AddNamespacesFrom` lets XPath expressions use the prefixes as the document
+does:
+
+```pascal
+Tree := TLandrixXmlXPathTree.Create;
+Context := TLandrixXmlXPathStaticContext.Create;
+...
+Tree.AutoDeclareNamespaces := True;
+Tree.LoadFromFile(FileName);
+Context.AddNamespacesFrom(Tree);
+{ found whether the document declares cbc or not }
+Expr := TLandrixXmlXPathExpression.Create('/Invoice/cbc:ID', Context);
+```
+
+`TLandrixXmlDocument` and `TLandrixXmlReader` have the same property
+(`False` unless set). The namespace of an undeclared prefix is
+`LandrixXmlUndeclaredPrefixNamespace` and the prefix,
+`urn:undeclared-prefix:cbc`, in every document. A declaration of the
+document and `AddFallbackNamespace` come first. The element that uses the
+prefix gets the declaration, siblings each their own, so a saved document
+is complete; the reader shows it among the attributes, after those of the
+document. An undeclared `xsi` is a prefix like any other, and a prefix only
+the value of `xsi:type` uses gets no declaration. Validating with a schema
+needs the real namespaces: give them with `AddFallbackNamespace`.
+
+`AddNamespacesFrom` takes the prefixes in scope at the root element and its
+default namespace (as `DefaultElementNamespace`, so `Invoice` above is found
+in a UBL invoice too). Any other prefix stands for
+`urn:undeclared-prefix:` and the prefix instead of raising `XPST0081`; a
+prefix given with `AddNamespace`, `xs` and `fn` keep their namespace. An
+expression keeps the namespaces it was compiled with: call the method and
+compile again for the next document. A prefix the document declares only
+below the root element is not taken over, so expressions find its elements
+only if their namespace is `urn:undeclared-prefix:` and the prefix.
 
 ### Validating with an XML Schema
 

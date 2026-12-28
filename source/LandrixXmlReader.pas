@@ -195,6 +195,11 @@ type
       below the root element; the prefixes are kept here for PrefixP }
     FFallbackPrefixes: array of TLandrixXmlUtf8;
     FFallbackUsed: array of Boolean;
+    FAutoDeclare: Boolean;
+    { the names of the declarations AutoDeclareNamespaces added to the
+      current start tag (FAttrs points to them) }
+    FAutoNames: array of TLandrixXmlUtf8;
+    FAutoCount: Integer;
     { every namespace URI of the document once (salted hash, open
       addressing, -1 = free): bindings with the same URI share one
       string, so consumers can tell a URI by its pointer }
@@ -240,6 +245,7 @@ type
     procedure ReadCData;
     procedure ReadProcessingInstruction;
     procedure ReadDocType;
+    function AutoDeclare(NameP: PAnsiChar; PrefixLen: Integer): Integer;
     procedure ProcessNamespaces;
     procedure CheckDuplicates(Expanded: Boolean);
     function FindBinding(PrefixP: PAnsiChar; PrefixLen: Integer): Integer;
@@ -355,6 +361,12 @@ type
     { True if the fallback namespace of Prefix was used since loading: for
       a name of the document, or by a call of LookupNamespace. }
     function FallbackNamespaceUsed(const Prefix: TLandrixXmlUtf8): Boolean;
+    { True: an element or attribute name with a prefix that neither the
+      document nor AddFallbackNamespace declares is no error; the element
+      gets a declaration, seen as an attribute after its own ones, that
+      binds the prefix to LandrixXmlUndeclaredPrefixNamespace and the
+      prefix. Set before loading; False unless set. }
+    property AutoDeclareNamespaces: Boolean read FAutoDeclare write FAutoDeclare;
 
     { From the XML declaration; '' if absent. }
     property Version: TLandrixXmlUtf8 read FVersion;
@@ -1576,6 +1588,35 @@ begin
   end;
 end;
 
+{ Declares the undeclared prefix of the name at NameP on the current
+  element: a binding, and an attribute xmlns:PREFIX like one of the
+  document. Returns the binding. }
+function TLandrixXmlReader.AutoDeclare(NameP: PAnsiChar; PrefixLen: Integer): Integer;
+var
+  Prefix: TLandrixXmlUtf8;
+begin
+  Prefix := LandrixXmlSpanToUtf8(MakeSpan(NameP, PrefixLen));
+  Result := FBindingCount;
+  PushBinding(NameP, PrefixLen, LandrixXmlUndeclaredPrefixNamespace + Prefix);
+  if FAutoCount = Length(FAutoNames) then
+    SetLength(FAutoNames, 2 * FAutoCount + 4);
+  FAutoNames[FAutoCount] := 'xmlns:' + Prefix;
+  if FAttrCount = Length(FAttrs) then
+    SetLength(FAttrs, 2 * FAttrCount + 4);
+  FAttrs[FAttrCount].NameP := PAnsiChar(FAutoNames[FAutoCount]);
+  FAttrs[FAttrCount].NameLen := PrefixLen + 6;
+  FAttrs[FAttrCount].ColonPos := 5;
+  FAttrs[FAttrCount].ValueP := PAnsiChar(FBindings[Result].Uri);
+  FAttrs[FAttrCount].ValueLen := Length(FBindings[Result].Uri);
+  FAttrs[FAttrCount].ValueOfs := -1;
+  FAttrs[FAttrCount].NsP := LandrixXmlNamespaceXmlns;
+  FAttrs[FAttrCount].NsLen := Length(LandrixXmlNamespaceXmlns);
+  FAttrs[FAttrCount].NsBinding := -1;
+  FAttrs[FAttrCount].IsNsDecl := True;
+  Inc(FAutoCount);
+  Inc(FAttrCount);
+end;
+
 procedure TLandrixXmlReader.ProcessNamespaces;
 var
   I, B: Integer;
@@ -1614,6 +1655,8 @@ begin
     if SpanEqualsAscii(E^.NameP, E^.ColonPos, 'xmlns') then
       Fail(xecNamespace, 'Element names must not have the prefix "xmlns"', E^.NameP);
     B := FindBinding(E^.NameP, E^.ColonPos);
+    if (B < 0) and FAutoDeclare then
+      B := AutoDeclare(E^.NameP, E^.ColonPos);
     if B < 0 then
       Fail(xecNamespace, 'Undeclared namespace prefix "' + LandrixXmlEscapeForMessage(
         LandrixXmlSpanToUtf8(MakeSpan(E^.NameP, E^.ColonPos)), 40) + '"', E^.NameP);
@@ -1633,7 +1676,8 @@ begin
     E^.NsLen := 0;
     E^.NsBinding := -1;
   end;
-  { 3. attribute names }
+  { 3. attribute names (those AutoDeclare adds are complete: the bound is
+    that of the start) }
   for I := 0 to FAttrCount - 1 do
   begin
     if FAttrs[I].IsNsDecl then
@@ -1645,6 +1689,8 @@ begin
     else if FAttrs[I].ColonPos >= 0 then
     begin
       B := FindBinding(FAttrs[I].NameP, FAttrs[I].ColonPos);
+      if (B < 0) and FAutoDeclare then
+        B := AutoDeclare(FAttrs[I].NameP, FAttrs[I].ColonPos);
       if B < 0 then
         Fail(xecNamespace, 'Undeclared namespace prefix "' + LandrixXmlEscapeForMessage(
           LandrixXmlSpanToUtf8(MakeSpan(FAttrs[I].NameP, FAttrs[I].ColonPos)), 40) + '"',
@@ -1691,6 +1737,7 @@ begin
   E^.ColonPos := CheckQName(NameP, NameLen);
   E^.BindingTop := FBindingCount;
   FAttrCount := 0;
+  FAutoCount := 0;
   while True do
   begin
     HadSpace := False;

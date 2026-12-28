@@ -5869,8 +5869,85 @@ begin
   end;
 end;
 
+{ expressions known only by their prefixes, on any document }
+procedure TestNamespacesFromTree;
+var
+  Context: TLandrixXmlXPathStaticContext;
+  Tree: TLandrixXmlXPathTree;
+
+  function Eval(const Text: string): string;
+  var
+    Expr: TLandrixXmlXPathExpression;
+    Evaluator: TLandrixXmlXPathEvaluator;
+  begin
+    Expr := nil;
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    try
+      try
+        Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+      except
+        on E: ELandrixXmlXPathError do
+          Result := E.XPathCode;
+      end;
+    finally
+      Expr.Free;
+      Evaluator.Free;
+    end;
+  end;
+
+  procedure Load(const Xml: string);
+  begin
+    Tree.LoadFromUtf8(U(Xml));
+    Context.AddNamespacesFrom(Tree);
+  end;
+
+begin
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Context.Profile := xppSaxon;
+    Tree.AutoDeclareNamespaces := True;
+    Tree.LoadFromUtf8(U('<Invoice><cbc:ID>1</cbc:ID></Invoice>'));
+    CheckEqualsStr('XPST0081', Eval('/Invoice/cbc:ID'), 'before AddNamespacesFrom');
+    { declared nowhere, on the root element with a default namespace, not
+      in the document at all }
+    Load('<Invoice><cbc:ID>1</cbc:ID></Invoice>');
+    CheckEqualsStr('1', Eval('/Invoice/cbc:ID'), 'undeclared');
+    CheckEqualsStr('urn:undeclared-prefix:cbc', Eval('namespace-uri(/Invoice/cbc:ID)'), 'its namespace');
+    CheckEqualsStr('', Eval('/Invoice/cac:Party'), 'a prefix the document does not use');
+    CheckEqualsStr('urn:undeclared-prefix:z', Eval('namespace-uri-from-QName(xs:QName(string(''z:a'')))'), 'at run time');
+    Load('<Invoice xmlns="urn:i" xmlns:cbc="urn:c"><cbc:ID>2</cbc:ID></Invoice>');
+    CheckEqualsStr('2', Eval('/Invoice/cbc:ID'), 'declared');
+    CheckEqualsStr('urn:c', Eval('namespace-uri(/Invoice/cbc:ID)'), 'the namespace of the document');
+    { nothing is left of the document before }
+    Load('<Invoice><cbc:ID>3</cbc:ID></Invoice>');
+    CheckEqualsStr('3', Eval('/Invoice/cbc:ID'), 'undeclared again');
+    { a tree without an element }
+    Tree.Clear;
+    Context.AddNamespacesFrom(Tree);
+    CheckEqualsStr('', Eval('/Invoice/cbc:ID'), 'an empty tree');
+    { the element itself is the top of the tree }
+    Tree.BeginBuild(False);
+    Tree.BuildStartElement(U('urn:c'), U('cbc'), U('ID'));
+    Tree.BuildEndElement;
+    Tree.EndBuild;
+    Context.AddNamespacesFrom(Tree);
+    CheckEqualsStr('true', Eval('boolean(self::cbc:ID)'), 'an element without a document');
+    Load('<Invoice><cbc:ID>3</cbc:ID></Invoice>');
+    { a namespace the caller gave wins }
+    Context.AddNamespace('cbc', 'urn:mine');
+    CheckEqualsStr('', Eval('/Invoice/cbc:ID'), 'AddNamespace wins');
+    CheckEqualsStr('XPST0017', Eval('cbc:f(1)'), 'an unknown function');
+  finally
+    Tree.Free;
+    Context.Free;
+  end;
+end;
+
 procedure Register;
 begin
+  RegisterTest('XPathEval.NamespacesFromTree', TestNamespacesFromTree);
   RegisterTest('XPathEval.SaxonCases', TestSaxonCases);
   RegisterTest('XPathEval.OracleCases', TestOracleCases);
   RegisterTest('XPathEval.DurationLimits', TestDurationLimits);

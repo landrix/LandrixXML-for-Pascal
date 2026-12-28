@@ -457,6 +457,36 @@ begin
   end;
 end;
 
+procedure TestAutoDeclareNamespaces;
+var
+  Doc: TLandrixXmlDocument;
+  Saved: TLandrixXmlUtf8;
+begin
+  Doc := TLandrixXmlDocument.Create;
+  try
+    Doc.WriteDeclaration := False;
+    Doc.AutoDeclareNamespaces := True;
+    Doc.AddFallbackNamespace('f', 'urn:f');
+    Doc.LoadFromUtf8(U('<r><p:a q:x="1"><p:b/></p:a><f:c/><p:d xmlns:p="urn:own"/></r>'));
+    Saved := Doc.SaveToUtf8;
+    CheckEqualsUtf8(U('<r xmlns:f="urn:f"><p:a q:x="1" xmlns:p="urn:undeclared-prefix:p" ' +
+      'xmlns:q="urn:undeclared-prefix:q"><p:b/></p:a><f:c/><p:d xmlns:p="urn:own"/></r>'), Saved, 'declared where needed');
+    Doc.AutoDeclareNamespaces := False;
+    Doc.ClearFallbackNamespaces;
+    Doc.LoadFromUtf8(Saved);
+    CheckEqualsUtf8(Saved, Doc.SaveToUtf8, 'strict reload');
+    try
+      Doc.LoadFromUtf8(U('<p:r/>'));
+      FailNotRaised('ELandrixXmlError for an undeclared prefix');
+    except
+      on E: Exception do
+        ExpectCode(xecNamespace, E, 'switched off');
+    end;
+  finally
+    Doc.Free;
+  end;
+end;
+
 procedure TestLoadErrors;
 var
   Doc: TLandrixXmlDocument;
@@ -1010,6 +1040,7 @@ begin
   RegisterTest('Dom.WhitespaceModes', TestWhitespaceModes);
   RegisterTest('Dom.LoadOptions', TestLoadOptions);
   RegisterTest('Dom.FallbackNamespaces', TestFallbackNamespaces);
+  RegisterTest('Dom.AutoDeclareNamespaces', TestAutoDeclareNamespaces);
   RegisterTest('Dom.LoadErrors', TestLoadErrors);
   RegisterTest('Dom.Build', TestBuild);
   RegisterTest('Dom.BuildErrors', TestBuildErrors);

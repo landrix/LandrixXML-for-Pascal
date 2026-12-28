@@ -194,3 +194,22 @@ xs:boolean false
 # (((//text())/..)/node())[ceiling(7)]
 node text - in
 = known saxon-order-after-parent
+
+# ((if (boolean(//e)) then floor(max((1, 2.5, 3))) else (xs:integer(count(//a)) * abs(2))) div xs:integer((-1 + round(12345678901))))
+xs:decimal 0.000000000243000002
+= known evaluator-integer-div
+
+# string-join(Q{http://www.w3.org/2005/xpath-functions/map}merge((map { 'a' : ((3, 1, 2))[1] }, map { 'a' : 3.0, 'b' : 1 }), map { 'duplicates' : 'combine' })?a, '')
+xs:string 3
+= known saxon-join-combined-values
+
+# ((//text())/..)/descendant-or-self::*
+node element Q{}a 10
+node element Q{}a -2.5
+node element Q{}a abc
+node element Q{}b text in tail
+node element Q{}c in
+node element Q{}c in
+node element Q{}f 2024-01-31
+node element Q{}g   white  space  
+= known saxon-order-after-parent

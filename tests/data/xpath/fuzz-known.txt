@@ -110,3 +110,12 @@ saxon-contains-substring-before ^contains\(replace\(string\(0\),\ '\[a\-c\]\+',\
 saxon-contains-substring-before ^contains\(substring\(local-name\(\(//\*\[@k\]\)\[1\]\), 1e1\), substring-after\(substring-before\(name\(/\*\), ''\), substring-before\('Hello World', 'Hello World'\)\)\)$	^xs:boolean true \|\| xs:boolean false$
 # saxon-order-after-parent above under a position: another node there
 saxon-order-after-parent ^\(\(\(//text\(\)\)/\.\.\)/node\(\)\)\[ceiling\(7\)\]$	^node text -  tail \|\| node text - in$
+# the same choice by the static type: Saxon divides a decimal here and
+# gives 18 digits after the point, two fewer than for an integer; both are
+# the rounded quotient (the precision is implementation-defined)
+evaluator-integer-div ^\(\(if \(boolean\(//e\)\) then floor\(max\(\(1, 2\.5, 3\)\)\) else \(xs:integer\(count\(//a\)\) \* abs\(2\)\)\) div xs:integer\(\(-1 \+ round\(12345678901\)\)\)\)$	^xs:decimal 0\.00000000024300000221 \|\| xs:decimal 0\.000000000243000002$
+# the same defect with another pair of maps, only this one expression
+saxon-join-combined-values ^string-join\(Q\{http://www\.w3\.org/2005/xpath-functions/map\}merge\(\(map \{ 'a' : \(\(3, 1, 2\)\)\[1\] \}, map \{ 'a' : 3\.0, 'b' : 1 \}\), map \{ 'duplicates' : 'combine' \}\)\?a, ''\)$	^xs:string 33 \|\| xs:string 3$
+# the children of several parents are not made unique either: the element
+# c is there twice, only this one expression
+saxon-order-after-parent ^\(\(//text\(\)\)/\.\.\)/descendant-or-self::\*$	^node element Q\{\}a 10 \| node element Q\{\}a -2\.5 \| node element Q\{\}a abc \| node element Q\{\}b text in tail \| node element Q\{\}c in \| node element Q\{\}f 2024-01-31 \| node element Q\{\}g   white  space   \|\| node element Q\{\}a 10 \| node element Q\{\}a -2\.5 \| node element Q\{\}a abc \| node element Q\{\}b text in tail \| node element Q\{\}c in \| node element Q\{\}c in \| node element Q\{\}f 2024-01-31 \| node element Q\{\}g   white  space  $

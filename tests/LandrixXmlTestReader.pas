@@ -1080,6 +1080,96 @@ begin
   end;
 end;
 
+{ AutoDeclareNamespaces: the declaration looks like one of the document }
+procedure TestAutoDeclareNamespaces;
+const
+  Auto = 'urn:undeclared-prefix:';
+var
+  Reader: TLandrixXmlReader;
+  Uri, Xml: TLandrixXmlUtf8;
+  I, Count: Integer;
+
+  function Attributes: string;
+  var
+    K: Integer;
+  begin
+    Result := '';
+    for K := 0 to Reader.AttributeCount - 1 do
+    begin
+      Result := Result + LandrixXmlUtf8ToString(Reader.AttributeNameUtf8(K)) + '=' + Reader.AttributeValue(K);
+      if Reader.IsNamespaceDeclaration(K) then
+        Result := Result + '!';
+      Result := Result + ' ';
+    end;
+  end;
+
+  procedure BadRead(const Xml, Name: string);
+  begin
+    Reader.LoadFromUtf8(A(Xml));
+    try
+      while Reader.Read do
+        ;
+      FailNotRaised('ELandrixXmlError for ' + Name);
+    except
+      on E: ELandrixXmlError do
+        CheckErrorCode(xecNamespace, E.Code, Name);
+    end;
+  end;
+
+begin
+  Reader := TLandrixXmlReader.Create;
+  try
+    BadRead('<p:r/>', 'off by default');
+    Reader.AutoDeclareNamespaces := True;
+    Reader.AddFallbackNamespace(A('f'), A('urn:f'));
+    Reader.LoadFromUtf8(A('<r><p:a p:x="1" q:y="2" f:z="3"><p:b/><p:c xmlns:p="urn:own"/></p:a><p:d/></r>'));
+    Reader.Read;
+    Reader.Read;
+    CheckEqualsUtf8(A(Auto + 'p'), Reader.NamespaceUriUtf8, 'element');
+    CheckEqualsStr('p:x=1 q:y=2 f:z=3 xmlns:p=' + Auto + 'p! xmlns:q=' + Auto + 'q! ', Attributes,
+      'one declaration for each prefix, none for the fallback');
+    CheckEquals(1, Reader.AttributeIndex(A(Auto + 'q'), A('y')), 'attribute');
+    CheckEqualsUtf8(A('http://www.w3.org/2000/xmlns/'), Reader.AttributeNamespaceUriUtf8(3), 'of the declaration');
+    Check(Reader.LookupNamespace(A('q'), Uri), 'in scope');
+    CheckEqualsUtf8(A(Auto + 'q'), Uri, 'URI in scope');
+    Reader.Read;
+    CheckEqualsUtf8(A(Auto + 'p'), Reader.NamespaceUriUtf8, 'child');
+    CheckEquals(0, Reader.AttributeCount, 'the child inherits the declaration');
+    Reader.Skip;
+    Reader.Read;
+    CheckEqualsUtf8(A('urn:own'), Reader.NamespaceUriUtf8, 'a declaration of the document wins');
+    Reader.Skip;
+    Reader.Read;
+    Check(Reader.TokenType = xttEndElement, 'end of p:a');
+    Reader.Read;
+    CheckEqualsStr('xmlns:p=' + Auto + 'p! ', Attributes, 'the sibling declares it again');
+    Check(not Reader.LookupNamespace(A('q'), Uri), 'out of scope');
+    BadRead('<xmlns:r/>', 'the prefix xmlns');
+    BadRead('<r p:x="1" xmlns:p=""/>', 'an empty namespace name');
+    { many prefixes on one element and one per sibling }
+    Xml := '<r';
+    for I := 1 to 3000 do
+      Xml := Xml + A(' p' + IntToStr(I) + ':a="1"');
+    Xml := Xml + '>';
+    for I := 1 to 3000 do
+      Xml := Xml + A('<s' + IntToStr(I) + ':e/>');
+    Reader.LoadFromUtf8(Xml + '</r>');
+    Reader.Read;
+    CheckEquals(6000, Reader.AttributeCount, 'many attributes');
+    CheckEqualsUtf8(A(Auto + 'p3000'), Reader.AttributeValueUtf8(5999), 'last declaration');
+    Count := 0;
+    while Reader.Read do
+      if Reader.TokenType = xttStartElement then
+      begin
+        Inc(Count);
+        CheckEqualsUtf8(A(Auto + 's' + IntToStr(Count)), Reader.NamespaceUriUtf8, 'sibling');
+      end;
+    CheckEquals(3000, Count, 'siblings');
+  finally
+    Reader.Free;
+  end;
+end;
+
 procedure TestManyAttributes;
 var
   Xml: TLandrixXmlUtf8;
@@ -1180,6 +1270,7 @@ begin
   RegisterTest('Reader.DeepDocument', TestDefaultDepthIsIterative);
   RegisterTest('Reader.ErrorStateAndReuse', TestErrorStateAndReuse);
   RegisterTest('Reader.FallbackNamespaces', TestFallbackNamespaces);
+  RegisterTest('Reader.AutoDeclareNamespaces', TestAutoDeclareNamespaces);
   RegisterTest('Reader.ManyAttributes', TestManyAttributes);
   RegisterTest('Reader.LargeDocument', TestLargeDocument);
 end;

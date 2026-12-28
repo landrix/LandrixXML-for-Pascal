@@ -85,6 +85,7 @@ type
     FDomNodes: TLandrixXmlXPathDomArray;
     FDomAttrs: TLandrixXmlXPathIntArray;
     FBaseUri: TLandrixXmlUtf8;
+    FAutoDeclare: Boolean;
     { the first namespace declaration of an element, -1 if none; the
       declarations of an element are consecutive (FDeclOwners) }
     FDeclFirsts: TLandrixXmlXPathIntArray;
@@ -180,6 +181,11 @@ type
     procedure LoadFromReader(Reader: TLandrixXmlReader);
     procedure LoadFromFile(const FileName: string);
     procedure LoadFromUtf8(const S: TLandrixXmlUtf8);
+    { For LoadFromFile and LoadFromUtf8 as TLandrixXmlReader.
+      AutoDeclareNamespaces: an undeclared prefix is no error but gets a
+      declaration (a reader or a document given to the other loads has an
+      option of its own). False unless set. }
+    property AutoDeclareNamespaces: Boolean read FAutoDeclare write FAutoDeclare;
     { The tree of a loaded document, with its DOM nodes (see the unit
       header for the DOM options that change it). }
     procedure LoadFromDocument(Document: TLandrixXmlDocument);
@@ -1041,6 +1047,7 @@ begin
   Clear;
   Reader := TLandrixXmlReader.Create;
   try
+    Reader.AutoDeclareNamespaces := FAutoDeclare;
     Reader.LoadFromFile(Name);
     LoadFromReader(Reader);
     FBaseUri := FileUri(Name);
@@ -1059,6 +1066,7 @@ begin
   Clear;
   Reader := TLandrixXmlReader.Create;
   try
+    Reader.AutoDeclareNamespaces := FAutoDeclare;
     Reader.LoadFromUtf8(Input);
     LoadFromReader(Reader);
   finally

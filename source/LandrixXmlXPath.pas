@@ -42,7 +42,8 @@ uses
   Classes,
   LandrixXmlBase,
   LandrixXmlDecimal,
-  LandrixXmlDouble;
+  LandrixXmlDouble,
+  LandrixXmlXPathTree;
 
 const
   LandrixXmlXPathFunctionNamespace = 'http://www.w3.org/2005/xpath-functions';
@@ -424,6 +425,11 @@ type
     FDefaultCollation: TLandrixXmlUtf8;
     FPrefixes: TLandrixXmlUtf8Array;
     FUris: TLandrixXmlUtf8Array;
+    { those of AddNamespacesFrom (each prefix once; replaced as a whole,
+      never changed in place), and whether it was called }
+    FTreePrefixes: TLandrixXmlUtf8Array;
+    FTreeUris: TLandrixXmlUtf8Array;
+    FDeriveMissing: Boolean;
     { FVariableCount names (with room for more), and from 32 names on a
       hash table of them (open addressing, -1 free) for DeclareVariable }
     FVariables: TLandrixXmlUtf8Array;
@@ -439,6 +445,15 @@ type
     { binds Prefix; an empty NamespaceUri undeclares it (a prefix cannot
       stand for no namespace), also xs and fn }
     procedure AddNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+    { For documents whose namespaces are not known in advance: the
+      prefixes in scope at the root element of Tree, and its default
+      namespace as DefaultElementNamespace. A prefix given with
+      AddNamespace (also xs and fn) keeps its namespace. A prefix known
+      from neither stands for LandrixXmlUndeclaredPrefixNamespace and the
+      prefix from now on, the namespace AutoDeclareNamespaces binds it to
+      when a document is loaded, and is no error. Called again it replaces
+      what it took from the other tree. }
+    procedure AddNamespacesFrom(Tree: TLandrixXmlXPathTree);
     function LookupNamespace(const Prefix: TLandrixXmlUtf8; out NamespaceUri: TLandrixXmlUtf8): Boolean;
     { A variable by its name as written after "$" (a prefix is resolved
       when the expression refers to it; also an EQName: Q, the namespace
@@ -522,6 +537,9 @@ type
     FDefaultElementNamespace: TLandrixXmlUtf8;
     FNsPrefixes: TLandrixXmlUtf8Array;
     FNsUris: TLandrixXmlUtf8Array;
+    FTreePrefixes: TLandrixXmlUtf8Array;
+    FTreeUris: TLandrixXmlUtf8Array;
+    FDeriveMissing: Boolean;
     FIsCall: Boolean;
     { the user functions of the static context, kept if the expression
       uses fn:function-lookup }
@@ -1239,6 +1257,59 @@ begin
   FUris[High(FUris)] := NamespaceUri;
 end;
 
+procedure TLandrixXmlXPathStaticContext.AddNamespacesFrom(Tree: TLandrixXmlXPathTree);
+var
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+  I, N: Integer;
+begin
+  Prefixes := nil;
+  Uris := nil;
+  FDefaultElementNamespace := '';
+  { a constructed tree may have no element (no namespaces) or one without
+    a document node }
+  I := Tree.DocumentElement;
+  if (I < 0) and (Tree.Kind[0] = xnkElement) then
+    I := 0;
+  if I >= 0 then
+    Tree.InScopeNamespacesUtf8(I, Prefixes, Uris);
+  N := 0;
+  for I := 0 to Integer(Length(Prefixes)) - 1 do
+    if Prefixes[I] = '' then
+      FDefaultElementNamespace := Uris[I]
+    else
+    begin
+      Prefixes[N] := Prefixes[I];
+      Uris[N] := Uris[I];
+      Inc(N);
+    end;
+  SetLength(Prefixes, N);
+  SetLength(Uris, N);
+  FTreePrefixes := Prefixes;
+  FTreeUris := Uris;
+  FDeriveMissing := True;
+end;
+
+{ a prefix AddNamespace does not know: that of AddNamespacesFrom }
+function LookupTreeNamespace(const Prefixes, Uris: TLandrixXmlUtf8Array; DeriveMissing: Boolean;
+  const Prefix: TLandrixXmlUtf8; out NamespaceUri: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  Result := DeriveMissing and (Prefix <> '') and (Prefix <> 'xmlns');
+  if not Result then
+  begin
+    NamespaceUri := '';
+    Exit;
+  end;
+  for I := 0 to Integer(Length(Prefixes)) - 1 do
+    if Prefixes[I] = Prefix then
+    begin
+      NamespaceUri := Uris[I];
+      Exit;
+    end;
+  NamespaceUri := LandrixXmlUndeclaredPrefixNamespace + Prefix;
+end;
+
 function TLandrixXmlXPathStaticContext.LookupNamespace(const Prefix: TLandrixXmlUtf8;
   out NamespaceUri: TLandrixXmlUtf8): Boolean;
 var
@@ -1251,8 +1322,7 @@ begin
       Result := (NamespaceUri <> '') or (Prefix = '');
       Exit;
     end;
-  NamespaceUri := '';
-  Result := False;
+  Result := LookupTreeNamespace(FTreePrefixes, FTreeUris, FDeriveMissing, Prefix, NamespaceUri);
 end;
 
 { An EQName of XPath 3.0 (Q, the URI in braces, the local name; the
@@ -4305,6 +4375,9 @@ begin
     { a copy: the static context may change or go after compiling }
     FNsPrefixes := Copy(P.FContext.FPrefixes, 0, Length(P.FContext.FPrefixes));
     FNsUris := Copy(P.FContext.FUris, 0, Length(P.FContext.FUris));
+    FTreePrefixes := P.FContext.FTreePrefixes;
+    FTreeUris := P.FContext.FTreeUris;
+    FDeriveMissing := P.FContext.FDeriveMissing;
     if P.FUsesLookup then
       FUserFunctions := Copy(P.FContext.FFunctions, 0, Length(P.FContext.FFunctions));
   finally
@@ -4379,6 +4452,9 @@ begin
     C.FDefaultElementNamespace := Namespaces.FDefaultElementNamespace;
     C.FNsPrefixes := Namespaces.FNsPrefixes;
     C.FNsUris := Namespaces.FNsUris;
+    C.FTreePrefixes := Namespaces.FTreePrefixes;
+    C.FTreeUris := Namespaces.FTreeUris;
+    C.FDeriveMissing := Namespaces.FDeriveMissing;
     C.FUserFunctions := Namespaces.FUserFunctions;
   end
   else
@@ -4438,8 +4514,7 @@ begin
       Result := (NamespaceUri <> '') or (Prefix = '');
       Exit;
     end;
-  NamespaceUri := '';
-  Result := False;
+  Result := LookupTreeNamespace(FTreePrefixes, FTreeUris, FDeriveMissing, Prefix, NamespaceUri);
 end;
 
 function TLandrixXmlXPathCode.GetNode(Index: Integer): TLandrixXmlXPathAstNode;

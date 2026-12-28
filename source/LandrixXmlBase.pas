@@ -52,6 +52,9 @@ const
   { Namespace names bound to the reserved prefixes xml and xmlns. }
   LandrixXmlNamespaceXml = 'http://www.w3.org/XML/1998/namespace';
   LandrixXmlNamespaceXmlns = 'http://www.w3.org/2000/xmlns/';
+  { AutoDeclareNamespaces: the namespace of an undeclared prefix is this
+    text and the prefix (urn:undeclared-prefix:cbc), in every document }
+  LandrixXmlUndeclaredPrefixNamespace = 'urn:undeclared-prefix:';
 
 type
 {$IFDEF LANDRIXXML_UNICODE}
