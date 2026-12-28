@@ -50,7 +50,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,599 of the 7,786 applicable cases of the W3C XSLT test
+  awareness. 7,677 of the 7,854 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -355,7 +355,9 @@ check (see below). A validation ends in one of five ways:
 
 A Schematron file that does not compile raises `ELandrixXmlError`:
 `xecSchema` for invalid Schematron, `xecUnsupported` for a construct the
-compiler does not implement (it is never ignored), an XPath error for an
+compiler does not implement (it is never ignored; one is namespace nodes
+as the context of a rule, while tests can use them; where the context is a
+variable that holds one, the validation raises it), an XPath error for an
 expression, each with file and line; the reader's errors for malformed
 XML; a file that cannot be opened raises the RTL's stream error. A rule
 file is loaded as strictly: an element, an attribute or text that the
@@ -573,13 +575,7 @@ Saxon, and only a version below 2.0 means backwards compatible
 processing. Not supported: streaming (`streamable` is read and the input
 is processed as a tree), schema awareness (`xsl:import-schema`,
 `validation="strict"` and `lax`, `type`, and any `default-validation`
-and `input-type-annotations`), namespace nodes in the instructions and
-in patterns (the namespace axis works in every expression, so
-`xsl:value-of`, `xsl:for-each`, variables, tests and functions take its
-nodes; a pattern with the axis, a copy of such a node, `xsl:sequence` of
-one into a result tree, `xsl:apply-templates` and `xsl:number` on one
-and a namespace node `xsl:namespace` makes in a sequence of its own are
-rejected), DTD entities,
+and `input-type-annotations`), DTD entities,
 `inherit-namespaces="no"`,
 `lang` on `xsl:sort`, on `xsl:decimal-format` a
 `zero-digit` other than `0`, some
@@ -665,9 +661,16 @@ formats), `xsl:attribute-set` (with `use-attribute-sets` on literal
 result elements, `xsl:element` and `xsl:copy`), `xsl:character-map`
 (with `use-character-maps` on `xsl:output` and `xsl:result-document`;
 applied to text and attribute values as Saxon applies it),
-`xsl:namespace` (namespace nodes of elements; a computed URI of white
-space only writes none, as Saxon; a namespace node in a sequence of its
-own is rejected when it is built), `xsl:namespace-alias`
+`xsl:namespace` (a namespace node of the element being built, or, in a
+function and in a variable or parameter with `as`, one without a parent; a computed URI of
+white space only writes none, as Saxon), namespace nodes in every
+instruction and pattern (cases `tests/data/xslt/namespace-*` and
+`err-namespace-node-*`: template rules and their built-in
+rules, copies, `xsl:number`, keys, grouping, `snapshot()` and so on; a
+result with one at its top can be read with `TransformToRaw` or written
+with the adaptive method, the other methods raise `SENR0001`, json for more than one item
+`SERE0023`),
+`xsl:namespace-alias`
 (literal result elements, their attributes and namespace nodes, as
 Saxon applies it), simplified stylesheets (a literal result element
 with `xsl:version` as the stylesheet or as an included or imported
@@ -705,9 +708,10 @@ no namespace; a string that is no name is `XTDE1428`), `unparsed-entity-uri()` a
 element the processor supports; for `xsl:evaluate` see below) and
 `system-property()` (`xsl:version` is `3.0`, `xsl:xpath-version` `3.1`,
 `xsl:xsd-version` `1.1`; vendor and product are this library's;
-`xsl:supports-serialization`, `xsl:supports-backwards-compatibility` and
+`xsl:supports-serialization`, `xsl:supports-backwards-compatibility`,
+`xsl:supports-namespace-axis` and
 `xsl:supports-higher-order-functions` are `yes`,
-`xsl:is-schema-aware`, `xsl:supports-namespace-axis` and
+`xsl:is-schema-aware` and
 `xsl:supports-streaming` are `no`, `xsl:supports-dynamic-evaluation`
 follows the transformer's `AllowEvaluate`, see below; cases
 `capabilities*`) and `format-date()`, `format-time()` and
@@ -1072,8 +1076,8 @@ the expression needs it), position and size are 1 with a context item. Its names
 those of the instruction, with `xpath-default-namespace` for elements
 and types, or the in-scope namespaces of the `namespace-context` node
 (its unprefixed one for elements and types; of the parent element for an
-attribute or text node; none at all, not even `xml`, for a document
-node); its static base URI is that of the instruction or the value of
+attribute, text or namespace node; none at all, not even `xml`, for a
+document node or a namespace node without a parent); its static base URI is that of the instruction or the value of
 `base-uri`, taken as it is (white space around it removed), and `doc()`,
 `unparsed-text()` and the like resolve against it. XPath 1.0
 compatibility mode is off, also in a stylesheet of version 1.0 (cases
@@ -1172,7 +1176,7 @@ Errors: `XTSE3300` (`use-accumulators` with a name twice, `#all` beside
 a name, or a name no accumulator of the package has), `XTDE3340` (the
 argument is no name or names no accumulator of the package),
 `XTDE3350` (no context item), `XTTE3360` (the context item is an
-attribute or no node), `XTDE3400` (a rule or the
+attribute, a namespace node or no node), `XTDE3400` (a rule or the
 initial value of an accumulator needs a value of the same accumulator).
 An error in a rule or in the initial value is raised by the calls for
 the values that depend on it (section 18.2.5): the value of the visit
@@ -1975,6 +1979,28 @@ without such a comment and on a comment without an entry.
   `current-output-uri`, `evaluate-function-lookup`,
   `err-function-item-*` and `err-function-lookup-current-group`, our
   results in their `.ours` files) (mark `context-function-items`).
+- Two namespace nodes with one prefix and different URIs in the content
+  of an element are `XTDE0430`, whatever made them (XSLT 3.0 section
+  5.7.1): a node copied by `xsl:copy-of` or `xsl:sequence` against an
+  `xsl:namespace` or a declaration of the literal result element. Saxon
+  keeps the last one there (cases
+  `tests/data/xslt/namespace-conflict-sequence` and
+  `namespace-conflict-copy`, our results in their `.ours` files) (mark
+  `namespace-conflict`).
+- The `snapshot()` of a namespace node is the node its parent in the
+  snapshot has (XSLT 3.0 section 18.4); in Saxon the two are different
+  nodes (case `tests/data/xslt/namespace-snapshot-identity`, our result
+  in its `.ours` file) (mark `namespace-snapshot-identity`).
+- A namespace node without a parent matches a pattern such as
+  `namespace::*[1]` or `namespace-node() except namespace::xml` (XSLT
+  3.0 section 5.5.3); in Saxon it does not (cases
+  `tests/data/xslt/namespace-own-position` and `namespace-own-except`,
+  our results in their `.ours` files) (mark `namespace-own-pattern`).
+- `key()` gives the namespace nodes a key with a variable as its pattern
+  matches in document order among the other nodes (XSLT 3.0 section
+  20.2.2); Saxon gives them first (case
+  `tests/data/xslt/namespace-key-variable`, our result in its `.ours`
+  file) (mark `namespace-key-order`).
 
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
@@ -3279,7 +3305,7 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,786 are
+  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,854 are
   applicable. 1,119 cases are left out because the suite marks them as
   cases for older processors only (`spec` is `XSLT10`, `XSLT20` or both; 987 of them
   are the set `regex-syntax-xslt20`, whose XSLT 3.0 version
@@ -3288,8 +3314,7 @@ Differences from Xerces, also on purpose:
   are the other
   cases without a feature the catalog names that this
   library does not support (schema awareness, streaming,
-  the feature `namespace_axis`, as the instructions and patterns do not
-  support namespace nodes, DTDs and the like) and without what the harness
+  DTDs and the like) and without what the harness
   cannot set up yet (an output file or a result variable;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
   the last matching rule; a case without a source document, an initial
@@ -3300,11 +3325,10 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,599 of them pass and 14 more raise an error where one is expected,
-  but with another code. 69 use an instruction or option that is not
+  7,677 of them pass and 14 more raise an error where one is expected,
+  but with another code. 59 use an instruction or option that is not
   supported and are rejected as
-  such, 11 of them because they need namespace nodes in instructions or
-  patterns, and 24 expect a result the harness cannot check (an assertion on
+  such, and 24 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
   than an initial function, which are not run). The other 80 fail: 7 call
   `fn:transform`, 50 give another result than the expected one (22 of

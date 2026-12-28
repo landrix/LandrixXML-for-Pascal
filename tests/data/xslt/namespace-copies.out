@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <copy xmlns:p="urn:p" xmlns:q="urn:q"/>
+   <p:copy-of xmlns:p="urn:p" xmlns:q="urn:q"/>
+   <sequence xmlns="urn:d" xmlns:p="urn:p" xmlns:q="urn:q"/>
+   <after-attribute xmlns:q="urn:q" at="1"/>
+   <attribute-prefix xmlns:q="urn:q" xmlns:q_1="urn:other" q_1:z="1"/>
+   <after-empty xmlns:q="urn:q"/>
+   <xml/>
+   <array xmlns:q="urn:q">3</array>
+   <no-namespaces xmlns:q="urn:q"/>
+   <body xmlns:q="urn:q"/>
+   <p_0:z xmlns:p="urn:p" xmlns:p_0="urn:zz"/>
+   <inherit xmlns:p="urn:p">
+      <i/>
+   </inherit>
+   <on-empty xmlns:p="urn:p"/>
+   <on-non-empty xmlns:p="urn:p">NE</on-non-empty>
+   <where-populated xmlns:p="urn:p"/>
+   <atomic xmlns:p="urn:p">text</atomic>
+   <atomic-namespace xmlns:p="urn:p">text</atomic-namespace>
+   <try xmlns:p="urn:p"/>
+   <text>urn:px<!--urn:p--></text>
+   <b xmlns="urn:d" xmlns:p="urn:p" xmlns:q="urn:q" p:x="2">text<!--c--></b>
+</out>

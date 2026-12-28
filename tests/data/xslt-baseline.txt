@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 18; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 19; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -51,16 +51,26 @@ accept/accept-913 pass
 accept/accept-914 pass
 accept/accept-915 pass
 accept/accept-916 pass
+accessor/accessor-001 pass
 accessor/accessor-002 pass
+accessor/accessor-003 pass
 accessor/accessor-012 pass
+accessor/accessor-013 pass
+accessor/accessor-014 pass
+accessor/accessor-015 pass
 accessor/accessor-016 pass
 accessor/accessor-017 pass
 accessor/accessor-018 pass
 accessor/accessor-019 pass
+accessor/accessor-020 pass
+accessor/accessor-021 pass
+accessor/accessor-022 pass
 accessor/accessor-023 pass
 accessor/accessor-024 pass
 accessor/accessor-025 pass
 accessor/accessor-026 pass
+accessor/accessor-027 pass
+accessor/accessor-028 pass
 accessor/accessor-029 pass
 accessor/accessor-030 pass
 accessor/accessor-031 pass
@@ -68,6 +78,8 @@ accessor/accessor-032 pass
 accessor/accessor-033 pass
 accessor/accessor-035 pass
 accessor/accessor-036 pass
+accessor/accessor-037 pass
+accessor/accessor-038 pass
 accessor/accessor-050 pass
 accessor/accessor-051 pass
 accessor/accessor-052 pass
@@ -119,6 +131,7 @@ accumulator/accumulator-064 pass
 accumulator/accumulator-065 pass
 accumulator/accumulator-066 pass
 accumulator/accumulator-067 pass
+accumulator/accumulator-071 pass
 accumulator/accumulator-072 pass
 accumulator/accumulator-077 pass
 accumulator/accumulator-078 pass
@@ -305,6 +318,7 @@ as/as-0802b pass
 as/as-0901 pass
 as/as-1001 pass
 as/as-1101 pass
+as/as-1201 pass
 as/as-1202 pass
 as/as-1203 pass
 as/as-1204 pass
@@ -407,6 +421,7 @@ attribute/attribute-0802 pass
 attribute/attribute-0803 pass
 attribute/attribute-0804 pass
 attribute/attribute-0805 pass
+attribute/attribute-0806 pass
 attribute/attribute-0807 pass
 attribute/attribute-0901 pass
 attribute/attribute-0902 pass
@@ -525,10 +540,13 @@ axes/axes-048 pass
 axes/axes-049 pass
 axes/axes-050 pass
 axes/axes-051 pass
+axes/axes-052 pass
 axes/axes-053 pass
 axes/axes-054 pass
 axes/axes-055 pass
 axes/axes-056 pass
+axes/axes-057 pass
+axes/axes-058 pass
 axes/axes-059 pass
 axes/axes-060 pass
 axes/axes-061 pass
@@ -590,6 +608,7 @@ axes/axes-116 pass
 axes/axes-117 pass
 axes/axes-118 pass
 axes/axes-119 pass
+axes/axes-120 pass
 axes/axes-121 pass
 axes/axes-122 pass
 axes/axes-123 pass
@@ -598,8 +617,10 @@ axes/axes-125 pass
 axes/axes-126 pass
 axes/axes-127 pass
 axes/axes-128 pass
+axes/axes-129 pass
 axes/axes-130 pass
 axes/axes-131 pass
+axes/axes-132 pass
 axes/axes-133 pass
 axes/axes-134 pass
 axes/axes-135 pass
@@ -631,10 +652,13 @@ axes/axes-160 pass
 axes/axes-161 pass
 axes/axes-162 pass
 axes/axes-163 pass
+axes/axes-164 pass
 axes/axes-165 pass
+axes/axes-166 pass
 axes/axes-167 pass
 axes/axes-168 pass
 axes/axes-169 pass
+axes/axes-170 pass
 axes/axes-171 pass
 axes/axes-172 pass
 axes/axes-173 pass
@@ -733,6 +757,7 @@ base-uri/base-uri-019 pass
 base-uri/base-uri-020 pass
 base-uri/base-uri-021 pass
 base-uri/base-uri-022 pass
+base-uri/base-uri-023 pass
 base-uri/base-uri-024 pass
 base-uri/base-uri-025 pass
 base-uri/base-uri-026 pass
@@ -881,6 +906,8 @@ bug/bug-0303 pass
 bug/bug-0304 pass
 bug/bug-0305 pass
 bug/bug-0401 pass
+bug/bug-0501 pass
+bug/bug-0502 pass
 bug/bug-0601 pass
 bug/bug-0701 pass
 bug/bug-0801 pass
@@ -904,6 +931,7 @@ bug/bug-1901 pass
 bug/bug-2001 pass
 bug/bug-2101 pass
 bug/bug-2102 pass
+bug/bug-2201 pass
 bug/bug-2301 pass
 bug/bug-2401 pass
 bug/bug-2501 pass
@@ -915,6 +943,8 @@ bug/bug-2703 pass
 bug/bug-2801 pass
 bug/bug-2901 pass
 bug/bug-3001 pass
+bug/bug-3101 pass
+bug/bug-3102 pass
 bug/bug-3201 pass
 bug/bug-3301 pass
 bug/bug-3401 pass
@@ -1245,6 +1275,7 @@ copy/copy-3102 pass
 copy/copy-3301 pass
 copy/copy-3302 pass
 copy/copy-3401 pass
+copy/copy-3501 pass
 copy/copy-3601 pass
 copy/copy-3602 pass
 copy/copy-3603 pass
@@ -1633,8 +1664,12 @@ element/element-0301 pass
 element/element-0302 pass
 element/element-0303 pass
 element/element-0304 pass
+element/element-0305 pass
 element/element-0307 pass
 element/element-0308 pass
+element/element-0310 pass
+element/element-0311 pass
+element/element-0312 pass
 error/error-0010a pass
 error/error-0010aa pass
 error/error-0010ab pass
@@ -2320,6 +2355,7 @@ expression/expression-0927 pass
 expression/expression-0928 pass
 expression/expression-0929 pass
 expression/expression-0930 pass
+expression/expression-0931 pass
 expression/expression-0932 pass
 expression/expression-0933 pass
 expression/expression-1001 pass
@@ -2336,6 +2372,7 @@ expression/expression-1701 pass
 expression/expression-1702 pass
 expression/expression-1801 pass
 expression/expression-2001 pass
+expression/expression-2101 pass
 expression/expression-2201 pass
 expression/expression-2202 pass
 expression/expression-2203 pass
@@ -3024,6 +3061,8 @@ key/key-021 pass
 key/key-022 pass
 key/key-023 pass
 key/key-024 pass
+key/key-025 pass
+key/key-026 pass
 key/key-027 pass
 key/key-028 pass
 key/key-029 pass
@@ -3039,6 +3078,7 @@ key/key-038 pass
 key/key-039 pass
 key/key-040 pass
 key/key-041 pass
+key/key-042 pass
 key/key-043 pass
 key/key-045 pass
 key/key-046 pass
@@ -3052,6 +3092,7 @@ key/key-053 pass
 key/key-054 pass
 key/key-055 pass
 key/key-056 pass
+key/key-058 pass
 key/key-059 pass
 key/key-060 pass
 key/key-061 pass
@@ -3081,8 +3122,10 @@ key/key-084 pass
 key/key-085a pass
 key/key-085b pass
 key/key-086 pass
+key/key-087 pass
 key/key-088 pass
 key/key-089 pass
+key/key-090 pass
 key/key-093 pass
 key/key-094 pass
 key/key-095 pass
@@ -3236,6 +3279,7 @@ match/match-065 pass
 match/match-066 pass
 match/match-067 pass
 match/match-068 pass
+match/match-069 pass
 match/match-070 pass
 match/match-071 pass
 match/match-072 pass
@@ -3588,7 +3632,9 @@ mode/mode-0001 pass
 mode/mode-0003 pass
 mode/mode-0005 pass
 mode/mode-0007 pass
+mode/mode-0009 pass
 mode/mode-0011 pass
+mode/mode-0013 pass
 mode/mode-0015 pass
 mode/mode-0016 pass
 mode/mode-0101 pass
@@ -3742,16 +3788,27 @@ namespace/namespace-0301 pass
 namespace/namespace-0401 pass
 namespace/namespace-0402 pass
 namespace/namespace-0501 pass
+namespace/namespace-0601 pass
+namespace/namespace-0602 pass
+namespace/namespace-0603 pass
+namespace/namespace-0701 pass
 namespace/namespace-0801 pass
 namespace/namespace-0802 pass
+namespace/namespace-0901 pass
+namespace/namespace-0902 pass
 namespace/namespace-0903 pass
 namespace/namespace-0904 pass
 namespace/namespace-0905 pass
 namespace/namespace-0906 pass
+namespace/namespace-0907 pass
+namespace/namespace-0908 pass
+namespace/namespace-0909 pass
+namespace/namespace-0910 pass
 namespace/namespace-0911 pass
 namespace/namespace-0912 pass
 namespace/namespace-1101 pass
 namespace/namespace-1102 pass
+namespace/namespace-1103 pass
 namespace/namespace-1104 pass
 namespace/namespace-1201 pass
 namespace/namespace-1301 pass
@@ -3764,6 +3821,8 @@ namespace/namespace-1502 pass
 namespace/namespace-1601 pass
 namespace/namespace-1602 pass
 namespace/namespace-1701 pass
+namespace/namespace-1801 pass
+namespace/namespace-2001 pass
 namespace/namespace-2101 pass
 namespace/namespace-2201 pass
 namespace/namespace-2301 pass
@@ -3774,6 +3833,7 @@ namespace/namespace-2501 pass
 namespace/namespace-2502 pass
 namespace/namespace-2503 pass
 namespace/namespace-2601 pass
+namespace/namespace-2602 pass
 namespace/namespace-2611 pass
 namespace/namespace-2612 pass
 namespace/namespace-2614 pass
@@ -3785,10 +3845,12 @@ namespace/namespace-2622 pass
 namespace/namespace-2624 pass
 namespace/namespace-2701 pass
 namespace/namespace-2801 pass
+namespace/namespace-2901 pass
 namespace/namespace-3001 pass
 namespace/namespace-3002 pass
 namespace/namespace-3003 pass
 namespace/namespace-3004 pass
+namespace/namespace-3005 pass
 namespace/namespace-3101 pass
 namespace/namespace-3102 pass
 namespace/namespace-3103 pass
@@ -3899,13 +3961,18 @@ namespace/namespace-4301 pass
 namespace/namespace-4302 pass
 namespace/namespace-4401 pass
 namespace/namespace-4501 pass
+namespace/namespace-4601 pass
 namespace/namespace-4801 pass
 namespace/namespace-4901 pass
 namespace/namespace-5001 pass
 namespace/namespace-5101 pass
+namespace/namespace-5201 pass
 namespace/namespace-5301 pass
 namespace/namespace-5401 pass
 namespace/namespace-5501 pass
+namespace/namespace-5601 pass
+namespace/namespace-5602 pass
+namespace/namespace-5701 pass
 namespace/namespace-5901 pass
 namespace/namespace-5902 pass
 namespace/namespace-5903 pass
@@ -3972,6 +4039,7 @@ node/node-1301 pass
 node/node-1401 pass
 node/node-1501 pass
 node/node-1502 pass
+node/node-1601 pass
 node/node-1701 pass
 node/node-1801 pass
 node/node-1802 pass
@@ -4797,6 +4865,7 @@ position/position-1507 pass
 position/position-1508 pass
 position/position-1509 pass
 position/position-1510 pass
+position/position-1601 pass
 position/position-1602 pass
 position/position-1701 pass
 position/position-1702 pass
@@ -4860,6 +4929,7 @@ position/position-4602 pass
 position/position-4701 pass
 position/position-4702 pass
 position/position-4801 pass
+position/position-4901 pass
 position/position-5001 pass
 position/position-5002 pass
 position/position-5101 pass
@@ -4882,6 +4952,7 @@ position/position-6301 pass
 position/position-6302 pass
 position/position-6401 pass
 position/position-6501 pass
+position/position-6601 pass
 position/position-6701 pass
 position/position-6801 pass
 position/position-6802 pass
@@ -6505,6 +6576,7 @@ seqtor/seqtor-043a pass
 seqtor/seqtor-043c pass
 seqtor/seqtor-043d pass
 seqtor/seqtor-043e pass
+seqtor/seqtor-043f pass
 seqtor/seqtor-043g pass
 seqtor/seqtor-043h pass
 seqtor/seqtor-043i pass
@@ -6521,6 +6593,7 @@ sequence/sequence-0109 pass
 sequence/sequence-0110 pass
 sequence/sequence-0111 pass
 sequence/sequence-0112 pass
+sequence/sequence-0113 pass
 sequence/sequence-0114 pass
 sequence/sequence-0115 pass
 sequence/sequence-0116 pass
@@ -6609,7 +6682,12 @@ snapshot/snapshot-0101b pass
 snapshot/snapshot-0101c pass
 snapshot/snapshot-0101d pass
 snapshot/snapshot-0101e pass
+snapshot/snapshot-0101f pass
 snapshot/snapshot-0102 pass
+snapshot/snapshot-0102a pass
+snapshot/snapshot-0103 pass
+snapshot/snapshot-0103a pass
+snapshot/snapshot-0104 pass
 snapshot/snapshot-0105 pass
 snapshot/snapshot-0106 pass
 snapshot/snapshot-0107 pass

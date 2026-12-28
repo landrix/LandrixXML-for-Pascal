@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <v name="p"
+      local="p"
+      uri=""
+      string="urn:p"
+      parents="0"
+      root="true"
+      path="Q{http://www.w3.org/2005/xpath-functions}root()"
+      same="true"
+      base="true"
+      node-name="p"
+      children="false"
+      ancestors="1"
+      axis="0"/>
+   <v name=""
+      local=""
+      uri=""
+      string="urn:q"
+      parents="0"
+      root="true"
+      path="Q{http://www.w3.org/2005/xpath-functions}root()"
+      same="false"
+      base="true"
+      node-name=""
+      children="false"
+      ancestors="1"
+      axis="0"/>
+   <v name="xml"
+      local="xml"
+      uri=""
+      string="http://www.w3.org/XML/1998/namespace"
+      parents="0"
+      root="true"
+      path="Q{http://www.w3.org/2005/xpath-functions}root()"
+      same="false"
+      base="true"
+      node-name="xml"
+      children="false"
+      ancestors="1"
+      axis="0"/>
+   <ids>3</ids>
+   <types>true true true false</types>
+   <equal>true true</equal>
+   <order>egpq</order>
+   <copies> p xml |  p xml |  p xml 0 1 0 9</copies>
+   <copy-of-function> 0 urn:d p 0 urn:p xml 0 http://www.w3.org/XML/1998/namespace</copy-of-function>
+   <axes>1 1 1 1 1 0 0 1 0 1 0 3 4 0 1 1 1 1 1 0 0 </axes>
+   <string>urn:p</string>
+   <function xmlns:y="urn:y" xmlns:z="urn:z">false</function>
+   <new-each-time>false 3</new-each-time>
+   <parameter xmlns:m="urn:m" xmlns:z="urn:z"/>
+   <snapshot> p q xml | 4 4 urn:d urn:p urn:q http://www.w3.org/XML/1998/namespace | b b b b | a a a a | /Q{urn:d}a[1]/Q{urn:d}b[1]/namespace::*[Q{http://www.w3.org/2005/xpath-functions}local-name()=""] /Q{urn:d}a[1]/Q{urn:d}b[1]/namespace::p /Q{urn:d}a[1]/Q{urn:d}b[1]/namespace::q /Q{urn:d}a[1]/Q{urn:d}b[1]/namespace::xml | true 2 4</snapshot>
+   <snapshot-own>p false 0 urn:p</snapshot-own>
+</out>

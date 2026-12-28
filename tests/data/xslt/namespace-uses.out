@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <accumulator>a b c 3</accumulator>
+   <starting/>
+   <starting>p xml </starting>
+   <starting>p q xml</starting>
+   <starting>p xml</starting>
+   <ending> p xml</ending>
+   <ending> p q xml</ending>
+   <ending>p xml</ending>
+   <merged key="">b</merged>
+   <merged key="p">b c</merged>
+   <merged key="q">b</merged>
+   <merged key="xml">b c</merged>
+   <evaluate xmlns:p="urn:p">1 1 p urn:p</evaluate>
+   <entity>[    ]</entity>
+   <message>urn:p</message>
+   <property>yes</property>
+</out>

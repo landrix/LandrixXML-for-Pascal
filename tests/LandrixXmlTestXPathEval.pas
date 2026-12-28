@@ -5783,12 +5783,12 @@ begin
       Check(Old.NamespaceParent(0, Local) = nil, 'without a parent: no tree');
       CheckEquals(-1, Local, 'without a parent: -1');
       if P = xppSaxon then
-        CheckEqualsStr('Q{http://www.w3.org/2005/xpath-functions}root()/namespace::b', Text('path(.)', Node),
+        CheckEqualsStr('Q{http://www.w3.org/2005/xpath-functions}root()', Text('path(.)', Node),
           'without a parent: the path');
       { code that does not know namespace nodes stops }
       CheckEqualsStr('unsupported', ErrorOf(0, Node), 'TreeOfNode');
       CheckEqualsStr('unsupported', ErrorOf(1, Node), 'TreeNumber');
-      CheckEqualsStr('unsupported', ErrorOf(2, Node), 'MatchesPattern');
+      CheckEqualsStr('none', ErrorOf(2, Node), 'MatchesPattern');
       { after ClearCache a number from before is no node, a result keeps
         its own }
       Evaluator.ClearCache;

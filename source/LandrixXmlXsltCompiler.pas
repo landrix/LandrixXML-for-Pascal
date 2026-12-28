@@ -657,6 +657,12 @@ type
     FrameSize: Integer;
     { backwards compatible mode: the values are indexed as strings }
     Backwards: Boolean;
+    { a pattern may match namespace nodes (GivesNamespaces): these are
+      looked at too when the index is built }
+    Namespaces: Boolean;
+    { a pattern gives the nodes of key(): Namespaces if any key of the
+      package has it }
+    CallsKey: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -1102,7 +1108,7 @@ const
     (Name: 'is-schema-aware'; Value: 'no'),
     (Name: 'supports-serialization'; Value: 'yes'),
     (Name: 'supports-backwards-compatibility'; Value: 'yes'),
-    (Name: 'supports-namespace-axis'; Value: 'no'),
+    (Name: 'supports-namespace-axis'; Value: 'yes'),
     (Name: 'supports-streaming'; Value: 'no'),
     { no with AllowEvaluate False: XsltSystemProperty }
     (Name: XsltDynamicEvaluation; Value: 'yes'),
@@ -2153,8 +2159,7 @@ type
       "." alone (IsPatternNode) }
     FSingleBranch: Boolean;
     FDotPattern: Boolean;
-    { the branch has a step for namespace nodes (IsPatternNode) }
-    FNamespacePattern: Boolean;
+
     { the xsl:result-document instructions with a literal format, checked
       when every xsl:output is known (Finish) }
     FFormatChecks: TList;
@@ -8633,6 +8638,8 @@ begin
     Delete(S, 1, 7)
   else if Copy(S, 1, 11) = 'attribute::' then
     S := '@' + Copy(S, 12, Length(S) - 11)
+  else if Copy(S, 1, 11) = 'namespace::' then
+    Delete(S, 1, 11)
   else if Copy(S, 1, 6) = 'self::' then
     Delete(S, 1, 6)
   else if Copy(S, 1, 12) = 'descendant::' then
@@ -8651,7 +8658,7 @@ begin
   end;
   if (Test = '*') or (Test = 'node()') or (Test = 'text()') or (Test = 'comment()') or
     (Test = 'processing-instruction()') or (Test = 'document-node()') or (Test = 'element()') or
-    (Test = 'attribute()') or (Test = 'element(*)') or (Test = 'attribute(*)') then
+    (Test = 'attribute()') or (Test = 'element(*)') or (Test = 'attribute(*)') or (Test = 'namespace-node()') then
   begin
     Result := -0.5;
     Exit;
@@ -9061,14 +9068,12 @@ begin
 end;
 
 { Whether the node Index of a compiled pattern branch is a pattern as
-  Saxon accepts it (the rules of XSLT 3.0, also for XSLT 2.0): steps on
-  the child, attribute, self, descendant and descendant-or-self axes,
+  Saxon accepts it (the rules of XSLT 3.0, also for XSLT 2.0): steps on the
+  child, attribute, namespace, self, descendant and descendant-or-self axes,
   ".", parenthesized patterns and their unions, and at the very start
   (First) a variable or a call of id, key, doc or root; predicates
   anywhere. A number, a string, another function or the parent axis
-  as a step is XTSE0340 (error-0340b, "name/1223"). A step on the
-  namespace axis or with namespace-node() is not supported yet:
-  FNamespacePattern. }
+  as a step is XTSE0340 (error-0340b, "name/1223"). }
 function TCompiler.IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
 var
   N: TLandrixXmlXPathAstNode;
@@ -9090,10 +9095,7 @@ begin
         if (N.Axis = xaxChild) and ((N.NodeTest = xntDocumentNode) or (N.NodeTest = xntKindTest) and
           (N.SequenceType.KindTest = xktDocument)) and (Copy(X.Text, N.Position, 5) <> 'child') then
           X.NodeArray[Index].Axis := xaxSelf;
-        if (N.Axis = xaxNamespace) or (N.NodeTest = xntKindTest) and (N.SequenceType.KindTest = xktNamespace) then
-          FNamespacePattern := True;
-        Result := (N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf]) and
-          not FNamespacePattern;
+        Result := N.Axis in [xaxChild, xaxAttribute, xaxNamespace, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
       end;
     xakPath:
       begin
@@ -9153,6 +9155,45 @@ begin
             Result := (Name = 'key') or (Name = 'doc') or (Name = 'id') or (Name = 'root');
           end;
         end;
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+{ Whether the pattern part Index of X may match a namespace node: a step
+  that asks for one, "." and the nodes of a variable, unless a path goes
+  on to other nodes from there. CallsKey: set if it may match nodes of
+  key() (id, element-with-id, doc and root give no namespace node) }
+function GivesNamespaces(X: TLandrixXmlXPathExpression; Index: Integer; var CallsKey: Boolean): Boolean;
+var
+  N, Last: TLandrixXmlXPathAstNode;
+  I: Integer;
+begin
+  N := X.Nodes[Index];
+  case N.Kind of
+    xakStep:
+      Result := (N.Axis = xaxNamespace) or (N.NodeTest = xntKindTest) and (N.SequenceType.KindTest = xktNamespace);
+    xakContextItem, xakVariable:
+      Result := True;
+    xakFunction:
+      begin
+        Result := False;
+        if N.Op < 0 then
+          CallsKey := True;
+      end;
+    xakPath, xakFilter, xakUnion, xakIntersectExcept:
+      begin
+        Result := False;
+        if N.Kind = xakPath then
+        begin
+          Last := X.Nodes[N.Children[High(N.Children)]];
+          if (Last.Kind = xakStep) and (Last.Axis in [xaxChild, xaxAttribute, xaxDescendant]) then
+            Exit;
+        end;
+        for I := 0 to Integer(High(N.Children)) do
+          if GivesNamespaces(X, N.Children[I], CallsKey) then
+            Result := True;
       end;
   else
     Result := False;
@@ -9235,13 +9276,8 @@ begin
     "./" or ".//" }
   FDotPattern := FSingleBranch and not DotSlash(Branch);
   { (the expression belongs to FC.Expressions) }
-  FNamespacePattern := False;
   if not IsPatternNode(Result, Result.Root, True) then
-  begin
-    if FNamespacePattern then
-      Unsupported(M, E, 'a pattern for namespace nodes');
     Fail(M, E, 'XTSE0340', 'not a pattern: "' + LandrixXmlUtf8ToString(Branch) + '"');
-  end;
 end;
 
 { xsl:number (XSLT 3.0 12): value or the place of the selected node
@@ -9947,6 +9983,8 @@ begin
     if Branches[I] = '' then
       Fail(M, E, 'XTSE0340', 'an empty pattern');
     Decl.Patterns[I] := PatternBranch(M, E, Branches[I], nil, Decl.Relative[I]);
+    if GivesNamespaces(Decl.Patterns[I], Decl.Patterns[I].Root, Decl.CallsKey) then
+      Decl.Namespaces := True;
   end;
 end;
 
@@ -11773,6 +11811,8 @@ var
   V: TLandrixXmlUtf8;
   Props: TXPathOutputProperties;
   Msg: string;
+  Decl: TXsltKeyDecl;
+  Namespaces: Boolean;
 
   { every required parameter of the called template is supplied }
   procedure CheckRequired(Instr: TXsltInstr);
@@ -11988,9 +12028,24 @@ begin
   end;
   for I := 0 to Integer(FGlobals.Count) - 1 do
     Resolve(TXsltGlobal(FGlobals[I]).Body);
+  Namespaces := False;
   for I := 0 to Integer(FC.Keys.Count) - 1 do
     for J := 0 to Integer(TXsltKey(FC.Keys.Objects[I]).Decls.Count) - 1 do
-      Resolve(TXsltKeyDecl(TXsltKey(FC.Keys.Objects[I]).Decls[J]).Body);
+    begin
+      Decl := TXsltKeyDecl(TXsltKey(FC.Keys.Objects[I]).Decls[J]);
+      Resolve(Decl.Body);
+      if Decl.Namespaces then
+        Namespaces := True;
+    end;
+  { the nodes of key(): see TXsltKeyDecl.CallsKey }
+  if Namespaces then
+    for I := 0 to Integer(FC.Keys.Count) - 1 do
+      for J := 0 to Integer(TXsltKey(FC.Keys.Objects[I]).Decls.Count) - 1 do
+      begin
+        Decl := TXsltKeyDecl(TXsltKey(FC.Keys.Objects[I]).Decls[J]);
+        if Decl.CallsKey then
+          Decl.Namespaces := True;
+      end;
   for I := 0 to Integer(FAccumulators.Count) - 1 do
     for J := 0 to Integer(TXsltAccumulator(FAccumulators[I]).Rules.Count) - 1 do
       Resolve(TXsltAccumulatorRule(TXsltAccumulator(FAccumulators[I]).Rules[J]).Body);

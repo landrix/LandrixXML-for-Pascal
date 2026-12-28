@@ -6250,11 +6250,11 @@ begin
             OwnTree := TreeOf(J, K);
             S := OwnTree.PathUtf8(J - K);
           end;
-          if IsNamespaceNode(I) then
+          if IsNamespaceNode(J) then
+            { without a parent: the root of its tree }
+            S := 'Q{' + LandrixXmlXPathFunctionNamespace + '}root()'
+          else if IsNamespaceNode(I) then
           begin
-            { one without a parent: that of a tree without a document node }
-            if S = '' then
-              S := 'Q{' + LandrixXmlXPathFunctionNamespace + '}root()';
             T := NamespacePrefix(I);
             if T = '' then
               T := '*[Q{' + LandrixXmlXPathFunctionNamespace + '}local-name()=""]';

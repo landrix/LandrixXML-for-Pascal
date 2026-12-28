@@ -28,15 +28,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XPath: `TLandrixXmlXPathResult.IsNamespaceNode`,
   `NamespacePrefixUtf8`, `NamespaceUriUtf8` and `NamespaceParent`.
   `NodeTree` gives `nil` for a namespace node, which no tree holds.
-- XSLT: a namespace node where the instructions do not support one yet (a
-  copy, `xsl:sequence` into a result tree, `xsl:apply-templates`,
-  `xsl:number`, a pattern with the axis) is an error with the code
-  `xecUnsupported`.
+- XSLT: namespace nodes in every instruction and pattern
+  (`tests/data/xslt/namespace-*`, `err-namespace-node-*`): patterns with
+  the axis or `namespace-node()` and their default priorities,
+  `xsl:apply-templates` with the built-in rules of every `on-no-match`,
+  `xsl:copy`, `xsl:copy-of` and `xsl:sequence` into an element,
+  `xsl:number`, keys, `key()`, `copy-of()`, `snapshot()`,
+  `xsl:evaluate` and the other functions. `xsl:namespace` in a function
+  and in a variable or parameter with `as` makes a namespace node without
+  a parent (it was
+  rejected), and `system-property('xsl:supports-namespace-axis')` is
+  `yes`. A namespace node as the context of a Schematron rule stays an
+  error (`xecUnsupported`).
 
 ### Changed
 
+- XSLT: `generate-id()` numbers the nodes of a temporary tree without a
+  document node from 0 on, not from 1, as Saxon does
+  (`tests/data/xslt/generate-id-own`).
 - XPath: one evaluator numbers at most 1,073,741,824 nodes of its trees
   (2,147,483,647 before); more raise `xecLimit`.
+
+### Fixed
+
+- XSLT: `xsl:attribute` with a `namespace` and the prefix `xmlns` in its
+  name wrote `xmlns:xmlns="..."`, which is not well-formed; it gets a
+  generated prefix now (`tests/data/xslt/attribute-xmlns-prefix`).
 
 ## Releases
 

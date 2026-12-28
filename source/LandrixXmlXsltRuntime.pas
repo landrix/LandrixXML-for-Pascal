@@ -747,6 +747,7 @@ type
     function CallerBase: TLandrixXmlUtf8;
     function CopyOf(const Input: TLandrixXmlXPathSequence; Snapshot: Boolean;
       const Base: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+    function TreeNode(Node: Integer): Integer;
     function SnapshotNode(Node: Integer; const Base: TLandrixXmlUtf8): Integer;
     function StreamAvailable(Evaluator: TLandrixXmlXPathEvaluator;
       const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -1497,15 +1498,26 @@ var
 begin
   if not FPending then
   begin
+    { as Attribute }
+    if (FDepth = 0) and FAttributesAsText then
+    begin
+      Characters(Uri);
+      Exit;
+    end;
+    if (FDepth = 0) and FFinalTree then
+      raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'a namespace node without an element cannot be serialized');
     if FDepth = 0 then
       raise ELandrixXmlXPathError.CreateXPath('XTDE0420', 'a namespace node without an element');
     raise ELandrixXmlXPathError.CreateXPath('XTDE0410', 'a namespace node after the content of an element');
   end;
+  FLastAtomic := False;
   if Prefix = 'xml' then
     Exit;
   if (Prefix = '') and (Uri <> '') and (FUri = '') then
     raise ELandrixXmlXPathError.CreateXPath('XTDE0440', 'a default namespace for an element in no namespace');
-  { the element's own declarations decide a clash (the element's name) }
+  { the element's own declarations decide a clash (the element's name).
+    Another URI for the prefix is an error, whatever made the two nodes
+    (Saxon difference: namespace-conflict) }
   for I := 0 to Integer(Length(FNsPrefixes)) - 1 do
     if FNsPrefixes[I] = Prefix then
     begin
@@ -1901,10 +1913,11 @@ end;
 
 procedure TSequenceReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
 begin
-  if FInner = nil then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
-      'a namespace node in a sequence is not supported', 0, 0);
-  FInner.NamespaceNode(Prefix, Uri);
+  if FInner <> nil then
+    FInner.NamespaceNode(Prefix, Uri)
+  else
+    { a node of its own, without a parent }
+    LandrixXmlXPathAppend(FItems, LandrixXmlXPathNodeItem(FRun.Evaluator.AddNamespaceNode(Prefix, Uri)).Items[0]);
 end;
 
 procedure TSequenceReceiver.Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8);
@@ -1993,6 +2006,11 @@ begin
   if FInner <> nil then
   begin
     FInner.CopyItem(It);
+    Exit;
+  end;
+  if It.Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    FRun.CopyNode(It.Node, Self);
     Exit;
   end;
   Tree := FRun.Evaluator.TreeOfNode(It.Node, B);
@@ -2442,6 +2460,11 @@ begin
   end
   else if It.Kind in LandrixXmlXPathFunctionItemKinds then
     raise ELandrixXmlXPathError.CreateXPath('XTDE0450', 'a function item or map cannot be added to a tree')
+  else if (It.Kind = xikNode) and (It.Node >= LandrixXmlXPathNamespaceBase) then
+  begin
+    FLastAtomic := False;
+    CheckNamespace(FRun.Evaluator.NamespacePrefix(It.Node), FRun.Evaluator.NamespaceUri(It.Node));
+  end
   else if It.Kind = xikNode then
   begin
     T := FRun.Evaluator.TreeOfNode(It.Node, B);
@@ -2483,6 +2506,7 @@ procedure TTryReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
 begin
   if FDepth > 0 then
     CheckNamespace(Prefix, Uri);
+  FLastAtomic := False;
   inherited NamespaceNode(Prefix, Uri);
 end;
 
@@ -2675,6 +2699,11 @@ begin
   else if It.Kind = xikNode then
   begin
     FLastAtomic := False;
+    if It.Node >= LandrixXmlXPathNamespaceBase then
+    begin
+      Result := False;
+      Exit;
+    end;
     T := FRun.Evaluator.TreeOfNode(It.Node, Base);
     I := It.Node - Base;
     case T.Kind[I] of
@@ -2955,6 +2984,8 @@ type
     Map: TXsltStringList;
     { it has a dD, an eX }
     HasDouble, HasLong: Boolean;
+    { it may have namespace nodes }
+    Namespaces: Boolean;
     { the types an untyped value of key() is cast to: one for every
       kind of typed value in the index (KeyCastKind) }
     Casts: set of TLandrixXmlXPathItemKind;
@@ -3622,8 +3653,9 @@ end;
 
 { Sorts the first Count numbers of A in ascending order (a bottom-up merge
   sort: key() and document() get many numbers in any order) and drops
-  the repeated ones; the new count }
-function SortUniqueIntegers(var A: array of Integer; Count: Integer): Integer;
+  the repeated ones; the new count. Evaluator nil, or for node numbers
+  with namespace nodes among them the evaluator, for its document order }
+function SortUniqueIntegers(var A: array of Integer; Count: Integer; Evaluator: TLandrixXmlXPathEvaluator): Integer;
 var
   Tmp: array of Integer;
   Width, Lo, Mid, Hi, I, J, K: Integer;
@@ -3632,7 +3664,7 @@ begin
   Tmp := nil;
   Sorted := True;
   for I := 1 to Count - 1 do
-    if A[I] < A[I - 1] then
+    if (A[I] < A[I - 1]) or (Evaluator <> nil) then
     begin
       Sorted := False;
       Break;
@@ -3659,7 +3691,8 @@ begin
         K := Lo;
         while (I < Mid) and (J < Hi) do
         begin
-          if A[J] < A[I] then
+          if (Evaluator = nil) and (A[J] < A[I]) or
+            (Evaluator <> nil) and (Evaluator.CompareNodes(A[J], A[I]) < 0) then
           begin
             Tmp[K] := A[J];
             Inc(J);
@@ -3711,6 +3744,7 @@ var
   T: TLandrixXmlXPathTree;
   Found: array of Integer;
   Part: TXsltCompiled;
+  Leaf: Boolean;
 begin
   Result := LandrixXmlXPathEmpty;
   if Kind = XfnStaticBaseUri then
@@ -3758,9 +3792,15 @@ begin
     begin
       if (Args[1].Count <> 1) or (Args[1].Items[0].Kind <> xikNode) then
         raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'document(): the second argument must be one node');
-      T := FEvaluator.TreeOfNode(Args[1].Items[0].Node, B);
-      if not LandrixXmlXPathNodeBaseUri(T, Args[1].Items[0].Node - B, Base) then
-        Base := '';
+      { a namespace node has none }
+      if Args[1].Items[0].Node >= LandrixXmlXPathNamespaceBase then
+        Base := ''
+      else
+      begin
+        T := FEvaluator.TreeOfNode(Args[1].Items[0].Node, B);
+        if not LandrixXmlXPathNodeBaseUri(T, Args[1].Items[0].Node - B, Base) then
+          Base := '';
+      end;
     end;
     Found := nil;
     Count := 0;
@@ -3769,15 +3809,23 @@ begin
       if (Args[0].Items[I].Kind = xikNode) and (Kind = XfnDocument) then
       begin
         { relative to the base URI of the node (its xml:base included) }
-        T := FEvaluator.TreeOfNode(Args[0].Items[I].Node, B);
-        Href := T.StringValueUtf8(Args[0].Items[I].Node - B);
-        { a node without one: XTDE1162 for a parentless text, attribute or
-          other leaf node, else (a document loaded without a URI) the
-          module's }
-        if not LandrixXmlXPathNodeBaseUri(T, Args[0].Items[I].Node - B, NodeBase) or (NodeBase = '') then
+        Href := FEvaluator.ItemString(Args[0].Items[I]);
+        { a node without one: XTDE1162 for a namespace node and for a
+          parentless text, attribute or other leaf node, else (a document
+          loaded without a URI) the module's }
+        Leaf := Args[0].Items[I].Node >= LandrixXmlXPathNamespaceBase;
+        NodeBase := '';
+        if not Leaf then
         begin
-          if (T.Parent[Args[0].Items[I].Node - B] < 0) and
-            not (T.Kind[Args[0].Items[I].Node - B] in [xnkDocument, xnkElement]) and not HasScheme(Href) then
+          T := FEvaluator.TreeOfNode(Args[0].Items[I].Node, B);
+          if not LandrixXmlXPathNodeBaseUri(T, Args[0].Items[I].Node - B, NodeBase) then
+            NodeBase := '';
+          Leaf := (T.Parent[Args[0].Items[I].Node - B] < 0) and
+            not (T.Kind[Args[0].Items[I].Node - B] in [xnkDocument, xnkElement]);
+        end;
+        if NodeBase = '' then
+        begin
+          if Leaf and not HasScheme(Href) then
             raise ELandrixXmlXPathError.CreateXPath('XTDE1162', 'document(): the node has no base URI to resolve "' +
               LandrixXmlUtf8ToString(Href) + '" against');
           NodeBase := Base;
@@ -3811,7 +3859,7 @@ begin
     end;
     { a union: document order (the order the documents were read in),
       each document once }
-    Count := SortUniqueIntegers(Found, Count);
+    Count := SortUniqueIntegers(Found, Count, nil);
     for I := 0 to Count - 1 do
       LandrixXmlXPathAppend(Result, LandrixXmlXPathNodeItem(Found[I]).Items[0]);
     Exit;
@@ -3883,7 +3931,7 @@ var
       begin
         Node := V.Items[K].Node;
         { a namespace node holds the tree of its parent (-1: none) }
-        if FEvaluator.IsNamespaceNode(Node) then
+        if Node >= LandrixXmlXPathNamespaceBase then
           Node := FEvaluator.NamespaceParent(Node);
         if Node < Low0 then
           Continue;
@@ -4584,7 +4632,7 @@ begin
       Continue;
     end;
     IsText := False;
-    if (S.Items[I].Kind = xikNode) and not FEvaluator.IsNamespaceNode(S.Items[I].Node) then
+    if (S.Items[I].Kind = xikNode) and (S.Items[I].Node < LandrixXmlXPathNamespaceBase) then
     begin
       T := FEvaluator.TreeOfNode(S.Items[I].Node, B);
       IsText := T.Kind[S.Items[I].Node - B] = xnkText;
@@ -4945,11 +4993,20 @@ begin
   end;
 end;
 
+{ Node, or the parent of a namespace node (-1: none), which is in the
+  tree }
+function TRun.TreeNode(Node: Integer): Integer;
+begin
+  Result := Node;
+  if Node >= LandrixXmlXPathNamespaceBase then
+    Result := FEvaluator.NamespaceParent(Node);
+end;
+
 { snapshot() of one node (XSLT 3.0 18.4): a new tree with a copy of each
   ancestor (its name, namespaces and attributes, no other children) and a
   deep copy of the node below its parent's copy; the copy of the node
-  returned (of an attribute: the attribute of the parent's copy). A node
-  without a parent: a deep copy. The base URIs are those of the
+  returned (of an attribute or a namespace node: that of the parent's
+  copy). A node without a parent: a deep copy. The base URIs are those of the
   originals (the tree's, with the xml:base attributes of the copied
   ancestors), the accumulator values too (of the node and its
   descendants and of the ancestors), and the accumulators applicable to
@@ -4965,10 +5022,22 @@ var
   IsDoc: Boolean;
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Copied: TLandrixXmlXPathSequence;
+  IsNamespace, IsChild: Boolean;
 begin
-  Tree := FEvaluator.TreeOfNode(Node, B);
-  L := Node - B;
-  P := Tree.Parent[L];
+  IsNamespace := Node >= LandrixXmlXPathNamespaceBase;
+  P := -1;
+  Tree := nil;
+  B := 0;
+  L := TreeNode(Node);
+  if L >= 0 then
+  begin
+    Tree := FEvaluator.TreeOfNode(L, B);
+    L := L - B;
+    { the parent: of a namespace node the node L itself }
+    P := L;
+    if not IsNamespace then
+      P := Tree.Parent[L];
+  end;
   if P < 0 then
   begin
     Copied := CopyOf(LandrixXmlXPathNodeItem(Node), False, Base);
@@ -4983,6 +5052,7 @@ begin
     P := Tree.Parent[P];
   end;
   IsDoc := Tree.Kind[Chain[High(Chain)]] = xnkDocument;
+  IsChild := not IsNamespace and (Tree.Kind[L] <> xnkAttribute);
   T := TLandrixXmlXPathTree.Create;
   try
     T.BeginBuild(IsDoc);
@@ -5013,7 +5083,7 @@ begin
         for P := A + 1 to A + Tree.AttributeCount[A] do
           R.Attribute(Tree.NamespaceUriUtf8(P), Tree.PrefixUtf8(P), Tree.LocalNameUtf8(P), Tree.ValueUtf8(P));
       end;
-      if Tree.Kind[L] <> xnkAttribute then
+      if IsChild then
         CopyNode(Node, R, InDefault);
       for I := 1 to Levels do
         R.EndElement;
@@ -5047,8 +5117,22 @@ begin
         A := T.FirstChild(A);
       NoteCopyRange(B + A, 1, Original + Chain[I]);
     end;
-    if Tree.Kind[L] <> xnkAttribute then
+    if IsChild then
       NoteCopy(B + T.FirstChild(Cur), Node);
+  end;
+  if IsNamespace then
+  begin
+    { the node its parent has (the copy of a namespace node is identical to
+      the one found through its parent. Saxon difference:
+      namespace-snapshot-identity) }
+    Copied := FEvaluator.NamespaceNodes(B + Cur);
+    for I := 0 to Copied.Count - 1 do
+      if FEvaluator.NamespacePrefix(Copied.Items[I].Node) = FEvaluator.NamespacePrefix(Node) then
+      begin
+        Result := Copied.Items[I].Node;
+        Exit;
+      end;
+    raise ELandrixXmlError.CreateCode(xecGeneral, 'snapshot(): the copied namespace node was not found');
   end;
   if Tree.Kind[L] = xnkAttribute then
   begin
@@ -5095,8 +5179,11 @@ begin
     Node := Focus.Node;
   if Node < 0 then
     raise ELandrixXmlXPathError.CreateXPath(Code, Name + ': there is no context node');
-  Tree := FEvaluator.TreeOfNode(Node, B);
-  if Tree.Kind[0] <> xnkDocument then
+  Tree := nil;
+  Node := TreeNode(Node);
+  if Node >= 0 then
+    Tree := FEvaluator.TreeOfNode(Node, B);
+  if (Tree = nil) or (Tree.Kind[0] <> xnkDocument) then
     raise ELandrixXmlXPathError.CreateXPath(Code, Name + ': the root of the node is no document node');
   if Code = 'XTDE1370' then
     Result := FEvaluator.EvaluateInFocus(FAnyUriExpr, ItemFocus(LandrixXmlXPathStringItem('').Items[0], 1, 1))
@@ -5186,7 +5273,10 @@ begin
     if (Uri = '') then
       Prefix := ''
     else if Uri = LandrixXmlNamespaceXml then
-      Prefix := 'xml';
+      Prefix := 'xml'
+    else if not Element and (Prefix = 'xmlns') then
+      { never a declaration (XSLT 3.0 11.3.2): the prefix is generated }
+      Prefix := '';
     Exit;
   end;
   { the namespaces in scope at the instruction; the default namespace for
@@ -5577,6 +5667,11 @@ var
   end;
 
 begin
+  if Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    R.NamespaceNode(FEvaluator.NamespacePrefix(Node), FEvaluator.NamespaceUri(Node));
+    Exit;
+  end;
   T := FEvaluator.TreeOfNode(Node, Base);
   Root := Node - Base;
   InsPrefixes := nil;
@@ -5635,6 +5730,11 @@ begin
     if F.Item.Count = 0 then
       Fail(Instr, 'XTTE0945', 'xsl:copy without a context item');
     R.Item(F.Item.Items[0], False);
+    Exit;
+  end;
+  if F.Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    CopyNode(F.Node, R);
     Exit;
   end;
   T := FEvaluator.TreeOfNode(F.Node, Base);
@@ -5755,7 +5855,8 @@ begin
   Result := nil;
   Named := nil;
   Key := '';
-  if Focus.Node >= 0 then
+  { (the rules for namespace nodes are among Mode.Others) }
+  if (Focus.Node >= 0) and (Focus.Node < LandrixXmlXPathNamespaceBase) then
   begin
     T := FEvaluator.TreeOfNode(Focus.Node, Base);
     I := Focus.Node - Base;
@@ -6335,6 +6436,11 @@ var
 begin
   Prefixes := nil;
   Uris := nil;
+  if Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    CopyNode(Node, R);
+    Exit;
+  end;
   T := FEvaluator.TreeOfNode(Node, Base);
   I := Node - Base;
   case T.Kind[I] of
@@ -6419,6 +6525,17 @@ begin
   if Focus.Node < 0 then
   begin
     BuiltInItem(Instr, Focus.Item.Items[0], Mode, Params, R);
+    Exit;
+  end;
+  if Focus.Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    { a copy, or nothing as for a comment }
+    case Mode.OnNoMatch of
+      xnmFail:
+        Fail(Instr, 'XTDE0555', 'no template rule of the mode matches the namespace node (on-no-match="fail")');
+      xnmDeepCopy, xnmShallowCopy:
+        CopyNode(Focus.Node, R);
+    end;
     Exit;
   end;
   T := FEvaluator.TreeOfNode(Focus.Node, Base);
@@ -6540,8 +6657,8 @@ begin
       F := ItemFocus(Nodes.Items[I], I + 1, Nodes.Count);
 
       { typed: no element or attribute of a tree is typed (a document node
-        is no error, as in Saxon) }
-      if Mode.Typed and (F.Node >= 0) then
+        is no error, as in Saxon, nor is a namespace node) }
+      if Mode.Typed and (F.Node >= 0) and (F.Node < LandrixXmlXPathNamespaceBase) then
       begin
         T := FEvaluator.TreeOfNode(F.Node, Base);
         if T.Kind[F.Node - Base] in [xnkElement, xnkAttribute] then
@@ -6707,11 +6824,13 @@ var
   T: TLandrixXmlXPathTree;
 begin
   Flat := LandrixXmlXPathFlattenArrays(FEvaluator, Items);
-  { an attribute node cannot be serialized (SENR0001, also
+  { an attribute or namespace node cannot be serialized (SENR0001, also
     Saxon); a function item or map is XTDE0450 as in a tree (Saxon) }
   for I := 0 to Flat.Count - 1 do
     if Flat.Items[I].Kind = xikNode then
     begin
+      if Flat.Items[I].Node >= LandrixXmlXPathNamespaceBase then
+        raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'a namespace node cannot be serialized');
       T := FEvaluator.TreeOfNode(Flat.Items[I].Node, Base);
       if T.Kind[Flat.Items[I].Node - Base] = xnkAttribute then
         raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'an attribute node cannot be serialized');
@@ -8273,6 +8392,8 @@ begin
   Result := False;
   if It.Kind = xikNode then
   begin
+    if It.Node >= LandrixXmlXPathNamespaceBase then
+      Exit;
     T := FEvaluator.TreeOfNode(It.Node, Base);
     I := It.Node - Base;
     if T.Kind[I] = xnkText then
@@ -8308,6 +8429,9 @@ begin
   Result := False;
   if It.Kind = xikNode then
   begin
+    { the URI of a namespace node is never empty }
+    if It.Node >= LandrixXmlXPathNamespaceBase then
+      Exit;
     T := FEvaluator.TreeOfNode(It.Node, Base);
     I := It.Node - Base;
     if T.Kind[I] in [xnkDocument, xnkElement] then
@@ -9112,7 +9236,7 @@ begin
     end;
   end;
   { the namespaces: those in scope for the namespace-context node (of an
-    attribute or text node: for its parent element, as Saxon HE 12.9,
+    attribute, namespace or text node: for its parent element, as Saxon HE 12.9,
     tests/data/xslt evaluate-namespace-context; none without an element),
     the unprefixed one for elements and types; else those of the
     instruction }
@@ -9128,8 +9252,13 @@ begin
     if (S.Count <> 1) or (S.Items[0].Kind <> xikNode) then
       Fail(Instr, 'XTTE3170', 'xsl:evaluate: namespace-context must give one node');
     DefNs := '';
-    T := FEvaluator.TreeOfNode(S.Items[0].Node, B);
-    E := S.Items[0].Node - B;
+    T := nil;
+    E := TreeNode(S.Items[0].Node);
+    if E >= 0 then
+    begin
+      T := FEvaluator.TreeOfNode(E, B);
+      E := E - B;
+    end;
     while (E >= 0) and (T.Kind[E] <> xnkElement) do
       E := T.Parent[E];
     if E >= 0 then
@@ -9330,8 +9459,9 @@ begin
   end;
 end;
 
-{ xsl:namespace: a namespace node of the element being built; the prefix
-  and the URI without surrounding white space (Saxon) }
+{ xsl:namespace: a namespace node of the element being built, in a
+  sequence one without a parent; the prefix and the URI without
+  surrounding white space (Saxon) }
 procedure TRun.DoNamespace(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
   R: TReceiver);
 var
@@ -9396,6 +9526,13 @@ var
   T, TM: TLandrixXmlXPathTree;
 begin
   Result := False;
+  if Count and (Length(Instr.CountPatterns) = 0) and
+    ((Node >= LandrixXmlXPathNamespaceBase) or (Model >= LandrixXmlXPathNamespaceBase)) then
+  begin
+    { of the kind and name of a namespace node: only that node is met }
+    Result := Node = Model;
+    Exit;
+  end;
   if Count and (Length(Instr.CountPatterns) = 0) then
   begin
     T := FEvaluator.TreeOfNode(Node, B);
@@ -9409,6 +9546,8 @@ begin
   begin
     { element names: no pattern to evaluate (a parentless node is left to
       the pattern) }
+    if Node >= LandrixXmlXPathNamespaceBase then
+      Exit;
     T := FEvaluator.TreeOfNode(Node, B);
     if T.Parent[Node - B] >= 0 then
     begin
@@ -9548,13 +9687,13 @@ var
   Numbers: TLandrixXmlUtf8Array;
   S: TLandrixXmlXPathSequence;
   T: TLandrixXmlXPathTree;
-  Node, B, I, A, C, K: Integer;
+  Node, Top, B, I, A, C, K: Integer;
   GroupSep, V: TLandrixXmlUtf8;
   GroupSize: Integer;
   Big: Int64;
   Chain: array of Integer;
   Starts: TLandrixXmlXPathIntArray;
-  Ordinal, Alphabetic, FromFound: Boolean;
+  Ordinal, Alphabetic, FromFound, IsNamespace, Keep: Boolean;
 
   procedure AddText(const N: TLandrixXmlUtf8);
   begin
@@ -9638,12 +9777,27 @@ var
     FNumberKept[Slot].Value := Value;
   end;
 
+  { the parent of the node X, -1 if it has none }
+  function ParentNumber(X: Integer): Integer;
+  begin
+    if IsNamespace and (X = Node) then
+      Result := FEvaluator.NamespaceParent(X)
+    else
+    begin
+      Result := T.Parent[X - B];
+      if Result >= 0 then
+        Inc(Result, B);
+    end;
+  end;
+
   { 1 + the preceding siblings of N that match the count pattern }
   function SiblingNumber(N: Integer): Integer;
   var
     P, X, Kept: Integer;
   begin
     Result := 1;
+    if IsNamespace and (N = Node) then
+      Exit;
     if T.Kind[N - B] = xnkAttribute then
       Exit;
     P := T.Parent[N - B];
@@ -9723,24 +9877,30 @@ begin
         Fail(Instr, 'XTTE0990', 'xsl:number: the context item is no node');
       Node := Focus.Node;
     end;
-    T := FEvaluator.TreeOfNode(Node, B);
+    { T: the tree of the node (of the parent of a namespace node) }
+    IsNamespace := Node >= LandrixXmlXPathNamespaceBase;
+    T := nil;
+    B := 0;
+    Top := TreeNode(Node);
+    if Top >= 0 then
+      T := FEvaluator.TreeOfNode(Top, B);
     case Instr.NumberLevel of
       0, 1:
         begin
           { the ancestors-or-self that match count, up to one that matches from }
-          A := Node - B;
+          A := Node;
           while A >= 0 do
           begin
-            if NumberMatches(Instr, True, A + B, Node) then
+            if NumberMatches(Instr, True, A, Node) then
             begin
               SetLength(Chain, Length(Chain) + 1);
-              Chain[High(Chain)] := A + B;
+              Chain[High(Chain)] := A;
               if Instr.NumberLevel = 0 then
                 Break;
             end;
-            if (Length(Instr.FromPatterns) > 0) and NumberMatches(Instr, False, A + B, Node) then
+            if (Length(Instr.FromPatterns) > 0) and NumberMatches(Instr, False, A, Node) then
               Break;
-            A := T.Parent[A];
+            A := ParentNumber(A);
           end;
           { level="single" with count and from (Saxon): the counted node
             needs an ancestor-or-self that matches from, the root is no
@@ -9749,11 +9909,11 @@ begin
             (Length(Instr.CountPatterns) > 0) and (Length(Chain) > 0) then
           begin
             FromFound := False;
-            A := Chain[0] - B;
+            A := Chain[0];
             while (A >= 0) and not FromFound do
             begin
-              FromFound := NumberMatches(Instr, False, A + B, Node);
-              A := T.Parent[A];
+              FromFound := NumberMatches(Instr, False, A, Node);
+              A := ParentNumber(A);
             end;
             if not FromFound then
               Chain := nil;
@@ -9763,31 +9923,42 @@ begin
         end;
     else
       begin
-        { the nodes before Node (not attributes) and its ancestors-or-self
-          that match count, after the last one that matches from }
+        { the nodes before Node (not attributes or namespace nodes) and its
+          ancestors-or-self that match count, after the last one that
+          matches from }
         C := 0;
         A := 0;
         { counted on from the last node of this instruction, as for the
-          siblings above: without from, and not for an attribute (the
-          only one that is counted is the node itself) }
+          siblings above: without from, and not for an attribute or
+          namespace node (the only one that is counted is the node itself) }
         I := -1;
-        if (Length(Instr.FromPatterns) = 0) and (T.Kind[Node - B] <> xnkAttribute) then
+        Keep := (Length(Instr.FromPatterns) = 0) and not IsNamespace;
+        if Keep and (T.Kind[Node - B] = xnkAttribute) then
+          Keep := False;
+        if Keep then
           I := KeptNumber(NumberAnyLevel, Node - B);
         if I >= 0 then
         begin
           C := FNumberKept[I].Value;
           A := FNumberKept[I].Last + 1;
         end;
-        for K := A to Node - B do
+        for K := A to Top - B do
         begin
-          if (T.Kind[K] = xnkAttribute) and (K <> Node - B) then
+          if (T.Kind[K] = xnkAttribute) and (K <> Top - B) then
             Continue;
           if (Length(Instr.FromPatterns) > 0) and NumberMatches(Instr, False, K + B, Node) then
             C := 0;
           if NumberMatches(Instr, True, K + B, Node) then
             Inc(C);
         end;
-        if (Length(Instr.FromPatterns) = 0) and (T.Kind[Node - B] <> xnkAttribute) then
+        if IsNamespace then
+        begin
+          if (Length(Instr.FromPatterns) > 0) and NumberMatches(Instr, False, Node, Node) then
+            C := 0;
+          if NumberMatches(Instr, True, Node, Node) then
+            Inc(C);
+        end;
+        if Keep then
           KeepNumber(NumberAnyLevel, Node - B, C);
         if C > 0 then
           Add(C);
@@ -10295,7 +10466,7 @@ var
   T: TLandrixXmlXPathTree;
   B, I, J, K, N, Owner: Integer;
 begin
-  if FEvaluator.IsNamespaceNode(Node) then
+  if Node >= LandrixXmlXPathNamespaceBase then
   begin
     { without a parent: its number }
     Result := '';
@@ -10329,8 +10500,6 @@ begin
     FIdTrees[N] := T;
     SetLength(FIdNumbers[N], T.Count);
     K := 0;
-    if T.Kind[0] <> xnkDocument then
-      K := 1;
     for J := 0 to T.Count - 1 do
     begin
       FIdNumbers[N][J] := K;
@@ -10353,25 +10522,30 @@ end;
 
 { The index of key K in the tree whose root is Root, built on first use:
   every node that matches a declaration's pattern under each value of its
-  use expression. }
+  use expression (the namespace nodes only for a declaration with a
+  pattern that may match them). }
 function TRun.KeyIndex(K: TXsltKey; Root: Integer): TObject;
 var
   Index: TKeyIndex;
   T: TLandrixXmlXPathTree;
-  B, I, J, D, P: Integer;
+  { the node looked at }
+  Node: Integer;
+  B, I, J, D, P, N, NameCount: Integer;
   Decl: TXsltKeyDecl;
-  V: TLandrixXmlXPathSequence;
+  V, Names: TLandrixXmlXPathSequence;
   Value: string;
   Exact: TLandrixXmlUtf8;
   Nodes: TKeyNodes;
   SavedNode: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
-  Matched, SavedRegex, SavedGroupActive, SavedMerge, Strings, HasNaN: Boolean;
+  Matched, SavedRegex, SavedGroupActive, SavedMerge, Strings, HasNaN, Namespaces: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
 
-  { the node I under Value }
+  { Node under Value }
   procedure AddNode;
+  var
+    P: Integer;
   begin
     P := Index.Map.IndexOf(Value);
     if P >= 0 then
@@ -10381,7 +10555,7 @@ var
       Nodes := TKeyNodes.Create;
       Index.Map.AddObject(Value, Nodes);
     end;
-    Nodes.Add(I + B);
+    Nodes.Add(Node);
   end;
 
 begin
@@ -10399,7 +10573,12 @@ begin
       Exit;
     end;
   end;
+  Namespaces := False;
+  for I := 0 to Integer(K.Decls.Count) - 1 do
+    if TXsltKeyDecl(K.Decls[I]).Namespaces then
+      Namespaces := True;
   Index := TKeyIndex.Create;
+  Index.Namespaces := Namespaces;
   FKeyIndexes.Add(Index);
   Index.Key := K;
   Index.Root := Root;
@@ -10426,77 +10605,97 @@ begin
   FTunnel := nil;
   try
     for I := 0 to T.Count - 1 do
-      for D := 0 to Integer(K.Decls.Count) - 1 do
-      begin
-        Decl := TXsltKeyDecl(K.Decls[D]);
-        { current() in the pattern and the use expression is the node }
-        FEvaluator.CurrentNode := I + B;
-        FCurrent := LandrixXmlXPathEmpty;
-        Matched := False;
-        for P := 0 to Integer(Length(Decl.Patterns)) - 1 do
-          if PatternMatches(Decl.Patterns[P], I + B, Decl.Relative[P]) then
-          begin
-            Matched := True;
-            Break;
-          end;
-        if not Matched then
-          Continue;
-        if Decl.Use <> nil then
-          V := FEvaluator.EvaluateInFocus(Decl.Use, NodeFocus(I + B, 1, 1))
-        else
+    begin
+      { the node, then the namespace nodes of an element: document order,
+        also for a pattern that is a variable (Saxon difference:
+        namespace-key-order) }
+      Node := I + B;
+      N := 0;
+      NameCount := 0;
+      repeat
+        for D := 0 to Integer(K.Decls.Count) - 1 do
         begin
-          { the sequence constructor, in a frame of its own }
-          FEvaluator.PushFrame(Decl.FrameSize);
-          try
-            V := TemporarySequence(Decl.Body, NodeFocus(I + B, 1, 1), BodyMode(Decl.Body));
-          finally
-            FEvaluator.PopFrame;
-          end;
-        end;
-        { atomized first: an array gives its members }
-        V := FEvaluator.DataOf(V);
-        if K.Composite then
-        begin
-          { the whole value is one key value, the empty sequence too; one
-            with NaN is found by no value (as in Saxon: tests/data/xslt
-            key-composite) }
-          Value := LandrixXmlUtf8ToKey(CompositeKey(V, True, K.IgnoreCase, HasNaN));
-          if not HasNaN then
-            AddNode;
-          Continue;
-        end;
-        for J := 0 to Integer(V.Count) - 1 do
-        begin
-          { a declaration of the key in backwards compatible mode: all
-            values as strings }
-          if Strings then
-            Value := LandrixXmlUtf8ToKey(StringKey(V.Items[J], K.IgnoreCase))
-          else
-            Value := LandrixXmlUtf8ToKey(AtomKey(V.Items[J], K.IgnoreCase));
-          { NaN is equal to no value }
-          if Value = 'nNaN' then
+          Decl := TXsltKeyDecl(K.Decls[D]);
+          if (Node >= LandrixXmlXPathNamespaceBase) and not Decl.Namespaces then
             Continue;
-          if not Strings and (KeyCastKind(V.Items[J].Kind) <> xikNone) then
-            Include(Index.Casts, KeyCastKind(V.Items[J].Kind));
-          if not Strings and (Value[1] = 'n') then
+          { current() in the pattern and the use expression is the node }
+          FEvaluator.CurrentNode := Node;
+          FCurrent := LandrixXmlXPathEmpty;
+          Matched := False;
+          for P := 0 to Integer(Length(Decl.Patterns)) - 1 do
+            if PatternMatches(Decl.Patterns[P], Node, Decl.Relative[P]) then
+            begin
+              Matched := True;
+              Break;
+            end;
+          if not Matched then
+            Continue;
+          if Decl.Use <> nil then
+            V := FEvaluator.EvaluateInFocus(Decl.Use, NodeFocus(Node, 1, 1))
+          else
           begin
-            Exact := ExactNumber(V.Items[J]);
-            if Exact = '' then
-            begin
-              Value[1] := 'd';
-              Index.HasDouble := True;
-            end
-            else if LongNumber(Exact) then
-            begin
-              Value[1] := 'x';
-              AddNode;
-              Value := 'e' + LandrixXmlUtf8ToKey(Exact);
-              Index.HasLong := True;
+            { the sequence constructor, in a frame of its own }
+            FEvaluator.PushFrame(Decl.FrameSize);
+            try
+              V := TemporarySequence(Decl.Body, NodeFocus(Node, 1, 1), BodyMode(Decl.Body));
+            finally
+              FEvaluator.PopFrame;
             end;
           end;
-          AddNode;
+          { atomized first: an array gives its members }
+          V := FEvaluator.DataOf(V);
+          if K.Composite then
+          begin
+            { the whole value is one key value, the empty sequence too; one
+              with NaN is found by no value (as in Saxon: tests/data/xslt
+              key-composite) }
+            Value := LandrixXmlUtf8ToKey(CompositeKey(V, True, K.IgnoreCase, HasNaN));
+            if not HasNaN then
+              AddNode;
+            Continue;
+          end;
+          for J := 0 to Integer(V.Count) - 1 do
+          begin
+            { a declaration of the key in backwards compatible mode: all
+              values as strings }
+            if Strings then
+              Value := LandrixXmlUtf8ToKey(StringKey(V.Items[J], K.IgnoreCase))
+            else
+              Value := LandrixXmlUtf8ToKey(AtomKey(V.Items[J], K.IgnoreCase));
+            { NaN is equal to no value }
+            if Value = 'nNaN' then
+              Continue;
+            if not Strings and (KeyCastKind(V.Items[J].Kind) <> xikNone) then
+              Include(Index.Casts, KeyCastKind(V.Items[J].Kind));
+            if not Strings and (Value[1] = 'n') then
+            begin
+              Exact := ExactNumber(V.Items[J]);
+              if Exact = '' then
+              begin
+                Value[1] := 'd';
+                Index.HasDouble := True;
+              end
+              else if LongNumber(Exact) then
+              begin
+                Value[1] := 'x';
+                AddNode;
+                Value := 'e' + LandrixXmlUtf8ToKey(Exact);
+                Index.HasLong := True;
+              end;
+            end;
+            AddNode;
+          end;
         end;
-      end;
+        if Namespaces and (N = 0) and (T.Kind[I] = xnkElement) then
+        begin
+          Names := FEvaluator.NamespaceNodes(Node);
+          NameCount := Names.Count;
+        end;
+        if N < NameCount then
+          Node := Names.Items[N].Node;
+        Inc(N);
+      until N > NameCount;
+    end;
     Index.Building := False;
   except
     { not kept half built }
@@ -10548,6 +10747,8 @@ var
   Values: TLandrixXmlXPathSequence;
   Kind: TLandrixXmlXPathItemKind;
   Ctx: TLandrixXmlXPathStaticContext;
+  { the evaluator if the index has namespace nodes, see SortUniqueIntegers }
+  Order: TLandrixXmlXPathEvaluator;
 
   { the key value number J of the index was found (not found: J < 0), each
     one counts once }
@@ -10606,8 +10807,10 @@ var
     for N := 0 to Nodes.Count - 1 do
     begin
       { inside Top (its descendants or itself) }
-      X := Nodes.Nodes[N] - B;
-      Inside := Top = Root + B;
+      Inside := (Top = Root + B) or (Top = Nodes.Nodes[N]);
+      X := -1;
+      if not Inside then
+        X := TreeNode(Nodes.Nodes[N]) - B;
       while not Inside and (X >= 0) do
       begin
         Inside := X + B = Top;
@@ -10647,12 +10850,13 @@ begin
     if Focus.Node < 0 then
       raise ELandrixXmlXPathError.CreateXPath('XTDE1270', 'key(): the context item is no node');
     Top := Focus.Node;
-    { the document of a namespace node is that of its parent }
-    if FEvaluator.IsNamespaceNode(Top) and (FEvaluator.NamespaceParent(Top) >= 0) then
-      Top := FEvaluator.NamespaceParent(Top);
   end;
-  T := FEvaluator.TreeOfNode(Top, B);
-  Root := Top - B;
+  { the document of a namespace node is that of its parent }
+  Root := TreeNode(Top);
+  if Root < 0 then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE1270', 'key(): the node is not in a document');
+  T := FEvaluator.TreeOfNode(Root, B);
+  Root := Root - B;
   while T.Parent[Root] >= 0 do
     Root := T.Parent[Root];
   { two arguments: the whole document of the context node }
@@ -10661,6 +10865,9 @@ begin
   if T.Kind[Root] <> xnkDocument then
     raise ELandrixXmlXPathError.CreateXPath('XTDE1270', 'key(): the node is not in a document');
   Index := TKeyIndex(KeyIndex(K, Root + B));
+  Order := nil;
+  if Index.Namespaces then
+    Order := FEvaluator;
   Count := 0;
   { an array gives its members (also in XPath 1.0 compatibility mode) }
   Values := LandrixXmlXPathFlattenArrays(FEvaluator, Args[1]);
@@ -10718,7 +10925,7 @@ begin
       SetLength(Found, Nodes.Count);
       for I := 0 to Nodes.Count - 1 do
         Found[I] := Nodes.Nodes[I];
-      Count := SortUniqueIntegers(Found, Nodes.Count);
+      Count := SortUniqueIntegers(Found, Nodes.Count, Order);
       SetLength(Nodes.Sequence.Items, Count);
       for I := 0 to Count - 1 do
         Nodes.Sequence.Items[I] := LandrixXmlXPathNodeItem(Found[I]).Items[0];
@@ -10731,7 +10938,7 @@ begin
   for I := 0 to HitCount - 1 do
     AddNodes(Hits[I]);
   { document order, each node once }
-  Count := SortUniqueIntegers(Found, Count);
+  Count := SortUniqueIntegers(Found, Count, Order);
   for I := 0 to Count - 1 do
     LandrixXmlXPathAppend(Result, LandrixXmlXPathNodeItem(Found[I]).Items[0]);
 end;
@@ -10828,7 +11035,7 @@ end;
 { The values of accumulator A in the tree whose first node is Root
   (XSLT 3.0 18.2.4), computed on first use in one traversal: the initial
   value with the root as the focus, then every node that is no attribute
-  twice in document order, before and after its descendants; at each
+  or namespace node twice in document order, before and after its descendants; at each
   visit the last rule of the phase whose pattern matches the node gives
   the new value (the node as the focus and as current(), $value the
   value so far), converted to the type of the accumulator. An error of
@@ -11073,7 +11280,7 @@ end;
   18.2.7): the value of the accumulator of the calling package at the
   context node after its first or second visit. XTDE3340 for a name that
   is none or names no accumulator, XTDE3350 without a context item,
-  XTTE3360 for one that is no node or an attribute, XTDE3362 for an
+  XTTE3360 for one that is no node, an attribute or a namespace node, XTDE3362 for an
   accumulator that is not applicable to the tree of the node. A node
   copied with its accumulator values (NoteCopy) has those of its
   original, and the accumulators applicable to the original's tree. }
@@ -11106,6 +11313,8 @@ begin
     raise ELandrixXmlXPathError.CreateXPath('XTTE3360', Name + ': the context item is no node');
   end;
   Node := Focus.Node;
+  if Node >= LandrixXmlXPathNamespaceBase then
+    raise ELandrixXmlXPathError.CreateXPath('XTTE3360', Name + ': the context item is a namespace node');
   T := FEvaluator.TreeOfNode(Node, B);
   L := Node - B;
   if T.Kind[L] = xnkAttribute then
@@ -12134,8 +12343,8 @@ begin
         the accumulators of the initial mode (XSLT 3.0 18.2.2) }
       if FC.HasAccumulators and FSettings.HasSelection then
         for I := 0 to Integer(Selection.Count) - 1 do
-          if Selection.Items[I].Kind = xikNode then
-            RestrictAccumulators(Selection.Items[I].Node, Mode.Accumulators);
+          if (Selection.Items[I].Kind = xikNode) and (TreeNode(Selection.Items[I].Node) >= 0) then
+            RestrictAccumulators(TreeNode(Selection.Items[I].Node), Mode.Accumulators);
       ApplyTemplates(nil, Selection, Mode, Params, Into);
     end;
     if R <> nil then

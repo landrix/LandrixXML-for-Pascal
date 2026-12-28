@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out>
+   <m1 pattern="namespace-node()">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m1>
+   <m2 pattern="namespace::*">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m2>
+   <m3 pattern="namespace::p">[a:p][b:p][c:p][:p]</m3>
+   <m4 pattern="namespace::node()">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m4>
+   <m5 pattern="node()"/>
+   <m6 pattern="@*|node()"/>
+   <m7 pattern="self::namespace-node()">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m7>
+   <m8 pattern="descendant-or-self::namespace-node()">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m8>
+   <m9 pattern="d:a/namespace::p">[a:p]</m9>
+   <m10 pattern="d:b/namespace-node()">[b:][b:p][b:q][b:xml]</m10>
+   <m11 pattern="d:a//namespace::p">[a:p][b:p][c:p]</m11>
+   <m12 pattern="/*/*/namespace::q">[b:q]</m12>
+   <m13 pattern="//namespace::p">[a:p][b:p][c:p]</m13>
+   <m14 pattern="/namespace::xml"/>
+   <m15 pattern=".">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m15>
+   <m16 pattern=".[. instance of namespace-node()][name()='p']">[a:p][b:p][c:p][:p]</m16>
+   <m17 pattern="namespace::*[. = 'urn:p']">[a:p][b:p][c:p][:p]</m17>
+   <m18 pattern="namespace::*[2]">[a:p][b:p][c:xml]</m18>
+   <m19 pattern="namespace::*[last()]">[a:xml][b:xml][c:xml]</m19>
+   <m20 pattern="namespace::*:p">[a:p][b:p][c:p][:p]</m20>
+   <m21 pattern="$v">[a:p][b:p][c:p]</m21>
+   <m22 pattern="@*|namespace::*">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m22>
+   <m23 pattern="namespace-node() except namespace::xml">[a:][a:p][b:][b:p][b:q][c:p]</m23>
+   <m24 pattern="namespace::* intersect namespace::xml">[a:xml][b:xml][c:xml]</m24>
+   <m25 pattern="(d:b|c)/(namespace::p|namespace::xml)">[b:p][b:xml][c:p][c:xml]</m25>
+   <m26 pattern="namespace::*/self::namespace-node()">[a:][a:p][a:xml][b:][b:p][b:q][b:xml][c:p][c:xml][:p]</m26>
+   <m27 pattern="namespace::p/self::node()">[a:p][b:p][c:p][:p]</m27>
+   <m28 pattern="d:b/self::namespace-node()"/>
+   <m29 pattern="self::p"/>
+   <m30 pattern="self::*"/>
+</out>

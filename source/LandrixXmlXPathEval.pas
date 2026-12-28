@@ -646,6 +646,7 @@ type
     function NewNamespaceNode(Owner: Integer; const Prefix, Uri: TLandrixXmlUtf8): Integer;
     function NamespaceNumber(Owner: Integer; const Prefix, Uri: TLandrixXmlUtf8): Integer;
     function NamespaceTest(Index: Integer): Boolean;
+    function NamespaceMatches(Index, Node: Integer): Boolean;
     procedure NamespaceAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
       var Output: TLandrixXmlXPathSequence);
     function NodePlace(Node: Integer): Integer;
@@ -1020,6 +1021,9 @@ type
     { the place of a namespace node among those of its parent, from 0 on in
       document order (-1 without a parent) }
     function NamespacePosition(Node: Integer): Integer;
+    { the namespace nodes of the element Element in document order; empty
+      for another node }
+    function NamespaceNodes(Element: Integer): TLandrixXmlXPathSequence;
     { a new namespace node without a parent, another node with every call;
       in document order after all other nodes }
     function AddNamespaceNode(const Prefix, Uri: TLandrixXmlUtf8): Integer;
@@ -1307,6 +1311,11 @@ function LandrixXmlXPathCopiedCount: Int64;
   ask for another size); 0 (no budget) on other platforms, whose 8 MB
   main stack holds MaxDepth and MaxTemplateDepth. }
 function LandrixXmlDefaultMaxStackBytes: Integer;
+
+const
+  { the numbers from here on are those of namespace nodes, not of nodes in
+    trees (for the XSLT units; see TLandrixXmlXPathEvaluator.IsNamespaceNode) }
+  LandrixXmlXPathNamespaceBase = $40000000;
 
 implementation
 
@@ -1948,9 +1957,7 @@ begin
 end;
 
 const
-  { the numbers from here on are those of namespace nodes, not of nodes in
-    trees; how many there can be }
-  LandrixXmlXPathNamespaceBase = $40000000;
+  { how many namespace nodes there can be }
   MaxNamespaceNodes = MaxInt - LandrixXmlXPathNamespaceBase;
 
 { An xs:date, xs:dateTime or xs:time with its lexical form. }
@@ -3159,7 +3166,8 @@ begin
   VolatileEvent;
 end;
 
-{ A tree numbered or a volatile function called (see FVolatileEvents) }
+{ A tree numbered, a namespace node without a parent made or a volatile
+  function called (see FVolatileEvents) }
 procedure TLandrixXmlXPathEvaluator.VolatileEvent;
 begin
   Inc(FVolatileEvents);
@@ -3362,8 +3370,27 @@ begin
     Inc(Result);
 end;
 
+function TLandrixXmlXPathEvaluator.NamespaceNodes(Element: Integer): TLandrixXmlXPathSequence;
+var
+  T: TLandrixXmlXPathTree;
+  Base, I: Integer;
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+begin
+  Result := LandrixXmlXPathEmpty;
+  if IsNamespaceNode(Element) then
+    Exit;
+  T := TreeOf(Element, Base);
+  if T.Kind[Element - Base] <> xnkElement then
+    Exit;
+  SortedNamespaces(T, Element - Base, Prefixes, Uris);
+  for I := 0 to Integer(High(Prefixes)) do
+    AppendNode(Result, NamespaceNumber(Element, Prefixes[I], Uris[I]));
+end;
+
 function TLandrixXmlXPathEvaluator.AddNamespaceNode(const Prefix, Uri: TLandrixXmlUtf8): Integer;
 begin
+  { no value kept for a loop may hold it }
+  VolatileEvent;
   Result := NewNamespaceNode(-1, Prefix, Uri);
 end;
 
@@ -5504,9 +5531,9 @@ function TLandrixXmlXPathEvaluator.MatchItem(Expr: TLandrixXmlXPathExpression; N
 var
   Base: Integer;
 begin
+  { a namespace node from before ClearCache is an error }
   if Node >= LandrixXmlXPathNamespaceBase then
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
-      'a namespace node is not supported in a pattern', 0, 0);
+    NamespaceIndex(FNamespaces, Node);
   { the stack budget of the steps and predicates, as for an evaluation
     (MatchPattern recurses once per step) }
   if FEvalNest = 0 then
@@ -5784,17 +5811,27 @@ var
     T: TLandrixXmlXPathTree;
     B: Integer;
   begin
+    if X >= LandrixXmlXPathNamespaceBase then
+    begin
+      Result := NamespaceParent(X);
+      Exit;
+    end;
     T := TreeOf(X, B);
     Result := T.Parent[X - B];
     if Result >= 0 then
       Inc(Result, B);
   end;
 
+  { xnkAttribute for a namespace node too: both have a parent, but are no
+    children of it }
   function KindOf(X: Integer): TLandrixXmlXPathNodeKind;
   var
     B: Integer;
   begin
-    Result := TreeOf(X, B).Kind[X - B];
+    if X >= LandrixXmlXPathNamespaceBase then
+      Result := xnkAttribute
+    else
+      Result := TreeOf(X, B).Kind[X - B];
   end;
 
   function Positional(Step: Integer): Boolean;
@@ -5807,7 +5844,7 @@ var
         Result := True;
   end;
 
-  { The node test of Step (child or attribute axis) on X, then its
+  { The node test of Step on X, then its
     predicates on X alone (position 1 of 1); a dynamic error in them: no
     match (XSLT 3.0, 5.5.4, as EvaluatePattern keeps the other nodes).
     Below the right operand of "except" that would be a match: raised, so
@@ -5821,37 +5858,42 @@ var
     One: TLandrixXmlXPathSequence;
   begin
     N := @FNodes[Step];
-    T := TreeOf(X, B);
-    I := X - B;
-    K := T.Kind[I];
-    case N^.NodeTest of
-      xntAnyNode: Result := True;
-      xntText: Result := K = xnkText;
-      xntComment: Result := K = xnkComment;
-      xntProcessingInstruction:
-        Result := (K = xnkProcessingInstruction) and ((N^.LocalName = '') or (T.LocalNameUtf8(I) = N^.LocalName));
-      xntDocumentNode: Result := K = xnkDocument;
-      xntAnyElement: Result := K = xnkElement;
-      xntAnyAttribute: Result := K = xnkAttribute;
-      xntKindTest: Result := NodeMatches(X, N^.SequenceType);
+    if X >= LandrixXmlXPathNamespaceBase then
+      Result := NamespaceMatches(Step, X)
     else
-      { name tests: the principal node kind of the axis }
-      if N^.Axis = xaxAttribute then
-        Result := K = xnkAttribute
+    begin
+      T := TreeOf(X, B);
+      I := X - B;
+      K := T.Kind[I];
+      case N^.NodeTest of
+        xntAnyNode: Result := True;
+        xntText: Result := K = xnkText;
+        xntComment: Result := K = xnkComment;
+        xntProcessingInstruction:
+          Result := (K = xnkProcessingInstruction) and ((N^.LocalName = '') or (T.LocalNameUtf8(I) = N^.LocalName));
+        xntDocumentNode: Result := K = xnkDocument;
+        xntAnyElement: Result := K = xnkElement;
+        xntAnyAttribute: Result := K = xnkAttribute;
+        xntKindTest: Result := NodeMatches(X, N^.SequenceType);
       else
-        Result := K = xnkElement;
-      if Result then
-        case N^.NodeTest of
-          xntName:
-            begin
-              Expanded := T.FindExpandedName(N^.NamespaceUri, N^.LocalName);
-              Result := (Expanded >= 0) and (T.ExpandedName[I] = Expanded);
-            end;
-          xntNamespaceWildcard: Result := T.NamespaceUriUtf8(I) = N^.NamespaceUri;
-          xntLocalWildcard: Result := T.LocalNameUtf8(I) = N^.LocalName;
+        { name tests: the principal node kind of the axis }
+        if N^.Axis = xaxAttribute then
+          Result := K = xnkAttribute
         else
-          { * }
-        end;
+          Result := K = xnkElement;
+        if Result then
+          case N^.NodeTest of
+            xntName:
+              begin
+                Expanded := T.FindExpandedName(N^.NamespaceUri, N^.LocalName);
+                Result := (Expanded >= 0) and (T.ExpandedName[I] = Expanded);
+              end;
+            xntNamespaceWildcard: Result := T.NamespaceUriUtf8(I) = N^.NamespaceUri;
+            xntLocalWildcard: Result := T.LocalNameUtf8(I) = N^.LocalName;
+          else
+            { * }
+          end;
+      end;
     end;
     if not Result or (Length(N^.Predicates) = 0) then
       Exit;
@@ -5948,7 +5990,8 @@ var
     if (FNodes[Step].Axis = xaxDescendantOrSelf) and (FNodes[Step].NodeTest = xntAnyNode) and
       (Length(FNodes[Step].Predicates) = 0) then
     begin
-      { never an attribute (the context of a later step is a parent) }
+      { never an attribute or a namespace node (the context of a later step
+        is a parent) }
       if (X >= 0) and (KindOf(X) = xnkAttribute) then
         Exit;
       { "//": the leading one of a relative pattern takes any context }
@@ -5977,7 +6020,10 @@ var
         if KindOf(X) in [xnkAttribute, xnkDocument] then
           Exit;
       xaxAttribute:
-        if KindOf(X) <> xnkAttribute then
+        if (X >= LandrixXmlXPathNamespaceBase) or (KindOf(X) <> xnkAttribute) then
+          Exit;
+      xaxNamespace:
+        if X < LandrixXmlXPathNamespaceBase then
           Exit;
     else
       Slow := True;
@@ -5986,8 +6032,8 @@ var
     if P < 0 then
     begin
       { a node without parent: the first step of a relative pattern
-        (XSLT 3.0: child-or-top, attribute-or-top), the node alone as the
-        step's sequence }
+        (XSLT 3.0: child-or-top, attribute-or-top, namespace-or-top), the
+        node alone as the step's sequence }
       if Relative and (K = 1) then
         Result := Alone(Step, X);
       Exit;
@@ -6010,7 +6056,7 @@ var
     while Result and (I < Length(FNodes[Path].Children)) do
     begin
       Step := FNodes[Path].Children[I];
-      Result := (FNodes[Step].Kind = xakStep) and ((FNodes[Step].Axis in [xaxChild, xaxAttribute]) or
+      Result := (FNodes[Step].Kind = xakStep) and ((FNodes[Step].Axis in [xaxChild, xaxAttribute, xaxNamespace]) or
         (FNodes[Step].Axis = xaxDescendantOrSelf) and (FNodes[Step].NodeTest = xntAnyNode) and
         (Length(FNodes[Step].Predicates) = 0));
       Inc(I);
@@ -6027,7 +6073,8 @@ var
   begin
     case FNodes[Index].Kind of
       xakStep:
-        Result := FNodes[Index].Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+        Result := FNodes[Index].Axis in [xaxChild, xaxAttribute, xaxNamespace, xaxSelf, xaxDescendant,
+          xaxDescendantOrSelf];
       xakContextItem:
         Result := True;
       xakVariable, xakFunction:
@@ -6081,8 +6128,10 @@ var
 
   { Is X among the nodes the pattern part Index selects from the context
     node C, X itself or an ancestor of it (XSLT 3.0 5.5.3)? Top: the first
-    step of a relative path, whose child and attribute axes also select a
-    context node without parent (child-or-top, attribute-or-top). }
+    step of a relative path, whose child, attribute and namespace axes
+    also select a context node without parent (child-or-top,
+    attribute-or-top, namespace-or-top; a namespace node also with a
+    position and in except. Saxon difference: namespace-own-pattern). }
   function Selects(Index, C, X: Integer; Top: Boolean): Boolean;
 
     { is X reached from C by the children First to K of the path? }
@@ -6134,7 +6183,13 @@ var
             xaxAttribute:
               begin
                 Alike := Top and (C = X) and (ParentOf(X) < 0);
-                if not IsAttribute or not Alike and (ParentOf(X) <> C) then
+                if not IsAttribute or (X >= LandrixXmlXPathNamespaceBase) or not Alike and (ParentOf(X) <> C) then
+                  Exit;
+              end;
+            xaxNamespace:
+              begin
+                Alike := Top and (C = X) and (ParentOf(X) < 0);
+                if (X < LandrixXmlXPathNamespaceBase) or not Alike and (ParentOf(X) <> C) then
                   Exit;
               end;
             xaxDescendant:
@@ -6148,6 +6203,12 @@ var
             if C <> X then
               Exit;
           end;
+          { from a namespace node itself (Selected) only a step that asks
+            for namespace nodes }
+          if Top and (C >= LandrixXmlXPathNamespaceBase) and (FNodes[Index].Axis <> xaxNamespace) and
+            (ParentOf(C) >= 0) and not ((FNodes[Index].NodeTest = xntKindTest) and
+            (FNodes[Index].SequenceType.KindTest = xktNamespace)) then
+            Exit;
           if not Alike and Positional(Index) then
             Result := Among(Index, C, X)
           else
@@ -6208,7 +6269,9 @@ var
     end;
   end;
 
-  { Selects from any node (no attribute but a parentless one) }
+  { Selects from any node (no attribute but a parentless one; from a
+    namespace node for self::namespace-node(), as Saxon: tests/data/xslt
+    namespace-patterns) }
   function Selected: Boolean;
   var
     C: Integer;
@@ -6217,7 +6280,7 @@ var
     C := Node;
     while (C >= 0) and not Result do
     begin
-      if (KindOf(C) <> xnkAttribute) or (ParentOf(C) < 0) then
+      if (KindOf(C) <> xnkAttribute) or (C >= LandrixXmlXPathNamespaceBase) or (ParentOf(C) < 0) then
         Result := Selects(PathIndex, C, Node, True);
       C := ParentOf(C);
     end;
@@ -7813,6 +7876,23 @@ begin
     (FNodes[Index].SequenceType.KindTest in [xktAnyNode, xktNamespace]);
 end;
 
+{ Whether the namespace node Node passes the node test of the step Index }
+function TLandrixXmlXPathEvaluator.NamespaceMatches(Index, Node: Integer): Boolean;
+var
+  N: ^TLandrixXmlXPathAstNode;
+begin
+  Result := NamespaceTest(Index);
+  N := @FNodes[Index];
+  if Result or (N^.Axis <> xaxNamespace) then
+    Exit;
+  case N^.NodeTest of
+    xntName: Result := (N^.NamespaceUri = '') and (NamespacePrefix(Node) = N^.LocalName);
+    xntNamespaceWildcard: Result := N^.NamespaceUri = '';
+    xntLocalWildcard: Result := NamespacePrefix(Node) = N^.LocalName;
+    xntAnyName: Result := True;
+  end;
+end;
+
 { StepAppend for the namespace axis and for a step from a namespace node }
 procedure TLandrixXmlXPathEvaluator.NamespaceAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
   var Output: TLandrixXmlXPathSequence);
@@ -7854,8 +7934,10 @@ begin
         if NamespaceTest(Index) then
           AppendNode(Out1, Node);
       xaxDescendantOrSelf:
-        { empty in the Saxon profile, as in Saxon }
-        if Xp20 and NamespaceTest(Index) then
+        { in the Saxon profile node() gives nothing for a node with a parent,
+          as in Saxon (tests/data/xslt/namespace-own) }
+        if NamespaceTest(Index) and (Xp20 or (Owner < 0) or
+          (N^.NodeTest = xntKindTest) and (N^.SequenceType.KindTest = xktNamespace)) then
           AppendNode(Out1, Node);
       xaxAncestorOrSelf:
         if not NamespaceTest(Index) then

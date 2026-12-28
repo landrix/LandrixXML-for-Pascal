@@ -18,8 +18,7 @@ initial template or mode, an initial function or a match selection starts
 with xsl:initial-template. An
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
-not provided (streaming, schema awareness, XML 1.1, namespace_axis:
-the instructions and patterns do not support namespace nodes yet,
+not provided (streaming, schema awareness, XML 1.1,
 DTD processing, the xml-stylesheet processing instruction); no other implementation-defined dependency
 except the Unicode version and HTML 5 as the default
 (enable_assertions: the helper enables xsl:assert, or leaves it
@@ -110,7 +109,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "18"
+HARNESS_VERSION = "19"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -125,7 +124,7 @@ SPECS = {"XSLT10+", "XSLT20+", "XSLT30+", "XSLT30"}
 # provided
 FEATURES = {"serialization": True, "HTML5": True, "HTML4": True, "disabling_output_escaping": True,
             "backwards_compatibility": True, "higher_order_functions": True,
-            "XPath_3.1": True, "XSD_1.1": True}
+            "XPath_3.1": True, "XSD_1.1": True, "namespace_axis": True}
 # test sets left out as a whole, with the reason: unicode-90 never passes
 # the charclass parameter its generated cases need (Saxon fails them too)
 # and runs every code point through regular expressions (the catalog marks

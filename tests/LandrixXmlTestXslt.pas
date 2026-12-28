@@ -720,7 +720,7 @@ begin
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     T.InitialTemplate := U('main');
     CheckEqualsUtf8(U('3.0|Landrix Software|https://github.com/landrix/LandrixXML-for-Pascal|LandrixXML|' +
-      LandrixXmlVersion + '|yes|no|no|no|yes|3.1|1.1'), T.TransformToUtf8(nil), 'system-property()');
+      LandrixXmlVersion + '|yes|no|no|yes|yes|3.1|1.1'), T.TransformToUtf8(nil), 'system-property()');
   finally
     T.Free;
     Sheet.Free;
@@ -1749,68 +1749,72 @@ begin
   end;
 end;
 
-{ Namespace nodes where the XSLT units do not know them yet:
-  xecUnsupported, never a wrong result }
-procedure TestNamespaceNodesUnsupported;
+{ Namespace nodes in a raw result: one of the source, one of a temporary
+  tree the function leaves, one without a parent and a copy, also after the
+  transformer and the stylesheet are freed }
+procedure TestNamespaceNodesRaw;
 const
-  Head = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:p">'#10;
-  Cases: array[0..13] of string = (
-    '<xsl:template match="/"><o><xsl:copy-of select="/*/namespace::p"/></o></xsl:template>',
-    '<xsl:template match="/"><o><xsl:sequence select="/*/namespace::p"/></o></xsl:template>',
-    '<xsl:template match="/"><xsl:sequence select="/*/namespace::p"/></xsl:template>',
-    '<xsl:template match="/"><o><xsl:for-each select="/*/namespace::p"><xsl:copy/></xsl:for-each></o></xsl:template>',
-    '<xsl:template match="/"><xsl:apply-templates select="/*/namespace::p"/></xsl:template>',
-    '<xsl:template match="/"><xsl:for-each select="/*/namespace::p"><xsl:number count="*"/></xsl:for-each>' +
-      '</xsl:template>',
-    '<xsl:key name="k" match="*" use="name()"/><xsl:template match="/"><xsl:value-of select="count(key(''k'', ''a'', ' +
-      '/*/namespace::p))"/></xsl:template>',
-    '<xsl:accumulator name="a" initial-value="0"><xsl:accumulator-rule match="*" select="$value + 1"/>' +
-      '</xsl:accumulator><xsl:mode use-accumulators="a"/><xsl:template match="/">' +
-      '<xsl:for-each select="/*/namespace::p"><xsl:value-of select="accumulator-before(''a'')"/></xsl:for-each>' +
-      '</xsl:template>',
-    '<xsl:template match="/"><xsl:value-of select="count(snapshot(/*/namespace::p))"/></xsl:template>',
-    '<xsl:template match="/"><xsl:for-each-group select="/*/namespace::p" group-starting-with="*">x' +
-      '</xsl:for-each-group></xsl:template>',
-    '<xsl:template match="/"><xsl:variable name="v" as="node()"><xsl:namespace name="p" select="''urn:p''"/>' +
-      '</xsl:variable><xsl:value-of select="$v"/></xsl:template>',
-    '<xsl:template match="namespace::p"/>',
-    '<xsl:key name="k" match="self::namespace-node()" use="name()"/>',
-    '<xsl:template match="p:a/namespace-node()"/>');
+  Xsl = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:f="urn:f">'#10 +
+    '<xsl:function name="f:tree" as="node()*"><xsl:param name="n"/>' +
+    '<xsl:variable name="t"><e><xsl:namespace name="t" select="concat(''urn:t'', $n)"/></e></xsl:variable>' +
+    '<xsl:sequence select="$t/e/namespace::t"/></xsl:function>'#10 +
+    '<xsl:function name="f:own" as="namespace-node()"><xsl:param name="n"/>' +
+    '<xsl:variable name="t"><unused/></xsl:variable>' +
+    '<xsl:namespace name="o" select="concat(''urn:o'', $n, count($t/*))"/></xsl:function>'#10 +
+    '<xsl:template match="/"><xsl:sequence select="/*/namespace::p, f:tree(1), f:own(2), f:tree(3)"/>' +
+    '<xsl:copy-of select="/*/namespace::p"/></xsl:template></xsl:stylesheet>';
+  Want = 'p=urn:p<r>;t=urn:t1<e>;o=urn:o21;t=urn:t3<e>;p=urn:p;';
 var
   Sheet: TLandrixXmlXsltStylesheet;
   T: TLandrixXmlXsltTransformer;
-  Tree: TLandrixXmlXPathTree;
-  I: Integer;
-  Code: string;
-begin
-  Tree := TLandrixXmlXPathTree.Create;
-  try
-    Tree.LoadFromUtf8('<p:r xmlns:p="urn:p"/>');
-    for I := 0 to High(Cases) do
+  Source: TLandrixXmlXPathTree;
+  First, Second: TLandrixXmlXPathResult;
+
+  function Text(R: TLandrixXmlXPathResult): string;
+  var
+    I, Local: Integer;
+    Tree: TLandrixXmlXPathTree;
+  begin
+    Result := '';
+    for I := 0 to R.Count - 1 do
     begin
-      Sheet := TLandrixXmlXsltStylesheet.Create;
-      T := nil;
-      try
-        Code := 'none';
-        try
-          Sheet.LoadFromUtf8(U(Head + Cases[I] + '</xsl:stylesheet>'), U('urn:case'));
-          T := TLandrixXmlXsltTransformer.Create(Sheet);
-          T.TransformToUtf8(Tree);
-        except
-          on E: ELandrixXmlXsltError do
-          begin
-            Code := IntToStr(Ord(E.Code)) + ' ' + E.XPathCode;
-            Check(E.Line > 0, 'the line: ' + Cases[I]);
-          end;
-        end;
-        CheckEqualsStr(IntToStr(Ord(xecUnsupported)) + ' FOER0000', Code, 'unsupported: ' + Cases[I]);
-      finally
-        T.Free;
-        Sheet.Free;
-      end;
+      Check(R.IsNamespaceNode(I) and (R.NodeTree(I, Local) = nil), 'a namespace node');
+      Result := Result + LandrixXmlUtf8ToString(R.NamespacePrefixUtf8(I)) + '=' +
+        LandrixXmlUtf8ToString(R.NamespaceUriUtf8(I));
+      Tree := R.NamespaceParent(I, Local);
+      if Tree <> nil then
+        Result := Result + '<' + LandrixXmlUtf8ToString(Tree.LocalNameUtf8(Local)) + '>';
+      Result := Result + ';';
     end;
+  end;
+
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Source := TLandrixXmlXPathTree.Create;
+  T := nil;
+  First := nil;
+  Second := nil;
+  try
+    Sheet.LoadFromUtf8(U(Xsl), U('urn:test'));
+    Source.LoadFromUtf8(U('<r xmlns:p="urn:p"/>'));
+    T := TLandrixXmlXsltTransformer.Create(Sheet);
+    First := T.TransformToRaw(Source);
+    Second := T.TransformToRaw(Source);
+    CheckEqualsStr(Want, Text(First), 'the first result');
+    T.Free;
+    T := nil;
+    Sheet.Free;
+    Sheet := nil;
+    CheckEqualsStr(Want, Text(First), 'the first result, the transformer freed');
+    First.Free;
+    First := nil;
+    CheckEqualsStr(Want, Text(Second), 'the second result, the first one freed');
   finally
-    Tree.Free;
+    Second.Free;
+    First.Free;
+    T.Free;
+    Source.Free;
+    Sheet.Free;
   end;
 end;
 
@@ -5193,7 +5197,7 @@ begin
   RegisterTest('Xslt.RawExample', TestRawExample);
   RegisterTest('Xslt.Rejected', TestRejected);
   RegisterTest('Xslt.RawUnsupported', TestRawUnsupported);
-  RegisterTest('Xslt.NamespaceNodesUnsupported', TestNamespaceNodesUnsupported);
+  RegisterTest('Xslt.NamespaceNodesRaw', TestNamespaceNodesRaw);
   RegisterTest('Xslt.NumberFormatUnsupported', TestNumberFormatUnsupported);
   RegisterTest('Xslt.ByteOrderMark', TestByteOrderMark);
   RegisterTest('Xslt.NamesOutsideCodePage', TestNamesOutsideCodePage);
