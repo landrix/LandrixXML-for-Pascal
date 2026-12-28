@@ -227,6 +227,8 @@ type
     DataType: TXsltAvt;
     CaseOrder: TXsltAvt;
     Collation: TXsltAvt;
+    { nil for an empty literal value too }
+    Lang: TXsltAvt;
     { the default collation is html-ascii-case-insensitive }
     IgnoreCase: Boolean;
     Stable: TXsltAvt;
@@ -962,7 +964,8 @@ implementation
 uses
   LandrixXmlReader,
   LandrixXmlConvert,
-  LandrixXmlRegex;
+  LandrixXmlRegex,
+  LandrixXmlCollation;
 
 {$IFDEF FPC}
 function TXsltStringList.DoCompareText(const S1, S2: string): PtrInt;
@@ -2446,6 +2449,7 @@ type
     procedure CompileWithParams(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     function CompileResultDocument(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     procedure CompileSortKey(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure CheckSortLanguage(M: TModule; E: Integer; K: TXsltSortKey);
     procedure CompileSortOrMergeKey(M: TModule; E: Integer; Scope: TScope; Keys: TObjectList; Merge: Boolean);
     procedure CompileMerge(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileSpace(D: TDecl; Strip: Boolean);
@@ -6756,13 +6760,26 @@ begin
   CompileSortOrMergeKey(M, E, Scope, Instr.SortKeys, False);
 end;
 
+{ FOER0000 for a literal lang of the key K whose order is not supported,
+  unless a collation or data-type="number" makes it irrelevant (the run
+  checks the rest: TSortKeys.Settings) }
+procedure TCompiler.CheckSortLanguage(M: TModule; E: Integer; K: TXsltSortKey);
+var
+  V, DataType: TLandrixXmlUtf8;
+begin
+  if (K.Collation = nil) and not Attr(M, E, 'collation', V) and AvtLiteral(K.Lang, V) and
+    (not Attr(M, E, 'data-type', DataType) or (Trim8(DataType) = 'text')) and
+    (LandrixXmlCollationLanguage(Trim8(V)) < 0) then
+    Unsupported(M, E, 'sorting with lang="' + LandrixXmlUtf8ToString(Trim8(V)) + '"');
+end;
+
 { xsl:sort E, or xsl:merge-key E (Merge), added to Keys: select or a
   sequence constructor (the context item by default); order, data-type,
-  case-order and collation as attribute value templates, checked here
-  where they are literal; lang is not supported (it needs a collation of
-  the language; CompileMerge rejects it for xsl:merge-key, after it
-  compared the keys of the merge sources), stable only on the first
-  xsl:sort (xsl:merge-key has none), and the sort is always stable }
+  case-order, collation and lang as attribute value templates, checked
+  here where they are literal (CompileMerge calls CheckSortLanguage for
+  xsl:merge-key, after it compared the keys of the merge sources), stable
+  only on the first xsl:sort (xsl:merge-key has none), and the sort is
+  always stable }
 procedure TCompiler.CompileSortOrMergeKey(M: TModule; E: Integer; Scope: TScope; Keys: TObjectList; Merge: Boolean);
 var
   K: TXsltSortKey;
@@ -6824,8 +6841,14 @@ begin
         Fail(M, E, 'XTSE0020', Elem + ' data-type is text, number or a prefixed name');
     end;
   end;
-  if not Merge and Attr(M, E, 'lang', V) then
-    Unsupported(M, E, 'xsl:sort with lang');
+  if Attr(M, E, 'lang', V) and (Trim8(V) <> '') then
+  begin
+    K.Lang := CompileAvt(M, E, V, Scope);
+    if AvtLiteral(K.Lang, Literal) and not XPathIsLanguage(Trim8(Literal)) then
+      Fail(M, E, 'XTDE0030', Elem + ' lang must be a language code');
+    if not Merge then
+      CheckSortLanguage(M, E, K);
+  end;
   if Attr(M, E, 'collation', V) then
   begin
     K.Collation := CompileAvt(M, E, V, Scope);
@@ -6860,9 +6883,10 @@ end;
   in the same position have the same order, collation, case-order,
   data-type and lang (XTDE2210): compared here where both are literal,
   with the values Saxon gives an absent attribute (ascending, the
-  default collation, and none for the others, which so differs from
-  every value: tests/data/xslt merge-key-compatible and
-  err-merge-key-*), and in the run for the others. }
+  default collation unless there is a lang or case-order, and none for
+  the others, which so differs from every value: tests/data/xslt
+  merge-key-compatible, merge-lang and err-merge-key-*), and in the run
+  for the others. }
 procedure TCompiler.CompileMerge(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   C, S, J, A, Actions: Integer;
@@ -6884,6 +6908,8 @@ var
   { the effective value of the attribute I of the xsl:merge-key K; False
     for an attribute value template with an expression }
   function Effective(K, I: Integer; out Value: TLandrixXmlUtf8): Boolean;
+  var
+    T: TLandrixXmlUtf8;
   begin
     Result := True;
     if not Attr(M, K, KeyAttribute(I), Value) then
@@ -6891,6 +6917,8 @@ var
       Value := '';
       if I = 0 then
         Value := 'ascending'
+      else if (I = 1) and (Attr(M, K, 'case-order', T) or Attr(M, K, 'lang', T) and (Trim8(T) <> '')) then
+        { the default collation does not apply }
       else if (I = 1) and DefaultIgnoresCase(M, K) then
         Value := LandrixXmlXPathHtmlAsciiCollation
       else if I = 1 then
@@ -7032,8 +7060,7 @@ begin
   end;
   for S := 0 to Integer(Length(KeyElements)) - 1 do
     for J := 0 to Integer(Length(KeyElements[S])) - 1 do
-      if Attr(M, KeyElements[S][J], 'lang', V) then
-        Unsupported(M, KeyElements[S][J], 'xsl:merge-key with lang');
+      CheckSortLanguage(M, KeyElements[S][J], TXsltSortKey(TXsltMergeSource(Instr.MergeSources[S]).Keys[J]));
 end;
 
 { xsl:analyze-string: select, regex and flags (a literal regex and flags

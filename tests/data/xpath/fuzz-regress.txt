@@ -180,3 +180,9 @@ xs:boolean false
 # contains(replace(string(0), '[a-c]+', '$1'), string(substring-before(' x  y ', '')))
 xs:boolean false
 = known saxon-contains-substring-before
+
+# subsequence(parse-json('[' || string-join((insert-before(tokenize('a b c', ' '), count(//a), '😀x')) ! ('"' || string(.) || '"'), ',') || ']', map { 'escape' : true() })?*, xs:float(1.5), count(//a))
+xs:string b
+xs:string \x5CuD83D\x5CuDE00x
+xs:string c
+= known json-escape-supplementary

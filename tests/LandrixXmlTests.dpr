@@ -38,6 +38,7 @@ uses
   LandrixXmlTestDouble,
   LandrixXmlTestRegex,
   LandrixXmlTestNormalize,
+  LandrixXmlTestCollation,
   LandrixXmlTestXsdTypes,
   LandrixXmlTestXsdContent,
   LandrixXmlTestXsdValidator,
@@ -73,6 +74,7 @@ begin
   LandrixXmlTestDouble.Register;
   LandrixXmlTestRegex.Register;
   LandrixXmlTestNormalize.Register;
+  LandrixXmlTestCollation.Register;
   LandrixXmlTestXsdTypes.Register;
   LandrixXmlTestXsdContent.Register;
   LandrixXmlTestXsdValidator.Register;

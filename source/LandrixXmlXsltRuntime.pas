@@ -125,7 +125,8 @@ uses
   LandrixXmlReader,
   LandrixXmlUnicode,
   LandrixXmlRegex,
-  LandrixXmlXPathSerialize;
+  LandrixXmlXPathSerialize,
+  LandrixXmlCollation;
 
 type
   { xsl:number: the number an instruction gave last among the children of
@@ -764,6 +765,7 @@ type
     function GlobalMode(G: TXsltGlobal): TXsltMode;
     procedure DoForEachGroup(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
+    function SortLanguage(Key: TXsltSortKey; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function SortOrder(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Items: TLandrixXmlXPathSequence; const Groups, GroupKeys: TSequenceArray;
       HasKey: Boolean): TSortOrder;
@@ -2913,7 +2915,7 @@ type
     one merge (xsl:merge-key, XSLT 3.0 15.5): what the attributes of the
     keys say (evaluated when it is created, not per item, or Given by
     xsl:merge, which has evaluated them to compare its merge sources:
-    four values per key, see TRun.DoMerge), the key values of each item
+    five values per key, see TRun.DoMerge), the key values of each item
     (Evaluate) and their comparison. An empty key comes first,
     then NaN. }
   TSortKeyValues = array of TLandrixXmlUtf8;
@@ -2930,6 +2932,10 @@ type
     FCaseOrder, FDataType: array of Integer;
     { the collation is html-ascii-case-insensitive }
     FFolds: array of Boolean;
+    { the order of lang (nil: none): FKeys has the sort keys of the
+      strings then, FTexts with a case-order the strings themselves }
+    FCollators: array of TLandrixXmlCollator;
+    FTexts: array of TSortKeyValues;
     FTemp: TSortOrder;
     procedure Settings(const Focus: TLandrixXmlXPathFocus);
   public
@@ -2946,6 +2952,7 @@ type
     Where: TXsltInstr;
     constructor Create(Run: TRun; List: TObjectList; const Focus: TLandrixXmlXPathFocus;
       const Given: TSortKeyValues);
+    destructor Destroy; override;
     procedure SetCount(N: Integer);
     procedure Evaluate(I: Integer; List: TObjectList; const F: TLandrixXmlXPathFocus; Mode: TXsltMode);
     function Compare(A, B: Integer): Integer;
@@ -7267,6 +7274,15 @@ begin
   Settings(Focus);
 end;
 
+destructor TSortKeys.Destroy;
+var
+  K: Integer;
+begin
+  for K := 0 to Integer(Length(FCollators)) - 1 do
+    FCollators[K].Free;
+  inherited Destroy;
+end;
+
 procedure TSortKeys.Settings(const Focus: TLandrixXmlXPathFocus);
 var
   K: Integer;
@@ -7274,13 +7290,15 @@ var
   Instr: TXsltInstr;
   S: TLandrixXmlUtf8;
   Elem: string;
+  Language: Integer;
+  CaseOrder: TLandrixXmlCaseOrder;
 
   { the value of the attribute Index of the key Key (0 order, 1 collation,
     2 case-order, 3 data-type), without the white space around it }
   function Value(Key, Index: Integer; Avt: TXsltAvt; Where: TXsltInstr): TLandrixXmlUtf8;
   begin
     if FGiven <> nil then
-      Result := FGiven[4 * Key + Index]
+      Result := FGiven[5 * Key + Index]
     else
       Result := Trim8(FRun.EvalAvt(Where, Avt, Focus));
   end;
@@ -7292,6 +7310,8 @@ begin
   SetLength(FCaseOrder, FKeyCount);
   SetLength(FDataType, FKeyCount);
   SetLength(FFolds, FKeyCount);
+  SetLength(FCollators, FKeyCount);
+  SetLength(FTexts, FKeyCount);
   for K := 0 to FKeyCount - 1 do
   begin
     Key := TXsltSortKey(FList[K]);
@@ -7349,6 +7369,32 @@ begin
       { a collation given: case-order does not apply }
       FCaseOrder[K] := 0;
     end;
+    { a collation given: lang does not apply, and a computed one is not
+      even looked at, as in Saxon (tests/data/xslt sort-lang-keys) }
+    if (Key.Lang <> nil) and (Key.Collation = nil) then
+    begin
+      if FGiven <> nil then
+        S := FRun.SortLanguage(Key, FGiven[5 * K + 4])
+      else
+        S := FRun.SortLanguage(Key, FRun.EvalAvt(Instr, Key.Lang, Focus));
+      { numbers: lang does not apply }
+      if FDataType[K] <> 2 then
+      begin
+        Language := LandrixXmlCollationLanguage(S);
+        if Language < 0 then
+          raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000',
+            'sorting with lang="' + LandrixXmlUtf8ToString(S) + '" is not supported', Instr.Module, Instr.Line,
+            Instr.Column);
+        CaseOrder := xcoLanguage;
+        if FCaseOrder[K] > 0 then
+          CaseOrder := xcoUpperFirst
+        else if FCaseOrder[K] < 0 then
+          CaseOrder := xcoLowerFirst;
+        FCollators[K] := TLandrixXmlCollator.Create(Language, CaseOrder);
+        FCaseOrder[K] := 0;
+        FFolds[K] := False;
+      end;
+    end;
   end;
 end;
 
@@ -7361,6 +7407,8 @@ begin
   begin
     SetLength(FKeys[K], N);
     SetLength(FEmpty[K], N);
+    if (FCollators[K] <> nil) and (FCollators[K].CaseOrder <> xcoLanguage) then
+      SetLength(FTexts[K], N);
   end;
   SetLength(Idx, N);
   for I := 0 to N - 1 do
@@ -7382,6 +7430,7 @@ var
   K, J: Integer;
   Key: TXsltSortKey;
   V: TLandrixXmlXPathSequence;
+  S: TLandrixXmlUtf8;
 begin
   for K := 0 to FKeyCount - 1 do
   begin
@@ -7437,6 +7486,14 @@ begin
         FKeys[K][I] := LandrixXmlXPathStringItem(LandrixXmlXPathFoldCase(
           FRun.FEvaluator.ItemString(FKeys[K][I]))).Items[0];
     end;
+    if (FCollators[K] <> nil) and not FEmpty[K][I] and
+      (FKeys[K][I].Kind in [xikString, xikAnyUri, xikNormalizedString .. xikENTITY]) then
+    begin
+      S := FRun.FEvaluator.ItemString(FKeys[K][I]);
+      if FTexts[K] <> nil then
+        FTexts[K][I] := S;
+      FKeys[K][I] := LandrixXmlXPathStringItem(FCollators[K].Key(S)).Items[0];
+    end;
   end;
 end;
 
@@ -7456,6 +7513,12 @@ begin
       Result := -1
     else if FEmpty[J][B] then
       Result := 1
+    else if (FCollators[J] <> nil) and (FKeys[J][A].Kind = xikString) and (FKeys[J][B].Kind = xikString) then
+    begin
+      Result := LandrixXmlCompareCollationKeys(FKeys[J][A].Text, FKeys[J][B].Text);
+      if (Result = 0) and (FTexts[J] <> nil) then
+        Result := FCollators[J].CompareCase(FTexts[J][A], FTexts[J][B]);
+    end
     else
       try
         Result := FRun.FEvaluator.SortCompare(FKeys[J][A], FKeys[J][B], FCaseOrder[J]);
@@ -7524,6 +7587,23 @@ begin
   end;
   for T := Lo to Hi do
     Idx[T] := FTemp[T];
+end;
+
+{ The Value of the lang of Key, without the white space around it (Saxon
+  takes the space for a part of the language and sorts in the root order.
+  Saxon difference: sort-lang-space); XTDE0030 for one that is no
+  language code. Empty is one: the root order, as in Saxon
+  (tests/data/xslt sort-lang-avt). }
+function TRun.SortLanguage(Key: TXsltSortKey; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  Result := Trim8(Value);
+  if Value = '' then
+    Exit;
+  if XPathIsLanguage(Result) then
+    Exit;
+  if Key.MergeKey then
+    Fail(Key.Where, 'XTDE0030', 'xsl:merge-key lang must be a language code');
+  Fail(Key.Where, 'XTDE0030', 'xsl:sort lang must be a language code');
 end;
 
 { The order of Items by the sort keys of Instr (XSLT 2.0 13.1): the keys
@@ -7690,27 +7770,31 @@ var
   SavedLazy, SavedDepth: Integer;
 
   { an attribute of a merge key: 0 order, 1 collation, 2 case-order, 3
-    data-type }
+    data-type, 4 lang }
   function AvtOf(Key: TXsltSortKey; Attribute: Integer): TXsltAvt;
   begin
     case Attribute of
       0: Result := Key.Order;
       1: Result := Key.Collation;
       2: Result := Key.CaseOrder;
+      3: Result := Key.DataType;
     else
-      Result := Key.DataType;
+      Result := Key.Lang;
     end;
   end;
 
-  { its value as written, without the white space around it (empty
-    without the attribute); each attribute is evaluated once per merge }
+  { its value as written, without the white space around it (lang: with
+    it, for SortLanguage; empty without the attribute); each attribute is
+    evaluated once per merge }
   function Written(Key: TXsltSortKey; Attribute: Integer): TLandrixXmlUtf8;
   var
     Avt: TXsltAvt;
   begin
     Result := '';
     Avt := AvtOf(Key, Attribute);
-    if Avt <> nil then
+    if (Avt <> nil) and (Attribute = 4) then
+      Result := EvalAvt(Key.Where, Avt, Focus)
+    else if Avt <> nil then
       Result := Trim8(EvalAvt(Key.Where, Avt, Focus));
   end;
 
@@ -7723,13 +7807,18 @@ var
       Result := '';
       if Attribute = 0 then
         Result := 'ascending'
+      else if (Attribute = 1) and ((Key.Lang <> nil) or (Key.CaseOrder <> nil)) then
+        { the default collation does not apply }
       else if (Attribute = 1) and Key.IgnoreCase then
         Result := LandrixXmlXPathHtmlAsciiCollation
       else if Attribute = 1 then
         Result := XsltCodepointCollation;
     end
     else if Attribute = 1 then
-      Result := LandrixXmlXPathResolveUri(Result, Key.Where.BaseUri);
+      Result := LandrixXmlXPathResolveUri(Result, Key.Where.BaseUri)
+    else if Attribute = 4 then
+      { an empty one is not the same as none }
+      Result := ':' + Trim8(Result);
   end;
 
   function KeyOf(Source, Key: Integer): TXsltSortKey;
@@ -7796,18 +7885,18 @@ begin
   Given := nil;
   if Sources.Count > 1 then
   begin
-    SetLength(Given, 4 * Integer(TXsltMergeSource(Sources[0]).Keys.Count));
+    SetLength(Given, 5 * Integer(TXsltMergeSource(Sources[0]).Keys.Count));
     for J := 0 to Integer(TXsltMergeSource(Sources[0]).Keys.Count) - 1 do
-      for A := 0 to 3 do
-        Given[4 * J + A] := Written(KeyOf(0, J), A);
+      for A := 0 to 4 do
+        Given[5 * J + A] := Written(KeyOf(0, J), A);
   end;
   for S := 1 to Integer(Sources.Count) - 1 do
     for J := 0 to Integer(TXsltMergeSource(Sources[0]).Keys.Count) - 1 do
-      for A := 0 to 3 do
-        if Effective(KeyOf(0, J), A, Given[4 * J + A]) <>
+      for A := 0 to 4 do
+        if Effective(KeyOf(0, J), A, Given[5 * J + A]) <>
           Effective(KeyOf(S, J), A, Written(KeyOf(S, J), A)) then
           Fail(Instr, 'XTDE2210', 'the merge keys ' + IntToStr(J + 1) + ' of two xsl:merge-source elements ' +
-            'differ in order, collation, case-order or data-type');
+            'differ in order, collation, case-order, data-type or lang');
   Items := LandrixXmlXPathEmpty;
   SeqCount := 0;
   for S := 0 to Integer(Sources.Count) - 1 do

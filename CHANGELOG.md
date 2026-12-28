@@ -15,6 +15,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   document has no declaration for it, and the DOM adds the declaration to
   the root element; without it the prefix is an error as before.
   `TLandrixXmlReader.FallbackNamespaceUsed` tells whether one was used.
+- XSLT: `lang` on `xsl:sort` and `xsl:merge-key`, also as an attribute
+  value template and with `case-order`: the order Saxon HE gives, that of
+  `java.text.Collator`. Supported are `cs`, `da`, `es`, `hr`, `hu`, `pl`,
+  `sk`, `sv`, `tr` and every language in the root order (`de`, `en`, `it`,
+  `pt`, unknown ones and so on); other languages with an order of their
+  own (`fr`, `ru`, `el`, `fi`, `no` and so on) are still rejected
+  (`xecUnsupported`). New internal unit `LandrixXmlCollation`
+  (`tests/data/xslt/sort-lang*`, `merge-lang`, `tests/data/collation`).
 - XPath: the namespace axis (`namespace::`) and the kind test
   `namespace-node()`, in both profiles; the axis was the static error
   `XPST0010`, the kind test `XPST0003`. The operators and functions on
@@ -51,6 +59,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- XSLT: two merge keys with `case-order`, of which only one names a
+  `collation`, are `XTDE2210` also when that is the default collation,
+  and two with `case-order` and another default collation are not, as in
+  Saxon (`tests/data/xslt/err-merge-key-case-order-collation`,
+  `merge-lang`).
 - XSLT: `xsl:attribute` with a `namespace` and the prefix `xmlns` in its
   name wrote `xmlns:xmlns="..."`, which is not well-formed; it gets a
   generated prefix now (`tests/data/xslt/attribute-xmlns-prefix`).

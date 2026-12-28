@@ -1700,7 +1700,8 @@ end;
 
 { disable-output-escaping where Saxon keeps it but this processor cannot
   (raw text in a node built in a sequence, a raw text item put into a
-  temporary tree, in xsl:document or xsl:copy of a document node):
+  temporary tree, in xsl:document or xsl:copy of a document node), and a
+  computed lang of xsl:sort or xsl:merge-key without a table:
   xecUnsupported at run time, with the line }
 procedure TestRawUnsupported;
 const
@@ -1708,7 +1709,12 @@ const
     '<xsl:function name="f:raw"><xsl:text disable-output-escaping="yes">&lt;c&gt;</xsl:text></xsl:function>' +
     '<xsl:function name="f:e" as="element()"><e><xsl:text disable-output-escaping="yes">&lt;e&gt;</xsl:text>' +
     '</e></xsl:function>'#10;
-  Cases: array[0..3] of string = (
+  Cases: array[0..5] of string = (
+    { a computed lang whose order is not supported }
+    '<xsl:param name="l" select="''fr''"/><xsl:template name="main"><xsl:for-each select="1 to 2">' +
+      '<xsl:sort select="string(.)" lang="{$l}"/></xsl:for-each></xsl:template>',
+    '<xsl:param name="l" select="''nb-NO''"/><xsl:template name="main"><xsl:merge><xsl:merge-source select="1">' +
+      '<xsl:merge-key select="string(.)" lang="{$l}"/></xsl:merge-source><xsl:merge-action/></xsl:merge></xsl:template>',
     '<xsl:template name="main"><out><xsl:sequence select="f:e()"/></out></xsl:template>',
     '<xsl:template name="main"><out><xsl:document><xsl:text disable-output-escaping="yes">&lt;d&gt;</xsl:text>' +
       '</xsl:document></out></xsl:template>',
@@ -1866,13 +1872,13 @@ const
   Head = '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">';
   Cases: array[0..14] of string = (
     '<xsl:template match="/"><xsl:result-document method="json" build-tree="yes"/></xsl:template>',
-    '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
+    '<xsl:template match="/"><xsl:for-each select="1"><xsl:sort lang="fr"/></xsl:for-each></xsl:template>',
     '<xsl:key name="k" match="a" use="." collation="http://www.w3.org/2013/collation/UCA"/><xsl:template match="/"/>',
-    '<xsl:template match="/"><xsl:merge><xsl:merge-source select="1"><xsl:merge-key select="." lang="de"/>' +
+    '<xsl:template match="/"><xsl:merge><xsl:merge-source select="1"><xsl:merge-key select="." lang="fr"/>' +
     '</xsl:merge-source><xsl:merge-action/></xsl:merge></xsl:template>',
     '<xsl:import-schema namespace="urn:x"/><xsl:template match="/"/>',
     '<xsl:template match="/"><xsl:result-document validation="strict"/></xsl:template>',
-    '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="de"/></xsl:for-each></xsl:template>',
+    '<xsl:template match="/"><xsl:for-each select="1"><!--c--><xsl:sort lang="ru-RU" data-type="text"/></xsl:for-each></xsl:template>',
     '<xsl:output method="adaptive" build-tree="yes"/><xsl:template match="/"/>',
     '<xsl:template match="/"><r xsl:type="x"/></xsl:template>',
     { inherit-namespaces="no" in each spelling, on xsl:copy, xsl:element

@@ -50,7 +50,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,677 of the 7,854 applicable cases of the W3C XSLT test
+  awareness. 7,689 of the 7,854 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -86,6 +86,7 @@ Schematron and XSLT 3.0.
 | `LandrixXmlXslt` | XSLT 3.0 transformations (without streaming and schema awareness, see below): `TLandrixXmlXsltStylesheet`, `TLandrixXmlXsltTransformer`, optional unit |
 | `LandrixXmlXsltCompiler`, `LandrixXmlXsltRuntime` | internals of `LandrixXmlXslt` |
 | `LandrixXmlXPathSerialize` | the serializer (output methods xml, html, xhtml and text), internal, shared by `LandrixXmlXslt` and the XPath evaluator (`fn:serialize`) |
+| `LandrixXmlCollation` | the order of strings in a language (`lang` of `xsl:sort` and `xsl:merge-key`), internal, used by `LandrixXmlXslt` |
 | `LandrixXmlXPathFormat` | picture formatting (`format-number`, `format-date` and the like, number words), internal, shared by `LandrixXmlXslt` and the XPath evaluator |
 
 Add the `source` folder to the search path (Delphi: unit and include path;
@@ -577,7 +578,8 @@ is processed as a tree), schema awareness (`xsl:import-schema`,
 `validation="strict"` and `lax`, `type`, and any `default-validation`
 and `input-type-annotations`), DTD entities,
 `inherit-namespaces="no"`,
-`lang` on `xsl:sort`, on `xsl:decimal-format` a
+some languages of `lang` on `xsl:sort` and `xsl:merge-key` (see below),
+on `xsl:decimal-format` a
 `zero-digit` other than `0`, some
 width modifiers and format tokens of `format-date()`,
 `format-dateTime()` and `format-time()`, `disable-output-escaping` for
@@ -647,15 +649,16 @@ and `document()`, as Saxon does: case `function-available-use-when`),
 `xsl:strip-space` and `xsl:preserve-space` (for the source and the
 documents `doc()` and `document()` read), `xsl:sort` (in `xsl:for-each`, `xsl:apply-templates`,
 `xsl:for-each-group` and `xsl:perform-sort`; the codepoint collation and
-`html-ascii-case-insensitive`, `case-order`, no `lang`; a collation URI
+`html-ascii-case-insensitive`, `case-order`, and `lang`, see "Sorting in
+a language" below; a collation URI
 that names no collation is the error of the instruction,
 `default-collation` takes the first URI of its
 list that names one, the other collations Saxon knows are rejected as
 unsupported; the default collation holds for the XPath expressions
 (not for `use-when` and static variables, which have the codepoint
 collation), `xsl:key`, `xsl:for-each-group`, and for
-`xsl:sort` and `xsl:merge-key` without `collation` and `case-order`; cases
-`collation-html-ascii`, `collation-default-html`), `xsl:analyze-string`, `xsl:next-match`,
+`xsl:sort` and `xsl:merge-key` without `collation`, `case-order` and
+`lang`; cases `collation-html-ascii`, `collation-default-html`), `xsl:analyze-string`, `xsl:next-match`,
 `xsl:apply-imports`, `xsl:result-document` (with named `xsl:output`
 formats), `xsl:attribute-set` (with `use-attribute-sets` on literal
 result elements, `xsl:element` and `xsl:copy`), `xsl:character-map`
@@ -784,7 +787,9 @@ document that is not well-formed and one no scenario matches
 Anything else is rejected when the stylesheet is loaded
 (`xecUnsupported`), never run differently; only a serialization
 attribute of `xsl:result-document` computed at run time can ask for an
-unsupported value, and a computed collation another collation, which
+unsupported value, a computed collation another collation and a
+computed `lang` (or any `lang` with a computed `data-type`) a language
+whose order is not supported, which
 raise `xecUnsupported` when the instruction is evaluated; an `encoding`
 the serializer does not write raises `xecUnsupported` (with the `json`
 method, and the `adaptive` method once it writes a node, `SESU0007`) only when a result is serialized in it (an
@@ -990,11 +995,48 @@ template rule in its content (`xsl:next-match` is `XTDE0560`) (cases
 `err-context-item-*`, `global-context-item`, `err-global-context-item-*`,
 `assert-disabled`, `fork`, `source-document`,
 `err-source-document-missing`, `err-source-document-next-match`).
+
+Sorting in a language: `lang` on `xsl:sort` and `xsl:merge-key` (also as an
+attribute value template, evaluated once per sort) gives the order of Saxon
+HE, which is the one of `java.text.Collator`: letters, digits and most
+punctuation count first, then accents, spaces and hyphens, then upper and
+lower case. So in German `Ärger` stands next to `Arger`, `co-op` next to
+`coop` and `haus` before `Haus`, all before `Zimmer` (case `sort-lang`). It
+is not the Unicode Collation Algorithm: a character these collators do not know comes
+after all others, by its UTF-16 code units, in the root order for example
+`Ł` and `Ø`.
+
+- With an order of their own: `cs`, `da`, `es`, `hr`, `hu`, `pl`, `sk`, `sv`
+  and `tr` (case `sort-lang-own`).
+- In the root order: `de`, `en`, `it`, `pt`, `nl` and every other language
+  without an order of its own in the collators, also an unknown one and an
+  empty computed value. An empty literal value is no `lang`.
+- Rejected as unsupported (`FOER0000`), because the collators have another
+  order for them: `ar`, `be`, `bg`, `ca`, `el`, `et`, `fi`, `fr`, `he`
+  (`iw`), `hi`, `is`, `ja`, `ko`, `lt`, `lv`, `mk`, `nb`, `nn`, `no`, `ro`,
+  `ru`, `sl`, `sq`, `sr`, `th`, `uk`, `vi` and `zh`.
+
+Only the first part of the language code counts, in upper or lower case, not
+the region or script (`sv-FI`, case `sort-lang-avt`); a value that is no
+language code is `XTDE0030` (cases `err-sort-lang*`). A `collation` wins
+over `lang` (a computed `lang` is then only compared with those of the
+other merge sources, not checked), and `data-type="number"` and keys that are no strings are
+sorted as without it (but a language whose order is not supported is
+rejected with them too, unless `data-type="number"` is given). With `case-order` the case decides after everything else, by
+the first letter that is upper case in one string and not in the other
+(lower case with `lower-first`; case `sort-lang-keys`). Two merge keys with
+another `lang` are `XTDE2210` (`de` and `de-DE` too), and items whose keys
+are equal in the language are one group, for example `ä` as one character
+and as `a` with a combining diaeresis (cases `merge-lang`,
+`err-merge-key-lang*`). `lang` of `xsl:number` and `format-date()` is
+another matter, and the collation URIs of the Unicode Collation Algorithm
+and of Saxon are not supported.
+
 `xsl:merge` (XSLT 3.0 chapter 15, without streaming) with its
 `xsl:merge-source` children (`name`, `for-each-item`, `for-each-source`,
 `select`, `sort-before-merge`, `use-accumulators`), their `xsl:merge-key`
 children (`select` or a sequence constructor, `order`, `data-type`,
-`case-order`, `collation`) and the one `xsl:merge-action`, in which
+`case-order`, `collation`, `lang`) and the one `xsl:merge-action`, in which
 `current-merge-group()` (also with the name of a merge source) and
 `current-merge-key()` give the items and the key values of the group,
 the first item of the group is the context item, `position()` the number
@@ -1014,7 +1056,8 @@ does not name all of them, as for `xsl:source-document` (case
 `merge-accumulators`).
 As in Saxon,
 the merge keys of two merge sources are compared (`XTDE2210`) by their
-effective values, so `order="ascending"`, the default collation and
+effective values, so `order="ascending"`, the default collation (of keys
+without `lang` and `case-order`) and
 white space around a value count as the attribute left out (when the
 stylesheet is loaded for literal values, in the run for attribute value
 templates; case `merge-key-compatible`, `err-merge-key-*`), and
@@ -1034,8 +1077,7 @@ A function item such as `current-merge-group#0` or `current-merge-key#0`
 and the body of an inline function have no current merge group and key:
 their call is `XTDE3480` or `XTDE3510` (case `merge-function-items`).
 Not supported: a `collation` other than the codepoint collation and
-`html-ascii-case-insensitive`, `lang`
-on `xsl:merge-key`, `validation` other than `strip` and `preserve`, and
+`html-ascii-case-insensitive`, `validation` other than `strip` and `preserve`, and
 `type` (no schema awareness). `last()` in a merge key is 1 (section
 15.5: the focus is the one item; case `merge-key-last`).
 Errors: `XTSE0010` (a child that does not belong there, no
@@ -1784,15 +1826,29 @@ without such a comment and on a comment without an entry.
   for Monday, Wednesday and Friday and two for the other days (case
   `tests/data/xslt/format-dayname-width`, our result in its `.ours`
   file) (mark `dayname-max-width`).
-- `xsl:sort` and `xsl:merge-key` with `case-order` and no collation
-  compare the strings in lower case by code point and look at the case
+- `xsl:sort` and `xsl:merge-key` with `case-order` and neither a
+  collation nor `lang` compare the strings in lower case by code point and look at the case
   only where nothing else differs (XSLT 3.0 section 13.1.3 leaves the
-  order without a collation to the implementation); Saxon then sorts
+  order without a collation to the implementation; with `lang` they sort
+  as Saxon does); Saxon then sorts
   like a language collation, so a letter with a diacritic stands next to
   its base letter (`Ärger` before `Ober`; here after `Zebra`) and some
   punctuation changes places. A merge input sorted that way is not
   sorted here (case `tests/data/xslt/sort-case-order-letters`, our
   result in its `.ours` file) (mark `case-order-codepoints`).
+- White space around a computed `lang` of `xsl:sort` and
+  `xsl:merge-key` does not count, as around a literal one; Saxon takes it
+  for a part of the language, which then is an unknown one with the root
+  order (case `tests/data/xslt/sort-lang-space`, our result in its
+  `.ours` file) (mark `sort-lang-space`).
+- With `lang` the order is that of the collation keys of `java.text`.
+  Saxon sorts with the `compare()` of the collators, which contradicts
+  these keys where a character without any weight stands next to an
+  accent, a space or a hyphen. In text that needs a control character or
+  a zero-width one, or in Croatian a letter with a caron that is no
+  Croatian one before a hyphen or a space (case
+  `tests/data/xslt/sort-lang-weightless`, our result in its `.ours`
+  file) (mark `sort-lang-weightless`).
 - The `xsl:override` of a global variable replaces the variable also in
   the references of the used package itself (XSLT 3.0 section 3.5.3.5);
   Saxon keeps the value of the package there when the variable is
@@ -3325,8 +3381,8 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,677 of them pass and 14 more raise an error where one is expected,
-  but with another code. 59 use an instruction or option that is not
+  7,689 of them pass and 14 more raise an error where one is expected,
+  but with another code. 47 use an instruction or option that is not
   supported and are rejected as
   such, and 24 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
@@ -3359,6 +3415,17 @@ Differences from Xerces, also on purpose:
   names the runtime. `tools/check-xerces-drift.py --jdk DIR` regenerates
   it with another JDK and reports what changed, so a new Java version
   that changes Xerces' results is noticed.
+- The order of the languages (`LandrixXmlCollationData.inc`) is measured
+  from the collators of `java.text` in the same Java runtime:
+  `tools/gen-collation.py` asks them through `tools/CollationOracle.java`
+  for the elements of every character of the BMP and of the character
+  sequences that count as one (searched among the characters the
+  collators know, without the Chinese, Japanese and Korean ones),
+  computes those of the other characters, and
+  compares the order of its tables with theirs for about 590,000 pairs
+  of strings (words and random strings of the ten orders). The unit test
+  sorts the words of `tests/data/collation`, the cases `sort-lang*`,
+  `merge-lang` and `err-*-lang*` are compared with Saxon.
 - About 400 test cases with more than 90,000 checks, including generated
   conversion cases with Python's `decimal` module as an independent oracle.
 - Real-world XRechnung, ZUGFeRD and GAEB files (kept locally, not in the

@@ -9,7 +9,8 @@ Mustang validators move to another Java version:
 In a temporary git worktree of HEAD (the working tree is not touched) it
 compiles tools/XsdOracle.java with that JDK, reruns the generators that
 ask the JDK (xsdtypes, xsdvalidator, xsdcontent with the UPA models, the
-all groups and the substitution groups, the character classes of patterns), checks tests/data/xsdschema/rules.txt
+all groups and the substitution groups, the character classes of patterns,
+the collation tables), checks tests/data/xsdschema/rules.txt
 (tools/check-xsdrules.py) and, if given, regenerates the KoSIT reference,
 the regex block table and the regex cases (--saxon); then it
 reports every file that came out differently. --in-place runs in the
@@ -115,6 +116,7 @@ def main():
         ok &= run("substitution groups", [py, "tools/gen-xsdcontent-testdata.py", "--subst", "700"] + oracle, tree)
         ok &= run("schema rules", [py, "tools/check-xsdrules.py"] + oracle, tree)
         ok &= run("pattern classes", [py, "tools/gen-regex-xsd-classes.py", "--java", java, "--javac", javac], tree)
+        ok &= run("collation tables", [py, "tools/gen-collation.py", "--java", java], tree)
         if args.kosit_jar:
             ok &= run("KoSIT reference", [py, "tools/run-kosit-suite.py", "--generate", "--java", java,
                                           "--jar", args.kosit_jar], tree)

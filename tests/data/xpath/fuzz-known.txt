@@ -66,6 +66,7 @@ saxon-arith-atomized-array ^tokenize\(string\(\(\(Q\{http://www\.w3\.org/2005/xp
 json-escape-supplementary ^parse-json\(.*, map \{ 'escape' : true\(\) \}\)(?:\?[*a])?$	=surrogate escapes
 json-escape-supplementary ^string-join\(parse-json\(.*, map \{ 'escape' : true\(\) \}\)\?\*, '[^']*'\)$	=surrogate escapes
 json-escape-supplementary ^\(-?\d+, parse-json\(.*, map \{ 'escape' : true\(\) \}\)\?\*\)$	=surrogate escapes
+json-escape-supplementary ^subsequence\(parse-json\(.*, map \{ 'escape' : true\(\) \}\)\?\*, xs:float\(1\.5\), count\(//a\)\)$	=surrogate escapes
 #
 # Owner 2026-12-20: with indent the json output method lays out a map or
 # array by its value; Saxon writes [1 to count(1), 2] on several lines but

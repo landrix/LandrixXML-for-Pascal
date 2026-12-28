@@ -467,6 +467,8 @@ avt/avt-0303 pass
 avt/avt-0401 pass
 avt/avt-0501 pass
 avt/avt-0601 pass
+avt/avt-0901 pass
+avt/avt-1001 pass
 avt/avt-1101 pass
 avt/avt-1201 pass
 avt/avt-1202 pass
@@ -6711,6 +6713,9 @@ sort/sort-012 pass
 sort/sort-013 pass
 sort/sort-014 pass
 sort/sort-015 pass
+sort/sort-016 pass
+sort/sort-017 pass
+sort/sort-018 pass
 sort/sort-019 pass
 sort/sort-020 pass
 sort/sort-021 pass
@@ -6720,6 +6725,8 @@ sort/sort-024 pass
 sort/sort-025 pass
 sort/sort-026 pass
 sort/sort-027 pass
+sort/sort-028 pass
+sort/sort-029 pass
 sort/sort-030 pass
 sort/sort-031 pass
 sort/sort-032 pass
@@ -6733,16 +6740,19 @@ sort/sort-039 pass
 sort/sort-040 pass
 sort/sort-041 pass
 sort/sort-042 pass
+sort/sort-043 pass
 sort/sort-044 pass
 sort/sort-045 pass
 sort/sort-046 pass
 sort/sort-047 pass
 sort/sort-048 pass
+sort/sort-049 pass
 sort/sort-050 pass
 sort/sort-051 pass
 sort/sort-052 pass
 sort/sort-053 pass
 sort/sort-054 pass
+sort/sort-055 pass
 sort/sort-056 pass
 sort/sort-057 pass
 sort/sort-058 pass
@@ -6754,6 +6764,7 @@ sort/sort-063 pass
 sort/sort-064 pass
 sort/sort-065 pass
 sort/sort-066 pass
+sort/sort-067 pass
 sort/sort-068 pass
 sort/sort-069 pass
 sort/sort-070 pass
@@ -7678,6 +7689,7 @@ xsl-document/xsl-document-0601 pass
 xsl-document/xsl-document-0604 pass
 xsl-document/xsl-document-0605 pass
 xsl-document/xsl-document-0606 pass
+xsl-document/xsl-document-0701 pass
 xsl-document/xsl-document-0801 pass
 xslt-compat/xslt-compat-001 pass
 xslt-compat/xslt-compat-002 pass
