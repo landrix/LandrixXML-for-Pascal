@@ -50,7 +50,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,689 of the 7,854 applicable cases of the W3C XSLT test
+  awareness. 7,690 of the 7,854 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -598,11 +598,13 @@ variables (also with a sequence constructor and `as`), `xsl:import` and
 `xsl:attribute`, `xsl:value-of` and `xsl:text` (with
 `disable-output-escaping` as Saxon does it: for text written to a
 serialized final result, also a text node a function or a template with
-`as` returns, unless it is copied with `xsl:copy-of`; ignored in
+`as` returns, unless it is copied with `xsl:copy-of`, and for text below
+a document node that `xsl:document`, `xsl:copy` or
+`on-no-match="shallow-copy"` adds to it; ignored in
 temporary trees, attributes and comments, and in a result tree that is
 not serialized; where Saxon keeps it in a node built in a sequence or
-in a temporary tree it is rejected as unsupported when the instruction
-runs), `xsl:if`, `xsl:choose`,
+puts such a text node into a temporary tree it is rejected as unsupported
+when the instruction runs), `xsl:if`, `xsl:choose`,
 `xsl:for-each`, `xsl:sequence`, `xsl:copy` and `xsl:copy-of` (also with
 `copy-namespaces="no"`, the namespaces as Saxon writes them; `xsl:copy`
 also with the `select` of XSLT 3.0: the item it gives is copied and is
@@ -737,7 +739,8 @@ in a name, and with method text, it is the error SERE0008, raised as
 them), `doctype-system`, `doctype-public` and `normalization-form` (NFC, NFD,
 NFKC, NFKD; applied after the character map, as in Saxon) and
 `byte-order-mark` (UTF-8, UTF-16BE and UTF-16LE only with `yes`, UTF-16
-big endian with a byte order mark unless `no`). XSLT 3.0
+big endian with a byte order mark unless `no`; for the `html` method in
+UTF-8 only if the encoding is given as `UTF-8` in any case, as in Saxon). XSLT 3.0
 output properties (section 26.1): `html-version` (an `xs:decimal`; the
 `html` method writes HTML5 for 5 in any decimal form and HTML 4 for 4.0
 and 4.01, the `xhtml` method writes
@@ -1338,7 +1341,9 @@ the stylesheet (case `initial-template-required-param`).
 `SetInitialMatchSelectionXPath` (`ClearInitialMatchSelection`) applies
 the templates of the initial mode to the value of an XPath expression
 (evaluated with the source's document node as the context item, without
-one if there is no source) instead of the source's document node: any
+one if there is no source; `doc()`, `unparsed-text()` and the like read
+as in the stylesheet, a relative URI against that of its principal
+module) instead of the source's document node: any
 items, the empty sequence applies no template. With an initial function or a match selection
 the source is only the global context item and may be nil. An initial
 function together with an initial template, an initial mode or a match
@@ -1619,7 +1624,10 @@ Recursion is limited three ways: `MaxDepth` (nested stylesheet and
 XPath user functions, default 500), `MaxTemplateDepth` (templates and
 functions together, default 1000) and `MaxStackBytes`, the stack a run
 may use from its start (also on `TLandrixXmlXPathEvaluator` for user
-functions). Beyond a limit the run stops with `FOER0000` (`xecLimit` for
+functions). A built-in function that calls a function item (`for-each`,
+`sort`, `apply`), a partial application and a function coerced to another
+type are no level of `MaxDepth`; at most twice as many calls of such items may be
+nested. Beyond a limit the run stops with `FOER0000` (`xecLimit` for
 `MaxTemplateDepth` and `MaxStackBytes`) instead of overflowing the stack. The default of `MaxStackBytes`
 (`LandrixXmlDefaultMaxStackBytes`) is on Windows 3/4 of the program's
 stack size (the `SizeOfStackReserve` of its PE header, 1 MB unless set
@@ -1628,7 +1636,8 @@ where the 8 MB main stack holds the depth limits. A level takes about
 0.5 KB (template) and 1.5 KB (function) with Delphi Win32 and 1 to 1.4
 KB (template; more with a literal result element in it) and 3.2 KB with
 Delphi Win64, so 1 MB allows some 550 to 850 nested templates or 240
-nested functions there; for deeper recursion give the program a larger
+nested functions there (a recursion through `for-each` or a fold takes
+1.8 KB and 4 KB, through `sort` with a key function 3 KB and 6.7 KB); for deeper recursion give the program a larger
 stack. Set
 `MaxStackBytes` for a thread with a stack of its own size. Stripping
 white space from a source and copying a tree go down the tree within
@@ -2953,9 +2962,9 @@ Differences from Xerces, also on purpose:
   whose signature is within the test stays as it is (as Saxon: an
   `xs:untypedAtomic` argument reaches an untyped inline function
   unconverted), so a wrapper converted again to its own type or a wider
-  one gets no second wrapper. Each call of a wrapper counts against
-  `MaxDepth` and the stack budget like a function call, so a long chain
-  of wrappers stops cleanly (FOER0000). The number of items is checked
+  one gets no second wrapper. A wrapper is no level of `MaxDepth`, but at
+  most twice `MaxDepth` such calls may be nested, and the stack budget
+  counts, so a long chain of wrappers stops cleanly (FOER0000). The number of items is checked
   first: two function items for a declared type of one item are a type
   error of the declaration (XTTE0570 for an XSLT variable), as Saxon. A
   function item of another arity raises XPTY0004, in XSLT also where
@@ -2984,9 +2993,9 @@ Differences from Xerces, also on purpose:
   section 1.7.4; Saxon differs, see
   [XSLT: the specification, not Saxon](#xslt-the-specification-not-saxon)). The item belongs to the evaluator of its function;
   if a fixed argument holds nodes, to the evaluator that made it
-  (FOER0000 in another one, as above). Each call counts against
-  `MaxDepth` and the stack budget, so a long chain of partial
-  applications stops cleanly (FOER0000). The arrow operator (XPath 3.1
+  (FOER0000 in another one, as above). At most twice `MaxDepth` such
+  calls may be nested, and the stack budget counts, so a long chain of
+  partial applications stops cleanly (FOER0000). The arrow operator (XPath 3.1
   section 3.21) `E => f(a)`, `E => $f(a)` and `E => (expr)(a)` calls
   the function with `E` as its first argument; it binds tighter than
   the arithmetic operators and looser than unary minus (`-1 => abs()`
@@ -3111,8 +3120,9 @@ Differences from Xerces, also on purpose:
   coercion (`for-each`: `function(item()) as item()*`; `filter`:
   `function(item()) as xs:boolean`, so a callback that returns another
   value raises XPTY0004 when it is called, and an `xs:untypedAtomic` is
-  cast; one of another arity raises XPTY0004). Every callback call counts
-  against `MaxDepth` and the stack budget and follows the rules of a
+  cast; one of another arity raises XPTY0004). Every call of a user or
+  inline function as a callback counts against `MaxDepth` and the stack
+  budget and follows the rules of a
   dynamic call (FOER0000 for a callback that belongs to another
   evaluator); the items are visited in a loop, so a fold over a million
   items needs no stack per item (`fold-right` runs from the end), and an
@@ -3242,8 +3252,8 @@ Differences from Xerces, also on purpose:
   `current-dateTime#0` is (FOER0000 in another one). `permute` takes
   linear time (100,000 items are tested), and `next` makes the new
   generator without keeping the old one (a chain of 100,000 steps is
-  tested); a call of `next` or `permute` counts towards `MaxDepth` and
-  `MaxStackBytes` as other calls of function items. The generator and
+  tested); a call of `next` or `permute` counts towards `MaxStackBytes` as other
+  calls of function items. The generator and
   its functions belong to no evaluator. Not for cryptographic use.
   `apply` calls a function item with the members of an array as its
   arguments (FOAP0001 if their number is not its arity). `nilled()` and
@@ -3381,12 +3391,12 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,689 of them pass and 14 more raise an error where one is expected,
+  7,690 of them pass and 14 more raise an error where one is expected,
   but with another code. 47 use an instruction or option that is not
   supported and are rejected as
   such, and 24 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
-  than an initial function, which are not run). The other 80 fail: 7 call
+  than an initial function, which are not run). The other 79 fail: 7 call
   `fn:transform`, 50 give another result than the expected one (22 of
   the failing cases are in the set `regex-classes`), and the rest raise
   an error where none is expected (a DTD entity, for

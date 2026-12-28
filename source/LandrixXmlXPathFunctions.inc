@@ -3489,6 +3489,95 @@ begin
   end;
 end;
 
+{ Argument K of the static call at node Index, converted to its declared
+  type (a callback through function coercion) }
+procedure TLandrixXmlXPathEvaluator.CallSigArg(Index, K: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Id: TLandrixXmlXPathFunctionId;
+  T: TLandrixXmlXPathSequenceType;
+begin
+  Id := TLandrixXmlXPathFunctionId(FNodes[Index].Op);
+  T := BuiltinSignature(Self, Id, Integer(Length(FNodes[Index].Children)), FExpr.Profile).Params[K];
+  Output := Eval(FNodes[Index].Children[K], Context, Position, Size, ContextItem);
+  { XPath 1.0 compatibility mode (a static call): the first item for a
+    parameter of one item (the empty sequence stays for an optional
+    one: the default collation of sort) }
+  if Xp10 and ((Output.Count > 0) or (T.Occurrence <> xocOptional)) then
+    Output := Argument10(Output, T);
+  Output := ConvertTo(Output, T, LandrixXmlXPathFunctionName(Id) + '()', False);
+end;
+
+{ The functions that call a function item (for-each, filter, the folds,
+  for-each-pair, sort, apply) and those of maps and arrays: apart from
+  CallFunction, whose frame a recursion through them would need once per
+  level. }
+procedure TLandrixXmlXPathEvaluator.CallCallbackFunction(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Id: TLandrixXmlXPathFunctionId;
+  Args: array of TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Id := TLandrixXmlXPathFunctionId(FNodes[Index].Op);
+  Args := nil;
+  SetLength(Args, Length(FNodes[Index].Children));
+  for I := 0 to Integer(Length(Args)) - 1 do
+    if (Id = xfnSort) and (I = 0) then
+      Args[I] := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem)
+    else
+      CallSigArg(Index, I, Context, Position, Size, ContextItem, Args[I]);
+  case Id of
+    xfnForEach, xfnFilter:
+      Output := CallHigherOrder(Id, Args[0], LandrixXmlXPathEmpty, Args[1]);
+    xfnFoldLeft, xfnFoldRight, xfnForEachPair:
+      Output := CallHigherOrder(Id, Args[0], Args[1], Args[2]);
+    xfnSort:
+      CallSort(Args, Output);
+    xfnApply:
+      CallApply(Args[0], Args[1], Output);
+    xfnMapMerge .. xfnMapForEach:
+      Output := CallMapFunction(Id, Args);
+  else
+    Output := CallArrayFunction(Id, Args);
+  end;
+end;
+
+{ fn:sort with the converted arguments Args }
+procedure TLandrixXmlXPathEvaluator.CallSort(const Args: array of TLandrixXmlXPathSequence;
+  var Output: TLandrixXmlXPathSequence);
+var
+  Folds: Boolean;
+begin
+  Folds := FExpr.IgnoreCase;
+  if High(Args) > 0 then
+    Folds := SortIgnoresCase(Args[1], 'sort()');
+  if High(Args) > 1 then
+    Output := SortSequence(Args[0], Args[2], Folds)
+  else
+    Output := SortSequence(Args[0], LandrixXmlXPathEmpty, Folds);
+end;
+
+{ fn:apply: the members of the array are the arguments (converted as in
+  a dynamic call) }
+procedure TLandrixXmlXPathEvaluator.CallApply(const F, Members: TLandrixXmlXPathSequence;
+  var Output: TLandrixXmlXPathSequence);
+var
+  CallArgs: array of TLandrixXmlXPathSequence;
+  I, Len: Integer;
+begin
+  CheckContainer(Members.Items[0]);
+  Len := ItemArray(Members.Items[0]).Count;
+  if Len <> ItemArity(F.Items[0]) then
+    Fail('FOAP0001', 'apply(): the array has ' + IntToStr(Len) + ' members, the function ' +
+      ItemFunctionName(F.Items[0]) + ' takes ' + IntToStr(ItemArity(F.Items[0])) + ' arguments');
+  CallArgs := nil;
+  SetLength(CallArgs, Len);
+  for I := 0 to Len - 1 do
+    CallArgs[I] := ArrayMember(ItemArray(Members.Items[0]), I);
+  Output := CallFunctionItem(F.Items[0], CallArgs);
+end;
+
 { The order of two sort keys of fn:sort (F&O 3.1 section 18.2.4): item
   by item; two NaN are equal, NaN comes before any other value (with no
   check of the other's type), otherwise "lt" both ways (XPTY0004 for
@@ -4079,17 +4168,9 @@ var
   { argument K converted to its declared type (a callback through
     function coercion) }
   function SigArg(K: Integer): TLandrixXmlXPathSequence;
-  var
-    T: TLandrixXmlXPathSequenceType;
   begin
-    T := BuiltinSignature(Self, Id, ArgCount, FExpr.Profile).Params[K];
-    Result := Arg(K);
-    { XPath 1.0 compatibility mode (a static call): the first item for a
-      parameter of one item (the empty sequence stays for an optional
-      one: the default collation of sort) }
-    if Xp10 and ((Result.Count > 0) or (T.Occurrence <> xocOptional)) then
-      Result := Argument10(Result, T);
-    Result := ConvertTo(Result, T, Name, False);
+    Result := LandrixXmlXPathEmpty;
+    CallSigArg(Index, K, Context, Position, Size, ContextItem, Result);
   end;
 
   { argument K is the literal () }
@@ -4954,7 +5035,8 @@ begin
     { no collation argument }
   end;
   { not, true, false, boolean, count, exists, empty, string,
-    string-length, normalize-space, upper-case and lower-case: see
+    string-length, normalize-space, upper-case, lower-case and the
+    functions that call others, of maps and of arrays: see
     CallFunctionInto }
   case Id of
     xfnSum, xfnAvg:
@@ -5961,41 +6043,6 @@ begin
           Result := SingleSeq(StringItem(xikAnyUri, ItemQName(Item).NamespaceUri));
         end;
       end;
-    xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair:
-      begin
-        A := SigArg(0);
-        if Id in [xfnFoldLeft, xfnFoldRight, xfnForEachPair] then
-          Result := CallHigherOrder(Id, A, SigArg(1), SigArg(2))
-        else
-          Result := CallHigherOrder(Id, A, LandrixXmlXPathEmpty, SigArg(1));
-      end;
-    xfnSort:
-      begin
-        A := Arg(0);
-        if ArgCount > 1 then
-          Folds := SortIgnoresCase(SigArg(1), Name);
-        if ArgCount > 2 then
-          Result := SortSequence(A, SigArg(2), Folds)
-        else
-          Result := SortSequence(A, LandrixXmlXPathEmpty, Folds);
-      end;
-    xfnApply:
-      begin
-        { the members of the array are the arguments (converted as in a
-          dynamic call) }
-        A := SigArg(0);
-        B := SigArg(1);
-        CheckContainer(B.Items[0]);
-        Len := ItemArray(B.Items[0]).Count;
-        if Len <> ItemArity(A.Items[0]) then
-          Fail('FOAP0001', Name + ': the array has ' + IntToStr(Len) + ' members, the function ' +
-            ItemFunctionName(A.Items[0]) + ' takes ' + IntToStr(ItemArity(A.Items[0])) + ' arguments');
-        MapArgs := nil;
-        SetLength(MapArgs, Len);
-        for I := 0 to Len - 1 do
-          MapArgs[I] := ArrayMember(ItemArray(B.Items[0]), I);
-        Result := CallFunctionItem(A.Items[0], MapArgs);
-      end;
     xfnDefaultLanguage:
       { no locale is read: always English }
       Result := SingleSeq(StringItem(xikLanguage, 'en'));
@@ -6027,22 +6074,6 @@ begin
         A := SigArg(0);
         B := SigArg(1);
         Result := LookupFunctionItem(A.Items[0], B.Items[0], Context, Position, Size, ContextItem);
-      end;
-    xfnMapMerge .. xfnMapForEach:
-      begin
-        MapArgs := nil;
-        SetLength(MapArgs, ArgCount);
-        for I := 0 to ArgCount - 1 do
-          MapArgs[I] := SigArg(I);
-        Result := CallMapFunction(Id, MapArgs);
-      end;
-    xfnArraySize .. xfnArraySort:
-      begin
-        MapArgs := nil;
-        SetLength(MapArgs, ArgCount);
-        for I := 0 to ArgCount - 1 do
-          MapArgs[I] := SigArg(I);
-        Result := CallArrayFunction(Id, MapArgs);
       end;
     xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnJsonDoc:
       begin

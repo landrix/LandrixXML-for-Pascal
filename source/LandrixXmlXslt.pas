@@ -445,7 +445,10 @@ type
       document node of Source: the value of an XPath expression (as for
       SetParameterXPath, with the document node of Source as the
       context item, none without a Source), evaluated at the start of
-      each run; the empty sequence applies no template. Source is
+      each run; doc(), doc-available(), unparsed-text(),
+      unparsed-text-available(), unparsed-text-lines() and json-doc()
+      read through the resolver of the run, a relative URI against that
+      of the principal stylesheet module (its static base URI); the empty sequence applies no template. Source is
       then only the global context item and may be nil. The initial
       mode (InitialMode) is applied to it: nodes, atomic values,
       function items, maps and arrays. With an InitialTemplate or an

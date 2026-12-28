@@ -3752,6 +3752,7 @@ mode/mode-1712 pass
 mode/mode-1713 pass
 mode/mode-1714err pass
 mode/mode-1801 pass
+mode/mode-1802 pass
 mode/mode-1803 pass
 mode/mode-1901 pass
 mode/mode-1902 pass

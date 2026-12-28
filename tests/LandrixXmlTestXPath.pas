@@ -338,6 +338,32 @@ begin
   CheckParse('current()', '(current)');
 end;
 
+{ many variables: each has a slot of its own, a name declared again the
+  slot it has }
+procedure TestManyVariables;
+var
+  C: TLandrixXmlXPathStaticContext;
+  I, K, Bad: Integer;
+begin
+  C := TLandrixXmlXPathStaticContext.Create;
+  try
+    Bad := 0;
+    for K := 1 to 2 do
+      for I := 0 to 999 do
+        if C.DeclareVariable(U('v' + IntToStr(I))) <> I then
+          Inc(Bad);
+    CheckEquals(0, Bad, 'the slots of 1000 variables declared twice');
+    CheckEquals(1000, C.VariableCount, 'VariableCount');
+    for I := 0 to 999 do
+      if C.FindVariable('', U('v' + IntToStr(I))) <> I then
+        Inc(Bad);
+    CheckEquals(0, Bad, 'the variables found');
+    CheckEquals(-1, C.FindVariable('', U('v1000')), 'a variable that does not exist');
+  finally
+    C.Free;
+  end;
+end;
+
 { Variables by their expanded name (review): an unbound prefix names no
   variable. }
 procedure TestVariableNames;
@@ -830,6 +856,7 @@ begin
     TestExpressionNamespaces;
     TestExpressionCode;
     TestVariableNames;
+  TestManyVariables;
   finally
     TearDown;
   end;

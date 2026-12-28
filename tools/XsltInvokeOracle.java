@@ -22,7 +22,8 @@
 //   param NAME EXPR    an initial template or mode parameter
 //   tunnel NAME EXPR   a tunnel one
 //   select EXPR        the initial match selection (the source document
-//                      node as the context item)
+//                      node as the context item, the URI of the
+//                      stylesheet as the static base URI)
 //   nosource           run without the source document (no global
 //                      context item)
 // Writes the output to OUT and exits with 0, or prints "ERROR CODE" (the
@@ -62,7 +63,13 @@ public class XsltInvokeOracle {
     }
 
     static XdmValue eval(Processor p, String expr, XdmItem context) throws SaxonApiException {
+        return eval(p, expr, context, null);
+    }
+
+    static XdmValue eval(Processor p, String expr, XdmItem context, java.net.URI base) throws SaxonApiException {
         XPathCompiler c = p.newXPathCompiler();
+        if (base != null)
+            c.setBaseURI(base);
         XPathSelector s = c.compile(expr).load();
         if (context != null)
             s.setContextItem(context);
@@ -168,7 +175,7 @@ public class XsltInvokeOracle {
         } else {
             if (mode != null)
                 t.setInitialMode(name(mode));
-            XdmValue selection = select != null ? eval(p, select, doc) : doc;
+            XdmValue selection = select != null ? eval(p, select, doc, new File(xsl).toURI()) : doc;
             t.applyTemplates(selection, dest);
         }
         dest.close();

@@ -2282,14 +2282,13 @@ begin
     finally
       Second.Free;
     end;
-    { a call of next or permute counts towards MaxDepth as other calls of
-      function items }
+    { a call of next or permute is no level of MaxDepth }
     F.Evaluator.BindValue(F.SlotA, F.Value('random-number-generator(1)?permute'));
+    F.Evaluator.MaxDepth := 0;
+    CheckEqualsStr('error FOER0000', F.Text('for-each(1, $a)', nil), 'permute with MaxDepth 0');
     F.Evaluator.MaxDepth := 1;
-    CheckEqualsStr('error FOER0000', F.Text('function() { for-each(1, $a) }()', nil), 'permute beyond MaxDepth');
+    CheckEqualsStr('1', F.Text('function() { for-each(1, $a) }()', nil), 'permute within MaxDepth 1');
     F.Evaluator.BindValue(F.SlotA, F.Value('random-number-generator(1)?next'));
-    CheckEqualsStr('error FOER0000', F.Text('function() { $a() }()', nil), 'next beyond MaxDepth');
-    F.Evaluator.MaxDepth := 2;
     CheckEqualsStr('true', F.Text('function() { $a()?number eq 0.689867330304781e0 }()', nil), 'within MaxDepth');
     F.Evaluator.MaxDepth := 500;
     F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);

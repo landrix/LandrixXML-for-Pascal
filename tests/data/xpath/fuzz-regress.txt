@@ -186,3 +186,7 @@ xs:string b
 xs:string \x5CuD83D\x5CuDE00x
 xs:string c
 = known json-escape-supplementary
+
+# contains(substring(local-name((//*[@k])[1]), 1e1), substring-after(substring-before(name(/*), ''), substring-before('Hello World', 'Hello World')))
+xs:boolean false
+= known saxon-contains-substring-before

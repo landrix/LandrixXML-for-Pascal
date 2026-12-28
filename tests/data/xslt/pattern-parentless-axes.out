@@ -1,0 +1,1 @@
+<out><node><m>attribute</m><m>namespace</m><m>text</m><m>comment</m><m>instruction</m><m>element</m></node><twice><m>attribute</m><m>namespace</m><m>text</m><m>comment</m><m>instruction</m><m>element</m></twice><self><m>attribute</m></self><below><m>attribute</m></below><rooted/></out>

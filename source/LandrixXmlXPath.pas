@@ -424,8 +424,13 @@ type
     FDefaultCollation: TLandrixXmlUtf8;
     FPrefixes: TLandrixXmlUtf8Array;
     FUris: TLandrixXmlUtf8Array;
+    { FVariableCount names (with room for more), and from 32 names on a
+      hash table of them (open addressing, -1 free) for DeclareVariable }
     FVariables: TLandrixXmlUtf8Array;
+    FVariableCount: Integer;
+    FVariableTable: array of Integer;
     FFunctions: TLandrixXmlXPathUserFunctions;
+    function VariableEntry(const Key: TLandrixXmlUtf8): Integer;
     function GetVariableCount: Integer;
     function GetFunctionCount: Integer;
   public
@@ -1296,24 +1301,61 @@ begin
   end;
 end;
 
+{ the place of Key in the hash table: that of the variable of this name,
+  or the free one for it }
+function TLandrixXmlXPathStaticContext.VariableEntry(const Key: TLandrixXmlUtf8): Integer;
+var
+  Mask: Integer;
+begin
+  Mask := Integer(Length(FVariableTable)) - 1;
+  Result := Integer(LandrixXmlHashFinish(LandrixXmlHashBytes(PAnsiChar(Key), Length(Key), LandrixXmlHashSalt)) and
+    Cardinal(Mask));
+  while (FVariableTable[Result] >= 0) and (FVariables[FVariableTable[Result]] <> Key) do
+    Result := (Result + 1) and Mask;
+end;
+
 function TLandrixXmlXPathStaticContext.DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
 var
-  I: Integer;
+  I, Size: Integer;
   Key, Uri, Local: TLandrixXmlUtf8;
 begin
   { an EQName as the lexer reads it: the URI's white space collapsed }
   Key := Name;
   if SplitEQName(Name, Uri, Local) then
     Key := TLandrixXmlUtf8('Q{') + CollapseSpace(Uri) + TLandrixXmlUtf8('}') + Local;
-  for I := 0 to Integer(Length(FVariables)) - 1 do
-    if FVariables[I] = Key then
-    begin
-      Result := I;
+  if FVariableTable <> nil then
+  begin
+    Result := FVariableTable[VariableEntry(Key)];
+    if Result >= 0 then
       Exit;
-    end;
-  SetLength(FVariables, Length(FVariables) + 1);
-  Result := Integer(High(FVariables));
+  end
+  else
+    for I := 0 to FVariableCount - 1 do
+      if FVariables[I] = Key then
+      begin
+        Result := I;
+        Exit;
+      end;
+  if FVariableCount = Integer(Length(FVariables)) then
+    SetLength(FVariables, 2 * FVariableCount + 8);
+  Result := FVariableCount;
   FVariables[Result] := Key;
+  Inc(FVariableCount);
+  if 2 * FVariableCount > Integer(Length(FVariableTable)) then
+  begin
+    if FVariableCount < 32 then
+      Exit;
+    Size := 4 * Integer(Length(FVariableTable));
+    if Size = 0 then
+      Size := 128;
+    SetLength(FVariableTable, Size);
+    for I := 0 to Size - 1 do
+      FVariableTable[I] := -1;
+    for I := 0 to FVariableCount - 1 do
+      FVariableTable[VariableEntry(FVariables[I])] := I;
+  end
+  else
+    FVariableTable[VariableEntry(Key)] := Result;
 end;
 
 function SplitQName(const Name: TLandrixXmlUtf8; out Prefix, LocalName: TLandrixXmlUtf8): Boolean;
@@ -1337,7 +1379,7 @@ var
   I: Integer;
   Prefix, Local, Uri: TLandrixXmlUtf8;
 begin
-  for I := 0 to Integer(Length(FVariables)) - 1 do
+  for I := 0 to FVariableCount - 1 do
   begin
     Uri := '';
     { an EQName names its namespace itself; a prefix that is not bound
@@ -1421,7 +1463,7 @@ end;
 
 function TLandrixXmlXPathStaticContext.GetVariableCount: Integer;
 begin
-  Result := Integer(Length(FVariables));
+  Result := FVariableCount;
 end;
 
 function TLandrixXmlXPathStaticContext.GetFunctionCount: Integer;

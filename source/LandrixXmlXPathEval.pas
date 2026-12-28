@@ -454,6 +454,8 @@ type
     { let bindings being evaluated (with FLazyDepth: MaxLazyDepth) }
     FLetDepth: Integer;
     FDepth: Integer;
+    { nested calls of function items that are no user function (EnterInner) }
+    FInnerDepth: Integer;
     FMaxDepth: Integer;
     FMaxStackBytes: Integer;
     { the maps and arrays (payloads) found to match a map, array or
@@ -758,6 +760,8 @@ type
     function CallFunction(Index: Integer; Context, Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure EnterUser(Local: Pointer);
+    procedure EnterInner(Local: Pointer);
+    procedure CheckCallStack(Local: Pointer);
     function MatchItem(Expr: TLandrixXmlXPathExpression; Node: Integer;
       const Item: TLandrixXmlXPathSequence; Relative: Boolean): Boolean;
     function MatchPattern(Expr: TLandrixXmlXPathExpression; Node: Integer;
@@ -779,6 +783,12 @@ type
     { the higher-order functions (LandrixXmlXPathFunctions.inc) }
     function CallHigherOrder(Id: TLandrixXmlXPathFunctionId;
       const Input, Second, F: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    procedure CallSigArg(Index, K: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure CallCallbackFunction(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure CallSort(const Args: array of TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure CallApply(const F, Members: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
     function SortKey(const Value, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
     function SortOrder(const Keys: TLandrixXmlXPathSequences): TLandrixXmlXPathIntArray;
@@ -1153,7 +1163,10 @@ type
       there }
     property InlineHostCall: Boolean read FInlineHostCall;
     property Tree: TLandrixXmlXPathTree read FTree;
-    { the maximum nesting of user function calls (default 500) }
+    { the maximum nesting of calls of user and inline functions (default
+      500). A built-in function that calls a function item (for-each,
+      sort) and a partial application are no level of their own; calls of
+      such function items may be nested twice as deep }
     property MaxDepth: Integer read FMaxDepth write FMaxDepth;
     { the stack the nested user function calls of one evaluation may use,
       counted from the outermost call, and the stack a deeply nested
@@ -4339,9 +4352,8 @@ end;
 
 { The call of a coerced function: the arguments converted to the
   parameter types of its function type, the original called with them,
-  its result converted to the result type. It counts towards MaxDepth and
-  MaxStackBytes as the other calls of a function item, so a long chain
-  of wrappers stops cleanly. }
+  its result converted to the result type. A long chain of wrappers
+  stops cleanly (EnterInner). }
 function CallCoerced(E: TLandrixXmlXPathEvaluator; F: TFunctionValue;
   const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
@@ -4349,8 +4361,8 @@ var
   I: Integer;
 begin
   Values := nil;
-  E.EnterUser(@Values);
-  Inc(E.FDepth);
+  E.EnterInner(@Values);
+  Inc(E.FInnerDepth);
   try
     SetLength(Values, Length(Args));
     for I := 0 to Integer(Length(Args)) - 1 do
@@ -4363,15 +4375,14 @@ begin
       Result := E.CallFunctionItem(F.Target, Values);
     Result := E.ConvertTo(Result, LandrixXmlXPathTypePart(F.CoercedType, F.Arity), FunctionItemName(F), False);
   finally
-    Dec(E.FDepth);
+    Dec(E.FInnerDepth);
   end;
 end;
 
 { The call of a partial application: the arguments in the places of the
   placeholders (converted to the parameter types of the partial
   application), the fixed ones in the others, the target called with
-  them. It counts towards MaxDepth
-  and MaxStackBytes as the other calls of a function item. }
+  them. A long chain stops cleanly (EnterInner). }
 function CallPartial(E: TLandrixXmlXPathEvaluator; F: TFunctionValue;
   const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
@@ -4380,8 +4391,8 @@ var
   Direct: Boolean;
 begin
   Values := nil;
-  E.EnterUser(@Values);
-  Inc(E.FDepth);
+  E.EnterInner(@Values);
+  Inc(E.FInnerDepth);
   try
     SetLength(Values, Length(F.Captures));
     { the fixed arguments as copies: a host function may change the
@@ -4408,7 +4419,7 @@ begin
         Values[F.Placeholders[I]] := E.ConvertTo(Args[I], F.Signature.Params[I], FunctionItemName(F), False);
     Result := E.CallFunctionItem(F.Target, Values);
   finally
-    Dec(E.FDepth);
+    Dec(E.FInnerDepth);
   end;
 end;
 
@@ -5991,8 +6002,9 @@ var
       (Length(FNodes[Step].Predicates) = 0) then
     begin
       { never an attribute or a namespace node (the context of a later step
-        is a parent) }
-      if (X >= 0) and (KindOf(X) = xnkAttribute) then
+        is a parent) unless it is itself the root of its tree
+        (tests/data/xslt pattern-parentless-axes) }
+      if (X >= 0) and (KindOf(X) = xnkAttribute) and not (Relative and (ParentOf(X) < 0)) then
         Exit;
       { "//": the leading one of a relative pattern takes any context }
       if Relative and (K = 0) then
@@ -8828,8 +8840,9 @@ begin
 end;
 
 { The most frequent functions of the rule sets (not, count, exists,
-  normalize-space, string-length, ...) and the user functions have
-  methods of their own: the frame of CallFunction, with its many
+  normalize-space, string-length, ...), the functions that call others
+  (for-each, sort, ...), those of maps and arrays and the user functions
+  have methods of their own: the frame of CallFunction, with its many
   temporaries and the function name for messages, is only set up for the
   others (several KB on 64-bit targets: a recursive user function would
   need it once per level). }
@@ -8887,6 +8900,12 @@ begin
         CallStringFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
+    xfnForEach, xfnFilter, xfnFoldLeft, xfnFoldRight, xfnForEachPair, xfnSort, xfnApply,
+    xfnMapMerge .. xfnMapForEach, xfnArraySize .. xfnArraySort:
+      begin
+        CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
+        Exit;
+      end;
   else
     { the others below }
   end;
@@ -8898,12 +8917,39 @@ end;
   outermost call; a distance below zero or beyond 1 GB means another stack
   (a fiber, a thread) and is not checked. }
 procedure TLandrixXmlXPathEvaluator.EnterUser(Local: Pointer);
-var
-  Used: Integer;
 begin
   if FDepth >= FMaxDepth then
     raise ELandrixXmlXPathLimitStop.CreateXPath('FOER0000', LimitStopText + ' deeper than ' + IntToStr(FMaxDepth));
-  if FDepth = 0 then
+  CheckCallStack(Local);
+end;
+
+const
+  { how many of the calls EnterInner counts may be nested per level of
+    MaxDepth (sort() with a partial application as its key: two within
+    one user function); a level needs up to 6 KB of stack, such a call up
+    to 3 KB, so 500 levels stay within the 8 MB of the platforms without
+    a budget }
+  InnerPerLevel = 2;
+
+{ Before the call of a function item that is no user function (a built-in
+  one, a partial application, a coerced function, a random number
+  generator): as EnterUser, but the call is no level of MaxDepth. It has
+  a count of its own, InnerPerLevel times MaxDepth, which stops a long
+  chain of such calls where MaxStackBytes is 0. }
+procedure TLandrixXmlXPathEvaluator.EnterInner(Local: Pointer);
+begin
+  if FInnerDepth div InnerPerLevel >= FMaxDepth then
+    raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'calls of function items nested ' +
+      'deeper than ' + IntToStr(FInnerDepth), 0, 0);
+  CheckCallStack(Local);
+end;
+
+{ MaxStackBytes in EnterUser and EnterInner }
+procedure TLandrixXmlXPathEvaluator.CheckCallStack(Local: Pointer);
+var
+  Used: Integer;
+begin
+  if (FDepth = 0) and (FInnerDepth = 0) then
   begin
     if FFixedStackBase <> nil then
       FStackBase := FFixedStackBase
@@ -10626,8 +10672,9 @@ begin
 end;
 
 { Calls a function item with arguments of the right number. One that
-  depends on another evaluator raises FOER0000. The call counts towards
-  MaxDepth and MaxStackBytes as a user function call. }
+  depends on another evaluator raises FOER0000. The call of a user or an
+  inline function counts towards MaxDepth, that of another one does not
+  (EnterInner); MaxStackBytes counts for all. }
 function TLandrixXmlXPathEvaluator.CallFunctionItem(const Item: TLandrixXmlXPathItem;
   const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
@@ -10676,16 +10723,15 @@ begin
   end;
   if F.Kind = fkRandom then
   begin
-    { counted as a call: MaxDepth and MaxStackBytes as for the others }
-    EnterUser(@SavedBase);
-    Inc(FDepth);
+    EnterInner(@SavedBase);
+    Inc(FInnerDepth);
     try
       if F.Arity = 0 then
         Result := SingleSeq(RandomGenerator(Self, F.RandomState))
       else
         Result := RandomPermutation(F.RandomState, Args[0]);
     finally
-      Dec(FDepth);
+      Dec(FInnerDepth);
     end;
     Exit;
   end;
@@ -10725,12 +10771,12 @@ begin
   Code := F.Code;
   if Code = nil then
     Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, '', False, CodeRef);
-  EnterUser(@SavedBase);
+  EnterInner(@SavedBase);
   SavedPattern := FPattern;
   SavedFinal := FFinal;
   FPattern := False;
   FFinal := False;
-  Inc(FDepth);
+  Inc(FInnerDepth);
   try
     EnterExpression(Code, SavedExpr, SavedBase);
     try
@@ -10749,7 +10795,7 @@ begin
       LeaveExpression(SavedExpr, SavedBase);
     end;
   finally
-    Dec(FDepth);
+    Dec(FInnerDepth);
     FPattern := SavedPattern;
     FFinal := SavedFinal;
   end;

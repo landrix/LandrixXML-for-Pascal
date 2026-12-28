@@ -4244,24 +4244,27 @@ begin
         Raised := (E.XPathCode = 'XPTY0004') and not (E is ELandrixXmlXPathCoercionError);
     end;
     Check(Raised, 'a string is no function item (no coercion error)');
-    { each wrapper call counts towards MaxDepth: two function types
-      neither of which is within the other wrap again and again }
+    { wrapper calls are no level of MaxDepth, but no more than twice
+      MaxDepth of them may be nested: two function types neither of which
+      is within the other wrap again and again }
     Chain := Item('function($a as xs:integer, $b as xs:integer?) { $a + $b }');
-    for K := 1 to 300 do
+    for K := 1 to 150 do
     begin
       Chain := First.ConvertSequence(Chain, SeqType('function(xs:integer?, xs:integer) as item()*'), 'test');
       Chain := First.ConvertSequence(Chain, SeqType('function(xs:integer, xs:integer?) as item()*'), 'test');
     end;
     UseCall('$f(1, 2)');
-    CheckEqualsStr('error FOER0000', CallIn(First, Chain), 'a chain of 600 wrappers stops at MaxDepth');
-    First.MaxDepth := 1000;
+    First.MaxDepth := 149;
+    CheckEqualsStr('error FOER0000', CallIn(First, Chain), 'a chain of 300 wrappers stops at twice MaxDepth');
+    First.MaxDepth := 150;
     CheckEqualsStr('3', CallIn(First, Chain), 'the same chain within a larger MaxDepth');
-    First.MaxDepth := 1;
+    First.MaxDepth := 0;
     UseCall('$f(-1)');
     Value := First.ConvertSequence(Pure, SeqType('function(xs:integer) as xs:integer'), 'test');
-    CheckEqualsStr('error FOER0000', CallIn(First, Value), 'a wrapper and abs#1 are two levels');
+    CheckEqualsStr('error FOER0000', CallIn(First, Value), 'a wrapper with MaxDepth 0');
+    First.MaxDepth := 1;
+    CheckEqualsStr('1', CallIn(First, Value), 'a wrapper and abs#1 are no levels of MaxDepth');
     First.MaxDepth := 500;
-    CheckEqualsStr('1', CallIn(First, Value), 'two levels within MaxDepth');
     Chain := LandrixXmlXPathEmpty;
     First.BindValue(F, LandrixXmlXPathEmpty);
     { a lazy variable keeps the class of a coercion error for every read }
@@ -4470,13 +4473,14 @@ begin
     CheckEqualsStr('45', CallIn(Second, Closure), 'the same in another evaluator');
     UseCall('function-arity($f), empty(function-name($f))');
     CheckEqualsStr('2 true', CallIn(First, Pure), 'the arity and the name of a partial application');
-    { each call counts towards MaxDepth: the partial application and abs }
+    { neither the partial application nor abs is a level of MaxDepth }
     UseCall('$f(-1)');
     Pure := Item('abs(?)');
+    First.MaxDepth := 0;
+    CheckEqualsStr('error FOER0000', CallIn(First, Pure), 'a partial application with MaxDepth 0');
     First.MaxDepth := 1;
-    CheckEqualsStr('error FOER0000', CallIn(First, Pure), 'a partial application and abs#1 are two levels');
+    CheckEqualsStr('1', CallIn(First, Pure), 'a partial application and abs#1 within MaxDepth 1');
     First.MaxDepth := 500;
-    CheckEqualsStr('1', CallIn(First, Pure), 'two levels within MaxDepth');
     { a question mark that is no placeholder is the unary lookup operator;
       neither placeholders, lookups nor the arrow operator exist in the
       XPath 2.0 profile }
@@ -4603,6 +4607,7 @@ var
   Call: TLandrixXmlXPathExpression;
   Nodes, Lookup: TLandrixXmlXPathSequence;
   F, K: Integer;
+  Source: string;
 
   function Run(Evaluator: TLandrixXmlXPathEvaluator; const Text: string): string;
   var
@@ -4723,6 +4728,22 @@ begin
     First.MaxDepth := 50;
     CheckEqualsStr('error FOER0000', Run(First, 'let $g := function($g, $n) { for-each($n, function($x) ' +
       '{ $g($g, $x + 1) }) } return $g($g, 1)'), 'nested callbacks stop at MaxDepth');
+    { the recursion through a built-in, a partial application or a coerced
+      callback counts the user function only }
+    for K := 0 to 3 do
+    begin
+      case K of
+        0: Source := 'for-each($n - 1, $g($g, ?))';
+        1: Source := 'for-each#2($n - 1, $g($g, ?))';
+        2: Source := 'fold-left($n - 1, $g, $g)';
+      else
+        Source := 'sort(($n - 1, 0), (), $g($g, ?))[1] * 0 + $n - 1';
+      end;
+      Source := 'let $g := function($g, $n) { if ($n = 0) then 0 else 1 + ' + Source + ' } return $g($g, ';
+      CheckEqualsStr('49', Run(First, Source + '49)'), 'recursion through built-in functions ' + IntToStr(K));
+      CheckEqualsStr('error FOER0000', Run(First, Source + '50)'),
+        'recursion through built-in functions beyond MaxDepth ' + IntToStr(K));
+    end;
     First.MaxDepth := 500;
     Nodes := LandrixXmlXPathEmpty;
     Lookup := LandrixXmlXPathEmpty;

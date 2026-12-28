@@ -116,23 +116,21 @@ const
   XfnFixedCount = 40;
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
-    document#2, static-base-uri#0, resolve-uri#1, unparsed-text#1/#2,
-    unparsed-text-available#1/#2, unparsed-text-lines#1/#2, json-doc#1/#2 }
-  XfnPerModule = 14;
+    document#2, unparsed-text#1/#2, unparsed-text-available#1/#2,
+    unparsed-text-lines#1/#2, json-doc#1/#2 }
+  XfnPerModule = 12;
   XfnDoc = 0;
   XfnDocAvailable = 1;
   XfnDocument = 2;
   XfnDocument2 = 3;
-  XfnStaticBaseUri = 4;
-  XfnResolveUri = 5;
-  XfnUnparsedText1 = 6;
-  XfnUnparsedText2 = 7;
-  XfnUnparsedTextAvailable1 = 8;
-  XfnUnparsedTextAvailable2 = 9;
-  XfnUnparsedTextLines1 = 10;
-  XfnUnparsedTextLines2 = 11;
-  XfnJsonDoc1 = 12;
-  XfnJsonDoc2 = 13;
+  XfnUnparsedText1 = 4;
+  XfnUnparsedText2 = 5;
+  XfnUnparsedTextAvailable1 = 6;
+  XfnUnparsedTextAvailable2 = 7;
+  XfnUnparsedTextLines1 = 8;
+  XfnUnparsedTextLines2 = 9;
+  XfnJsonDoc1 = 10;
+  XfnJsonDoc2 = 11;
 
 { What element-available() answers for the XSLT element with this local
   name: true for the elements the compiler translates (every element of
@@ -1169,8 +1167,6 @@ const
     (Name: 'doc-available'; Arity: 1; Flags: []; UseWhen: True),
     (Name: 'document'; Arity: 1; Flags: []; UseWhen: False),
     (Name: 'document'; Arity: 2; Flags: []; UseWhen: False),
-    (Name: 'static-base-uri'; Arity: 0; Flags: []; UseWhen: True),
-    (Name: 'resolve-uri'; Arity: 1; Flags: []; UseWhen: True),
     (Name: 'unparsed-text'; Arity: 1; Flags: []; UseWhen: True),
     (Name: 'unparsed-text'; Arity: 2; Flags: []; UseWhen: True),
     (Name: 'unparsed-text-available'; Arity: 1; Flags: []; UseWhen: True),
@@ -2007,6 +2003,8 @@ type
     Names: TLandrixXmlUtf8Array;
     Clarks: TLandrixXmlUtf8Array;
     Slots: array of Integer;
+    { the entry before of the same name, -1 for none }
+    Previous: array of Integer;
     Count: Integer;
     NextSlot: Integer;
     MaxSlot: Integer;
@@ -2141,8 +2139,6 @@ type
     FUseWhenDefs: TObjectList;
     FUseWhenFunctions: TList;
     FUseWhenTrue, FUseWhenFalse: TLandrixXmlXPathExpression;
-    { the module whose use-when is evaluated (static-base-uri()) }
-    FUseWhenModule: TModule;
     { the URIs of the modules being included or imported (a cycle) }
     FChain: TStringList;
     { the namespace URIs of variable names, with the prefix the static
@@ -2173,8 +2169,8 @@ type
     { the static base URIs xml:base gives (other than the modules' URIs):
       base index FModules.Count + I is FBaseUris[I] }
     FBaseUris: TStringList;
-    { the static base URI of the use-when being evaluated }
-    FUseWhenBase: TLandrixXmlUtf8;
+    { the names of SlotName made so far }
+    FSlotNames: TLandrixXmlUtf8Array;
     { the character maps (Clark name -> TCharMap, owned; the one of the
       highest import precedence) and the uses of them (TMapRef, owned) in
       declaration order }
@@ -2429,6 +2425,7 @@ type
     function DeclName(M: TModule; E: Integer; const QName: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function LoadModule(M: TModule; E: Integer; const Href: TLandrixXmlUtf8): TModule;
     procedure Collect(M: TModule);
+    function SlotName(I: Integer): TLandrixXmlUtf8;
     procedure FunctionDecl(I, Base, Original: Integer; out Uri, Name: TLandrixXmlUtf8;
       out Flags: TLandrixXmlXPathFunctionFlags);
     function NewContext(M: TModule; E: Integer; Scope: TScope): TLandrixXmlXPathStaticContext;
@@ -2681,13 +2678,20 @@ begin
 end;
 
 procedure TScope.Add(const Lexical, Clark: TLandrixXmlUtf8; Slot: Integer);
+var
+  I: Integer;
 begin
   if Count = Length(Names) then
   begin
     SetLength(Names, 2 * Count + 8);
     SetLength(Clarks, 2 * Count + 8);
     SetLength(Slots, 2 * Count + 8);
+    SetLength(Previous, 2 * Count + 8);
   end;
+  I := Count - 1;
+  while (I >= 0) and (Clarks[I] <> Clark) do
+    Dec(I);
+  Previous[Count] := I;
   Names[Count] := Lexical;
   Clarks[Count] := Clark;
   Slots[Count] := Slot;
@@ -3800,7 +3804,7 @@ begin
 end;
 
 { the index of the functions with E's static base URI (doc(),
-  static-base-uri() and the others): the module's, or one xml:base gives
+  unparsed-text() and the others): the module's, or one xml:base gives
   (registered by AddModuleFunctions) }
 function TCompiler.BaseIndex(M: TModule; E: Integer): Integer;
 var
@@ -3831,20 +3835,6 @@ begin
   Result := False;
 end;
 
-{ S as an XPath string literal }
-function XPathLiteral(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
-var
-  I: Integer;
-begin
-  Result := '"';
-  for I := 1 to Length(S) do
-    if S[I] = '"' then
-      Result := Result + '""'
-    else
-      Result := Result + Copy(S, I, 1);
-  Result := Result + '"';
-end;
-
 function OnlyComments(const S: TLandrixXmlUtf8): Boolean; forward;
 
 { The evaluator of the static expressions (made on first use): an empty
@@ -3853,13 +3843,11 @@ procedure TCompiler.StartUseWhen;
 const
   { the signatures of the functions below as function items (as at run
     time, see XsltSignatures), by tag }
-  Signatures: array[0..11] of string = (
+  Signatures: array[0..9] of string = (
     'function(xs:string) as xs:string',
     'function(xs:string) as xs:boolean',
     'function(xs:string, xs:integer) as xs:boolean',
     'function(xs:string) as xs:boolean',
-    'function() as xs:anyURI?',
-    'function(xs:string?) as xs:anyURI?',
     'function(xs:string) as xs:boolean',
     'function() as xs:QName*',
     'function() as xs:string',
@@ -3911,8 +3899,8 @@ end;
   variables met before E in stylesheet tree order (those in force) and
   the functions of XPath and XSLT (system-property(),
   function-available(), element-available(), type-available(),
-  available-system-properties(), static-base-uri(), resolve-uri() and
-  generate-id() answer here; the others raise an error when called); an
+  available-system-properties() and generate-id() answer here; the
+  other ones of XSLT raise an error when called); an
   error in it is a static error with its code. Keep: the expression is
   kept (a function item in the value refers to it). }
 function TCompiler.StaticEvaluate(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
@@ -3958,8 +3946,6 @@ begin
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'function-available', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'function-available', 2);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'element-available', 1);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'static-base-uri', 0);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'resolve-uri', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'type-available', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'available-system-properties', 0);
     Ctx.SetFunctionFlags(Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 0), [xffFocus]);
@@ -3967,9 +3953,7 @@ begin
     Ctx.DeclareFunction(ExslCommonNamespace, 'node-set', 1);
     Ctx.DeclareFunction(MsxslNamespace, 'node-set', 1);
     Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
-    FUseWhenModule := M;
-    FUseWhenBase := StaticBase(M, E);
-    Ctx.BaseUri := FUseWhenBase;
+    Ctx.BaseUri := StaticBase(M, E);
     FUseWhenEvaluator.SetGlobalCount(N);
     for I := 0 to N - 1 do
       FUseWhenEvaluator.BindOwnValue(I, TStaticVar(FStaticInForce.Objects[I]).Value);
@@ -4324,10 +4308,9 @@ end;
 function TCompiler.UseWhenHost(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
-  Uri, Local, Text: TLandrixXmlUtf8;
+  Uri, Local: TLandrixXmlUtf8;
   I: Integer;
   Found: Boolean;
-  Expr: TLandrixXmlXPathExpression;
   V, Arg0, Arg1: TLandrixXmlXPathSequence;
 begin
   { the arguments one by one (FPC 3.2.2 hints at an open array otherwise) }
@@ -4338,38 +4321,6 @@ begin
   if High(Args) >= 1 then
     Arg1 := Args[1];
   case Def.Tag of
-    4, 5:
-      begin
-        { static-base-uri(): the module's URI as xs:anyURI; resolve-uri()
-          with one argument against it; a module without URI has no
-          static base URI (as at run time) }
-        if (Def.Tag = 4) and (FUseWhenBase = '') then
-          Text := '()'
-        else if Def.Tag = 4 then
-          Text := 'xs:anyURI(' + XPathLiteral(FUseWhenBase) + ')'
-        else
-        begin
-          V := Evaluator.ConvertSequence(Arg0, LandrixXmlXPathParseSequenceType('xs:string?', nil),
-            'resolve-uri()');
-          if V.Count = 0 then
-          begin
-            Result := LandrixXmlXPathEmpty;
-            Exit;
-          end;
-          if FUseWhenBase = '' then
-            Text := 'resolve-uri(' + XPathLiteral(Evaluator.ItemString(V.Items[0])) + ')'
-          else
-            Text := 'resolve-uri(' + XPathLiteral(Evaluator.ItemString(V.Items[0])) + ', ' +
-              XPathLiteral(FUseWhenBase) + ')';
-        end;
-        Expr := TLandrixXmlXPathExpression.Create(Text, nil);
-        try
-          Result := Evaluator.EvaluateInFocus(Expr, Focus);
-        finally
-          Expr.Free;
-        end;
-        Exit;
-      end;
     0:
       begin
         XsltNameArgument(Evaluator, Arg0, 'XTDE1390', 'system-property()', '', Uri, Local);
@@ -4383,24 +4334,24 @@ begin
         XsltNameArgument(Evaluator, Arg0, 'XTDE1440', 'element-available()', '#', Uri, Local);
         Found := (Uri = XsltNamespace) and XsltElementAvailable(Local, True);
       end;
-    6:
+    4:
       Found := XsltTypeAvailable(Evaluator, Arg0);
-    7:
+    5:
       begin
         Result := XsltAvailableSystemProperties;
         Exit;
       end;
-    10, 11:
+    8, 9:
       begin
         { node-set() }
         Result := Arg0;
         Exit;
       end;
-    8, 9:
+    6, 7:
       begin
         { generate-id(): the number of the node }
         I := Focus.Node;
-        if Def.Tag = 9 then
+        if Def.Tag = 7 then
         begin
           V := Evaluator.ConvertSequence(Arg0, LandrixXmlXPathParseSequenceType('node()?', nil), 'generate-id()');
           if V.Count = 0 then
@@ -5777,6 +5728,22 @@ begin
   end;
 end;
 
+{ the name of slot I in a static context where no expression may name its
+  variable }
+function TCompiler.SlotName(I: Integer): TLandrixXmlUtf8;
+var
+  K, Made: Integer;
+begin
+  Made := Integer(Length(FSlotNames));
+  if I >= Made then
+  begin
+    SetLength(FSlotNames, 2 * I + 32);
+    for K := Made to Integer(Length(FSlotNames)) - 1 do
+      FSlotNames[K] := '#' + LandrixXmlStringToUtf8(IntToStr(K));
+  end;
+  Result := FSlotNames[I];
+end;
+
 function TCompiler.NewContext(M: TModule; E: Integer; Scope: TScope): TLandrixXmlXPathStaticContext;
 var
   Prefixes, Names: TLandrixXmlUtf8Array;
@@ -5837,7 +5804,7 @@ begin
       N := Scope.NextSlot;
     SetLength(Names, N);
     for I := 0 to N - 1 do
-      Names[I] := '#' + LandrixXmlStringToUtf8(IntToStr(I));
+      Names[I] := SlotName(I);
     for I := 0 to Integer(FAll.Globals.Count) - 1 do
     begin
       G := TXsltGlobal(FAll.Globals[I]);
@@ -5857,7 +5824,7 @@ begin
         if G.Shadowed and (G.Part = FPart) then
         begin
           J := VisibleGlobal(G.Name).Slot;
-          Names[J] := '#' + LandrixXmlStringToUtf8(IntToStr(J));
+          Names[J] := SlotName(J);
           if G.Slot <> FOwnGlobal then
             Names[G.Slot] := VarName(G.Name);
         end;
@@ -5868,10 +5835,10 @@ begin
         { a later binding of the same name hides the earlier ones }
         G := VisibleGlobal(Scope.Clarks[I]);
         if G <> nil then
-          Names[G.Slot] := '#' + LandrixXmlStringToUtf8(IntToStr(G.Slot));
-        for J := 0 to I - 1 do
-          if Scope.Clarks[J] = Scope.Clarks[I] then
-            Names[Scope.Slots[J]] := '#' + LandrixXmlStringToUtf8(IntToStr(Scope.Slots[J]));
+          Names[G.Slot] := SlotName(G.Slot);
+        J := Scope.Previous[I];
+        if J >= 0 then
+          Names[Scope.Slots[J]] := SlotName(Scope.Slots[J]);
         Names[Scope.Slots[I]] := VarName(Scope.Clarks[I]);
       end;
     for I := 0 to Integer(FVarUris.Count) - 1 do
@@ -7389,9 +7356,7 @@ end;
   finds them and the private stylesheet functions (as Saxon HE 12.9 but
   for current-group#0 and current-grouping-key#0, whose lookup fails
   there: tests/data/xslt evaluate-function-lookup; XSLT 3.0 10.4.2 allows
-  functions that are available dynamically only). static-base-uri and
-  resolve-uri#1 are those of XPath (the static base URI of the
-  expression). }
+  functions that are available dynamically only). }
 procedure TCompiler.CompileEvaluate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   Ev: TXsltEvaluate;
@@ -7469,7 +7434,6 @@ begin
     else if (I >= XfnFixedCount) and (I < FAll.UserFunctionBase) and (FAll.FunctionModules[I] = FAll.EvaluateBlock) then
     begin
       K := (I - XfnFixedCount) mod XfnPerModule;
-      Hide := (K = XfnStaticBaseUri) or (K = XfnResolveUri);
       LookupOnly := (K = XfnDocument) or (K = XfnDocument2);
     end
     else if (I >= FAll.UserFunctionBase) and (Uri = XsltNamespace) then

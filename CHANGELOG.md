@@ -67,6 +67,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XSLT: `xsl:attribute` with a `namespace` and the prefix `xmlns` in its
   name wrote `xmlns:xmlns="..."`, which is not well-formed; it gets a
   generated prefix now (`tests/data/xslt/attribute-xmlns-prefix`).
+- XPath, XSLT: a recursion through a built-in function that calls a
+  function item counted twice towards `MaxDepth` (a partial application
+  or a coerced callback, as in `filter` and `sort`, or `for-each#2`): 250
+  levels were beyond the default of 500. Such calls do not count any
+  more. Such a recursion also takes less stack (Delphi 6: 1.8 KB per
+  level through `for-each`, 6.4 KB before; Delphi Win64: 4 KB, 11.5 KB
+  before).
+- XSLT: text with `disable-output-escaping` below a document node that
+  `xsl:document`, `xsl:copy` or `on-no-match="shallow-copy"` adds to a
+  final result is written raw, as Saxon does (it was rejected, `FOER0000`)
+  (`tests/data/xslt/doe-document`).
+- XSLT, `fn:serialize`: `byte-order-mark="yes"` with the `html` method
+  writes a byte order mark in UTF-8 only if `encoding="UTF-8"` is given,
+  as Saxon; it was also written without an encoding and with `utf8`
+  (`tests/data/xslt/bom-html-*`, `bom-serialize`).
+- XSLT: `doc()`, `doc-available()`, `unparsed-text()`, `json-doc()` and
+  the like in the expression of `SetInitialMatchSelectionXPath` read
+  through the resolver of the run, a relative URI against that of the
+  principal stylesheet module, which is the static base URI of the
+  expression (`doc()` was always `FODC0002`)
+  (`tests/data/xslt/initial-match-selection-doc`).
+- XSLT: the time to load a stylesheet no longer grows with the cube of the
+  number of variables in one template (those of `xsl:catch` included): a
+  template with 400 `xsl:try` loads in 0.2 s, 4.8 s before.
+- XSLT patterns: `descendant-or-self::node()` matches an attribute or
+  namespace node without a parent, as XSLT 3.0 5.5.3 and Saxon
+  (`tests/data/xslt/pattern-parentless-axes`).
 
 ## Releases
 

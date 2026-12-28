@@ -3054,11 +3054,12 @@ begin
       LandrixXmlUtf8ToString(Encoding) + ' is not supported (UTF-8, UTF-16, US-ASCII, ISO-8859-1, ' +
         'ISO-8859-15 and windows-1252 only)');
   { byte-order-mark: as Saxon only for UTF-8 (the encoding asked for, also
-    when the result is returned as UTF-8 anyway); written once the settings
-    are checked }
+    when the result is returned as UTF-8 anyway), with the html method
+    only if encoding="UTF-8" is given (in any case; not without encoding,
+    not with utf8); written once the settings are checked }
   Bom := (Props.Value('byte-order-mark', 'no') = 'yes') and
     (LandrixXmlOutputEncodingByName(Props.Value('encoding', 'UTF-8')) = xoeUtf8) and (Method <> 'json') and
-    (Method <> 'adaptive');
+    (Method <> 'adaptive') and ((Method <> 'html') or (Lower8(Trim8Ws(Props.Value('encoding', ''))) = 'utf-8'));
   { the byte order mark goes to the stream directly: counted here }
   if Bom and (Limit > 0) then
     Dec(Limit, 3);

@@ -141,6 +141,17 @@ type
     Used: Int64;
   end;
 
+  { disable-output-escaping below a document node that xsl:document,
+    xsl:copy or on-no-match="shallow-copy" makes: its number (as the
+    evaluator counts nodes) and the raw parts of its tree (AddRaw). They
+    are raw again where the node is added to a final result tree }
+  TRawDocument = class
+    Node: Integer;
+    Parts: TXPathOutputProperties;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   TRun = class;
 
   TReceiver = class
@@ -177,6 +188,9 @@ type
     procedure SetCopyBase(const Uri: TLandrixXmlUtf8); virtual;
     { the items end up in a sequence (a TSequenceReceiver), not in a tree }
     function KeepsItems: Boolean; virtual;
+    { disable-output-escaping has no effect in what goes here (the
+      principal result of TransformToRaw) }
+    function IgnoresRaw: Boolean; virtual;
   end;
 
   { builds Tree (BeginBuild called by the creator) }
@@ -214,10 +228,11 @@ type
       function item or an attribute at its top cannot be serialized
       (SENR0001) }
     FFinalTree: Boolean;
-    { a final result tree: where its raw text parts go (nil for a
+    { a final result tree, or a document node that goes into a tree (see
+      TRawDocument): where its raw text parts go (nil for another
       temporary tree: disable-output-escaping is ignored) }
     FRawProps: TXPathOutputProperties;
-    { xsl:document: raw text is not supported (Saxon keeps it raw);
+    { a document node in a sequence: raw text is not supported;
       xsl:message: a raw text item is plain text (only the string counts) }
     FRawFails: Boolean;
     FRawIgnored: Boolean;
@@ -293,6 +308,7 @@ type
     procedure SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8); override;
     procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
     function KeepsItems: Boolean; override;
+    function IgnoresRaw: Boolean; override;
     property Items: TLandrixXmlXPathSequence read FItems;
   end;
 
@@ -347,6 +363,7 @@ type
     procedure SetNextBase(const Uri, AttributeBase: TLandrixXmlUtf8); override;
     procedure SetCopyBase(const Uri: TLandrixXmlUtf8); override;
     function KeepsItems: Boolean; override;
+    function IgnoresRaw: Boolean; override;
     { a place for the instruction with this index (kept, never passed on;
       see IsCall) }
     procedure AddCall(Index: Integer);
@@ -649,8 +666,10 @@ type
       not when copied with xsl:copy-of) }
     FRawTexts: array of Integer;
     FRawTextCount: Integer;
-    { xsl:document: the next BodyDocument rejects raw text }
-    FDocumentRaw: Boolean;
+    { the document nodes with raw text below them, in the order made, and
+      the parts of the one CopyNode is to copy with them }
+    FRawDocuments: TObjectList;
+    FCopyRaw: TXPathOutputProperties;
     { xsl:copy-of copy-namespaces="no": CopyNode copies no namespace nodes
       (the receiver declares those the names need) }
     FNoNamespaces: Boolean;
@@ -688,8 +707,6 @@ type
     FMessageDescription: TLandrixXmlUtf8;
     FMessageCodeUri: TLandrixXmlUtf8;
     FMessageCodeLocal: TLandrixXmlUtf8;
-    { per module: static-base-uri() and resolve-uri(.) with its URI }
-    FBaseExprs: TObjectList;
     { xs:dateTime?, xs:date?, xs:time? (the first argument of the format
       functions) }
     FDateTypes: array[TXPathDateKind] of TLandrixXmlXPathSequenceType;
@@ -833,7 +850,7 @@ type
     function ContentDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
       const Mode: TXsltMode): TLandrixXmlXPathSequence;
     function BodyDocument(Body: TObjectList; const BaseUri: TLandrixXmlUtf8; const Focus: TLandrixXmlXPathFocus;
-      const Mode: TXsltMode): TLandrixXmlXPathSequence;
+      const Mode: TXsltMode; Into: TReceiver): TLandrixXmlXPathSequence;
     function VariableValue(Instr: TXsltInstr; const BaseUri: TLandrixXmlUtf8; Select: TLandrixXmlXPathExpression;
       Body: TObjectList;
       HasAs: Boolean; const AsType: TLandrixXmlXPathSequenceType; const Name: TLandrixXmlUtf8;
@@ -931,8 +948,9 @@ type
     procedure CheckAmbiguous(Instr: TXsltInstr; Mode: TXsltMode; const Focus: TLandrixXmlXPathFocus;
       Rule: TXsltRule);
     function CheckInitialMode: TXsltMode;
-    function SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus):
-      TLandrixXmlXPathSequence;
+    procedure DeclareDocumentFunctions(Ctx: TLandrixXmlXPathStaticContext);
+    function SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus;
+      Selection: Boolean = False): TLandrixXmlXPathSequence;
     function SuppliedParams(Tunnel: Boolean): TSuppliedArray;
     procedure StartFunction(R: TReceiver);
     procedure BindGlobals;
@@ -951,6 +969,8 @@ type
     procedure MarkTemplate(R: TReceiver);
     procedure ReleaseTemplate(R: TReceiver);
     procedure CopyNode(Node: Integer; R: TReceiver; Ancestors: Integer = -1);
+    function AddDocument(T: TLandrixXmlXPathTree; var Raw: TRawDocument): TLandrixXmlXPathSequence;
+    function RawParts(Node: Integer): TXPathOutputProperties;
     procedure AddRawText(Node: Integer);
     function IsRawText(Node: Integer): Boolean;
     procedure Start(Target: TLandrixXmlXPathTree);
@@ -1083,6 +1103,18 @@ begin
     AddItem(It);
 end;
 
+constructor TRawDocument.Create;
+begin
+  inherited Create;
+  Parts := TXPathOutputProperties.Create;
+end;
+
+destructor TRawDocument.Destroy;
+begin
+  Parts.Free;
+  inherited Destroy;
+end;
+
 { disable-output-escaping where Saxon keeps it and this processor cannot
   (FOER0000, located by the instruction that runs) }
 procedure RawUnsupported;
@@ -1126,6 +1158,11 @@ end;
 {$ENDIF}
 
 function TReceiver.KeepsItems: Boolean;
+begin
+  Result := False;
+end;
+
+function TReceiver.IgnoresRaw: Boolean;
 begin
   Result := False;
 end;
@@ -1772,7 +1809,13 @@ begin
     RawCharacters(FRun.Evaluator.ItemString(It));
   end
   else
+  begin
+    { the raw text below a document node made for this tree; ignored in a
+      temporary one }
+    if FRawProps <> nil then
+      FRun.FCopyRaw := FRun.RawParts(It.Node);
     FRun.CopyNode(It.Node, Self);
+  end;
 end;
 
 { xsl:copy-of: a copy is never raw (Saxon) }
@@ -1862,6 +1905,11 @@ end;
 function TSequenceReceiver.KeepsItems: Boolean;
 begin
   Result := True;
+end;
+
+function TSequenceReceiver.IgnoresRaw: Boolean;
+begin
+  Result := IgnoreRaw;
 end;
 
 procedure TSequenceReceiver.StartNode;
@@ -2255,6 +2303,11 @@ end;
 function TBufferReceiver.KeepsItems: Boolean;
 begin
   Result := FTarget.KeepsItems;
+end;
+
+function TBufferReceiver.IgnoresRaw: Boolean;
+begin
+  Result := FTarget.IgnoresRaw;
 end;
 
 { Target's namespaces and those of the elements kept that are still open
@@ -3099,20 +3152,6 @@ begin
   inherited Destroy;
 end;
 
-{ S with each ' doubled (in an XPath string literal) }
-function ReplaceQuotes(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
-var
-  I: Integer;
-begin
-  Result := '';
-  for I := 1 to Length(S) do
-  begin
-    Result := Result + Copy(S, I, 1);
-    if S[I] = '''' then
-      Result := Result + '''';
-  end;
-end;
-
 { the code of an XSLT error made from the XPath error E: a limit stays a
   limit (xecLimit), the rest is xecXslt }
 function XsltCodeOf(E: ELandrixXmlError): TLandrixXmlErrorCode;
@@ -3188,8 +3227,6 @@ const
     'function(xs:string?) as xs:boolean',
     'function(item()*) as node()*',
     'function(item()*, node()) as node()*',
-    'function() as xs:anyURI?',
-    'function(xs:string?) as xs:anyURI?',
     'function(xs:string?) as xs:string?',
     'function(xs:string?, xs:string) as xs:string?',
     'function(xs:string?) as xs:boolean',
@@ -3277,7 +3314,6 @@ end;
 constructor TRun.Create(Compiled: TXsltCompiled; Settings: TXsltRunSettings; Source: TLandrixXmlXPathTree);
 var
   I: Integer;
-  Lit: TLandrixXmlUtf8;
   Def: TLandrixXmlXPathFunctionDef;
   Ctx: TLandrixXmlXPathStaticContext;
 begin
@@ -3374,21 +3410,6 @@ begin
   FIntegerType := LandrixXmlXPathParseSequenceType('xs:integer', nil);
   FOptionalStringType := LandrixXmlXPathParseSequenceType('xs:string?', nil);
   FStringsType := LandrixXmlXPathParseSequenceType('xs:string*', nil);
-  FBaseExprs := TObjectList.Create;
-  for I := 0 to Integer(Length(FC.ModuleUris)) - 1 do
-  begin
-    Lit := '''' + ReplaceQuotes(FC.ModuleUris[I]) + '''';
-    if FC.ModuleUris[I] = '' then
-    begin
-      FBaseExprs.Add(TLandrixXmlXPathExpression.Create('()', nil));
-      FBaseExprs.Add(TLandrixXmlXPathExpression.Create('resolve-uri(.)', nil));
-    end
-    else
-    begin
-      FBaseExprs.Add(TLandrixXmlXPathExpression.Create('xs:anyURI(' + Lit + ')', nil));
-      FBaseExprs.Add(TLandrixXmlXPathExpression.Create('resolve-uri(., ' + Lit + ')', nil));
-    end;
-  end;
   FFalse := TLandrixXmlXPathExpression.Create('false()', nil);
   { one definition per function of the static contexts, in their order }
   for I := 0 to Integer(Length(FC.FunctionNames)) - 1 do
@@ -3430,6 +3451,7 @@ begin
   FCached.Free;
   FMemoKeys.Free;
   FMemoEntries.Free;
+  FRawDocuments.Free;
   ClearEvalCache;
   FEvalContexts.Free;
   FEvaluator.Free;
@@ -3445,7 +3467,6 @@ begin
   FTimes100Expr.Free;
   FTimes1000Expr.Free;
   FKeyIndexes.Free;
-  FBaseExprs.Free;
   FFalse.Free;
   FJsonExprs[0].Free;
   FJsonExprs[1].Free;
@@ -3754,22 +3775,8 @@ var
   Leaf: Boolean;
 begin
   Result := LandrixXmlXPathEmpty;
-  if Kind = XfnStaticBaseUri then
-  begin
-    Result := FEvaluator.EvaluateInFocus(TLandrixXmlXPathExpression(FBaseExprs[2 * Module]), NoFocus);
-    Exit;
-  end;
   if High(Args) < 0 then
     Exit;
-  if Kind = XfnResolveUri then
-  begin
-    if Args[0].Count > 1 then
-      raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'resolve-uri(): one URI was expected');
-    if Args[0].Count > 0 then
-      Result := FEvaluator.EvaluateInFocus(TLandrixXmlXPathExpression(FBaseExprs[2 * Module + 1]),
-        ItemFocus(Args[0].Items[0], 1, 1));
-    Exit;
-  end;
   Base := FC.ModuleUris[Module];
   Part := ModulePart(Module);
   if Module = FC.EvaluateBlock then
@@ -4038,6 +4045,16 @@ begin
       Inc(J);
     end;
   FRawTextCount := J;
+  if FRawDocuments <> nil then
+  begin
+    I := Integer(FRawDocuments.Count) - 1;
+    while (I >= 0) and (TRawDocument(FRawDocuments[I]).Node >= Low0) do
+    begin
+      if Released(TRawDocument(FRawDocuments[I]).Node) then
+        FRawDocuments.Delete(I);
+      Dec(I);
+    end;
+  end;
   FTrees.OwnsObjects := False;
   try
     N := Start;
@@ -4752,20 +4769,34 @@ begin
 end;
 
 { a temporary tree: the document node of the body's result, with the
-  static base URI of the instruction that makes it }
+  static base URI of the instruction that makes it. Into: where the node
+  goes at once (xsl:document, xsl:copy; nil: the value of a variable):
+  raw text is kept with the node for a tree, ignored in the principal
+  result of TransformToRaw, not supported in another sequence
+  (Saxon writes it raw or not, by what becomes of the sequence) }
 function TRun.BodyDocument(Body: TObjectList; const BaseUri: TLandrixXmlUtf8; const Focus: TLandrixXmlXPathFocus;
-  const Mode: TXsltMode): TLandrixXmlXPathSequence;
+  const Mode: TXsltMode; Into: TReceiver): TLandrixXmlXPathSequence;
 var
   T: TLandrixXmlXPathTree;
   R: TTreeReceiver;
+  Raw: TRawDocument;
 begin
+  Raw := nil;
   T := TLandrixXmlXPathTree.Create;
   try
     T.BeginBuild(True);
     R := TTreeReceiver.Create(Self, T, True);
-    R.FRawFails := FDocumentRaw;
-    FDocumentRaw := False;
     try
+      if Into <> nil then
+      begin
+        R.FRawIgnored := Into.IgnoresRaw;
+        R.FRawFails := Into.KeepsItems and not R.FRawIgnored;
+        if not Into.KeepsItems then
+        begin
+          Raw := TRawDocument.Create;
+          R.FRawProps := Raw.Parts;
+        end;
+      end;
       Exec(Body, Focus, Mode, R);
       R.Finish;
     finally
@@ -4775,9 +4806,14 @@ begin
     T.BaseUri := BaseUri;
   except
     T.Free;
+    Raw.Free;
     raise;
   end;
-  Result := LandrixXmlXPathNodeItem(AddTree(T));
+  try
+    Result := AddDocument(T, Raw);
+  finally
+    Raw.Free;
+  end;
 end;
 
 { the simple content of the body's result }
@@ -4813,7 +4849,7 @@ begin
     else if Body.Count = 0 then
       Result := LandrixXmlXPathStringItem('')
     else
-      Result := BodyDocument(Body, BaseUri, Focus, Mode);
+      Result := BodyDocument(Body, BaseUri, Focus, Mode, nil);
   finally
     FTemporary := Saved;
   end;
@@ -5465,6 +5501,39 @@ begin
   Result := T;
 end;
 
+{ a document node item of the new tree T, with the raw text parts Raw of
+  its tree (freed or kept) }
+function TRun.AddDocument(T: TLandrixXmlXPathTree; var Raw: TRawDocument): TLandrixXmlXPathSequence;
+begin
+  Result := LandrixXmlXPathNodeItem(AddTree(T));
+  if (Raw <> nil) and (Length(Raw.Parts.RawNodes) > 0) then
+  begin
+    Raw.Node := Result.Items[0].Node;
+    if FRawDocuments = nil then
+      FRawDocuments := TObjectList.Create;
+    FRawDocuments.Add(Raw);
+    Raw := nil;
+  end;
+end;
+
+{ the raw text parts of the tree of the document node Node (AddDocument),
+  nil for none }
+function TRun.RawParts(Node: Integer): TXPathOutputProperties;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if FRawDocuments = nil then
+    Exit;
+  for I := Integer(FRawDocuments.Count) - 1 downto 0 do
+    if TRawDocument(FRawDocuments[I]).Node <= Node then
+    begin
+      if TRawDocument(FRawDocuments[I]).Node = Node then
+        Result := TRawDocument(FRawDocuments[I]).Parts;
+      Exit;
+    end;
+end;
+
 procedure TRun.AddRawText(Node: Integer);
 begin
   if FRawTextCount = Length(FRawTexts) then
@@ -5509,6 +5578,9 @@ var
   T: TLandrixXmlXPathTree;
   Base, Root: Integer;
   InsPrefixes, InsUris: TLandrixXmlUtf8Array;
+  { FCopyRaw and the next of its parts }
+  Raw: TXPathOutputProperties;
+  RawNext: Integer;
 
   { the binding of Prefix the place of the copy gives }
   function Inserted(const Prefix: TLandrixXmlUtf8; out Uri: TLandrixXmlUtf8): Boolean;
@@ -5604,6 +5676,26 @@ var
         R.ForceNamespace(T.PrefixUtf8(A), T.NamespaceUriUtf8(A));
   end;
 
+  { a text node with raw parts }
+  procedure RawText(I: Integer);
+  var
+    S: TLandrixXmlUtf8;
+    Done: Integer;
+  begin
+    S := T.ValueUtf8(I);
+    Done := 0;
+    while (RawNext < Integer(Length(Raw.RawNodes))) and (Raw.RawNodes[RawNext] = I) do
+    begin
+      if Raw.RawStarts[RawNext] > Done + 1 then
+        R.Characters(Copy(S, Done + 1, Raw.RawStarts[RawNext] - Done - 1));
+      R.RawCharacters(Copy(S, Raw.RawStarts[RawNext], Raw.RawLengths[RawNext]));
+      Done := Raw.RawStarts[RawNext] + Raw.RawLengths[RawNext] - 1;
+      Inc(RawNext);
+    end;
+    if Done < Integer(Length(S)) then
+      R.Characters(Copy(S, Done + 1, MaxInt));
+  end;
+
   { InDefault: the parent in the tree has a default namespace }
   procedure Walk(I, Depth: Integer; InDefault: Boolean);
   var
@@ -5665,7 +5757,10 @@ var
       xnkAttribute:
         R.Attribute(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I), T.ValueUtf8(I));
       xnkText:
-        R.Characters(T.ValueUtf8(I));
+        if (Raw <> nil) and (RawNext < Integer(Length(Raw.RawNodes))) and (Raw.RawNodes[RawNext] = I) then
+          RawText(I)
+        else
+          R.Characters(T.ValueUtf8(I));
       xnkComment:
         R.Comment(T.ValueUtf8(I));
       xnkProcessingInstruction:
@@ -5674,6 +5769,9 @@ var
   end;
 
 begin
+  Raw := FCopyRaw;
+  FCopyRaw := nil;
+  RawNext := 0;
   if Node >= LandrixXmlXPathNamespaceBase then
   begin
     R.NamespaceNode(FEvaluator.NamespacePrefix(Node), FEvaluator.NamespaceUri(Node));
@@ -5749,12 +5847,8 @@ begin
   case T.Kind[I] of
     xnkDocument:
       { a document node of its own (an attribute in it is XTDE0420; in a
-        tree, its content stays apart from adjacent atomic values; raw
-        text in it as in xsl:document) }
-      begin
-        FDocumentRaw := True;
-        R.Item(BodyDocument(Instr.Body, T.BaseUri, F, Mode).Items[0], False);
-      end;
+        tree, its content stays apart from adjacent atomic values) }
+      R.Item(BodyDocument(Instr.Body, T.BaseUri, F, Mode, R).Items[0], False);
     xnkElement:
       begin
         { a copy at the top of a sequence has the original's base URI (none
@@ -6440,6 +6534,7 @@ var
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Uri: TLandrixXmlUtf8;
   D: TTreeReceiver;
+  Raw: TRawDocument;
 begin
   Prefixes := nil;
   Uris := nil;
@@ -6455,14 +6550,19 @@ begin
       begin
         { a document node of its own, as xsl:copy makes it (an attribute
           at its top is XTDE0420, adjacent atomic values stay apart); raw
-          text: ignored in a sequence (Saxon writes it escaped), else not
-          supported (Saxon keeps it), as with xsl:copy }
+          text is ignored in a sequence, else kept with the node }
+        Raw := nil;
         Doc := TLandrixXmlXPathTree.Create;
         try
           Doc.BeginBuild(True);
           D := TTreeReceiver.Create(Self, Doc, True);
-          D.FRawFails := not R.KeepsItems;
           try
+            D.FRawIgnored := R.IgnoresRaw;
+            if not R.KeepsItems then
+            begin
+              Raw := TRawDocument.Create;
+              D.FRawProps := Raw.Parts;
+            end;
             BuiltInApply(Instr, Node, False, Mode, Params, D);
             D.Finish;
           finally
@@ -6471,9 +6571,14 @@ begin
           Doc.BaseUri := T.BaseUri;
         except
           Doc.Free;
+          Raw.Free;
           raise;
         end;
-        R.Item(LandrixXmlXPathNodeItem(AddTree(Doc)).Items[0], False);
+        try
+          R.Item(AddDocument(Doc, Raw).Items[0], False);
+        finally
+          Raw.Free;
+        end;
       end;
     xnkElement:
       begin
@@ -8789,7 +8894,7 @@ begin
     FTemplateDepth := SavedDepth;
     FEvaluator.CurrentNode := SavedNode;
     FArgumentsConverted := False;
-    FDocumentRaw := False;
+    FCopyRaw := nil;
     { err:code, err:description, err:value, err:module, err:line-number,
       err:column-number, err:additional }
     FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, Prefix, Local));
@@ -9479,8 +9584,7 @@ procedure TRun.DoDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
 var
   Doc: TLandrixXmlXPathSequence;
 begin
-  FDocumentRaw := True;
-  Doc := BodyDocument(Instr.Body, Instr.BaseUri, Focus, Mode);
+  Doc := BodyDocument(Instr.Body, Instr.BaseUri, Focus, Mode, R);
   R.Item(Doc.Items[0], False);
 end;
 
@@ -12050,12 +12154,35 @@ begin
   end;
 end;
 
+{ Ctx: the static base URI of the principal module and its doc(),
+  doc-available(), unparsed-text() and so on, which read documents as the
+  run does (its resolver, the xsl:strip-space of the stylesheet, one tree
+  per URI). The other functions of the table (document(), those of the
+  other modules and of the stylesheet) under names no expression can
+  write, as the index in the table is the one the call has }
+procedure TRun.DeclareDocumentFunctions(Ctx: TLandrixXmlXPathStaticContext);
+var
+  I, K: Integer;
+begin
+  Ctx.BaseUri := FC.ModuleUris[0];
+  for I := 0 to XfnFixedCount + XfnPerModule - 1 do
+  begin
+    K := I - XfnFixedCount;
+    if (K < 0) or (K = XfnDocument) or (K = XfnDocument2) then
+      Ctx.DeclareFunction(XsltInternalNamespace, '#m' + LandrixXmlStringToUtf8(IntToStr(I)), 0)
+    else
+      Ctx.SetFunctionFlags(Ctx.DeclareFunction(FC.FunctionUris[I], FC.FunctionNames[I], FC.FunctionArities[I]),
+        FC.FunctionFlags[I]);
+  end;
+end;
+
 { the value of a supplied parameter, argument or selection: a string
   as xs:untypedAtomic, a tree's document node (the source's own one if
   it is the source), an XPath expression (Saxon profile, the namespaces
-  xml, xs and fn) evaluated with Focus }
-function TRun.SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus):
-  TLandrixXmlXPathSequence;
+  xml, xs and fn; Selection: with DeclareDocumentFunctions) evaluated
+  with Focus }
+function TRun.SuppliedSequence(const V: TXsltSuppliedValue; const Focus: TLandrixXmlXPathFocus;
+  Selection: Boolean): TLandrixXmlXPathSequence;
 var
   It: TLandrixXmlXPathItem;
   X: TLandrixXmlXPathExpression;
@@ -12100,6 +12227,8 @@ begin
       Ctx := TLandrixXmlXPathStaticContext.Create;
       try
         Ctx.Profile := xppSaxon;
+        if Selection then
+          DeclareDocumentFunctions(Ctx);
         X := TLandrixXmlXPathExpression.Create(V.Text, Ctx);
       finally
         Ctx.Free;
@@ -12409,9 +12538,9 @@ begin
         { the initial match selection, with the source's document node
           as the focus }
         if FEmpty = nil then
-          Selection := SuppliedSequence(FSettings.Selection, NodeFocus(0, 1, 1))
+          Selection := SuppliedSequence(FSettings.Selection, NodeFocus(0, 1, 1), True)
         else
-          Selection := SuppliedSequence(FSettings.Selection, NoFocus);
+          Selection := SuppliedSequence(FSettings.Selection, NoFocus, True);
       end
       else
       begin
