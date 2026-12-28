@@ -385,6 +385,7 @@ type
     FMaxDepth: Integer;
     FFallbackEncoding: TLandrixXmlEncoding;
     FLatin1AsWindows1252: Boolean;
+    FFallbacks: TLandrixXmlFallbackNamespaces;
     FVersion: TLandrixXmlUtf8;
     FStandalone: TLandrixXmlUtf8;
     FSourceEncoding: TLandrixXmlEncoding;
@@ -441,6 +442,15 @@ type
     property MaxDepth: Integer read FMaxDepth write SetMaxDepth;
     property FallbackEncoding: TLandrixXmlEncoding read FFallbackEncoding write FFallbackEncoding;
     property Latin1AsWindows1252: Boolean read FLatin1AsWindows1252 write FLatin1AsWindows1252;
+    { For documents with missing namespace declarations: where Prefix is
+      used in a name (or in the value of xsi:type) and the document has no
+      declaration for it in scope, it is bound to NamespaceUri instead of
+      raising an error, and the root element gets the declaration.
+      Declarations in the document always win; a prefix not given here is
+      an error as before. Kept for all later loads until
+      ClearFallbackNamespaces. The same prefix again replaces the URI. }
+    procedure AddFallbackNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+    procedure ClearFallbackNamespaces;
 
     { metadata of the last load; Standalone '', 'yes' or 'no' is also
       written when saving }
@@ -2505,6 +2515,7 @@ begin
   FDocument := Self;
   FNames := TLandrixXmlNameTable.Create;
   FDetachedNodes := TList.Create;
+  FFallbacks := TLandrixXmlFallbackNamespaces.Create;
   FKeepComments := True;
   FKeepProcessingInstructions := True;
   FMaxDepth := LandrixXmlDefaultMaxDepth;
@@ -2517,6 +2528,7 @@ begin
   ClearContent;
   FDetachedNodes.Free;
   FDetachedNodes := nil;
+  FFallbacks.Free;
   inherited Destroy;
   FNames.Free;
 end;
@@ -2573,6 +2585,16 @@ begin
   FMaxDepth := Value;
 end;
 
+procedure TLandrixXmlDocument.AddFallbackNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+begin
+  FFallbacks.Add(Prefix, NamespaceUri);
+end;
+
+procedure TLandrixXmlDocument.ClearFallbackNamespaces;
+begin
+  FFallbacks.Clear;
+end;
+
 type
   TBuildLevel = record
     Node: TLandrixXmlContainerNode;
@@ -2626,6 +2648,22 @@ var
     Result := WsCache[Slot];
   end;
 
+  procedure UseTypePrefix(const Value: TLandrixXmlUtf8);
+  var
+    First, Colon: Integer;
+    Uri: TLandrixXmlUtf8;
+  begin
+    First := 1;
+    while (First <= Length(Value)) and (Value[First] in [#9, #10, #13, ' ']) do
+      Inc(First);
+    Colon := First;
+    while (Colon <= Length(Value)) and (Value[Colon] <> ':') do
+      Inc(Colon);
+    if Colon <= Length(Value) then
+      { the reader notes the use }
+      Reader.LookupNamespace(Copy(Value, First, Colon - First), Uri);
+  end;
+
   procedure StartElement;
   var
     E: TLandrixXmlContainerNode;
@@ -2648,6 +2686,10 @@ var
         E.FAttrs[A].Name := FNames.InternShared(S1.P, S1.Len, S2.P, S2.Len,
           Reader.AttributeNamespaceUriUtf8(A));
         E.FAttrs[A].Value := Reader.AttributeValueUtf8(A);
+        { a prefix only xsi:type uses needs its fallback namespace too }
+        if (FFallbacks.Count > 0) and SameAscii(E.FAttrs[A].Name.FLocalName, 'type') and
+          SameAscii(E.FAttrs[A].Name.FNamespaceUri, 'http://www.w3.org/2001/XMLSchema-instance') then
+          UseTypePrefix(E.FAttrs[A].Value);
       end;
       E.FAttrCount := Reader.AttributeCount;
     end;
@@ -2773,16 +2815,27 @@ begin
 end;
 
 procedure TLandrixXmlDocument.PrepareReader(Reader: TLandrixXmlReader);
+var
+  I: Integer;
 begin
+  for I := 0 to FFallbacks.Count - 1 do
+    Reader.AddFallbackNamespace(FFallbacks.Prefix(I), FFallbacks.NamespaceUri(I));
   Reader.MaxDepth := FMaxDepth;
   Reader.Input.FallbackEncoding := FFallbackEncoding;
   Reader.Input.Latin1AsWindows1252 := FLatin1AsWindows1252;
 end;
 
 procedure TLandrixXmlDocument.LoadWith(Reader: TLandrixXmlReader);
+var
+  I: Integer;
 begin
   try
     Build(Reader, Self, False);
+    { a fallback namespace is used only where nothing declares the prefix,
+      so the root element does not either }
+    for I := 0 to FFallbacks.Count - 1 do
+      if Reader.FallbackNamespaceUsed(FFallbacks.Prefix(I)) then
+        Root.DeclareCore(FFallbacks.Prefix(I), FFallbacks.NamespaceUri(I), False);
   except
     { the nodes only: allocating a new name table here could hide the
       error; the next load or Clear drops the names }

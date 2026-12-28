@@ -397,6 +397,66 @@ begin
   end;
 end;
 
+procedure TestFallbackNamespaces;
+var
+  Doc: TLandrixXmlDocument;
+  Saved: TLandrixXmlUtf8;
+
+  procedure LoadXml(const Xml: AnsiString);
+  begin
+    Doc.LoadFromBuffer(PAnsiChar(Xml)^, Length(Xml));
+  end;
+
+  procedure BadLoad(const Xml: AnsiString; const Name: string);
+  begin
+    try
+      LoadXml(Xml);
+      FailNotRaised('ELandrixXmlError for ' + Name);
+    except
+      on E: Exception do
+        ExpectCode(xecNamespace, E, Name);
+    end;
+  end;
+
+begin
+  Doc := TLandrixXmlDocument.Create;
+  try
+    BadLoad('<r><p:a/></r>', 'no fallback');
+    Doc.AddFallbackNamespace('p', 'urn:old');
+    Doc.AddFallbackNamespace('p', 'urn:p');
+    Doc.AddFallbackNamespace('q', 'urn:q');
+    Doc.AddFallbackNamespace('unused', 'urn:unused');
+    { one declaration on the root element for each prefix that needs it;
+      the declaration in the document wins }
+    LoadXml('<r a="1"><p:a/><p:a q:x="2"/><p:b xmlns:p="urn:own"/></r>');
+    Doc.WriteDeclaration := False;
+    Saved := Doc.SaveToUtf8;
+    CheckEqualsUtf8(U('<r a="1" xmlns:p="urn:p" xmlns:q="urn:q"><p:a/><p:a q:x="2"/>' +
+      '<p:b xmlns:p="urn:own"/></r>'), Saved, 'declared once on the root');
+    CheckEqualsUtf8(U('urn:p'), Doc.Root.Children[0].NamespaceUriUtf8, 'fallback URI');
+    CheckEqualsUtf8(U('urn:own'), Doc.Root.Children[2].NamespaceUriUtf8, 'own URI');
+    { the options stay for the next load, and for the root itself }
+    LoadXml('<p:r/>');
+    CheckEqualsUtf8(U('<p:r xmlns:p="urn:p"/>'), Doc.SaveToUtf8, 'prefix of the root');
+    LoadXml('<p:r xmlns:p="urn:own"><p:a/></p:r>');
+    CheckEqualsUtf8(U('<p:r xmlns:p="urn:own"><p:a/></p:r>'), Doc.SaveToUtf8, 'complete document unchanged');
+    { a prefix only xsi:type uses }
+    Doc.AddFallbackNamespace('xsi', 'http://www.w3.org/2001/XMLSchema-instance');
+    LoadXml('<r><a xsi:type=" q:T"/></r>');
+    CheckEqualsUtf8(U('<r xmlns:q="urn:q" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      '<a xsi:type=" q:T"/></r>'), Doc.SaveToUtf8, 'prefix in xsi:type');
+    BadLoad('<r><z:a/></r>', 'another prefix');
+    Check(Doc.Root = nil, 'empty after the failed load');
+    { what was saved loads without the option }
+    Doc.ClearFallbackNamespaces;
+    BadLoad('<p:r/>', 'after ClearFallbackNamespaces');
+    Doc.LoadFromUtf8(Saved);
+    CheckEqualsUtf8(Saved, Doc.SaveToUtf8, 'strict reload');
+  finally
+    Doc.Free;
+  end;
+end;
+
 procedure TestLoadErrors;
 var
   Doc: TLandrixXmlDocument;
@@ -949,6 +1009,7 @@ begin
   RegisterTest('Dom.Accessors', TestAccessors);
   RegisterTest('Dom.WhitespaceModes', TestWhitespaceModes);
   RegisterTest('Dom.LoadOptions', TestLoadOptions);
+  RegisterTest('Dom.FallbackNamespaces', TestFallbackNamespaces);
   RegisterTest('Dom.LoadErrors', TestLoadErrors);
   RegisterTest('Dom.Build', TestBuild);
   RegisterTest('Dom.BuildErrors', TestBuildErrors);

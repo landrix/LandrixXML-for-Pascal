@@ -141,6 +141,21 @@ type
     Next: Integer;
   end;
 
+  { The namespaces given with AddFallbackNamespace: internal, shared by
+    the reader and the DOM document (public only because class fields need
+    it). }
+  TLandrixXmlFallbackNamespaces = class
+  private
+    FPrefixes: array of TLandrixXmlUtf8;
+    FUris: array of TLandrixXmlUtf8;
+  public
+    procedure Add(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+    procedure Clear;
+    function Count: Integer;
+    function Prefix(Index: Integer): TLandrixXmlUtf8;
+    function NamespaceUri(Index: Integer): TLandrixXmlUtf8;
+  end;
+
   TLandrixXmlReader = class
   private
     FInput: TLandrixXmlInput;
@@ -174,6 +189,12 @@ type
       chains its bindings from the newest, so the first match is the
       innermost binding and popping restores the outer one }
     FPrefixHeads: array of Integer;
+    { given with AddFallbackNamespace }
+    FFallbacks: TLandrixXmlFallbackNamespaces;
+    { those of the loaded document are the bindings 1 .. Length(FFallbackUsed)
+      below the root element; the prefixes are kept here for PrefixP }
+    FFallbackPrefixes: array of TLandrixXmlUtf8;
+    FFallbackUsed: array of Boolean;
     { every namespace URI of the document once (salted hash, open
       addressing, -1 = free): bindings with the same URI share one
       string, so consumers can tell a URI by its pointer }
@@ -224,6 +245,7 @@ type
     function FindBinding(PrefixP: PAnsiChar; PrefixLen: Integer): Integer;
     procedure PushBinding(PrefixP: PAnsiChar; PrefixLen: Integer; const Uri: TLandrixXmlUtf8);
     procedure RebuildPrefixHeads(Size: Integer);
+    procedure NoteBinding(Binding: Integer);
     function SharedUri(const Uri: TLandrixXmlUtf8; out Hash: Cardinal): TLandrixXmlUtf8;
     function GetValueSpan: TLandrixXmlSpan;
     function GetNameSpan: TLandrixXmlSpan;
@@ -320,6 +342,19 @@ type
       scope. False if the prefix is not bound. }
     function LookupNamespace(const Prefix: TLandrixXmlUtf8;
       out Uri: TLandrixXmlUtf8): Boolean;
+
+    { For documents with missing namespace declarations: where Prefix is
+      used and the document has no declaration for it in scope, it is bound
+      to NamespaceUri instead of raising an error. Declarations in the
+      document always win; a prefix not given here is an error as before.
+      The attributes show no declaration for it. Set before loading; kept
+      for all later documents until ClearFallbackNamespaces. The same
+      prefix again replaces the URI. }
+    procedure AddFallbackNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+    procedure ClearFallbackNamespaces;
+    { True if the fallback namespace of Prefix was used since loading: for
+      a name of the document, or by a call of LookupNamespace. }
+    function FallbackNamespaceUsed(const Prefix: TLandrixXmlUtf8): Boolean;
 
     { From the XML declaration; '' if absent. }
     property Version: TLandrixXmlUtf8 read FVersion;
@@ -469,6 +504,60 @@ end;
   {$ENDIF}
 {$ENDIF}
 
+{ --- TLandrixXmlFallbackNamespaces ------------------------------------------ }
+
+procedure TLandrixXmlFallbackNamespaces.Add(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+var
+  I, N, Bad: Integer;
+begin
+  if (LandrixXmlCheckName(PAnsiChar(Prefix), Length(Prefix)) >= 0) or
+    (Pos(TLandrixXmlUtf8(':'), Prefix) > 0) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'Invalid namespace prefix "' +
+      LandrixXmlEscapeForMessage(Prefix, 60) + '"');
+  if (Prefix = 'xml') or (Prefix = 'xmlns') then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument,
+      'The prefixes "xml" and "xmlns" must not have a fallback namespace');
+  if NamespaceUri = '' then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument,
+      'A prefix must not be bound to an empty namespace name');
+  if (NamespaceUri = LandrixXmlNamespaceXml) or (NamespaceUri = LandrixXmlNamespaceXmlns) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'Reserved namespace name must not be declared');
+  if not LandrixXmlValidateUtf8(NamespaceUri, Bad) then
+    raise ELandrixXmlError.CreateAt(xecInvalidUnicode, 'Invalid UTF-8 byte sequence', 0, 0, Bad);
+  N := Count;
+  I := 0;
+  while (I < N) and (FPrefixes[I] <> Prefix) do
+    Inc(I);
+  if I = N then
+  begin
+    SetLength(FUris, N + 1);
+    SetLength(FPrefixes, N + 1);
+    FPrefixes[N] := Prefix;
+  end;
+  FUris[I] := NamespaceUri;
+end;
+
+procedure TLandrixXmlFallbackNamespaces.Clear;
+begin
+  FPrefixes := nil;
+  FUris := nil;
+end;
+
+function TLandrixXmlFallbackNamespaces.Count: Integer;
+begin
+  Result := Integer(Length(FPrefixes));
+end;
+
+function TLandrixXmlFallbackNamespaces.Prefix(Index: Integer): TLandrixXmlUtf8;
+begin
+  Result := FPrefixes[Index];
+end;
+
+function TLandrixXmlFallbackNamespaces.NamespaceUri(Index: Integer): TLandrixXmlUtf8;
+begin
+  Result := FUris[Index];
+end;
+
 { --- TLandrixXmlReader: setup ---------------------------------------------- }
 
 constructor TLandrixXmlReader.Create;
@@ -476,12 +565,14 @@ begin
   inherited Create;
   FInput := TLandrixXmlInput.Create;
   FScratch := TLandrixXmlBuffer.Create;
+  FFallbacks := TLandrixXmlFallbackNamespaces.Create;
   FMaxDepth := LandrixXmlDefaultMaxDepth;
   Restart;
 end;
 
 destructor TLandrixXmlReader.Destroy;
 begin
+  FFallbacks.Free;
   FScratch.Free;
   FInput.Free;
   inherited Destroy;
@@ -494,9 +585,29 @@ begin
   FMaxDepth := Value;
 end;
 
-procedure TLandrixXmlReader.Restart;
+procedure TLandrixXmlReader.AddFallbackNamespace(const Prefix, NamespaceUri: TLandrixXmlUtf8);
+begin
+  FFallbacks.Add(Prefix, NamespaceUri);
+end;
+
+procedure TLandrixXmlReader.ClearFallbackNamespaces;
+begin
+  FFallbacks.Clear;
+end;
+
+function TLandrixXmlReader.FallbackNamespaceUsed(const Prefix: TLandrixXmlUtf8): Boolean;
 var
   I: Integer;
+begin
+  Result := False;
+  for I := 0 to Integer(Length(FFallbackUsed)) - 1 do
+    if FFallbackUsed[I] and (FFallbackPrefixes[I] = Prefix) then
+      Result := True;
+end;
+
+procedure TLandrixXmlReader.Restart;
+var
+  I, N: Integer;
 begin
   for I := 1 to FBindingCount - 1 do
     FBindings[I].Uri := '';
@@ -532,6 +643,17 @@ begin
   for I := 0 to 15 do
     FUriSlots[I] := -1;
   PushBinding('xml', 3, LandrixXmlNamespaceXml);
+  { then the fallback namespaces: outside the root element, so that every
+    declaration of the document hides them }
+  N := FFallbacks.Count;
+  SetLength(FFallbackPrefixes, N);
+  SetLength(FFallbackUsed, N);
+  for I := 0 to N - 1 do
+  begin
+    FFallbackPrefixes[I] := FFallbacks.Prefix(I);
+    FFallbackUsed[I] := False;
+    PushBinding(PAnsiChar(FFallbackPrefixes[I]), Length(FFallbackPrefixes[I]), FFallbacks.NamespaceUri(I));
+  end;
   FPendingEnd := False;
   FPendingPop := False;
   FHasDocType := False;
@@ -1290,6 +1412,13 @@ begin
   end;
 end;
 
+{ A binding a name or LookupNamespace uses. }
+procedure TLandrixXmlReader.NoteBinding(Binding: Integer);
+begin
+  if (Binding >= 1) and (Binding <= Length(FFallbackUsed)) then
+    FFallbackUsed[Binding - 1] := True;
+end;
+
 { The document's one string for this URI (each declaration hashes and
   compares its URI once). }
 function TLandrixXmlReader.SharedUri(const Uri: TLandrixXmlUtf8; out Hash: Cardinal): TLandrixXmlUtf8;
@@ -1488,6 +1617,7 @@ begin
     if B < 0 then
       Fail(xecNamespace, 'Undeclared namespace prefix "' + LandrixXmlEscapeForMessage(
         LandrixXmlSpanToUtf8(MakeSpan(E^.NameP, E^.ColonPos)), 40) + '"', E^.NameP);
+    NoteBinding(B);
   end
   else
     B := FindBinding(E^.NameP, 0);
@@ -1519,6 +1649,7 @@ begin
         Fail(xecNamespace, 'Undeclared namespace prefix "' + LandrixXmlEscapeForMessage(
           LandrixXmlSpanToUtf8(MakeSpan(FAttrs[I].NameP, FAttrs[I].ColonPos)), 40) + '"',
           FAttrs[I].NameP);
+      NoteBinding(B);
       FAttrs[I].NsP := PAnsiChar(FBindings[B].Uri);
       FAttrs[I].NsLen := Length(FBindings[B].Uri);
       FAttrs[I].NsHash := FBindings[B].UriHash;
@@ -2202,7 +2333,10 @@ begin
   B := FindBinding(PAnsiChar(Prefix), Length(Prefix));
   Result := B >= 0;
   if Result then
-    Uri := FBindings[B].Uri
+  begin
+    NoteBinding(B);
+    Uri := FBindings[B].Uri;
+  end
   else
     Uri := '';
   { an empty default namespace means "no default namespace" }

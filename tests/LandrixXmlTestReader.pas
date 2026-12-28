@@ -1011,6 +1011,75 @@ begin
   end;
 end;
 
+procedure TestFallbackNamespaces;
+var
+  Reader: TLandrixXmlReader;
+  Uri: TLandrixXmlUtf8;
+
+  procedure BadPair(const Prefix, NamespaceUri: string);
+  begin
+    try
+      Reader.AddFallbackNamespace(A(Prefix), A(NamespaceUri));
+      FailNotRaised('ELandrixXmlError for a bad fallback namespace');
+    except
+      on E: ELandrixXmlError do
+        CheckErrorCode(xecInvalidArgument, E.Code, 'bad fallback namespace');
+    end;
+  end;
+
+  procedure BadRead(const Xml, Name: string);
+  begin
+    Reader.LoadFromUtf8(A(Xml));
+    try
+      while Reader.Read do
+        ;
+      FailNotRaised('ELandrixXmlError for ' + Name);
+    except
+      on E: ELandrixXmlError do
+        CheckErrorCode(xecNamespace, E.Code, Name);
+    end;
+  end;
+
+begin
+  Reader := TLandrixXmlReader.Create;
+  try
+    BadPair('', 'urn:x');
+    BadPair('a:b', 'urn:x');
+    BadPair('1', 'urn:x');
+    BadPair('xml', 'urn:x');
+    BadPair('xmlns', 'urn:x');
+    BadPair('p', '');
+    BadPair('p', 'http://www.w3.org/2000/xmlns/');
+    Reader.AddFallbackNamespace(A('p'), A('urn:p'));
+    Reader.AddFallbackNamespace(A('q'), A('urn:p'));
+    Reader.LoadFromUtf8(A('<r><p:a p:x="1"/><p:b xmlns:p="urn:own"/><p:c/></r>'));
+    Reader.Read;
+    Check(not Reader.FallbackNamespaceUsed(A('p')), 'not used yet');
+    Reader.Read;
+    CheckEqualsUtf8(A('urn:p'), Reader.NamespaceUriUtf8, 'element');
+    CheckEqualsUtf8(A('urn:p'), Reader.AttributeNamespaceUriUtf8(0), 'attribute');
+    CheckEquals(1, Reader.AttributeCount, 'no declaration among the attributes');
+    Check(Reader.FallbackNamespaceUsed(A('p')), 'used');
+    Reader.Skip;
+    Reader.Read;
+    CheckEqualsUtf8(A('urn:own'), Reader.NamespaceUriUtf8, 'the declaration wins');
+    Reader.Skip;
+    Reader.Read;
+    CheckEqualsUtf8(A('urn:p'), Reader.NamespaceUriUtf8, 'fallback after the declaration');
+    Check(not Reader.FallbackNamespaceUsed(A('q')), 'q not used');
+    Check(Reader.LookupNamespace(A('q'), Uri), 'q is bound');
+    CheckEqualsUtf8(A('urn:p'), Uri, 'URI of q');
+    Check(Reader.FallbackNamespaceUsed(A('q')), 'q used by LookupNamespace');
+    BadRead('<r p:x="1" q:x="2"/>', 'expanded duplicate');
+    BadRead('<r><z:a/></r>', 'prefix without a fallback');
+    Reader.ClearFallbackNamespaces;
+    BadRead('<p:r/>', 'after ClearFallbackNamespaces');
+    Check(not Reader.FallbackNamespaceUsed(A('p')), 'nothing used');
+  finally
+    Reader.Free;
+  end;
+end;
+
 procedure TestManyAttributes;
 var
   Xml: TLandrixXmlUtf8;
@@ -1110,6 +1179,7 @@ begin
   RegisterTest('Reader.DefaultMaxDepth', TestDefaultMaxDepth);
   RegisterTest('Reader.DeepDocument', TestDefaultDepthIsIterative);
   RegisterTest('Reader.ErrorStateAndReuse', TestErrorStateAndReuse);
+  RegisterTest('Reader.FallbackNamespaces', TestFallbackNamespaces);
   RegisterTest('Reader.ManyAttributes', TestManyAttributes);
   RegisterTest('Reader.LargeDocument', TestLargeDocument);
 end;

@@ -25,7 +25,8 @@ Schematron and XSLT 3.0.
   output for attachments.
 - **DOM** (`TLandrixXmlDocument`) with search by namespace and local name,
   mixed content (GAEB long texts), line and column per node, and saving
-  through the writer.
+  through the writer; optionally with namespaces for prefixes a document
+  fails to declare.
 - **Conversion helpers** for `xs:decimal` (`Currency`, `Double`), integers,
   `xs:boolean`, `xs:date`, `xs:dateTime`, `xs:time`, the CII date formats
   102 and 610, and base64 – all independent of locale settings.
@@ -241,6 +242,41 @@ end;
 
 `AddElement('prefix:name')` resolves the prefix through the declarations in
 scope; `AddElement(Uri, Prefix, LocalName)` declares it where needed.
+
+### Loading a document with missing namespace declarations
+
+A prefix without a declaration (`<cbc:ID>` and no `xmlns:cbc` anywhere) is
+an error (`xecNamespace`). Where the sender cannot be changed, give the
+namespaces of the format before loading:
+
+```pascal
+Doc := TLandrixXmlDocument.Create;
+try
+  Doc.AddFallbackNamespace('cac', NsCac);
+  Doc.AddFallbackNamespace('cbc', NsCbc);
+  Doc.LoadFromFile('invoice.xml');
+finally
+  Doc.Free;
+end;
+```
+
+A fallback namespace is used only where the document has no declaration for
+the prefix in scope; other undeclared prefixes of element and attribute
+names stay an error. The root
+element gets a declaration for each one that a name or the value of an
+`xsi:type` attribute needs, so a saved document is complete; a prefix that
+occurs in other values only (an XPath expression in an attribute) is not
+seen. The namespaces are kept for later loads until
+`ClearFallbackNamespaces`.
+
+`TLandrixXmlReader` has the same two methods; there the prefix is bound,
+but no attribute shows a declaration, and `FallbackNamespaceUsed` tells
+whether a name read so far or a call of `LookupNamespace` was resolved
+with it. `AppendFromReader` declares the prefixes of names on the new
+element, not one that only an `xsi:type` value uses. A reader set up this way also works for
+`TLandrixXmlXsdValidator.ValidateReader`. For XPath and Schematron load the
+document with the DOM: a tree read directly from such a reader does not
+record the added declarations.
 
 ### Validating with an XML Schema
 

@@ -9,6 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `TLandrixXmlDocument` and `TLandrixXmlReader`: `AddFallbackNamespace`
+  and `ClearFallbackNamespaces`, for documents that use prefixes without
+  declaring them. A prefix given there is bound to its namespace where the
+  document has no declaration for it, and the DOM adds the declaration to
+  the root element; without it the prefix is an error as before.
+  `TLandrixXmlReader.FallbackNamespaceUsed` tells whether one was used.
 - XPath: the namespace axis (`namespace::`) and the kind test
   `namespace-node()`, in both profiles; the axis was the static error
   `XPST0010`, the kind test `XPST0003`. The operators and functions on
