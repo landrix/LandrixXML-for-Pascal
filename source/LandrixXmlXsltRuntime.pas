@@ -1661,7 +1661,8 @@ begin
     end;
     if FDepth = 0 then
     begin
-      { as for a function item in a final result tree }
+      { as for a function item in a final result tree (Saxon difference:
+        result-document-attribute) }
       if FFinalTree then
         raise ELandrixXmlXPathError.CreateXPath('SENR0001', 'an attribute without an element cannot be serialized');
       raise ELandrixXmlXPathError.CreateXPath('XTDE0420', 'an attribute without an element');
@@ -6647,6 +6648,8 @@ begin
         Fail(Instr, 'XTDE0555', 'no template rule of the mode matches the namespace node (on-no-match="fail")');
       xnmDeepCopy, xnmShallowCopy:
         CopyNode(Focus.Node, R);
+    else
+      { nothing }
     end;
     Exit;
   end;

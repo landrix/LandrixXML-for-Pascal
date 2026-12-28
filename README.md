@@ -2066,6 +2066,21 @@ without such a comment and on a comment without an entry.
   20.2.2); Saxon gives them first (case
   `tests/data/xslt/namespace-key-variable`, our result in its `.ours`
   file) (mark `namespace-key-order`).
+- A pattern with the axis `self`, `descendant` or `descendant-or-self`
+  matches the nodes that `root(.)//(EE)` selects, `EE` being the pattern
+  as an expression (XSLT 3.0 section 5.5.3). So `self::attribute()` and
+  `descendant-or-self::node()` match an attribute only if it has no
+  parent (and `node()` a namespace node likewise), `self::node()` matches
+  those too, `descendant::node()` no node without a parent, and
+  `//self::document-node()` the document node; in Saxon each of these is
+  different (case `tests/data/xslt/pattern-other-axes`, our result in its
+  `.ours` file) (mark `pattern-other-axes`).
+- An attribute at the top of a result document that is serialized with
+  the `xml` method is `SENR0001`, an error of the sequence normalization
+  (XSLT 3.0 sections 2.3.6.1 and 25.1); where it is written in the
+  `xsl:result-document`, Saxon raises `XTDE0420` (case
+  `tests/data/xslt/err-result-document-attribute`, our result in its
+  `.ours` file) (mark `result-document-attribute`).
 
 - A partial application of a focus-dependent function (`lang(?)`,
   XPath in XSLT and in the `xppSaxon` profile) takes the focus where the

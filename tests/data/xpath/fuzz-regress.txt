@@ -190,3 +190,7 @@ xs:string c
 # contains(substring(local-name((//*[@k])[1]), 1e1), substring-after(substring-before(name(/*), ''), substring-before('Hello World', 'Hello World')))
 xs:boolean false
 = known saxon-contains-substring-before
+
+# (((//text())/..)/node())[ceiling(7)]
+node text - in
+= known saxon-order-after-parent

@@ -108,3 +108,5 @@ saxon-map-function-type ^\(map \{ [^{}]* : abs\(min\(\(\)\)\) \} instance of fun
 saxon-contains-substring-before ^contains\(replace\(string\(0\),\ '\[a\-c\]\+',\ '\$1'\),\ string\(substring\-before\('\ x\ \ y\ ',\ ''\)\)\)$	^xs:boolean true \|\| xs:boolean false$
 # the zero-length string of that substring-before() inside substring-after()
 saxon-contains-substring-before ^contains\(substring\(local-name\(\(//\*\[@k\]\)\[1\]\), 1e1\), substring-after\(substring-before\(name\(/\*\), ''\), substring-before\('Hello World', 'Hello World'\)\)\)$	^xs:boolean true \|\| xs:boolean false$
+# saxon-order-after-parent above under a position: another node there
+saxon-order-after-parent ^\(\(\(//text\(\)\)/\.\.\)/node\(\)\)\[ceiling\(7\)\]$	^node text -  tail \|\| node text - in$

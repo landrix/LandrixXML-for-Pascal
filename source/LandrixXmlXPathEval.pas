@@ -6204,6 +6204,9 @@ var
                 if (X < LandrixXmlXPathNamespaceBase) or not Alike and (ParentOf(X) <> C) then
                   Exit;
               end;
+            { an attribute or namespace node with a parent is no descendant,
+              and a node is none of itself (Saxon difference:
+              pattern-other-axes) }
             xaxDescendant:
               if IsAttribute or (C = X) then
                 Exit;

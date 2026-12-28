@@ -1,0 +1,42 @@
+<out>
+   <p match="self::attribute()">
+      <alone>1000</alone>
+      <below>00000</below>
+   </p>
+   <p match="descendant-or-self::attribute()">
+      <alone>1000</alone>
+      <below>00000</below>
+   </p>
+   <p match="//self::attribute()">
+      <alone>0000</alone>
+      <below>00000</below>
+   </p>
+   <p match="descendant-or-self::node()">
+      <alone>1111</alone>
+      <below>11001</below>
+   </p>
+   <p match="//self::node()">
+      <alone>0000</alone>
+      <below>11001</below>
+   </p>
+   <p match="u/descendant-or-self::node()">
+      <alone>0001</alone>
+      <below>01001</below>
+   </p>
+   <p match="self::node()">
+      <alone>1111</alone>
+      <below>11001</below>
+   </p>
+   <p match="descendant::node()">
+      <alone>0000</alone>
+      <below>01001</below>
+   </p>
+   <p match="descendant::u">
+      <alone>0000</alone>
+      <below>01000</below>
+   </p>
+   <p match="//self::document-node()">
+      <alone>0000</alone>
+      <below>10000</below>
+   </p>
+</out>
