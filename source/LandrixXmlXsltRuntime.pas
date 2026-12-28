@@ -1902,7 +1902,8 @@ end;
 procedure TSequenceReceiver.NamespaceNode(const Prefix, Uri: TLandrixXmlUtf8);
 begin
   if FInner = nil then
-    raise ELandrixXmlError.CreateCode(xecUnsupported, 'XSLT: a namespace node in a sequence is not supported');
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
+      'a namespace node in a sequence is not supported', 0, 0);
   FInner.NamespaceNode(Prefix, Uri);
 end;
 
@@ -3874,13 +3875,17 @@ var
   { False: an item that may hold nodes inside }
   function Mark(const V: TLandrixXmlXPathSequence; From: Integer): Boolean;
   var
-    K, Lo, Hi, M: Integer;
+    K, Lo, Hi, M, Node: Integer;
   begin
     Result := True;
     for K := From to V.Count - 1 do
       if V.Items[K].Kind = xikNode then
       begin
-        if V.Items[K].Node < Low0 then
+        Node := V.Items[K].Node;
+        { a namespace node holds the tree of its parent (-1: none) }
+        if FEvaluator.IsNamespaceNode(Node) then
+          Node := FEvaluator.NamespaceParent(Node);
+        if Node < Low0 then
           Continue;
         { the last tree whose first node is not after it }
         Lo := Start;
@@ -3888,7 +3893,7 @@ var
         while Lo < Hi do
         begin
           M := Lo + (Hi - Lo + 1) div 2;
-          if FTreeNodes[M] <= V.Items[K].Node then
+          if FTreeNodes[M] <= Node then
             Lo := M
           else
             Hi := M - 1;
@@ -4579,7 +4584,7 @@ begin
       Continue;
     end;
     IsText := False;
-    if S.Items[I].Kind = xikNode then
+    if (S.Items[I].Kind = xikNode) and not FEvaluator.IsNamespaceNode(S.Items[I].Node) then
     begin
       T := FEvaluator.TreeOfNode(S.Items[I].Node, B);
       IsText := T.Kind[S.Items[I].Node - B] = xnkText;
@@ -9362,7 +9367,7 @@ begin
     on E: ELandrixXmlXsltError do
       raise;
     on E: ELandrixXmlXPathError do
-      Fail(Instr, E.XPathCode, System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt));
+      Located(Instr, E);
   end;
 end;
 
@@ -10283,12 +10288,26 @@ end;
 { An id as Saxon makes them: "d", the number of the tree, then a letter
   for the kind (e element, t text, c comment, p processing instruction)
   and the number of the node among the nodes that are no attributes; an
-  attribute: its element's id, "a" and its position. }
+  attribute: its element's id, "a" and its position; a namespace node:
+  its element's id, "n" and its place (tests/data/xslt/namespace-axis). }
 function TRun.GenerateId(Node: Integer): TLandrixXmlUtf8;
 var
   T: TLandrixXmlXPathTree;
   B, I, J, K, N, Owner: Integer;
 begin
+  if FEvaluator.IsNamespaceNode(Node) then
+  begin
+    { without a parent: its number }
+    Result := '';
+    K := Node;
+    if FEvaluator.NamespaceParent(Node) >= 0 then
+    begin
+      Result := GenerateId(FEvaluator.NamespaceParent(Node));
+      K := FEvaluator.NamespacePosition(Node);
+    end;
+    Result := Result + 'n' + LandrixXmlStringToUtf8(IntToStr(K));
+    Exit;
+  end;
   T := FEvaluator.TreeOfNode(Node, B);
   N := FEvaluator.TreeNumber(Node);
   Result := 'd' + LandrixXmlStringToUtf8(IntToStr(N + 1));
@@ -10628,6 +10647,9 @@ begin
     if Focus.Node < 0 then
       raise ELandrixXmlXPathError.CreateXPath('XTDE1270', 'key(): the context item is no node');
     Top := Focus.Node;
+    { the document of a namespace node is that of its parent }
+    if FEvaluator.IsNamespaceNode(Top) and (FEvaluator.NamespaceParent(Top) >= 0) then
+      Top := FEvaluator.NamespaceParent(Top);
   end;
   T := FEvaluator.TreeOfNode(Top, B);
   Root := Top - B;

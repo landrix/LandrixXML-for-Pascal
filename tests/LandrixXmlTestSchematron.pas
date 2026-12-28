@@ -960,6 +960,60 @@ begin
   end;
 end;
 
+{ The namespace axis in a test, a let and a message; namespace nodes as
+  the context of a rule are not supported }
+procedure TestNamespaceAxis;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Tree: TLandrixXmlXPathTree;
+  S: string;
+  I: Integer;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Rules := nil;
+  V := nil;
+  try
+    Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p" xmlns:q="urn:q"/>'));
+    Rules := SmallRules('<pattern id="A"><rule context="p:r" id="" line="1"><let name="n" value="namespace::q"/>' +
+      '<assert id="A1" flag="fatal" role="" test="namespace::*[. = ''urn:q'']" line="2"><text>a</text></assert>' +
+      '<report id="A2" flag="fatal" role="" test="$n = ''urn:q''" line="3"><value-of select="$n/name()"/>' +
+      '<text>: </text><value-of select="namespace::*"/></report></rule></pattern>');
+    V := TLandrixXmlSchematronValidator.Create(Rules);
+    V.ValidateTree(Tree);
+    S := '';
+    for I := 0 to V.ResultCount - 1 do
+      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' ' +
+        LandrixXmlUtf8ToString(V.Results[I].Message) + ' / ';
+    CheckEqualsStr('A2  q: urn:p urn:q http://www.w3.org/XML/1998/namespace / ', S, 'results');
+    FreeAndNil(V);
+    FreeAndNil(Rules);
+    Rules := SmallRules('<let name="n" value="/*/namespace::q" line="1"/><pattern id="A">' +
+      '<rule context="$n" id="" line="2"><report id="A1" flag="fatal" role="" test="true()" line="3"/>' +
+      '</rule></pattern>');
+    V := TLandrixXmlSchematronValidator.Create(Rules);
+    S := 'none';
+    try
+      V.ValidateTree(Tree);
+    except
+      on E: ELandrixXmlError do
+        if E.Code = xecUnsupported then
+          S := 'unsupported'
+        else
+          S := E.Message;
+    end;
+    CheckEqualsStr('unsupported', S, 'a namespace node as the context of a rule');
+    CheckLoadError('<pattern id="A"><rule context="namespace::q" id="" line="2"/></pattern>', xecUnsupported,
+      'a rule context on the namespace axis');
+    CheckLoadError('<pattern id="A"><rule context="self::namespace-node()" id="" line="2"/></pattern>', xecUnsupported,
+      'a rule context for namespace nodes');
+  finally
+    V.Free;
+    Rules.Free;
+    Tree.Free;
+  end;
+end;
+
 { Maps, arrays and the JSON functions in rules: a rule context with a
   lookup in parsed JSON, a global let holding a map, a rule function
   with an array parameter and a map result, lets, tests and messages; an
@@ -1778,6 +1832,7 @@ begin
   RegisterTest('Schematron.ReviewEdges', TestReviewEdges);
   RegisterTest('Schematron.FunctionItems', TestFunctionItems);
   RegisterTest('Schematron.MapsArrays', TestMapsArrays);
+  RegisterTest('Schematron.NamespaceAxis', TestNamespaceAxis);
   RegisterTest('Schematron.ContextErrors', TestContextErrors);
   RegisterTest('Schematron.CompilerDocuments', TestCompilerDocuments);
   RegisterTest('Schematron.Svrl', TestSvrl);

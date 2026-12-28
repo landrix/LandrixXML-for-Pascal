@@ -12,6 +12,7 @@
  *   # EXPRESSION
  *   TYPE VALUE          one line per atomic item (xs:integer 3)
  *   node LOCATION       one line per node, location as SchXslt writes it
+ *                       (a namespace node: namespace::PREFIX)
  *   map, array, function  one line per map, array or other function item
  *   map(*) FORM, array(*) FORM  with "nodes value": a map or array with
  *                       its content in the normal form of tools/xdmform.py
@@ -287,6 +288,10 @@ public class XPathOracle {
                     break;
                 case PROCESSING_INSTRUCTION:
                     seg = "processing-instruction(\"" + cur.getNodeName().getLocalName() + "\")[" + position(cur) + "]";
+                    break;
+                case NAMESPACE:
+                    // the prefix, nothing after :: for the default namespace
+                    seg = "namespace::" + (cur.getNodeName() == null ? "" : cur.getNodeName().getLocalName());
                     break;
                 default:
                     seg = "";

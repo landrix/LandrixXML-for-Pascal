@@ -850,8 +850,10 @@ var
 
   { whether a rule context is made as an XSLT pattern is: paths, their
     unions and predicates, the axes of a pattern (an expression of another
-    kind, such as "a or b", has no nodes, so its rule would never fire) }
-  function IsPattern(Expr: TLandrixXmlXPathExpression; Index: Integer): Boolean;
+    kind, such as "a or b", has no nodes, so its rule would never fire);
+    a step for namespace nodes, which are not supported as a context,
+    raises xecUnsupported }
+  function IsPattern(Expr: TLandrixXmlXPathExpression; Index: Integer; const SourceLine: string): Boolean;
   var
     N: TLandrixXmlXPathAstNode;
     J: Integer;
@@ -861,17 +863,22 @@ var
       xakRoot, xakContextItem, xakVariable:
         Result := True;
       xakStep:
-        Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+        begin
+          if (N.Axis = xaxNamespace) or (N.NodeTest = xntKindTest) and (N.SequenceType.KindTest = xktNamespace) then
+            raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + SourceLine +
+              ': namespace nodes in a rule context are not supported');
+          Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+        end;
       xakFunction:
         Result := (N.Op = Ord(xfnId)) or (N.Op = Ord(xfnElementWithId)) or (N.Op = Ord(xfnRoot)) or
           (N.Op = Ord(xfnDoc));
       xakFilter:
-        Result := IsPattern(Expr, N.Children[0]);
+        Result := IsPattern(Expr, N.Children[0], SourceLine);
       xakPath, xakUnion:
         begin
           Result := True;
           for J := 0 to Integer(Length(N.Children)) - 1 do
-            if not IsPattern(Expr, N.Children[J]) then
+            if not IsPattern(Expr, N.Children[J], SourceLine) then
               Result := False;
         end;
     else
@@ -1319,7 +1326,7 @@ begin
               if UsesSetOperator(Rule.Context, Rule.Context.Root) then
                 raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Rule.SourceLine +
                   ': intersect and except in a rule context are not supported');
-              if not IsPattern(Rule.Context, Rule.Context.Root) then
+              if not IsPattern(Rule.Context, Rule.Context.Root, Rule.SourceLine) then
                 raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'XTSE0340', 'Schematron rules: ' +
                   Rule.SourceLine + ': the rule context "' + LandrixXmlEscapeForMessage(Rule.ContextText, 60) +
                   '" is not an XSLT pattern', 0, 0);
@@ -1619,7 +1626,7 @@ var
         Continue;
       end;
       IsText := False;
-      if S.Items[J].Kind = xikNode then
+      if (S.Items[J].Kind = xikNode) and not E.IsNamespaceNode(S.Items[J].Node) then
       begin
         T := E.TreeOfNode(S.Items[J].Node, B);
         IsText := T.Kind[S.Items[J].Node - B] = xnkText;
@@ -1703,7 +1710,10 @@ begin
         { only nodes of the document match (not of embedded documents);
           the rules come last to first, so each node's list is in order }
         for K := 0 to Nodes.Count - 1 do
-          if (Nodes.Items[K].Kind = xikNode) and (Nodes.Items[K].Node < Tree.Count) then
+          if (Nodes.Items[K].Kind = xikNode) and E.IsNamespaceNode(Nodes.Items[K].Node) then
+            raise ELandrixXmlError.CreateCode(xecUnsupported,
+              'Schematron: a namespace node as the context of a rule is not supported')
+          else if (Nodes.Items[K].Kind = xikNode) and (Nodes.Items[K].Node < Tree.Count) then
           begin
             if LinkCount = Length(LinkRule) then
             begin

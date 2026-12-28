@@ -1,0 +1,232 @@
+ns xs http://www.w3.org/2001/XMLSchema
+ns map http://www.w3.org/2005/xpath-functions/map
+ns array http://www.w3.org/2005/xpath-functions/array
+ns o http://www.w3.org/2010/xslt-xquery-serialization
+ns d urn:d
+ns p urn:p
+ns b urn:b
+expr /*/namespace::*
+expr //p:e/namespace::*
+expr //p:f/namespace::*
+expr //h/namespace::*
+expr //d:g/namespace::*
+expr //p:e/namespace::*/name()
+expr //p:e/namespace::*/string()
+expr //namespace::*
+expr count(//namespace::*)
+expr count(//namespace::node())
+expr count(//namespace::namespace-node())
+expr count(//namespace-node())
+expr //p:e/namespace-node()
+expr count(//p:e/node())
+expr count(//p:e/child::namespace-node())
+expr count(//p:e/@namespace-node())
+expr count(//p:e/namespace::element())
+expr count(//p:e/namespace::attribute())
+expr count(//p:e/namespace::text())
+expr count(//p:e/namespace::comment())
+expr count(//p:e/namespace::processing-instruction())
+expr count(//p:e/namespace::document-node())
+expr //p:e/namespace::b
+expr string(//p:e/namespace::b)
+expr string(//p:e/namespace::nope)
+expr string(//p:e/namespace::xml)
+expr count(//p:e/namespace::xmlns)
+expr count(//p:e/namespace::p:b)
+expr count(//p:e/namespace::p:*)
+expr //p:e/namespace::*:b
+expr //p:e/namespace::Q{}b
+expr count(//p:e/namespace::Q{urn:p}b)
+expr //p:e/namespace::Q{}*
+expr count(//p:e/namespace::u:b)
+expr //p:e/namespace::*[name()='']
+expr //p:e/namespace::*[name()='b']
+expr //p:e/namespace::*['b' = name()]
+expr //p:e/namespace::*[name() != 'xml']
+expr //p:e/namespace::*[local-name()='p']
+expr //p:e/namespace::*[.='urn:q']
+expr //p:e/namespace::*[1]
+expr //p:e/namespace::*[2]
+expr //p:e/namespace::*[last()]
+expr //p:e/namespace::*[position() = last()]
+expr //p:e/namespace::*[position() > 2]
+expr //p:e/namespace::*[position() < 3][2]
+expr (//p:e/namespace::*)[3]
+expr (//namespace::p)[last()]
+expr //*[namespace::p]
+expr //*[namespace::b = 'urn:b2']
+expr count(/namespace::*)
+expr count(//@*/namespace::*)
+expr count(//text()/namespace::*)
+expr count(//namespace::*/namespace::*)
+expr //p:e/namespace::b is //p:e/namespace::b
+expr //p:e/namespace::b is (//p:e/namespace::*)[name()='b']
+expr //p:e/namespace::b is //p:f/namespace::b
+expr //p:e/namespace::b << //p:e/namespace::p
+expr //p:e/namespace::Q << //p:e/namespace::b
+expr //p:e/namespace::xml >> //p:e/namespace::z
+expr //p:e/namespace::*[name()=''] << //p:e/namespace::Q
+expr //p:e/namespace::b >> //p:e
+expr //p:e/namespace::b << //p:e/@a
+expr //p:e/namespace::b >> /*/comment()
+expr //p:e/namespace::b << //p:f/namespace::b
+expr //p:e/namespace::b >> //p:e/text()
+expr (//p:e/node() | //p:e/@* | //p:e/namespace::b | //p:e | //p:e/namespace::p | /*)
+expr (//p:f/namespace::* , //p:e/namespace::*) / .
+expr count(//p:e/namespace::p | //p:e/namespace::*)
+expr (//p:e, //p:e/namespace::p) intersect (//p:e/namespace::*, /)
+expr (//p:e, //p:e/namespace::*, //p:e/@a) except (//p:e/namespace::b, //p:e/namespace::xml)
+expr reverse(//p:e/namespace::*) / .
+expr //p:e/namespace::b/..
+expr //p:e/namespace::b/parent::node()
+expr //p:e/namespace::b/parent::d:x
+expr //p:f/namespace::p/ancestor::node()
+expr //p:f/namespace::p/ancestor::*[1]
+expr //p:f/namespace::p/ancestor-or-self::node()
+expr //p:f/namespace::p/ancestor-or-self::node()[1]
+expr //p:f/namespace::p/ancestor-or-self::*
+expr //p:e/namespace::b/self::node()
+expr //p:e/namespace::b/self::namespace-node()
+expr count(//p:e/namespace::b/self::*)
+expr count(//p:e/namespace::b/self::b)
+expr count(//p:e/namespace::b/self::attribute())
+expr //p:e/namespace::b/descendant-or-self::node()
+expr count(//p:e/namespace::b/descendant::node())
+expr count(//p:e/namespace::b/child::node())
+expr count(//p:e/namespace::b/node())
+expr count(//p:e/namespace::b/@*)
+expr count(//p:e/namespace::b/@a)
+expr count(//p:e/namespace::b/following-sibling::node())
+expr count(//p:e/namespace::b/preceding-sibling::node())
+expr count(//p:e/namespace::*/following-sibling::*[last()])
+expr //p:e/namespace::b/following::node()
+expr //p:f/namespace::b/following::node()
+expr //p:f/namespace::b/following::node()[1]
+expr //d:g[1]/namespace::b/preceding::node()
+expr //d:g[1]/namespace::b/preceding::node()[1]
+expr //namespace::b/following::node()
+expr //namespace::b/preceding::node()
+expr //namespace::*/..
+expr //p:e/namespace::b//.
+expr //p:e/namespace::b/root()
+expr //p:e/namespace::b/root() is /
+expr //p:e/namespace::b/(/)
+expr //p:e/namespace::b/name(/*)
+expr name(//p:e/namespace::b)
+expr local-name(//p:e/namespace::b)
+expr '(' || namespace-uri(//p:e/namespace::b) || ')'
+expr node-name(//p:e/namespace::b)
+expr namespace-uri-from-QName(node-name(//p:e/namespace::b))
+expr prefix-from-QName(node-name(//p:e/namespace::b))
+expr node-name(//p:e/namespace::*[name()=''])
+expr name(//p:e/namespace::*[name()=''])
+expr local-name(//p:e/namespace::*[name()=''])
+expr data(//p:e/namespace::b)
+expr data(//p:e/namespace::b) instance of xs:string
+expr //p:e/namespace::b/data()
+expr //p:e/namespace::b/string-length()
+expr string-join(//p:e/namespace::*, '|')
+expr //p:e/namespace::b = 'urn:b2'
+expr //p:e/namespace::b eq 'urn:b2'
+expr //p:e/namespace::b eq xs:anyURI('urn:b2')
+expr //p:e/namespace::b + 1
+expr boolean(//p:e/namespace::b)
+expr not(//p:e/namespace::nope)
+expr exists(//p:e/namespace::b)
+expr if (//p:e/namespace::b) then 1 else 2
+expr path(//p:e/namespace::b)
+expr path(//p:f/namespace::p)
+expr path(//p:e/namespace::xml)
+expr path(//p:e/namespace::*[name()=''])
+expr path(//d:g/namespace::é)
+expr base-uri(//p:e/namespace::b)
+expr base-uri(//d:g[1]/namespace::b)
+expr //d:g[1]/base-uri()
+expr document-uri(//p:e/namespace::b)
+expr nilled(//p:e/namespace::b)
+expr has-children(//p:e/namespace::b)
+expr lang('de', //p:e/namespace::b)
+expr lang('en', //p:e/namespace::b)
+expr //p:e/namespace::b[lang('de')]
+expr count(id('x', //p:e/namespace::b))
+expr deep-equal(//p:e/namespace::b, //p:f/namespace::b)
+expr deep-equal(//p:e/namespace::b, /*/namespace::b)
+expr deep-equal(//p:e/namespace::b, //p:e/namespace::p)
+expr deep-equal(//p:e/namespace::b, 'urn:b2')
+expr deep-equal(//p:e/namespace::b, //p:e/@a)
+expr deep-equal(//p:e/namespace::b, //p:e)
+expr deep-equal(//p:e/namespace::*, //p:e/namespace::*)
+expr deep-equal([//p:e/namespace::b], [//p:f/namespace::b])
+expr //p:e/namespace::b instance of namespace-node()
+expr //p:e/namespace::b instance of node()
+expr //p:e/namespace::b instance of item()
+expr //p:e/namespace::b instance of attribute()
+expr //p:e/namespace::b instance of element()
+expr //p:e/namespace::b instance of document-node()
+expr //p:e/namespace::b instance of text()
+expr //p:e/namespace::b instance of xs:string
+expr //p:e/namespace::* instance of namespace-node()+
+expr //p:e/@a instance of namespace-node()
+expr //p:e instance of namespace-node()
+expr (/) instance of namespace-node()
+expr //p:e/namespace::b treat as namespace-node()
+expr //p:e treat as namespace-node()
+expr function($n as namespace-node()) as xs:string { name($n) }(//p:e/namespace::b)
+expr function($n as namespace-node()) as xs:string { name($n) }(//p:e/@a)
+expr function($n as element()) as xs:string { name($n) }(//p:e/namespace::b)
+expr (function($n as namespace-node()) { 1 }) instance of function(node()) as item()*
+expr (function($n as node()) { 1 }) instance of function(namespace-node()) as item()*
+expr in-scope-prefixes(//p:e/namespace::b)
+expr innermost((//p:e, //p:e/namespace::b, //p:e/@a))
+expr innermost((/*, //p:e/namespace::b, //p:f))
+expr innermost((//p:f, //p:e/namespace::b))
+expr innermost(//namespace::p)
+expr outermost((//p:e/namespace::b, //p:e/@a))
+expr outermost((//p:e/namespace::b, //p:e, //p:f/namespace::p))
+expr outermost((//p:e/namespace::b, //p:f, //p:f/namespace::p, //h))
+expr outermost(//namespace::p)
+expr sort(//p:e/namespace::*)
+expr sort(//p:e/namespace::*, (), function($n) { name($n) })
+expr for $n in //p:e/namespace::* return concat(name($n), '=', $n)
+expr //p:e/namespace::* ! name()
+expr let $n := //p:e/namespace::b return ($n/.., $n, $n is //p:e/namespace::b)
+expr some $n in //namespace::* satisfies $n = 'urn:e'
+expr every $n in //namespace::* satisfies name($n) != ''
+expr distinct-values(//namespace::*)
+expr distinct-values(//namespace::*/name())
+expr index-of(//p:e/namespace::*, 'urn:b2')
+expr insert-before(//p:e/namespace::b, 1, //p:e)
+expr remove(//p:e/namespace::*, 1)
+expr subsequence(//p:e/namespace::*, 2, 2)
+expr head(//p:e/namespace::*)
+expr filter(//p:e/namespace::*, function($n) { $n = 'urn:q' })
+expr map { 'n' : //p:e/namespace::b } ? n
+expr map { 'n' : //p:e/namespace::b } ? n / ..
+expr map { //p:e/namespace::b : 1 } ? ('urn:b2')
+expr map:keys(map { //p:e/namespace::b : 1 }) instance of xs:string
+expr [ //p:e/namespace::*, 1 ] ? 1
+expr array:flatten([ //p:e/namespace::b, [ //p:e/namespace::p ] ]) / ..
+expr map:merge(//p:e/namespace::* ! map:entry(name(), string())) ? Q
+expr serialize(//p:e/namespace::b)
+expr serialize([ //p:e/namespace::b ])
+expr serialize(//p:e/namespace::b, map { 'method' : 'text' })
+expr serialize(//p:e/namespace::b, map { 'method' : 'json' })
+expr serialize(//p:e/namespace::b, map { 'method' : 'adaptive' })
+expr serialize(//p:e/namespace::*[name()=''], map { 'method' : 'adaptive' })
+expr serialize(//p:e/namespace::*, map { 'method' : 'adaptive' })
+expr serialize([ //p:e/namespace::b, map { 'k' : //p:e/namespace::p } ], map { 'method' : 'adaptive' })
+expr serialize(1, //p:e/namespace::b)
+expr number(//p:e/namespace::b)
+expr //p:e/namespace::b/1
+expr //p:e/namespace::b/(1, .)
+expr namespace::*
+expr /namespace::xml
+expr namespace-node()
+expr namespace-node(1)
+expr namespace::namespace-node(b)
+expr //p:e/namespace::b cast as xs:anyURI
+expr xs:string(//p:e/namespace::b)
+expr tokenize(//p:e/namespace::b, ':')
+expr //d:g/namespace::*[name() = 'é']/..
+expr resolve-QName('b:x', //p:e/namespace::b)
+expr max(//p:e/namespace::*)

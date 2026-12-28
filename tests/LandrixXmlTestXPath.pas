@@ -29,7 +29,7 @@ uses
 const
   AxisText: array[TLandrixXmlXPathAxis] of string = ('child', 'descendant', 'attribute', 'self',
     'descendant-or-self', 'following-sibling', 'parent', 'ancestor', 'preceding-sibling', 'preceding',
-    'ancestor-or-self', 'following');
+    'ancestor-or-self', 'following', 'namespace');
   CompareText: array[TLandrixXmlXPathCompare] of string = ('eq', 'ne', 'lt', 'le', 'gt', 'ge');
   ArithText: array[TLandrixXmlXPathArithmetic] of string = ('+', '-', '*', 'div', 'idiv', 'mod');
 
@@ -276,6 +276,8 @@ begin
   CheckParse('element(*, xs:untyped?)', 'child::element(*, xs:untyped?)');
   CheckParse('attribute(x)', 'attribute::attribute(x)');
   CheckParse('attribute(*)', 'attribute::attribute()');
+  CheckParse('namespace::x', 'namespace::{}x');
+  CheckParse('namespace::*', 'namespace::*');
   CheckParse('self::document-node(element(a))', 'self::document-node(element(a))');
   CheckParse('cac:TaxCategory[cbc:ID = ''S''][1]',
     'child::{urn:cac}TaxCategory[(=eq child::{urn:cbc}ID "S")][1]');
@@ -356,7 +358,7 @@ begin
   SetUpContext;
   CheckError('a +', 'XPST0003');
   CheckError('(a', 'XPST0003');
-  CheckError('namespace::a', 'XPST0010');
+  CheckError('namespace-node(1)', 'XPST0017');
   { edges from the review }
   CheckError('.5div 2', 'XPST0003');
   CheckError('1 cast as xs:*', 'XPST0003');

@@ -172,3 +172,11 @@ xs:string \x5CuD83D\x5CuDE00x
 # (map { 'a' : (), 1 : @n } instance of function(xs:integer) as xs:anyAtomicType*)
 xs:boolean false
 = known saxon-map-function-type
+
+# (map { 'a' : (), 1 : abs(min(())) } instance of function(xs:string) as xs:integer?)
+xs:boolean false
+= known saxon-map-function-type
+
+# contains(replace(string(0), '[a-c]+', '$1'), string(substring-before(' x  y ', '')))
+xs:boolean false
+= known saxon-contains-substring-before

@@ -18,7 +18,8 @@ initial template or mode, an initial function or a match selection starts
 with xsl:initial-template. An
 implementation-defined on-multiple-match only as "recover" (the last
 matching rule, as Saxon); no optional feature that is
-not provided (streaming, schema awareness, XML 1.1, the namespace axis,
+not provided (streaming, schema awareness, XML 1.1, namespace_axis:
+the instructions and patterns do not support namespace nodes yet,
 DTD processing, the xml-stylesheet processing instruction); no other implementation-defined dependency
 except the Unicode version and HTML 5 as the default
 (enable_assertions: the helper enables xsl:assert, or leaves it
@@ -57,8 +58,8 @@ itself with $result bound to the items (a result with nodes at its top
 cannot be checked: fail; no case with one of these assertions has one).
 The others (messages, warnings, typed results of other entry points) count as
 assertion-unsupported, and so does a case that passes only if the
-assertions this library's XPath cannot evaluate (XPST0003, XPST0010:
-the namespace axis) are taken as true.
+assertions this library's XPath cannot evaluate (XPST0003) are taken as
+true.
 
 Outcomes: pass; wrong-code (an error was expected, another code came);
 fail (with our error code or "value"); unsupported (the processor
@@ -859,10 +860,9 @@ def expected_codes(el):
     return set()
 
 
-# the static errors of an assertion this library's XPath cannot evaluate:
-# a syntax error of its parser (XPST0003) or the namespace axis, which it
-# does not support (XPST0010)
-UNEVALUABLE = ("error XPST0003", "error XPST0010")
+# the static error of an assertion this library's XPath cannot evaluate:
+# a syntax error of its parser
+UNEVALUABLE = ("error XPST0003",)
 
 
 def unparsed_only(case, r):

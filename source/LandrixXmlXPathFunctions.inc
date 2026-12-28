@@ -2641,6 +2641,8 @@ var
   Source: TLandrixXmlXPathTree;
   Base: Integer;
 begin
+  if IsNamespaceNode(Node) then
+    FailParams('SENR0001', 'an attribute or namespace node cannot be serialized');
   Source := TreeOf(Node, Base);
   Node := Node - Base;
   case Source.Kind[Node] of
@@ -2985,6 +2987,15 @@ var
     Base: Integer;
   begin
     CheckNodes;
+    if IsNamespaceNode(Node) then
+    begin
+      { as the declaration }
+      if NamespacePrefix(Node) = '' then
+        Put(XPathSerializeAttribute('xmlns', NamespaceUri(Node), NodeProps, NodePrep))
+      else
+        Put(XPathSerializeAttribute('xmlns:' + NamespacePrefix(Node), NamespaceUri(Node), NodeProps, NodePrep));
+      Exit;
+    end;
     Source := TreeOf(Node, Base);
     if Source.Kind[Node - Base] = xnkAttribute then
     begin
@@ -3253,6 +3264,8 @@ begin
       end
       else
       begin
+        if IsNamespaceNode(Params.Items[0].Node) then
+          Fail('XPTY0004', 'serialize(): the parameters are a namespace node, not an element or a map');
         Source := TreeOf(Params.Items[0].Node, Base);
         ReadSerializationParams(Source, Params.Items[0].Node - Base, Props);
       end;
@@ -4044,7 +4057,7 @@ var
   S, T, R: TLandrixXmlUtf8;
   Item, Acc: TLandrixXmlXPathItem;
   CPs, Map, Trans: TLandrixXmlCodePoints;
-  Parts: TLandrixXmlUtf8Array;
+  Parts, Uris: TLandrixXmlUtf8Array;
   Start, Stop, Sum: TLandrixXmlDouble;
   V64: Int64;
   Re: TLandrixXmlRegex;
@@ -4290,7 +4303,7 @@ var
     if Xp10 then
       V := FirstOnly(V);
     Result := -1;
-    if (V.Count = 1) and (V.Items[0].Kind = xikNode) then
+    if (V.Count = 1) and (V.Items[0].Kind = xikNode) and not IsNamespaceNode(V.Items[0].Node) then
     begin
       Result := V.Items[0].Node;
       OwnTree := TreeOf(Result, K);
@@ -4326,6 +4339,13 @@ var
     Ps, Qs: TLandrixXmlXPathIntArray;
     BX, BY, P, Q, Depth: Integer;
   begin
+    if IsNamespaceNode(X) or IsNamespaceNode(Y) then
+    begin
+      { the same prefix and an equal URI }
+      Result := IsNamespaceNode(X) and IsNamespaceNode(Y) and (NamespacePrefix(X) = NamespacePrefix(Y)) and
+        (Folded(NamespaceUri(X)) = Folded(NamespaceUri(Y)));
+      Exit;
+    end;
     TX := TreeOf(X, BX);
     TY := TreeOf(Y, BY);
     P := X - BX;
@@ -5466,7 +5486,13 @@ begin
     xfnNodeName:
       begin
         I := NodeArg;
-        if I >= 0 then
+        if (I >= 0) and IsNamespaceNode(I) then
+        begin
+          { the prefix; the node of the default namespace has no name }
+          if NamespacePrefix(I) <> '' then
+            Result := SingleSeq(QNameItem('', '', NamespacePrefix(I)));
+        end
+        else if I >= 0 then
         begin
           OwnTree := TreeOf(I, K);
           { elements, attributes and processing instructions have names }
@@ -5551,9 +5577,16 @@ begin
           A := FirstOnly(A);
         if (A.Count <> 1) or (A.Items[0].Kind <> xikNode) then
           Fail('XPTY0004', Name + ': a single node was expected');
-        OwnTree := TreeOf(A.Items[0].Node, K);
         { the nearest xml:lang of the node or an ancestor }
-        I := A.Items[0].Node - K;
+        I := NodePlace(A.Items[0].Node);
+        if IsNamespaceNode(I) then
+        begin
+          { no parent }
+          Result := BooleanSeq(False);
+          Exit;
+        end;
+        OwnTree := TreeOf(I, K);
+        I := I - K;
         if OwnTree.Kind[I] <> xnkElement then
           I := OwnTree.Parent[I];
         Found := False;
@@ -5643,7 +5676,7 @@ begin
           A := FirstOnly(A);
         if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
           Fail('XPTY0004', Name + ': a single node was expected');
-        if A.Count = 1 then
+        if (A.Count = 1) and not IsNamespaceNode(A.Items[0].Node) then
         begin
           OwnTree := TreeOf(A.Items[0].Node, K);
           if OwnTree.Kind[A.Items[0].Node - K] = xnkElement then
@@ -5664,7 +5697,11 @@ begin
           A := FirstOnly(A);
         if (A.Count <> 1) or (A.Items[0].Kind <> xikNode) then
           Fail('XPTY0004', Name + ': a single node was expected');
-        if TreeOf(A.Items[0].Node, K).Kind[0] <> xnkDocument then
+        OwnTree := nil;
+        I := NodePlace(A.Items[0].Node);
+        if not IsNamespaceNode(I) then
+          OwnTree := TreeOf(I, K);
+        if (OwnTree = nil) or (OwnTree.Kind[0] <> xnkDocument) then
           Fail('FODC0001', Name + ': the root of the node is not a document node');
         B := Atomize(Arg(0));
         for I := 0 to B.Count - 1 do
@@ -5696,7 +5733,6 @@ begin
           end;
         end;
         { the first element in document order per ID }
-        OwnTree := TreeOf(A.Items[0].Node, K);
         for I := 1 to OwnTree.Count - 1 do
           if (Len > 0) and (OwnTree.Kind[I] = xnkElement) then
             for J := I + 1 to I + OwnTree.AttributeCount[I] do
@@ -5745,7 +5781,8 @@ begin
     xfnBaseUri:
       begin
         I := NodeArg;
-        if I >= 0 then
+        { a namespace node has none }
+        if (I >= 0) and not IsNamespaceNode(I) then
         begin
           OwnTree := TreeOf(I, K);
           if NodeBaseUri(OwnTree, I - K, S) then
@@ -5895,32 +5932,16 @@ begin
     xfnInScopePrefixes:
       begin
         I := ElementArg(0);
-        Parts := OwnTree.InScopePrefixesUtf8(I - K);
-        { as Saxon: the prefixes sorted (UTF-16 order), xml last; F&O 2.0
-          returns a prefix as an xs:NCName, Saxon as an xs:string }
-        Len := 0;
-        for J := 0 to Integer(Length(Parts)) - 1 do
-          if Parts[J] <> 'xml' then
-          begin
-            S := Parts[J];
-            I := Len;
-            while (I > 0) and (CompareUtf16Order(Parts[I - 1], S) > 0) do
-            begin
-              Parts[I] := Parts[I - 1];
-              Dec(I);
-            end;
-            Parts[I] := S;
-            Inc(Len);
-          end;
+        SortedNamespaces(OwnTree, I - K, Parts, Uris);
+        { F&O 2.0 returns a prefix as an xs:NCName, Saxon as an xs:string }
         T2 := xikString;
         if Xp20 then
           T2 := xikNCName;
-        for J := 0 to Len - 1 do
+        for J := 0 to Integer(High(Parts)) do
           if Parts[J] = '' then
             LandrixXmlXPathAppend(Result, StringItem(xikString, ''))
           else
             LandrixXmlXPathAppend(Result, StringItem(T2, Parts[J]));
-        LandrixXmlXPathAppend(Result, StringItem(T2, 'xml'));
       end;
     xfnPrefixFromQName, xfnLocalNameFromQName, xfnNamespaceUriFromQName:
       begin
@@ -6113,7 +6134,13 @@ begin
       begin
         I := NodeArg;
         S := '';
-        if I >= 0 then
+        if (I >= 0) and IsNamespaceNode(I) then
+        begin
+          { the prefix, in no namespace }
+          if Id <> xfnNamespaceUri then
+            S := NamespacePrefix(I);
+        end
+        else if I >= 0 then
         begin
           OwnTree := TreeOf(I, K);
           case Id of
@@ -6204,7 +6231,7 @@ begin
       begin
         I := NodeArg;
         Found := False;
-        if I >= 0 then
+        if (I >= 0) and not IsNamespaceNode(I) then
         begin
           OwnTree := TreeOf(I, K);
           Found := OwnTree.FirstChild(I - K) >= 0;
@@ -6216,8 +6243,24 @@ begin
         I := NodeArg;
         if I >= 0 then
         begin
-          OwnTree := TreeOf(I, K);
-          Result := LandrixXmlXPathStringItem(OwnTree.PathUtf8(I - K));
+          J := NodePlace(I);
+          S := '';
+          if not IsNamespaceNode(J) then
+          begin
+            OwnTree := TreeOf(J, K);
+            S := OwnTree.PathUtf8(J - K);
+          end;
+          if IsNamespaceNode(I) then
+          begin
+            { one without a parent: that of a tree without a document node }
+            if S = '' then
+              S := 'Q{' + LandrixXmlXPathFunctionNamespace + '}root()';
+            T := NamespacePrefix(I);
+            if T = '' then
+              T := '*[Q{' + LandrixXmlXPathFunctionNamespace + '}local-name()=""]';
+            S := S + '/namespace::' + T;
+          end;
+          Result := LandrixXmlXPathStringItem(S);
         end;
       end;
     xfnInnermost, xfnOutermost:
@@ -6242,7 +6285,13 @@ begin
         J := -1;
         for I := 0 to B.Count - 1 do
         begin
-          if Id = xfnOutermost then
+          if IsNamespaceNode(B.Items[I].Node) then
+          begin
+            { in the subtree of its parent, the ancestor of no node }
+            if (Id = xfnOutermost) and (J >= 0) and (NodePlace(B.Items[I].Node) <= J) then
+              Continue;
+          end
+          else if Id = xfnOutermost then
           begin
             if (J >= 0) and (B.Items[I].Node <= J) then
               Continue;
@@ -6252,7 +6301,7 @@ begin
           else if I + 1 < B.Count then
           begin
             OwnTree := TreeOf(B.Items[I].Node, K);
-            if B.Items[I + 1].Node <= OwnTree.SubtreeEnd[B.Items[I].Node - K] + K then
+            if NodePlace(B.Items[I + 1].Node) <= OwnTree.SubtreeEnd[B.Items[I].Node - K] + K then
               Continue;
           end;
           LandrixXmlXPathAppend(Result, B.Items[I]);

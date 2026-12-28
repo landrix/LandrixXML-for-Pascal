@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<out count="15">
+   <e name="r" id="d1e1">
+      <n name="" position="1" id="d1e1n0" same="true">urn:d</n>
+      <n name="b" position="2" id="d1e1n1" same="true">urn:b</n>
+      <n name="z" position="3" id="d1e1n2" same="true">urn:z</n>
+      <n name="xml" position="4" id="d1e1n3" same="true">http://www.w3.org/XML/1998/namespace</n>
+      <v>urn:d|urn:b|urn:z|http://www.w3.org/XML/1998/namespace</v>
+   </e>
+   <e name="z:c" id="d1e2">
+      <n name="" position="1" id="d1e2n0" same="true">urn:d</n>
+      <n name="a" position="2" id="d1e2n1" same="true">urn:a</n>
+      <n name="b" position="3" id="d1e2n2" same="true">urn:b2</n>
+      <n name="z" position="4" id="d1e2n3" same="true">urn:z</n>
+      <n name="xml" position="5" id="d1e2n4" same="true">http://www.w3.org/XML/1998/namespace</n>
+      <v>urn:d|urn:a|urn:b2|urn:z|http://www.w3.org/XML/1998/namespace</v>
+      <b/>
+   </e>
+   <e name="q" id="d1e3">
+      <n name="b" position="1" id="d1e3n0" same="true">urn:b</n>
+      <n name="z" position="2" id="d1e3n1" same="true">urn:z</n>
+      <n name="xml" position="3" id="d1e3n2" same="true">http://www.w3.org/XML/1998/namespace</n>
+      <v>urn:b|urn:z|http://www.w3.org/XML/1998/namespace</v>
+   </e>
+   <e name="p" id="d1e4">
+      <n name="b" position="1" id="d1e4n0" same="true">urn:b</n>
+      <n name="z" position="2" id="d1e4n1" same="true">urn:z</n>
+      <n name="xml" position="3" id="d1e4n2" same="true">http://www.w3.org/XML/1998/namespace</n>
+      <v>urn:b|urn:z|http://www.w3.org/XML/1998/namespace</v>
+   </e>
+   <s>p z urn:z</s>
+   <s>q z urn:z</s>
+   <s>r z urn:z</s>
+   <s>z:c z urn:z</s>
+   <s>r  urn:d</s>
+   <s>z:c  urn:d</s>
+   <s>z:c b urn:b2</s>
+   <s>p b urn:b</s>
+   <s>q b urn:b</s>
+   <s>r b urn:b</s>
+   <s>z:c a urn:a</s>
+   <s>p xml http://www.w3.org/XML/1998/namespace</s>
+   <s>q xml http://www.w3.org/XML/1998/namespace</s>
+   <s>r xml http://www.w3.org/XML/1998/namespace</s>
+   <s>z:c xml http://www.w3.org/XML/1998/namespace</s>
+   <g uri="urn:d">r z:c</g>
+   <g uri="urn:b">r q p</g>
+   <g uri="urn:z">r z:c q p</g>
+   <g uri="http://www.w3.org/XML/1998/namespace">r z:c q p</g>
+   <g uri="urn:a">z:c</g>
+   <g uri="urn:b2">z:c</g>
+   <keys>1 1 1 1 </keys>
+   <f>t urn:t a urn:t</f>
+   <f>t urn:t a urn:t</f>
+   <d>false</d>
+</out>

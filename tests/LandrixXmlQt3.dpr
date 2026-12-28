@@ -533,6 +533,14 @@ var
 begin
   case Item.Kind of
     xikNode:
+      if Evaluator.IsNamespaceNode(Item.Node) then
+      begin
+        Name := '-';
+        if Evaluator.NamespacePrefix(Item.Node) <> '' then
+          Name := Quote(U('Q{}') + Evaluator.NamespacePrefix(Item.Node));
+        Result := U('node namespace ') + Name + ' ' + Quote(Evaluator.NamespaceUri(Item.Node));
+      end
+      else
       begin
         T := Evaluator.TreeOfNode(Item.Node, Base);
         Node := Item.Node - Base;
@@ -787,7 +795,14 @@ begin
     Strings := Evaluator.Evaluate(ItemStrings, -1);
     Put(Tag + U(' count ' + IntToStr(Value.Count)));
     for I := 0 to Value.Count - 1 do
-      if Value.Items[I].Kind = xikNode then
+      if (Value.Items[I].Kind = xikNode) and Evaluator.IsNamespaceNode(Value.Items[I].Node) then
+      begin
+        Name := '-';
+        if Evaluator.NamespacePrefix(Value.Items[I].Node) <> '' then
+          Name := U('Q{}') + Evaluator.NamespacePrefix(Value.Items[I].Node);
+        Put(Tag + U(' node namespace ') + Esc(Name, True) + ' ' + Esc(Strings.StringValueUtf8(I), False));
+      end
+      else if Value.Items[I].Kind = xikNode then
       begin
         { also the trees the evaluator made (fn:analyze-string) }
         T := Evaluator.TreeOfNode(Value.Items[I].Node, K);
@@ -825,6 +840,9 @@ begin
             if Flat.Items[J].Kind = xikNode then
             begin
               Put(Tag + U(' tree member ' + IntToStr(J)));
+              { a namespace node has no subtree }
+              if Evaluator.IsNamespaceNode(Flat.Items[J].Node) then
+                Continue;
               T := Evaluator.TreeOfNode(Flat.Items[J].Node, K);
               PutTree(Tag, T, Flat.Items[J].Node - K);
             end;

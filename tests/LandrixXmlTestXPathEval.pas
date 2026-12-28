@@ -146,6 +146,12 @@ begin
   Check(FileExists(Folder + 'ours.txt') = (Result > 0), Name + ': cases in ours.txt');
 end;
 
+{ the index of the parent of the namespace node Index in its tree }
+function NamespaceParentOf(R: TLandrixXmlXPathResult; Index: Integer): Integer;
+begin
+  R.NamespaceParent(Index, Result);
+end;
+
 { The cases of Folder (c.txt, d.xml) in Profile against the results in
   the file ExpectedName, which Source (Saxon, an oracle) computed; a
   case in the folder's ours.txt has the result given there, which must
@@ -208,7 +214,10 @@ begin
             R := Evaluator.Evaluate(Expr, 0);
             try
               for K := 0 to R.Count - 1 do
-                if R.Kind[K] = xikNode then
+                if R.IsNamespaceNode(K) then
+                  Got := Got + 'node ' + Esc(R.NamespaceParent(K, Base).LocationPathUtf8(NamespaceParentOf(R, K)) +
+                    '/namespace::' + R.NamespacePrefixUtf8(K)) + #10
+                else if R.Kind[K] = xikNode then
                   { also the trees the evaluator made (parse-xml) }
                   Got := Got + 'node ' + Esc(Evaluator.TreeOfNode(R.Node[K], Base).LocationPathUtf8(R.Node[K] - Base)) +
                     #10
@@ -5584,6 +5593,261 @@ begin
   end;
 end;
 
+{ Namespace nodes in both profiles: the axis, node identity and document
+  order, the accessors of the result, namespace nodes without a parent
+  (AddNamespaceNode), a namespace node as the context node, what stays
+  valid after ClearCache, and the error of what does not know them }
+procedure TestNamespaceNodes;
+const
+  Xml = '<r xmlns="urn:d" xmlns:b="urn:b" xmlns:a="urn:a"><b:x xmlns:b="urn:b2" b:k="1" n="2"><c xmlns=""/></b:x></r>';
+  { expression, result in both profiles }
+  Cases: array[0..33, 0..1] of string = (
+    ('/*/namespace::*/name()', ' a b xml'),
+    ('/*/namespace::node()/string(.)', 'urn:d urn:a urn:b http://www.w3.org/XML/1998/namespace'),
+    ('count(/*/*/namespace::namespace-node())', '4'),
+    ('count(/*/*/*/namespace-node())', '3'),
+    ('/*/*/namespace::b', 'urn:b2'),
+    ('count(/*/*/namespace::nope)', '0'),
+    ('count(/*/*/@*/namespace::*)', '0'),
+    ('/*/*/namespace::b/../local-name()', 'x'),
+    ('/*/*/namespace::b/ancestor::node()/count(node())', '1 1 1'),
+    ('/*/*/namespace::b/ancestor-or-self::node()[1]/local-name()', 'b'),
+    ('/*/*/namespace::b/ancestor-or-self::node()[last()]/count(self::document-node())', '1'),
+    ('/*/*/namespace::b/following::*/local-name()', 'c'),
+    ('count(/*/*/namespace::b/following::*[2])', '0'),
+    ('count(/*/*/*/namespace::b/preceding::node())', '0'),
+    ('count(/*/*/namespace::b/(child::node() | descendant::node() | @* | namespace::*))', '0'),
+    ('count(/*/*/namespace::b/(following-sibling::node() | preceding-sibling::node()))', '0'),
+    ('count(/*/*/namespace::b/self::*)', '0'),
+    ('count(/*/*/namespace::b/self::namespace-node())', '1'),
+    ('count(/*/*/namespace::b | /*/*/namespace::b)', '1'),
+    ('/*/*/namespace::b is /*/*/namespace::b', 'true'),
+    ('/*/namespace::b is /*/*/namespace::b', 'false'),
+    ('count(//namespace::*)', '11'),
+    ('count(//namespace::* intersect /*/*/namespace::*)', '4'),
+    ('count(//namespace::* except /*/*/namespace::*)', '7'),
+    ('/* << /*/namespace::a and /*/namespace::a << /*/namespace::b and /*/namespace::xml << /*/*', 'true'),
+    ('/*/*/@n >> /*/*/namespace::xml and /*/*/@n << /*/*/*/namespace::a', 'true'),
+    ('(/*/*/@n | /*/*/namespace::b | /*/* | /*/namespace::xml)/name()', 'xml b:x b n'),
+    ('data(/*/*/namespace::b) instance of xs:string', 'true'),
+    ('/*/namespace::b instance of namespace-node()', 'true'),
+    ('/* instance of namespace-node()', 'false'),
+    ('/*/namespace::b instance of element()', 'false'),
+    ('count(root(/*/namespace::b)/*)', '1'),
+    ('deep-equal(/*/namespace::a, /*/*/namespace::a)', 'true'),
+    ('deep-equal(/*/namespace::b, /*/*/namespace::b)', 'false'));
+var
+  Tree, Added, T: TLandrixXmlXPathTree;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  P: TLandrixXmlXPathProfile;
+  R, Old: TLandrixXmlXPathResult;
+  Focus: TLandrixXmlXPathFocus;
+  I, Node, Other, Local, Base: Integer;
+
+  function Evaluate(const S: string; Context: Integer): TLandrixXmlXPathResult;
+  var
+    C: TLandrixXmlXPathStaticContext;
+    X: TLandrixXmlXPathExpression;
+  begin
+    C := TLandrixXmlXPathStaticContext.Create;
+    X := nil;
+    try
+      C.Profile := P;
+      C.AddNamespace('xs', LandrixXmlStringToUtf8('http://www.w3.org/2001/XMLSchema'));
+      X := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(S), C);
+      Result := Evaluator.Evaluate(X, Context);
+    finally
+      X.Free;
+      C.Free;
+    end;
+  end;
+
+  function Text(const S: string; Context: Integer): string;
+  var
+    Items: TLandrixXmlXPathResult;
+    K: Integer;
+  begin
+    Result := '';
+    Items := Evaluate(S, Context);
+    try
+      for K := 0 to Items.Count - 1 do
+      begin
+        if K > 0 then
+          Result := Result + ' ';
+        Result := Result + LandrixXmlUtf8ToString(Items.StringValueUtf8(K));
+      end;
+    finally
+      Items.Free;
+    end;
+  end;
+
+  { the code of the error of a call with the node Context }
+  function ErrorOf(What, Context: Integer): string;
+  var
+    C: TLandrixXmlXPathStaticContext;
+    X: TLandrixXmlXPathExpression;
+    B: Integer;
+  begin
+    Result := 'none';
+    C := TLandrixXmlXPathStaticContext.Create;
+    X := nil;
+    try
+      X := TLandrixXmlXPathExpression.Create('.', C);
+      try
+        case What of
+          0: Evaluator.TreeOfNode(Context, B);
+          1: Evaluator.TreeNumber(Context);
+          2: Evaluator.MatchesPattern(X, Context, False);
+          3: Evaluator.NamespaceUri(Context);
+        else
+          Evaluator.EvaluateInFocus(X, Focus);
+        end;
+      except
+        on E: ELandrixXmlError do
+          if E.Code = xecUnsupported then
+            Result := 'unsupported'
+          else if E.Code = xecInvalidOperation then
+            Result := 'invalid operation'
+          else if E.Code = xecInvalidArgument then
+            Result := 'invalid argument'
+          else
+            Result := E.Message;
+      end;
+    finally
+      X.Free;
+      C.Free;
+    end;
+  end;
+
+begin
+  for P := Low(P) to High(P) do
+  begin
+    Tree := TLandrixXmlXPathTree.Create;
+    Added := TLandrixXmlXPathTree.Create;
+    Evaluator := nil;
+    R := nil;
+    Old := nil;
+    try
+      Tree.LoadFromUtf8(LandrixXmlStringToUtf8(Xml));
+      Added.LoadFromUtf8('<q xmlns:z="urn:z"/>');
+      Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+      Evaluator.AddDocument('urn:added', Added);
+      for I := 0 to High(Cases) do
+        CheckEqualsStr(Cases[I, 1], Text(Cases[I, 0], 0), Cases[I, 0]);
+      { the accessors of the result }
+      R := Evaluate('/*/*/namespace::b, /*/*, doc(''urn:added'')/*/namespace::z, ''s'', ' +
+        '/*/namespace::*[name() = '''']', 0);
+      Check(R.IsNamespaceNode(0) and not R.IsNamespaceNode(1) and R.IsNamespaceNode(2) and
+        not R.IsNamespaceNode(3), 'IsNamespaceNode');
+      Check(R.Kind[0] = xikNode, 'the kind of a namespace node');
+      CheckEqualsStr('node()', R.TypeName(0), 'its type name');
+      Check(R.NodeTree(0, Local) = nil, 'it is in no tree');
+      CheckEquals(-1, Local, 'its index in no tree');
+      CheckEqualsUtf8('b', R.NamespacePrefixUtf8(0), 'its prefix');
+      CheckEqualsUtf8('urn:b2', R.NamespaceUriUtf8(0), 'its URI');
+      CheckEqualsUtf8('urn:b2', R.StringValueUtf8(0), 'its string value');
+      Check(R.NamespaceParent(0, Local) = Tree, 'the tree of its parent');
+      CheckEquals(R.Node[1], Local, 'its parent');
+      Check(R.NamespaceParent(2, Local) = Added, 'the parent in an added document');
+      CheckEqualsUtf8('q', Added.LocalNameUtf8(Local), 'the parent in an added document: its name');
+      CheckEqualsUtf8('', R.NamespacePrefixUtf8(4), 'the default namespace');
+      CheckEqualsUtf8('urn:d', R.NamespaceUriUtf8(4), 'the default namespace: its URI');
+      for I := 1 to 3 do
+        if I <> 2 then
+        try
+          R.NamespacePrefixUtf8(I);
+          Check(False, 'no namespace node: an error');
+        except
+          on E: ELandrixXmlError do
+            Check(E.Code = xecInvalidArgument, 'no namespace node: invalid argument');
+        end;
+      { the context node; the numbers do not depend on who asks first }
+      Node := R.Node[0];
+      CheckEqualsStr('b urn:b2 x', Text('name(.), string(.), local-name(..)', Node),
+        'a namespace node as the context node');
+      CheckEquals(R.Node[1], Evaluator.NamespaceParent(Node), 'NamespaceParent');
+      CheckEquals(2, Evaluator.NamespacePosition(Node), 'NamespacePosition');
+      { without a parent }
+      Node := Evaluator.AddNamespaceNode('b', 'urn:b2');
+      Other := Evaluator.AddNamespaceNode('a', 'urn:a');
+      Check(Evaluator.AddNamespaceNode('b', 'urn:b2') <> Node, 'another node with every call');
+      CheckEquals(-1, Evaluator.NamespaceParent(Node), 'no parent');
+      Check((Evaluator.CompareNodes(Node, Other) < 0) and (Evaluator.CompareNodes(Other, R.Node[2]) > 0) and
+        (Evaluator.CompareNodes(R.Node[1], Node) < 0) and (Evaluator.CompareNodes(Node, Node) = 0),
+        'without a parent: after all other nodes, in the order made');
+      CheckEqualsStr('b urn:b2 0 1 1 0', Text('name(.), string(.), count(..), count(ancestor-or-self::node()), ' +
+        'count(root(.)), count(following::node() | preceding::node() | ancestor::node())', Node),
+        'without a parent: the axes');
+      CheckEqualsStr('false', Text('lang(''en'', .)', Node), 'without a parent: no language');
+      Old := Evaluate('.', Node);
+      Check(Old.NamespaceParent(0, Local) = nil, 'without a parent: no tree');
+      CheckEquals(-1, Local, 'without a parent: -1');
+      if P = xppSaxon then
+        CheckEqualsStr('Q{http://www.w3.org/2005/xpath-functions}root()/namespace::b', Text('path(.)', Node),
+          'without a parent: the path');
+      { code that does not know namespace nodes stops }
+      CheckEqualsStr('unsupported', ErrorOf(0, Node), 'TreeOfNode');
+      CheckEqualsStr('unsupported', ErrorOf(1, Node), 'TreeNumber');
+      CheckEqualsStr('unsupported', ErrorOf(2, Node), 'MatchesPattern');
+      { after ClearCache a number from before is no node, a result keeps
+        its own }
+      Evaluator.ClearCache;
+      CheckEqualsStr('invalid operation', ErrorOf(3, Node), 'a number from before ClearCache');
+      Focus.Node := Node;
+      Focus.Item := LandrixXmlXPathEmpty;
+      Focus.Position := 1;
+      Focus.Size := 1;
+      CheckEqualsStr('invalid argument', ErrorOf(4, Node), 'a number from before ClearCache as the context');
+      CheckEqualsStr('urn:d', Text('/*/namespace::*[1]', 0), 'the axis after ClearCache');
+      CheckEqualsUtf8('urn:b2', R.StringValueUtf8(0), 'a result from before ClearCache');
+      CheckEqualsUtf8('b', Old.NamespacePrefixUtf8(0), 'a result from before ClearCache, no parent');
+      T := R.NamespaceParent(0, Local);
+      Check(T = Tree, 'a result from before ClearCache: the parent');
+      Focus.Node := $7FFFFFFF;
+      CheckEqualsStr('invalid argument', ErrorOf(4, 0), 'a number no node has');
+      Check(Evaluator.TreeOfNode(0, Base) = Tree, 'the tree');
+    finally
+      Old.Free;
+      R.Free;
+      Evaluator.Free;
+      Added.Free;
+      Tree.Free;
+    end;
+  end;
+end;
+
+{ Many namespace nodes: every element of a document has its own }
+procedure TestNamespaceNodesMany;
+const
+  Count = 3000;
+var
+  Tree: TLandrixXmlXPathTree;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  S: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  S := '<r xmlns:a="urn:a" xmlns:b="urn:b">';
+  for I := 1 to Count do
+    S := S + '<e/>';
+  S := S + '</r>';
+  Tree := TLandrixXmlXPathTree.Create;
+  Evaluator := nil;
+  try
+    Tree.LoadFromUtf8(S);
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    CheckEqualsUtf8(LandrixXmlStringToUtf8('xs:integer ' + IntToStr(3 * Count + 3)),
+      ProfileResult('count(//namespace::*)', xppSaxon, Evaluator), 'the namespace nodes');
+    CheckEqualsUtf8(LandrixXmlStringToUtf8('xs:integer ' + IntToStr(3 * Count + 3)),
+      ProfileResult('count(reverse(//namespace::*) | //namespace::*)', xppSaxon, Evaluator), 'each once');
+    CheckEqualsUtf8(LandrixXmlStringToUtf8('xs:integer ' + IntToStr(Count)),
+      ProfileResult('count((//namespace::b | //e/namespace::a)/..[not(self::r)])', xppSaxon, Evaluator),
+      'their parents');
+  finally
+    Evaluator.Free;
+    Tree.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPathEval.SaxonCases', TestSaxonCases);
@@ -5633,6 +5897,8 @@ begin
   RegisterTest('XPathEval.MathCorrectlyRounded', TestMathCorrectlyRounded);
   RegisterTest('XPathEval.DefaultElementNamespace', TestDefaultElementNamespace);
   RegisterTest('XPathEval.NodeIdentity', TestNodeIdentity);
+  RegisterTest('XPathEval.NamespaceNodes', TestNamespaceNodes);
+  RegisterTest('XPathEval.NamespaceNodesMany', TestNamespaceNodesMany);
   RegisterTest('XPathEval.ErrorCodes', TestErrorCodes);
 end;
 

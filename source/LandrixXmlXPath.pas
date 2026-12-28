@@ -5,9 +5,10 @@
   or https://opensource.org/licenses/MIT for the full license text.
 
   XPath 2.0 expressions: lexer, parser and syntax tree, for the evaluator
-  in LandrixXmlXPathEval. XPath 2.0 is supported apart from the namespace
-  axis (XPST0010) and schema-element()/schema-attribute() without a schema
-  (XPST0008): all other axes, predicates, every operator (also intersect,
+  in LandrixXmlXPathEval. XPath 2.0 is supported apart from
+  schema-element()/schema-attribute() without a schema (XPST0008): all
+  axes (the namespace axis too, with the kind test namespace-node() of
+  XPath 3.0), predicates, every operator (also intersect,
   except, is, << and >>), for, some, every, if, instance of, treat as,
   cast as and castable as, kind tests with arguments, literals, variables
   and function calls. The profile xppSaxon adds parts of XPath 3.0/3.1
@@ -140,11 +141,12 @@ type
 
   TLandrixXmlXPathAxis = (xaxChild, xaxDescendant, xaxAttribute, xaxSelf, xaxDescendantOrSelf,
     xaxFollowingSibling, xaxParent, xaxAncestor, xaxPrecedingSibling, xaxPreceding,
-    xaxAncestorOrSelf, xaxFollowing);
+    xaxAncestorOrSelf, xaxFollowing, xaxNamespace);
 
   { node tests: any node; a kind; names (uri + local, uri:*, *:local, *);
     a kind test with a name or type (element(N), attribute(N, T),
-    document-node(element(...)): the step's SequenceType) }
+    document-node(element(...)) and namespace-node(): the step's
+    SequenceType) }
   TLandrixXmlXPathNodeTest = (xntAnyNode, xntText, xntComment, xntProcessingInstruction,
     xntDocumentNode, xntAnyElement, xntAnyAttribute, xntName, xntNamespaceWildcard, xntLocalWildcard,
     xntAnyName, xntKindTest);
@@ -203,9 +205,9 @@ type
     function GetObject: TObject;
   end;
   { the kind tests: node(), document-node(), element(), attribute(),
-    text(), comment(), processing-instruction() }
+    text(), comment(), processing-instruction(), namespace-node() }
   TLandrixXmlXPathKindTest = (xktAnyNode, xktDocument, xktElement, xktAttribute, xktText, xktComment,
-    xktProcessingInstruction);
+    xktProcessingInstruction, xktNamespace);
   TLandrixXmlXPathSequenceType = record
     Kind: TLandrixXmlXPathTypeKind;
     { xtkAtomic; xikNone stands for xs:NOTATION, the abstract type that
@@ -2885,6 +2887,8 @@ begin
     T.KindTest := xktComment
   else if Name = 'processing-instruction' then
     T.KindTest := xktProcessingInstruction
+  else if Name = 'namespace-node' then
+    T.KindTest := xktNamespace
   else if (Name = 'schema-element') or (Name = 'schema-attribute') then
     ParseSchemaTest
   else
@@ -2918,6 +2922,10 @@ begin
       ParseNameAndType(T, True);
     xktAttribute:
       ParseNameAndType(T, False);
+    xktNamespace:
+      { no reserved name in XPath 2.0: with an argument a function call }
+      if (FContext.Profile = xppXPath20) and not IsSymbol(')') then
+        ErrorCode('XPST0017', 'unknown function namespace-node#1', Position);
   else
     { node(), text(), comment() }
   end;
@@ -3169,7 +3177,7 @@ end;
 const
   AxisNames: array[TLandrixXmlXPathAxis] of string = ('child', 'descendant', 'attribute', 'self',
     'descendant-or-self', 'following-sibling', 'parent', 'ancestor', 'preceding-sibling', 'preceding',
-    'ancestor-or-self', 'following');
+    'ancestor-or-self', 'following', 'namespace');
 
 function TParser.ParseStep: Integer;
 var
@@ -3209,12 +3217,7 @@ begin
         Found := True;
       end;
     if not Found then
-    begin
-      if FToken.Text = 'namespace' then
-        ErrorCode('XPST0010', 'the axis "' + LandrixXmlUtf8ToString(FToken.Text) + '" is not supported',
-          FToken.Position);
       Error('unknown axis "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
-    end;
     Next;
     Expect('::');
     if not ParseNodeTest(Step) then
@@ -3224,8 +3227,9 @@ begin
     Exit;
   end;
   { a name test or kind test on the child axis (the attribute axis for
-    attribute()), else a postfix expression (a named function reference
-    name#N and the constructors of maps and curly arrays too) }
+    attribute(), the namespace axis for namespace-node()), else a postfix
+    expression (a named function reference name#N and the constructors of
+    maps and curly arrays too) }
   if (FToken.Kind = tkName) and not ((FContext.Profile <> xppXPath20) and NextIsSymbol('#')) and
     not StartsConstructor then
   begin
@@ -3235,7 +3239,9 @@ begin
     begin
       if (FNodes[Step].NodeTest = xntAnyAttribute) or ((FNodes[Step].NodeTest = xntKindTest) and
         (FNodes[Step].SequenceType.KindTest = xktAttribute)) then
-        FNodes[Step].Axis := xaxAttribute;
+        FNodes[Step].Axis := xaxAttribute
+      else if (FNodes[Step].NodeTest = xntKindTest) and (FNodes[Step].SequenceType.KindTest = xktNamespace) then
+        FNodes[Step].Axis := xaxNamespace;
       ParsePredicates(Step);
       Result := ParsePostfix(Step, True);
       Exit;
@@ -3311,9 +3317,9 @@ begin
   begin
     { element(), attribute() and document-node() as in a sequence type
       (names, types, unbound prefixes XPST0081, schema-element() and
-      schema-attribute() XPST0008 without a schema) }
+      schema-attribute() XPST0008 without a schema), and namespace-node() }
     if (Name = 'element') or (Name = 'attribute') or (Name = 'document-node') or (Name = 'schema-element') or
-      (Name = 'schema-attribute') then
+      (Name = 'schema-attribute') or (Name = 'namespace-node') then
     begin
       InitSequenceType(T);
       T.Kind := xtkNode;
@@ -3391,7 +3397,7 @@ begin
   else
   begin
     { the default element namespace on the axes of elements }
-    if FNodes[Step].Axis = xaxAttribute then
+    if FNodes[Step].Axis in [xaxAttribute, xaxNamespace] then
       ResolveName(Name, Position, ndNone, Uri, Local)
     else
       ResolveName(Name, Position, ndElement, Uri, Local);
@@ -4162,6 +4168,7 @@ begin
         xktAttribute: Result := 'attribute(' + NameAndType + ')';
         xktText: Result := 'text()';
         xktComment: Result := 'comment()';
+        xktNamespace: Result := 'namespace-node()';
         xktProcessingInstruction:
           Result := 'processing-instruction(' + LandrixXmlUtf8ToString(T.LocalName) + ')';
       else

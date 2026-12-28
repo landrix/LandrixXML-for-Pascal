@@ -2153,6 +2153,8 @@ type
       "." alone (IsPatternNode) }
     FSingleBranch: Boolean;
     FDotPattern: Boolean;
+    { the branch has a step for namespace nodes (IsPatternNode) }
+    FNamespacePattern: Boolean;
     { the xsl:result-document instructions with a literal format, checked
       when every xsl:output is known (Finish) }
     FFormatChecks: TList;
@@ -9064,7 +9066,9 @@ end;
   ".", parenthesized patterns and their unions, and at the very start
   (First) a variable or a call of id, key, doc or root; predicates
   anywhere. A number, a string, another function or the parent axis
-  as a step is XTSE0340 (error-0340b, "name/1223"). }
+  as a step is XTSE0340 (error-0340b, "name/1223"). A step on the
+  namespace axis or with namespace-node() is not supported yet:
+  FNamespacePattern. }
 function TCompiler.IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
 var
   N: TLandrixXmlXPathAstNode;
@@ -9086,7 +9090,10 @@ begin
         if (N.Axis = xaxChild) and ((N.NodeTest = xntDocumentNode) or (N.NodeTest = xntKindTest) and
           (N.SequenceType.KindTest = xktDocument)) and (Copy(X.Text, N.Position, 5) <> 'child') then
           X.NodeArray[Index].Axis := xaxSelf;
-        Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+        if (N.Axis = xaxNamespace) or (N.NodeTest = xntKindTest) and (N.SequenceType.KindTest = xktNamespace) then
+          FNamespacePattern := True;
+        Result := (N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf]) and
+          not FNamespacePattern;
       end;
     xakPath:
       begin
@@ -9228,8 +9235,13 @@ begin
     "./" or ".//" }
   FDotPattern := FSingleBranch and not DotSlash(Branch);
   { (the expression belongs to FC.Expressions) }
+  FNamespacePattern := False;
   if not IsPatternNode(Result, Result.Root, True) then
+  begin
+    if FNamespacePattern then
+      Unsupported(M, E, 'a pattern for namespace nodes');
     Fail(M, E, 'XTSE0340', 'not a pattern: "' + LandrixXmlUtf8ToString(Branch) + '"');
+  end;
 end;
 
 { xsl:number (XSLT 3.0 12): value or the place of the selected node

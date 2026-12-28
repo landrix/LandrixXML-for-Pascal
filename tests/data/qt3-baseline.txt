@@ -1,5 +1,5 @@
 # QT3 baseline: the cases of the profile that pass (or give another error code)
-# profile xpath20, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 6; written by tools/run-qt3.py --update-baseline
+# profile xpath20, suite commit 201a6e466940cdfc727f4babfedcde5332b9f578, harness 7; written by tools/run-qt3.py --update-baseline
 app-FunctxFn/functx-fn-QName-1 pass
 app-FunctxFn/functx-fn-QName-2 pass
 app-FunctxFn/functx-fn-QName-3 pass
@@ -2930,6 +2930,7 @@ fn-local-name/fn-local-name-73 pass
 fn-local-name/fn-local-name-74 pass
 fn-local-name/fn-local-name-75 pass
 fn-local-name/fn-local-name-76 pass
+fn-local-name/fn-local-name-77 pass
 fn-local-name/fn-local-name-78 pass
 fn-local-name/fn-local-name-79 pass
 fn-local-name/fn-local-name-80 pass
@@ -3673,6 +3674,7 @@ fn-name/fn-name-23 pass
 fn-name/fn-name-24 pass
 fn-name/fn-name-25 pass
 fn-name/fn-name-26 pass
+fn-name/fn-name-27 pass
 fn-name/fn-name-28 pass
 fn-name/fn-name-29 pass
 fn-name/fn-name-3 pass
@@ -4966,6 +4968,7 @@ fn-string/fn-string-2 pass
 fn-string/fn-string-24 pass
 fn-string/fn-string-25 pass
 fn-string/fn-string-26 pass
+fn-string/fn-string-27 pass
 fn-string/fn-string-28 pass
 fn-string/fn-string-29 pass
 fn-string/fn-string-3 pass
@@ -9554,6 +9557,15 @@ prod-AxisStep/Axes084-2 pass
 prod-AxisStep/Axes084-3 pass
 prod-AxisStep/Axes084-4 pass
 prod-AxisStep/Axes088 pass
+prod-AxisStep/Axes118 pass
+prod-AxisStep/Axes119 pass
+prod-AxisStep/Axes120 pass
+prod-AxisStep/Axes121 pass
+prod-AxisStep/Axes122 pass
+prod-AxisStep/Axes123 pass
+prod-AxisStep/Axes124 pass
+prod-AxisStep/Axes125 pass
+prod-AxisStep/Axes126 pass
 prod-AxisStep/K2-Axes-10 pass
 prod-AxisStep/K2-Axes-11 pass
 prod-AxisStep/K2-Axes-12 pass

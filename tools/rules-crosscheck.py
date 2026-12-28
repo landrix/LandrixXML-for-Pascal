@@ -59,10 +59,8 @@ URL = "https://codeload.github.com/phax/phive-rules/tar.gz/" + COMMIT
 # digest_files); the bytes of the archive itself are not fixed
 FILES_SHA256 = "0000c1188760e4b96863c1b2ebfe37b6d15ee1830fa72cd697f0ab350cacf419"
 # rule sets that do not run here: the error code and the reason
-KNOWN = {
-    "turkey/rules/schematron/efatura/1.2.1/xslt/UBL-TR_Main_Schematron.xslt":
-        ("XPST0010", "the namespace axis is not supported"),
-}
+# (rule_name: (code, reason)); none at present
+KNOWN = {}
 RUN_TIMEOUT = 300
 ORACLE_TIMEOUT = 3600
 MEMBER = re.compile(r"^[^/]+/phive-rules-([^/]+)/src/(main|test)/resources/(.+)$")
@@ -172,6 +170,18 @@ def spread(items, count):
     return [items[i * len(items) // count] for i in range(count)]
 
 
+def ascii_copy(doc):
+    """doc, or a copy of it if its path is not ASCII: the helper gets its
+    arguments in the ANSI code page."""
+    if doc.isascii():
+        return doc
+    name = os.path.basename(doc).encode("ascii", "replace").decode("ascii").replace("?", "_")
+    path = os.path.join(WORK, "copies", hashlib.sha256(rule_name(doc).encode("utf-8")).hexdigest()[:12], name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    shutil.copyfile(doc, path)
+    return path
+
+
 def make_jobs(args):
     """(stylesheet, document, output without extension) of every run."""
     jobs, left_out, without = [], 0, {}
@@ -202,8 +212,11 @@ def make_jobs(args):
             left_out += len(fits) - len(chosen)
             key = hashlib.sha256(rule_name(sheet).encode("utf-8")).hexdigest()[:12]
             for doc in chosen:
-                name = hashlib.sha256(rule_name(doc).encode("utf-8")).hexdigest()[:12]
-                jobs.append((sheet, doc, os.path.join(WORK, module, key, name)))
+                copy = ascii_copy(doc)
+                # a copy has another document URI, so another reference
+                name = rule_name(doc) + ("" if copy == doc else " copy")
+                name = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+                jobs.append((sheet, copy, os.path.join(WORK, module, key, name)))
     return jobs, left_out, without
 
 

@@ -102,3 +102,6 @@ saxon-contains-substring-before ^//a\[contains\(substring\(xs:string\(true\(\)\)
 # map{1:@n} where the element has no attribute n, the same value. Only a
 # map with the value @n against this function type
 saxon-map-function-type ^\(map \{ [^{}]* : @n \} instance of function\(xs:integer\) as xs:anyAtomicType\*\)$	^xs:boolean true \|\| xs:boolean false$
+# the same with a value that is empty by a function call
+saxon-map-function-type ^\(map \{ [^{}]* : abs\(min\(\(\)\)\) \} instance of function\(xs:string\) as xs:integer\?\)$	^xs:boolean true \|\| xs:boolean false$
+saxon-contains-substring-before ^contains\(replace\(string\(0\),\ '\[a\-c\]\+',\ '\$1'\),\ string\(substring\-before\('\ x\ \ y\ ',\ ''\)\)\)$	^xs:boolean true \|\| xs:boolean false$

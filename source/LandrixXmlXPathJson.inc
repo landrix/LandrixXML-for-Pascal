@@ -1932,6 +1932,8 @@ begin
     if M.Get(StringItem(xikString, 'indent'), V) then
       Indent := ItemBoolean(ConvertTo(V, OptionBooleanType, Name, False).Items[0]);
   end;
+  if IsNamespaceNode(Node) then
+    Fail('FOJS0006', Name + ': the node is no document node and no element');
   Tree := TreeOf(Node, Base);
   Root := Node - Base;
   { a document node with one element child and no text (Saxon

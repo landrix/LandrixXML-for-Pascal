@@ -1749,6 +1749,71 @@ begin
   end;
 end;
 
+{ Namespace nodes where the XSLT units do not know them yet:
+  xecUnsupported, never a wrong result }
+procedure TestNamespaceNodesUnsupported;
+const
+  Head = '<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="urn:p">'#10;
+  Cases: array[0..13] of string = (
+    '<xsl:template match="/"><o><xsl:copy-of select="/*/namespace::p"/></o></xsl:template>',
+    '<xsl:template match="/"><o><xsl:sequence select="/*/namespace::p"/></o></xsl:template>',
+    '<xsl:template match="/"><xsl:sequence select="/*/namespace::p"/></xsl:template>',
+    '<xsl:template match="/"><o><xsl:for-each select="/*/namespace::p"><xsl:copy/></xsl:for-each></o></xsl:template>',
+    '<xsl:template match="/"><xsl:apply-templates select="/*/namespace::p"/></xsl:template>',
+    '<xsl:template match="/"><xsl:for-each select="/*/namespace::p"><xsl:number count="*"/></xsl:for-each>' +
+      '</xsl:template>',
+    '<xsl:key name="k" match="*" use="name()"/><xsl:template match="/"><xsl:value-of select="count(key(''k'', ''a'', ' +
+      '/*/namespace::p))"/></xsl:template>',
+    '<xsl:accumulator name="a" initial-value="0"><xsl:accumulator-rule match="*" select="$value + 1"/>' +
+      '</xsl:accumulator><xsl:mode use-accumulators="a"/><xsl:template match="/">' +
+      '<xsl:for-each select="/*/namespace::p"><xsl:value-of select="accumulator-before(''a'')"/></xsl:for-each>' +
+      '</xsl:template>',
+    '<xsl:template match="/"><xsl:value-of select="count(snapshot(/*/namespace::p))"/></xsl:template>',
+    '<xsl:template match="/"><xsl:for-each-group select="/*/namespace::p" group-starting-with="*">x' +
+      '</xsl:for-each-group></xsl:template>',
+    '<xsl:template match="/"><xsl:variable name="v" as="node()"><xsl:namespace name="p" select="''urn:p''"/>' +
+      '</xsl:variable><xsl:value-of select="$v"/></xsl:template>',
+    '<xsl:template match="namespace::p"/>',
+    '<xsl:key name="k" match="self::namespace-node()" use="name()"/>',
+    '<xsl:template match="p:a/namespace-node()"/>');
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  T: TLandrixXmlXsltTransformer;
+  Tree: TLandrixXmlXPathTree;
+  I: Integer;
+  Code: string;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8('<p:r xmlns:p="urn:p"/>');
+    for I := 0 to High(Cases) do
+    begin
+      Sheet := TLandrixXmlXsltStylesheet.Create;
+      T := nil;
+      try
+        Code := 'none';
+        try
+          Sheet.LoadFromUtf8(U(Head + Cases[I] + '</xsl:stylesheet>'), U('urn:case'));
+          T := TLandrixXmlXsltTransformer.Create(Sheet);
+          T.TransformToUtf8(Tree);
+        except
+          on E: ELandrixXmlXsltError do
+          begin
+            Code := IntToStr(Ord(E.Code)) + ' ' + E.XPathCode;
+            Check(E.Line > 0, 'the line: ' + Cases[I]);
+          end;
+        end;
+        CheckEqualsStr(IntToStr(Ord(xecUnsupported)) + ' FOER0000', Code, 'unsupported: ' + Cases[I]);
+      finally
+        T.Free;
+        Sheet.Free;
+      end;
+    end;
+  finally
+    Tree.Free;
+  end;
+end;
+
 { Number formats Saxon writes in a way this library does not follow:
   xecUnsupported when they run }
 procedure TestNumberFormatUnsupported;
@@ -5128,6 +5193,7 @@ begin
   RegisterTest('Xslt.RawExample', TestRawExample);
   RegisterTest('Xslt.Rejected', TestRejected);
   RegisterTest('Xslt.RawUnsupported', TestRawUnsupported);
+  RegisterTest('Xslt.NamespaceNodesUnsupported', TestNamespaceNodesUnsupported);
   RegisterTest('Xslt.NumberFormatUnsupported', TestNumberFormatUnsupported);
   RegisterTest('Xslt.ByteOrderMark', TestByteOrderMark);
   RegisterTest('Xslt.NamesOutsideCodePage', TestNamesOutsideCodePage);

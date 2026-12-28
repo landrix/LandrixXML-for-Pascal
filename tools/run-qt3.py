@@ -115,7 +115,7 @@ BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
              "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt")}
 BASELINE = BASELINES["xpath20"]
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "6"
+HARNESS_VERSION = "7"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
@@ -133,7 +133,7 @@ SPECS_BY_PROFILE = {"xpath20": {"XP20", "XP20+"},
                     "saxon": {"XP20+", "XP30+", "XP31", "XP31+"}}
 SPECS = SPECS_BY_PROFILE["xpath20"]
 # Optional features per profile: Saxon HE 12 has higher-order functions.
-FEATURES_BY_PROFILE = {"xpath20": set(), "saxon": {"higherOrderFunctions"}}
+FEATURES_BY_PROFILE = {"xpath20": {"namespace-axis"}, "saxon": {"namespace-axis", "higherOrderFunctions"}}
 FEATURES = FEATURES_BY_PROFILE["xpath20"]
 XML_VERSIONS = {"1.0", "1.0:5+"}
 # the Saxon profile has the types and the year 0 of XSD 1.1

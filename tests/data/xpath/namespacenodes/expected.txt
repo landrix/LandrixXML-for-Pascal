@@ -1,0 +1,658 @@
+# /*/namespace::*
+node /Q{urn:d}r[1]/namespace::
+node /Q{urn:d}r[1]/namespace::b
+node /Q{urn:d}r[1]/namespace::z
+node /Q{urn:d}r[1]/namespace::xml
+# //p:e/namespace::*
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# //p:f/namespace::*
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::xml
+# //h/namespace::*
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::xml
+# //d:g/namespace::*
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::é
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::xml
+# //p:e/namespace::*/name()
+xs:string 
+xs:string Q
+xs:string b
+xs:string p
+xs:string z
+xs:string xml
+# //p:e/namespace::*/string()
+xs:string urn:d
+xs:string urn:q
+xs:string urn:b2
+xs:string urn:p
+xs:string urn:z
+xs:string http://www.w3.org/XML/1998/namespace
+# //namespace::*
+node /Q{urn:d}r[1]/namespace::
+node /Q{urn:d}r[1]/namespace::b
+node /Q{urn:d}r[1]/namespace::z
+node /Q{urn:d}r[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::é
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]/namespace::é
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::xml
+# count(//namespace::*)
+xs:integer 35
+# count(//namespace::node())
+xs:integer 35
+# count(//namespace::namespace-node())
+xs:integer 35
+# count(//namespace-node())
+xs:integer 35
+# //p:e/namespace-node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# count(//p:e/node())
+xs:integer 2
+# count(//p:e/child::namespace-node())
+xs:integer 0
+# count(//p:e/@namespace-node())
+xs:integer 0
+# count(//p:e/namespace::element())
+xs:integer 0
+# count(//p:e/namespace::attribute())
+xs:integer 0
+# count(//p:e/namespace::text())
+xs:integer 0
+# count(//p:e/namespace::comment())
+xs:integer 0
+# count(//p:e/namespace::processing-instruction())
+xs:integer 0
+# count(//p:e/namespace::document-node())
+xs:integer 0
+# //p:e/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# string(//p:e/namespace::b)
+xs:string urn:b2
+# string(//p:e/namespace::nope)
+xs:string 
+# string(//p:e/namespace::xml)
+xs:string http://www.w3.org/XML/1998/namespace
+# count(//p:e/namespace::xmlns)
+xs:integer 0
+# count(//p:e/namespace::p:b)
+xs:integer 0
+# count(//p:e/namespace::p:*)
+xs:integer 0
+# //p:e/namespace::*:b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# //p:e/namespace::Q{}b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# count(//p:e/namespace::Q{urn:p}b)
+xs:integer 0
+# //p:e/namespace::Q{}*
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# count(//p:e/namespace::u:b)
+error XPST0081
+# //p:e/namespace::*[name()='']
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+# //p:e/namespace::*[name()='b']
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# //p:e/namespace::*['b' = name()]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# //p:e/namespace::*[name() != 'xml']
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+# //p:e/namespace::*[local-name()='p']
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+# //p:e/namespace::*[.='urn:q']
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+# //p:e/namespace::*[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+# //p:e/namespace::*[2]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+# //p:e/namespace::*[last()]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# //p:e/namespace::*[position() = last()]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# //p:e/namespace::*[position() > 2]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# //p:e/namespace::*[position() < 3][2]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+# (//p:e/namespace::*)[3]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# (//namespace::p)[last()]
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::p
+# //*[namespace::p]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[2]
+# //*[namespace::b = 'urn:b2']
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+# count(/namespace::*)
+xs:integer 0
+# count(//@*/namespace::*)
+xs:integer 0
+# count(//text()/namespace::*)
+xs:integer 0
+# count(//namespace::*/namespace::*)
+xs:integer 0
+# //p:e/namespace::b is //p:e/namespace::b
+xs:boolean true
+# //p:e/namespace::b is (//p:e/namespace::*)[name()='b']
+xs:boolean true
+# //p:e/namespace::b is //p:f/namespace::b
+xs:boolean false
+# //p:e/namespace::b << //p:e/namespace::p
+xs:boolean true
+# //p:e/namespace::Q << //p:e/namespace::b
+xs:boolean true
+# //p:e/namespace::xml >> //p:e/namespace::z
+xs:boolean true
+# //p:e/namespace::*[name()=''] << //p:e/namespace::Q
+xs:boolean true
+# //p:e/namespace::b >> //p:e
+xs:boolean true
+# //p:e/namespace::b << //p:e/@a
+xs:boolean true
+# //p:e/namespace::b >> /*/comment()
+xs:boolean true
+# //p:e/namespace::b << //p:f/namespace::b
+xs:boolean true
+# //p:e/namespace::b >> //p:e/text()
+xs:boolean false
+# (//p:e/node() | //p:e/@* | //p:e/namespace::b | //p:e | //p:e/namespace::p | /*)
+node /Q{urn:d}r[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/@Q{}a
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/@Q{urn:p}k
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# (//p:f/namespace::* , //p:e/namespace::*) / .
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::xml
+# count(//p:e/namespace::p | //p:e/namespace::*)
+xs:integer 6
+# (//p:e, //p:e/namespace::p) intersect (//p:e/namespace::*, /)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+# (//p:e, //p:e/namespace::*, //p:e/@a) except (//p:e/namespace::b, //p:e/namespace::xml)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/@Q{}a
+# reverse(//p:e/namespace::*) / .
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# //p:e/namespace::b/..
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+# //p:e/namespace::b/parent::node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+# //p:e/namespace::b/parent::d:x
+# //p:f/namespace::p/ancestor::node()
+node /
+node /Q{urn:d}r[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# //p:f/namespace::p/ancestor::*[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# //p:f/namespace::p/ancestor-or-self::node()
+node /
+node /Q{urn:d}r[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+# //p:f/namespace::p/ancestor-or-self::node()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+# //p:f/namespace::p/ancestor-or-self::*
+node /Q{urn:d}r[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# //p:e/namespace::b/self::node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# //p:e/namespace::b/self::namespace-node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# count(//p:e/namespace::b/self::*)
+xs:integer 0
+# count(//p:e/namespace::b/self::b)
+xs:integer 0
+# count(//p:e/namespace::b/self::attribute())
+xs:integer 0
+# //p:e/namespace::b/descendant-or-self::node()
+# count(//p:e/namespace::b/descendant::node())
+xs:integer 0
+# count(//p:e/namespace::b/child::node())
+xs:integer 0
+# count(//p:e/namespace::b/node())
+xs:integer 0
+# count(//p:e/namespace::b/@*)
+xs:integer 0
+# count(//p:e/namespace::b/@a)
+xs:integer 0
+# count(//p:e/namespace::b/following-sibling::node())
+xs:integer 0
+# count(//p:e/namespace::b/preceding-sibling::node())
+xs:integer 0
+# count(//p:e/namespace::*/following-sibling::*[last()])
+xs:integer 0
+# //p:e/namespace::b/following::node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[2]
+# //p:f/namespace::b/following::node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[2]
+# //p:f/namespace::b/following::node()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+# //d:g[1]/namespace::b/preceding::node()
+node /Q{urn:d}r[1]/comment()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+# //d:g[1]/namespace::b/preceding::node()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+# //namespace::b/following::node()
+node /Q{urn:d}r[1]/comment()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[2]
+# //namespace::b/preceding::node()
+node /Q{urn:d}r[1]/comment()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/text()[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/text()[1]
+# //namespace::*/..
+node /Q{urn:d}r[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[1]/Q{urn:z}i[1]
+node /Q{urn:d}r[1]/Q{urn:d}g[2]
+# //p:e/namespace::b//.
+# //p:e/namespace::b/root()
+node /
+# //p:e/namespace::b/root() is /
+xs:boolean true
+# //p:e/namespace::b/(/)
+node /
+# //p:e/namespace::b/name(/*)
+xs:string r
+# name(//p:e/namespace::b)
+xs:string b
+# local-name(//p:e/namespace::b)
+xs:string b
+# '(' || namespace-uri(//p:e/namespace::b) || ')'
+xs:string ()
+# node-name(//p:e/namespace::b)
+xs:QName b
+# namespace-uri-from-QName(node-name(//p:e/namespace::b))
+xs:anyURI 
+# prefix-from-QName(node-name(//p:e/namespace::b))
+# node-name(//p:e/namespace::*[name()=''])
+# name(//p:e/namespace::*[name()=''])
+xs:string 
+# local-name(//p:e/namespace::*[name()=''])
+xs:string 
+# data(//p:e/namespace::b)
+xs:string urn:b2
+# data(//p:e/namespace::b) instance of xs:string
+xs:boolean true
+# //p:e/namespace::b/data()
+xs:string urn:b2
+# //p:e/namespace::b/string-length()
+xs:integer 6
+# string-join(//p:e/namespace::*, '|')
+xs:string urn:d|urn:q|urn:b2|urn:p|urn:z|http://www.w3.org/XML/1998/namespace
+# //p:e/namespace::b = 'urn:b2'
+xs:boolean true
+# //p:e/namespace::b eq 'urn:b2'
+xs:boolean true
+# //p:e/namespace::b eq xs:anyURI('urn:b2')
+xs:boolean true
+# //p:e/namespace::b + 1
+error XPTY0004
+# boolean(//p:e/namespace::b)
+xs:boolean true
+# not(//p:e/namespace::nope)
+xs:boolean true
+# exists(//p:e/namespace::b)
+xs:boolean true
+# if (//p:e/namespace::b) then 1 else 2
+xs:integer 1
+# path(//p:e/namespace::b)
+xs:string /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# path(//p:f/namespace::p)
+xs:string /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+# path(//p:e/namespace::xml)
+xs:string /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# path(//p:e/namespace::*[name()=''])
+xs:string /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::*[Q{http://www.w3.org/2005/xpath-functions}local-name()=""]
+# path(//d:g/namespace::é)
+xs:string /Q{urn:d}r[1]/Q{urn:d}g[1]/namespace::é
+# base-uri(//p:e/namespace::b)
+# base-uri(//d:g[1]/namespace::b)
+# //d:g[1]/base-uri()
+xs:anyURI http://example.org/r/g/
+# document-uri(//p:e/namespace::b)
+# nilled(//p:e/namespace::b)
+# has-children(//p:e/namespace::b)
+xs:boolean false
+# lang('de', //p:e/namespace::b)
+xs:boolean true
+# lang('en', //p:e/namespace::b)
+xs:boolean false
+# //p:e/namespace::b[lang('de')]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# count(id('x', //p:e/namespace::b))
+xs:integer 0
+# deep-equal(//p:e/namespace::b, //p:f/namespace::b)
+xs:boolean true
+# deep-equal(//p:e/namespace::b, /*/namespace::b)
+xs:boolean false
+# deep-equal(//p:e/namespace::b, //p:e/namespace::p)
+xs:boolean false
+# deep-equal(//p:e/namespace::b, 'urn:b2')
+xs:boolean false
+# deep-equal(//p:e/namespace::b, //p:e/@a)
+xs:boolean false
+# deep-equal(//p:e/namespace::b, //p:e)
+xs:boolean false
+# deep-equal(//p:e/namespace::*, //p:e/namespace::*)
+xs:boolean true
+# deep-equal([//p:e/namespace::b], [//p:f/namespace::b])
+xs:boolean true
+# //p:e/namespace::b instance of namespace-node()
+xs:boolean true
+# //p:e/namespace::b instance of node()
+xs:boolean true
+# //p:e/namespace::b instance of item()
+xs:boolean true
+# //p:e/namespace::b instance of attribute()
+xs:boolean false
+# //p:e/namespace::b instance of element()
+xs:boolean false
+# //p:e/namespace::b instance of document-node()
+xs:boolean false
+# //p:e/namespace::b instance of text()
+xs:boolean false
+# //p:e/namespace::b instance of xs:string
+xs:boolean false
+# //p:e/namespace::* instance of namespace-node()+
+xs:boolean true
+# //p:e/@a instance of namespace-node()
+xs:boolean false
+# //p:e instance of namespace-node()
+xs:boolean false
+# (/) instance of namespace-node()
+xs:boolean false
+# //p:e/namespace::b treat as namespace-node()
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# //p:e treat as namespace-node()
+error XPDY0050
+# function($n as namespace-node()) as xs:string { name($n) }(//p:e/namespace::b)
+xs:string b
+# function($n as namespace-node()) as xs:string { name($n) }(//p:e/@a)
+error XPTY0004
+# function($n as element()) as xs:string { name($n) }(//p:e/namespace::b)
+error XPTY0004
+# (function($n as namespace-node()) { 1 }) instance of function(node()) as item()*
+xs:boolean false
+# (function($n as node()) { 1 }) instance of function(namespace-node()) as item()*
+xs:boolean true
+# in-scope-prefixes(//p:e/namespace::b)
+error XPTY0004
+# innermost((//p:e, //p:e/namespace::b, //p:e/@a))
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/@Q{}a
+# innermost((/*, //p:e/namespace::b, //p:f))
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# innermost((//p:f, //p:e/namespace::b))
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# innermost(//namespace::p)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::p
+# outermost((//p:e/namespace::b, //p:e/@a))
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/@Q{}a
+# outermost((//p:e/namespace::b, //p:e, //p:f/namespace::p))
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+# outermost((//p:e/namespace::b, //p:f, //p:f/namespace::p, //h))
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]
+# outermost(//namespace::p)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/Q{urn:p}f[1]/Q{}h[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:d}g[2]/namespace::p
+# sort(//p:e/namespace::*)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+# sort(//p:e/namespace::*, (), function($n) { name($n) })
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+# for $n in //p:e/namespace::* return concat(name($n), '=', $n)
+xs:string =urn:d
+xs:string Q=urn:q
+xs:string b=urn:b2
+xs:string p=urn:p
+xs:string z=urn:z
+xs:string xml=http://www.w3.org/XML/1998/namespace
+# //p:e/namespace::* ! name()
+xs:string 
+xs:string Q
+xs:string b
+xs:string p
+xs:string z
+xs:string xml
+# let $n := //p:e/namespace::b return ($n/.., $n, $n is //p:e/namespace::b)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+xs:boolean true
+# some $n in //namespace::* satisfies $n = 'urn:e'
+xs:boolean true
+# every $n in //namespace::* satisfies name($n) != ''
+xs:boolean false
+# distinct-values(//namespace::*)
+xs:string urn:d
+xs:string urn:b
+xs:string urn:z
+xs:string http://www.w3.org/XML/1998/namespace
+xs:string urn:q
+xs:string urn:b2
+xs:string urn:p
+xs:string urn:e
+# distinct-values(//namespace::*/name())
+xs:string 
+xs:string b
+xs:string z
+xs:string xml
+xs:string Q
+xs:string p
+xs:string é
+# index-of(//p:e/namespace::*, 'urn:b2')
+xs:integer 3
+# insert-before(//p:e/namespace::b, 1, //p:e)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# remove(//p:e/namespace::*, 1)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# subsequence(//p:e/namespace::*, 2, 2)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# head(//p:e/namespace::*)
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+# filter(//p:e/namespace::*, function($n) { $n = 'urn:q' })
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+# map { 'n' : //p:e/namespace::b } ? n
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+# map { 'n' : //p:e/namespace::b } ? n / ..
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+# map { //p:e/namespace::b : 1 } ? ('urn:b2')
+xs:integer 1
+# map:keys(map { //p:e/namespace::b : 1 }) instance of xs:string
+xs:boolean true
+# [ //p:e/namespace::*, 1 ] ? 1
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::Q
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::b
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::p
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::z
+node /Q{urn:d}r[1]/Q{urn:p}e[1]/namespace::xml
+# array:flatten([ //p:e/namespace::b, [ //p:e/namespace::p ] ]) / ..
+node /Q{urn:d}r[1]/Q{urn:p}e[1]
+# map:merge(//p:e/namespace::* ! map:entry(name(), string())) ? Q
+xs:string urn:q
+# serialize(//p:e/namespace::b)
+error SENR0001
+# serialize([ //p:e/namespace::b ])
+error SENR0001
+# serialize(//p:e/namespace::b, map { 'method' : 'text' })
+error SENR0001
+# serialize(//p:e/namespace::b, map { 'method' : 'json' })
+error SENR0001
+# serialize(//p:e/namespace::b, map { 'method' : 'adaptive' })
+xs:string xmlns:b="urn:b2"
+# serialize(//p:e/namespace::*[name()=''], map { 'method' : 'adaptive' })
+xs:string xmlns="urn:d"
+# serialize(//p:e/namespace::*, map { 'method' : 'adaptive' })
+xs:string xmlns="urn:d"\x0Axmlns:Q="urn:q"\x0Axmlns:b="urn:b2"\x0Axmlns:p="urn:p"\x0Axmlns:z="urn:z"\x0Axmlns:xml="http://www.w3.org/XML/1998/namespace"
+# serialize([ //p:e/namespace::b, map { 'k' : //p:e/namespace::p } ], map { 'method' : 'adaptive' })
+xs:string [xmlns:b="urn:b2",map{"k":xmlns:p="urn:p"}]
+# serialize(1, //p:e/namespace::b)
+error XPTY0004
+# number(//p:e/namespace::b)
+xs:double NaN
+# //p:e/namespace::b/1
+xs:integer 1
+# //p:e/namespace::b/(1, .)
+error XPTY0018
+# namespace::*
+# /namespace::xml
+# namespace-node()
+# namespace-node(1)
+error XPST0003
+# namespace::namespace-node(b)
+error XPST0003
+# //p:e/namespace::b cast as xs:anyURI
+xs:anyURI urn:b2
+# xs:string(//p:e/namespace::b)
+xs:string urn:b2
+# tokenize(//p:e/namespace::b, ':')
+xs:string urn
+xs:string b2
+# //d:g/namespace::*[name() = 'é']/..
+node /Q{urn:d}r[1]/Q{urn:d}g[1]
+# resolve-QName('b:x', //p:e/namespace::b)
+error XPTY0004
+# max(//p:e/namespace::*)
+xs:string urn:z

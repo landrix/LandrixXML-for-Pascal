@@ -39,7 +39,7 @@ Schematron and XSLT 3.0.
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
-  XPath 2.0; 20,789 of the 21,012 applicable cases of the W3C test suite
+  XPath 2.0; 20,824 of the 21,048 applicable cases of the W3C test suite
   QT3 pass.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
@@ -49,7 +49,7 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,548 of the 7,786 applicable cases of the W3C XSLT test
+  awareness. 7,599 of the 7,786 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
   out byte for byte as from Saxon.
 - **Tested on every toolchain:** one test runner, the W3C suites and a
@@ -376,12 +376,18 @@ end;
 `TLandrixXmlXPathResult`; `EvaluateBoolean` and `EvaluateSequence` are
 the other forms. The result gives the items by index, from 0: `Kind`,
 `TypeName`, `StringValueUtf8`, `NodeTree` (the tree of a node and its
-index there), `MapSize`, `MapKey` and `MapValue`, `ArraySize` and
+index there), `IsNamespaceNode`, `NamespacePrefixUtf8`,
+`NamespaceUriUtf8` and `NamespaceParent`, `MapSize`, `MapKey` and `MapValue`, `ArraySize` and
 `ArrayMember`. A key, value or member is a `TLandrixXmlXPathResult` of
 its own, which the caller frees; it stays valid when the result it comes
 from is freed. An index out of range, or a map or array accessor on an
 item of another kind, raises `ELandrixXmlError` (`xecInvalidArgument`);
-`NodeTree` gives `nil` for an item that is no node. Trees are not
+`NodeTree` gives `nil` for an item that is no node. A namespace node
+(the axis `namespace::`) has the kind of a node, but no tree holds it:
+`NodeTree` gives `nil` for it too, `IsNamespaceNode` tells it from an
+atomic value, `NamespacePrefixUtf8` (empty for the default namespace)
+and `NamespaceUriUtf8` (also its string value) give what it declares,
+and `NamespaceParent` the tree and the index of its element. Trees are not
 copied: results with nodes need the evaluator's tree and the trees added
 to it, all unchanged, and, for nodes the expression made (`parse-xml()`,
 `json-to-xml()`), the evaluator.
@@ -531,8 +537,13 @@ Saxon, and only a version below 2.0 means backwards compatible
 processing. Not supported: streaming (`streamable` is read and the input
 is processed as a tree), schema awareness (`xsl:import-schema`,
 `validation="strict"` and `lax`, `type`, and any `default-validation`
-and `input-type-annotations`), the namespace axis,
-`namespace-node()` and namespace nodes in a sequence, DTD entities,
+and `input-type-annotations`), namespace nodes in the instructions and
+in patterns (the namespace axis works in every expression, so
+`xsl:value-of`, `xsl:for-each`, variables, tests and functions take its
+nodes; a pattern with the axis, a copy of such a node, `xsl:sequence` of
+one into a result tree, `xsl:apply-templates` and `xsl:number` on one
+and a namespace node `xsl:namespace` makes in a sequence of its own are
+rejected), DTD entities,
 `inherit-namespaces="no"`,
 `lang` on `xsl:sort`, on `xsl:decimal-format` a
 `zero-digit` other than `0`, some
@@ -1493,7 +1504,7 @@ same, an XSLT 1.0 processor writes `1000000`), of the EXSLT and MSXML
 extension functions there is only `node-set()` (`exsl:node-set()` in
 `http://exslt.org/common` and `msxsl:node-set()` in
 `urn:schemas-microsoft-com:xslt`: the argument itself, as a temporary
-tree is a document already), the namespace axis is not supported, and errors an
+tree is a document already), and errors an
 XSLT 1.0 processor may recover from are reported as Saxon reports them.
 A call of an unknown function in such an expression is an error only
 when it is evaluated (`XTDE1425`; elsewhere the static error
@@ -2529,8 +2540,8 @@ Differences from Xerces, also on purpose:
   read back unchanged.
 - The [W3C XPath/XQuery test suite QT3](https://github.com/w3c/qt3tests)
   measures how much of XPath 2.0 the evaluator covers (`tools/run-qt3.py`,
-  pinned suite revision): of 15,157 applicable XPath 2.0 cases 15,136
-  pass (99.8 %) and 9 more raise an error where one is expected, but
+  pinned suite revision): of 15,169 applicable XPath 2.0 cases 15,148
+  pass (99.9 %) and 9 more raise an error where one is expected, but
   with another code.
   The passing cases are a baseline: the CI fails if one of them stops
   passing. The evaluator has two profiles
@@ -2545,8 +2556,8 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
-  resources of the catalog are registered); of 21,012 applicable cases
-  20,789 pass today. The XPath 3.0 parts it has so far:
+  resources of the catalog are registered); of 21,048 applicable cases
+  20,824 pass today. The XPath 3.0 parts it has so far:
   the simple map operator `!` (`E1 ! E2`: `E2` for each item of `E1` as
   the context item, the results in order with duplicates, unlike `/`);
   EQNames (`Q{uri}local`: a name with its namespace URI written out,
@@ -3217,10 +3228,9 @@ Differences from Xerces, also on purpose:
   that come with them, with Saxon and with the XSLT units: Peppol (also
   PINT and national rules), EN 16931, ZUGFeRD and Factur-X, XRechnung,
   EHF, CIUS-RO, CIUS-PT, NLCIUS, OIOUBL, ZATCA and others, 551
-  stylesheets with up to 12 documents each. Of 5,795 runs 5,762 give
-  the same output byte for byte and 21 end with the same error code; the
-  other 12 are the one stylesheet that does not run here, the Turkish
-  UBL-TR rules (they use the namespace axis).
+  stylesheets with up to 12 documents each. Of 5,795 runs 5,773 give
+  the same output byte for byte and the other 22 end with the same error
+  code.
 - The XSLT cases in `tests/data/xslt` hold the output (or the error
   code) of Saxon HE for each stylesheet, generated with
   `tools/gen-xslt-testdata.py` (a case that starts with an initial
@@ -3242,7 +3252,8 @@ Differences from Xerces, also on purpose:
   are the other
   cases without a feature the catalog names that this
   library does not support (schema awareness, streaming,
-  the namespace axis, DTDs and the like) and without what the harness
+  the feature `namespace_axis`, as the instructions and patterns do not
+  support namespace nodes, DTDs and the like) and without what the harness
   cannot set up yet (an output file or a result variable;
   a case that needs `on-multiple-match="recover"` runs, as Saxon takes
   the last matching rule; a case without a source document, an initial
@@ -3253,16 +3264,14 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,548 of them pass and 14 more raise an error where one is expected,
-  but with another code. 59 use an instruction or option that is not
+  7,599 of them pass and 14 more raise an error where one is expected,
+  but with another code. 69 use an instruction or option that is not
   supported and are rejected as
-  such, and 40 expect a result the harness cannot check (an assertion on
+  such, 11 of them because they need namespace nodes in instructions or
+  patterns, and 24 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
-  than an initial function, which are not run, or an assertion on the
-  namespace axis, which the library's XPath does not have; such a case
-  counts only if its other assertions pass). The other 125 fail: 42 use
-  the namespace axis without the catalog saying so, 7 call
-  `fn:transform`, 45 give another result than the expected one (22 of
+  than an initial function, which are not run). The other 80 fail: 7 call
+  `fn:transform`, 50 give another result than the expected one (22 of
   the failing cases are in the set `regex-classes`), and the rest raise
   an error where none is expected (a DTD entity, for
   example) or none where one is. The assertions on the raw

@@ -7,6 +7,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- XPath: the namespace axis (`namespace::`) and the kind test
+  `namespace-node()`, in both profiles; the axis was the static error
+  `XPST0010`, the kind test `XPST0003`. The operators and functions on
+  nodes take namespace nodes: name and string value, `parent::` and the other axes, identity and
+  document order (directly after their element, by prefix, `xml` last),
+  `deep-equal`, `path`, `innermost`, `serialize` with the adaptive method
+  and so on (`tests/data/xpath/namespacenodes`, results of Saxon). The
+  Turkish UBL-TR rules, which use the axis, now run. The
+  rules and tests of Schematron and the expressions of XSLT have them
+  too (`tests/data/xslt/namespace-axis`).
+- XPath: `TLandrixXmlXPathResult.IsNamespaceNode`,
+  `NamespacePrefixUtf8`, `NamespaceUriUtf8` and `NamespaceParent`.
+  `NodeTree` gives `nil` for a namespace node, which no tree holds.
+- XSLT: a namespace node where the instructions do not support one yet (a
+  copy, `xsl:sequence` into a result tree, `xsl:apply-templates`,
+  `xsl:number`, a pattern with the axis) is an error with the code
+  `xecUnsupported`.
+
+### Changed
+
+- XPath: one evaluator numbers at most 1,073,741,824 nodes of its trees
+  (2,147,483,647 before); more raise `xecLimit`.
+
 ## Releases
 
 - [0.7.0](docs/changelog/0.7.0.md) - 2026-12-26

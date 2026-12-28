@@ -6,8 +6,8 @@
 
   Evaluates compiled XPath expressions (LandrixXmlXPath) on a tree
   (LandrixXmlXPathTree) as Saxon HE does without a schema: the typed
-  value of a node is xs:untypedAtomic (xs:string for comments and
-  processing instructions), which becomes xs:double in arithmetic
+  value of a node is xs:untypedAtomic (xs:string for comments,
+  processing instructions and namespace nodes), which becomes xs:double in arithmetic
   and in comparisons with numbers and xs:string in comparisons with
   strings; decimal division follows Saxon's scale rule
   (LandrixXmlDecimal); doubles are computed in software (LandrixXmlDouble)
@@ -80,6 +80,12 @@
   result node), so a result holding such a node must not outlive the
   evaluator, and the memory of an evaluator calling it again and again
   grows with every call.
+
+  Namespace nodes (the axis namespace::) are in no tree: they have
+  numbers above those of all trees, given when they are first met, and
+  the evaluator keeps the parent, the prefix and the URI of each until
+  ClearCache; TreeOfNode raises xecUnsupported for one. Document order is
+  that of CompareNodes, not of the numbers.
 
   Text resources (profile xppSaxon): AddTextResource gives
   fn:unparsed-text, fn:unparsed-text-lines, fn:unparsed-text-available
@@ -261,6 +267,19 @@ type
 
   TLandrixXmlXPathTreeArray = array of TLandrixXmlXPathTree;
 
+  { The namespace nodes that have a number so far: they are in no tree.
+    The node with the number $40000000 + First + I has the
+    parent Owners[I] (the number of an element, -1 for none), the
+    prefix Prefixes[I] ('' for the default namespace) and the URI
+    Uris[I]; only the first Count entries are in use. }
+  TLandrixXmlXPathNamespaceNodes = record
+    First: Integer;
+    Count: Integer;
+    Owners: TLandrixXmlXPathIntArray;
+    Prefixes: TLandrixXmlUtf8Array;
+    Uris: TLandrixXmlUtf8Array;
+  end;
+
   { The result of Evaluate, and of TLandrixXmlXsltTransformer.TransformToRaw:
     the items of a sequence. Indexes are numbered from 0; an index out of
     range raises ELandrixXmlError (xecInvalidArgument). The caller frees
@@ -282,6 +301,8 @@ type
     FDocTrees: TLandrixXmlXPathTreeArray;
     FDocBases: TLandrixXmlXPathIntArray;
     FDocCount: Integer;
+    { the namespace nodes the evaluator had }
+    FNamespaces: TLandrixXmlXPathNamespaceNodes;
     { the identities the evaluator had (FIdentity, FContextIdentity there):
       a map or array bound to others cannot be read }
     FIdentity: IInterface;
@@ -296,6 +317,7 @@ type
     FValues: array of TLandrixXmlXPathSequences;
     procedure CheckIndex(Index: Integer);
     procedure CheckContainer(Index: Integer; AKind: TLandrixXmlXPathItemKind);
+    function NamespaceEntry(Index: Integer): Integer;
     procedure ReadEntries(Index, Entry: Integer);
     function Part(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathResult;
     function GetCount: Integer;
@@ -305,15 +327,29 @@ type
     property Count: Integer read GetCount;
     property Kind[Index: Integer]: TLandrixXmlXPathItemKind read GetKind;
     { the node of a node item (an index into the tree; from Tree.Count on a
-      node of another tree the evaluator had, see NodeTree), -1 for atomic values and
-      function items }
+      node of another tree the evaluator had, see NodeTree; for a
+      namespace node a number that is in no tree, see IsNamespaceNode), -1
+      for atomic values and function items }
     property Node[Index: Integer]: Integer read GetNode;
     { the tree of a node item and the index of the node in it; nil and -1
-      for an atomic value, function item, map or array. The result
+      for a namespace node, atomic value, function item, map or array. The
+      result
       does not hand the tree over: do not free or change it, and use a
       tree the caller did not give no longer than the result lives (see
       above). }
     function NodeTree(Index: Integer; out LocalNode: Integer): TLandrixXmlXPathTree;
+    { whether the item is a namespace node (Kind xikNode): the axis
+      namespace:: gives them, and no tree holds them }
+    function IsNamespaceNode(Index: Integer): Boolean;
+    { The prefix of a namespace node ('' for the default namespace), its
+      namespace URI (also its string value) and its parent: the tree of
+      the element and the index of the element in it, nil and -1 for a
+      namespace node without a parent. The tree is as for NodeTree. An
+      item that is no namespace node raises ELandrixXmlError
+      (xecInvalidArgument). }
+    function NamespacePrefixUtf8(Index: Integer): TLandrixXmlUtf8;
+    function NamespaceUriUtf8(Index: Integer): TLandrixXmlUtf8;
+    function NamespaceParent(Index: Integer; out LocalNode: Integer): TLandrixXmlXPathTree;
     { The entries of a map (Kind xikMap) in the order they were put in:
       their number, the key (one atomic value) and the value (any
       sequence) of the entry Entry (from 0). The members of an array
@@ -383,6 +419,12 @@ type
       the entry of a released tree (ReleaseTree) is nil and keeps its
       numbers }
     FDocEnd: Int64;
+    { the namespace nodes numbered so far (NamespaceNumber) and the index
+      of those with a parent by parent and prefix (open addressing: entry +
+      1, 0 for a free slot; a power of two, at most half full); nil until
+      the first one. ComputeBases starts them anew. }
+    FNamespaces: TLandrixXmlXPathNamespaceNodes;
+    FNamespaceSlots: TLandrixXmlXPathIntArray;
     { see HeldNodes }
     FHeldNodes: Int64;
     { AddTextResource: the URIs, bytes and encodings (the first
@@ -601,6 +643,13 @@ type
     procedure VolatileEvent;
     procedure NoteHeld(const S: TLandrixXmlXPathSequence);
     function TreeOf(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
+    function NewNamespaceNode(Owner: Integer; const Prefix, Uri: TLandrixXmlUtf8): Integer;
+    function NamespaceNumber(Owner: Integer; const Prefix, Uri: TLandrixXmlUtf8): Integer;
+    function NamespaceTest(Index: Integer): Boolean;
+    procedure NamespaceAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
+      var Output: TLandrixXmlXPathSequence);
+    function NodePlace(Node: Integer): Integer;
+    procedure SortNodes(var S: TLandrixXmlXPathSequence);
     function NodeMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
     function SequenceMatches(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType): Boolean;
     { the table of FMatchValues (ContainerMatches) }
@@ -956,7 +1005,28 @@ type
       the documented API yet }
     function CompatibleArgument(const S: TLandrixXmlXPathSequence;
       const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequence;
+    { the tree of Node; xecUnsupported for a namespace node, which is in no
+      tree (see IsNamespaceNode) }
     function TreeOfNode(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
+    { Namespace nodes, for the XSLT units, not part of the documented API
+      yet. Whether the node number Node is that of a namespace node; its
+      parent (the number of the element, -1 for none), its prefix ('' for
+      the default namespace) and its URI. A number from before ClearCache
+      raises ELandrixXmlError (xecInvalidOperation). }
+    function IsNamespaceNode(Node: Integer): Boolean;
+    function NamespaceParent(Node: Integer): Integer;
+    function NamespacePrefix(Node: Integer): TLandrixXmlUtf8;
+    function NamespaceUri(Node: Integer): TLandrixXmlUtf8;
+    { the place of a namespace node among those of its parent, from 0 on in
+      document order (-1 without a parent) }
+    function NamespacePosition(Node: Integer): Integer;
+    { a new namespace node without a parent, another node with every call;
+      in document order after all other nodes }
+    function AddNamespaceNode(const Prefix, Uri: TLandrixXmlUtf8): Integer;
+    { the document order of two nodes (also of different trees): negative,
+      0 (the same node) or positive. The numbers of two nodes that are no
+      namespace nodes are in document order. }
+    function CompareNodes(A, B: Integer): Integer;
     { the number of the tree of Node in the order the trees were added: 0
       for the evaluator's own tree }
     function TreeNumber(Node: Integer): Integer;
@@ -1877,6 +1947,12 @@ begin
     Result := DecimalItem(D);
 end;
 
+const
+  { the numbers from here on are those of namespace nodes, not of nodes in
+    trees; how many there can be }
+  LandrixXmlXPathNamespaceBase = $40000000;
+  MaxNamespaceNodes = MaxInt - LandrixXmlXPathNamespaceBase;
+
 { An xs:date, xs:dateTime or xs:time with its lexical form. }
 function DateItem(Kind: TLandrixXmlXPathItemKind; const D: TLandrixXmlXsdDateTime;
   const Text: TLandrixXmlUtf8): TLandrixXmlXPathItem;
@@ -2174,7 +2250,8 @@ end;
 
 { The tree of Node in the numbering of TLandrixXmlXPathEvaluator.AddDocument
   and the number its nodes start from (the bases of the first Count trees
-  ascend). }
+  ascend). A namespace node is in no tree: code that does not know them
+  stops here. }
 function TreeOfNumber(Main: TLandrixXmlXPathTree; const Trees: TLandrixXmlXPathTreeArray;
   const Bases: TLandrixXmlXPathIntArray; Count, Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
 var
@@ -2182,7 +2259,12 @@ var
 begin
   Base := 0;
   Result := Main;
-  if (Node < Main.Count) or (Count = 0) then
+  if Node < Main.Count then
+    Exit;
+  if Node >= LandrixXmlXPathNamespaceBase then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000', 'a namespace node is not supported here',
+      0, 0);
+  if Count = 0 then
     Exit;
   { the last tree whose base is at most Node }
   Lo := 0;
@@ -2199,17 +2281,100 @@ begin
   Result := Trees[Lo];
 end;
 
+{ The entry of the namespace node Node in Nodes }
+function NamespaceIndex(const Nodes: TLandrixXmlXPathNamespaceNodes; Node: Integer): Integer;
+begin
+  Result := Node - LandrixXmlXPathNamespaceBase - Nodes.First;
+  if (Result < 0) or (Result >= Nodes.Count) then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation,
+      'XPath: a namespace node of another evaluator or from before ClearCache');
+end;
+
+{ The order of the namespace nodes of one element (implementation-defined;
+  as Saxon): by prefix in UTF-16 order, xml last }
+function ComparePrefixes(const A, B: TLandrixXmlUtf8): Integer;
+begin
+  if A = B then
+    Result := 0
+  else if A = 'xml' then
+    Result := 1
+  else if B = 'xml' then
+    Result := -1
+  else
+    Result := CompareUtf16Order(A, B);
+end;
+
+{ The namespaces in scope of the element I of Tree in this order }
+procedure SortedNamespaces(Tree: TLandrixXmlXPathTree; I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
+var
+  J, K: Integer;
+  P, U: TLandrixXmlUtf8;
+begin
+  Tree.InScopeNamespacesUtf8(I, Prefixes, Uris);
+  for J := 1 to Integer(High(Prefixes)) do
+  begin
+    P := Prefixes[J];
+    U := Uris[J];
+    K := J;
+    while (K > 0) and (ComparePrefixes(Prefixes[K - 1], P) > 0) do
+    begin
+      Prefixes[K] := Prefixes[K - 1];
+      Uris[K] := Uris[K - 1];
+      Dec(K);
+    end;
+    Prefixes[K] := P;
+    Uris[K] := U;
+  end;
+end;
+
 function TLandrixXmlXPathResult.NodeTree(Index: Integer; out LocalNode: Integer): TLandrixXmlXPathTree;
 var
   Base: Integer;
 begin
   LocalNode := -1;
   Result := nil;
-  CheckIndex(Index);
-  if FItems.Items[Index].Kind <> xikNode then
+  if (GetKind(Index) <> xikNode) or IsNamespaceNode(Index) then
     Exit;
   Result := TreeOfNumber(FTree, FDocTrees, FDocBases, FDocCount, FItems.Items[Index].Node, Base);
   LocalNode := FItems.Items[Index].Node - Base;
+end;
+
+function TLandrixXmlXPathResult.IsNamespaceNode(Index: Integer): Boolean;
+begin
+  CheckIndex(Index);
+  Result := (FItems.Items[Index].Kind = xikNode) and (FItems.Items[Index].Node >= LandrixXmlXPathNamespaceBase);
+end;
+
+{ the entry of the item Index, a namespace node, in FNamespaces }
+function TLandrixXmlXPathResult.NamespaceEntry(Index: Integer): Integer;
+begin
+  if not IsNamespaceNode(Index) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'XPath result: the item ' + IntToStr(Index) +
+      ' is no namespace node');
+  Result := NamespaceIndex(FNamespaces, FItems.Items[Index].Node);
+end;
+
+function TLandrixXmlXPathResult.NamespacePrefixUtf8(Index: Integer): TLandrixXmlUtf8;
+begin
+  Result := FNamespaces.Prefixes[NamespaceEntry(Index)];
+end;
+
+function TLandrixXmlXPathResult.NamespaceUriUtf8(Index: Integer): TLandrixXmlUtf8;
+begin
+  Result := FNamespaces.Uris[NamespaceEntry(Index)];
+end;
+
+function TLandrixXmlXPathResult.NamespaceParent(Index: Integer; out LocalNode: Integer): TLandrixXmlXPathTree;
+var
+  Owner, Base: Integer;
+begin
+  LocalNode := -1;
+  Result := nil;
+  Owner := FNamespaces.Owners[NamespaceEntry(Index)];
+  if Owner < 0 then
+    Exit;
+  Result := TreeOfNumber(FTree, FDocTrees, FDocBases, FDocCount, Owner, Base);
+  LocalNode := Owner - Base;
 end;
 
 { the item Index is a map or array (AKind) that can be read }
@@ -2231,6 +2396,7 @@ begin
   Result.FDocTrees := FDocTrees;
   Result.FDocBases := FDocBases;
   Result.FDocCount := FDocCount;
+  Result.FNamespaces := FNamespaces;
   Result.FIdentity := FIdentity;
   Result.FContextIdentity := FContextIdentity;
   Result.FKeeper := FKeeper;
@@ -2296,6 +2462,8 @@ begin
   T := NodeTree(Index, Local);
   if T <> nil then
     Result := T.StringValueUtf8(Local)
+  else if IsNamespaceNode(Index) then
+    Result := NamespaceUriUtf8(Index)
   else
     Result := AtomicString(FItems.Items[Index]);
 end;
@@ -2342,9 +2510,19 @@ end;
 
 { --- TLandrixXmlXPathEvaluator ---------------------------------------------- }
 
+{ Count nodes in trees are not more than there are numbers below those of
+  the namespace nodes }
+procedure CheckNodeCount(const Count: Int64);
+begin
+  if Count > LandrixXmlXPathNamespaceBase then
+    raise ELandrixXmlError.CreateCode(xecLimit, 'XPath evaluator: too many nodes');
+end;
+
 constructor TLandrixXmlXPathEvaluator.Create(Tree: TLandrixXmlXPathTree);
 begin
   inherited Create;
+  if Tree <> nil then
+    CheckNodeCount(Tree.Count);
   FTree := Tree;
   FMaxDepth := 500;
   FMaxStackBytes := LandrixXmlDefaultMaxStackBytes;
@@ -2959,8 +3137,7 @@ begin
     Next := FTree.Count
   else
     Next := FDocEnd;
-  if Next + Tree.Count > MaxInt then
-    raise ELandrixXmlError.CreateCode(xecLimit, 'XPath evaluator: too many nodes');
+  CheckNodeCount(Next + Tree.Count);
   if FDocCount = Length(FDocTrees) then
   begin
     { every tree has a node: at most MaxInt trees }
@@ -3017,7 +3194,20 @@ begin
   DropKeyIndexes;
   { the evaluator's tree may have been loaded anew }
   Inc(FNameSerial);
+  { the parents of the namespace nodes: these get other numbers from now
+    on, so that a number from before is found out (NamespaceIndex); the
+    arrays may be those of a result }
+  Next := Int64(FNamespaces.First) + FNamespaces.Count;
+  if Next > MaxNamespaceNodes div 2 then
+    Next := 0;
+  FNamespaces.First := Integer(Next);
+  FNamespaces.Count := 0;
+  FNamespaces.Owners := nil;
+  FNamespaces.Prefixes := nil;
+  FNamespaces.Uris := nil;
+  FNamespaceSlots := nil;
   Next := FTree.Count;
+  CheckNodeCount(Next);
   for K := 0 to FDocCount - 1 do
   begin
     { a released tree keeps as many numbers as it had }
@@ -3027,8 +3217,7 @@ begin
       OldNext := FDocBases[K + 1];
     if FDocTrees[K] <> nil then
       OldNext := Old + FDocTrees[K].Count;
-    if Next + (OldNext - Old) > MaxInt then
-      raise ELandrixXmlError.CreateCode(xecLimit, 'AddDocument: too many nodes');
+    CheckNodeCount(Next + (OldNext - Old));
     FDocBases[K] := Integer(Next);
     Next := Next + (OldNext - Old);
   end;
@@ -3065,6 +3254,154 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'XPath evaluator: a node of a released tree');
 end;
 
+{ A new entry of FNamespaces, its node number }
+function TLandrixXmlXPathEvaluator.NewNamespaceNode(Owner: Integer; const Prefix, Uri: TLandrixXmlUtf8): Integer;
+var
+  K, N: Integer;
+begin
+  K := FNamespaces.Count;
+  if K >= MaxNamespaceNodes - FNamespaces.First then
+    raise ELandrixXmlError.CreateCode(xecLimit, 'XPath evaluator: too many namespace nodes');
+  if K = Length(FNamespaces.Owners) then
+  begin
+    N := MaxNamespaceNodes;
+    if K < MaxNamespaceNodes div 2 - 8 then
+      N := 2 * K + 16;
+    SetLength(FNamespaces.Owners, N);
+    SetLength(FNamespaces.Prefixes, N);
+    SetLength(FNamespaces.Uris, N);
+  end;
+  FNamespaces.Owners[K] := Owner;
+  FNamespaces.Prefixes[K] := Prefix;
+  FNamespaces.Uris[K] := Uri;
+  Inc(FNamespaces.Count);
+  Result := LandrixXmlXPathNamespaceBase + FNamespaces.First + K;
+end;
+
+{ The number of the namespace node of the element Owner with the prefix
+  Prefix and the URI Uri: always the same one (node identity) }
+function TLandrixXmlXPathEvaluator.NamespaceNumber(Owner: Integer; const Prefix, Uri: TLandrixXmlUtf8): Integer;
+var
+  Slot, Mask, K, I: Integer;
+
+  function FirstSlot(AOwner: Integer; const APrefix: TLandrixXmlUtf8): Integer;
+  begin
+    Result := Integer(LandrixXmlHashFinish(LandrixXmlHashBytes(PAnsiChar(APrefix), Length(APrefix),
+      LandrixXmlHashSalt xor Cardinal(AOwner))) and Cardinal(Mask));
+  end;
+
+begin
+  if FNamespaceSlots = nil then
+    SetLength(FNamespaceSlots, 64);
+  Mask := Integer(Length(FNamespaceSlots)) - 1;
+  Slot := FirstSlot(Owner, Prefix);
+  while FNamespaceSlots[Slot] > 0 do
+  begin
+    K := FNamespaceSlots[Slot] - 1;
+    if (FNamespaces.Owners[K] = Owner) and (FNamespaces.Prefixes[K] = Prefix) then
+    begin
+      Result := LandrixXmlXPathNamespaceBase + FNamespaces.First + K;
+      Exit;
+    end;
+    Slot := (Slot + 1) and Mask;
+  end;
+  Result := NewNamespaceNode(Owner, Prefix, Uri);
+  FNamespaceSlots[Slot] := FNamespaces.Count;
+  if (FNamespaces.Count <= Length(FNamespaceSlots) div 2) or (Length(FNamespaceSlots) > MaxNamespaceNodes) then
+    Exit;
+  Mask := 2 * Mask + 1;
+  FNamespaceSlots := nil;
+  SetLength(FNamespaceSlots, Mask + 1);
+  for I := 0 to FNamespaces.Count - 1 do
+    if FNamespaces.Owners[I] >= 0 then
+    begin
+      Slot := FirstSlot(FNamespaces.Owners[I], FNamespaces.Prefixes[I]);
+      while FNamespaceSlots[Slot] > 0 do
+        Slot := (Slot + 1) and Mask;
+      FNamespaceSlots[Slot] := I + 1;
+    end;
+end;
+
+function TLandrixXmlXPathEvaluator.IsNamespaceNode(Node: Integer): Boolean;
+begin
+  Result := Node >= LandrixXmlXPathNamespaceBase;
+  { raises for a number from before ClearCache }
+  if Result then
+    NamespaceIndex(FNamespaces, Node);
+end;
+
+function TLandrixXmlXPathEvaluator.NamespaceParent(Node: Integer): Integer;
+begin
+  Result := FNamespaces.Owners[NamespaceIndex(FNamespaces, Node)];
+end;
+
+function TLandrixXmlXPathEvaluator.NamespacePrefix(Node: Integer): TLandrixXmlUtf8;
+begin
+  Result := FNamespaces.Prefixes[NamespaceIndex(FNamespaces, Node)];
+end;
+
+function TLandrixXmlXPathEvaluator.NamespaceUri(Node: Integer): TLandrixXmlUtf8;
+begin
+  Result := FNamespaces.Uris[NamespaceIndex(FNamespaces, Node)];
+end;
+
+function TLandrixXmlXPathEvaluator.NamespacePosition(Node: Integer): Integer;
+var
+  Owner, Base: Integer;
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+  T: TLandrixXmlXPathTree;
+begin
+  Result := -1;
+  Owner := NamespaceParent(Node);
+  if Owner < 0 then
+    Exit;
+  T := TreeOf(Owner, Base);
+  SortedNamespaces(T, Owner - Base, Prefixes, Uris);
+  Result := 0;
+  while Prefixes[Result] <> NamespacePrefix(Node) do
+    Inc(Result);
+end;
+
+function TLandrixXmlXPathEvaluator.AddNamespaceNode(const Prefix, Uri: TLandrixXmlUtf8): Integer;
+begin
+  Result := NewNamespaceNode(-1, Prefix, Uri);
+end;
+
+{ The number that says where Node is among the numbers of the trees: a
+  namespace node is at its parent, one without a parent after all trees }
+function TLandrixXmlXPathEvaluator.NodePlace(Node: Integer): Integer;
+begin
+  Result := Node;
+  if Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    Result := NamespaceParent(Node);
+    if Result < 0 then
+      Result := Node;
+  end;
+end;
+
+{ The namespace nodes of an element are directly after it, before its
+  attributes }
+function TLandrixXmlXPathEvaluator.CompareNodes(A, B: Integer): Integer;
+var
+  P, Q: Integer;
+begin
+  P := NodePlace(A);
+  Q := NodePlace(B);
+  if A = B then
+    Result := 0
+  else if P < Q then
+    Result := -1
+  else if P > Q then
+    Result := 1
+  else if A = P then
+    Result := -1
+  else if B = Q then
+    Result := 1
+  else
+    Result := ComparePrefixes(NamespacePrefix(A), NamespacePrefix(B));
+end;
+
 { The name and type annotation of element(N, T) or attribute(N, T) on an
   untyped tree: elements are xs:untyped, attributes xs:untypedAtomic. }
 function NameAndTypeMatch(Tree: TLandrixXmlXPathTree; I: Integer; const T: TLandrixXmlXPathSequenceType;
@@ -3087,11 +3424,17 @@ var
   Base, I, Child, Elements: Integer;
   K: TLandrixXmlXPathNodeKind;
 begin
+  if Node >= LandrixXmlXPathNamespaceBase then
+  begin
+    Result := T.KindTest in [xktAnyNode, xktNamespace];
+    Exit;
+  end;
   Tree := TreeOf(Node, Base);
   I := Node - Base;
   K := Tree.Kind[I];
   case T.KindTest of
     xktAnyNode: Result := True;
+    xktNamespace: Result := False;
     xktElement: Result := (K = xnkElement) and NameAndTypeMatch(Tree, I, T, True);
     xktAttribute: Result := (K = xnkAttribute) and NameAndTypeMatch(Tree, I, T, False);
     xktText: Result := K = xnkText;
@@ -4089,15 +4432,18 @@ begin
 end;
 
 { the root of Node's tree: its document node, or the node at the top of a
-  tree built without one }
+  tree built without one (a namespace node without a parent itself) }
 function TLandrixXmlXPathEvaluator.RootOf(Node: Integer): Integer;
 begin
-  TreeOf(Node, Result);
+  Result := NodePlace(Node);
+  if Result < LandrixXmlXPathNamespaceBase then
+    TreeOf(Result, Result);
 end;
 
 function TLandrixXmlXPathEvaluator.DocumentRootOf(Node: Integer): Integer;
 begin
-  if TreeOf(Node, Result).Kind[0] <> xnkDocument then
+  Result := NodePlace(Node);
+  if (Result >= LandrixXmlXPathNamespaceBase) or (TreeOf(Result, Result).Kind[0] <> xnkDocument) then
     Fail('XPDY0050', 'the root of the context node is not a document node ("/")');
 end;
 
@@ -4772,13 +5118,15 @@ var
   T: TLandrixXmlXPathTree;
   Base: Integer;
 begin
-  if Item.Kind = xikNode then
+  if Item.Kind <> xikNode then
+    Result := AtomicString(Item)
+  else if Item.Node >= LandrixXmlXPathNamespaceBase then
+    Result := NamespaceUri(Item.Node)
+  else
   begin
     T := TreeOf(Item.Node, Base);
     Result := T.StringValueUtf8(Item.Node - Base);
-  end
-  else
-    Result := AtomicString(Item);
+  end;
 end;
 
 procedure TLandrixXmlXPathEvaluator.AtomizeItem(const Item: TLandrixXmlXPathItem;
@@ -4792,6 +5140,8 @@ begin
     Fail('FOTY0013', 'a map cannot be atomized')
   else if Item.Kind in LandrixXmlXPathFunctionItemKinds then
     Fail('FOTY0013', 'a function item cannot be atomized')
+  else if (Item.Kind = xikNode) and (Item.Node >= LandrixXmlXPathNamespaceBase) then
+    LandrixXmlXPathAppend(Output, StringItem(xikString, NamespaceUri(Item.Node)))
   else if Item.Kind = xikNode then
   begin
     { the fields of StringItem written one by one (see AppendNode) }
@@ -4815,7 +5165,7 @@ begin
 end;
 
 { fn:data: nodes become their typed value (untypedAtomic, xs:string for
-  comments and processing instructions), arrays that of their members
+  comments, processing instructions and namespace nodes), arrays that of their members
   (flattened); a map or function item cannot be atomized (FOTY0013). }
 function TLandrixXmlXPathEvaluator.Atomize(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
@@ -5114,7 +5464,12 @@ var
   Lo, Hi, M: Integer;
 begin
   Result := 0;
-  if (Node < FTree.Count) or (FDocCount = 0) then
+  if Node < FTree.Count then
+    Exit;
+  { an error for a namespace node }
+  if Node >= LandrixXmlXPathNamespaceBase then
+    TreeOf(Node, Lo);
+  if FDocCount = 0 then
     Exit;
   Lo := 0;
   Hi := FDocCount - 1;
@@ -5149,6 +5504,9 @@ function TLandrixXmlXPathEvaluator.MatchItem(Expr: TLandrixXmlXPathExpression; N
 var
   Base: Integer;
 begin
+  if Node >= LandrixXmlXPathNamespaceBase then
+    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
+      'a namespace node is not supported in a pattern', 0, 0);
   { the stack budget of the steps and predicates, as for an evaluation
     (MatchPattern recurses once per step) }
   if FEvalNest = 0 then
@@ -5979,6 +6337,9 @@ var
   Empty: TLandrixXmlXPathSequence;
 begin
   Empty := LandrixXmlXPathEmpty;
+  { a namespace node from before ClearCache is an error }
+  if ContextNode >= LandrixXmlXPathNamespaceBase then
+    NamespaceIndex(FNamespaces, ContextNode);
   if ContextNode >= 0 then
     Result := EvaluateFocusShared(Expr, ContextNode, 1, 1, Empty)
   else
@@ -6023,6 +6384,8 @@ begin
     NodeLimit := FTree.Count
   else
     NodeLimit := FDocEnd;
+  if Focus.Node >= LandrixXmlXPathNamespaceBase + FNamespaces.First then
+    NodeLimit := Int64(LandrixXmlXPathNamespaceBase) + FNamespaces.First + FNamespaces.Count;
   Has := (Focus.Node >= 0) or (Focus.Item.Count > 0);
   if (Focus.Node < -1) or (Focus.Item.Count < 0) or (Focus.Item.Count > Length(Focus.Item.Items)) or
     (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind in [xikNone, xikAnyAtomic]) then
@@ -6117,12 +6480,13 @@ begin
   end;
 end;
 
-{ Node identity and document order: merges, sorts, removes duplicates. }
-procedure SortNodes(var S: TLandrixXmlXPathSequence);
+{ Node identity and document order: merges, sorts, removes duplicates.
+  Without namespace nodes the numbers are compared. }
+procedure TLandrixXmlXPathEvaluator.SortNodes(var S: TLandrixXmlXPathSequence);
 var
   I, J, N: Integer;
   T: TLandrixXmlXPathItem;
-  Sorted: Boolean;
+  Sorted, Mixed: Boolean;
 begin
   Sorted := True;
   for I := 1 to S.Count - 1 do
@@ -6131,7 +6495,8 @@ begin
       Sorted := False;
       Break;
     end;
-  if Sorted then
+  { ascending: the last one tells whether there are namespace nodes }
+  if Sorted and ((S.Count <= 1) or (S.Items[S.Count - 1].Node < LandrixXmlXPathNamespaceBase)) then
     Exit;
   { the nodes of a reverse axis, nearest first: turned round }
   Sorted := True;
@@ -6141,7 +6506,7 @@ begin
       Sorted := False;
       Break;
     end;
-  if Sorted then
+  if Sorted and (S.Items[0].Node < LandrixXmlXPathNamespaceBase) then
   begin
     for I := 0 to S.Count div 2 - 1 do
     begin
@@ -6150,6 +6515,25 @@ begin
       S.Items[S.Count - 1 - I] := T;
     end;
     Exit;
+  end;
+  Mixed := False;
+  for I := 0 to S.Count - 1 do
+    if S.Items[I].Node >= LandrixXmlXPathNamespaceBase then
+    begin
+      Mixed := True;
+      Break;
+    end;
+  if Mixed then
+  begin
+    Sorted := True;
+    for I := 1 to S.Count - 1 do
+      if CompareNodes(S.Items[I - 1].Node, S.Items[I].Node) >= 0 then
+      begin
+        Sorted := False;
+        Break;
+      end;
+    if Sorted then
+      Exit;
   end;
   { shell sort on the node index }
   N := 1;
@@ -6161,7 +6545,8 @@ begin
     begin
       T := S.Items[I];
       J := I;
-      while (J >= N) and (S.Items[J - N].Node > T.Node) do
+      while (J >= N) and (Mixed and (CompareNodes(S.Items[J - N].Node, T.Node) > 0) or
+        not Mixed and (S.Items[J - N].Node > T.Node)) do
       begin
         S.Items[J] := S.Items[J - N];
         Dec(J, N);
@@ -6210,7 +6595,7 @@ begin
     begin
       T := Failed[I];
       J := I;
-      while (J >= N) and (Failed[J - N] > T) do
+      while (J >= N) and (CompareNodes(Failed[J - N], T) > 0) do
       begin
         Failed[J] := Failed[J - N];
         Dec(J, N);
@@ -6223,7 +6608,7 @@ begin
   K := 0;
   for I := 0 to Result.Count - 1 do
   begin
-    while (K < Count) and (Failed[K] < Result.Items[I].Node) do
+    while (K < Count) and (CompareNodes(Failed[K], Result.Items[I].Node) < 0) do
       Inc(K);
     if (K = Count) or (Failed[K] <> Result.Items[I].Node) then
     begin
@@ -7149,7 +7534,7 @@ begin
   Name := -1;
   for I := 1 to Current.Count - 1 do
   begin
-    if Current.Items[I].Kind <> xikNode then
+    if (Current.Items[I].Kind <> xikNode) or (Current.Items[I].Node >= LandrixXmlXPathNamespaceBase) then
       Break;
     T := TreeOf(Current.Items[I].Node, Base);
     L := Current.Items[I].Node - Base;
@@ -7414,8 +7799,105 @@ procedure TLandrixXmlXPathEvaluator.StepAppend(Index: Integer; Node: Integer; Ax
 begin
   if (Axis = xaxAttribute) and (FNodes[Index].NodeTest = xntName) and (Length(FNodes[Index].Predicates) = 0) then
     AttributeAppend(Index, Node, Output)
+  else if (Axis = xaxNamespace) or (Node >= LandrixXmlXPathNamespaceBase) then
+    NamespaceAppend(Index, Node, Axis, Output)
   else
     AxisAppend(Index, Node, Axis, Output);
+end;
+
+{ Whether a namespace node passes the node test of the step Index on an
+  axis whose principal node kind is not namespace }
+function TLandrixXmlXPathEvaluator.NamespaceTest(Index: Integer): Boolean;
+begin
+  Result := (FNodes[Index].NodeTest = xntAnyNode) or (FNodes[Index].NodeTest = xntKindTest) and
+    (FNodes[Index].SequenceType.KindTest in [xktAnyNode, xktNamespace]);
+end;
+
+{ StepAppend for the namespace axis and for a step from a namespace node }
+procedure TLandrixXmlXPathEvaluator.NamespaceAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
+  var Output: TLandrixXmlXPathSequence);
+var
+  T: TLandrixXmlXPathTree;
+  N: ^TLandrixXmlXPathAstNode;
+  Base, I, Owner: Integer;
+  Out1: TLandrixXmlXPathSequence;
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+  Uri: TLandrixXmlUtf8;
+begin
+  Out1 := LandrixXmlXPathEmpty;
+  N := @FNodes[Index];
+  if Node < LandrixXmlXPathNamespaceBase then
+  begin
+    { the namespace axis: the principal node kind is namespace, the name of
+      a namespace node is its prefix, in no namespace }
+    T := TreeOf(Node, Base);
+    if T.Kind[Node - Base] <> xnkElement then
+      Exit;
+    if (N^.NodeTest = xntName) and (N^.NamespaceUri = '') or (N^.NodeTest = xntLocalWildcard) then
+    begin
+      if T.LookupNamespace(Node - Base, N^.LocalName, Uri) then
+        AppendNode(Out1, NamespaceNumber(Node, N^.LocalName, Uri));
+    end
+    else if (N^.NodeTest = xntAnyName) or (N^.NodeTest = xntNamespaceWildcard) and (N^.NamespaceUri = '') or
+      NamespaceTest(Index) then
+    begin
+      SortedNamespaces(T, Node - Base, Prefixes, Uris);
+      for I := 0 to Integer(High(Prefixes)) do
+        AppendNode(Out1, NamespaceNumber(Node, Prefixes[I], Uris[I]));
+    end;
+  end
+  else
+  begin
+    Owner := NamespaceParent(Node);
+    case Axis of
+      xaxSelf:
+        if NamespaceTest(Index) then
+          AppendNode(Out1, Node);
+      xaxDescendantOrSelf:
+        { empty in the Saxon profile, as in Saxon }
+        if Xp20 and NamespaceTest(Index) then
+          AppendNode(Out1, Node);
+      xaxAncestorOrSelf:
+        if not NamespaceTest(Index) then
+          Axis := xaxAncestor
+        else
+        begin
+          AppendNode(Out1, Node);
+          if (Owner >= 0) and not ((N^.NodeTest = xntKindTest) and (N^.SequenceType.KindTest = xktNamespace)) then
+          begin
+            { node() }
+            T := TreeOf(Owner, Base);
+            I := Owner - Base;
+            while I >= 0 do
+            begin
+              AppendNode(Out1, I + Base);
+              I := T.Parent[I];
+            end;
+          end;
+        end;
+    end;
+    { the other axes are those of the parent, which the axes parent and
+      ancestor contain; the axes child, descendant, attribute, the sibling
+      axes and the namespace axis are empty }
+    if Owner >= 0 then
+      case Axis of
+        xaxParent: AxisAppend(Index, Owner, xaxSelf, Output);
+        xaxAncestor: AxisAppend(Index, Owner, xaxAncestorOrSelf, Output);
+        xaxPreceding: AxisAppend(Index, Owner, xaxPreceding, Output);
+        xaxFollowing: AxisAppend(Index, Owner, xaxNamespace, Output);
+      end;
+  end;
+  if Out1.Count = 0 then
+    Exit;
+  if Length(N^.Predicates) > 0 then
+    Out1 := ApplyPredicates(N^.Predicates, Out1, MaxInt);
+  { ancestor-or-self: nearest first until now }
+  if Axis = xaxAncestorOrSelf then
+    SortNodes(Out1);
+  if Output.Count = 0 then
+    Output := Out1
+  else
+    AppendAll(Output, Out1);
 end;
 
 { StepAppend for an attribute step with a name and without predicates:
@@ -7426,6 +7908,8 @@ var
   T: TLandrixXmlXPathTree;
   Base, Name, I: Integer;
 begin
+  if Node >= LandrixXmlXPathNamespaceBase then
+    Exit;
   T := TreeOf(Node, Base);
   Node := Node - Base;
   if T.Kind[Node] <> xnkElement then
@@ -7438,8 +7922,10 @@ begin
       AppendNode(Output, I + Base);
 end;
 
-{ StepAppend for every step. A step without predicates appends its nodes
-  as it finds them (Direct); one with predicates collects them first. }
+{ StepAppend for every other step, from a node of a tree. A step without
+  predicates appends its nodes as it finds them (Direct); one with
+  predicates collects them first. The Axis xaxNamespace is that of
+  NamespaceAppend for the axis following of a namespace node of Node. }
 procedure TLandrixXmlXPathEvaluator.AxisAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
   var Output: TLandrixXmlXPathSequence);
 var
@@ -7722,11 +8208,12 @@ begin
           TurnRound(Out1, 0);
         end;
       end;
-    xaxFollowing:
+    xaxFollowing, xaxNamespace:
       begin
         { nodes after Node in document order, without its descendants and
-          without attributes (an attribute's parent's children follow it) }
-        if T.Kind[Node] = xnkAttribute then
+          without attributes (an attribute's and a namespace node's
+          parent's children follow it) }
+        if (T.Kind[Node] = xnkAttribute) or (Axis = xaxNamespace) then
           I := Node + 1
         else
           I := T.SubtreeEnd[Node] + 1;
@@ -7802,7 +8289,7 @@ begin
   K := 0;
   for I := 0 to Result.Count - 1 do
   begin
-    while (J < Other.Count) and (Other.Items[J].Node < Result.Items[I].Node) do
+    while (J < Other.Count) and (CompareNodes(Other.Items[J].Node, Result.Items[I].Node) < 0) do
       Inc(J);
     if ((J < Other.Count) and (Other.Items[J].Node = Result.Items[I].Node)) = (FNodes[Index].Op = 0) then
     begin
@@ -7835,6 +8322,9 @@ begin
       Result := False;
       Exit;
     end;
+  { the axes of a namespace node are not those of its place }
+  if Current.Items[Current.Count - 1].Node >= LandrixXmlXPathNamespaceBase then
+    Result := False;
 end;
 
 { Whether the step's result for the context I is part of that of another
@@ -9277,10 +9767,10 @@ begin
   begin
     if (A.Count > 1) or (B.Count > 1) or (A.Items[0].Kind <> xikNode) or (B.Items[0].Kind <> xikNode) then
       Fail('XPTY0004', 'a node comparison needs single nodes');
-    { node numbers are in document order, also across documents }
+    { document order, also across documents }
     case TLandrixXmlXPathCompare(FNodes[Index].Op) of
-      xpcLt: Output := BooleanSeq(A.Items[0].Node < B.Items[0].Node);
-      xpcGt: Output := BooleanSeq(A.Items[0].Node > B.Items[0].Node);
+      xpcLt: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) < 0);
+      xpcGt: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) > 0);
     else
       Output := BooleanSeq(A.Items[0].Node = B.Items[0].Node);
     end;
@@ -10263,6 +10753,8 @@ begin
   Result.FDocTrees := Evaluator.FDocTrees;
   Result.FDocBases := Evaluator.FDocBases;
   Result.FDocCount := Evaluator.FDocCount;
+  { shared in the same way }
+  Result.FNamespaces := Evaluator.FNamespaces;
   Result.FIdentity := Evaluator.FIdentity;
   Result.FContextIdentity := Evaluator.FContextIdentity;
   Result.FKeeper := Keeper;
