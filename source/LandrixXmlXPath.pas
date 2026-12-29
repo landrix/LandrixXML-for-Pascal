@@ -409,7 +409,9 @@ type
     xfnSchemaType, xfnAtomicTypeAnnotation, xfnNodeTypeAnnotation, xfnParseQName, xfnExpandedQName, xfnMessage,
     xfnInScopeNamespaces, xfnLocation, xfnSystemProperties, xfnFunctionAnnotations,
     { its array namespace }
-    xfnArraySortBy, xfnArraySortWith
+    xfnArraySortBy, xfnArraySortWith,
+    { of fn again: a node and a text resource }
+    xfnGenerateId, xfnUnparsedBinary
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -1180,7 +1182,9 @@ const
     (Name: 'system-properties'; Xs: False),
     (Name: 'function-annotations'; Xs: False),
     (Name: 'sort-by'; Xs: False),
-    (Name: 'sort-with'; Xs: False)
+    (Name: 'sort-with'; Xs: False),
+    (Name: 'generate-id'; Xs: False),
+    (Name: 'unparsed-binary'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }

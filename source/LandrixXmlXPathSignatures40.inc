@@ -25,7 +25,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 329;
+  Signature40Count = 331;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -684,10 +684,14 @@ const
     { array:sort-by }
     (Required: 2; Count: 2; FirstParam: 511; Variadic: False; ResultType: ''),
     { array:sort-with }
-    (Required: 2; Count: 2; FirstParam: 513; Variadic: False; ResultType: '')
+    (Required: 2; Count: 2; FirstParam: 513; Variadic: False; ResultType: ''),
+    { fn:generate-id }
+    (Required: 0; Count: 1; FirstParam: 515; Variadic: False; ResultType: ''),
+    { fn:unparsed-binary }
+    (Required: 1; Count: 1; FirstParam: 516; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 515;
+  Signature40ParamCount = 517;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -909,9 +913,9 @@ const
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'label'; Default: '()'; Focus: False; SequenceType: 'xs:string?'; Empty: '""'),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'form'; Default: '"NFC"'; Focus: False; SequenceType: 'xs:string?'; Empty: '"NFC"'),
@@ -958,10 +962,12 @@ const
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'pattern'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'flags'; Default: '""'; Focus: False; SequenceType: 'xs:string?'; Empty: '""'),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: '(xs:string | xs:hexBinary | xs:base64Binary)?';
+      Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: '(xs:string | xs:hexBinary | xs:base64Binary)?';
+      Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1068,11 +1074,11 @@ const
     (Name: 'key'; Default: 'fn:data#1'; Focus: False;
       SequenceType: '(function(item()*) as xs:anyAtomicType*)?'; Empty: 'fn:data#1'),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: '(xs:string | map(*))?'; Empty: ''),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: '(xs:string | map(*))?'; Empty: ''),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: '(xs:string | map(*))?'; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1243,5 +1249,7 @@ const
     (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'keys'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'comparators'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'comparators'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
   );

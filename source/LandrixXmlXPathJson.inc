@@ -204,8 +204,10 @@ begin
 end;
 
 { Bytes decoded (see the interface). The UTF-8 of XML characters only is
-  taken as it is; otherwise the text is built once, byte by byte. }
-function LandrixXmlXPathDecodeText(const Bytes, Encoding: TLandrixXmlUtf8; Given, Json: Boolean;
+  taken as it is; otherwise the text is built once, byte by byte.
+  Fallback (an option of XPath 4.0): what is not in the encoding or no
+  XML character is U+FFFD instead of an error. }
+function DecodeText(const Bytes, Encoding: TLandrixXmlUtf8; Given, Json, Fallback: Boolean;
   out Text: TLandrixXmlUtf8; CheckOnly: Boolean): string;
 var
   Enc: TTextEncoding;
@@ -234,13 +236,28 @@ var
         (Cardinal(Ord(P[K + 2])) shl 8) or Cardinal(Ord(P[K + 3]));
   end;
 
+  procedure Emit(Code: Cardinal); forward;
+
+  { bytes that are not in the encoding: U+FFFD with Fallback, else Bad stays }
+  procedure Mend;
+  begin
+    if Bad and Fallback then
+    begin
+      Bad := False;
+      Emit($FFFD);
+    end;
+  end;
+
   { a decoded code point into the text; one that is no XML character is
     noted (Json: it goes in as well, for the JSON parser to reject or
     to handle as it handles its escape) }
   procedure Emit(Code: Cardinal);
   begin
     if not LandrixXmlIsXmlChar(Code) then
-      NonXml := True;
+      if Fallback then
+        Code := $FFFD
+      else
+        NonXml := True;
     { after a character that is no XML character the text is not used
       (unless Json); the input is still checked }
     if Json or not NonXml then
@@ -364,8 +381,26 @@ begin
             NonXml := True;
           Inc(J, N);
         end;
+        if Fallback and (Bad or NonXml) then
+        begin
+          Bad := False;
+          NonXml := False;
+          J := I;
+          while J < Len do
+          begin
+            N := LandrixXmlDecodeUtf8(P + J, Len - J, C);
+            if N = 0 then
+            begin
+              N := 1;
+              C := $FFFD;
+            end;
+            Emit(C);
+            Inc(J, N);
+          end;
+          Text := BufText(B);
+        end
         { Json: characters that are no XML characters stay as they are }
-        if not Bad and (Json or not NonXml) and not CheckOnly then
+        else if not Bad and (Json or not NonXml) and not CheckOnly then
           Text := Copy(Bytes, I + 1, MaxInt);
       end;
     teUtf16LE, teUtf16BE:
@@ -381,20 +416,27 @@ begin
             else
             begin
               C := Unit16(I);
-              Inc(I, 2);
               if (C < $DC00) or (C > $DFFF) then
+                { the unit after it is a character of its own }
                 Bad := True
               else
+              begin
+                Inc(I, 2);
                 W := $10000 + ((W - $D800) shl 10) + (C - $DC00);
+              end;
             end;
           end
           else if (W >= $DC00) and (W <= $DFFF) then
             Bad := True;
           if not Bad then
             Emit(W);
+          if Bad then
+            Mend;
         end;
         if I < Len then
           Bad := True;
+        if Bad then
+          Mend;
         Text := BufText(B);
       end;
     teUtf32LE, teUtf32BE:
@@ -407,9 +449,13 @@ begin
             Bad := True
           else
             Emit(W);
+          if Bad then
+            Mend;
         end;
         if I < Len then
           Bad := True;
+        if Bad then
+          Mend;
         Text := BufText(B);
       end;
     teCp1252, teLatin9, teAscii:
@@ -432,6 +478,8 @@ begin
             end;
           if not Bad then
             Emit(W);
+          if Bad then
+            Mend;
           Inc(I);
         end;
         Text := BufText(B);
@@ -470,8 +518,17 @@ begin
     Delete(Text, 1, 3);
 end;
 
+function LandrixXmlXPathDecodeText(const Bytes, Encoding: TLandrixXmlUtf8; Given, Json: Boolean;
+  out Text: TLandrixXmlUtf8; CheckOnly: Boolean): string;
+begin
+  Result := DecodeText(Bytes, Encoding, Given, Json, False, Text, CheckOnly);
+end;
+
 function UriResolvable(const S: TLandrixXmlUtf8): Boolean; forward;
 function HrefAgainst(const Href, Base: TLandrixXmlUtf8): TLandrixXmlUtf8; forward;
+function CanonicalNumber(const D: TLandrixXmlDouble): TLandrixXmlUtf8; forward;
+procedure SortEntries40(const Names: TLandrixXmlUtf8Array; var Keys: TLandrixXmlXPathItems;
+  var Values: TArrayMembers); forward;
 
 function LandrixXmlXPathTextUriOk(const Href: TLandrixXmlUtf8): Boolean;
 var
@@ -573,9 +630,9 @@ end;
   error code (FOUT1170 for an invalid URI or one the catalog does not
   have, else that of LandrixXmlXPathDecodeText). The encoding: the
   resource's own, else Encoding if HasEncoding, else found. CheckOnly:
-  the text is not made (unparsed-text-available). }
+  the text is not made (unparsed-text-available). Fallback: see DecodeText. }
 function TLandrixXmlXPathEvaluator.ReadText(const Href, Encoding: TLandrixXmlUtf8; HasEncoding, Json,
-  CheckOnly: Boolean; out Text: TLandrixXmlUtf8): string;
+  CheckOnly: Boolean; out Text: TLandrixXmlUtf8; Fallback: Boolean): string;
 var
   I: Integer;
 begin
@@ -589,9 +646,9 @@ begin
     { the encoding argument is checked also when the resource has one }
     Result := 'FOUT1190'
   else if FTextEncodings[I] <> '' then
-    Result := LandrixXmlXPathDecodeText(FTextBytes[I], FTextEncodings[I], True, Json, Text, CheckOnly)
+    Result := DecodeText(FTextBytes[I], FTextEncodings[I], True, Json, Fallback, Text, CheckOnly)
   else
-    Result := LandrixXmlXPathDecodeText(FTextBytes[I], Encoding, HasEncoding, Json, Text, CheckOnly);
+    Result := DecodeText(FTextBytes[I], Encoding, HasEncoding, Json, Fallback, Text, CheckOnly);
 end;
 
 procedure FailText(const Code, Name: string; const Href: TLandrixXmlUtf8);
@@ -2354,7 +2411,15 @@ end;
   else each member on a line of its own, indented by two spaces per
   level ("key": value). No byte order mark (the encoding stage is skipped,
   as Saxon). The containers are visited with an explicit stack, without
-  recursion; the output grows by doubling. }
+  recursion; the output grows by doubling.
+  XPath 4.0 (Rules40, Serialization 4.0 section 9): NaN is null, infinity
+  1e9999 or -1e9999; escape-solidus no leaves "/" as it is; indent-unit is
+  the string of a level; json-lines keeps an indented value on one line.
+  canonical: the form of RFC 8785: the keys in the order of their UTF-16
+  code units (two alike SERE0022 always), numbers as xs:double by
+  CanonicalNumber (NaN and infinity SERE0020), of strings only ", \ and
+  U+0001 to U+001F escaped (\u in lower case); encoding, indent,
+  escape-solidus and the character map have no effect. }
 function TLandrixXmlXPathEvaluator.SerializeJson(const Values: TLandrixXmlXPathSequence;
   AProps: TObject): TLandrixXmlUtf8;
 var
@@ -2364,6 +2429,8 @@ var
   Top, I: Integer;
   V: TLandrixXmlXPathSequence;
   Indent, AllowDuplicates, Normalize: Boolean;
+  { the parameters of Serialization 4.0 }
+  Rules40, Canonical, Solidus, Lines: Boolean;
   Form: TLandrixXmlNormalizationForm;
   Encoding: TLandrixXmlOutputEncoding;
   NodeMethod, NF: TLandrixXmlUtf8;
@@ -2375,6 +2442,18 @@ var
     BufReserve(Output, N);
     FillChar(PAnsiChar(Output.Data)[Output.Len], N, ' ');
     Inc(Output.Len, N);
+  end;
+
+  { the indentation of Level }
+  procedure Units(Level: Integer);
+  var
+    J: Integer;
+  begin
+    if not Props.HasUnit then
+      Spaces(2 * Level)
+    else
+      for J := 1 to Level do
+        BufAdd(Output, PAnsiChar(Props.IndentUnit), Integer(Length(Props.IndentUnit)));
   end;
 
   procedure Put(const S: TLandrixXmlUtf8);
@@ -2412,7 +2491,11 @@ var
         case B of
           '"': BufAdd(Output, '\"', 2);
           '\': BufAdd(Output, '\\', 2);
-          '/': BufAdd(Output, '\/', 2);
+          '/':
+            if Solidus then
+              BufAdd(Output, '\/', 2)
+            else
+              BufChar(Output, '/');
           #8: BufAdd(Output, '\b', 2);
           #9: BufAdd(Output, '\t', 2);
           #10: BufAdd(Output, '\n', 2);
@@ -2454,6 +2537,37 @@ var
     BufAdd(Output, P + Start, Len - Start);
   end;
 
+  { P[0 .. Len - 1] (UTF-8) escaped as canonical JSON has it }
+  procedure CanonicalRun(P: PAnsiChar; Len: Integer);
+  const
+    Hex: array[0..15] of AnsiChar = ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd',
+      'e', 'f');
+  var
+    J, Start: Integer;
+  begin
+    Start := 0;
+    for J := 0 to Len - 1 do
+      if (P[J] < ' ') or (P[J] = '"') or (P[J] = '\') then
+      begin
+        BufAdd(Output, P + Start, J - Start);
+        Start := J + 1;
+        case P[J] of
+          '"': BufAdd(Output, '\"', 2);
+          '\': BufAdd(Output, '\\', 2);
+          #8: BufAdd(Output, '\b', 2);
+          #9: BufAdd(Output, '\t', 2);
+          #10: BufAdd(Output, '\n', 2);
+          #12: BufAdd(Output, '\f', 2);
+          #13: BufAdd(Output, '\r', 2);
+        else
+          BufAdd(Output, '\u00', 4);
+          BufChar(Output, Hex[Ord(P[J]) shr 4]);
+          BufChar(Output, Hex[Ord(P[J]) and 15]);
+        end;
+      end;
+    BufAdd(Output, P + Start, Len - Start);
+  end;
+
   { S[Start + 1 .. Stop] (no mapped character) normalized and escaped }
   procedure PutRun(const S: TLandrixXmlUtf8; Start, Stop: Integer);
   var
@@ -2464,8 +2578,13 @@ var
     if Normalize then
     begin
       T := LandrixXmlNormalizeUtf8(JsonUtf8Repaired(Copy(S, Start + 1, Stop - Start)), Form);
-      EscapeRun(PAnsiChar(T), TextLen(T));
+      if Canonical then
+        CanonicalRun(PAnsiChar(T), TextLen(T))
+      else
+        EscapeRun(PAnsiChar(T), TextLen(T));
     end
+    else if Canonical then
+      CanonicalRun(PAnsiChar(S) + Start, Stop - Start)
     else
       EscapeRun(PAnsiChar(S) + Start, Stop - Start);
   end;
@@ -2540,7 +2659,7 @@ var
     M: TLandrixXmlXPathSequence;
   begin
     Result := True;
-    if not Indent or (Frames[Top].Count < 2) then
+    if not Indent or Lines or (Frames[Top].Count < 2) then
       Exit;
     Width := 0;
     for J := 0 to Frames[Top].Count - 1 do
@@ -2599,6 +2718,24 @@ var
     end;
   end;
 
+  { the entries of the map in Frames[Top] in the order of canonical JSON, by
+    the keys as they are written }
+  procedure SortKeys;
+  var
+    Names: TLandrixXmlUtf8Array;
+    J: Integer;
+  begin
+    Names := nil;
+    SetLength(Names, Frames[Top].Count);
+    for J := 0 to Frames[Top].Count - 1 do
+    begin
+      Names[J] := ItemString(Frames[Top].Keys[J]);
+      if Normalize then
+        Names[J] := LandrixXmlNormalizeUtf8(JsonUtf8Repaired(Names[J]), Form);
+    end;
+    SortEntries40(Names, Frames[Top].Keys, Frames[Top].Values);
+  end;
+
   { a new frame for the map or array Item, its opening bracket written }
   procedure Open(const Item: TLandrixXmlXPathItem);
   var
@@ -2624,6 +2761,8 @@ var
       ItemMap(Item).GetEntries(Frames[Top].Keys, Frames[Top].Values);
       Frames[Top].Count := Integer(Length(Frames[Top].Keys));
       CheckKeys;
+      if Canonical then
+        SortKeys;
       BufChar(Output, '{');
     end
     else
@@ -2635,6 +2774,37 @@ var
     Frames[Top].OneLiner := OneLiner;
     if Indent and Frames[Top].OneLiner then
       BufChar(Output, ' ');
+  end;
+
+  { a node as a string }
+  procedure PutNode(Node: Integer);
+  begin
+    if Rules40 then
+      PutString(SerializeNodeText40(Node, NodeMethod, Props))
+    else
+      PutString(SerializeNodeText(Node, NodeMethod));
+  end;
+
+  { NaN, infinity }
+  procedure PutSpecial(const Item: TLandrixXmlXPathItem);
+  begin
+    if not Rules40 or Canonical then
+      Fail('SERE0020', 'serialize(): the json method cannot write ' + LandrixXmlUtf8ToString(ItemString(Item)));
+    if LandrixXmlDoubleIsNaN(ItemDouble(Item)) then
+      Put('null')
+    else if LandrixXmlDoubleSignBit(ItemDouble(Item)) then
+      Put('-1e9999')
+    else
+      Put('1e9999');
+  end;
+
+  { a number of canonical JSON }
+  procedure PutCanonical(const Item: TLandrixXmlXPathItem);
+  begin
+    if (Item.Kind = xikDouble) or (Item.Kind = xikFloat) then
+      Put(CanonicalNumber(ItemDouble(Item)))
+    else
+      Put(CanonicalNumber(LandrixXmlDoubleFromDecimal(ItemDecimal(Item))));
   end;
 
   { a value: null, an atomic value, a node or a map or array opened }
@@ -2655,7 +2825,7 @@ var
     else if Item.Kind in LandrixXmlXPathFunctionItemKinds then
       Fail('SERE0021', 'serialize(): the json method cannot write a function item')
     else if Item.Kind = xikNode then
-      PutString(SerializeNodeText(Item.Node, NodeMethod))
+      PutNode(Item.Node)
     else if Item.Kind = xikBoolean then
     begin
       if ItemBoolean(Item) then
@@ -2666,11 +2836,19 @@ var
     else if (Item.Kind = xikDouble) or (Item.Kind = xikFloat) then
     begin
       if LandrixXmlDoubleIsNaN(ItemDouble(Item)) or LandrixXmlDoubleIsInfinite(ItemDouble(Item)) then
-        Fail('SERE0020', 'serialize(): the json method cannot write ' + LandrixXmlUtf8ToString(ItemString(Item)));
-      Put(JsonDouble(ItemDouble(Item)));
+        PutSpecial(Item)
+      else if Canonical then
+        PutCanonical(Item)
+      else
+        Put(JsonDouble(ItemDouble(Item)));
     end
     else if IsNumeric(Item.Kind) then
-      Put(ItemString(Item))
+    begin
+      if Canonical then
+        PutCanonical(Item)
+      else
+        Put(ItemString(Item));
+    end
     { XPath 4.0: the xs:QName fn:null stands for null }
     else if Xp40 and (Item.Kind = xikQName) and (ItemQName(Item).LocalName = 'null') and
       (ItemQName(Item).NamespaceUri = LandrixXmlXPathFunctionNamespace) then
@@ -2684,6 +2862,15 @@ var
   begin
     Indent := Props.Value('indent', 'no') = 'yes';
     AllowDuplicates := Props.Value('allow-duplicate-names', 'no') = 'yes';
+    Rules40 := Props.Rules40;
+    Canonical := Props.Canonical;
+    Solidus := not Rules40 or (Props.Value('escape-solidus', 'yes') = 'yes');
+    Lines := Rules40 and (Props.Value('json-lines', 'no') = 'yes');
+    if Canonical then
+    begin
+      Indent := False;
+      AllowDuplicates := False;
+    end;
     NodeMethod := Props.Value('json-node-output-method', 'xml');
     { an encoding the method does not write was rejected by SerializeItems }
     Encoding := JsonOutputEncoding(Props.Value('encoding', 'UTF-8'));
@@ -2701,6 +2888,8 @@ var
     else if Normalize and (NF <> 'NFC') then
       Fail('SESU0011', 'serialize(): unknown normalization form ' + LandrixXmlUtf8ToString(NF));
     SortCharacterMap(Props, CharMap);
+    if Canonical then
+      CharMap.HasMap := False;
   end;
 
 begin
@@ -2726,7 +2915,7 @@ begin
         else
         begin
           BufChar(Output, #10);
-          Spaces(2 * Top);
+          Units(Top);
         end;
       end;
       if Frames[Top].IsMap then
@@ -2747,7 +2936,7 @@ begin
       if not Frames[Top].OneLiner then
       begin
         BufChar(Output, #10);
-        Spaces(2 * (Top + 1));
+        Units(Top + 1);
       end
       else if I > 0 then
         BufChar(Output, ' ');

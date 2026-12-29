@@ -1591,6 +1591,221 @@ begin
     'xml-to-json(json-to-xml("1"), { "solidus": false() })', 'error XPTY0004']);
 end;
 
+{ fn:serialize with the parameters of Serialization 4.0 }
+procedure TestSerialize40;
+const
+  Two = 'parse-xml("<a><b/><b/></a>")';
+begin
+  CheckCases([
+    'serialize(parse-xml("<b z=''1'' xmlns:q=''urn:q'' q:a=''2'' a=''3''><c/>x &amp;amp; y</b>"), ' +
+      '{ "canonical": true() })',
+    '<b xmlns:q="urn:q" a="3" z="1" q:a="2"><c></c>x &amp;amp; y</b>',
+    'serialize((1, 2), { "canonical": true() })', 'error SERE0024',
+    'serialize(parse-xml("<a/>"), { "canonical": true(), "version": "1.1", "encoding": "utf-16" })', '<a></a>',
+    'format-date(xs:date("2025-03-04"), "[F] [FNn] [FN]")', 'tuesday Tuesday TUESDAY',
+    'serialize(parse-xml("<a/>"), { "version": "1.1" })', 'error SESU0013',
+    'serialize({ "b": "a/b", "a": xs:double("NaN") }, { "method": "json" })', '{"b":"a\/b","a":null}',
+    'serialize(xs:double("-INF"), { "method": "json" })', '-1e9999',
+    'serialize("a/b", { "method": "json", "escape-solidus": false() })', '"a/b"',
+    'serialize({ "b": "a/b", "a": 1.50, "c": 1e21 }, { "method": "json", "canonical": true() })',
+    '{"a":1.5,"b":"a/b","c":1e+21}',
+    'serialize(({ "a": 1 }, [1, 2], "x"), { "method": "json", "json-lines": true() })',
+    '{"a":1}'#10'[1,2]'#10'"x"',
+    'serialize((1, 2), { "method": "json" })', 'error SERE0023',
+    'serialize(' + Two + ')', '<a><b/><b/></a>',
+    'serialize(' + Two + ', { "indent": true(), "indent-unit": char("\t") })',
+    '<a>'#10#9'<b/>'#10#9'<b/>'#10'</a>'#10,
+    'serialize(' + Two + ', { "indent": true(), "indent-unit": " ", "line-ending": "\r\n" })',
+    '<a>'#13#10' <b/>'#13#10' <b/>'#13#10'</a>'#13#10,
+    'serialize(parse-xml("<a x=''1'' y=''2''/>"), { "indent": true(), "indent-attributes": true() })',
+    '<a x="1"'#10'   y="2"/>'#10,
+    'serialize(parse-xml("<a x=''" || string-join(replicate("x", 90)) || "'' y=''2''/>"), { "indent": true() }) => ' +
+      'contains(" y=") => string()', 'true',
+    'serialize({ "A" || char(778): 1, "Z": 2 }, { "method": "json", "canonical": true(), ' +
+      '"normalization-form": "NFC" }) => substring(3, 1)', 'Z',
+    'serialize({ "a": #xs:int, "b": true#0 }, { "method": "adaptive" })', '{"a":#xs:int,"b":fn:true#0}',
+    'serialize(parse-xml("<html><head/></html>"), { "method": "html" })',
+    '<!DOCTYPE HTML><html><head><meta charset="UTF-8"></head></html>',
+    'serialize(1, { "method": "csv" })', 'error FOER0000',
+    'serialize(1, { "method": "csv", "csv-separator": "ab" })', 'error SEPM0016',
+    'serialize(1, { "nonsense": 1 })', 'error XPTY0004',
+    'serialize(1, { "canonical": "maybe" })', 'error XPTY0004',
+    'serialize(1, { "indent-unit": "x" })', 'error SEPM0016',
+    'serialize(1, { "line-ending": "x" })', 'error SEPM0016']);
+  { XPath 3.1 }
+  CheckEqualsStr('error SERE0020', Run('serialize(xs:double("NaN"), map { "method": "json" })', xppSaxon),
+    'NaN in JSON');
+  CheckEqualsStr('map{"a":1}', Run('serialize(map { "a": 1 }, map { "method": "adaptive" })', xppSaxon),
+    'a map in the adaptive method');
+  CheckEqualsStr('"a\/b"', Run('serialize("a/b", map { "method": "json", "escape-solidus": false() })', xppSaxon),
+    'an unknown parameter');
+end;
+
+{ fn:parse-xml and fn:parse-xml-fragment with options: nothing outside the
+  text is read, whatever they say }
+procedure TestParseXmlOptions40;
+const
+  Entity = '"<!DOCTYPE a [<!ENTITY e SYSTEM ''urn:e''>]><a>&e;</a>"';
+  Subset = '"<!DOCTYPE a SYSTEM ''urn:d''><a/>"';
+  Include = '"<a xmlns:i=''http://www.w3.org/2001/XInclude''><i:include href=''urn:i''/></a>"';
+begin
+  CheckCases([
+    'serialize(parse-xml("<a> <b> </b></a>"))', '<a> <b> </b></a>',
+    'serialize(parse-xml("<a> <b> </b></a>", { "strip-space": "all" }))', '<a><b/></a>',
+    'serialize(parse-xml-fragment("<a> </a> <b/>", { "strip-space": "all" }))', '<a/><b/>',
+    'serialize(parse-xml(xs:hexBinary("3C612F3E")))', '<a/>',
+    'serialize(parse-xml-fragment(xs:base64Binary("PGEvPg==")))', '<a/>',
+    'string(count(parse-xml((), {})))', '0',
+    'parse-xml("<a>")', 'error FODC0006',
+    'parse-xml("<a/>", { "nonsense": true() })', 'error XPTY0004',
+    'parse-xml(' + Entity + ')', 'error FODC0016',
+    'parse-xml(' + Entity + ', { "trust-external": true() })', 'error FODC0013',
+    'parse-xml(' + Subset + ')', 'error FODC0016',
+    'parse-xml("<!DOCTYPE a SYSTEM ''urn:d''><a>&e;</a>")', 'error FODC0016',
+    'serialize(parse-xml(parse-xml("<a>&lt;b/></a>")/a, {}))', '<b/>',
+    'serialize(parse-xml(' + Subset + ', { "trust-external": true() }))', '<a/>',
+    'parse-xml("<a/>", { "dtd-validation": true() })', 'error FODC0013',
+    'parse-xml("<a/>", { "xsd-validation": "strict" })', 'error FODC0009',
+    'parse-xml(' + Include + ', { "xinclude": true() })', 'error FODC0013',
+    'name(parse-xml(' + Include + ')/*/*)', 'i:include']);
+  CheckEqualsStr('a', Run('name(parse-xml(' + Subset + ')/*)', xppSaxon), 'an external subset in XPath 3.1');
+  CheckEqualsStr('error XPST0017', Run('parse-xml("<a/>", map {})', xppSaxon), 'parse-xml#2');
+end;
+
+{ fn:doc, fn:doc-available, the fn:unparsed-text functions and
+  fn:unparsed-binary with options, from what the host has added }
+procedure TestResources40;
+var
+  Tree, Other: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Bytes: TLandrixXmlUtf8;
+
+  procedure CheckOne(const Expected, Expr: string);
+  var
+    X: TLandrixXmlXPathExpression;
+    S: string;
+  begin
+    X := nil;
+    try
+      try
+        X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
+        S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+      except
+        on E: ELandrixXmlXPathError do
+          S := 'error ' + E.XPathCode;
+      end;
+    finally
+      X.Free;
+    end;
+    CheckEqualsStr(Expected, S, Expr);
+  end;
+
+begin
+  Evaluator := nil;
+  Context := nil;
+  Other := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Other := TLandrixXmlXPathTree.Create;
+    Tree.LoadFromUtf8(U('<r/>'));
+    Other.LoadFromUtf8(U('<d> <e> </e></d>'));
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Context.Profile := xppXPath40;
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Evaluator.AddDocument(U('urn:d'), Other);
+    { a, CR LF, b, CR, a byte that is no UTF-8 }
+    Bytes := 'a'#13#10'b'#13'?';
+    Bytes[6] := AnsiChar($FF);
+    Evaluator.AddTextResource(U('urn:t'), Bytes, '');
+    CheckOne('4', 'string(count(doc("urn:d")//node()))');
+    CheckOne('1', 'string(count(doc("urn:d", { "strip-space": "all" })//e))');
+    CheckOne('2', 'string(count(doc("urn:d", { "strip-space": "all" })//node()))');
+    CheckOne('true', 'string(doc("urn:d", { "strip-space": "all" }) is doc("urn:d", { "strip-space": "all" }))');
+    CheckOne('error FODC0002', 'doc("urn:none", {})');
+    CheckOne('d', 'name(doc(parse-xml("<u h=''urn:d''/>")/u/@h, {})/*)');
+    CheckOne('error FODC0013', 'doc("urn:d", { "dtd-validation": true() })');
+    CheckOne('error XPTY0004', 'doc("urn:d", { "nonsense": 1 })');
+    CheckOne('true', 'string(doc-available("urn:d", { "strip-space": "all" }))');
+    CheckOne('false', 'string(doc-available("urn:none", {}))');
+    CheckOne('false', 'string(doc-available("urn:d", { "xsd-validation": "strict" }))');
+    CheckOne('error FOUT1190', 'unparsed-text("urn:t", { "encoding": "utf-8" })');
+    CheckOne('97 13 10 98 13 65533',
+      'string-join(string-to-codepoints(unparsed-text("urn:t", { "fallback": true() })) ! string(.), " ")');
+    CheckOne('97 10 98 10 255', 'string-join(string-to-codepoints(unparsed-text("urn:t", ' +
+      '{ "encoding": "iso-8859-1", "normalize-newlines": true() })) ! string(.), " ")');
+    CheckOne('3', 'string(count(unparsed-text-lines("urn:t", { "encoding": "iso-8859-1" })))');
+    CheckOne('false true', 'string-join((unparsed-text-available("urn:t"), ' +
+      'unparsed-text-available("urn:t", { "fallback": true() })) ! string(.), " ")');
+    CheckOne('610D0A620DFF', 'string(xs:hexBinary(unparsed-binary("urn:t")))');
+    CheckOne('error FOUT1170', 'unparsed-binary("urn:none")');
+    { UTF-16: half a surrogate pair before "<" }
+    Bytes := '????';
+    Bytes[1] := AnsiChar(0);
+    Bytes[2] := AnsiChar($D8);
+    Bytes[3] := '<';
+    Bytes[4] := AnsiChar(0);
+    Evaluator.AddTextResource(U('urn:u'), Bytes, '');
+    CheckOne('65533 60', 'string-join(string-to-codepoints(unparsed-text("urn:u", ' +
+      '{ "encoding": "utf-16le", "fallback": true() })) ! string(.), " ")');
+    CheckOne('error FOUT1190', 'unparsed-text("urn:u", "utf-16le")');
+  finally
+    Evaluator.Free;
+    Context.Free;
+    Other.Free;
+    Tree.Free;
+  end;
+end;
+
+{ The pictures of fn:format-date and its like }
+procedure TestDatePictures40;
+const
+  D = 'format-date(xs:date("2025-03-04"), ';
+  Z = 'format-dateTime(xs:dateTime("2025-03-04T13:01:02-05:00"), ';
+begin
+  CheckCases([
+    D + '"[Y9;999] [Y9,999,*] [Y##99] [Y#0]")', '2;025 2,025 2025 25',
+    D + '"[D,3] [D#1,2] [D9o] [DW] [D16^x]")', '004 04 4th FOUR 4',
+    { not supported: the default form }
+    D + '"[YQ] [DN]")', '2025 4',
+    D + '"[Y9#]")', 'error FOFD1340',
+    D + '"[MNn,1-2] [MNn,3-3] [FNn,1-1] [FNn,3-3]|")', 'Ma Mar T Tue|',
+    { a Tuesday; the Thursday of its week is the first one of the month }
+    D + '"[F1] [w] [W]")', '2 1 10',
+    'string-join((xs:date("2026-10-01"), xs:date("2026-11-30"), xs:date("2025-01-01"), xs:date("2027-01-01")) ! ' +
+      'format-date(., "[w]"), " ")', '1 1 1 5',
+    D + '"[ZZ]")', 'J',
+    Z + '"[ZZ] [Z0] [Z0000] [z00.00] [Z,8]|")', 'R -5 -0500 GMT-05.00 -05:00  |',
+    'format-time(xs:time("12:00:00+05:30"), "[ZZ] [Z1]")', '+05:30 +5:30',
+    'format-time(xs:time("12:00:02.1234567"), "[f] [f001] [f01,2-4] [f000''000]")',
+    '1234567 123 1234 123''456',
+    'format-time(xs:time("12:00:02.5"), "[f] [f001] [f1#,2-3] [f#1]")', 'error FOFD1340',
+    'format-time(xs:time("12:00:02.5"), "[f] [f001] [f1#,2-3]")', '5 500 50',
+    D + '"[Y]", (), "Q{}ISO")', '2025',
+    D + '"[Y]", (), "AH")', '[Calendar: AD]2025',
+    D + '"[Y]", (), "Q{urn:c}x")', '[Calendar: AD]2025',
+    D + '"[Y]", (), "u:x")', '[Calendar: AD]2025',
+    D + '"[Y]", (), "nope:x")', 'error FOFD1340',
+    D + '"[Y]", (), "ZODIAC")', 'error FOFD1340',
+    'format-date(xs:date("-0043-03-13"), "[Y] [E]")', '44 BC',
+    'format-date(xs:date("-0043-03-13"), "[Y] [E]", (), "ISO")', '43 -']);
+  CheckEqualsStr('error FOER0000', Run(D + '"[w]")', xppSaxon), 'the week in the month in XPath 3.1');
+  CheckEqualsStr('error FOER0000', Run(D + '"[Y##99]")', xppSaxon), 'optional digits in XPath 3.1');
+end;
+
+{ fn:generate-id }
+procedure TestGenerateId40;
+begin
+  CheckCases([
+    'generate-id(())', '',
+    'string(generate-id() = generate-id(/))', 'true',
+    'string(generate-id(/r/a) = generate-id(/r/*[1]))', 'true',
+    'string(count(distinct-values((//(.|@*), parse-xml("<r/>")//.) ! generate-id())))', '11',
+    'string(every $n in //(.|@*) satisfies matches(generate-id($n), "^[a-z][a-z0-9]*$"))', 'true',
+    'generate-id((/r, /r/a))', 'error XPTY0004']);
+  CheckEqualsStr('error XPST0017', Run('generate-id()', xppSaxon), 'generate-id outside of XSLT');
+end;
+
 { The functions after xfnXsENTITIES exist in xppXPath40 only: in static
   calls, as references and for function-lookup }
 procedure TestNewFunctionProfiles;
@@ -1827,6 +2042,11 @@ begin
   RegisterTest('XPath40.ChangedFunctions', TestChangedFunctions40);
   RegisterTest('XPath40.ChangedValues', TestChangedValues40);
   RegisterTest('XPath40.JsonOptions', TestJsonOptions40);
+  RegisterTest('XPath40.Serialize', TestSerialize40);
+  RegisterTest('XPath40.ParseXmlOptions', TestParseXmlOptions40);
+  RegisterTest('XPath40.Resources', TestResources40);
+  RegisterTest('XPath40.DatePictures', TestDatePictures40);
+  RegisterTest('XPath40.GenerateId', TestGenerateId40);
   RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;

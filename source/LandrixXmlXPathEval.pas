@@ -530,6 +530,11 @@ type
     { counts the calls of ComputeBases: the names kept per step (see
       StepName) are those of the trees as they were then }
     FNameSerial: Int64;
+    { fn:doc with the option strip-space (XPath 4.0): the trees copied
+      without white space and the nodes of the copies, for FNameSerial }
+    FStrippedFrom: array of Pointer;
+    FStrippedTo: array of Integer;
+    FStrippedSerial: Int64;
     { see SlotFailure, RaisedValue and RaisedMessage }
     FSlotFailure: string;
     FRaisedValue: TLandrixXmlXPathSequence;
@@ -912,6 +917,20 @@ type
     function InScopeNamespaces40(Node: Integer): TLandrixXmlXPathItem;
     function CallTypeFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    { LandrixXmlXPathFunctions40d.inc }
+    procedure ReadSerializationMap40(const Params: TLandrixXmlXPathItem; AProps: TObject);
+    function SerializeJsonLines40(const Values: TLandrixXmlXPathSequence; AProps: TObject): TLandrixXmlUtf8;
+    function SerializeNodeText40(Node: Integer; const Method: TLandrixXmlUtf8; AProps: TObject): TLandrixXmlUtf8;
+    function OptionFlag40(const Field: TLandrixXmlXPathSequence; const Name: string): Boolean;
+    procedure ReadParseOptions40(const Options: TLandrixXmlXPathSequence; Id: TLandrixXmlXPathFunctionId;
+      const Name: string; out Base: TLandrixXmlUtf8; out Strip, Trust, XInclude: Boolean; out Failure: string);
+    function StrippedDocument40(Node: Integer; const Uri: TLandrixXmlUtf8): Integer;
+    function ParseXml40(const Value: TLandrixXmlXPathItem; const Options: TLandrixXmlXPathSequence;
+      Id: TLandrixXmlXPathFunctionId; const Name: string): Integer;
+    function CallText40(Id: TLandrixXmlXPathFunctionId; const Source, Second: TLandrixXmlXPathSequence;
+      const Name: string): TLandrixXmlXPathSequence;
+    function UnparsedBinary40(const Source: TLandrixXmlXPathSequence; const Name: string): TLandrixXmlXPathSequence;
+    function GenerateId40(const Node: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1026,7 +1045,7 @@ type
     { text resources and JSON (LandrixXmlXPathJson.inc) }
     function TextResource(const Uri: TLandrixXmlUtf8): Integer;
     function ReadText(const Href, Encoding: TLandrixXmlUtf8; HasEncoding, Json, CheckOnly: Boolean;
-      out Text: TLandrixXmlUtf8): string;
+      out Text: TLandrixXmlUtf8; Fallback: Boolean = False): string;
     function CallTextFunction(Id: TLandrixXmlXPathFunctionId;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function ParseJson(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
@@ -9347,7 +9366,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnArraySortWith:
+    xfnIdentity .. xfnUnparsedBinary:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -11185,7 +11204,7 @@ begin
     Exit;
   end;
   Base := '';
-  if (Id in BaseFunctions) or CollationArgument(Id, Arity) then
+  if (Id in BaseFunctions) or (Id = xfnUnparsedBinary) or CollationArgument(Id, Arity) then
     Base := FExpr.BaseUri;
   K := Ord(Id) * MaxCachedArity + Arity;
   if Length(FCallRefs) = 0 then
@@ -11571,6 +11590,8 @@ end;
 {$I LandrixXmlXPathFunctions40b.inc}
 
 {$I LandrixXmlXPathFunctions40c.inc}
+
+{$I LandrixXmlXPathFunctions40d.inc}
 
 {$I LandrixXmlXPathCoerce.inc}
 

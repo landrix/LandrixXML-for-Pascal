@@ -81,17 +81,21 @@ EXTRA_40 = {("fn", "current"): [], ("fn", "document"): [("uri-sequence", None), 
 # to take instead, None for that of the form of XPath 3.1
 TYPES_40 = {
     ("fn", "deep-equal", "options"): "(xs:string | map(*))?", ("fn", "format-number", "options"): "(xs:string | map(*))?",
-    ("fn", "parse-xml", "value"): None, ("fn", "parse-xml-fragment", "value"): None,
     ("fn", "serialize", "options"): None,
-    ("fn", "unparsed-text", "options"): None, ("fn", "unparsed-text-lines", "options"): None,
-    ("fn", "unparsed-text-available", "options"): None,
+    ("fn", "unparsed-text", "options"): "(xs:string | map(*))?",
+    ("fn", "unparsed-text-lines", "options"): "(xs:string | map(*))?",
+    ("fn", "unparsed-text-available", "options"): "(xs:string | map(*))?",
     ("fn", "collection", "source"): None, ("fn", "uri-collection", "source"): None,
 }
 RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml"), ("fn", "json-to-xml"), ("fn", "error"),
               ("fn", "random-number-generator")}
 # The functions of XPath 3.1 that have a longer form in the draft, which the
 # library has; its row is for XPath 4.0 only
-LONGER_40 = [("fn", "round"), ("fn", "path"), ("map", "get"), ("array", "get")]
+LONGER_40 = [("fn", "round"), ("fn", "path"), ("map", "get"), ("array", "get"), ("fn", "doc"),
+             ("fn", "doc-available"), ("fn", "parse-xml"), ("fn", "parse-xml-fragment")]
+# Functions of XPath 3.1 that the library has in the profile xppXPath40 only
+# (in XSLT fn:generate-id is a function of the stylesheet)
+ONLY_40 = {("fn", "generate-id")}
 # Parameters that are converted although their type is that of XPath 3.1: the
 # evaluator tells by the conversion that the map may hold a function
 COERCED_40 = {("map", "merge", "options")}
@@ -103,6 +107,8 @@ EMPTY_40 = {
     ("fn", "substring", "length"): "xs:double('INF')", ("fn", "subsequence", "length"): "xs:double('INF')",
     ("fn", "error", "description"): "'error() was called'", ("fn", "trace", "label"): '""',
     ("fn", "error", "code"): None, ("fn", "tokenize", "pattern"): None, ("fn", "resolve-uri", "base"): None,
+    ("fn", "unparsed-text", "options"): None, ("fn", "unparsed-text-lines", "options"): None,
+    ("fn", "unparsed-text-available", "options"): None,
     ("fn", "remove", "positions"): None, ("array", "subarray", "length"): None,
 }
 
@@ -289,7 +295,7 @@ def apply_overlay(functions, forms, stray, catalog_40):
                                  "result": "xs:" + name + "?", "variadic": False,
                                  "props": ["context-dependent"] if name == "QName" else [],
                                  "profiles": set(PROFILES)}}
-        elif key in forms:
+        elif key in forms and key not in ONLY_40:
             wanted[ident] = {a: dict(f, profiles=set(PROFILES)) for a, f in forms[key].items()}
         elif key in catalog_40:
             wanted[ident] = {len(catalog_40[key][0]): form_40(key, catalog_40[key])}

@@ -132,7 +132,7 @@ QT4_CATALOG_SHA256 = "10f2b84e557d7fa409141d91f7588cb30d2b8ee0e487209ed6eda985bb
 QT4_SUITE_DIR = os.path.join(ROOT, "tests", "data", "qt4-suite")
 SUITE_NAME = "QT3"
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "8"
+HARNESS_VERSION = "9"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
@@ -312,6 +312,8 @@ class Case:
         self.base_uri = ""
         # text resources named relative to the test set: (uri, "-", path)
         self.resources = []
+        # XML documents named so: (uri, path)
+        self.docs = []
         # an exception while planning the case: a harness error, not run
         self.harness = None
         # the expression ended in an error (whatever was expected)
@@ -358,6 +360,10 @@ def plan_assertion(case, el, base):
 # expression writes it, so the file is registered under the literal.
 TEXT_LITERAL = re.compile(r"(?:unparsed-text(?:-lines|-available)?|json-doc)\(\s*"
                           r"(?:'([^':?#]+)'|\"([^\":?#]+)\")")
+# the same for the XML documents of doc and doc-available and the bytes of
+# unparsed-binary, in the profile xpath40 only
+DOC_LITERAL = re.compile(r"\b(doc|doc-available|unparsed-binary)\(\s*"
+                         r"(?:'([^':?#]+)'|\"([^\":?#]+)\")")
 
 
 def load_cases(filt):
@@ -429,6 +435,19 @@ def load_cases(filt):
                 root = os.path.normcase(os.path.realpath(SUITE))
                 if res.startswith(root + os.sep) and os.path.isfile(res):
                     case.resources.append((uri, "-", res))
+            literals = DOC_LITERAL.finditer(case.expr)
+            if PROFILE != "xpath40" or case.env is not None and case.env.base_uri is not None:
+                literals = []
+            for m in literals:
+                uri = m.group(2) or m.group(3)
+                res = os.path.normcase(os.path.realpath(os.path.join(base, uri)))
+                root = os.path.normcase(os.path.realpath(SUITE))
+                if not res.startswith(root + os.sep) or not os.path.isfile(res):
+                    continue
+                if m.group(1) == "unparsed-binary":
+                    case.resources.append((uri, "-", res))
+                elif res.endswith(".xml") and (uri, res) not in case.docs:
+                    case.docs.append((uri, res))
             case.result = list(tc.find(NS + "result"))[0]
             try:
                 plan_assertion(case, case.result, base)
@@ -491,6 +510,8 @@ def job_text(cases, profile):
                                 ("math", "http://www.w3.org/2005/xpath-functions/math")):
                 if prefix not in bound:
                     lines.append("%s %s %s" % ("ns" if profile == "xpath40" else "assertns", prefix, esc(uri)))
+        for u, p in c.docs:
+            lines.append("doc %s %s" % (esc(u, True), esc(p)))
         for u, e, p in c.resources:
             lines.append("resource %s %s %s" % (esc(u, True), esc(e, True), esc(p)))
         lines.append("expr " + esc(c.expr))

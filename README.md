@@ -626,7 +626,7 @@ collations other than the codepoint
 collation and `html-ascii-case-insensitive` (F&O 3.1 section 5.3.4),
 the functions `fn:transform` and `fn:load-xquery-module` (these are
 missing in XPath outside XSLT too, and there also `fn:generate-id`,
-which only XSLT has). Apart from
+which only XSLT and the profile `xppXPath40` have). Apart from
 streaming they are rejected, never run differently.
 
 Supported are templates with match patterns, modes and priorities,
@@ -2855,8 +2855,37 @@ Differences from Xerces, also on purpose:
   every type of dates and times. `format-integer` writes other bases (`16^xxxx`),
   `format-number` takes the properties of a decimal format in a map (only
   0 as the zero digit; a named format is FODF1280, there are none).
-  `format-date`, `format-time` and `format-dateTime` follow the rules of
-  XPath 3.1. `substring` and `subsequence` compute with exact numbers,
+  `format-date`, `format-time` and `format-dateTime` take the digit
+  patterns of `format-integer` (digits of any family, grouping separators,
+  `[Y##99]`) beside `a`, `i`, `w` and their like, the week in the month
+  (`[w]`), military time zones (`[ZZ]`) and fractional seconds with every
+  digit there is; what is not supported
+  is written in the default form of the component, a calendar other than
+  `AD` and `ISO` as `[Calendar: AD]` and the Gregorian date, a language
+  other than English as `[Language: en]`, and a time zone has no name
+  (`[ZN]` gives the offset, `Z` for UTC). `serialize` has the parameters
+  of Serialization 4.0: `canonical` (Canonical XML 1.1 with comments for
+  the xml and xhtml methods, RFC 8785 for json), `escape-solidus`,
+  `json-lines`, `indent-unit`, `indent-attributes` (xml method),
+  `line-ending`; NaN and infinity in JSON are `null` and `1e9999`, HTML is
+  HTML5 by default, and the adaptive method writes `{"a":1}` and `#xs:int`.
+  Method `csv` is FOER0000 (its parameters are accepted without an effect);
+  the `xhtml` method takes prefixes off as in `xppSaxon`, whatever
+  attributes use them. `doc`, `doc-available`, `parse-xml` and
+  `parse-xml-fragment` take a map of options, the last two also the bytes of
+  a document (`xs:hexBinary`, `xs:base64Binary`). None of the options opens
+  anything that the host has not added: `strip-space` and `base-uri` work,
+  `stable`, `retain-location` and `use-xsi-schema-location` have no effect;
+  `dtd-validation` and an `xinclude` element with the option `xinclude`
+  are FODC0013, `xsd-validation` with `strict`, `lax` or a
+  type `Q{uri}local` is FODC0009. A document
+  with an external DTD or a reference to an external entity is FODC0016 in
+  `parse-xml`; with `trust-external` the external DTD is passed over as in
+  the other profiles, the entity is FODC0013. `unparsed-text` and its like
+  take the options `encoding`, `fallback` and `normalize-newlines`, and
+  `unparsed-binary` gives the bytes of a text resource (`AddTextResource`).
+  `generate-id` exists outside of XSLT. `substring` and `subsequence`
+  compute with exact numbers,
   `resolve-uri` takes a base with a fragment or without a hierarchy
   (`urn:x:y`), `random-number-generator` has `take` (up to 1,000,000
   numbers, FOAR0002 above). Strings hold the characters of XML 1.0 only, as in
@@ -2870,8 +2899,7 @@ Differences from Xerces, also on purpose:
   `but with` (also `op("but with")`, XPTY0004) and the node constructors;
   and (XPST0017) the other new functions, for example `parse-csv`,
   `parse-uri`, `graphemes`, `civil-timezone`, `array:members` and
-  `array:of-members`; the new options of `serialize`, `doc`,
-  `parse-xml` and `unparsed-text` are not there yet. Its test suite is that of the
+  `array:of-members`, and `collection` with options. Its test suite is that of the
   [QT4 community group](https://github.com/qt4cg/qt4tests), with a
   baseline too. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,

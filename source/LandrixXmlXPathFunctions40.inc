@@ -1241,6 +1241,10 @@ begin
       Output := CallDateFunction40(Id, Args);
     xfnTypeOf .. xfnFunctionAnnotations:
       Output := CallTypeFunction40(Id, Args);
+    xfnGenerateId:
+      Output := LandrixXmlXPathStringItem(GenerateId40(Args[0]));
+    xfnUnparsedBinary:
+      Output := UnparsedBinary40(Args[0], LandrixXmlXPathFunctionName(Id) + '()');
   else
     Output := CallValueFunction40(Id, Args);
   end;

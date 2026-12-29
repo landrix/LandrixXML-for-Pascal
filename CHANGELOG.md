@@ -51,7 +51,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xs:base64Binary` compare with each other. Typed values compare so in
   `min`, `max`, `sort`, `distinct-values`, `index-of`, `deep-equal` and
   the keys of maps; `compare` takes values of any type.
-- XPath 4.0 (`xppXPath40` only): 84 new functions, among them `slice`,
+- XPath 4.0 (`xppXPath40` only): 86 new functions, among them `slice`,
   `foot`, `trunk`, `items-at`, `replicate`, `characters`, `all-equal`,
   `duplicate-values`, `index-where`, `take-while`, `some`, `every`,
   `highest`, `lowest`, `partition`, `while-do`, `contains-subsequence`,
@@ -60,7 +60,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `sort-by`, `sort-with`, `generate`, `char`, `trim-space`, `pad-string`,
   `matching-segments`, `parse-integer`, `divide-decimals`,
   `build-dateTime`, `parts-of-dateTime`, `unix-dateTime`, `type-of`,
-  `schema-type`, `parse-QName` and `in-scope-namespaces`;
+  `schema-type`, `parse-QName`, `in-scope-namespaces`, `unparsed-binary`
+  and `generate-id` (outside of XSLT);
   the README has the full list.
 - XPath 4.0 (`xppXPath40` only): the new rules of functions that XPath 3.1
   has. `deep-equal` with a map of options and for function items; `round`
@@ -74,7 +75,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   durations times and
   divided by a number to the nearest nanosecond; predicates of several
   numbers (`$s[1 to 3]`).
-- `TLandrixXmlXPathFunctionId` has 84 more values, 329 in all: a `set of`
+- XPath 4.0 (`xppXPath40` only): the parameters of Serialization 4.0 in
+  `serialize` (`canonical`, `escape-solidus`, `json-lines`, `indent-unit`,
+  `indent-attributes`, `line-ending`; not the csv method), NaN and infinity
+  in JSON; the options of `doc`, `doc-available`, `parse-xml`,
+  `parse-xml-fragment` and `unparsed-text` and its like (none of them gives
+  access to anything the host has not added), binary values for
+  `parse-xml`; the pictures of `format-date` and its like with the digit
+  patterns of `format-integer`, the week in the month and military time zones.
+- `TLandrixXmlXPathFunctionId` has 86 more values, 331 in all: a `set of`
   this type is no longer possible, and an array indexed by it needs their
   entries.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an

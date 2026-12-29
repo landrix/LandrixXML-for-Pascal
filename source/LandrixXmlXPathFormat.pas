@@ -17,7 +17,10 @@
   i), letters (a, A), English words (W, w, Ww), ordinals (o) and width
   modifiers. The week in the month (w) and other format tokens raise
   xecUnsupported; a malformed picture FOFD1340, a component the value
-  does not have FOFD1350 (the codes Saxon gives).
+  does not have FOFD1350 (the codes Saxon gives). With the rules of XPath
+  4.0 (Rules40) a picture may have the digit patterns of format-integer(),
+  the week in the month and military time zones; what is not supported is
+  written in the default form of the component.
 
   The English words and ordinals are also those of xsl:number: Saxon HE
   numbers in English whatever the language. }
@@ -73,9 +76,10 @@ type
 { Value: the canonical lexical form of an xs:date, xs:time or
   xs:dateTime (Kind); HasLanguage, HasCalendar: a language or calendar
   was given (an empty language Saxon names too, an empty calendar is
-  FOFD1340). }
+  FOFD1340). Rules40: the pictures of XPath 4.0. }
 function XPathFormatDateTime(const Value: TLandrixXmlUtf8; Kind: TXPathDateKind;
-  const Picture, Language, Calendar: TLandrixXmlUtf8; HasLanguage, HasCalendar: Boolean): TLandrixXmlUtf8;
+  const Picture, Language, Calendar: TLandrixXmlUtf8; HasLanguage, HasCalendar: Boolean;
+  Rules40: Boolean = False): TLandrixXmlUtf8;
 
 { format-number() (XSLT 2.0 16.4) as Saxon HE formats: Value is 'NaN',
   'INF', '-INF' or the lexical form of an xs:decimal, xs:integer or
@@ -900,8 +904,9 @@ begin
       Output[Count - 1 - I] := C;
     end;
     Result := LandrixXmlCodePointsToUtf8(Output, 0, Count);
-    { Saxon adds the suffix only when the first digit is an ASCII 0 or 1 }
-    if Ordinal and ((FirstDigit = Ord('0')) or (FirstDigit = Ord('1')) or (Radix > 0)) then
+    { Saxon adds the suffix only when the first digit is an ASCII 0 or 1,
+      XPath 4.0 always }
+    if Ordinal and ((FirstDigit = Ord('0')) or (FirstDigit = Ord('1')) or Rules40) then
       Result := Result + DigitsSuffix(D);
   end
   else
@@ -1207,20 +1212,16 @@ begin
   Result := StrToInt(LandrixXmlUtf8ToString(S));
 end;
 
-{ one variable marker (without brackets and white space) }
-function Marker(const Spec: TLandrixXmlUtf8; const D: TDateParts): TLandrixXmlUtf8;
+{ The parts of a variable marker after the component: the format token with
+  its modifiers and the width. MaxW: -1 without a width modifier, 0 for
+  "*"; MinW: 0 for none. Checks that the value has the component. }
+procedure SplitMarker(const Spec: TLandrixXmlUtf8; const D: TDateParts; out Token: TLandrixXmlUtf8;
+  out MinW, MaxW: Integer);
 var
   C: AnsiChar;
-  Token, Width: TLandrixXmlUtf8;
-  K, MinW, MaxW, N: Integer;
-  MinS, MaxS: TLandrixXmlUtf8;
-  Ordinal, Traditional: Boolean;
+  Width, MinS, MaxS: TLandrixXmlUtf8;
+  K: Integer;
 begin
-  Result := '';
-  Ordinal := False;
-  Traditional := False;
-  if Spec = '' then
-    Fail('FOFD1340', 'an empty variable marker in a picture');
   C := Spec[1];
   Token := Copy(Spec, 2, MaxInt);
   Width := '';
@@ -1237,7 +1238,6 @@ begin
     if (Token <> '') and (Token[Length(Token)] = ',') then
       Fail('FOFD1340', 'a bad width modifier in a picture');
   end;
-  { MaxW: -1 without a width modifier, 0 for "*" }
   MinW := 0;
   MaxW := -1;
   if K > 0 then
@@ -1269,6 +1269,23 @@ begin
   if (C in ['Y', 'M', 'D', 'd', 'F', 'W', 'w', 'C', 'E']) and not D.HasDate or
     (C in ['H', 'h', 'P', 'm', 's', 'f']) and not D.HasTime then
     Fail('FOFD1350', 'the component "' + LandrixXmlUtf8ToString(Copy(Spec, 1, 1)) + '" is not available');
+end;
+
+{ one variable marker (without brackets and white space) }
+function Marker(const Spec: TLandrixXmlUtf8; const D: TDateParts): TLandrixXmlUtf8;
+var
+  C: AnsiChar;
+  Token: TLandrixXmlUtf8;
+  K, MinW, MaxW, N: Integer;
+  Ordinal, Traditional: Boolean;
+begin
+  Result := '';
+  Ordinal := False;
+  Traditional := False;
+  if Spec = '' then
+    Fail('FOFD1340', 'an empty variable marker in a picture');
+  C := Spec[1];
+  SplitMarker(Spec, D, Token, MinW, MaxW);
   if (Token <> '') and (Token[Length(Token)] in ['o', 't', 'c']) and (Length(Token) > 1) then
   begin
     Ordinal := Token[Length(Token)] = 'o';
@@ -1460,8 +1477,458 @@ begin
   end;
 end;
 
+{ --- the pictures of XPath 4.0 (F&O 4.0 section 9.9.4) --------------------- }
+
+{ the week of its month a day falls in: the weeks run from Monday to Sunday
+  and belong to the month of their Thursday }
+function WeekInMonth(Y, M, D: Integer): Integer;
+begin
+  Inc(D, 4 - DayOfWeek(Y, M, D));
+  if D < 1 then
+  begin
+    { the Thursday is in the month before }
+    if M = 1 then
+      Inc(D, 31)
+    else
+      Inc(D, DaysFromCivil(Y, M, 1) - DaysFromCivil(Y, M - 1, 1));
+  end
+  else if (D > 28) and (M < 12) and (D > DaysFromCivil(Y, M + 1, 1) - DaysFromCivil(Y, M, 1)) or (D > 31) then
+    D := 1;
+  Result := (D - 1) div 7 + 1;
+end;
+
+{ Token has a decimal digit of any family }
+function HasDigit40(const Token: TLandrixXmlCodePoints): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to Integer(Length(Token)) - 1 do
+    if LandrixXmlUnicodeCategory(Token[I]) = xucNd then
+      Result := True;
+end;
+
+{ Token, a decimal digit pattern, with at least MinW mandatory digits: the
+  optional ones ("#") become such, those nearest to the digits first, then
+  zeros of the family are added. FromLeft: the pattern of fractional
+  seconds, whose optional digits follow the others. A pattern with a
+  grouping separator (or a radix) stays as it is. Signs: the digit signs }
+procedure WidenPattern40(var Token: TLandrixXmlCodePoints; MinW: Integer; FromLeft: Boolean; out Signs: Integer);
+var
+  I, K, Zero, Mandatory, Len: Integer;
+  Plain: Boolean;
+begin
+  Signs := 0;
+  Mandatory := 0;
+  Zero := Ord('0');
+  Plain := True;
+  Len := Integer(Length(Token));
+  for I := 0 to Len - 1 do
+    if LandrixXmlUnicodeCategory(Token[I]) = xucNd then
+    begin
+      Zero := DigitZero(Token[I]);
+      Inc(Mandatory);
+      Inc(Signs);
+    end
+    else if Token[I] = Ord('#') then
+      Inc(Signs)
+    else
+      Plain := False;
+  if not Plain or (Mandatory >= MinW) then
+    Exit;
+  for K := 0 to Len - 1 do
+  begin
+    I := K;
+    if not FromLeft then
+      I := Len - 1 - K;
+    if (Token[I] = Ord('#')) and (Mandatory < MinW) then
+    begin
+      Token[I] := Zero;
+      Inc(Mandatory);
+    end;
+  end;
+  if Mandatory >= MinW then
+    Exit;
+  { every sign is a digit now }
+  K := MinW - Mandatory;
+  SetLength(Token, Len + K);
+  if not FromLeft then
+    for I := Len - 1 downto 0 do
+      Token[I + K] := Token[I];
+  for I := 0 to K - 1 do
+    if FromLeft then
+      Token[Len + I] := Zero
+    else
+      Token[I] := Zero;
+  Signs := MinW;
+end;
+
+{ format-integer() for a component; an invalid token is FOFD1340 here,
+  one that is not supported the token 1 }
+function Integer40(const Digits: TLandrixXmlUtf8; const Token: TLandrixXmlCodePoints;
+  const Modifier: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  try
+    Result := XPathFormatInteger(Digits, LandrixXmlCodePointsToUtf8(Token, 0, Integer(Length(Token))) + ';' +
+      Modifier, True);
+  except
+    on E: ELandrixXmlXPathError do
+      if E.Code = xecUnsupported then
+        Result := XPathFormatInteger(Digits, '1;' + Modifier, True)
+      else
+        raise ELandrixXmlXPathError.CreateXPath('FOFD1340', E.Message);
+  end;
+end;
+
+{ A component that is an integer (Y M D d F W w H h m s): Token '' or one
+  that is no format token stands for Default. }
+function IntegerComponent40(N: Integer; const Token, Default, Modifier: TLandrixXmlUtf8; MinW, MaxW: Integer;
+  IsYear: Boolean): TLandrixXmlUtf8;
+var
+  P: TLandrixXmlCodePoints;
+  Signs, Keep, I, Limit: Integer;
+begin
+  P := LandrixXmlUtf8ToCodePoints(Token);
+  if (Token = '') or not HasDigit40(P) and (P[0] < 128) and (Token <> 'A') and (Token <> 'a') and
+    (Token <> 'I') and (Token <> 'i') and (Token <> 'W') and (Token <> 'w') and (Token <> 'Ww') then
+    P := LandrixXmlUtf8ToCodePoints(Default);
+  Signs := 0;
+  if HasDigit40(P) then
+    WidenPattern40(P, 0, False, Signs);
+  if Pos('^', LandrixXmlUtf8ToString(Token)) > 0 then
+    { a radix, not digits }
+    Signs := 0;
+  { a year is cut to the maximum width or to the digits of a pattern with
+    two or more }
+  Keep := 0;
+  if IsYear and (MaxW > 0) then
+    Keep := MaxW
+  else if IsYear and (Signs >= 2) then
+    Keep := Signs;
+  if (Keep > 0) and (Keep <= 9) then
+  begin
+    Limit := 1;
+    for I := 1 to Keep do
+      Limit := Limit * 10;
+    N := N mod Limit;
+  end;
+  if HasDigit40(P) then
+    WidenPattern40(P, MinW, False, Signs);
+  Result := Integer40(LandrixXmlStringToUtf8(IntToStr(N)), P, Modifier);
+  { words, letters and roman numerals: spaces after them }
+  if not HasDigit40(P) then
+    Result := Pad(Result, MinW, ' ', False);
+end;
+
+{ the code points of P from the last to the first }
+function Reversed40(const P: TLandrixXmlCodePoints): TLandrixXmlCodePoints;
+var
+  I, Len: Integer;
+begin
+  Result := nil;
+  Len := Integer(Length(P));
+  SetLength(Result, Len);
+  for I := 0 to Len - 1 do
+    Result[I] := P[Len - 1 - I];
+end;
+
+{ The fractional seconds with the digits Fraction: the reversed digits in
+  the reversed pattern, the result reversed again }
+function Fraction40(const Fraction, Token: TLandrixXmlUtf8; MinW, MaxW: Integer): TLandrixXmlUtf8;
+var
+  P: TLandrixXmlCodePoints;
+  D, Back: TLandrixXmlUtf8;
+  I, Signs, Need, Len: Integer;
+begin
+  P := LandrixXmlUtf8ToCodePoints(Token);
+  if not HasDigit40(P) then
+    P := LandrixXmlUtf8ToCodePoints('1');
+  D := Fraction;
+  WidenPattern40(P, MinW, True, Signs);
+  Need := 0;
+  if (MaxW < 0) and (Length(P) = 1) then
+    { a single digit: every digit there is }
+    Need := Integer(Length(D))
+  else if MaxW > 0 then
+    Need := MaxW
+  else if MaxW = 0 then
+    { a minimum only: no digit is cut }
+    Need := Integer(Length(D));
+  if Need > Signs then
+  begin
+    Len := Integer(Length(P));
+    SetLength(P, Len + Need - Signs);
+    for I := Len to Integer(High(P)) do
+      P[I] := Ord('#');
+    Signs := Need;
+  end;
+  D := Copy(D, 1, Signs);
+  Back := '';
+  for I := Length(D) downto 1 do
+    if (Back <> '') or (D[I] <> '0') then
+      Back := Back + Copy(D, I, 1);
+  if Back = '' then
+    Back := '0';
+  P := Reversed40(LandrixXmlUtf8ToCodePoints(Integer40(Back, Reversed40(P), '')));
+  Result := LandrixXmlCodePointsToUtf8(P, 0, Integer(Length(P)));
+end;
+
+{ A time zone in the numeric form of Token: one or two digits the hours
+  (the minutes only if there are any), three or four hours and minutes,
+  or both with a separator between them; digits of one family. False for
+  another token. }
+function NumericZone40(Minutes: Integer; const Token: TLandrixXmlUtf8; out Text: TLandrixXmlUtf8): Boolean;
+var
+  P, R: TLandrixXmlCodePoints;
+  I, Zero, Before, After, Separator, Count, H, M: Integer;
+  Digit: Boolean;
+
+  procedure Put(C: Integer);
+  begin
+    R[Count] := C;
+    Inc(Count);
+  end;
+
+begin
+  Result := False;
+  Text := '';
+  P := LandrixXmlUtf8ToCodePoints(Token);
+  R := nil;
+  Zero := -1;
+  Before := 0;
+  After := 0;
+  Separator := -1;
+  for I := 0 to Integer(Length(P)) - 1 do
+  begin
+    Digit := LandrixXmlUnicodeCategory(P[I]) = xucNd;
+    if Digit then
+    begin
+      if Zero < 0 then
+        Zero := DigitZero(P[I])
+      else if Zero <> DigitZero(P[I]) then
+        Exit;
+      if Separator < 0 then
+        Inc(Before)
+      else
+        Inc(After);
+    end
+    else if (Separator >= 0) or (Before = 0) or (P[I] = Ord('#')) or
+      (LandrixXmlUnicodeCategory(P[I]) in LandrixXmlCategoriesL + LandrixXmlCategoriesN) then
+      Exit
+    else
+      Separator := P[I];
+  end;
+  if (Before = 0) or (Separator >= 0) and (After = 0) or (Separator < 0) and (Before > 4) then
+    Exit;
+  Result := True;
+  H := Abs(Minutes) div 60;
+  M := Abs(Minutes) mod 60;
+  if (Separator < 0) and (Before > 2) then
+  begin
+    Dec(Before, 2);
+    After := 2;
+  end
+  else if (Separator < 0) and (M <> 0) then
+  begin
+    Separator := Ord(':');
+    After := 2;
+  end;
+  SetLength(R, 6);
+  Count := 0;
+  if Minutes < 0 then
+    Put(Ord('-'))
+  else
+    Put(Ord('+'));
+  if (Before > 1) or (H > 9) then
+    Put(Zero + H div 10);
+  Put(Zero + H mod 10);
+  if Separator >= 0 then
+    Put(Separator);
+  if After > 0 then
+  begin
+    Put(Zero + M div 10);
+    Put(Zero + M mod 10);
+  end;
+  Text := LandrixXmlCodePointsToUtf8(R, 0, Count);
+end;
+
+{ The time zone (Z and z): Token Z is the military letter, N the default
+  form, as there are no names here, but Z for UTC }
+function Zone40(const D: TDateParts; C: AnsiChar; const Token, Modifier: TLandrixXmlUtf8;
+  MinW: Integer): TLandrixXmlUtf8;
+var
+  H: Integer;
+  Name: Boolean;
+begin
+  Result := '';
+  if not D.HasZone then
+  begin
+    if Token = 'Z' then
+      Result := 'J';
+    Exit;
+  end;
+  H := D.Zone div 60;
+  Name := (Token = 'N') or (Token = 'n') or (Token = 'Nn');
+  if (Token = 'Z') and (D.Zone mod 60 = 0) and (Abs(H) <= 12) then
+  begin
+    { A to M without J for the zones east of UTC, N to Y for those west }
+    if H = 0 then
+      Result := 'Z'
+    else if H < 0 then
+      Result := LandrixXmlStringToUtf8(Copy('NOPQRSTUVWXY', -H, 1))
+    else
+      Result := LandrixXmlStringToUtf8(Copy('ABCDEFGHIKLM', H, 1));
+  end
+  else if (D.Zone = 0) and (Name or (Modifier = 't')) then
+  begin
+    Result := 'Z';
+    if Token = 'n' then
+      Result := 'z';
+  end
+  else
+  begin
+    if not NumericZone40(D.Zone, Token, Result) then
+      Result := ZoneValue(D.Zone, '01:01');
+    if (C = 'z') and not Name then
+      Result := 'GMT' + Result;
+  end;
+  if Length(LandrixXmlUtf8ToCodePoints(Result)) < MinW then
+    Result := Result + Pad('', MinW - Integer(Length(LandrixXmlUtf8ToCodePoints(Result))), ' ', False);
+end;
+
+{ one variable marker (without brackets and white space); Iso: the calendar
+  is ISO }
+function Marker40(const Spec: TLandrixXmlUtf8; const D: TDateParts; Iso: Boolean): TLandrixXmlUtf8;
+var
+  C: AnsiChar;
+  Token, Modifier, Default: TLandrixXmlUtf8;
+  MinW, MaxW, N, K: Integer;
+  Named: Boolean;
+begin
+  if Spec = '' then
+    Fail('FOFD1340', 'an empty variable marker in a picture');
+  C := Spec[1];
+  SplitMarker(Spec, D, Token, MinW, MaxW);
+  Modifier := '';
+  K := Length(Token);
+  if (K > 1) and (Token[K] in ['a', 't', 'c', 'o']) then
+  begin
+    Modifier := Copy(Token, K, 1);
+    Token := Copy(Token, 1, K - 1);
+  end;
+  Named := (Token = 'N') or (Token = 'n') or (Token = 'Nn');
+  case C of
+    'Z', 'z':
+      Result := Zone40(D, C, Token, Modifier, MinW);
+    'f':
+      Result := Fraction40(D.Fraction, Token, MinW, MaxW);
+    'E':
+      if Iso then
+      begin
+        { a minus sign or nothing }
+        Result := '';
+        if D.Year < 0 then
+          Result := '-';
+      end
+      else
+        Result := Marker(C, D);
+    'P':
+      begin
+        { without a token that is not supported }
+        Default := Copy(Spec, 2, MaxInt);
+        if not Named then
+        begin
+          K := Pos(',', LandrixXmlUtf8ToString(Default));
+          if K = 0 then
+            Default := ''
+          else
+            Default := Copy(Default, K, MaxInt);
+        end;
+        Result := Marker(Copy(Spec, 1, 1) + Default, D);
+      end;
+    'Y', 'M', 'D', 'd', 'F', 'W', 'w', 'H', 'h', 'm', 's':
+      begin
+        Default := '1';
+        case C of
+          'Y':
+            begin
+              N := Abs(D.Year);
+              { there is no year 0 but in the ISO calendar }
+              if not Iso and (D.Year <= 0) then
+                Inc(N);
+            end;
+          'M': N := D.Month;
+          'D': N := D.Day;
+          'd': N := DayOfYear(D.Year, D.Month, D.Day);
+          'F': N := DayOfWeek(D.Year, D.Month, D.Day);
+          'W': N := IsoWeek(D.Year, D.Month, D.Day);
+          'w': N := WeekInMonth(D.Year, D.Month, D.Day);
+          'H': N := D.Hour;
+          'h': N := (D.Hour + 11) mod 12 + 1;
+        else
+          begin
+            N := D.Minute;
+            if C = 's' then
+              N := D.Second;
+            Default := '01';
+          end;
+        end;
+        if (C = 'F') and (Token = '') then
+        begin
+          Token := 'n';
+          Named := True;
+        end;
+        if Named and (C = 'M') then
+          Result := NameValue(MonthName(N, MaxW), Token, MinW, MaxW)
+        else if Named and (C = 'F') then
+          Result := NameValue(DayName(N, MaxW), Token, MinW, MaxW)
+        else
+          Result := IntegerComponent40(N, Token, Default, Modifier, MinW, MaxW, C = 'Y');
+      end;
+  else
+    { C, and an unknown component }
+    Result := Marker(C, D);
+  end;
+end;
+
+{ What a calendar puts before the output: nothing for AD and ISO, for
+  another one of the specification or one in a namespace the name of the
+  calendar used; FOFD1340 for anything else. A prefix was resolved. }
+function CalendarPrefix40(const Calendar: TLandrixXmlUtf8): TLandrixXmlUtf8;
+const
+  Known = ' AH AME AM AP AS BE CB CE CL CS EE FE JE KE KY ME MS NS OS RS SE SH SS TE VE VS ';
+var
+  Name: TLandrixXmlUtf8;
+  K: Integer;
+begin
+  Result := '';
+  Name := Calendar;
+  if Copy(Name, 1, 2) = 'Q{' then
+  begin
+    K := 1;
+    while (K <= Length(Name)) and (Name[K] <> '}') do
+      Inc(K);
+    Name := Copy(Name, K + 1, MaxInt);
+    if K > 3 then
+    begin
+      if (Name = '') or (Pos(':', LandrixXmlUtf8ToString(Name)) > 0) or
+        (LandrixXmlCheckName(PAnsiChar(Name), Integer(Length(Name))) <> -1) then
+        Fail('FOFD1340', 'the calendar "' + LandrixXmlUtf8ToString(Calendar) + '" is not a valid name');
+      Result := '[Calendar: AD]';
+      Exit;
+    end;
+  end;
+  if (Name = 'AD') or (Name = 'ISO') then
+    Exit;
+  if (Name = '') or (Pos(' ', LandrixXmlUtf8ToString(Name)) > 0) or
+    (Pos(' ' + LandrixXmlUtf8ToString(Name) + ' ', Known) = 0) then
+    Fail('FOFD1340', 'there is no calendar "' + LandrixXmlUtf8ToString(Calendar) + '"');
+  Result := '[Calendar: AD]';
+end;
+
 function XPathFormatDateTime(const Value: TLandrixXmlUtf8; Kind: TXPathDateKind;
-  const Picture, Language, Calendar: TLandrixXmlUtf8; HasLanguage, HasCalendar: Boolean): TLandrixXmlUtf8;
+  const Picture, Language, Calendar: TLandrixXmlUtf8; HasLanguage, HasCalendar,
+  Rules40: Boolean): TLandrixXmlUtf8;
 var
   D: TDateParts;
   I, K, Close: Integer;
@@ -1471,11 +1938,13 @@ begin
   Result := '';
   if HasCalendar and (Calendar = '') then
     Fail('FOFD1340', 'an empty calendar name');
-  if HasCalendar and (Calendar <> 'AD') and (Calendar <> 'ISO') then
+  if Rules40 and HasCalendar then
+    Result := CalendarPrefix40(Calendar)
+  else if HasCalendar and (Calendar <> 'AD') and (Calendar <> 'ISO') then
     Unsupported('the calendar "' + LandrixXmlUtf8ToString(Calendar) + '"');
   { Saxon HE has English only and says so }
   if HasLanguage and (Language <> 'en') and (Copy(Language, 1, 3) <> 'en-') then
-    Result := '[Language: en]';
+    Result := Result + '[Language: en]';
   I := 1;
   while I <= Length(Picture) do
   begin
@@ -1496,7 +1965,10 @@ begin
       for K := I + 1 to Close - 1 do
         if not (Picture[K] in [#9, #10, #13, ' ']) then
           Spec := Spec + Copy(Picture, K, 1);
-      Result := Result + Marker(Spec, D);
+      if Rules40 then
+        Result := Result + Marker40(Spec, D, HasCalendar and ((Calendar = 'ISO') or (Calendar = 'Q{}ISO')))
+      else
+        Result := Result + Marker(Spec, D);
       I := Close + 1;
     end
     else if Picture[I] = ']' then

@@ -70,6 +70,17 @@ type
       stylesheet whose principal module has a version below 2.0 (XSLT
       3.0 section 26.2, as Saxon). Not copied by Clone }
     XhtmlAsXml: Boolean;
+    { the rules of Serialization 4.0 (fn:serialize in the profile
+      xppXPath40 only): HTML5 writes a processing instruction as a comment
+      and the content type as meta charset; Canonical: the parameter
+      canonical (the xml and xhtml methods); HasUnit, IndentUnit: the
+      parameter indent-unit (tabs and spaces); WrapAttributes: the
+      parameter indent-attributes (the xml method) }
+    Rules40: Boolean;
+    Canonical: Boolean;
+    HasUnit: Boolean;
+    IndentUnit: TLandrixXmlUtf8;
+    WrapAttributes: Boolean;
     { disable-output-escaping: the parts of text nodes of the result tree
       written without escaping (the node, the first byte and the length;
       in the order of the nodes; not copied by Clone) }
@@ -416,6 +427,11 @@ begin
   Result.MapChars := Copy(MapChars, 0, Length(MapChars));
   Result.MapStrings := Copy(MapStrings, 0, Length(MapStrings));
   Result.MapGiven := MapGiven;
+  Result.Rules40 := Rules40;
+  Result.Canonical := Canonical;
+  Result.HasUnit := HasUnit;
+  Result.IndentUnit := IndentUnit;
+  Result.WrapAttributes := WrapAttributes;
 end;
 
 procedure TXPathOutputProperties.AddMapping(Code: Cardinal; const S: TLandrixXmlUtf8);
@@ -576,6 +592,10 @@ type
     FDocNewline: Boolean;
     FWellFormed: Boolean;
     FTopCount: Integer;
+    { indent-unit and indent-attributes (TXPathOutputProperties) }
+    FHasUnit: Boolean;
+    FUnit: TLandrixXmlUtf8;
+    FWrapAll, FWrapNone: Boolean;
     function Norm(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
     procedure SetDocType(Props: TXPathOutputProperties; Xml: Boolean);
     procedure PutDocType(const Name: TLandrixXmlUtf8);
@@ -601,6 +621,7 @@ type
     procedure Put(const S: TLandrixXmlUtf8);
     procedure Flush;
     procedure Spaces(N: Integer);
+    procedure Units(Level: Integer);
     procedure Indent;
     procedure FlushPending;
     procedure PutEscaped(const AText: TLandrixXmlUtf8; Attribute: Boolean);
@@ -652,6 +673,7 @@ function CompareBytes8(const A, B: TLandrixXmlUtf8): Integer; forward;
 procedure SortDeclarations(var Prefixes, Uris: TLandrixXmlUtf8Array); forward;
 function Lower8(const S: TLandrixXmlUtf8): TLandrixXmlUtf8; forward;
 function JavaLength(const S: TLandrixXmlUtf8): Integer; forward;
+procedure OutputTooLarge; forward;
 
 procedure TSerializer.SetDocType(Props: TXPathOutputProperties; Xml: Boolean);
 begin
@@ -1294,6 +1316,23 @@ begin
   Put(S);
 end;
 
+{ a line break and Level times the string of indent-unit }
+procedure TSerializer.Units(Level: Integer);
+var
+  S: TLandrixXmlUtf8;
+  I, N: Integer;
+begin
+  N := Integer(Length(FUnit));
+  if (N > 0) and (Level > (MaxInt - 1) div N) then
+    OutputTooLarge;
+  S := '';
+  SetLength(S, 1 + Level * N);
+  S[1] := #10;
+  for I := 2 to Length(S) do
+    S[I] := FUnit[(I - 2) mod N + 1];
+  Put(S);
+end;
+
 { a line break and the indentation of the level (instead of the white
   space held back), none where xml:space keeps the white space }
 procedure TSerializer.Indent;
@@ -1305,7 +1344,10 @@ begin
   end;
   FHasPending := False;
   FPending := '';
-  Spaces(3 * FLevel);
+  if FHasUnit then
+    Units(FLevel)
+  else
+    Spaces(3 * FLevel);
   FSameLine := False;
 end;
 
@@ -1574,6 +1616,8 @@ var
   begin
     if First or not Wrap then
       Put(' ')
+    else if FHasUnit then
+      Units(FLevel)
     else
       Spaces(AttrIndent);
     First := False;
@@ -1632,7 +1676,7 @@ begin
         else
           Inc(Len, Int64(JavaLength(FTree.PrefixUtf8(K))) + 5);
       end;
-      Wrap := Len > 80;
+      Wrap := (Len > 80) and not FWrapNone or FWrapAll;
       AttrIndent := 3 * (FLevel - 1) + 2 + JavaLength(Name);
     end;
   end;
@@ -1889,6 +1933,8 @@ type
     FOpenTag: Boolean;
     FEscapeUris: Boolean;
     FContentType: Boolean;
+    { TXPathOutputProperties.Rules40 }
+    FRules40: Boolean;
     FMediaType: TLandrixXmlUtf8;
     FEncoding: TLandrixXmlUtf8;
     { the default namespace of the output per open element }
@@ -1910,6 +1956,7 @@ type
     procedure XhtmlEndTag(const Name, Local: TLandrixXmlUtf8; XhtmlElement: Boolean);
     procedure PushDefault;
     procedure NormalizedDeclarations(I: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
+    procedure CommentedPI(I: Integer);
     procedure HtmlNode(I: Integer);
   end;
 
@@ -1971,7 +2018,10 @@ end;
 procedure THtmlSerializer.HtmlIndent;
 begin
   CloseTag;
-  Spaces(3 * FHtmlLevel);
+  if FHasUnit then
+    Units(FHtmlLevel)
+  else
+    Spaces(3 * FHtmlLevel);
   FSameLine := False;
 end;
 
@@ -2455,9 +2505,14 @@ begin
   else
     StartTag(Name, 'meta', IsHtml, -1);
   Put(' ');
-  PutAttr('http-equiv', 'Content-Type');
-  Put(' ');
-  PutAttr('content', FMediaType + '; charset=' + FEncoding);
+  if FRules40 and (FXhtml5 or not FXhtml and not FHtml4) then
+    PutAttr('charset', FEncoding)
+  else
+  begin
+    PutAttr('http-equiv', 'Content-Type');
+    Put(' ');
+    PutAttr('content', FMediaType + '; charset=' + FEncoding);
+  end;
   if FXhtml then
     XhtmlEndTag(Name, 'meta', True)
   else
@@ -2465,6 +2520,33 @@ begin
   FSameLine := False;
   FAfterEndElement := True;
   FAfterInline := False;
+end;
+
+{ a processing instruction as HTML5 has it (Serialization 4.0): the
+  comment <!--?target data?-->, two hyphens separated by a space }
+procedure THtmlSerializer.CommentedPI(I: Integer);
+var
+  S, T: TLandrixXmlUtf8;
+  J, W: Integer;
+begin
+  S := FTree.LocalNameUtf8(I);
+  if FTree.ValueUtf8(I) <> '' then
+    S := S + ' ' + FTree.ValueUtf8(I);
+  T := '';
+  SetLength(T, 2 * Length(S));
+  W := 0;
+  for J := 1 to Length(S) do
+  begin
+    if (J > 1) and (S[J] = '-') and (S[J - 1] = '-') then
+    begin
+      Inc(W);
+      T[W] := ' ';
+    end;
+    Inc(W);
+    T[W] := S[J];
+  end;
+  SetLength(T, W);
+  Put('<!--?' + T + '?-->');
 end;
 
 procedure THtmlSerializer.HtmlNode(I: Integer);
@@ -2658,6 +2740,8 @@ begin
         CloseTag;
         if FTree.Kind[I] = xnkComment then
           Put('<!--' + FTree.ValueUtf8(I) + '-->')
+        else if FRules40 and not FXhtml and not FHtml4 then
+          CommentedPI(I)
         else
         begin
           V := FTree.ValueUtf8(I);
@@ -3128,6 +3212,9 @@ begin
       H.FContentType := Props.Value('include-content-type', 'yes') = 'yes';
       H.FMediaType := Props.Value('media-type', 'text/html');
       H.FEncoding := Encoding;
+      H.FRules40 := Props.Rules40;
+      H.FHasUnit := Props.HasUnit;
+      H.FUnit := Props.IndentUnit;
       H.FOutput := Output;
       H.SetMap(Prep);
       { cdata-section-elements: not for html }
@@ -3174,6 +3261,10 @@ begin
       S.FStackBudget := StackBudget;
     S.FLimit := Limit;
     S.FOutput := Output;
+    S.FHasUnit := Props.HasUnit;
+    S.FUnit := Props.IndentUnit;
+    S.FWrapAll := Props.WrapAttributes;
+    S.FWrapNone := Props.Rules40 and not Props.WrapAttributes;
     S.SetMap(Prep);
     S.FUseCData := True;
     S.SetSuppress(0);
@@ -3349,12 +3440,303 @@ end;
 { the output Bytes, written in the encoding of Props, as characters (UTF-8) }
 function OutputText(const Bytes: TLandrixXmlUtf8; Props: TXPathOutputProperties): TLandrixXmlUtf8; forward;
 
+{ --- canonical XML (Serialization 4.0, parameter canonical) ------------------ }
+
+{ < 0, 0 or > 0 for A before, the same as or after B by code points (the
+  bytes of UTF-8) }
+function CompareCodePoints(const A, B: TLandrixXmlUtf8): Integer;
+var
+  I, N: Integer;
+begin
+  N := Length(A);
+  if Length(B) < N then
+    N := Length(B);
+  for I := 1 to N do
+    if A[I] <> B[I] then
+    begin
+      Result := Ord(A[I]) - Ord(B[I]);
+      Exit;
+    end;
+  Result := Length(A) - Length(B);
+end;
+
+{ whether the namespace URI Uri is relative: no scheme and colon at its
+  start }
+function IsRelativeUri(const Uri: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  if (Uri = '') or not (Uri[1] in ['a'..'z', 'A'..'Z']) then
+    Exit;
+  I := 2;
+  while (I <= Length(Uri)) and (Uri[I] in ['a'..'z', 'A'..'Z', '0'..'9', '+', '-', '.']) do
+    Inc(I);
+  Result := (I > Length(Uri)) or (Uri[I] <> ':');
+end;
+
+{ S as Canonical XML writes it: in text & < > and the carriage return, in
+  attribute values & < " and tab, line feed and carriage return }
+function CanonicalText(const S: TLandrixXmlUtf8; Attribute: Boolean): TLandrixXmlUtf8;
+var
+  I, W: Integer;
+
+  procedure Add(const T: TLandrixXmlUtf8);
+  var
+    J: Integer;
+  begin
+    for J := 1 to Length(T) do
+      Result[W + J] := T[J];
+    Inc(W, Integer(Length(T)));
+  end;
+
+begin
+  if Length(S) > MaxInt div 6 then
+    OutputTooLarge;
+  Result := '';
+  SetLength(Result, 6 * Length(S));
+  W := 0;
+  for I := 1 to Length(S) do
+    if S[I] = '&' then
+      Add('&amp;')
+    else if S[I] = '<' then
+      Add('&lt;')
+    else if S[I] = #13 then
+      Add('&#xD;')
+    else if (S[I] = '>') and not Attribute then
+      Add('&gt;')
+    else if (S[I] = '"') and Attribute then
+      Add('&quot;')
+    else if (S[I] = #9) and Attribute then
+      Add('&#x9;')
+    else if (S[I] = #10) and Attribute then
+      Add('&#xA;')
+    else
+    begin
+      Inc(W);
+      Result[W] := S[I];
+    end;
+  SetLength(Result, W);
+end;
+
+{ The document Tree (parsed, so well-formed) to S by the rules of
+  Canonical XML 1.1 with comments: no declarations, an empty element with
+  an end tag, the namespace declarations an ancestor does not make by
+  prefix, then the attributes by namespace URI and local name, a line feed
+  between the document element and the comments and processing
+  instructions beside it; a relative namespace URI SERE0024. }
+procedure WriteCanonical(Tree: TLandrixXmlXPathTree; S: TSerializer);
+var
+  Ends: array of Integer;
+  Depth, I, J, K, Root, Parent, Count: Integer;
+  Prefixes, Uris: TLandrixXmlUtf8Array;
+  Attrs: array of Integer;
+  Uri: TLandrixXmlUtf8;
+
+  { whether the attribute A comes after B }
+  function After(A, B: Integer): Boolean;
+  var
+    C: Integer;
+  begin
+    C := CompareCodePoints(Tree.NamespaceUriUtf8(A), Tree.NamespaceUriUtf8(B));
+    if C = 0 then
+      C := CompareCodePoints(Tree.LocalNameUtf8(A), Tree.LocalNameUtf8(B));
+    Result := C > 0;
+  end;
+
+  { Attrs[0 .. Count - 1] sorted (heap sort) }
+  procedure SortAttrs;
+  var
+    Start, Stop, T: Integer;
+
+    procedure Sift(Top: Integer);
+    var
+      Child: Integer;
+    begin
+      while Top <= (Stop - 1) div 2 do
+      begin
+        Child := 2 * Top + 1;
+        if Child > Stop then
+          Exit;
+        if (Child < Stop) and After(Attrs[Child + 1], Attrs[Child]) then
+          Inc(Child);
+        if not After(Attrs[Child], Attrs[Top]) then
+          Exit;
+        T := Attrs[Top];
+        Attrs[Top] := Attrs[Child];
+        Attrs[Child] := T;
+        Top := Child;
+      end;
+    end;
+
+  begin
+    Stop := Count - 1;
+    for Start := (Count - 2) div 2 downto 0 do
+      Sift(Start);
+    while Stop > 0 do
+    begin
+      T := Attrs[0];
+      Attrs[0] := Attrs[Stop];
+      Attrs[Stop] := T;
+      Dec(Stop);
+      Sift(0);
+    end;
+  end;
+
+  procedure CloseTo(Node: Integer);
+  begin
+    while (Depth > 0) and (Tree.SubtreeEnd[Ends[Depth - 1]] < Node) do
+    begin
+      Dec(Depth);
+      S.Put('</' + Tree.NameUtf8(Ends[Depth]) + '>');
+    end;
+  end;
+
+begin
+  Ends := nil;
+  Attrs := nil;
+  Depth := 0;
+  Root := Tree.DocumentElement;
+  I := 1;
+  while I < Tree.Count do
+  begin
+    CloseTo(I);
+    case Tree.Kind[I] of
+      xnkElement:
+        begin
+          Parent := -1;
+          if Depth > 0 then
+            Parent := Ends[Depth - 1];
+          S.Put('<' + Tree.NameUtf8(I));
+          Tree.GetDeclarations(I, Prefixes, Uris);
+          SortDeclarations(Prefixes, Uris);
+          for K := 0 to Integer(Length(Prefixes)) - 1 do
+          begin
+            if (Uris[K] <> '') and IsRelativeUri(Uris[K]) then
+              raise ELandrixXmlXPathError.CreateXPath('SERE0024', 'canonical XML allows no relative ' +
+                'namespace URI ("' + LandrixXmlEscapeForMessage(Uris[K], 60) + '")');
+            { none where the parent has the same binding (the default
+              namespace also when neither has one) }
+            if (Parent < 0) or not Tree.LookupNamespace(Parent, Prefixes[K], Uri) then
+              Uri := '';
+            if (Uri = Uris[K]) or (Prefixes[K] = 'xml') then
+              Continue;
+            if Prefixes[K] = '' then
+              S.Put(' xmlns="')
+            else
+              S.Put(' xmlns:' + Prefixes[K] + '="');
+            S.Put(CanonicalText(Uris[K], True) + '"');
+          end;
+          Count := Tree.AttributeCount[I];
+          SetLength(Attrs, Count);
+          for J := 0 to Count - 1 do
+            Attrs[J] := I + 1 + J;
+          SortAttrs;
+          for J := 0 to Count - 1 do
+            S.Put(' ' + Tree.NameUtf8(Attrs[J]) + '="' + CanonicalText(Tree.ValueUtf8(Attrs[J]), True) + '"');
+          S.Put('>');
+          if Depth = Length(Ends) then
+            SetLength(Ends, 2 * Depth + 8);
+          Ends[Depth] := I;
+          Inc(Depth);
+          Inc(I, Count);
+        end;
+      xnkText:
+        if Depth > 0 then
+          S.Put(CanonicalText(Tree.ValueUtf8(I), False));
+      xnkComment, xnkProcessingInstruction:
+        begin
+          if (Depth = 0) and (I > Root) then
+            S.Put(#10);
+          if Tree.Kind[I] = xnkComment then
+            S.Put('<!--' + Tree.ValueUtf8(I) + '-->')
+          else if Tree.ValueUtf8(I) = '' then
+            S.Put('<?' + Tree.LocalNameUtf8(I) + '?>')
+          else
+            S.Put('<?' + Tree.LocalNameUtf8(I) + ' ' + Tree.ValueUtf8(I) + '?>');
+          if (Depth = 0) and (I < Root) then
+            S.Put(#10);
+        end;
+    end;
+    Inc(I);
+  end;
+  CloseTo(MaxInt);
+end;
+
+{ the parameter canonical of the xml and xhtml methods (Serialization 4.0
+  sections 5.1.1 and 6.1.1): Tree serialized by the method with
+  normalization-form (xhtml: also html-version, media-type and
+  include-content-type) and no other parameter, this text parsed and
+  written as Canonical XML; no well-formed document SERE0024 }
+function SerializeCanonical(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
+  StackBudget: Integer): TLandrixXmlUtf8;
+const
+  Kept: array[0..4] of string = ('method', 'normalization-form', 'html-version', 'media-type',
+    'include-content-type');
+var
+  Plain: TXPathOutputProperties;
+  Parsed: TLandrixXmlXPathTree;
+  M: TMemoryStream;
+  S: TSerializer;
+  I: Integer;
+  Name: TLandrixXmlUtf8;
+begin
+  Result := '';
+  Parsed := nil;
+  M := nil;
+  Plain := TXPathOutputProperties.Create;
+  try
+    for I := Low(Kept) to High(Kept) do
+    begin
+      Name := LandrixXmlStringToUtf8(Kept[I]);
+      if Props.Has(Name) then
+        Plain.SetValue(Name, Props.Value(Name, ''));
+    end;
+    Plain.SetValue('omit-xml-declaration', 'yes');
+    Plain.SetValue('indent', 'no');
+    Plain.Rules40 := True;
+    Parsed := TLandrixXmlXPathTree.Create;
+    try
+      Parsed.LoadFromUtf8(XPathSerializeToString(Tree, Plain, StackBudget));
+    except
+      on E: ELandrixXmlError do
+      begin
+        if (E is ELandrixXmlXPathError) or (E.Code = xecLimit) then
+          raise;
+        raise ELandrixXmlXPathError.CreateXPath('SERE0024', 'canonical XML needs a well-formed document: ' +
+          E.Message);
+      end;
+    end;
+    M := TMemoryStream.Create;
+    S := TSerializer.Create(Parsed, M, False);
+    try
+      S.FLimit := MaxSerialOutput;
+      WriteCanonical(Parsed, S);
+      S.Flush;
+    finally
+      S.Free;
+    end;
+    SetLength(Result, Integer(M.Size));
+    if Length(Result) > 0 then
+      Move(M.Memory^, Result[1], Length(Result));
+  finally
+    M.Free;
+    Parsed.Free;
+    Plain.Free;
+  end;
+end;
+
 function XPathSerializeToString(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
   StackBudget: Integer; Prepared: TXPathOutputPrepared): TLandrixXmlUtf8;
 var
   M: TMemoryStream;
   Bytes: TLandrixXmlUtf8;
 begin
+  if Props.Canonical and ((Props.Value('method', '') = 'xml') or (Props.Value('method', '') = 'xhtml')) then
+  begin
+    Result := SerializeCanonical(Tree, Props, StackBudget);
+    Exit;
+  end;
   Bytes := '';
   M := TMemoryStream.Create;
   try

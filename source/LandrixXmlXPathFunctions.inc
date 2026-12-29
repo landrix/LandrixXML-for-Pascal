@@ -1070,6 +1070,21 @@ begin
   end;
 end;
 
+{ XPath 4.0: the calendar S with its prefix, if it has one, resolved by the
+  static namespaces of Expr, as a URI-qualified name }
+function CalendarName40(const S: TLandrixXmlUtf8; Expr: TLandrixXmlXPathCode): TLandrixXmlUtf8;
+var
+  Prefix, Local, Uri: TLandrixXmlUtf8;
+begin
+  Result := Trimmed(S);
+  if (Copy(Result, 1, 2) = 'Q{') or not ContainsByte(Result, ':') then
+    Exit;
+  Uri := '';
+  if not SplitQName(Result, Prefix, Local) or not Expr.LookupNamespace(Prefix, Uri) then
+    Fail('FOFD1340', 'the calendar "' + LandrixXmlEscapeForMessage(S, 60) + '" is not a valid name');
+  Result := 'Q{' + Uri + '}' + Local;
+end;
+
 { format-number(), format-dateTime(), format-date() and format-time() of
   XPath 3.0 (profile xppSaxon), as Saxon HE formats them: format-number()
   knows the default decimal format only (a name is FODF1280); XSLT
@@ -1266,9 +1281,11 @@ begin
     Calendar := Str(3, False, HasCalendar);
     Str(4, False, Present);
   end;
+  if Xp40 and HasCalendar then
+    Calendar := CalendarName40(Calendar, FExpr);
   if HasValue then
     Result := SingleSeq(StringItem(xikString, XPathFormatDateTime(ItemString(Item), DateKinds[Id], Picture,
-      Language, Calendar, HasLanguage, HasCalendar)));
+      Language, Calendar, HasLanguage, HasCalendar, Xp40)));
 end;
 
 { fn:analyze-string: a new tree, owned by the evaluator, with the element
@@ -2178,6 +2195,10 @@ begin
   Result := 'Q{' + Uri + '}' + Local;
 end;
 
+function ReadParameter40(const L, V: TLandrixXmlUtf8; Props: TXPathOutputProperties): Boolean; forward;
+procedure DefaultParameters40(Props: TXPathOutputProperties); forward;
+function LineEndings40(const S: TLandrixXmlUtf8; Props: TXPathOutputProperties): TLandrixXmlUtf8; forward;
+
 { One serialization parameter P (an element in the serialization
   namespace, local name L) into Props }
 procedure ReadParam(Source: TLandrixXmlXPathTree; P: Integer; const L: TLandrixXmlUtf8;
@@ -2216,6 +2237,8 @@ begin
     Props.AddElementNames(L, CDataNames(Source, P, V, LandrixXmlUtf8ToString(L)));
     Exit;
   end;
+  if Props.Rules40 and ReadParameter40(L, V, Props) then
+    Exit;
   V := Trimmed(V);
   { xs:token in the schema: inner white space collapsed too (Saxon
     difference: serialize-params-schema, Saxon keeps a tab and runs of
@@ -2717,12 +2740,13 @@ end;
   section 10: format-number with the picture
   '0.0##########################e0'): the fewest significant digits, at
   least two, of a decimal that reads back as D (of two such the one
-  nearer to D, on a tie the even one), one digit before the point, the
+  nearer to D, on a tie the even one; MinDigits: at least this many, 1 for
+  canonical JSON), one digit before the point, the
   others after it without trailing zeros (at least one), "e" and the
   exponent ("1.0e0", "1.5e-7", "-0.0e0", "1.0e23"); NaN, INF and -INF as
   they are. Found from the exact decimal value of D by rounding it down
   and up to 2, 3, ... digits (17 always suffice). }
-function AdaptiveDouble(const D: TLandrixXmlDouble): TLandrixXmlUtf8;
+function AdaptiveDouble(const D: TLandrixXmlDouble; MinDigits: Integer = 2): TLandrixXmlUtf8;
 var
   S, Digits, Sign, Lower, Upper, Best, Rest: TLandrixXmlUtf8;
   I, K, Exp, IntLen, Lead, UpperExp, BestExp: Integer;
@@ -2781,7 +2805,7 @@ begin
     SetLength(Digits, Length(Digits) - 1);
   Best := Digits;
   BestExp := Exp;
-  K := 2;
+  K := MinDigits;
   while K < Length(Digits) do
   begin
     { rounded down: the first K digits; up: one unit more in the last
@@ -2900,6 +2924,9 @@ type
   parentheses ("()", "(1,2)"), a function item as name#arity (the prefix
   fn, math, map, array or xs for the namespaces of these functions, an
   EQName for others) or (anonymous-function)#arity.
+  XPath 4.0 (Rules40): a map without "map" before its brace, xs:QName as
+  "#" and the name: the local one in no namespace, with the prefix of
+  these functions for theirs, else as an EQName.
   byte-order-mark yes with UTF-8: one byte order mark at the start (Saxon
   difference: adaptive-byte-order-mark, Saxon writes one before each
   node and none before other items). indent applies to the nodes only.
@@ -3037,6 +3064,23 @@ var
     end;
   end;
 
+  { a name in a namespace, with its conventional prefix if it has one }
+  procedure PutName(const Uri, Local: TLandrixXmlUtf8);
+  begin
+    if Uri = LandrixXmlXPathFunctionNamespace then
+      Put('fn:' + Local)
+    else if Uri = 'http://www.w3.org/2005/xpath-functions/math' then
+      Put('math:' + Local)
+    else if Uri = 'http://www.w3.org/2005/xpath-functions/map' then
+      Put('map:' + Local)
+    else if Uri = 'http://www.w3.org/2005/xpath-functions/array' then
+      Put('array:' + Local)
+    else if Uri = LandrixXmlXPathSchemaNamespace then
+      Put('xs:' + Local)
+    else
+      Put('Q{' + Uri + '}' + Local);
+  end;
+
   procedure PutFunction(const Item: TLandrixXmlXPathItem);
   var
     F: TFunctionValue;
@@ -3044,18 +3088,8 @@ var
     F := ItemFunction(Item);
     if F.LocalName = '' then
       Put('(anonymous-function)')
-    else if F.NamespaceUri = LandrixXmlXPathFunctionNamespace then
-      Put('fn:' + F.LocalName)
-    else if F.NamespaceUri = 'http://www.w3.org/2005/xpath-functions/math' then
-      Put('math:' + F.LocalName)
-    else if F.NamespaceUri = 'http://www.w3.org/2005/xpath-functions/map' then
-      Put('map:' + F.LocalName)
-    else if F.NamespaceUri = 'http://www.w3.org/2005/xpath-functions/array' then
-      Put('array:' + F.LocalName)
-    else if F.NamespaceUri = LandrixXmlXPathSchemaNamespace then
-      Put('xs:' + F.LocalName)
     else
-      Put('Q{' + F.NamespaceUri + '}' + F.LocalName);
+      PutName(F.NamespaceUri, F.LocalName);
     Put('#' + LandrixXmlStringToUtf8(IntToStr(F.Arity)));
   end;
 
@@ -3079,7 +3113,16 @@ var
     else if Item.Kind = xikQName then
     begin
       Q := ItemQName(Item);
-      Put('Q{' + Q.NamespaceUri + '}' + Q.LocalName);
+      if not Props.Rules40 then
+        Put('Q{' + Q.NamespaceUri + '}' + Q.LocalName)
+      else
+      begin
+        BufChar(Output, '#');
+        if Q.NamespaceUri = '' then
+          Put(Q.LocalName)
+        else
+          PutName(Q.NamespaceUri, Q.LocalName);
+      end;
     end
     else
       Put(AdaptivePrimitive(Item.Kind) + '("' + ItemString(Item) + '")');
@@ -3111,7 +3154,9 @@ var
     begin
       ItemMap(Item).GetEntries(Frames[Top].Keys, Frames[Top].Values);
       Frames[Top].Count := Integer(Length(Frames[Top].Keys));
-      Put('map{');
+      if not Props.Rules40 then
+        Put('map');
+      BufChar(Output, '{');
     end
     else
     begin
@@ -3257,7 +3302,9 @@ end;
   replaced by their members, flattened; atomic values as text, adjacent
   ones separated by a space, or every two items by item-separator; a
   document node by its children; an attribute or namespace node, a map or
-  a function item SENR0001), serialized with the parameters. }
+  a function item SENR0001), serialized with the parameters. XPath 4.0:
+  the parameters of Serialization 4.0 besides, see
+  LandrixXmlXPathFunctions40d.inc. }
 function TLandrixXmlXPathEvaluator.SerializeItems(const Values, Params: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
 var
   Props: TXPathOutputProperties;
@@ -3276,12 +3323,15 @@ begin
   try
     Props.SetValue('method', 'xml');
     Props.SetValue('omit-xml-declaration', 'yes');
+    Props.Rules40 := Xp40;
     if Params.Count > 0 then
     begin
       if Params.Items[0].Kind = xikMap then
       begin
         Props.SetValue('indent', 'no');
         Props.SetValue('html-version', '5');
+        if Xp40 then
+          ReadSerializationMap40(Params.Items[0], Props);
         ReadSerializationMap(Params.Items[0], Props);
         FromMap := True;
       end
@@ -3293,6 +3343,8 @@ begin
         ReadSerializationParams(Source, Params.Items[0].Node - Base, Props);
       end;
     end;
+    if Xp40 then
+      DefaultParameters40(Props);
     Method := Props.Value('method', '');
     if Props.Has('html-version') then
     begin
@@ -3327,8 +3379,10 @@ begin
       Props.SetValue('version', S);
     end;
     { the version and the encoding; of the adaptive method only when it
-      writes a node with the xml method (SerializeAdaptive) }
-    if Method <> 'adaptive' then
+      writes a node with the xml method (SerializeAdaptive); canonical
+      output (XPath 4.0) ignores both }
+    if (Method <> 'adaptive') and not (Props.Canonical and ((Method = 'xml') or (Method = 'xhtml') or
+      (Method = 'json'))) then
       CheckOutputSettings(Props, Method, FromMap);
     if Method = 'adaptive' then
     begin
@@ -3345,12 +3399,19 @@ begin
           raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000',
             'serialize(): the adaptive output does not fit into memory', 0, 0);
       end;
+      if Xp40 then
+        Result := LineEndings40(Result, Props);
       Exit;
     end;
     if Method = 'json' then
     begin
       try
-        Result := SerializeJson(Values, Props);
+        if Xp40 and (Props.Value('json-lines', 'no') = 'yes') then
+          Result := SerializeJsonLines40(Values, Props)
+        else
+          Result := SerializeJson(Values, Props);
+        if Xp40 then
+          Result := LineEndings40(Result, Props);
       except
         on E: ELandrixXmlError do
         begin
@@ -3397,6 +3458,8 @@ begin
       end;
       Tree.EndBuild;
       Result := SerializeTreeText(Tree, Props, nil);
+      if Xp40 then
+        Result := LineEndings40(Result, Props);
     except
       on E: ELandrixXmlError do
       begin
@@ -4230,6 +4293,9 @@ begin
   end;
   Result := ParseDateKind(Text, xikDateTime, False);
 end;
+
+procedure FailOption40(const Code, Name: string); forward;
+function HasXInclude(Tree: TLandrixXmlXPathTree): Boolean; forward;
 
 function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -5142,6 +5208,52 @@ var
       end;
   end;
 
+  { fn:doc and fn:doc-available with options: what an option asks for and
+    the library does not have is an error, for fn:doc-available no
+    document }
+  function Document40: TLandrixXmlXPathSequence;
+  var
+    V: TLandrixXmlXPathSequence;
+    Uri, Base: TLandrixXmlUtf8;
+    Strip, Trust, XInclude: Boolean;
+    Code: string;
+    D, K0: Integer;
+  begin
+    Result := LandrixXmlXPathEmpty;
+    V := SigArg(0);
+    ReadParseOptions40(SigArg(1), Id, Name, Base, Strip, Trust, XInclude, Code);
+    D := -1;
+    if V.Count > 0 then
+    begin
+      Uri := V.Items[0].Text;
+      if (Code <> '') and (Id = xfnDoc) then
+        FailOption40(Code, Name);
+      if AnyUriValid(Uri) then
+      begin
+        Uri := HrefAgainst(Uri, FExpr.BaseUri);
+        D := DocumentNode(Uri);
+      end
+      else if Id = xfnDoc then
+        Fail('FODC0005', Name + ': ''' + LandrixXmlEscapeForMessage(Uri, 60) + ''' is no valid URI');
+      if (D < 0) and (Id = xfnDoc) then
+        Fail('FODC0002', Name + ': the document ' + LandrixXmlUtf8ToString(Uri) + ' is not available');
+      if (D >= 0) and XInclude and HasXInclude(TreeOf(D, K0)) then
+      begin
+        if Id = xfnDoc then
+          Fail('FODC0013', Name + ': there is no XInclude processing');
+        D := -1;
+      end;
+    end;
+    if Id = xfnDocAvailable then
+      Result := BooleanSeq((D >= 0) and (Code = ''))
+    else if D >= 0 then
+    begin
+      if Strip then
+        D := StrippedDocument40(D, Uri);
+      Result := LandrixXmlXPathNodeItem(D);
+    end;
+  end;
+
   { The functions of XPath 3.1 whose rules XPath 4.0 changes as a whole:
     False for another function or form, left to the case statement (which
     has the smaller changes, as those of avg, tokenize and round). They and the
@@ -5223,6 +5335,29 @@ var
           else if (Id = xfnTimezoneFromDateTime) and ItemDateTime(Item).HasTimeZone then
             A := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
               LandrixXmlDecimalFromInt64(Int64(ItemDateTime(Item).TimeZone) * 60)));
+        end;
+      xfnDoc, xfnDocAvailable:
+        begin
+          Result := ArgCount > 1;
+          if Result then
+            A := Document40;
+        end;
+      xfnParseXml, xfnParseXmlFragment:
+        begin
+          B := Arg(0);
+          C := LandrixXmlXPathEmpty;
+          if ArgCount > 1 then
+            C := SigArg(1);
+          if B.Count > 0 then
+            A := LandrixXmlXPathNodeItem(ParseXml40(B.Items[0], C, Id, Name));
+        end;
+      xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable:
+        begin
+          C := LandrixXmlXPathEmpty;
+          if ArgCount > 1 then
+            C := SigArg(1);
+          B := SigArg(0);
+          A := CallText40(Id, B, C, Name);
         end;
     else
       Result := False;
