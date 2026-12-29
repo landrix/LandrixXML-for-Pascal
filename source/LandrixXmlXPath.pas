@@ -406,8 +406,7 @@ type
     says so, it follows the specification instead.
     xppXPath40: XPath 4.0 (the draft of 16 December 2026), experimental
     and unfinished: what is not done yet behaves as in xppSaxon, and it
-    may change in every release. Done: keyword arguments and default
-    values of the parameters of the built-in functions. }
+    may change in every release. The README says what is done. }
   TLandrixXmlXPathProfile = (xppXPath20, xppSaxon, xppXPath40);
   TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
 

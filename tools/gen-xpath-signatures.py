@@ -78,7 +78,6 @@ DATE_40 = ("year-from-dateTime", "month-from-dateTime", "day-from-dateTime", "ho
            "minutes-from-dateTime", "seconds-from-dateTime", "timezone-from-dateTime")
 TYPES_40 = {("fn", name, "value"): None for name in DATE_40}
 TYPES_40.update({
-    ("fn", "compare", "value1"): None, ("fn", "compare", "value2"): None,
     ("fn", "deep-equal", "options"): "xs:string?", ("fn", "format-number", "options"): None,
     ("fn", "parse-xml", "value"): None, ("fn", "parse-xml-fragment", "value"): None,
     ("fn", "replace", "replacement"): "xs:string?", ("fn", "serialize", "options"): None,

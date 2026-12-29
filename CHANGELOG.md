@@ -44,6 +44,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `preceding-or-self` and `preceding-sibling-or-self`; unions of node
   tests and names (`child::(a|b)`, `element(a|b)`); namespace
   declarations before the expression.
+- XPath 4.0 (`xppXPath40` only): numbers of different types are compared
+  by their exact values (`0.1 = 0.1e0` is false), an untyped value beside
+  a number becomes a number of its type; all types have an order
+  (durations, `xs:gYear` and its like, `xs:QName`), and `xs:hexBinary` and
+  `xs:base64Binary` compare with each other. Typed values compare so in
+  `min`, `max`, `sort`, `distinct-values`, `index-of`, `deep-equal` and
+  the keys of maps; `compare` takes values of any type.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an
   array indexed by the axes needs their entries.
 - `TLandrixXmlXPathTypeKind` has the values `xtkChoice` and `xtkEnum`, the

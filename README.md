@@ -2783,7 +2783,16 @@ Differences from Xerces, also on purpose:
   (`child::(a|b|text())`, `element(a|b)`, `attribute(p:*)`,
   `document-node(a)`), and `declare namespace p = "...";` and
   `declare default element namespace "...";` (also `"##any"`) may stand
-  before the expression. Still missing: JNodes (a path from
+  before the expression. Numbers of different types are compared exactly: `0.1 = 0.1e0` is
+  false, as the `xs:double` is a little more than 0.1, while in `=`, `<`
+  and their like an untyped value takes the type of the number beside it
+  (`@price = 8.95` stays true); durations, the Gregorian types and `xs:QName` have an order,
+  `xs:hexBinary` and `xs:base64Binary` compare by their octets; `min`,
+  `max`, `sort`, `distinct-values`, `index-of`, `deep-equal`, `compare`
+  (values of any type) and the keys of maps compare typed values in the
+  same way, `min` and `max` return one of the values as it is (an untyped
+  one as an `xs:double`), and NaN is equal to
+  itself for `index-of`. Still missing: JNodes (a path from
   a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
   a node test in braces, record types, `cast as` an array or map type,
   `but with` and the node constructors; and (XPST0017) the new functions and the forms and parameters whose rules are new, for example

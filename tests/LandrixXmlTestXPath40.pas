@@ -728,6 +728,118 @@ begin
     'enum()', 'error XPST0003']);
 end;
 
+{ Comparisons by exact values, an order for every type }
+procedure TestComparison;
+begin
+  CheckCases([
+    { numbers of different types by their exact values }
+    'string(0.1 = 0.1e0)', 'false',
+    'string(0.1 lt 0.1e0)', 'true',
+    'string(0.1e0 > 0.1)', 'true',
+    'string(0.5 = 0.5e0)', 'true',
+    'string(3 = 3e0)', 'true',
+    'string(xs:float("0.1") = 0.1e0)', 'false',
+    'string(xs:float("0.1") gt 0.1)', 'true',
+    'string(9007199254740993 = 9007199254740992e0)', 'false',
+    'string(9007199254740993 gt 9007199254740992e0)', 'true',
+    'string(-9007199254740993 lt -9007199254740992e0)', 'true',
+    'string(5 lt xs:double("INF"))', 'true',
+    'string(xs:double("-INF") lt -5.5)', 'true',
+    'string(xs:float("INF") = xs:double("INF"))', 'true',
+    'string(0 = -0e0)', 'true',
+    'string(xs:double("NaN") = 1)', 'false',
+    'string(xs:double("NaN") ne 1.5)', 'true',
+    'string(1.5 le xs:double("NaN"))', 'false',
+    'string((1, 2.5) = (2.5e0, 7))', 'true',
+    { untyped values become the type of the other side }
+    'string(xs:untypedAtomic("0.1") = 0.1)', 'true',
+    'string(0.1e0 = xs:untypedAtomic("0.1"))', 'true',
+    'string(xs:untypedAtomic("0.1") = xs:float("0.1"))', 'true',
+    'string(/r/b = 20)', 'true',
+    'string(count(/r/*[. > 2.5]))', '2',
+    'string(xs:untypedAtomic("1e0") = 1)', 'true',
+    'string(xs:untypedAtomic("NaN") = 1)', 'false',
+    'string(xs:untypedAtomic("one") = 1)', 'error FORG0001',
+    'string(xs:untypedAtomic("P1D") = xs:dayTimeDuration("PT24H"))', 'true',
+    'string(xs:untypedAtomic("P1Y") = xs:yearMonthDuration("P12M"))', 'true',
+    'string(xs:untypedAtomic("1") eq 1)', 'error XPTY0004',
+    'string(1 = "1")', 'error XPTY0004',
+    { every type has an order }
+    'string(xs:hexBinary("6162") = xs:base64Binary("YWI="))', 'true',
+    'string(xs:hexBinary("6162") lt xs:base64Binary("YWM="))', 'true',
+    'string(xs:hexBinary("61") lt xs:hexBinary("6100"))', 'true',
+    'string(xs:duration("P1M") gt xs:dayTimeDuration("P100D"))', 'true',
+    'string(xs:duration("P1D") lt xs:duration("P2D"))', 'true',
+    'string(xs:gYear("2025") lt xs:gYear("2026"))', 'true',
+    'string(xs:gMonthDay("--02-29") lt xs:gMonthDay("--03-01"))', 'true',
+    'string(QName("urn:a", "z") lt QName("urn:b", "a"))', 'true',
+    'string(QName("urn:a", "p:x") ge QName("urn:a", "q:x"))', 'true',
+    'string(false() lt true())', 'true',
+    'string(xs:date("2026-01-01") lt xs:dateTime("2026-01-01T00:00:00"))', 'error XPTY0004']);
+  CheckEqualsStr('true', Run('string("A" = "a")', xppXPath40, LandrixXmlXPathHtmlAsciiCollation),
+    'a general comparison in the default collation');
+  CheckEqualsStr('false', Run('string(0.1 eq 0.1e0)', xppXPath40, LandrixXmlXPathHtmlAsciiCollation),
+    'numbers beside a default collation');
+  CheckEqualsStr('false', Run('string(0.1 = 0.1e0)', xppXPath40, LandrixXmlXPathHtmlAsciiCollation),
+    'numbers beside a default collation (general)');
+end;
+
+{ The functions that compare and the keys of maps }
+procedure TestOrder;
+begin
+  CheckCases([
+    'string(compare(0.1e0, 0.1))', '1',
+    'string(compare(0.1, 0.1e0))', '-1',
+    'string(compare(2, 2.0))', '0',
+    'string(compare(xs:double("NaN"), xs:float("NaN")))', '0',
+    'string(compare(xs:double("NaN"), xs:double("-INF")))', '-1',
+    'string(compare(-1, xs:double("NaN")))', '1',
+    'string(compare(true(), false()))', '1',
+    'string(compare(xs:base64Binary("YWI="), xs:hexBinary("6162")))', '0',
+    'string(compare("b", xs:anyURI("a")))', '1',
+    'string(compare("a", "A", "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"))',
+    '0',
+    'string(count(compare((), 1)))', '0',
+    'string(compare(1, "1"))', 'error XPTY0004',
+    { min and max give one of the values }
+    'string(max((1, 2, 1.5e0)) instance of xs:integer)', 'true',
+    'string(min((0.1e0, 0.1)) instance of xs:decimal)', 'true',
+    'string(max((0.1e0, 0.1)) instance of xs:double)', 'true',
+    'string(max((xs:untypedAtomic("3"), 2)) instance of xs:double)', 'true',
+    'string(max((xs:duration("P1D"), xs:duration("P1M"))))', 'P1M',
+    'string(max((xs:gDay("---03"), xs:gDay("---12"))))', '---12',
+    'string(min((3, xs:double("NaN"), 1)))', 'NaN',
+    'string(max((1, "a")))', 'error FORG0006',
+    'min(("b", "A"), "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive")', 'A',
+    { equal values: transitive, NaN equal to itself }
+    'string(count(distinct-values((0.1, 0.1e0, xs:float("0.1"), 0.10))))', '3',
+    'string(count(distinct-values((1, 1.0, 1e0, xs:float(1)))))', '1',
+    'string(count(distinct-values((xs:double("NaN"), xs:float("NaN")))))', '1',
+    'string(count(distinct-values((xs:hexBinary("61"), xs:base64Binary("YQ==")))))', '1',
+    'string-join(index-of((1, xs:double("NaN"), 0.1), xs:float("NaN")) ! string())', '2',
+    'string(count(index-of((0.1, 0.5), 0.1e0)))', '0',
+    'string(deep-equal((1, 0.1), (1e0, 0.1e0)))', 'false',
+    'string(deep-equal(xs:hexBinary("61"), xs:base64Binary("YQ==")))', 'true',
+    { sorting }
+    'string-join(sort((0.1e0, 0.1, xs:double("NaN"), -1)) ! string(), " ")', 'NaN -1 0.1 0.1',
+    '(sort((0.1e0, 0.1))[1] instance of xs:decimal) ! string()', 'true',
+    'string-join(sort((xs:gYear("2026"), xs:gYear("2025"))) ! string(), " ")', '2025 2026',
+    'string-join(sort((xs:QName("map:b"), xs:QName("array:c"))) ! string(), " ")', 'array:c map:b',
+    'string-join(array:sort([3, 1.5, 2e0])?* ! string(), " ")', '1.5 2 3',
+    'sort((1, "a"))', 'error XPTY0004',
+    { keys of maps }
+    'string(map:size({ 1: 1, 0.1: 2, 0.1e0: 3 }))', '3',
+    'string(map:size({ xs:hexBinary("61"): 1, xs:base64Binary("YQ=="): 2 }))', 'error XQDY0137',
+    'string(map:get({ xs:hexBinary("61"): 5 }, xs:base64Binary("YQ==")))', '5',
+    'string(map:size(map:put({ xs:hexBinary("61"): 5 }, xs:base64Binary("YQ=="), 6)))', '1',
+    'string(map:size(map:put({}, xs:hexBinary("61"), 6) => map:remove(xs:base64Binary("YQ=="))))', '0',
+    'string(map:get(map:merge(({ xs:hexBinary("61"): 5 }, { xs:base64Binary("YQ=="): 6 })), xs:hexBinary("61")))',
+    '5',
+    'string(array:size(map:find([{ xs:hexBinary("61"): 5 }], xs:base64Binary("YQ=="))))', '1',
+    'string(map:size({ xs:time("23:00:00-05:00"): 1, xs:time("04:00:00Z"): 2 }))', '2',
+    'string(map:size({ xs:time("16:00:00Z"): 1 } => map:put(xs:time("17:00:00+01:00"), 2)))', '1']);
+end;
+
 { The other profiles have none of it }
 procedure TestOldProfiles;
 var
@@ -770,6 +882,20 @@ begin
     CheckEqualsStr('error XPST0003', Run('/r/element(a|b)', P), 'element() with two names');
     CheckEqualsStr('error XPST0003', Run('declare namespace p = "urn:p"; 1', P), 'a declaration');
   end;
+  for P := xppXPath20 to xppSaxon do
+  begin
+    CheckEqualsStr('true', Run('string(0.1 = 0.1e0)', P), 'a decimal and a double');
+    CheckEqualsStr('false', Run('string(xs:untypedAtomic("0.1") = 0.1 and 0.1 lt 0.1e0)', P), 'their order');
+    CheckEqualsStr('error XPTY0004', Run('string(xs:hexBinary("61") = xs:base64Binary("YQ=="))', P),
+      'the binary types');
+    CheckEqualsStr('error XPTY0004', Run('string(xs:gYear("2025") lt xs:gYear("2026"))', P), 'the order of years');
+    CheckEqualsStr('error XPTY0004', Run('string(compare(1, 2))', P), 'compare() of numbers');
+    CheckEqualsStr('true', Run('string(max((1, 1.5e0, 2)) instance of xs:double)', P), 'the type of max()');
+    CheckEqualsStr('1', Run('string(count(distinct-values((0.1, 0.1e0))))', P), 'distinct-values()');
+    CheckEqualsStr('0', Run('string(count(index-of(xs:double("NaN"), xs:double("NaN"))))', P), 'index-of() NaN');
+  end;
+  CheckEqualsStr('2', Run('string(map:size(map { xs:hexBinary("61"): 1, xs:base64Binary("YQ=="): 2 }))', xppSaxon),
+    'binary keys');
   CheckEqualsStr('error XPTY0020', Run('1 ! a', xppSaxon), 'a step from an atomic value');
   CheckEqualsStr('error XPTY0019', Run('(1, 2)/a', xppSaxon), 'a path from an atomic value');
   CheckEqualsStr('error XPTY0004', Run('()("a")', xppSaxon), 'a call of no function');
@@ -798,6 +924,8 @@ begin
   RegisterTest('XPath40.Literals', TestLiterals);
   RegisterTest('XPath40.Templates', TestTemplates);
   RegisterTest('XPath40.Axes', TestAxes);
+  RegisterTest('XPath40.Comparison', TestComparison);
+  RegisterTest('XPath40.Order', TestOrder);
   RegisterTest('XPath40.Prolog', TestProlog);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;

@@ -21,8 +21,8 @@
   does in the KoSIT validator (LandrixXmlSchematron uses it), but for the
   differences marked "Saxon difference" (see the README). The tested
   differences of the two are listed in tests/data/xpath/profiles.txt.
-  xppXPath40 is experimental: so far xppSaxon with the keyword arguments
-  and the parameter defaults of XPath 4.0, which the parser resolves.
+  xppXPath40 is experimental: xppSaxon with the parts of XPath 4.0 that
+  the README lists.
 
   Like Saxon the evaluator does not evaluate what it does not need: "and"
   and "or" decide on either operand (an error in one operand does not
@@ -811,6 +811,8 @@ type
     procedure CallSort(const Args: array of TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure CallApply(const F, Members: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
+    function Extreme40(const V: TLandrixXmlXPathSequence; Max, Folds: Boolean;
+      const Name: string): TLandrixXmlXPathSequence;
     function SortKey(const Value, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
     function SortOrder(const Keys: TLandrixXmlXPathSequences): TLandrixXmlXPathIntArray;
     function SortSequence(const Input, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
@@ -10230,7 +10232,10 @@ begin
           Fail('XPTY0004', 'a value comparison needs single items');
         if FExpr.IgnoreCase then
           Output := BooleanSeq(ValueCompareFolded(A.Items[0], B.Items[0],
-            TLandrixXmlXPathCompare(FNodes[Index].Op), Xp20, FImplicitTimeZone))
+            TLandrixXmlXPathCompare(FNodes[Index].Op), Xp20, FImplicitTimeZone, FExpr))
+        else if Xp40 then
+          Output := BooleanSeq(Holds(CompareOrder40(A.Items[0], B.Items[0], FImplicitTimeZone),
+            TLandrixXmlXPathCompare(FNodes[Index].Op)))
         else
           Output := BooleanSeq(ValueCompare(A.Items[0], B.Items[0], TLandrixXmlXPathCompare(FNodes[Index].Op),
             Xp20, FImplicitTimeZone));
@@ -11033,7 +11038,7 @@ begin
       Value := DateItem(Value.Kind, D, DateText(D, Value.Kind));
     end;
   end;
-  KeyForm(Value, KeyClass, Form);
+  KeyForm(Value, False, KeyClass, Form);
   TypeName := LandrixXmlStringToUtf8(KindName(Value.Kind));
   Text := ' ' + Form;
   Text[1] := KeyClass;

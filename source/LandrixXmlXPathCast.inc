@@ -364,6 +364,46 @@ begin
     Result := 2;
 end;
 
+{ Numbers compared by their exact values, whatever their types (XPath
+  4.0: transitive, so 0.1 and 0.1e0 differ); 2 with a NaN. }
+function CompareNumbersExact(const A, B: TLandrixXmlXPathItem): Integer;
+var
+  D: TLandrixXmlDouble;
+begin
+  if (A.Kind in [xikDouble, xikFloat]) = (B.Kind in [xikDouble, xikFloat]) then
+  begin
+    { an xs:float is held as the xs:double of the same value }
+    if A.Kind in [xikDouble, xikFloat] then
+      Result := LandrixXmlDoubleCompare(ItemDouble(A), ItemDouble(B))
+    else
+      Result := LandrixXmlDecimalCompare(ItemDecimal(A), ItemDecimal(B));
+  end
+  else if A.Kind in [xikDouble, xikFloat] then
+  begin
+    { the double nearest to the decimal B is on the same side of A as B,
+      or it is A: only then the digits decide }
+    D := ItemDouble(A);
+    Result := LandrixXmlDoubleCompare(D, ToDouble(B));
+    if LandrixXmlDoubleIsInfinite(D) then
+    begin
+      if LandrixXmlDoubleSignBit(D) then
+        Result := -1
+      else
+        Result := 1;
+    end
+    else if Result = 0 then
+      Result := LandrixXmlDecimalCompare(LandrixXmlDoubleToDecimal(D), ItemDecimal(B));
+  end
+  else
+  begin
+    Result := CompareNumbersExact(B, A);
+    if (Result = -1) or (Result = 1) then
+      Result := -Result;
+  end;
+  if Result = LandrixXmlDoubleUnordered then
+    Result := 2;
+end;
+
 { UTF-16 order (Java's String.compareTo, which Saxon sorts with): code
   point order but for the characters beyond U+FFFF, whose surrogates sort
   between U+D7FF and U+E000. }
@@ -821,6 +861,15 @@ begin
   Result := StringItem(Kind, LandrixXmlXsdValueText(V));
 end;
 
+{ The octets of a binary value of either type as canonical hexBinary }
+function BinaryHex(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+begin
+  if Item.Kind = xikHexBinary then
+    Result := Item.Text
+  else
+    Result := Base64ToHex(Item.Text);
+end;
+
 { Two values of the same binary type: equal if they have the same
   octets. XPath 2.0 has eq and ne only; Saxon (XPath 3.1) also orders
   them octet by octet, a prefix first. }
@@ -828,11 +877,8 @@ function CompareBinary(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCom
 begin
   if Xp20 and not (Op in [xpcEq, xpcNe]) then
     Fail('XPTY0004', KindName(A.Kind) + ' values have no order in XPath 2.0');
-  if A.Kind = xikHexBinary then
-    { two hex digits per octet, digits before letters: the string order }
-    Result := CompareStrings(A.Text, B.Text)
-  else
-    Result := CompareStrings(Base64ToHex(A.Text), Base64ToHex(B.Text));
+  { two hex digits per octet, digits before letters: the string order }
+  Result := CompareStrings(BinaryHex(A), BinaryHex(B));
 end;
 
 { eq and ne of two values of the same Gregorian type: their starting
@@ -946,6 +992,109 @@ begin
   Result := Holds(Order, Op);
 end;
 
+{ The order (-1, 0, 1) of two values by fn:compare of XPath 4.0, strings
+  by their code points; 2 for two numbers with a NaN. Every type has an
+  order: durations by their months, then their seconds, binary values of
+  both types by their octets, names by namespace URI, then local name.
+  Values of different families are a type error. }
+function CompareOrder40(const A, B: TLandrixXmlXPathItem; Tz: Integer): Integer;
+begin
+  Result := 0;
+  if IsNumeric(A.Kind) and IsNumeric(B.Kind) then
+    Result := CompareNumbersExact(A, B)
+  else if IsStringLike(A.Kind) and IsStringLike(B.Kind) then
+    Result := CompareStrings(A.Text, B.Text)
+  else if (A.Kind = xikBoolean) and (B.Kind = xikBoolean) then
+    Result := Ord(ItemBoolean(A)) - Ord(ItemBoolean(B))
+  else if (A.Kind = xikDateTimeStamp) or (B.Kind = xikDateTimeStamp) then
+  begin
+    if not (A.Kind in [xikDateTime, xikDateTimeStamp]) or not (B.Kind in [xikDateTime, xikDateTimeStamp]) then
+      FailCompare(A.Kind, B.Kind);
+    Result := CompareDates(PlainDateTime(A), PlainDateTime(B), Tz, False);
+  end
+  else if (A.Kind in [xikDate, xikDateTime, xikTime]) and (A.Kind = B.Kind) then
+    Result := CompareDates(A, B, Tz, False)
+  else if (A.Kind in DurationKinds) and (B.Kind in DurationKinds) then
+  begin
+    if ItemMonths(A) < ItemMonths(B) then
+      Result := -1
+    else if ItemMonths(A) > ItemMonths(B) then
+      Result := 1
+    else
+      Result := LandrixXmlDecimalCompare(ItemSeconds(A), ItemSeconds(B));
+  end
+  else if (A.Kind in GregorianKinds) and (A.Kind = B.Kind) then
+    Result := LandrixXmlDecimalCompare(GregorianInstant(A, Tz, False), GregorianInstant(B, Tz, False))
+  else if (A.Kind in BinaryKinds) and (B.Kind in BinaryKinds) then
+    Result := CompareStrings(BinaryHex(A), BinaryHex(B))
+  else if (A.Kind = xikQName) and (B.Kind = xikQName) then
+  begin
+    Result := CompareStrings(ItemQName(A).NamespaceUri, ItemQName(B).NamespaceUri);
+    if Result = 0 then
+      Result := CompareStrings(ItemQName(A).LocalName, ItemQName(B).LocalName);
+  end
+  else
+    FailCompare(A.Kind, B.Kind);
+end;
+
+{ CompareOrder40 with a place for NaN: equal to itself and before any
+  other number (fn:compare, sorting) }
+function CompareTotal40(const A, B: TLandrixXmlXPathItem; Tz: Integer): Integer;
+begin
+  Result := CompareOrder40(A, B, Tz);
+  if Result = 2 then
+    Result := Ord((B.Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(B))) -
+      Ord((A.Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(A)));
+end;
+
+{ The xs:untypedAtomic X beside a value of the type Kind in a general
+  comparison of XPath 4.0: cast to the primitive type of Kind, beside an
+  xs:decimal (xs:integer) that takes no such text to xs:double }
+procedure ConvertUntyped40(var X: TLandrixXmlXPathItem; Kind: TLandrixXmlXPathItemKind; Expr: TLandrixXmlXPathCode);
+var
+  D: TLandrixXmlDecimal;
+begin
+  if IsNumeric(Kind) then
+  begin
+    if Kind = xikFloat then
+      X := CastTo(X, xikFloat, False)
+    else if (Kind <> xikDouble) and LandrixXmlTryParseDecimal(X.Text, D) then
+      X := DecimalItem(D)
+    else
+      X := DoubleItem(ParseDouble(X.Text, False));
+  end
+  else if Kind = xikDateTimeStamp then
+    X := CastTo(X, xikDateTime, False)
+  else if Kind in DurationKinds then
+    X := CastTo(X, xikDuration, False)
+  else if Kind = xikQName then
+    X := CastToQName(X, Expr, False, False)
+  else if (Kind = xikAnyUri) or not IsStringLike(Kind) then
+    X := CastTo(X, Kind, False);
+end;
+
+{ One pair of a general comparison of XPath 4.0 }
+function ComparePair40(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Tz: Integer;
+  Expr: TLandrixXmlXPathCode): Boolean;
+var
+  X: TLandrixXmlXPathItem;
+begin
+  if (A.Kind = xikUntypedAtomic) and (not IsStringLike(B.Kind) or (B.Kind = xikAnyUri)) then
+  begin
+    X := A;
+    ConvertUntyped40(X, B.Kind, Expr);
+    Result := Holds(CompareOrder40(X, B, Tz), Op);
+  end
+  else if (B.Kind = xikUntypedAtomic) and (not IsStringLike(A.Kind) or (A.Kind = xikAnyUri)) then
+  begin
+    X := B;
+    ConvertUntyped40(X, A.Kind, Expr);
+    Result := Holds(CompareOrder40(A, X, Tz), Op);
+  end
+  else
+    Result := Holds(CompareOrder40(A, B, Tz), Op);
+end;
+
 { "eq", "lt", ...: untypedAtomic is compared as a string. }
 function ValueCompare(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
   Tz: Integer): Boolean;
@@ -1022,7 +1171,9 @@ end;
 function ComparePair(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
   Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 begin
-  if ((A.Kind = xikUntypedAtomic) and (not IsStringLike(B.Kind) or (B.Kind = xikAnyUri))) or
+  if (Expr <> nil) and (Expr.Profile = xppXPath40) then
+    Result := ComparePair40(A, B, Op, Tz, Expr)
+  else if ((A.Kind = xikUntypedAtomic) and (not IsStringLike(B.Kind) or (B.Kind = xikAnyUri))) or
     ((B.Kind = xikUntypedAtomic) and (not IsStringLike(A.Kind) or (A.Kind = xikAnyUri))) then
     Result := ComparePairConverted(A, B, Op, Xp20, Tz, Expr)
   else
@@ -1043,14 +1194,17 @@ end;
 { ValueCompare where the default collation ignores the case (on copies:
   the items may belong to a variable) }
 function ValueCompareFolded(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathCompare; Xp20: Boolean;
-  Tz: Integer): Boolean;
+  Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 var
   X, Y: TLandrixXmlXPathItem;
 begin
   X := A;
   Y := B;
   FoldPair(X, Y);
-  Result := ValueCompare(X, Y, Op, Xp20, Tz);
+  if Expr.Profile = xppXPath40 then
+    Result := Holds(CompareOrder40(X, Y, Tz), Op)
+  else
+    Result := ValueCompare(X, Y, Op, Xp20, Tz);
 end;
 
 { GeneralCompare where the default collation ignores the case }
@@ -1073,6 +1227,20 @@ begin
   Result := False;
 end;
 
+{ GeneralCompare of XPath 4.0 }
+function GeneralCompare40(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPathCompare; Tz: Integer;
+  Expr: TLandrixXmlXPathCode): Boolean;
+var
+  I, J: Integer;
+begin
+  Result := True;
+  for I := 0 to A.Count - 1 do
+    for J := 0 to B.Count - 1 do
+      if ComparePair40(A.Items[I], B.Items[J], Op, Tz, Expr) then
+        Exit;
+  Result := False;
+end;
+
 function GeneralCompare(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPathCompare;
   Xp20: Boolean; Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 var
@@ -1081,6 +1249,11 @@ begin
   if (Expr <> nil) and Expr.IgnoreCase then
   begin
     Result := GeneralCompareFolded(A, B, Op, Xp20, Tz, Expr);
+    Exit;
+  end;
+  if (Expr <> nil) and (Expr.Profile = xppXPath40) then
+  begin
+    Result := GeneralCompare40(A, B, Op, Tz, Expr);
     Exit;
   end;
   for I := 0 to A.Count - 1 do

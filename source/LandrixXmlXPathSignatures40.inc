@@ -698,8 +698,8 @@ const
     (Name: 'input2'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: 'xs:string?';
       Empty: 'fn:default-collation()'),
-    (Name: 'value1'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value2'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value1'; Default: ''; Focus: False; SequenceType: 'xs:anyAtomicType?'; Empty: ''),
+    (Name: 'value2'; Default: ''; Focus: False; SequenceType: 'xs:anyAtomicType?'; Empty: ''),
     (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: 'xs:string?';
       Empty: 'fn:default-collation()'),
     (Name: 'value1'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),

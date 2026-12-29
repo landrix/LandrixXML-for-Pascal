@@ -79,6 +79,9 @@ type
     { the insertion number of the next entry put at the end, and one
       above that of the next entry put in front }
     FNextOrdinal, FFirstOrdinal: Int64;
+    { its keys are compared as XPath 4.0 does (KeyForm): the rules of the
+      evaluation that put the first entry in; changed copies keep them }
+    FRules40: Boolean;
     FOwner: IInterface;
     FContextOwner: IInterface;
     { the entries or members bound to FOwner, to FContextOwner }
@@ -189,6 +192,8 @@ type
       not read yet (its Binding is -1): read once, in Settle, so that a
       value replaced again is never read }
     FPending: Boolean;
+    { the evaluator compares the keys as XPath 4.0 does (KeyForm) }
+    FRules40: Boolean;
     function Find(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal): Integer;
     procedure Settle(I: Integer);
   public
@@ -578,8 +583,10 @@ end;
   seconds; xs:hexBinary and xs:base64Binary each by its octets; xs:QName
   by namespace URI and local name; xs:boolean by its value. Anything that
   is no atomic value: XPTY0004. Saxon difference: map-key-zone (dates and
-  the Gregorian types with time zones compare on the time line here). }
-procedure KeyForm(const Key: TLandrixXmlXPathItem; out KeyClass: AnsiChar; out Form: TLandrixXmlUtf8);
+  the Gregorian types with time zones compare on the time line here).
+  Rules40: fn:atomic-equal of XPath 4.0, where the two binary types are
+  one class and a time is not taken modulo 24 hours. }
+procedure KeyForm(const Key: TLandrixXmlXPathItem; Rules40: Boolean; out KeyClass: AnsiChar; out Form: TLandrixXmlUtf8);
 var
   D: TLandrixXmlDouble;
   DT: TLandrixXmlXsdDateTime;
@@ -664,7 +671,7 @@ begin
           false for them: deliberate, it is what the reference processor
           of the test data gave in the oracle runs for this; a committed
           oracle case follows with the map syntax }
-        if Kind = xikTime then
+        if (Kind = xikTime) and not Rules40 then
         begin
           Day := LandrixXmlDecimalFromInt64(86400);
           Seconds := LandrixXmlDecimalSubtract(Seconds, LandrixXmlDecimalFromInt64(DaysFromCivil(1972, 12, 31, False) * 86400));
@@ -690,7 +697,10 @@ begin
       end;
     xikBase64Binary:
       begin
-        KeyClass := 'y';
+        if Rules40 then
+          KeyClass := 'x'
+        else
+          KeyClass := 'y';
         Form := Base64ToHex(Key.Text);
       end;
     xikQName:
@@ -733,13 +743,13 @@ begin
 end;
 
 { an entry of Key and Value }
-procedure MakeEntry(out E: TMapEntry; const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
-  Ordinal: Int64);
+procedure MakeEntry(out E: TMapEntry; const Key: TLandrixXmlXPathItem; Rules40: Boolean;
+  const Value: TLandrixXmlXPathSequence; Ordinal: Int64);
 var
   C: AnsiChar;
   F: TLandrixXmlUtf8;
 begin
-  KeyForm(Key, C, F);
+  KeyForm(Key, Rules40, C, F);
   MakeEntryOf(E, Key, C, F, FormHash(C, F), Value, Ordinal);
 end;
 
@@ -1248,7 +1258,7 @@ var
   C: AnsiChar;
   F: TLandrixXmlUtf8;
 begin
-  KeyForm(Key, C, F);
+  KeyForm(Key, FRules40, C, F);
   Result := GetByForm(C, F, FormHash(C, F), Value);
 end;
 
@@ -1314,16 +1324,20 @@ var
   Item: TLandrixXmlXPathItem;
   E: TMapEntry;
   I: Integer;
-  Added: Boolean;
+  Added, Rules: Boolean;
   Flat: TMapEntries;
   Root: ILandrixXmlXPathValue;
   Old: PMapEntry;
 begin
+  Rules := FRules40;
+  if FCount = 0 then
+    Rules := (Evaluator <> nil) and Evaluator.Xp40;
   if Front then
-    MakeEntry(E, Key, Value, FFirstOrdinal - 1)
+    MakeEntry(E, Key, Rules, Value, FFirstOrdinal - 1)
   else
-    MakeEntry(E, Key, Value, FNextOrdinal);
+    MakeEntry(E, Key, Rules, Value, FNextOrdinal);
   M := TMapValue.Create;
+  M.FRules40 := Rules;
   Item := MapItemOf(M);
   { the owners without the value replaced, then with the new one }
   M.FOwner := FOwner;
@@ -1395,7 +1409,7 @@ var
   Binding: Integer;
   Old: PMapEntry;
 begin
-  KeyForm(Key, C, F);
+  KeyForm(Key, FRules40, C, F);
   H := FormHash(C, F);
   { what the entry removed was bound to }
   Binding := 0;
@@ -1415,6 +1429,7 @@ begin
       Exit;
     end;
     M := TMapValue.Create;
+    M.FRules40 := FRules40;
     Item := MapItemOf(M);
     M.FFlat := Copy(FFlat, 0, FCount);
     CountCopies(FCount);
@@ -1431,6 +1446,7 @@ begin
     end;
     RootRef := Root;
     M := TMapValue.Create;
+    M.FRules40 := FRules40;
     Item := MapItemOf(M);
     M.FCount := FCount - 1;
     if M.FCount <= MapFlatMax then
@@ -1518,6 +1534,7 @@ constructor TMapBuilder.Create(Evaluator: TLandrixXmlXPathEvaluator);
 begin
   inherited Create;
   FEvaluator := Evaluator;
+  FRules40 := (Evaluator <> nil) and Evaluator.Xp40;
 end;
 
 { the entry of the key (-1 for none) through the open addressing table
@@ -1566,7 +1583,7 @@ var
   H: Cardinal;
 begin
   { the key looked up first: a value not taken is not copied }
-  KeyForm(Key, C, F);
+  KeyForm(Key, FRules40, C, F);
   H := FormHash(C, F);
   I := Find(C, F, H);
   if I >= 0 then
@@ -1636,7 +1653,7 @@ var
   I, Binding: Integer;
   S: TLandrixXmlXPathSequence;
 begin
-  KeyForm(Key, C, F);
+  KeyForm(Key, FRules40, C, F);
   I := Find(C, F, FormHash(C, F));
   if I < 0 then
   begin
@@ -1668,7 +1685,7 @@ var
   F: TLandrixXmlUtf8;
   I: Integer;
 begin
-  KeyForm(Key, C, F);
+  KeyForm(Key, FRules40, C, F);
   I := Find(C, F, FormHash(C, F));
   Result := I >= 0;
   if Result then
@@ -1691,6 +1708,7 @@ begin
   end;
   M := TMapValue.Create;
   Item := MapItemOf(M);
+  M.FRules40 := FRules40;
   M.FCount := FCount;
   M.FNextOrdinal := FCount;
   M.FOwner := FOwner;
@@ -3641,7 +3659,7 @@ var
   Hash: Cardinal;
   Id: Pointer;
 begin
-  KeyForm(Key, KeyClass, Form);
+  KeyForm(Key, Xp40, KeyClass, Form);
   Hash := FormHash(KeyClass, Form);
   Frames := nil;
   ValueAt := nil;

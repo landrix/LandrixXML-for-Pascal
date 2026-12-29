@@ -3598,17 +3598,74 @@ begin
   Output := CallFunctionItem(F.Items[0], CallArgs);
 end;
 
+{ fn:min and fn:max (Max) of XPath 4.0 for the values V, at least one:
+  one of them as it is (an xs:untypedAtomic as an xs:double), by the
+  order of fn:compare; the first NaN decides, the values after it are not
+  looked at. Folds: strings as the collation html-ascii-case-insensitive
+  compares them. Name: for messages }
+function TLandrixXmlXPathEvaluator.Extreme40(const V: TLandrixXmlXPathSequence; Max, Folds: Boolean;
+  const Name: string): TLandrixXmlXPathSequence;
+var
+  I, Order: Integer;
+  Best, Item, X, Y: TLandrixXmlXPathItem;
+begin
+  Best := V.Items[0];
+  for I := 0 to V.Count - 1 do
+  begin
+    Item := V.Items[I];
+    if Item.Kind = xikUntypedAtomic then
+      Item := DoubleItem(ParseDouble(Item.Text, False));
+    Order := 0;
+    if I = 0 then
+      Best := Item
+    else
+    begin
+      X := Item;
+      Y := Best;
+      if Folds then
+        FoldPair(X, Y);
+      try
+        Order := CompareOrder40(X, Y, FImplicitTimeZone);
+      except
+        on E: ELandrixXmlXPathError do
+        begin
+          if E.XPathCode <> 'XPTY0004' then
+            raise;
+          Fail('FORG0006', Name + ': ' + KindName(X.Kind) + ' and ' + KindName(Y.Kind) + ' cannot be compared');
+        end;
+      end;
+      if Max and (Order > 0) and (Order <> 2) or not Max and (Order < 0) then
+        Best := Item;
+    end;
+    if (Item.Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(Item)) then
+    begin
+      Best := Item;
+      Break;
+    end;
+  end;
+  Result := SingleSeq(Best);
+end;
+
 { The order of two sort keys of fn:sort (F&O 3.1 section 18.2.4): item
   by item; two NaN are equal, NaN comes before any other value (with no
   check of the other's type), otherwise "lt" both ways (XPTY0004 for
   values that cannot be compared, also equal ones such as two equal
-  xs:QName); a key that ends first comes first. }
+  xs:QName); a key that ends first comes first. XPath 4.0: the order of
+  fn:compare, which every type has. }
 function TLandrixXmlXPathEvaluator.CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
 var
   I: Integer;
   XNaN, YNaN: Boolean;
 begin
   I := 0;
+  if Xp40 then
+    while (I < X.Count) and (I < Y.Count) do
+    begin
+      Result := CompareTotal40(X.Items[I], Y.Items[I], FImplicitTimeZone);
+      if Result <> 0 then
+        Exit;
+      Inc(I);
+    end;
   while (I < X.Count) and (I < Y.Count) do
   begin
     XNaN := (X.Items[I].Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(X.Items[I]));
@@ -4559,7 +4616,9 @@ var
       Fail('XPTY0004', Name + ': argument ' + IntToStr(K + 1) + ' must not be empty');
   end;
 
-  { equality as fn:distinct-values, fn:index-of and fn:deep-equal see it }
+  { equality as fn:distinct-values, fn:index-of and fn:deep-equal see it;
+    XPath 4.0: exact between types of numbers, NaN equal to NaN for
+    fn:index-of too, and between both binary types }
   function SameValue(const X, Y: TLandrixXmlXPathItem; NaNEqual: Boolean): Boolean;
   var
     P, Q: TLandrixXmlXPathItem;
@@ -4579,10 +4638,13 @@ var
       if (P.Kind in [xikDouble, xikFloat]) and (Q.Kind in [xikDouble, xikFloat]) and
         LandrixXmlDoubleIsNaN(ItemDouble(P)) and LandrixXmlDoubleIsNaN(ItemDouble(Q)) then
       begin
-        Result := NaNEqual;
+        Result := NaNEqual or Xp40;
         Exit;
       end;
-      Result := CompareNumbers(P, Q) = 0;
+      if Xp40 then
+        Result := CompareNumbersExact(P, Q) = 0
+      else
+        Result := CompareNumbers(P, Q) = 0;
     end
     else if IsStringLike(P.Kind) and IsStringLike(Q.Kind) then
       Result := Folded(P.Text) = Folded(Q.Text)
@@ -4596,6 +4658,8 @@ var
       Result := CompareGregorian(P, Q, xpcEq, FImplicitTimeZone, Xp20) = 0
     else if (P.Kind in BinaryKinds) and (P.Kind = Q.Kind) then
       Result := P.Text = Q.Text
+    else if (P.Kind in BinaryKinds) and (Q.Kind in BinaryKinds) and Xp40 then
+      Result := BinaryHex(P) = BinaryHex(Q)
     else if (P.Kind = xikQName) and (Q.Kind = xikQName) then
       Result := CompareQNames(P, Q, xpcEq) = 0
     else
@@ -4948,7 +5012,8 @@ var
         Result := HashText('d', LandrixXmlStringToUtf8(IntToStr(ItemMonths(Item))) + ' ' +
           LandrixXmlFormatDecimal(ItemSeconds(Item)))
       else if Item.Kind in BinaryKinds then
-        Result := HashText('b', Item.Text)
+        { one hash for the same octets of both types (equal in XPath 4.0) }
+        Result := HashText('b', BinaryHex(Item))
       else if Item.Kind = xikQName then
         Result := HashText('q', ItemQName(Item).LocalName)
       else
@@ -4964,6 +5029,13 @@ var
         HasFloat := True
       else if V.Items[X].Kind = xikDouble then
         HasDouble := True;
+    { XPath 4.0: numbers of the same exact value have the same nearest
+      xs:double, a float is not rounded to }
+    if Xp40 then
+    begin
+      HasDouble := HasDouble or HasFloat;
+      HasFloat := False;
+    end;
     Size := 16;
     while Size < 2 * V.Count do
       Size := Size * 2;
@@ -5185,6 +5257,11 @@ begin
         A := Atomize(Arg(0));
         if A.Count = 0 then
           Exit;
+        if Xp40 then
+        begin
+          Result := Extreme40(A, Id = xfnMax, Folds, Name);
+          Exit;
+        end;
         { a copy: A may be the storage of a variable }
         A.Items := Copy(A.Items, 0, A.Count);
         HasDouble := False;
@@ -5640,6 +5717,17 @@ begin
     xfnDeepEqual:
       Result := BooleanSeq(DeepEqual(Arg(0), Arg(1)));
     xfnCompare, xfnCodepointEqual:
+      if (Id = xfnCompare) and Xp40 then
+      begin
+        Found := OptAtom(0, Item);
+        Second := OptAtom(1, Acc);
+        if not Found or not Second then
+          Exit;
+        if Folds then
+          FoldPair(Item, Acc);
+        Result := SingleSeq(IntegerItemOf(CompareTotal40(Item, Acc, FImplicitTimeZone)));
+      end
+      else
       begin
         { both arguments are checked, also when one is empty }
         Found := OptStr(0, Item);
