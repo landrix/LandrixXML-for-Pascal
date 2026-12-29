@@ -10,6 +10,10 @@
 {$IFDEF FPC}
   {$MODE DELPHI}
   {$H+}
+  { FPC 3.3.1 computes Double in extended precision by default in this
+    mode on x86_64 Linux (FPC 3.2 does not): the scaling in
+    LandrixXmlConvert would round twice }
+  {$EXCESSPRECISION OFF}
   { Note 6058 "call to subroutine marked as inline is not inlined" is about
     RTL routines (Move, CompareMem) on some targets, not about our code. }
   {$WARN 6058 OFF}

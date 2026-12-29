@@ -57,6 +57,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   expression tree the node kinds `xakCoerce`, `xakForEach` and
   `xakPipeline`; they occur in the profile `xppXPath40` only.
 
+### Fixed
+
+- Free Pascal 3.3.1 on x86_64 (Linux; it computes `Double` values in
+  extended precision by default): `LandrixXmlParseDouble` could return the
+  neighbouring value, wrong in the last bit (`64.6843154590428`). The
+  units switch `{$EXCESSPRECISION OFF}` now.
+
 ## Releases
 
 - [0.8.0](docs/changelog/0.8.0.md) - 2026-12-28
