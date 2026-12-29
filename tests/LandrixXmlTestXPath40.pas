@@ -1953,6 +1953,256 @@ begin
   CheckEqualsStr('error FOTY0013', Run('string(map{} castable as xs:integer)', xppSaxon), 'a map in XPath 3.1');
 end;
 
+{ Simple record types: matching, subtypes, errors in the type }
+procedure TestRecordTypes;
+var
+  Context: TLandrixXmlXPathStaticContext;
+  T, P: TLandrixXmlXPathSequenceType;
+
+  { S, a type, is a result type within that of the function type B }
+  procedure Within(const Expected, S, B: string);
+  begin
+    CheckEqualsStr(Expected, Run('string(fn() as ' + S + ' { error() } instance of fn() as ' + B + ')', xppXPath40),
+      S + ' within ' + B);
+  end;
+
+  procedure TypeName(const Expected, Text: string);
+  begin
+    CheckEqualsStr(Expected, LandrixXmlXPathSequenceTypeName(LandrixXmlXPathParseSequenceType(U(Text), Context)), Text);
+  end;
+
+begin
+  CheckCases([
+    'string({ "x": 3, "y": 4 } instance of record(x, y))', 'true',
+    { the order of the entries does not matter, their number does }
+    'string({ "x": 3, "y": 4 } instance of record(y, x))', 'true',
+    'string({ "x": 3, "y": 4 } instance of record(x))', 'false',
+    'string({ "x": 3 } instance of record(x, y as item()?))', 'false',
+    'string({ "x": 3, "z": 4 } instance of record(x, y))', 'false',
+    'string({ "x": 3, "y": "a" } instance of record(x as xs:integer, y as xs:integer))', 'false',
+    'string({ "x": 3, "y": "a" } instance of record(x as xs:integer, y as xs:string+))', 'true',
+    'string({} instance of record())', 'true',
+    'string({ "x": 3 } instance of record())', 'false',
+    { a field with a string as its name, or that of a keyword }
+    'string({ "a b": 1, "as": 2, "x": 3 } instance of record("a b", as as xs:integer, ''x''))', 'true',
+    { the keys have to be strings }
+    'string({ xs:untypedAtomic("x"): 1 } instance of record(x))', 'false',
+    'string({ xs:anyURI("x"): 1 } instance of record(x))', 'false',
+    'string({ xs:NCName("x"): 1 } instance of record(x))', 'true',
+    'string({ 1: 1 } instance of record("1"))', 'false',
+    'string([1] instance of record(x))', 'false',
+    'string(1 instance of record())', 'false',
+    'string(({ "x": 1 }, { "x": 2 }) instance of record(x)+)', 'true',
+    'string(({ "x": 1 }, { "y": 2 }) instance of record(x)+)', 'false',
+    { within other types }
+    'string({ "x": { "y": [{ "z": 1 }] } } instance of record(x as record(y as array(record(z as xs:integer)))))', 'true',
+    'string({ "x": { "y": [{ "z": 1 }] } } instance of record(x as record(y as array(record(z as xs:string)))))', 'false',
+    'string({ 1: { "x": 1 } } instance of map(xs:integer, record(x)))', 'true',
+    'string({ "x": 1 } instance of (xs:string | record(x)))', 'true',
+    { many entries: more, as many with the same keys, as many with one other key }
+    'string(map:build(1 to 60, fn($n) { "k" || $n }) instance of record(k1))', 'false',
+    'string(map:build(1 to 20, fn($n) { "k" || $n }) instance of record(k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, ' +
+      'k11, k12, k13, k14, k15, k16, k17, k18, k19, k20))', 'true',
+    'string(map:build(2 to 21, fn($n) { "k" || $n }) instance of record(k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, ' +
+      'k11, k12, k13, k14, k15, k16, k17, k18, k19, k20))', 'false',
+    'string(({ "x": 1 } treat as record(x))?x)', '1',
+    '({ "x": 1 } treat as record(y))?x', 'error XPDY0050',
+    { no map has a label }
+    'string({ "x": 3 } instance of record(*))', 'false',
+    'string({} instance of record(*))', 'false',
+    'string(() instance of record(*)?)', 'true',
+    'string([{ "x": 3 }] instance of array((map(*) | record(*))))', 'true',
+    { errors in the type }
+    '{} instance of record(x, x)', 'error XPST0021',
+    '{} instance of record(x, "x")', 'error XPST0021',
+    '{} instance of record(u:x)', 'error XPST0003',
+    '{} instance of record(x?)', 'error XPST0003',
+    '{} instance of record(x, *)', 'error XPST0003',
+    '{} instance of record(1)', 'error XPST0003',
+    '{} instance of record(x,)', 'error XPST0003',
+    '{} instance of map(record(x), item())', 'error XPST0152',
+    '{} instance of fn:dateTime-record', 'error XPST0051',
+    '{} cast as fn:dateTime-record', 'error XPST0051',
+    '{} cast as xs:nope', 'error XQST0052']);
+  CheckEqualsStr('error XPST0003', Run('map{} instance of record()', xppSaxon), 'a record type in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('map{} cast as record()', xppSaxon), 'a cast to a record in XPath 3.1');
+  Within('true', 'record(x, y as xs:integer)', 'record(y as xs:decimal, x)');
+  Within('true', 'record(x as xs:integer)', 'record(x as xs:integer*)');
+  Within('false', 'record(x as xs:integer*)', 'record(x as xs:integer)');
+  Within('false', 'record(x)', 'record(x, y)');
+  Within('false', 'record(x, y)', 'record(x)');
+  Within('false', 'record(x, y)', 'record(x, z)');
+  Within('true', 'record()', 'record()');
+  Within('true', 'record(x as xs:integer, y as xs:decimal)', 'map(xs:string, xs:decimal)');
+  Within('false', 'record(x as xs:integer, y as xs:string)', 'map(xs:string, xs:decimal)');
+  Within('true', 'record(x, y)', 'map(xs:anyAtomicType, item()*)');
+  Within('false', 'record(x)', 'map(xs:integer, item()*)');
+  Within('false', 'record(x)', 'map(xs:NCName, item()*)');
+  Within('true', 'record(x)', 'map(*)');
+  Within('true', 'record(x as xs:integer)', 'fn(xs:anyAtomicType) as xs:integer?');
+  Within('false', 'record(x as xs:integer)', 'fn(xs:anyAtomicType) as xs:integer');
+  Within('false', 'record(x as xs:integer)', 'fn(xs:string) as xs:integer?');
+  Within('true', 'record(x)', 'function(*)');
+  Within('true', 'record(x)', 'item()');
+  Within('true', 'record(x)', '(record(x) | xs:string)');
+  Within('false', 'record(x)', 'array(*)');
+  Within('false', 'record(x)', 'xs:string');
+  Within('false', 'map(xs:string, item()*)', 'record(x)');
+  Within('false', 'item()', 'record(x)');
+  Within('true', 'record(*)', 'record(*)');
+  Within('true', 'record(*)', 'map(xs:string, item()*)');
+  Within('false', 'record(*)', 'map(xs:string, item())');
+  Within('false', 'record(*)', 'record(x)');
+  Within('false', 'record(x)', 'record(*)');
+  Within('false', 'record()', 'record(*)');
+  Context := TLandrixXmlXPathStaticContext.Create;
+  try
+    Context.Profile := xppXPath40;
+    TypeName('record(*)', 'record( * )');
+    TypeName('record()?', 'record()?');
+    TypeName('record(x, "a ""b" as xs:int*, "1")*', 'record("x" as item()*, ''a "b'' as xs:int*, "1")*');
+    { two parts for each field }
+    T := LandrixXmlXPathParseSequenceType(U('record(x, y as xs:int?)'), Context);
+    Check(T.Kind = xtkRecord, 'the kind of the record type');
+    CheckEquals(4, LandrixXmlXPathTypePartCount(T), 'two fields');
+    P := LandrixXmlXPathTypePart(T, 2);
+    Check((P.Kind = xtkEnum) and (P.LocalName = 'y'), 'the name of the second field');
+    P := LandrixXmlXPathTypePart(T, 3);
+    Check((P.Kind = xtkAtomic) and (P.AtomicType = xikInt) and (P.Occurrence = xocOptional), 'its type');
+    T := LandrixXmlXPathParseSequenceType(U('record()'), Context);
+    Check((T.Parts <> nil) and (LandrixXmlXPathTypePartCount(T) = 0), 'no fields');
+    T := LandrixXmlXPathParseSequenceType(U('record(*)'), Context);
+    Check(T.Parts = nil, 'record(*)');
+  finally
+    Context.Free;
+  end;
+end;
+
+{ Values converted to simple record types: the coercion rules, casts }
+procedure TestRecordConversions;
+
+  { the value of Expr, a map, with its order and the types of its numbers }
+  procedure Gives(const Expected, Expr: string);
+  begin
+    CheckEqualsStr(Expected, Run('serialize(' + Expr + ', { "method": "adaptive" })', xppXPath40), Expr);
+  end;
+
+begin
+  Gives('{"r":0.0e0,"i":1.0e0}', 'let $c as record(r as xs:double, i as xs:double) := { "r": 0, "i": 1 } return $c');
+  { the entries keep their order, the missing fields follow in that of the type }
+  Gives('{"c":3,"a":1,"b":(),"d":()}', '{ "c": 3, "a": 1 } coerce as record(a, b, c as xs:integer, d)');
+  Gives('{"b":1,"a":2}', '{ "b": 1, "a": 2 } coerce as record(a, b)');
+  Gives('{"x":1}', '{ xs:untypedAtomic("x"): 1 } coerce as record(x)');
+  Gives('{"x":[1.0e0]}', '{ "x": [/r/a] } coerce as record(x as array(xs:double))');
+  Gives('{"x":{"y":1.0e0,"z":()}}', '{ "x": { "y": 1 } } coerce as record(x as record(y as xs:double, z))');
+  Gives('{"x":-1,"y":1}', '{ "x": -1, "y": 1 } coerce as (record(x as xs:positiveInteger, y as xs:negativeInteger) | ' +
+    'record(y as xs:positiveInteger, x as xs:negativeInteger))');
+  { an entry that is no field is an error, a cast leaves it out }
+  CheckCases([
+    '{ "x": 1, "z": 2 } coerce as record(x)', 'error XPTY0004',
+    '{ "x": 1, 1: 2 } coerce as record(x, "1")', 'error XPTY0004',
+    '{ "x": 1 } coerce as record()', 'error XPTY0004',
+    '{ "x": 1 } coerce as record(x, y as xs:integer)', 'error XPTY0004',
+    '{ "x": "a" } coerce as record(x as xs:integer)', 'error XPTY0004',
+    '{ "x": 1 } coerce as record(*)', 'error XPTY0004',
+    '[1] coerce as record(x)', 'error XPTY0004',
+    '1 coerce as record(x)', 'error XPTY0004',
+    'string(xs:untypedAtomic("x") ! { .: 1 } ! (. coerce as record(x)) ! (. instance of record(x)))', 'true',
+    { parameters and results }
+    'string((fn($p as record(size as xs:double)) as xs:double { $p?size + 1 })({ "size": 12 }) instance of xs:double)',
+    'true',
+    'string((fn() as record(a as xs:integer?, b as xs:integer?) { { "b": 1 } })() => map:size())', '2',
+    '(fn($p as record(a)) { 1 })({ "b": 1 })', 'error XPTY0004',
+    'string(let ${ $x, $z } as record(x, y) := { "x": 1, "y": 2 } return count($z))', '0',
+    'string(let $r as record(x, y) := { "x": 1, "y": 2 } return count($r?w))', '0',
+    'string(some $m as record(k, v) in ({ "k": 1, "v": 2 }, { "k": 3, "v": 3 }) satisfies $m?k eq $m?v)', 'true',
+    { a function in a field }
+    'string(({ "f": fn($n) { $n + 1 } } coerce as record(f as fn(xs:double) as xs:double))?f(1) instance of xs:double)',
+    'true']);
+  Gives('{"x":"1","y":()}', '{ "z": 0, "x": 1 } cast as record(y, x as xs:string)');
+  Gives('{"first":"John","last":"Smith","title":()}',
+    '{ "first": "John", "middle": "Ignatius", "last": "Smith" } cast as record(title, first, last)');
+  Gives('[{"x":1}]', '[{ "x": "1", "y": 2 }] cast as array(record(x as xs:integer))');
+  Gives('{1:{"x":(1,2)}}', '{ "1": { "x": ("1", 2) } } cast as map(xs:integer, record(x as xs:integer+))');
+  Gives('{}', '{ "x": 1 } cast as record()');
+  CheckCases([
+    '{ "x": 1 } cast as record(*)', 'error XPTY0004',
+    '{ "x": 1 } cast as record(x as xs:date)', 'error XPTY0004',
+    '{ "x": "a" } cast as record(x as xs:integer)', 'error FORG0001',
+    '{ "x": (1, 2) } cast as record(x as xs:string)', 'error XPTY0004',
+    '{ "x": 1 } cast as record(y as xs:integer)', 'error XPTY0004',
+    '() cast as record(x)', 'error XPTY0004',
+    'string(count(() cast as record(x)?))', '0',
+    '[1] cast as record(x)', 'error XPTY0004',
+    '{ "x": 1 } cast as (record(x) | xs:string)', 'error XPST0080',
+    'string({ "x": "1", "y": 2 } castable as record(x as xs:integer))', 'true',
+    'string({ "x": "a" } castable as record(x as xs:integer))', 'false',
+    'string({ "x": 1 } castable as record(*))', 'false',
+    'string([1] castable as record(x))', 'false']);
+end;
+
+{ A nested record type is a level of MaxDepth }
+procedure TestRecordDepth;
+const
+  Levels = 60;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Value, TypeText: string;
+  I: Integer;
+
+  function Evaluated(const Expr: string; Depth: Integer): string;
+  var
+    X: TLandrixXmlXPathExpression;
+  begin
+    Evaluator.MaxDepth := Depth;
+    X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
+    try
+      try
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+      except
+        on E: ELandrixXmlXPathError do
+          Result := 'error ' + E.XPathCode;
+      end;
+    finally
+      X.Free;
+    end;
+  end;
+
+begin
+  Value := '1';
+  TypeText := 'xs:integer';
+  for I := 1 to Levels do
+  begin
+    Value := '{ "x": ' + Value + ' }';
+    TypeText := 'record(x as ' + TypeText + ')';
+  end;
+  Context := nil;
+  Evaluator := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<r/>'));
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Context.Profile := xppXPath40;
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    CheckEqualsStr('true', Evaluated('string(' + Value + ' instance of ' + TypeText + ')', Levels + 5), 'deep enough');
+    CheckEqualsStr('error FOER0000', Evaluated('string(' + Value + ' instance of ' + TypeText + ')', Levels - 5),
+      'too deep to match');
+    { with a field missing at every level no level matches: only the
+      conversion goes down }
+    TypeText := StringReplace(TypeText, 'record(', 'record(y, ', [rfReplaceAll]);
+    CheckEqualsStr('true', Evaluated('string(exists(' + Value + ' coerce as ' + TypeText + '))', Levels + 5),
+      'deep enough to convert');
+    CheckEqualsStr('error FOER0000', Evaluated('string(exists(' + Value + ' coerce as ' + TypeText + '))', Levels - 5),
+      'too deep to convert');
+  finally
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { A string without a prefix cast to xs:QName is in the default namespace
   for elements and types (XPath 4.0 only; not by parse-QName), and "+INF"
   is an xs:numeric there }
@@ -2295,6 +2545,9 @@ begin
   RegisterTest('XPath40.Uris', TestUris40);
   RegisterTest('XPath40.Hash', TestHash40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
+  RegisterTest('XPath40.RecordTypes', TestRecordTypes);
+  RegisterTest('XPath40.RecordConversions', TestRecordConversions);
+  RegisterTest('XPath40.RecordDepth', TestRecordDepth);
   RegisterTest('XPath40.ScalarCasts', TestScalarCasts);
   RegisterTest('XPath40.PatternNumericCasts', TestPatternNumericCasts);
   RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);

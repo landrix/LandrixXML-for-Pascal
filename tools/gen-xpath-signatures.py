@@ -464,7 +464,7 @@ def read_catalog_40(root):
 
 def declared_type(element, name):
     """The type in the attribute name of element, or map(*) for the record
-    type its attribute name-ref refers to: the library has no record types."""
+    type its attribute name-ref refers to: the library has no labeled record types."""
     if element.get(name) is None and element.get(name + "-ref") is not None:
         return "map(*)" + element.get(name + "-ref-occurs", "")
     return element.get(name)

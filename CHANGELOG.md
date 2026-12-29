@@ -25,7 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   results, variables with a type in `let`, `for`, `some` and `every`
   (`let $x as xs:double := 1`), choice types (`(xs:integer | xs:string)`)
   and enumerations (`enum("a", "b")`), also in `cast` and `castable`
-  (which take array and map types too: `$a cast as array(xs:integer)`), a
+  (which take array and map types too: `$a cast as array(xs:integer)`),
+  simple record types (`record(name as xs:string, size)`) as item types and
+  in `cast` and `castable`, but not the labeled ones of the draft
+  (`fn:dateTime-record`; `record(*)` matches no map), a
   string without a prefix cast to `xs:QName` is in the default
   element/type namespace, `"+INF"` can be cast to `xs:numeric`, and
   most parameter types of the draft: `concat(("a", "b"), 1)`,
@@ -94,7 +97,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   entries.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an
   array indexed by the axes needs their entries.
-- `TLandrixXmlXPathTypeKind` has the values `xtkChoice` and `xtkEnum`, the
+- `TLandrixXmlXPathTypeKind` has the values `xtkChoice`, `xtkEnum` and
+  `xtkRecord` (`LandrixXmlXPathTypePart` gives the name of each field, as
+  an `xtkEnum`, and its type), the
   expression tree the node kinds `xakCoerce`, `xakForEach`, `xakPipeline`
   and `xakDemand`; they occur in the profile `xppXPath40` only.
 

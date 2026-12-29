@@ -2757,7 +2757,16 @@ Differences from Xerces, also on purpose:
   enumerations `enum("a", "b")`, also in `cast` and `castable`, which take
   array and map types too (`$a cast as array(xs:integer)`: each value
   that does not match is cast, at any depth up to the limit of the
-  evaluator; two keys that become the same are XQDY0137); a string
+  evaluator; two keys that become the same are XQDY0137); simple record
+  types, `record(name as xs:string, size)`, wherever an item type may
+  stand: they match a map with an `xs:string` key for each field and no
+  other entry, in any order; a map converted to one gets the fields it does
+  not have, empty, after its own entries (XPTY0004 if the type of the field
+  does not take the empty sequence), an entry that is no field is XPTY0004,
+  while `cast as record(...)` leaves it out; there are no labeled record
+  types: `record(*)` matches no map, also not the result of a function that
+  gives a record in the draft, and the names of the draft's records
+  (`fn:dateTime-record`) are unknown (XPST0051); a string
   without a prefix cast to `xs:QName` is in the default element/type
   namespace, and `"+INF"` can be cast to `xs:numeric`; and most
   parameter types of the draft: `concat` and `remove` take several items
@@ -2914,8 +2923,8 @@ Differences from Xerces, also on purpose:
   duration times or divided by a number is rounded to the nearest
   nanosecond (`xppSaxon` cuts it off), also an `xs:duration`. A predicate may give several numbers
   (`$s[1 to 3]`, `$s[1, last()]`). Still missing: JNodes (a path from
-  a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
-  a node test in braces, record types,
+  a map or an array is XPTY0004); the labeled record types; as syntax errors (XPST0003) `jnode()`,
+  a node test in braces,
   `but with` (also `op("but with")`, XPTY0004) and the node constructors;
   and (XPST0017) the other new functions, for example `parse-csv`,
   `graphemes`, `civil-timezone`, `array:members` and

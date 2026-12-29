@@ -1080,7 +1080,10 @@ type
       const Name: string; var Output: TLandrixXmlXPathSequence);
     function CoerceContainer(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
       const Name: string; AsCast: Boolean): TLandrixXmlXPathItem;
+    function CoerceRecord(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      const Name: string; AsCast: Boolean): TLandrixXmlXPathItem;
     function ChoiceMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    function RecordMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
     function CastToChoice(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
       Literal: Boolean): TLandrixXmlXPathItem;
     function CastItem40(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType):
@@ -4126,6 +4129,64 @@ begin
   end;
 end;
 
+{ The record type A within the item type B (not item(), a choice or an
+  enumeration), XPath 4.0 sections 3.3.2.9 and 3.3.2.10: within another
+  record type if both have the same fields and the type of each is within
+  that of the other, within a map type if that has the keys (xs:string)
+  and every field, within a function type as such a map type. record(*)
+  is as map(xs:string, item()*); no other record type is within it. }
+function RecordSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+var
+  ValueType: TLandrixXmlXPathSequenceType;
+  I, J, N, Tried: Integer;
+begin
+  if B.Kind = xtkRecord then
+  begin
+    Result := (A.Parts = nil) = (B.Parts = nil);
+    N := LandrixXmlXPathTypePartCount(A) div 2;
+    Result := Result and (LandrixXmlXPathTypePartCount(B) = 2 * N);
+    I := 0;
+    while Result and (I < N) do
+    begin
+      { the field of this name in B, first at the same place }
+      J := I;
+      Tried := 0;
+      while (Tried < N) and
+        (LandrixXmlXPathTypePart(B, 2 * J).LocalName <> LandrixXmlXPathTypePart(A, 2 * I).LocalName) do
+      begin
+        J := (J + 1) mod N;
+        Inc(Tried);
+      end;
+      Result := (Tried < N) and
+        SequenceSubtype(LandrixXmlXPathTypePart(A, 2 * I + 1), LandrixXmlXPathTypePart(B, 2 * J + 1));
+      Inc(I);
+    end;
+    Exit;
+  end;
+  Result := B.Kind in [xtkMap, xtkFunction];
+  if not Result or (B.Parts = nil) then
+    Exit;
+  if B.Kind = xtkMap then
+    Result := ItemTypeSubtype(SingleAtomicType(xikString), LandrixXmlXPathTypePart(B, 0))
+  else
+    Result := (LandrixXmlXPathTypePartCount(B) = 2) and ContainerParamWithin(xtkMap, B);
+  if not Result then
+    Exit;
+  ValueType := LandrixXmlXPathTypePart(B, 1);
+  { the value of a key that the map does not have }
+  if B.Kind = xtkFunction then
+    Result := not ValueType.Declared or (ValueType.Kind = xtkEmpty) or
+      (ValueType.Occurrence in [xocOptional, xocMany]);
+  if A.Parts = nil then
+    Result := Result and SequenceSubtype(AnySequenceType, ValueType);
+  I := 1;
+  while Result and (I < LandrixXmlXPathTypePartCount(A)) do
+  begin
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(A, I), ValueType);
+    Inc(I, 2);
+  end;
+end;
+
 { The item type A within the item type B (the occurrences aside). }
 function ItemTypeSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 begin
@@ -4134,6 +4195,8 @@ begin
     Result := True
   else if (A.Kind in [xtkChoice, xtkEnum]) or (B.Kind in [xtkChoice, xtkEnum]) then
     Result := ChoiceSubtype(A, B)
+  else if A.Kind = xtkRecord then
+    Result := RecordSubtype(A, B)
   else if A.Kind = xtkAnyItem then
     { item() is within no other item type }
   else if A.Kind in [xtkMap, xtkArray] then
@@ -4771,7 +4834,7 @@ begin
     Result := S.Count = 0;
     Exit;
   end;
-  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray, xtkChoice]) then
+  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord]) then
   begin
     { the items one match: a map or array that several items share is
       read once }
@@ -4803,6 +4866,7 @@ begin
       xtkFunction: Result := FunctionItemMatches(Self, S.Items[I], T);
       xtkMap, xtkArray: Result := ContainerMatches(Self, S.Items[I], T);
       xtkChoice: Result := ChoiceMatches(S.Items[I], T);
+      xtkRecord: Result := RecordMatches(S.Items[I], T);
       { an xs:string or a type derived from it, compared by code points }
       xtkEnum: Result := (BasicKind(S.Items[I].Kind) = xikString) and (S.Items[I].Text = T.LocalName);
     end;

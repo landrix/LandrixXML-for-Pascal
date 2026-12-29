@@ -98,7 +98,8 @@ type
                         xpcLe for precedes-or-is, xpcGe for follows-or-is }
     xakNegate,        { unary minus; unary plus is xakUnaryPlus }
     xakUnaryPlus,
-    xakCast,          { Children = operand; AtomicType, AllowEmpty }
+    xakCast,          { Children = operand; AtomicType, AllowEmpty;
+                        AtomicType xikNone: SequenceType (xppXPath40) }
     xakCastable,
     xakRoot,          { / alone: the root of the context node }
     xakPath,          { Children = first, step, step ...; RootStart: begins at the root }
@@ -216,15 +217,18 @@ type
   TLandrixXmlXPathOccurrence = (xocOne, xocOptional, xocMany, xocOneOrMore);
   { item(), a kind test, an atomic type, empty-sequence(); of XPath 3.1
     function(...), map(...) and array(...); of XPath 4.0 (profile
-    xppXPath40) a choice of item types, (T | U), and enum("V"), one
-    string (an enumeration of several strings is a choice of these) }
+    xppXPath40) a choice of item types, (T | U), enum("V"), one
+    string (an enumeration of several strings is a choice of these), and
+    record(...), a simple record type }
   TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty, xtkFunction, xtkMap, xtkArray,
-    xtkChoice, xtkEnum);
+    xtkChoice, xtkEnum, xtkRecord);
 
-  { The parts of a function, map, array or choice type: of a function the
-    parameter types and the result type last, of a map the key and the
-    value type, of an array the member type, of a choice the alternatives
-    (never choices themselves). Immutable once built and
+  { The parts of a function, map, array, choice or record type: of a
+    function the parameter types and the result type last, of a map the
+    key and the value type, of an array the member type, of a choice the
+    alternatives (never choices themselves), of a record two for each
+    field, its name (as the xtkEnum of that string) and its type; so
+    record() has no parts, but Parts is not nil. Immutable once built and
     shared by the copies of a sequence type; read them with
     LandrixXmlXPathTypePartCount and LandrixXmlXPathTypePart. }
   ILandrixXmlXPathTypeParts = interface
@@ -263,8 +267,8 @@ type
     Occurrence: TLandrixXmlXPathOccurrence;
     { False: no "as", anything goes }
     Declared: Boolean;
-    { xtkFunction, xtkMap, xtkArray, xtkChoice: the parts, nil for
-      function(*), map(*) and array(*) }
+    { xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord: the parts, nil
+      for function(*), map(*), array(*) and record(*) }
     Parts: ILandrixXmlXPathTypeParts;
   end;
 
@@ -303,7 +307,8 @@ type
     DoubleValue: TLandrixXmlDouble;
     AtomicType: TLandrixXmlXPathItemKind;
     AllowEmpty: Boolean;
-    { instance of, treat as; a step with the node test xntKindTest }
+    { instance of, treat as; a step with the node test xntKindTest; of
+      xppXPath40 also a cast to a type that is not one atomic type }
     SequenceType: TLandrixXmlXPathSequenceType;
     { the call of a user function: its flags in the static context; the
       call of a built-in: xffVolatile for a nondeterministic form (F&O 3.1
@@ -781,8 +786,9 @@ function LandrixXmlXPathParseSequenceType(const Text: TLandrixXmlUtf8;
   namespace as Q, the URI in curly brackets, and the local name). }
 function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType): string;
 
-{ The number of parts of a function, map or array type (0 for the
-  wildcards function(*), map(*), array(*) and for the other kinds) and
+{ The number of parts of a function, map, array, choice or record type
+  (two for each field of a record; 0 for the wildcards function(*),
+  map(*), array(*) and record(*) and for the other kinds) and
   part I (0-based; see ILandrixXmlXPathTypeParts). }
 function LandrixXmlXPathTypePartCount(const T: TLandrixXmlXPathSequenceType): Integer;
 function LandrixXmlXPathTypePart(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
@@ -2007,6 +2013,7 @@ type
     procedure ParseItemTypeCore(var T: TLandrixXmlXPathSequenceType);
     procedure ParseChoice(var T: TLandrixXmlXPathSequenceType);
     procedure ParseEnum(var T: TLandrixXmlXPathSequenceType);
+    procedure ParseRecord(var T: TLandrixXmlXPathSequenceType);
     procedure ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseKindTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseSchemaTest;
@@ -3715,15 +3722,15 @@ begin
   InitSequenceType(T);
   FNodes[Node].SequenceType := T;
   { XPath 4.0 (section 4.19.2): also a choice of atomic types, an
-    enumeration, an array or a map type: AtomicType stays xikNone,
+    enumeration, an array, map or record type: AtomicType stays xikNone,
     SequenceType has it }
   if (FContext.Profile = xppXPath40) and
     (IsSymbol('(') or (FToken.Kind = tkName) and ((FToken.Text = 'enum') or (FToken.Text = 'array') or
-    (FToken.Text = 'map')) and NextIsSymbol('(')) then
+    (FToken.Text = 'map') or (FToken.Text = 'record')) and NextIsSymbol('(')) then
   begin
     Position := FToken.Position;
     ParseItemType(T);
-    if not (LandrixXmlXPathTypeIsAtomic(T) or (T.Kind in [xtkArray, xtkMap])) or
+    if not (LandrixXmlXPathTypeIsAtomic(T) or (T.Kind in [xtkArray, xtkMap, xtkRecord])) or
       (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
       ErrorCode('XPST0080', 'cannot cast to ' + LandrixXmlXPathSequenceTypeName(T), Position);
     { a type in parentheses }
@@ -3743,7 +3750,12 @@ begin
     Error('an atomic type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
   if Uri <> LandrixXmlXPathSchemaNamespace then
+  begin
+    { in XPath 4.0 the name of an item type may stand here }
+    if FContext.Profile = xppXPath40 then
+      Unknown := 'XPST0051';
     ErrorCode(Unknown, 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
+  end;
   FNodes[Node].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
   if (FNodes[Node].AtomicType in XPath31Types) and (FContext.Profile = xppXPath20) then
     ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(FToken.Text) + '" (XPath 3.1)',
@@ -3915,6 +3927,8 @@ begin
       ParseCompoundTest(T)
     else if (Name = 'enum') and (FContext.Profile = xppXPath40) then
       ParseEnum(T)
+    else if (Name = 'record') and (FContext.Profile = xppXPath40) then
+      ParseRecord(T)
     else
     begin
       T.Kind := xtkNode;
@@ -4002,6 +4016,57 @@ begin
     T := Part
   else
     T := Choice;
+end;
+
+{ record(*) or record(NAME as T, "NAME", ...) of XPath 4.0 (section
+  3.2.10.1) at the current token (its name; "(" follows) }
+procedure TParser.ParseRecord(var T: TLandrixXmlXPathSequenceType);
+var
+  Parts: TTypeParts;
+  Part: TLandrixXmlXPathSequenceType;
+  I: Integer;
+begin
+  T.Kind := xtkRecord;
+  Next;
+  Expect('(');
+  if IsName('*') then
+  begin
+    Next;
+    Expect(')');
+    Exit;
+  end;
+  Parts := TTypeParts.Create;
+  { from here the record owns it }
+  T.Parts := Parts;
+  if not IsSymbol(')') then
+    repeat
+      if (FToken.Kind <> tkString) and ((FToken.Kind <> tkName) or not IsNCName(FToken.Text)) then
+        Error('the name of a field was expected', FToken.Position);
+      for I := 0 to Parts.Count div 2 - 1 do
+        if Parts.Types[2 * I].LocalName = FToken.Text then
+          ErrorCode('XPST0021', 'the field "' + LandrixXmlUtf8ToString(FToken.Text) + '" is declared twice',
+            FToken.Position);
+      InitSequenceType(Part);
+      Part.Kind := xtkEnum;
+      Part.LocalName := FToken.Text;
+      Parts.Add(Part);
+      Next;
+      if IsName('as') then
+      begin
+        Next;
+        Parts.Add(ParseSequenceType);
+      end
+      else
+      begin
+        InitSequenceType(Part);
+        Part.Occurrence := xocMany;
+        Parts.Add(Part);
+      end;
+      if not IsSymbol(',') then
+        Break;
+      Next;
+    until False;
+  Expect(')');
 end;
 
 { function(*), function(T, ...) as R, map(*), map(K, V), array(*),
@@ -6173,6 +6238,12 @@ end;
 function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType): string;
 var
   I, N: Integer;
+  Part: TLandrixXmlXPathSequenceType;
+
+  function Quoted(const S: TLandrixXmlUtf8): string;
+  begin
+    Result := '"' + StringReplace(LandrixXmlUtf8ToString(S), '"', '""', [rfReplaceAll]) + '"';
+  end;
 
   function NameText: string;
   begin
@@ -6229,7 +6300,29 @@ begin
         Result := 'node()';
       end;
     xtkEnum:
-      Result := 'enum("' + StringReplace(LandrixXmlUtf8ToString(T.LocalName), '"', '""', [rfReplaceAll]) + '")';
+      Result := 'enum(' + Quoted(T.LocalName) + ')';
+    xtkRecord:
+      if T.Parts = nil then
+        Result := 'record(*)'
+      else
+      begin
+        Result := 'record(';
+        for I := 0 to LandrixXmlXPathTypePartCount(T) div 2 - 1 do
+        begin
+          if I > 0 then
+            Result := Result + ', ';
+          Part := LandrixXmlXPathTypePart(T, 2 * I);
+          if IsNCName(Part.LocalName) then
+            Result := Result + LandrixXmlUtf8ToString(Part.LocalName)
+          else
+            Result := Result + Quoted(Part.LocalName);
+          Part := LandrixXmlXPathTypePart(T, 2 * I + 1);
+          { item()* is what a field without a type has }
+          if (Part.Kind <> xtkAnyItem) or (Part.Occurrence <> xocMany) then
+            Result := Result + ' as ' + LandrixXmlXPathSequenceTypeName(Part);
+        end;
+        Result := Result + ')';
+      end;
     xtkChoice:
       begin
         Result := '(';

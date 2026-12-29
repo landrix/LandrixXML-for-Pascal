@@ -6,8 +6,8 @@
 
   Part of LandrixXmlXPathEval: the coercion rules of XPath 4.0 (section
   3.4 of the draft of 16 December 2026) and the casts to enumerations,
-  choices of atomic types, arrays and maps (section 4.19.2), for the
-  profile xppXPath40 only.
+  choices of atomic types, arrays, maps and simple records (section
+  4.19.2), for the profile xppXPath40 only.
   Included at the end of the implementation section. }
 
 { Item is of the choice type T: of one of its alternatives }
@@ -24,6 +24,69 @@ begin
   begin
     Result := SequenceMatches(S, LandrixXmlXPathTypePart(T, I));
     Inc(I);
+  end;
+end;
+
+{ The name of the field I (from 0) of the record type T, and its type }
+function RecordFieldName(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlUtf8;
+begin
+  Result := LandrixXmlXPathTypePart(T, 2 * I).LocalName;
+end;
+
+function RecordFieldType(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
+begin
+  Result := LandrixXmlXPathTypePart(T, 2 * I + 1);
+end;
+
+{ Item is of the record type T (section 3.2.10.1): a map with an entry for
+  each field and no other one, each key an xs:string, each value of the
+  type of the field, in any order. record(*) is the type of the records
+  with a label (section 3.2.10.2), which the library does not have: no
+  map is one. A nested map is a level of MaxDepth, as in
+  ContainerMatches. }
+function TLandrixXmlXPathEvaluator.RecordMatches(const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  Name: TLandrixXmlUtf8;
+  FieldType: TLandrixXmlXPathSequenceType;
+  Entry: PMapEntry;
+  I, N: Integer;
+  Nested: Boolean;
+begin
+  N := LandrixXmlXPathTypePartCount(T) div 2;
+  Result := (Item.Kind = xikMap) and (T.Parts <> nil) and (ItemMap(Item).Count = N);
+  if not Result or (N = 0) then
+    Exit;
+  CheckContainer(Item);
+  if MatchFound(Item, T) then
+    Exit;
+  Nested := FMatchLevel > 0;
+  if FDepth >= FMaxDepth then
+    raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'maps and arrays matched against ' +
+      'types nested deeper than ' + IntToStr(FMaxDepth), 0, 0);
+  EnterUser(@Name);
+  Inc(FDepth);
+  Inc(FMatchLevel);
+  try
+    I := 0;
+    while Result and (I < N) do
+    begin
+      Name := RecordFieldName(T, I);
+      { 's': the keys that compare as strings (KeyForm) }
+      Entry := ItemMap(Item).FindEntry('s', Name, FormHash('s', Name));
+      Result := (Entry <> nil) and (BasicKind(Entry^.Key.Kind) = xikString);
+      if Result then
+      begin
+        FieldType := RecordFieldType(T, I);
+        Result := IsAnySequence(FieldType) or SequenceMatches(Entry^.Value, FieldType);
+      end;
+      Inc(I);
+    end;
+    if Result and Nested then
+      MatchAdd(Item, T);
+  finally
+    Dec(FDepth);
+    MatchLeave;
   end;
 end;
 
@@ -239,6 +302,86 @@ begin
   end;
 end;
 
+{ The map Item converted to the simple record type T: a new map with an
+  xs:string key for each field, the values converted by the coercion rules
+  (section 3.4.2) or, with AsCast, cast (section 4.19.2.7); the entries in
+  the order they have, then the missing fields, empty, in the order of T.
+  An entry that is no field is XPTY0004, a cast leaves it out. A nested map
+  is a level of MaxDepth, as in ContainerMatches. }
+function TLandrixXmlXPathEvaluator.CoerceRecord(const Item: TLandrixXmlXPathItem;
+  const T: TLandrixXmlXPathSequenceType; const Name: string; AsCast: Boolean): TLandrixXmlXPathItem;
+var
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  Names: array of TLandrixXmlUtf8;
+  Seen: array of Boolean;
+  Entries: TMapBuilder;
+  Value: TLandrixXmlXPathSequence;
+  I, F, N, Next, Tried: Integer;
+begin
+  CheckContainer(Item);
+  if FDepth >= FMaxDepth then
+    raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'maps and arrays converted to types ' +
+      'nested deeper than ' + IntToStr(FMaxDepth), 0, 0);
+  EnterUser(@Keys);
+  N := LandrixXmlXPathTypePartCount(T) div 2;
+  Names := nil;
+  Seen := nil;
+  SetLength(Names, N);
+  SetLength(Seen, N);
+  for F := 0 to N - 1 do
+  begin
+    Names[F] := RecordFieldName(T, F);
+    Seen[F] := False;
+  end;
+  ItemMap(Item).GetEntries(Keys, Values);
+  Next := 0;
+  Entries := TMapBuilder.Create(Self);
+  Inc(FDepth);
+  try
+    for I := 0 to Integer(Length(Values)) - 1 do
+    begin
+      { the field of this name, first the one after the last found }
+      F := Next;
+      Tried := N;
+      if BasicKind(Keys[I].Kind) in [xikString, xikUntypedAtomic, xikAnyUri] then
+      begin
+        Tried := 0;
+        while (Tried < N) and (Names[F] <> Keys[I].Text) do
+        begin
+          F := (F + 1) mod N;
+          Inc(Tried);
+        end;
+      end;
+      if Tried < N then
+      begin
+        Next := (F + 1) mod N;
+        Seen[F] := True;
+        if AsCast then
+          Value := CastToSequence40(Values[I], RecordFieldType(T, F))
+        else
+          Value := CoerceValue(Values[I], RecordFieldType(T, F), Name);
+        Entries.Add(StringItem(xikString, Names[F]), Value, False);
+      end
+      else if not AsCast then
+        Fail('XPTY0004', Name + ': the key ''' + LandrixXmlEscapeForMessage(AtomicString(Keys[I]), 60) +
+          ''' is no field of ' + LandrixXmlXPathSequenceTypeName(T));
+    end;
+    for F := 0 to N - 1 do
+      if not Seen[F] then
+      begin
+        if not SequenceMatches(LandrixXmlXPathEmpty, RecordFieldType(T, F)) then
+          Fail('XPTY0004', Name + ': the field ''' + LandrixXmlEscapeForMessage(Names[F], 60) + ''' of ' +
+            LandrixXmlXPathSequenceTypeName(T) + ' is missing');
+        Entries.Add(StringItem(xikString, Names[F]), LandrixXmlXPathEmpty, False);
+      end;
+    Result := Entries.Freeze;
+  finally
+    Dec(FDepth);
+    Entries.Free;
+  end;
+end;
+
 { One item converted to the item type of T (section 3.4.2, the item
   coercion rules), what it gives appended to Output }
 procedure TLandrixXmlXPathEvaluator.CoerceItem(const Item: TLandrixXmlXPathItem;
@@ -280,6 +423,12 @@ begin
       if (T.Kind = xtkArray) and (Item.Kind = xikArray) or (T.Kind = xtkMap) and (Item.Kind = xikMap) then
       begin
         LandrixXmlXPathAppend(Output, CoerceContainer(Item, T, Name, False));
+        Exit;
+      end;
+    xtkRecord:
+      if (Item.Kind = xikMap) and (T.Parts <> nil) then
+      begin
+        LandrixXmlXPathAppend(Output, CoerceRecord(Item, T, Name, False));
         Exit;
       end;
     xtkFunction:
@@ -413,6 +562,11 @@ begin
     Result := CoerceContainer(Item, T, 'cast', True);
     Exit;
   end;
+  if (T.Kind = xtkRecord) and (Item.Kind = xikMap) and (T.Parts <> nil) then
+  begin
+    Result := CoerceRecord(Item, T, 'cast', True);
+    Exit;
+  end;
   if not LandrixXmlXPathTypeIsAtomic(T) or (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
     Fail('XPTY0004', 'cannot cast ' + KindName(Item.Kind) + ' to ' + LandrixXmlXPathSequenceTypeName(T));
   S := Atomize(SingleSeq(Item));
@@ -479,7 +633,7 @@ begin
   end;
   T := FNodes[Index].SequenceType;
   try
-    if not (T.Kind in [xtkArray, xtkMap]) then
+    if not (T.Kind in [xtkArray, xtkMap, xtkRecord]) then
       S := Atomize(S);
     if not Result then
       Exit;
@@ -488,7 +642,7 @@ begin
       Fail('XPTY0004', 'a sequence of several items cannot be cast')
     else if (S.Count = 0) and not FNodes[Index].AllowEmpty then
       Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathSequenceTypeName(T))
-    else if (S.Count = 1) and (T.Kind in [xtkArray, xtkMap]) then
+    else if (S.Count = 1) and (T.Kind in [xtkArray, xtkMap, xtkRecord]) then
       Value := CastToSequence40(S, T)
     else if S.Count = 1 then
       Value := SingleSeq(CastToChoice(S.Items[0], T, FNodes[FNodes[Index].Children[0]].Kind = xakString));
