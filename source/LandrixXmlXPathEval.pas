@@ -21,7 +21,8 @@
   does in the KoSIT validator (LandrixXmlSchematron uses it), but for the
   differences marked "Saxon difference" (see the README). The tested
   differences of the two are listed in tests/data/xpath/profiles.txt.
-  xppXPath40 is experimental and so far the same as xppSaxon.
+  xppXPath40 is experimental: so far xppSaxon with the keyword arguments
+  and the parameter defaults of XPath 4.0, which the parser resolves.
 
   Like Saxon the evaluator does not evaluate what it does not need: "and"
   and "or" decide on either operand (an error in one operand does not
@@ -10314,14 +10315,15 @@ begin
   SetLength(F.Placeholders, F.Arity);
   SetLength(F.Signature.Params, F.Arity);
   F.Signature.ResultType := Sig.ResultType;
-  K := 0;
   for I := 0 to Count - 1 do
     if FNodes[FNodes[Index].Children[I + 1]].Kind = xakPlaceholder then
     begin
+      { its number as written: with keyword arguments (XPath 4.0) the
+        order may be another than that of the parameters }
+      K := FNodes[FNodes[Index].Children[I + 1]].Op;
       F.Placeholders[K] := I;
       F.Signature.Params[K] := Sig.Params[I];
       F.Captures[I] := LandrixXmlXPathEmpty;
-      Inc(K);
     end
     else
     begin

@@ -35,9 +35,9 @@ jobs:
           sudo apt-get install -y fp-compiler fp-units-base fp-units-fcl
           fpc -iV
 
-      # downloads the pinned function catalog, so that check-forbidden.py
-      # also compares the generated signature table
-      - name: Check the generated signature table
+      # downloads the pinned function catalogs, so that check-forbidden.py
+      # also compares the generated signature tables
+      - name: Check the generated signature tables
         run: python3 tools/gen-xpath-signatures.py --check
 
       - name: Check forbidden language features

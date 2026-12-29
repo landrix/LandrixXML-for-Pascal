@@ -2735,8 +2735,19 @@ Differences from Xerces, also on purpose:
   use. Both profiles have a QT3 baseline; the differences are tested in
   `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
   experimental: the place where XPath 4.0 (draft of 16 December 2026) is
-  being built. So far it behaves as `xppSaxon`; it may change in every
-  release. Its test suite is that of the
+  being built. It may change in every release. What is there so far
+  (everything else behaves as in `xppSaxon`): keyword arguments in static
+  calls and partial applications of the built-in functions
+  (`sort($s, key := string#1)`, with the parameter names of the draft;
+  a user function of the static context has no parameter names,
+  XPST0017), and the defaults of their parameters (`xs:int()` takes the
+  context item, `format-date($d, $p, "en")`, `replace($s, "x")`,
+  `concat()`), also in `name#arity` and `function-lookup`; a static call
+  with a placeholder for every parameter in order (`substring(?, ?)`) is
+  the function itself and keeps its name. Still missing
+  (XPST0017): the forms and parameters whose rules are new, for example
+  `round#3`, `map:get#3`, `path#2`, the options of `doc` or `parse-xml`,
+  and `flags` without `pattern` in `tokenize`. Its test suite is that of the
   [QT4 community group](https://github.com/qt4cg/qt4tests), with a
   baseline too. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,

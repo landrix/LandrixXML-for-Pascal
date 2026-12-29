@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Generate source/LandrixXmlXPathSignatures.inc: the signatures of the
-built-in functions (one row per form, that is per arity and profile).
+built-in functions (one row per form, that is per arity and profile), and
+source/LandrixXmlXPathSignatures40.inc: the parameters of the same
+functions in XPath 4.0 (one row per function).
 
-  python tools/gen-xpath-signatures.py [--catalog FILE] [--check]
+  python tools/gen-xpath-signatures.py [--catalog FILE] [--catalog40 FILE] [--check]
 
 The rows come from the function catalog of XPath and XQuery Functions
 and Operators 3.1 (function-catalog.xml of w3c/qtspecs, pinned commit
@@ -23,6 +25,16 @@ in source/LandrixXmlXPath.pas; every identifier must get at least one
 row. The script fails on an overlay line that matches nothing, on a
 catalog type text longer than a Delphi 6 string literal and on a
 function the catalog does not know.
+
+The rows for XPath 4.0 (profile xppXPath40 only) come from the function
+catalog of the draft of XPath and XQuery Functions and Operators 4.0 of
+16 December 2026 (URL and SHA-256 below, cached beside the other one):
+the names of the parameters, how many are required, and the default
+expression of each optional one, as the draft writes it. The constructor
+functions have the signature of section 22.1, xs:T($value := .), the
+XSLT functions that of EXTRA_40. Functions the library does not have yet
+are left out. Types are not taken over: the evaluator still has those of
+the forms above.
 """
 
 import argparse
@@ -45,6 +57,20 @@ CATALOG_URL = ("https://raw.githubusercontent.com/w3c/qtspecs/" + COMMIT +
                "/specifications/xpath-functions-31/src/function-catalog.xml")
 CATALOG_SHA256 = "0a387a2a160d608788e293479412fc4b43152a07193184b315e6323b799426da"
 FOS = "{http://www.w3.org/xpath-functions/spec/namespace}"
+
+OUT_40 = os.path.join(ROOT, "source", "LandrixXmlXPathSignatures40.inc")
+CACHE_40 = os.path.join(ROOT, "build", "xpath-signatures", "function-catalog-40.xml")
+CATALOG_40_URL = "https://qt4cg.org/2026-12-16/xpath-functions-40/function-catalog.xml"
+CATALOG_40_SHA256 = "14848f941150c8180e4fb629d44115792a0b668763b5bc386a34f5760380897b"
+# the default expressions of the draft for the functions the library has:
+# whether the value depends on the focus of the call
+DEFAULTS_40 = {
+    ".": True, "fn:string(.)": True,
+    "()": False, "{}": False, "map{}": False, '""': False, '"NFC"': False, "0": False, "'half-to-ceiling'": False,
+    "fn:default-collation()": False, "fn:implicit-timezone()": False, "fn:data#1": False,
+}
+# the XSLT functions (XSLT 4.0, draft of the same day): [(name, default)]
+EXTRA_40 = {("fn", "current"): [], ("fn", "document"): [("uri-sequence", None), ("options", "map{}")]}
 
 PROFILES = ("xppXPath20", "xppSaxon")
 # catalog property -> TLandrixXmlXPathFunctionProperty; the others
@@ -69,27 +95,27 @@ def fail(message):
     sys.exit(1)
 
 
-def load_catalog(path):
+def load_catalog(path, cache, url, sha256):
     if path is None:
-        path = CACHE
+        path = cache
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            req = urllib.request.Request(CATALOG_URL, headers={"User-Agent": "landrixxml-gen"})
+            req = urllib.request.Request(url, headers={"User-Agent": "landrixxml-gen"})
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read()
-            check_digest(CATALOG_URL, data)
+            check_digest(url, data, sha256)
             with open(path, "wb") as f:
                 f.write(data)
     with open(path, "rb") as f:
         data = f.read()
-    check_digest(path, data)
+    check_digest(path, data, sha256)
     return ElementTree.fromstring(data)
 
 
-def check_digest(source, data):
+def check_digest(source, data, sha256):
     digest = hashlib.sha256(data).hexdigest()
-    if digest != CATALOG_SHA256:
-        fail("%s: SHA-256 %s, expected %s" % (source, digest, CATALOG_SHA256))
+    if digest != sha256:
+        fail("%s: SHA-256 %s, expected %s" % (source, digest, sha256))
 
 
 def read_functions():
@@ -330,6 +356,62 @@ def context_defaults(rows):
     return result
 
 
+def read_catalog_40(root):
+    """{(prefix, name): ([(parameter, default or None)], required, variadic)}.
+    A function with two prototypes (array:get) has the parameters of the
+    longer one; those the shorter one does not have are optional, but have
+    no default expression."""
+    result = {}
+    for f in root.findall(FOS + "function"):
+        key = (f.get("prefix"), f.get("name"))
+        properties = {x.text.strip() for x in f.iter(FOS + "property")}
+        protos = []
+        for proto in f.findall(FOS + "signatures/" + FOS + "proto"):
+            protos.append([(a.get("name"), a.get("default")) for a in proto.findall(FOS + "arg")])
+        if not protos:
+            fail("%s:%s: no prototype in the 4.0 catalog" % key)
+        protos.sort(key=len)
+        params = protos[-1]
+        for p in protos:
+            if [n for n, _ in p] != [n for n, _ in params][:len(p)]:
+                fail("%s:%s: the 4.0 prototypes have different parameters" % key)
+        required = 0
+        while required < len(protos[0]) and protos[0][required][1] is None:
+            required += 1
+        if any(d is None for _, d in protos[0][required:]):
+            fail("%s:%s: a required parameter after an optional one" % key)
+        result[key] = (params, required, "variadic" in properties)
+    return result
+
+
+def rows_40(functions, catalog, rows):
+    """[(identifier, prefix:name, params, required, variadic)] in the order
+    of the enumeration; every form of XPath 3.1 must fit."""
+    result = []
+    for ident, prefix, name in functions:
+        key = (prefix, name)
+        if prefix == "xs":
+            params, required, variadic = [("value", ".")], 0, False
+        elif key in EXTRA_40:
+            params, variadic = EXTRA_40[key], False
+            required = sum(1 for _, d in params if d is None)
+        elif key in catalog:
+            params, required, variadic = catalog[key]
+        else:
+            fail("%s:%s is not in the 4.0 catalog" % key)
+        for _, default in params:
+            if default is not None and default not in DEFAULTS_40:
+                fail("%s:%s: unknown default expression %s" % (prefix, name, default))
+        for i, arity, form in rows:
+            if (i == ident and "xppSaxon" in form["profiles"] and not variadic
+                    and not required <= arity <= len(params)):
+                fail("%s:%s#%d of XPath 3.1 does not fit the 4.0 signature" % (prefix, name, arity))
+        if len({n for n, _ in params}) != len(params):
+            fail("%s:%s: two parameters of one name" % key)
+        result.append((ident, prefix + ":" + name, params, required, variadic))
+    return result
+
+
 def literal(text):
     if any(ord(c) > 126 or ord(c) < 32 for c in text):
         fail("not printable ASCII: %r" % text)
@@ -356,10 +438,13 @@ def main():
     ap.add_argument("--catalog", help="a copy of function-catalog.xml (SHA-256 checked)")
     ap.add_argument("--check", action="store_true",
                     help="write nothing; exit code 1 if the include file is not up to date")
+    ap.add_argument("--catalog40", help="a copy of the function-catalog.xml of the 4.0 draft (SHA-256 checked)")
     args = ap.parse_args()
     functions = read_functions()
-    forms, stray = read_catalog_forms(load_catalog(args.catalog))
+    forms, stray = read_catalog_forms(load_catalog(args.catalog, CACHE, CATALOG_URL, CATALOG_SHA256))
     rows = apply_overlay(functions, forms, stray)
+    catalog_40 = read_catalog_40(load_catalog(args.catalog40, CACHE_40, CATALOG_40_URL, CATALOG_40_SHA256))
+    text_40 = table_40(rows_40(functions, catalog_40, rows))
 
     out = []
     out.append("{ LandrixXml - dependency-free XML library for Delphi and Free Pascal.")
@@ -422,14 +507,63 @@ def main():
     out.extend(wrap([str(first[i]) for i, _, _ in functions], "    "))
     out.append("  );")
     text = "\r\n".join(out) + "\r\n"
-    if args.check:
-        with open(OUT, encoding="utf-8", newline="") as f:
-            if f.read() != text:
-                fail("%s is not up to date; run tools/gen-xpath-signatures.py" % os.path.relpath(OUT, ROOT))
-        return
-    with open(OUT, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-    print("%s: %d rows for %d functions" % (os.path.relpath(OUT, ROOT), len(rows), len(functions)))
+    for path, content in ((OUT, text), (OUT_40, text_40)):
+        if args.check:
+            with open(path, encoding="utf-8", newline="") as f:
+                if f.read() != content:
+                    fail("%s is not up to date; run tools/gen-xpath-signatures.py" % os.path.relpath(path, ROOT))
+        else:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(content)
+    if not args.check:
+        print("%s: %d rows for %d functions" % (os.path.relpath(OUT, ROOT), len(rows), len(functions)))
+        print("%s: %d functions" % (os.path.relpath(OUT_40, ROOT), len(functions)))
+
+
+def table_40(rows):
+    out = []
+    out.append("{ LandrixXml - dependency-free XML library for Delphi and Free Pascal.")
+    out.append("")
+    out.append("  Copyright (c) 2026 Landrix Software")
+    out.append("  Licensed under the MIT License. See the LICENSE file in the project root")
+    out.append("  or https://opensource.org/licenses/MIT for the full license text.")
+    out.append("")
+    out.append("  GENERATED by tools/gen-xpath-signatures.py - do not edit.")
+    out.append("")
+    out.append("  The parameters of the built-in functions in XPath 4.0 (profile")
+    out.append("  xppXPath40), one row per function: row N is that of the")
+    out.append("  TLandrixXmlXPathFunctionId with the ordinal N. Its parameters are")
+    out.append("  Signature40Params from FirstParam on, Count of them, the first")
+    out.append("  Required of them without a default; Default is the default expression")
+    out.append("  ('' for an optional parameter: the draft gives a second signature")
+    out.append("  instead), Focus whether its value depends on the focus. A variadic")
+    out.append("  function takes any number of its last parameter. Source: the function")
+    out.append("  catalog of XPath and XQuery Functions and Operators 4.0, draft of 16")
+    out.append("  December 2026 (" + CATALOG_40_URL.replace("function-catalog.xml", ""))
+    out.append("  function-catalog.xml), Copyright (c) 2000 W3C (MIT, ERCIM, Keio,")
+    out.append("  Beihang), used under the W3C Document License")
+    out.append("  (https://www.w3.org/copyright/document-license/). }")
+    out.append("")
+    out.append("const")
+    out.append("  Signature40Count = %d;" % len(rows))
+    out.append("  Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (")
+    params = []
+    for n, (_, name, ps, required, variadic) in enumerate(rows):
+        out.append("    { %s }" % name)
+        out.extend(wrap_row("(Required: %d; Count: %d; FirstParam: %d; Variadic: %s)%s"
+                            % (required, len(ps), len(params), "True" if variadic else "False",
+                               "," if n < len(rows) - 1 else "")))
+        for pname, default in ps:
+            params.append("(Name: %s; Default: %s; Focus: %s)"
+                          % (literal(pname), literal(default or ""), DEFAULTS_40.get(default, False)))
+    out.append("  );")
+    out.append("")
+    out.append("  Signature40ParamCount = %d;" % len(params))
+    out.append("  Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (")
+    for n, text in enumerate(params):
+        out.extend(wrap_row(text + ("," if n < len(params) - 1 else "")))
+    out.append("  );")
+    return "\r\n".join(out) + "\r\n"
 
 
 def wrap_row(text, width=110):

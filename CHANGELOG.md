@@ -11,8 +11,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The profile `xppXPath40` (`TLandrixXmlXPathStaticContext.Profile`),
   experimental: the place where XPath 4.0 (draft of 16 December 2026) is
-  being built. So far it behaves as `xppSaxon`. Code with a `case` over
-  the profiles, or an array indexed by them, needs a third entry.
+  being built. It behaves as `xppSaxon` but for what is listed here. Code
+  with a `case` over the profiles, or an array indexed by them, needs a
+  third entry.
+- XPath 4.0 (`xppXPath40` only): keyword arguments of the built-in
+  functions (`substring("abc", start := 2)`), also with placeholders
+  (`substring(?, ?)` is `substring#2`, with its name), and
+  the default values of their parameters: `xs:int()` and the other
+  constructors without an argument take the context item,
+  `format-date#3`, `replace#2`, `concat#0` and the like exist, also as
+  named references and for `function-lookup`.
 
 ## Releases
 

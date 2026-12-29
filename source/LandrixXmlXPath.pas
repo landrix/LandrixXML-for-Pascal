@@ -125,7 +125,8 @@ type
                         FunctionFlags = [xffVolatile] if the body calls or refers to a user function
                         or to implicit-timezone, current-dateTime, current-date or current-time }
     ,
-    xakPlaceholder,   { "?" as an argument (XPath 3.0): only as a child of xakPartialApply }
+    xakPlaceholder,   { "?" as an argument (XPath 3.0): only as a child of xakPartialApply; Op = its number among
+                        the placeholders as written (0-based), the parameter of the result it stands for }
     xakPartialApply,  { f(1, ?) or E(?, 2) (XPath 3.0): Children = the function expression (an xakFunctionRef
                         of the arity of the call for a static one), then the arguments, xakPlaceholder for
                         each "?"; Arity = the number of placeholders }
@@ -378,7 +379,8 @@ type
     says so, it follows the specification instead.
     xppXPath40: XPath 4.0 (the draft of 16 December 2026), experimental
     and unfinished: what is not done yet behaves as in xppSaxon, and it
-    may change in every release. }
+    may change in every release. Done: keyword arguments and default
+    values of the parameters of the built-in functions. }
   TLandrixXmlXPathProfile = (xppXPath20, xppSaxon, xppXPath40);
   TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
 
@@ -559,6 +561,8 @@ type
       argument K the value of local slot K (FirstLocalSlot 0, SlotCount
       Arity), compiled for Profile without XPath 1.0 compatibility: the
       evaluator calls a function item of a built-in function through it.
+      If the form of Id that is implemented has more parameters
+      (xppXPath40), their defaults are the other arguments.
       The namespaces, the default element namespace and the user
       functions are those of Namespaces (shared with it; nil: xml, xs and
       fn), the static base URI is BaseUri, IgnoreCase the default
@@ -691,7 +695,10 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
 { The signatures of the built-in functions: their number, signature
   Index (0-based, grouped by function in the order of
   TLandrixXmlXPathFunctionId), and the form of Id that takes Arity
-  arguments in Profile (False if there is none). }
+  arguments in Profile (False if there is none). The signatures of XPath
+  4.0 are not in the list of all: for xppXPath40 FindSignature gives the
+  parameter names of 4.0 and also finds the forms whose missing arguments
+  have a default; the types are still those of 3.1. }
 function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
@@ -756,7 +763,21 @@ type
     Properties: TLandrixXmlXPathFunctionProperties;
   end;
 
+  { a parameter and a function of the generated table for XPath 4.0 }
+  TSignature40ParamRow = record
+    Name: string;
+    Default: string;
+    Focus: Boolean;
+  end;
+  TSignature40Row = record
+    Required: Integer;
+    Count: Integer;
+    FirstParam: Integer;
+    Variadic: Boolean;
+  end;
+
 {$I LandrixXmlXPathSignatures.inc}
+{$I LandrixXmlXPathSignatures40.inc}
 
 const
   Functions: array[TLandrixXmlXPathFunctionId] of TFunctionInfo = (
@@ -1098,6 +1119,78 @@ begin
   Result := -1;
 end;
 
+{ The row of Signature40Params of parameter I (0-based) of F; -1 if F has
+  none (a variadic function repeats its last one) }
+function Param40(F: TLandrixXmlXPathFunctionId; I: Integer): Integer;
+begin
+  Result := -1;
+  if I < Signatures40[Ord(F)].Count then
+    Result := Signatures40[Ord(F)].FirstParam + I
+  else if Signatures40[Ord(F)].Variadic then
+    Result := Signatures40[Ord(F)].FirstParam + Signatures40[Ord(F)].Count - 1;
+end;
+
+{ Whether the default expression of parameter I of F can be the argument
+  of the form Row: there is one that compiles so far (not the empty map
+  constructor without "map"), and the empty sequence only where the form
+  takes it (the forms are those of XPath 3.1: not the pattern of
+  fn:tokenize nor the description of fn:error). }
+function DefaultWorks(F: TLandrixXmlXPathFunctionId; Row, I: Integer): Boolean;
+var
+  P: Integer;
+  T: string;
+begin
+  P := Param40(F, I);
+  Result := (P >= 0) and (Signature40Params[P].Default <> '') and (Signature40Params[P].Default <> '{}');
+  if Result and (Signature40Params[P].Default = '()') then
+  begin
+    if I >= Signatures[Row].Arity then
+      I := Signatures[Row].Arity - 1;
+    T := SignatureParams[Signatures[Row].FirstParam + I].SequenceType;
+    Result := (T <> '') and ((T[Length(T)] = '?') or (T[Length(T)] = '*'));
+  end;
+end;
+
+{ The row of the form that a call of F with its first Count arguments
+  uses; -1 if there is none. In xppXPath40 that is, where no form has
+  Count parameters, the one with the fewest more, if their defaults can
+  be its arguments. }
+function FindForm(F: TLandrixXmlXPathFunctionId; Count: Integer; Profile: TLandrixXmlXPathProfile): Integer;
+var
+  Row, I: Integer;
+begin
+  Result := FindRow(F, Count, Profile);
+  if (Result >= 0) or (Profile <> xppXPath40) or (Count < Signatures40[Ord(F)].Required) then
+    Exit;
+  Row := SignatureFirst[F];
+  while (Row < SignatureCount) and (Signatures[Row].Id = F) do
+  begin
+    if (xppXPath40 in Signatures[Row].Profiles) and (Signatures[Row].Arity > Count) and
+      ((Result < 0) or (Signatures[Row].Arity < Signatures[Result].Arity)) then
+      Result := Row;
+    Inc(Row);
+  end;
+  if Result >= 0 then
+    for I := Count to Signatures[Result].Arity - 1 do
+      if not DefaultWorks(F, Result, I) then
+      begin
+        Result := -1;
+        Exit;
+      end;
+end;
+
+{ Whether the form Row of F, called with its first Count arguments,
+  takes the focus for the others (their default expressions) }
+function DefaultsTakeFocus(F: TLandrixXmlXPathFunctionId; Row, Count: Integer): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := Count to Signatures[Row].Arity - 1 do
+    if Signature40Params[Param40(F, I)].Focus then
+      Result := True;
+end;
+
 { whether Profile has the function F at all }
 function InProfile(F: TLandrixXmlXPathFunctionId; Profile: TLandrixXmlXPathProfile): Boolean;
 begin
@@ -1138,14 +1231,32 @@ end;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   Profile: TLandrixXmlXPathProfile; out Signature: TLandrixXmlXPathSignature): Boolean;
 var
-  Row: Integer;
+  Row, I: Integer;
 begin
   Row := -1;
   if Arity >= 0 then
-    Row := FindRow(Id, Arity, Profile);
+    Row := FindForm(Id, Arity, Profile);
   Result := Row >= 0;
   if Result then
     Signature := RowSignature(Row);
+  if Result and (Profile = xppXPath40) then
+  begin
+    Signature.Profiles := [xppXPath40];
+    if Arity < Signature.Arity then
+    begin
+      if DefaultsTakeFocus(Id, Row, Arity) then
+        Signature.Properties := Signature.Properties + [xfpContextDependent, xfpFocusDependent];
+      Signature.Arity := Arity;
+      Signature.Variadic := False;
+      SetLength(Signature.Params, Arity);
+    end;
+    for I := 0 to Integer(Length(Signature.Params)) - 1 do
+      Signature.Params[I].Name := Signature40Params[Param40(Id, I)].Name;
+    { the constructors: xs:int() takes the context item }
+    I := Integer(Length(Signature.Params)) - 1;
+    if (I >= 0) and (Signature40Params[Param40(Id, I)].Default = '.') then
+      Signature.Params[I].ContextDefault := True;
+  end;
 end;
 
 function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer;
@@ -1158,7 +1269,7 @@ begin
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = LocalName) and InProfile(Id, Profile) and
       (NamespaceUri = FunctionUri(Id)) then
     begin
-      if FindRow(Id, Arity, Profile) >= 0 then
+      if FindForm(Id, Arity, Profile) >= 0 then
         Exit;
     end;
   Result := False;
@@ -1570,6 +1681,14 @@ type
     CaptureSlots: array of Integer;
   end;
 
+  { a keyword argument of XPath 4.0: the name before ":=" }
+  TKeyword = record
+    Uri: TLandrixXmlUtf8;
+    Local: TLandrixXmlUtf8;
+    Position: Integer;
+  end;
+  TKeywords = array of TKeyword;
+
   TParser = class
   private
     FSource: TLandrixXmlUtf8;
@@ -1647,7 +1766,11 @@ type
     procedure UnknownCall(Node: Integer; const What: TLandrixXmlUtf8; Position: Integer);
     function ParseArgument: Integer;
     procedure ParseArguments(Node: Integer);
+    procedure ParseStaticArguments(Node: Integer; out Keywords: TKeywords);
     function PartialApply(Node: Integer): Boolean;
+    function AllOpen(Node: Integer): Boolean;
+    function ParseDefault(const Text: string; Position: Integer): Integer;
+    function CompleteArguments(Node: Integer; const Uri, Local: TLandrixXmlUtf8; const Keywords: TKeywords): Integer;
     function ParseFunctionRef: Integer;
     function FunctionRefNode(const Name, Uri, Local: TLandrixXmlUtf8; Arity, Position: Integer): Integer;
     function ParseInlineFunction: Integer;
@@ -3754,6 +3877,39 @@ begin
   Expect(')');
 end;
 
+{ The arguments of a static call, as ParseArguments; in XPath 4.0 (section
+  4.6.1.1) keyword arguments may follow the positional ones, EQName ":="
+  and the argument: their names go to Keywords, in the order of the last
+  children of Node. }
+procedure TParser.ParseStaticArguments(Node: Integer; out Keywords: TKeywords);
+var
+  N: Integer;
+begin
+  Keywords := nil;
+  Expect('(');
+  if not IsSymbol(')') then
+    while True do
+    begin
+      N := Integer(Length(Keywords));
+      if (FContext.Profile = xppXPath40) and (FToken.Kind = tkName) and NextIsSymbol(':=') and
+        not NameHasWildcard(FToken.Text) then
+      begin
+        SetLength(Keywords, N + 1);
+        Keywords[N].Position := FToken.Position;
+        ResolveName(FToken.Text, FToken.Position, ndNone, Keywords[N].Uri, Keywords[N].Local);
+        Next;
+        Expect(':=');
+      end
+      else if N > 0 then
+        Error('a keyword argument was expected (a positional argument cannot follow one)', FToken.Position);
+      AddChild(Node, ParseArgument);
+      if not IsSymbol(',') then
+        Break;
+      Next;
+    end;
+  Expect(')');
+end;
+
 { An argument: an expression, or (Saxon profile) the placeholder "?" of a
   partial application, a "?" followed by "," or ")" (any other "?" is
   the unary lookup of XPath 3.1) }
@@ -3770,7 +3926,7 @@ end;
 
 { Node (a call with its arguments) becomes a partial application if an
   argument is a placeholder: the kind xakPartialApply, Arity the number
-  of placeholders. }
+  of placeholders, which are numbered. }
 function TParser.PartialApply(Node: Integer): Boolean;
 var
   I, Count: Integer;
@@ -3778,13 +3934,182 @@ begin
   Count := 0;
   for I := 0 to Integer(High(FNodes[Node].Children)) do
     if FNodes[FNodes[Node].Children[I]].Kind = xakPlaceholder then
+    begin
+      FNodes[FNodes[Node].Children[I]].Op := Count;
       Inc(Count);
+    end;
   Result := Count > 0;
   if Result then
   begin
     FNodes[Node].Kind := xakPartialApply;
     FNodes[Node].Arity := Count;
   end;
+end;
+
+{ Whether every argument of the static call Node is a placeholder, in the
+  order of the parameters }
+function TParser.AllOpen(Node: Integer): Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  for I := 0 to Integer(High(FNodes[Node].Children)) do
+    if (FNodes[FNodes[Node].Children[I]].Kind <> xakPlaceholder) or
+      (FNodes[FNodes[Node].Children[I]].Op <> I) then
+      Result := False;
+end;
+
+{ The expression Text of the table (the default of a parameter) as a part
+  of the expression being parsed, in place of an argument: its focus is
+  that of the call (XPath 4.0 section 4.6.1.2), its names are resolved
+  with the predeclared prefixes. Position: that of the call. }
+function TParser.ParseDefault(const Text: string; Position: Integer): Integer;
+var
+  Source: TLandrixXmlUtf8;
+  Pos, First, I: Integer;
+  Token: TToken;
+  Context: TLandrixXmlXPathStaticContext;
+begin
+  Source := FSource;
+  Pos := FPos;
+  Token := FToken;
+  Context := FContext;
+  First := FCount;
+  FContext := TLandrixXmlXPathStaticContext.Create;
+  try
+    FContext.Profile := xppXPath40;
+    FSource := LandrixXmlStringToUtf8(Text);
+    FPos := 1;
+    Next;
+    Result := ParseExprSingle;
+  finally
+    FContext.Free;
+    FContext := Context;
+    FToken := Token;
+    FPos := Pos;
+    FSource := Source;
+  end;
+  for I := First to FCount - 1 do
+    FNodes[I].Position := Position;
+end;
+
+{ The built-in function Uri:Local of Profile }
+function FindBuiltin(const Uri, Local: TLandrixXmlUtf8; Profile: TLandrixXmlXPathProfile;
+  out Id: TLandrixXmlXPathFunctionId): Boolean;
+var
+  F: TLandrixXmlXPathFunctionId;
+begin
+  Result := False;
+  Id := Low(TLandrixXmlXPathFunctionId);
+  for F := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+    if (LandrixXmlStringToUtf8(Functions[F].Name) = Local) and (Uri = FunctionUri(F)) and
+      InProfile(F, Profile) then
+    begin
+      Id := F;
+      Result := True;
+      Exit;
+    end;
+end;
+
+{ XPath 4.0, section 4.6.1.2: the arguments of the static call Node (Kind
+  xakFunction or xakPartialApply) of the function Uri:Local, the last of
+  them given by Keywords, in the order of the parameters of a built-in
+  function, with the default expression in place of each argument left out
+  up to the form of the function that is implemented. Returns the arity
+  of the call: that form, or the number of arguments as written if they
+  are left as they are (a user function; no such function or form, which
+  the caller reports; placeholders for all the parameters given). }
+function TParser.CompleteArguments(Node: Integer; const Uri, Local: TLandrixXmlUtf8;
+  const Keywords: TKeywords): Integer;
+var
+  Id: TLandrixXmlXPathFunctionId;
+  Places, Children: array of Integer;
+  I, J, K, Count, Index, Positional, Row, First, Required, Position: Integer;
+  Name: string;
+begin
+  Count := Integer(Length(FNodes[Node].Children));
+  Result := Count;
+  if FContext.FindFunction(Uri, Local, Count) >= 0 then
+  begin
+    if Keywords <> nil then
+      ErrorCode('XPST0017', 'keyword arguments are for built-in functions: the parameters of ' +
+        LandrixXmlUtf8ToString(Local) + '#' + IntToStr(Count) + ' have no names here', Keywords[0].Position);
+    Exit;
+  end;
+  if FContext.HidesFunction(Uri, Local, Count) or not FindBuiltin(Uri, Local, xppXPath40, Id) then
+    Exit;
+  if (Keywords = nil) and (FindRow(Id, Count, xppXPath40) >= 0) then
+    Exit;
+  Position := FNodes[Node].Position;
+  Name := LandrixXmlXPathFunctionName(Id) + '()';
+  { fn:concat: "it cannot use keywords" }
+  if (Keywords <> nil) and Signatures40[Ord(Id)].Variadic then
+    ErrorCode('XPST0017', Name + ' takes no keyword arguments', Keywords[0].Position);
+  Positional := Count - Integer(Length(Keywords));
+  First := Signatures40[Ord(Id)].FirstParam;
+  Required := Signatures40[Ord(Id)].Required;
+  { the argument of each parameter, -1: none }
+  Places := nil;
+  K := Signatures40[Ord(Id)].Count;
+  if K < Positional then
+    K := Positional;
+  SetLength(Places, K);
+  for I := 0 to K - 1 do
+    if I < Positional then
+      Places[I] := FNodes[Node].Children[I]
+    else
+      Places[I] := -1;
+  K := Positional;
+  for J := 0 to Integer(Length(Keywords)) - 1 do
+  begin
+    Index := -1;
+    if Keywords[J].Uri = '' then
+      for I := 0 to Signatures40[Ord(Id)].Count - 1 do
+        if LandrixXmlStringToUtf8(Signature40Params[First + I].Name) = Keywords[J].Local then
+          Index := I;
+    if Index < 0 then
+      ErrorCode('XPST0017', Name + ' has no parameter "' + LandrixXmlUtf8ToString(Keywords[J].Local) + '"',
+        Keywords[J].Position);
+    if Places[Index] >= 0 then
+      ErrorCode('XPST0017', 'the parameter "' + LandrixXmlUtf8ToString(Keywords[J].Local) + '" of ' + Name +
+        ' is given twice', Keywords[J].Position);
+    Places[Index] := FNodes[Node].Children[Positional + J];
+    if K <= Index then
+      K := Index + 1;
+  end;
+  if Keywords <> nil then
+    for I := 0 to Required - 1 do
+      if Places[I] < 0 then
+        ErrorCode('XPST0017', 'the parameter "' + Signature40Params[First + I].Name + '" of ' + Name +
+          ' is required', Position);
+  { K parameters up to the last one given }
+  Row := FindForm(Id, K, xppXPath40);
+  if Row >= 0 then
+    for I := 0 to K - 1 do
+      if (Row >= 0) and (Places[I] < 0) and not DefaultWorks(Id, Row, I) then
+        Row := -1;
+  if Row < 0 then
+  begin
+    if Keywords <> nil then
+      ErrorCode('XPST0017', 'no form of ' + Name + ' takes these arguments', Position);
+    Exit;
+  end;
+  Children := nil;
+  SetLength(Children, K);
+  for I := 0 to K - 1 do
+    if Places[I] >= 0 then
+      Children[I] := Places[I]
+    else
+      Children[I] := ParseDefault(Signature40Params[Param40(Id, I)].Default, Position);
+  FNodes[Node].Children := nil;
+  for I := 0 to K - 1 do
+    AddChild(Node, Children[I]);
+  Result := K;
+  if (FNodes[Node].Kind = xakPartialApply) and (K = Count) and AllOpen(Node) then
+    Exit;
+  for I := K to Signatures[Row].Arity - 1 do
+    AddChild(Node, ParseDefault(Signature40Params[Param40(Id, I)].Default, Position));
+  Result := Integer(Length(FNodes[Node].Children));
 end;
 
 { The names XPath 3.1 reserves (appendix A.3): unprefixed, they name no
@@ -3833,6 +4158,8 @@ var
   Found: Boolean;
   Args, User, I, Ref, Row: Integer;
   Children: array of Integer;
+  Keywords: TKeywords;
+  Partial: Boolean;
 begin
   { AName may be the current token's text, which Next replaces; the
     local variable keeps its own reference }
@@ -3846,9 +4173,21 @@ begin
   if FirstArg >= 0 then
     AddChild(Result, FirstArg);
   Next;
-  ParseArguments(Result);
+  ParseStaticArguments(Result, Keywords);
   Args := Integer(Length(FNodes[Result].Children));
-  if PartialApply(Result) then
+  Partial := PartialApply(Result);
+  if FContext.Profile = xppXPath40 then
+    Args := CompleteArguments(Result, Uri, Local, Keywords);
+  { XPath 4.0 (section 4.6.4): with a placeholder for every parameter, in
+    their order, it is the reference to the function, which has a name;
+    in place of the nodes made since Result (the placeholders) }
+  if Partial and (FContext.Profile = xppXPath40) and AllOpen(Result) then
+  begin
+    FCount := Result;
+    Result := FunctionRefNode(Name, Uri, Local, Args, Position);
+    Exit;
+  end;
+  if Partial then
   begin
     { the reference first, then the arguments }
     Ref := FunctionRefNode(Name, Uri, Local, Args, Position);
@@ -3929,7 +4268,7 @@ begin
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, Profile) and
       (Uri = FunctionUri(Id)) then
     begin
-      Row := FindRow(Id, Arity, Profile);
+      Row := FindForm(Id, Arity, Profile);
       if Row < 0 then
         Break;
       Found := True;
@@ -3954,7 +4293,7 @@ begin
         only (namespaces, the default collation, the base URI, the
         decimal formats) is valid everywhere, and so is current#0, whose
         call always fails (XTDE1360) }
-      if xfpFocusDependent in Signatures[Row].Properties then
+      if (xfpFocusDependent in Signatures[Row].Properties) or DefaultsTakeFocus(Id, Row, Arity) then
         Node.FunctionFlags := [xffFocus]
       else if (xfpContextDependent in Signatures[Row].Properties) and not (Id in StaticContextFunctions) and
         (Id <> xfnCurrent) then
@@ -4392,9 +4731,10 @@ class function TLandrixXmlXPathCode.CreateCall(Id: TLandrixXmlXPathFunctionId; A
   Profile: TLandrixXmlXPathProfile; Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8;
   IgnoreCase: Boolean; out Ref: IInterface): TLandrixXmlXPathCode;
 var
-  I: Integer;
+  I, Row, Base: Integer;
   Defaults: TLandrixXmlXPathStaticContext;
   C: TLandrixXmlXPathCode;
+  P: TParser;
 
   procedure InitNode(K: Integer; Kind: TLandrixXmlXPathAstKind);
   begin
@@ -4420,7 +4760,10 @@ var
   end;
 
 begin
-  if (Arity < 0) or (FindRow(Id, Arity, Profile) < 0) then
+  Row := -1;
+  if Arity >= 0 then
+    Row := FindForm(Id, Arity, Profile);
+  if Row < 0 then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'CreateCall: ' + LandrixXmlXPathFunctionName(Id) + '#' +
       IntToStr(Arity) + ' does not exist');
   C := TLandrixXmlXPathCode.Create;
@@ -4443,6 +4786,21 @@ begin
     InitNode(I, xakVariable);
     C.FNodes[I].Slot := I - 1;
     C.FNodes[0].Children[I - 1] := I;
+  end;
+  if Arity < Signatures[Row].Arity then
+  begin
+    Base := 0;
+    P := TParser.Create('', nil);
+    try
+      P.FStackBase := PAnsiChar(@Base);
+      P.FNodes := C.FNodes;
+      P.FCount := Arity + 1;
+      for I := Arity to Signatures[Row].Arity - 1 do
+        P.AddChild(0, P.ParseDefault(Signature40Params[Param40(Id, I)].Default, 1));
+      C.FNodes := Copy(P.FNodes, 0, P.FCount);
+    finally
+      P.Free;
+    end;
   end;
   C.FRoot := 0;
   C.FSlotCount := Arity;

@@ -477,10 +477,11 @@ def check_normalize_version(root, violations):
 
 
 def check_signatures(root, violations):
-    """The generated signature table is up to date with its generator,
-    overlay and the function table (only when the pinned catalog was
+    """The generated signature tables are up to date with their generator,
+    overlay and the function table (only when the pinned catalogs were
     downloaded before into build/xpath-signatures/; no network here)."""
-    if not os.path.exists(os.path.join(root, "build", "xpath-signatures", "function-catalog-31.xml")):
+    if not all(os.path.exists(os.path.join(root, "build", "xpath-signatures", "function-catalog-%s.xml" % v))
+               for v in ("31", "40")):
         print("check-forbidden: signature table not checked (run tools/gen-xpath-signatures.py once)")
         return
     r = subprocess.run([sys.executable, os.path.join(root, "tools", "gen-xpath-signatures.py"), "--check"],
