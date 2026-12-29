@@ -37,6 +37,11 @@ const
     '2.3025850929940456840179914546843642076011014886287729760333' +
     '27900967572609677352480235997205';
 
+  { e with 80 fraction digits }
+  MathEText =
+    '2.7182818284590452353602874713526624977572470936999595749669' +
+    '6762772407663035354759';
+
   { arctan(k/8), k = 1 .. 8 }
   MathAtanEighths: array[1..8] of string = (
       '0.1243549945467614350313548491638710255731701917698040899151' +
@@ -893,4 +898,76 @@ begin
   Result := MathToDouble(P);
   if Negative and LandrixXmlDoubleIsZero(Result) then
     Result := LandrixXmlDoubleZero(True);
+end;
+
+{ math:e }
+function MathEDouble: TLandrixXmlDouble;
+begin
+  Result := MathToDouble(MathConst(MathEText, MathDigits));
+end;
+
+{ sinh X by its series, |X| <= 1: from the exponential function the digits
+  of a small X would be lost }
+function MathSinhSeries(const X: TLandrixXmlDecimal): TLandrixXmlDecimal;
+var
+  Square, Term: TLandrixXmlDecimal;
+  N: Integer;
+begin
+  Square := MathMul(X, X);
+  Term := X;
+  Result := X;
+  N := 1;
+  repeat
+    Term := MathDiv(MathMul(Term, Square), MathInt((Int64(N) + 1) * (Int64(N) + 2)));
+    Result := MathAdd(Result, Term);
+    Inc(N, 2);
+  until MathNegligible(Term, Result);
+end;
+
+{ math:cosh (Kind 0), math:sinh (1) or math:tanh (2) }
+function MathHyperbolic(const X: TLandrixXmlDouble; Kind: Integer): TLandrixXmlDouble;
+var
+  D, E, S, C: TLandrixXmlDecimal;
+begin
+  if LandrixXmlDoubleIsNaN(X) then
+  begin
+    Result := X;
+    Exit;
+  end;
+  if LandrixXmlDoubleIsZero(X) then
+  begin
+    Result := X;
+    if Kind = 0 then
+      Result := MathOne;
+    Exit;
+  end;
+  { the limits, also where the nearest double is already the limit }
+  Result := MathOne;
+  if Kind < 2 then
+    Result := LandrixXmlDoubleInfinity(False);
+  if (Kind > 0) and not MathPositive(X) then
+    Result := LandrixXmlDoubleNegate(Result);
+  if LandrixXmlDoubleIsInfinite(X) then
+    Exit;
+  D := MathRound(LandrixXmlDoubleToDecimal(X), MathDigits);
+  E := D;
+  if LandrixXmlDecimalSign(E) < 0 then
+    E := LandrixXmlDecimalNegate(E);
+  if LandrixXmlDecimalCompare(E, MathInt(711)) > 0 then
+    Exit;
+  if (Kind = 2) and (LandrixXmlDecimalCompare(E, MathInt(30)) > 0) then
+    Exit;
+  C := MathExpDecimal(D);
+  S := MathDiv(MathInt(1), C);
+  if LandrixXmlDecimalCompare(E, MathInt(1)) <= 0 then
+    E := MathSinhSeries(D)
+  else
+    E := MathDiv(MathSub(C, S), MathInt(2));
+  C := MathDiv(MathAdd(C, S), MathInt(2));
+  case Kind of
+    0: Result := MathToDouble(C);
+    1: Result := MathToDouble(E);
+  else
+    Result := MathToDouble(MathDiv(E, C));
+  end;
 end;

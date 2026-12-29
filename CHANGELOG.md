@@ -51,6 +51,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xs:base64Binary` compare with each other. Typed values compare so in
   `min`, `max`, `sort`, `distinct-values`, `index-of`, `deep-equal` and
   the keys of maps; `compare` takes values of any type.
+- XPath 4.0 (`xppXPath40` only): 54 new functions, among them `slice`,
+  `foot`, `trunk`, `items-at`, `replicate`, `characters`, `all-equal`,
+  `duplicate-values`, `index-where`, `take-while`, `some`, `every`,
+  `highest`, `lowest`, `partition`, `while-do`, `contains-subsequence`,
+  `op`, `siblings`, `transitive-closure`, `substring-before-last`,
+  `array:build`, `array:split`, `map:build`, `map:filter` and `math:e`;
+  the README has the full list.
+- `TLandrixXmlXPathFunctionId` has 54 more values, 299 in all: a `set of`
+  this type is no longer possible, and an array indexed by it needs their
+  entries.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an
   array indexed by the axes needs their entries.
 - `TLandrixXmlXPathTypeKind` has the values `xtkChoice` and `xtkEnum`, the

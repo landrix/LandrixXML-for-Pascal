@@ -16,10 +16,12 @@
   7b892b410186a6623be2a0da8d2968051e4c3d6a),
   Copyright (c) 2017 W3C (MIT, ERCIM, Keio, Beihang), used under the
   W3C Document License (https://www.w3.org/copyright/document-license/);
-  and the overlay tools/xpath-signatures-overlay.txt. }
+  and the overlay tools/xpath-signatures-overlay.txt. The functions of
+  profile xppXPath40 only have one row, their longest form, from the
+  catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }
 
 const
-  SignatureCount = 328;
+  SignatureCount = 382;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -680,10 +682,118 @@ const
     (Id: xfnXsIDREFS; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 445;
       ResultType: 'xs:IDREF*'; Properties: []),
     (Id: xfnXsENTITIES; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 446;
-      ResultType: 'xs:ENTITY*'; Properties: [])
+      ResultType: 'xs:ENTITY*'; Properties: []),
+    (Id: xfnIdentity; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 447;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnVoid; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 448;
+      ResultType: 'empty-sequence()'; Properties: []),
+    (Id: xfnFoot; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 449; ResultType: 'item()?';
+      Properties: []),
+    (Id: xfnTrunk; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 450; ResultType: 'item()*';
+      Properties: []),
+    (Id: xfnItemsAt; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 451;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnSlice; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 453; ResultType: 'item()*';
+      Properties: []),
+    (Id: xfnReplicate; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 457;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnInsertSeparator; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 459;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnCharacters; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 461;
+      ResultType: 'xs:string*'; Properties: []),
+    (Id: xfnIsNaN; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 462;
+      ResultType: 'xs:boolean'; Properties: []),
+    (Id: xfnAtomicEqual; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 463;
+      ResultType: 'xs:boolean'; Properties: []),
+    (Id: xfnAllEqual; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 465;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnAllDifferent; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 467;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnDuplicateValues; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 469;
+      ResultType: 'xs:anyAtomicType*'; Properties: [xfpContextDependent]),
+    (Id: xfnIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 471;
+      ResultType: 'xs:integer*'; Properties: [xfpHigherOrder]),
+    (Id: xfnTakeWhile; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 473;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnDropWhile; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 475;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnSome; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 477;
+      ResultType: 'xs:boolean'; Properties: [xfpHigherOrder]),
+    (Id: xfnEvery; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 479;
+      ResultType: 'xs:boolean'; Properties: [xfpHigherOrder]),
+    (Id: xfnHighest; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 481;
+      ResultType: 'item()*'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnLowest; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 484;
+      ResultType: 'item()*'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnPartition; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 487;
+      ResultType: 'array(item()*)*'; Properties: [xfpHigherOrder]),
+    (Id: xfnScan; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 489;
+      ResultType: 'array(item()*)*'; Properties: [xfpHigherOrder]),
+    (Id: xfnWhileDo; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 492;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnDoUntil; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 495;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnStartsWithSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 498;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnEndsWithSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 501;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnContainsSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 504;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpHigherOrder]),
+    (Id: xfnPartialApply; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 507;
+      ResultType: 'function(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnOp; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 509;
+      ResultType: 'function(item()*, item()*) as item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnDistinctOrderedNodes; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 510;
+      ResultType: 'node()*'; Properties: []),
+    (Id: xfnSiblings; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 511;
+      ResultType: 'node()*'; Properties: []),
+    (Id: xfnTransitiveClosure; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 512;
+      ResultType: 'node()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnSubstringBeforeLast; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 514;
+      ResultType: 'xs:string'; Properties: [xfpContextDependent]),
+    (Id: xfnSubstringAfterLast; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 517;
+      ResultType: 'xs:string'; Properties: [xfpContextDependent]),
+    (Id: xfnIndexOfSubstring; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 520;
+      ResultType: 'xs:integer*'; Properties: []),
+    (Id: xfnMathE; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 522;
+      ResultType: 'xs:double'; Properties: []),
+    (Id: xfnMathCosh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 522;
+      ResultType: 'xs:double?'; Properties: []),
+    (Id: xfnMathSinh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 523;
+      ResultType: 'xs:double?'; Properties: []),
+    (Id: xfnMathTanh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 524;
+      ResultType: 'xs:double?'; Properties: []),
+    (Id: xfnMapEmpty; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 525;
+      ResultType: 'xs:boolean'; Properties: []),
+    (Id: xfnMapEntries; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 526;
+      ResultType: 'map(*)*'; Properties: []),
+    (Id: xfnMapItems; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 527;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnMapFilter; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 528;
+      ResultType: 'map(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnMapBuild; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 530;
+      ResultType: 'map(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayEmpty; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 534;
+      ResultType: 'xs:boolean'; Properties: []),
+    (Id: xfnArrayFoot; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 535;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnArrayTrunk; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 536;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArraySlice; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 537;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayBuild; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 541;
+      ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayItems; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 543;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnArraySplit; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 544;
+      ResultType: 'array(*)*'; Properties: []),
+    (Id: xfnArrayIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 545;
+      ResultType: 'xs:integer*'; Properties: [xfpHigherOrder]),
+    (Id: xfnArrayIndexOf; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 547;
+      ResultType: 'xs:integer*'; Properties: [xfpContextDependent])
   );
 
-  SignatureParamCount = 447;
+  SignatureParamCount = 550;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1131,7 +1241,116 @@ const
     (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
-    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False)
+    (Name: 'arg'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'at'; SequenceType: 'xs:integer*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'start'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'end'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'step'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'count'; SequenceType: 'xs:nonNegativeInteger'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'separator'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'value1'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'value2'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'values'; SequenceType: 'xs:anyAtomicType*'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'values'; SequenceType: 'xs:anyAtomicType*'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'values'; SequenceType: 'xs:anyAtomicType*'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(item(), xs:integer) as xs:boolean?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(item(), xs:integer) as xs:boolean?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(item(), xs:integer) as xs:boolean?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: '(function(item(), xs:integer) as xs:boolean?)?';
+      ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: '(function(item(), xs:integer) as xs:boolean?)?';
+      ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'key'; SequenceType: '(function(item()) as xs:anyAtomicType*)?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'key'; SequenceType: '(function(item()) as xs:anyAtomicType*)?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'split-when'; SequenceType: 'function(item()*, item(), xs:integer) as xs:boolean?';
+      ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'init'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'action'; SequenceType: 'function(item()*, item(), xs:integer) as item()*';
+      ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(item()*, xs:integer) as xs:boolean?'; ContextDefault: False),
+    (Name: 'action'; SequenceType: 'function(item()*, xs:integer) as item()*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'action'; SequenceType: 'function(item()*, xs:integer) as item()*'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(item()*, xs:integer) as xs:boolean?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'subsequence'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'compare'; SequenceType: '(function(item(), item()) as xs:boolean?)?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'subsequence'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'compare'; SequenceType: '(function(item(), item()) as xs:boolean?)?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'subsequence'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'compare'; SequenceType: '(function(item(), item()) as xs:boolean?)?'; ContextDefault: False),
+    (Name: 'function'; SequenceType: 'function(*)'; ContextDefault: False),
+    (Name: 'arguments'; SequenceType: 'map(xs:integer, item()*)'; ContextDefault: False),
+    (Name: 'operator'; SequenceType: 'xs:string'; ContextDefault: False),
+    (Name: 'nodes'; SequenceType: 'node()*'; ContextDefault: False),
+    (Name: 'node'; SequenceType: 'node()?'; ContextDefault: True),
+    (Name: 'node'; SequenceType: 'node()?'; ContextDefault: False),
+    (Name: 'step'; SequenceType: 'function(node()) as node()*'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'substring'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'substring'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'substring'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:double?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:double?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:double?'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(xs:anyAtomicType, item()*, xs:integer) as xs:boolean?';
+      ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'key'; SequenceType: '(function(item(), xs:integer) as xs:anyAtomicType*)?';
+      ContextDefault: False),
+    (Name: 'value'; SequenceType: '(function(item(), xs:integer) as item()*)?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'start'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'end'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'step'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'action'; SequenceType: '(function(item(), xs:integer) as item()*)?'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'predicate'; SequenceType: 'function(item()*, xs:integer) as xs:boolean?'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'target'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1147,5 +1366,7 @@ const
     253, 254, 255, 256, 257, 258, 259, 260, 263, 264, 266, 267, 268, 269, 270, 271, 272, 273, 274,
     275, 276, 277, 278, 279, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 296,
     298, 300, 302, 304, 306, 308, 310, 312, 313, 314, 315, 316, 318, 320, 321, 323, 324, 325, 326,
-    327
+    327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
+    346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364,
+    365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381
   );

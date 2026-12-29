@@ -25,7 +25,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 245;
+  Signature40Count = 299;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -516,10 +516,118 @@ const
     { xs:IDREFS }
     (Required: 0; Count: 1; FirstParam: 367; Variadic: False; ResultType: ''),
     { xs:ENTITIES }
-    (Required: 0; Count: 1; FirstParam: 368; Variadic: False; ResultType: '')
+    (Required: 0; Count: 1; FirstParam: 368; Variadic: False; ResultType: ''),
+    { fn:identity }
+    (Required: 1; Count: 1; FirstParam: 369; Variadic: False; ResultType: ''),
+    { fn:void }
+    (Required: 0; Count: 1; FirstParam: 370; Variadic: False; ResultType: ''),
+    { fn:foot }
+    (Required: 1; Count: 1; FirstParam: 371; Variadic: False; ResultType: ''),
+    { fn:trunk }
+    (Required: 1; Count: 1; FirstParam: 372; Variadic: False; ResultType: ''),
+    { fn:items-at }
+    (Required: 2; Count: 2; FirstParam: 373; Variadic: False; ResultType: ''),
+    { fn:slice }
+    (Required: 1; Count: 4; FirstParam: 375; Variadic: False; ResultType: ''),
+    { fn:replicate }
+    (Required: 2; Count: 2; FirstParam: 379; Variadic: False; ResultType: ''),
+    { fn:insert-separator }
+    (Required: 2; Count: 2; FirstParam: 381; Variadic: False; ResultType: ''),
+    { fn:characters }
+    (Required: 1; Count: 1; FirstParam: 383; Variadic: False; ResultType: ''),
+    { fn:is-NaN }
+    (Required: 1; Count: 1; FirstParam: 384; Variadic: False; ResultType: ''),
+    { fn:atomic-equal }
+    (Required: 2; Count: 2; FirstParam: 385; Variadic: False; ResultType: ''),
+    { fn:all-equal }
+    (Required: 1; Count: 2; FirstParam: 387; Variadic: False; ResultType: ''),
+    { fn:all-different }
+    (Required: 1; Count: 2; FirstParam: 389; Variadic: False; ResultType: ''),
+    { fn:duplicate-values }
+    (Required: 1; Count: 2; FirstParam: 391; Variadic: False; ResultType: ''),
+    { fn:index-where }
+    (Required: 2; Count: 2; FirstParam: 393; Variadic: False; ResultType: ''),
+    { fn:take-while }
+    (Required: 2; Count: 2; FirstParam: 395; Variadic: False; ResultType: ''),
+    { fn:drop-while }
+    (Required: 2; Count: 2; FirstParam: 397; Variadic: False; ResultType: ''),
+    { fn:some }
+    (Required: 1; Count: 2; FirstParam: 399; Variadic: False; ResultType: ''),
+    { fn:every }
+    (Required: 1; Count: 2; FirstParam: 401; Variadic: False; ResultType: ''),
+    { fn:highest }
+    (Required: 1; Count: 3; FirstParam: 403; Variadic: False; ResultType: ''),
+    { fn:lowest }
+    (Required: 1; Count: 3; FirstParam: 406; Variadic: False; ResultType: ''),
+    { fn:partition }
+    (Required: 2; Count: 2; FirstParam: 409; Variadic: False; ResultType: ''),
+    { fn:scan }
+    (Required: 3; Count: 3; FirstParam: 411; Variadic: False; ResultType: ''),
+    { fn:while-do }
+    (Required: 3; Count: 3; FirstParam: 414; Variadic: False; ResultType: ''),
+    { fn:do-until }
+    (Required: 3; Count: 3; FirstParam: 417; Variadic: False; ResultType: ''),
+    { fn:starts-with-subsequence }
+    (Required: 2; Count: 3; FirstParam: 420; Variadic: False; ResultType: ''),
+    { fn:ends-with-subsequence }
+    (Required: 2; Count: 3; FirstParam: 423; Variadic: False; ResultType: ''),
+    { fn:contains-subsequence }
+    (Required: 2; Count: 3; FirstParam: 426; Variadic: False; ResultType: ''),
+    { fn:partial-apply }
+    (Required: 2; Count: 2; FirstParam: 429; Variadic: False; ResultType: ''),
+    { fn:op }
+    (Required: 1; Count: 1; FirstParam: 431; Variadic: False; ResultType: ''),
+    { fn:distinct-ordered-nodes }
+    (Required: 1; Count: 1; FirstParam: 432; Variadic: False; ResultType: ''),
+    { fn:siblings }
+    (Required: 0; Count: 1; FirstParam: 433; Variadic: False; ResultType: ''),
+    { fn:transitive-closure }
+    (Required: 2; Count: 2; FirstParam: 434; Variadic: False; ResultType: ''),
+    { fn:substring-before-last }
+    (Required: 2; Count: 3; FirstParam: 436; Variadic: False; ResultType: ''),
+    { fn:substring-after-last }
+    (Required: 2; Count: 3; FirstParam: 439; Variadic: False; ResultType: ''),
+    { fn:index-of-substring }
+    (Required: 2; Count: 2; FirstParam: 442; Variadic: False; ResultType: ''),
+    { math:e }
+    (Required: 0; Count: 0; FirstParam: 444; Variadic: False; ResultType: ''),
+    { math:cosh }
+    (Required: 1; Count: 1; FirstParam: 444; Variadic: False; ResultType: ''),
+    { math:sinh }
+    (Required: 1; Count: 1; FirstParam: 445; Variadic: False; ResultType: ''),
+    { math:tanh }
+    (Required: 1; Count: 1; FirstParam: 446; Variadic: False; ResultType: ''),
+    { map:empty }
+    (Required: 1; Count: 1; FirstParam: 447; Variadic: False; ResultType: ''),
+    { map:entries }
+    (Required: 1; Count: 1; FirstParam: 448; Variadic: False; ResultType: ''),
+    { map:items }
+    (Required: 1; Count: 1; FirstParam: 449; Variadic: False; ResultType: ''),
+    { map:filter }
+    (Required: 2; Count: 2; FirstParam: 450; Variadic: False; ResultType: ''),
+    { map:build }
+    (Required: 1; Count: 4; FirstParam: 452; Variadic: False; ResultType: ''),
+    { array:empty }
+    (Required: 1; Count: 1; FirstParam: 456; Variadic: False; ResultType: ''),
+    { array:foot }
+    (Required: 1; Count: 1; FirstParam: 457; Variadic: False; ResultType: ''),
+    { array:trunk }
+    (Required: 1; Count: 1; FirstParam: 458; Variadic: False; ResultType: ''),
+    { array:slice }
+    (Required: 1; Count: 4; FirstParam: 459; Variadic: False; ResultType: ''),
+    { array:build }
+    (Required: 1; Count: 2; FirstParam: 463; Variadic: False; ResultType: ''),
+    { array:items }
+    (Required: 1; Count: 1; FirstParam: 465; Variadic: False; ResultType: ''),
+    { array:split }
+    (Required: 1; Count: 1; FirstParam: 466; Variadic: False; ResultType: ''),
+    { array:index-where }
+    (Required: 2; Count: 2; FirstParam: 467; Variadic: False; ResultType: ''),
+    { array:index-of }
+    (Required: 2; Count: 3; FirstParam: 469; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 369;
+  Signature40ParamCount = 472;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -912,5 +1020,108 @@ const
     (Name: 'value'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: '.'; Focus: True; SequenceType: ''; Empty: '')
+    (Name: 'value'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: '()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'at'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'start'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'end'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'step'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'count'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'separator'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value1'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value2'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: 'fn:boolean#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: 'fn:boolean#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'key'; Default: 'fn:data#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'key'; Default: 'fn:data#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'split-when'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'init'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'action'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'action'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'action'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'subsequence'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'compare'; Default: 'fn:deep-equal#2'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'subsequence'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'compare'; Default: 'fn:deep-equal#2'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'subsequence'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'compare'; Default: 'fn:deep-equal#2'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'function'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'arguments'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'operator'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'nodes'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'step'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'substring'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'substring'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'substring'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'map'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'map'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'map'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'map'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'key'; Default: 'fn:identity#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: 'fn:identity#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'start'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'end'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'step'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'action'; Default: 'fn:identity#1'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'target'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: '')
   );

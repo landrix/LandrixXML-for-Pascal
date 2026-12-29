@@ -2792,13 +2792,29 @@ Differences from Xerces, also on purpose:
   (values of any type) and the keys of maps compare typed values in the
   same way, `min` and `max` return one of the values as it is (an untyped
   one as an `xs:double`), and NaN is equal to
-  itself for `index-of`. Still missing: JNodes (a path from
+  itself for `index-of`. New functions: `identity`, `void`, `foot`, `trunk`,
+  `items-at`, `slice`, `replicate`, `insert-separator`, `characters`,
+  `is-NaN`, `atomic-equal`, `all-equal`, `all-different`,
+  `duplicate-values`, `index-where`, `take-while`, `drop-while`, `some`,
+  `every`, `highest`, `lowest`, `partition`, `scan`, `while-do`,
+  `do-until`, `starts-with-subsequence`, `ends-with-subsequence`,
+  `contains-subsequence`, `partial-apply`, `op`,
+  `distinct-ordered-nodes`, `siblings`, `transitive-closure`,
+  `substring-before-last`, `substring-after-last` and
+  `index-of-substring`; `array:empty`, `foot`, `trunk`, `slice`, `build`,
+  `items`, `split`, `index-where` and `index-of`; `map:empty`, `entries`,
+  `items`, `filter` and `build`; `math:e`, `cosh`, `sinh` and `tanh`
+  (`replicate` stops with FOAR0002 at more than 10,000,000 items). Still missing: JNodes (a path from
   a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
   a node test in braces, record types, `cast as` an array or map type,
-  `but with` and the node constructors; and (XPST0017) the new functions and the forms and parameters whose rules are new, for example
+  `but with` (also `op("but with")`, XPTY0004) and the node constructors;
+  and (XPST0017) the other new functions, for example `sort-by`, `char`,
+  `array:members` and `array:of-members`, and the forms and parameters
+  whose rules are new, for example
   `round#3`, `map:get#3`, `path#2` and the options of `doc` or
   `parse-xml`; `year-from-dateTime` and the like still take `xs:dateTime`
-  only, and `substring` and `subsequence` compute positions as
+  only, function items have no equality (`deep-equal(abs#1, abs#1)` is
+  FOTY0015, also in `contains-subsequence` and its like), and `substring` and `subsequence` compute positions as
   `xs:double`. Its test suite is that of the
   [QT4 community group](https://github.com/qt4cg/qt4tests), with a
   baseline too. `xppSaxon` grows towards XPath 3.1:
@@ -3403,7 +3419,8 @@ Differences from Xerces, also on purpose:
   The declared signatures of the built-in functions (parameter names and
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of
-  F&O 3.1 with the XPath 2.0 forms where they differ:
+  F&O 3.1 with the XPath 2.0 forms where they differ, and from that of
+  F&O 4.0 for the functions new there, each in its longest form:
   `LandrixXmlXPathSignatureCount`, `LandrixXmlXPathSignatureAt`,
   `LandrixXmlXPathFindSignature`.
   The static context's

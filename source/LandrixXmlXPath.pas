@@ -383,7 +383,21 @@ type
     { XPath 3.0 and 3.1: the functions added last }
     xfnApply, xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables,
     xfnElementWithId, xfnCollationKey, xfnParseIetfDate, xfnUriCollection,
-    xfnXsDateTimeStamp, xfnXsError, xfnXsNMTOKENS, xfnXsIDREFS, xfnXsENTITIES
+    xfnXsDateTimeStamp, xfnXsError, xfnXsNMTOKENS, xfnXsIDREFS, xfnXsENTITIES,
+    { the functions of XPath 4.0 (profile xppXPath40 only) from here on }
+    xfnIdentity, xfnVoid, xfnFoot, xfnTrunk, xfnItemsAt, xfnSlice, xfnReplicate, xfnInsertSeparator,
+    xfnCharacters, xfnIsNaN, xfnAtomicEqual, xfnAllEqual, xfnAllDifferent, xfnDuplicateValues, xfnIndexWhere,
+    xfnTakeWhile, xfnDropWhile, xfnSome, xfnEvery, xfnHighest, xfnLowest, xfnPartition, xfnScan, xfnWhileDo,
+    xfnDoUntil, xfnStartsWithSubsequence, xfnEndsWithSubsequence, xfnContainsSubsequence, xfnPartialApply,
+    xfnOp, xfnDistinctOrderedNodes, xfnSiblings, xfnTransitiveClosure, xfnSubstringBeforeLast,
+    xfnSubstringAfterLast, xfnIndexOfSubstring,
+    { their math namespace }
+    xfnMathE, xfnMathCosh, xfnMathSinh, xfnMathTanh,
+    { their map namespace }
+    xfnMapEmpty, xfnMapEntries, xfnMapItems, xfnMapFilter, xfnMapBuild,
+    { their array namespace }
+    xfnArrayEmpty, xfnArrayFoot, xfnArrayTrunk, xfnArraySlice, xfnArrayBuild, xfnArrayItems, xfnArraySplit,
+    xfnArrayIndexWhere, xfnArrayIndexOf
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -721,9 +735,10 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
 { The signatures of the built-in functions: their number, signature
   Index (0-based, grouped by function in the order of
   TLandrixXmlXPathFunctionId), and the form of Id that takes Arity
-  arguments in Profile (False if there is none). The signatures of XPath
-  4.0 are not in the list of all: for xppXPath40 FindSignature gives the
-  parameter names of 4.0 and also finds the forms whose missing arguments
+  arguments in Profile (False if there is none). Of XPath 4.0 the list of
+  all has the functions that are new there, each in its longest form, and
+  not the new signatures of the others: for xppXPath40 FindSignature gives
+  the parameter names of 4.0 and also finds the forms whose missing arguments
   have a default; the types are those of 4.0 too, but for the parameters
   and results whose new types are not supported yet (records and options,
   the arguments of year-from-dateTime and the like, document-node(name):
@@ -1068,7 +1083,61 @@ const
     (Name: 'error'; Xs: True),
     (Name: 'NMTOKENS'; Xs: True),
     (Name: 'IDREFS'; Xs: True),
-    (Name: 'ENTITIES'; Xs: True)
+    (Name: 'ENTITIES'; Xs: True),
+    (Name: 'identity'; Xs: False),
+    (Name: 'void'; Xs: False),
+    (Name: 'foot'; Xs: False),
+    (Name: 'trunk'; Xs: False),
+    (Name: 'items-at'; Xs: False),
+    (Name: 'slice'; Xs: False),
+    (Name: 'replicate'; Xs: False),
+    (Name: 'insert-separator'; Xs: False),
+    (Name: 'characters'; Xs: False),
+    (Name: 'is-NaN'; Xs: False),
+    (Name: 'atomic-equal'; Xs: False),
+    (Name: 'all-equal'; Xs: False),
+    (Name: 'all-different'; Xs: False),
+    (Name: 'duplicate-values'; Xs: False),
+    (Name: 'index-where'; Xs: False),
+    (Name: 'take-while'; Xs: False),
+    (Name: 'drop-while'; Xs: False),
+    (Name: 'some'; Xs: False),
+    (Name: 'every'; Xs: False),
+    (Name: 'highest'; Xs: False),
+    (Name: 'lowest'; Xs: False),
+    (Name: 'partition'; Xs: False),
+    (Name: 'scan'; Xs: False),
+    (Name: 'while-do'; Xs: False),
+    (Name: 'do-until'; Xs: False),
+    (Name: 'starts-with-subsequence'; Xs: False),
+    (Name: 'ends-with-subsequence'; Xs: False),
+    (Name: 'contains-subsequence'; Xs: False),
+    (Name: 'partial-apply'; Xs: False),
+    (Name: 'op'; Xs: False),
+    (Name: 'distinct-ordered-nodes'; Xs: False),
+    (Name: 'siblings'; Xs: False),
+    (Name: 'transitive-closure'; Xs: False),
+    (Name: 'substring-before-last'; Xs: False),
+    (Name: 'substring-after-last'; Xs: False),
+    (Name: 'index-of-substring'; Xs: False),
+    (Name: 'e'; Xs: False),
+    (Name: 'cosh'; Xs: False),
+    (Name: 'sinh'; Xs: False),
+    (Name: 'tanh'; Xs: False),
+    (Name: 'empty'; Xs: False),
+    (Name: 'entries'; Xs: False),
+    (Name: 'items'; Xs: False),
+    (Name: 'filter'; Xs: False),
+    (Name: 'build'; Xs: False),
+    (Name: 'empty'; Xs: False),
+    (Name: 'foot'; Xs: False),
+    (Name: 'trunk'; Xs: False),
+    (Name: 'slice'; Xs: False),
+    (Name: 'build'; Xs: False),
+    (Name: 'items'; Xs: False),
+    (Name: 'split'; Xs: False),
+    (Name: 'index-where'; Xs: False),
+    (Name: 'index-of'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -1102,18 +1171,41 @@ begin
       Result[I] := AnsiChar(Ord(S[I]) - 32);
 end;
 
-function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
+{ The usual prefix of the namespace of a built-in function: xs for the
+  constructors, math, map, array or fn. (No sets here or for any function
+  of XPath 4.0: a set has room for the ordinals up to 255 only.) }
+function FunctionPrefix(Id: TLandrixXmlXPathFunctionId): string;
 begin
   if Functions[Id].Xs then
-    Result := 'xs:' + Functions[Id].Name
-  else if Id in [xfnMathPi .. xfnMathAtan2] then
-    Result := 'math:' + Functions[Id].Name
-  else if Id in [xfnMapMerge .. xfnMapForEach] then
-    Result := 'map:' + Functions[Id].Name
-  else if Id in [xfnArraySize .. xfnArraySort] then
-    Result := 'array:' + Functions[Id].Name
+  begin
+    Result := 'xs';
+    Exit;
+  end;
+  case Id of
+    xfnMathPi .. xfnMathAtan2, xfnMathE .. xfnMathTanh: Result := 'math';
+    xfnMapMerge .. xfnMapForEach, xfnMapEmpty .. xfnMapBuild: Result := 'map';
+    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf: Result := 'array';
   else
-    Result := Functions[Id].Name;
+    Result := '';
+  end;
+end;
+
+{ The last function that Profile may have: the table is searched up to it }
+function LastFunction(Profile: TLandrixXmlXPathProfile): TLandrixXmlXPathFunctionId;
+begin
+  if Profile = xppXPath40 then
+    Result := High(TLandrixXmlXPathFunctionId)
+  else
+    Result := xfnXsENTITIES;
+end;
+
+function LandrixXmlXPathFunctionName(Id: TLandrixXmlXPathFunctionId): string;
+begin
+  Result := FunctionPrefix(Id);
+  if Result = '' then
+    Result := Functions[Id].Name
+  else
+    Result := Result + ':' + Functions[Id].Name;
 end;
 
 { the namespace of a built-in function: xs for the constructors, the
@@ -1121,15 +1213,17 @@ end;
 function FunctionUri(Id: TLandrixXmlXPathFunctionId): TLandrixXmlUtf8;
 begin
   if Functions[Id].Xs then
-    Result := LandrixXmlXPathSchemaNamespace
-  else if Id in [xfnMathPi .. xfnMathAtan2] then
-    Result := MathNamespace
-  else if Id in [xfnMapMerge .. xfnMapForEach] then
-    Result := MapNamespace
-  else if Id in [xfnArraySize .. xfnArraySort] then
-    Result := ArrayNamespace
+  begin
+    Result := LandrixXmlXPathSchemaNamespace;
+    Exit;
+  end;
+  case Id of
+    xfnMathPi .. xfnMathAtan2, xfnMathE .. xfnMathTanh: Result := MathNamespace;
+    xfnMapMerge .. xfnMapForEach, xfnMapEmpty .. xfnMapBuild: Result := MapNamespace;
+    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf: Result := ArrayNamespace;
   else
     Result := LandrixXmlXPathFunctionNamespace;
+  end;
 end;
 
 function LandrixXmlXPathAtomicTypeName(T: TLandrixXmlXPathItemKind): string;
@@ -1315,7 +1409,7 @@ var
   Id: TLandrixXmlXPathFunctionId;
 begin
   Result := True;
-  for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+  for Id := Low(TLandrixXmlXPathFunctionId) to LastFunction(Profile) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = LocalName) and InProfile(Id, Profile) and
       (NamespaceUri = FunctionUri(Id)) then
     begin
@@ -5228,7 +5322,7 @@ var
 begin
   Result := False;
   Id := Low(TLandrixXmlXPathFunctionId);
-  for F := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+  for F := Low(TLandrixXmlXPathFunctionId) to LastFunction(Profile) do
     if (LandrixXmlStringToUtf8(Functions[F].Name) = Local) and (Uri = FunctionUri(F)) and
       InProfile(F, Profile) then
     begin
@@ -5498,7 +5592,7 @@ begin
     Exit;
   end;
   Found := False;
-  for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+  for Id := Low(TLandrixXmlXPathFunctionId) to LastFunction(FContext.Profile) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, FContext.Profile) and
       (Uri = FunctionUri(Id)) then
     begin
@@ -5549,7 +5643,7 @@ var
   Row: Integer;
 begin
   Found := False;
-  for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+  for Id := Low(TLandrixXmlXPathFunctionId) to LastFunction(Profile) do
     if (LandrixXmlStringToUtf8(Functions[Id].Name) = Local) and InProfile(Id, Profile) and
       (Uri = FunctionUri(Id)) then
     begin
@@ -5559,17 +5653,9 @@ begin
       Found := True;
       Node.Op := Ord(Id);
       if Functions[Id].Xs then
-      begin
         Node.AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
-        Node.Text := 'xs';
-      end
-      else if Id in [xfnMathPi .. xfnMathAtan2] then
-        Node.Text := 'math'
-      else if Id in [xfnMapMerge .. xfnMapForEach] then
-        Node.Text := 'map'
-      else if Id in [xfnArraySize .. xfnArraySort] then
-        Node.Text := 'array'
-      else
+      Node.Text := LandrixXmlStringToUtf8(FunctionPrefix(Id));
+      if Node.Text = '' then
         Node.Text := 'fn';
       { the focus is taken when the reference is evaluated; one that
         depends on the rest of the dynamic context (the time, the
@@ -5581,7 +5667,7 @@ begin
       if (xfpFocusDependent in Signatures[Row].Properties) or DefaultsTakeFocus(Id, Row, Arity) then
         Node.FunctionFlags := [xffFocus]
       else if (xfpContextDependent in Signatures[Row].Properties) and not (Id in StaticContextFunctions) and
-        (Id <> xfnCurrent) then
+        (Id <> xfnCurrent) and (Id <> xfnSubstringBeforeLast) and (Id <> xfnSubstringAfterLast) then
         Node.FunctionFlags := [xffVolatile];
       Break;
     end;

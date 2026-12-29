@@ -33,8 +33,11 @@ the names of the parameters, how many are required, and the default
 expression of each optional one, as the draft writes it. The constructor
 functions have the signature of section 22.1, xs:T($value := .), the
 XSLT functions that of EXTRA_40. Functions the library does not have yet
-are left out. Types are not taken over: the evaluator still has those of
-the forms above.
+are left out. The type of a parameter is given where it differs from that
+of the forms above. A function that only this catalog has gets one row
+among the forms too, of its longest form and in profile xppXPath40 only,
+with the types and properties of the draft; a call with fewer arguments
+completes them with the default expressions.
 """
 
 import argparse
@@ -68,6 +71,7 @@ DEFAULTS_40 = {
     ".": True, "fn:string(.)": True,
     "()": False, "{}": False, "map{}": False, '""': False, '"NFC"': False, "0": False, "'half-to-ceiling'": False,
     "fn:default-collation()": False, "fn:implicit-timezone()": False, "fn:data#1": False,
+    "fn:boolean#1": False, "fn:identity#1": False, "fn:deep-equal#2": False,
 }
 # the XSLT functions (XSLT 4.0, draft of the same day): [(name, default)]
 EXTRA_40 = {("fn", "current"): [], ("fn", "document"): [("uri-sequence", None), ("options", "map{}")]}
@@ -99,6 +103,7 @@ EMPTY_40 = {
 }
 
 PROFILES = ("xppXPath20", "xppSaxon")
+PROFILE_40 = "xppXPath40"
 # catalog property -> TLandrixXmlXPathFunctionProperty; the others
 # (deterministic, context-independent, focus-independent, special-streaming-rules)
 # are the defaults or concern XSLT streaming only
@@ -249,7 +254,25 @@ def form_from_fields(fields, line_no, arity):
             "variadic": False, "props": props}
 
 
-def apply_overlay(functions, forms, stray):
+def form_40(key, entry):
+    """The row of a function that only the 4.0 catalog has: the longest form."""
+    params, _, variadic, types, result_type, properties = entry
+    if variadic or any(name not in types for name, _ in params):
+        fail("%s:%s: a new function with this signature needs code here" % key)
+    declared = [plain_type(types[name][0]) for name, _ in params]
+    props = {p for p in properties if p in KNOWN_PROPERTIES}
+    # F&O 4.0 section 13: a function that takes or returns a function
+    if any("function(" in t for t in declared + [plain_type(result_type)]):
+        props.add("higher-order")
+    # of the defaults only the context value is in these rows (the others:
+    # LandrixXmlXPathSignatures40.inc)
+    return {"names": [name for name, _ in params], "types": declared,
+            "defaults": ["." if d == "." else "" for _, d in params],
+            "result": plain_type(result_type), "variadic": False, "props": sorted(props),
+            "profiles": {PROFILE_40}}
+
+
+def apply_overlay(functions, forms, stray, catalog_40):
     """The rows: [(identifier, arity, form)] in the order of the enumeration."""
     wanted = {}
     overlaid_props = set()
@@ -264,6 +287,8 @@ def apply_overlay(functions, forms, stray):
                                  "profiles": set(PROFILES)}}
         elif key in forms:
             wanted[ident] = {a: dict(f, profiles=set(PROFILES)) for a, f in forms[key].items()}
+        elif key in catalog_40:
+            wanted[ident] = {len(catalog_40[key][0]): form_40(key, catalog_40[key])}
         else:
             wanted[ident] = {}
     by_key = {(p, n): i for i, p, n in functions}
@@ -363,10 +388,12 @@ def apply_overlay(functions, forms, stray):
 
 def context_defaults(rows):
     """A context item default holds only in the profiles that have the form
-    with one parameter less: elsewhere the row is split off without it."""
+    with one parameter less: elsewhere the row is split off without it. A
+    function of 4.0 only has one row, its shorter forms come from the
+    defaults."""
     result = []
     for ident, a, form in rows:
-        if "." not in form["defaults"]:
+        if "." not in form["defaults"] or form["profiles"] == {PROFILE_40}:
             result.append((ident, a, form))
             continue
         before = set()
@@ -384,7 +411,8 @@ def context_defaults(rows):
 
 def read_catalog_40(root):
     """{(prefix, name): ([(parameter, default or None)], required, variadic,
-    {parameter: (type, default for the empty sequence)}, result type)}.
+    {parameter: (type, default for the empty sequence)}, result type,
+    properties of the longest form)}.
     A function with two prototypes (array:get) has the parameters of the
     longer one; those the shorter one does not have are optional, but have
     no default expression."""
@@ -410,7 +438,9 @@ def read_catalog_40(root):
         proto = max(f.findall(FOS + "signatures/" + FOS + "proto"), key=lambda p: len(p.findall(FOS + "arg")))
         types = {a.get("name"): (a.get("type"), a.get("default") if a.get("note") == "default-on-empty" else None)
                  for a in proto.findall(FOS + "arg")}
-        result[key] = (params, required, "variadic" in properties, types, proto.get("return-type"))
+        own = [x.text.strip() for p in f.findall(FOS + "properties") if p.get("arity") in (None, str(len(params)))
+               for x in p.findall(FOS + "property")]
+        result[key] = (params, required, "variadic" in properties, types, proto.get("return-type"), own)
     return result
 
 
@@ -476,7 +506,10 @@ def rows_40(functions, catalog, rows):
             params, variadic = EXTRA_40[key], False
             required = sum(1 for _, d in params if d is None)
         elif key in catalog:
-            params, required, variadic, types, result_type = catalog[key]
+            params, required, variadic, types, result_type, _ = catalog[key]
+            if any(i == ident and PROFILE_40 in form["profiles"] for i, _, form in rows):
+                # the types are those of the row; an empty map as XPath 3.1 writes it
+                params = [(n, "map{}" if d == "{}" else d) for n, d in params]
         else:
             fail("%s:%s is not in the 4.0 catalog" % key)
         for _, default in params:
@@ -524,8 +557,8 @@ def main():
     args = ap.parse_args()
     functions = read_functions()
     forms, stray = read_catalog_forms(load_catalog(args.catalog, CACHE, CATALOG_URL, CATALOG_SHA256))
-    rows = apply_overlay(functions, forms, stray)
     catalog_40 = read_catalog_40(load_catalog(args.catalog40, CACHE_40, CATALOG_40_URL, CATALOG_40_SHA256))
+    rows = apply_overlay(functions, forms, stray, catalog_40)
     text_40 = table_40(rows_40(functions, catalog_40, rows))
 
     out = []
@@ -547,7 +580,9 @@ def main():
     out.append("  " + COMMIT + "),")
     out.append("  Copyright (c) 2017 W3C (MIT, ERCIM, Keio, Beihang), used under the")
     out.append("  W3C Document License (https://www.w3.org/copyright/document-license/);")
-    out.append("  and the overlay tools/xpath-signatures-overlay.txt. }")
+    out.append("  and the overlay tools/xpath-signatures-overlay.txt. The functions of")
+    out.append("  profile xppXPath40 only have one row, their longest form, from the")
+    out.append("  catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }")
     out.append("")
     out.append("const")
     out.append("  SignatureCount = %d;" % len(rows))
@@ -561,8 +596,8 @@ def main():
         props = [pas for cat, pas in PROPERTIES if cat in form["props"]]
         profiles = [p for p in PROFILES if p in form["profiles"]]
         # XPath 4.0 starts from the forms of 3.1
-        if "xppSaxon" in profiles:
-            profiles.append("xppXPath40")
+        if "xppSaxon" in profiles or PROFILE_40 in form["profiles"]:
+            profiles.append(PROFILE_40)
         fields = [
             "Id: %s" % ident,
             "Profiles: [%s]" % ", ".join(profiles),

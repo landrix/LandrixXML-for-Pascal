@@ -840,6 +840,373 @@ begin
     'string(map:size({ xs:time("16:00:00Z"): 1 } => map:put(xs:time("17:00:00+01:00"), 2)))', '1']);
 end;
 
+{ The functions of XPath 4.0 only: sequences }
+procedure TestNewSequences;
+begin
+  CheckCases([
+    'string-join(identity((1, 2)) ! string(), " ")', '1 2',
+    'string(count(identity(())))', '0',
+    'string(count(void((1, 2))))', '0',
+    'string(count(void()))', '0',
+    'foot(("a", "b", "c"))', 'c',
+    'string(count(foot(())))', '0',
+    'string-join(trunk(("a", "b", "c")), " ")', 'a b',
+    'string(count((trunk("a"), trunk(()))))', '0',
+    { items-at: any order, repeated, others ignored }
+    'string-join(items-at(("a", "b", "c"), (3, 1, 3, 0, 4, -1)), " ")', 'c a c',
+    'string(count(items-at(("a", "b"), 99999999999999999999)))', '0',
+    'string(count((items-at((), 1), items-at("a", ()))))', '0',
+    'items-at("a", "1")', 'error XPTY0004',
+    { slice }
+    'string-join(slice(("a", "b", "c", "d", "e"), 2, 4), "")', 'bcd',
+    'string-join(slice(("a", "b", "c", "d", "e"), start := 2), "")', 'bcde',
+    'string-join(slice(("a", "b", "c", "d", "e"), end := 2), "")', 'ab',
+    'string-join(slice(("a", "b", "c", "d", "e"), -2), "")', 'de',
+    'string-join(slice(("a", "b", "c", "d", "e"), 2, -2), "")', 'bcd',
+    'string-join(slice(("a", "b", "c", "d", "e"), 4, 2), "")', 'dcb',
+    'string-join(slice(("a", "b", "c", "d", "e"), step := -1), "")', 'edcba',
+    'string-join(slice(("a", "b", "c", "d", "e"), 2, 5, 2), "")', 'bd',
+    'string-join(slice(("a", "b", "c", "d", "e"), 5, 1, -2), "")', 'eca',
+    'string-join(slice(("a", "b", "c", "d", "e"), -8, (), 3), "")', 'ad',
+    'string-join(slice(("a", "b", "c", "d", "e"), 1, 5, -1), "")', '',
+    'string-join(slice(("a", "b", "c", "d", "e"), 1, 99999999999999999999, 99999999999999999999), "")', 'a',
+    'string-join(slice(("a", "b", "c"), 9223372036854775807, -9223372036854775807 - 1, -2), "")', 'ca',
+    'string-join(slice(("a", "b", "c"), (), (), ()), "")', 'abc',
+    'string(count(slice((), 1, 2)))', '0',
+    'slice(("a", "b"), 1.5)', 'error XPTY0004',
+    { replicate and insert-separator }
+    'string-join(replicate(("a", "b"), 3), "")', 'ababab',
+    'string(count((replicate("a", 0), replicate((), 5), replicate((), 99999999999999999999))))', '0',
+    'replicate("a", -1)', 'error XPTY0004',
+    'replicate(("a", "b"), 9000000)', 'error FOAR0002',
+    'string-join(insert-separator(("a", "b", "c"), ("-", "+")), "")', 'a-+b-+c',
+    'string-join(insert-separator("a", "-"), "")', 'a',
+    'string(count(insert-separator((), "-")))', '0',
+    'string-join(insert-separator(("a", "b"), ()), "")', 'ab']);
+end;
+
+{ The functions of XPath 4.0 only: atomic values and strings }
+procedure TestNewValues;
+const
+  NoCase = '"http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"';
+begin
+  CheckCases([
+    'string-join(characters("a b"), "|")', 'a| |b',
+    'string(count((characters(""), characters(()))))', '0',
+    'string-join(characters(codepoints-to-string((97, 128512, 233))) ! string(string-to-codepoints(.)), " ")',
+    '97 128512 233',
+    'characters(1)', 'error XPTY0004',
+    'characters(("a", "b"))', 'error XPTY0004',
+    'string-join((xs:double("NaN"), xs:float("NaN"), 1, "NaN", 1e0) ! string(is-NaN(.)), " ")',
+    'true true false false false',
+    'is-NaN(())', 'error XPTY0004',
+    'string(atomic-equal(1, 1.0e0))', 'true',
+    'string(atomic-equal(0.1, 0.1e0))', 'false',
+    'string(atomic-equal(1, "1"))', 'false',
+    'string(atomic-equal(xs:double("NaN"), xs:float("NaN")))', 'true',
+    'string(atomic-equal(xs:hexBinary("61"), xs:base64Binary("YQ==")))', 'true',
+    'string(atomic-equal(xs:date("2026-01-01"), xs:date("2026-01-01Z")))', 'false',
+    'atomic-equal(1, ())', 'error XPTY0004',
+    { equal as for distinct-values }
+    'string(all-equal((1, 1.0, 1e0)))', 'true',
+    'string(all-equal((1, 2, 1)))', 'false',
+    'string(all-equal(()) and all-equal("a"))', 'true',
+    'string(all-equal(("a", "A")))', 'false',
+    'string(all-equal(("a", "A"), ' + NoCase + '))', 'true',
+    'string(all-equal((xs:date("2026-01-01"), xs:date("2026-01-01Z"))))', 'true',
+    'all-equal(("a", "A"), "urn:none")', 'error FOCH0002',
+    'string(all-different((1, 2, "1")))', 'true',
+    'string(all-different((1, 2, 1.0)))', 'false',
+    'string(all-different(()))', 'true',
+    'string(all-different(/r/*, ()))', 'true',
+    'string(all-different(("a", "A"), ' + NoCase + '))', 'false',
+    'string-join(duplicate-values((1, 2, 3, 2, 1, 2)) ! string(), " ")', '2 1',
+    'string-join(duplicate-values(("a", "B", "A", "b", "a"), ' + NoCase + '), " ")', 'A b',
+    'string(count((duplicate-values(()), duplicate-values((1, 2)))))', '0',
+    'duplicate-values({ "a": 1 })', 'error FOTY0013',
+    { the last occurrence }
+    'substring-before-last("a/b/c", "/")', 'a/b',
+    'substring-after-last("a/b/c", "/")', 'c',
+    'substring-before-last("aaa", "aa")', 'a',
+    'substring-after-last("aaa", "aa")', '',
+    'substring-before-last("abc", "x") || substring-after-last("abc", "x")', '',
+    'substring-before-last("abc", "")', 'abc',
+    'substring-after-last("abc", "")', '',
+    'substring-before-last((), "a") || substring-after-last("a", ()) || "."', '.',
+    'substring-before-last("aXbxc", "X", ' + NoCase + ')', 'aXb',
+    'substring-after-last("aXbxc", "X")', 'bxc',
+    'substring-before-last("a", "a", "urn:none")', 'error FOCH0002',
+    'string-join(index-of-substring("abcabcab", "ab") ! string(), " ")', '1 4 7',
+    'string-join(index-of-substring("aaaa", "aa") ! string(), " ")', '1 2 3',
+    'string-join(index-of-substring("abaabaaabaab", "abaab") ! string(), " ")', '1 8',
+    'string-join(index-of-substring(codepoints-to-string((128512, 97, 233, 97)), "a") ! string(), " ")', '2 4',
+    'string-join(index-of-substring("ab", "") ! string(), " ")', '1 2 3',
+    'string-join(index-of-substring((), ()) ! string(), " ")', '1',
+    'string(count((index-of-substring("ab", "abc"), index-of-substring("ab", "x"))))', '0',
+    'index-of-substring(("a", "b"), "a")', 'error XPTY0004']);
+  CheckEqualsStr('aXb true A', Run('substring-before-last("aXbxc", "X") || " " || all-equal(("a", "A")) || " " || ' +
+    'duplicate-values(("a", "A"))', xppXPath40, LandrixXmlXPathHtmlAsciiCollation),
+    'the default collation of the static context');
+end;
+
+{ The functions of XPath 4.0 only that call a function }
+procedure TestNewCallbacks;
+begin
+  CheckCases([
+    'string-join(index-where((5, 1, 7), fn { . > 4 }) ! string(), " ")', '1 3',
+    'string-join(index-where((5, 1, 7), fn($x, $p) { $p > 1 }) ! string(), " ")', '2 3',
+    'string(count((index-where((), fn { true() }), index-where(1, fn { () }))))', '0',
+    'index-where(1, fn { 1 })', 'error XPTY0004',
+    'string-join(take-while((5, 6, 1, 7), fn { . > 4 }) ! string(), " ")', '5 6',
+    'string-join(take-while(("a", "b", "c"), fn($x, $p) { $p < 3 }), " ")', 'a b',
+    'string(count((take-while((), fn { true() }), take-while(1, fn { () }))))', '0',
+    'string-join(drop-while((5, 6, 1, 7), fn { . > 4 }) ! string(), " ")', '1 7',
+    'string(count((drop-while((), fn { true() }), drop-while((1, 2), fn { true() }))))', '0',
+    'drop-while(1, true#0)', '',
+    'string(some((1, 2), fn { . = 2 }))', 'true',
+    'string(some((1, 2), fn { . = 3 }))', 'false',
+    'string(some(()))', 'false',
+    'string(some((0, 1)) and not(some((0, "", false()))))', 'true',
+    'string(some((1, 0), fn { 1 div . = 1 }))', 'true',
+    'string(every((1, 2), fn { . > 0 }))', 'true',
+    'string(every((1, 2), fn($x, $p) { $p = 1 }))', 'false',
+    'string(every(()) and every((1, "a"), ()) and not(every((1, 0))))', 'true',
+    'every(xs:date("2026-01-01"))', 'error FORG0006',
+    { highest and lowest: every item with that key }
+    'string-join(highest((3, 1, 3.0)) ! string(), " ")', '3 3',
+    'string-join(highest(("a", "ccc", "bbb"), key := string-length#1), " ")', 'ccc bbb',
+    'string-join(highest(/r/*) ! name(), " ")', 'b',
+    'string-join(lowest(("b", "A", "a"), ' +
+      '"http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"), " ")', 'A a',
+    'string-join(lowest((3, 1, 2), (), ()) ! string(), " ")', '1',
+    'string-join(lowest(("aa", "b", "ab"), key := fn { string-length(.), . }), " ")', 'b',
+    'string(count((highest(()), lowest(()))))', '0',
+    'string(count(lowest(({}, { "price": 10 }, { "price": 9 }), key := fn { ?price })))', '1',
+    'lowest(({}, { "price": 10 }, { "price": "N/A" }), key := fn { ?price })', 'error XPTY0004',
+    'highest(({}, { "price": 10 }, { "price": "N/A" }), key := fn { ?price })', 'error XPTY0004',
+    'lowest(([1], [1, 10], [1, "N/A"]), key := fn { ?* })', 'error XPTY0004',
+    'highest((1, "a"))', 'error XPTY0004',
+    'highest(xs:untypedAtomic("a"))', 'error FORG0001',
+    { arrays }
+    'string-join(partition(1 to 5, fn($p, $n) { count($p) = 2 }) ! string-join(array:for-each(., string#1)?*, "+"), " ")',
+      '1+2 3+4 5',
+    'string-join(partition(("a", "b", "c"), fn($p, $n, $i) { $i = 3 }) ! string(array:size(.)), " ")', '2 1',
+    'string(count(partition((), fn($p, $n) { true() })))', '0',
+    'partition((1, 2), fn($p, $n) { "x" })', 'error XPTY0004',
+    'string-join(scan(1 to 4, 0, fn($a, $b) { $a + $b }) ! string(?*), " ")', '0 1 3 6 10',
+    'string-join(scan(("a", "b"), (), fn($a, $b, $p) { $a, $b || $p }) ! string(array:size(.) || count(?*)), " ")',
+      '10 11 12',
+    'string(count(scan((), 5, op("+"))))', '1',
+    'scan(1, "a", op("+"))', 'error XPTY0004',
+    { loops }
+    'string(while-do(1, fn { . < 100 }, fn { . * 2 }))', '128',
+    'string(while-do(1, fn { () }, fn { . * 2 }))', '1',
+    'string-join(while-do((), fn($s, $p) { $p < 4 }, fn($s, $p) { $s, $p }) ! string(), " ")', '1 2 3',
+    'string(while-do(0, fn { . < 20000 }, fn { . + 1 }))', '20000',
+    'while-do(1, fn { 1 }, fn { 1 })', 'error XPTY0004',
+    'string(do-until(200, fn { . * 2 }, fn { . > 100 }))', '400',
+    'string-join(do-until((), fn($s, $p) { $s, $p }, fn($s, $p) { $p = 3 }) ! string(), " ")', '1 2 3',
+    'do-until(1, fn { error() }, fn { true() })', 'error FOER0000',
+    { subsequences }
+    'string(starts-with-subsequence(1 to 5, 1 to 2))', 'true',
+    'string(starts-with-subsequence(1 to 5, 2 to 3))', 'false',
+    'string(starts-with-subsequence((), ()))', 'true',
+    'string(starts-with-subsequence(("a", "b"), ("A", "B", "C"), fn($x, $y) { upper-case($x) = $y }))', 'false',
+    'string(ends-with-subsequence(1 to 5, (4, 5.0)))', 'true',
+    'string(ends-with-subsequence(("a", "b"), "B", fn($x, $y) { upper-case($x) = $y }))', 'true',
+    'string(ends-with-subsequence(1, (1, 1)))', 'false',
+    'string(contains-subsequence((1, 2, 1, 2, 3), (1, 2, 3)))', 'true',
+    'string(contains-subsequence((1, 2, 3), (1, 3)))', 'false',
+    'string(contains-subsequence((), ()) and not(contains-subsequence((), 1)))', 'true',
+    'string(contains-subsequence((/r/a, /r/b, [1]), (/r/b, [1])))', 'true',
+    'contains-subsequence(1, 1, fn($x, $y) { "x" })', 'error XPTY0004']);
+end;
+
+{ The functions of XPath 4.0 only: functions and nodes }
+procedure TestNewFunctionsNodes;
+begin
+  CheckCases([
+    'partial-apply(substring#3, { 2: 2, 3: 1 })("abc")', 'b',
+    'partial-apply(concat#2, { 1: "a", 2: "b", 3: "c", 0: "d" })()', 'ab',
+    'string(function-arity(partial-apply(substring#3, { 2: 2 })))', '2',
+    'local-name-from-QName(function-name(partial-apply(substring#3, {})))', 'substring',
+    'string(empty(function-name(partial-apply(substring#3, { 1: "a" }))))', 'true',
+    'partial-apply({ "a": 5 }, { 1: "a" })()', '5',
+    'partial-apply(["a", "b"], { 1: 2 })()', 'b',
+    'partial-apply(partial-apply(fn($x, $y, $z) { $x || $y || $z }, { 2: "b" }), { 2: "c" })("a")', 'abc',
+    'partial-apply(substring#2, { 2: "x" })', 'error XPTY0004',
+    'partial-apply(substring#2, { "a": 1 })', 'error XPTY0004',
+    { op }
+    'string(op("+")(1, 2))', '3',
+    'string(fold-left(1 to 5, 1, op("*")))', '120',
+    'string(count(op(",")((1, 2), 3)))', '3',
+    'string(op("and")(1, 0)) || op("or")(1, 0)', 'falsetrue',
+    'string(op("=")((1, 2), 2)) || op("ne")(1, 2) || op("<=")(3, 2)', 'truetruefalse',
+    'string-join(op("to")(1, 3) ! string(), " ")', '1 2 3',
+    'op("||")("a", 1) || op("otherwise")((), 2) || op("idiv")(7, 2) || op("mod")(7, 4)', 'a1233',
+    'string(count(op("|")(/r/a, /r/*))) || count(op("except")(/r/*, /r/a)) || count(op("intersect")(/r/*, /r/a))',
+      '321',
+    'string(op("<<")(/r/a, /r/b)) || op("is")(/r/a, /r/b) || op("follows-or-is")(/r/a, /r/a)', 'truefalsetrue',
+    'string(op("+") instance of fn(item()*, item()*) as item()*)', 'true',
+    'op("+")("a", 1)', 'error XPTY0004',
+    'op("plus")', 'error XPTY0004',
+    'op(" + ")', 'error XPTY0004',
+    { nodes }
+    'string-join(distinct-ordered-nodes((/r/c, /r/a, /r/c)) ! name(), "")', 'ac',
+    'string(count(distinct-ordered-nodes(())))', '0',
+    'let $s := (/r/c, /r/a), $d := distinct-ordered-nodes($s) return string-join(($s, $d) ! name(), "")', 'caac',
+    'distinct-ordered-nodes(1)', 'error XPTY0004',
+    'string-join(siblings(/r/b) ! name(), "")', 'abc',
+    'string-join(/r/b/siblings() ! name(), "")', 'abc',
+    'string-join(/r/b/(siblings#0)() ! name(), "")', 'abc',
+    'string-join(siblings(/r/@xml:lang) ! name(), "")', 'xml:lang',
+    'string(count((siblings(/), siblings(()), siblings(/r))))', '2',
+    'fn() { siblings() }()', 'error XPDY0002',
+    'siblings((/r/a, /r/b))', 'error XPTY0004',
+    'string-join(transitive-closure(/, fn { * }) ! name(), " ")', 'r a b c',
+    'string-join(transitive-closure(/r/c, fn { preceding-sibling::*[1] }) ! name(), " ")', 'a b',
+    { the start only if it is reached }
+    'string-join(transitive-closure(/r/a, fn { .., ../a }) ! name(), "|")', '|r|a',
+    'string(count(transitive-closure((), fn { .. })))', '0',
+    'transitive-closure(/r/a, fn { 1 })', 'error XPTY0004']);
+end;
+
+{ The functions of XPath 4.0 only: math, map and array }
+procedure TestNewMapsArrays;
+const
+  M = 'Q{http://www.w3.org/2005/xpath-functions/math}';
+begin
+  CheckCases([
+    'string(' + M + 'e())', '2.718281828459045',
+    'string(' + M + 'cosh(1))', '1.5430806348152437',
+    'string(' + M + 'cosh(0)) || ' + M + 'cosh(xs:double("-INF"))', '1INF',
+    'string(' + M + 'sinh(1))', '1.1752011936438014',
+    'string(' + M + 'sinh(1e-10)) || " " || ' + M + 'sinh(-0e0) || " " || ' + M + 'sinh(-800)', '1.0E-10 -0 -INF',
+    'string(' + M + 'sinh(-2.5)) || " " || ' + M + 'sinh(710.4)', '-6.0502044810397875 1.6663642832806496E308',
+    'string(' + M + 'tanh(1))', '0.7615941559557649',
+    'string(' + M + 'tanh(100)) || " " || ' + M + 'tanh(xs:double("-INF")) || " " || ' + M + 'tanh(1e-20)', '1 -1 1.0E-20',
+    'string(' + M + 'tanh(xs:double("NaN"))) || count(' + M + 'cosh(()))', 'NaN0',
+    M + 'cosh("1")', 'error XPTY0004',
+    M + 'e(1)', 'error XPST0017',
+    { map }
+    'string(map:empty({}))', 'true',
+    'string(map:empty({ "a": () }))', 'false',
+    'map:empty([])', 'error XPTY0004',
+    'string-join(map:entries({ "a": 1, "b": 2 }) ! (map:keys(.) || ?*), " ")', 'a1 b2',
+    'string(count(map:entries({})))', '0',
+    'string-join(map:items({ "a": (1, 2), "b": (), "c": 3 }) ! string(), " ")', '1 2 3',
+    'string(count(map:items({})))', '0',
+    'string-join(map:filter({ "a": 1, "b": 2, "c": 3 }, fn($k, $v) { $v ne 2 }) => map:keys(), " ")', 'a c',
+    'string-join(map:filter({ "a": 1, "b": 2 }, fn($k, $v, $p) { $p = 2 }) => map:keys(), " ")', 'b',
+    'string(map:size(map:filter({ "a": 1 }, fn($k) { () })))', '0',
+    'map:filter({ "a": 1 }, fn($k) { 1 })', 'error XPTY0004',
+    'map:build(("a", "bb", "cc"), string-length#1) ! (string-join(?1, "") || string-join(?2, "+"))', 'abb+cc',
+    'map:build(("a", "b"), fn($x, $p) { $p }, upper-case#1)?2', 'B',
+    'string(map:size(map:build((1, 1.0, 2))))', '2',
+    'string(map:size(map:build("ab", characters#1)))', '2',
+    'string(map:size(map:build((), string#1)))', '0',
+    'string(map:build((1, 2, 3), fn { "k" }, options := { "duplicates": "use-first" })?k)', '1',
+    'string(map:build((1, 2, 3), fn { "k" }, (), { "duplicates": "use-last" })?k)', '3',
+    'string(map:build((1, 2, 3), fn { "k" }, options := { "duplicates": op("+") })?k)', '6',
+    'string(count(map:build((1, 2, 3), fn { "k" }, options := { "duplicates": () })?k))', '3',
+    'map:build((1, 2), fn { "k" }, options := { "duplicates": "reject" })', 'error FOJS0003',
+    'map:build(1, options := { "duplicates": "none" })', 'error FOJS0005',
+    'map:build(("A", "a"), options := { "collation": default-collation() })', 'error XPTY0004',
+    'string(map:size(map:build(1, options := { QName("urn:x", "x"): 1 })))', '1',
+    'map:build((1, 2), fn { "k" }, options := { "duplicates": 1 })', 'error XPTY0004',
+    { array }
+    'string(array:empty([])) || array:empty([()])', 'truefalse',
+    'array:empty(())', 'error XPTY0004',
+    'string(count(array:foot([1, (2, 3)])))', '2',
+    'array:foot([])', 'error FOAY0001',
+    'string-join(array:trunk(["a", "b", "c"])?*, "")', 'ab',
+    'string(array:size(array:trunk([1])))', '0',
+    'array:trunk([])', 'error FOAY0001',
+    'string-join(array:slice(["a", "b", "c", "d"], 2, 3)?*, "")', 'bc',
+    'string-join(array:slice(["a", "b", "c", "d"], step := -2)?*, "")', 'db',
+    'string(array:size(array:slice(["a"], 5, 7)))', '0',
+    'string(array:size(array:slice([], 1)))', '0',
+    'array:slice((), 1)', 'error XPTY0004',
+    'string-join(array:build((1, 2), fn($x, $p) { 1 to $x + $p }) ! (?1, 0, ?2) ! string(), " ")', '1 2 0 1 2 3 4',
+    'string(array:size(array:build((1, 2, 3))) || array:size(array:build(())))', '30',
+    'array:build(1, fn { error() })', 'error FOER0000',
+    'string-join(array:items([1, (2, 3), [4, 5], ()]) ! string(count(data(.))), " ")', '1 1 1 2',
+    'string(count(array:items([])))', '0',
+    'string-join(array:split([1, (2, 3), ()]) ! string(count(?1)), " ")', '1 2 0',
+    'string(count(array:split([])))', '0',
+    'string-join(array:index-where([1, (), (2, 3)], fn { count(.) ne 1 }) ! string(), " ")', '2 3',
+    'string-join(array:index-where(["a", "b"], fn($m, $p) { $p = 2 }) ! string(), " ")', '2',
+    'string(count(array:index-where([], fn { true() })))', '0',
+    'array:index-where([1], fn { 1 })', 'error XPTY0004',
+    'string-join(array:index-of([1, (1, 2), 1.0, "1"], 1) ! string(), " ")', '1 3',
+    'string-join(array:index-of([(1, 2), [1], /r/a, ()], ()) ! string(), " ")', '4',
+    'string-join(array:index-of([1, [1], /r/a], [1]) ! string(), " ")', '2',
+    'string-join(array:index-of([1, [1], /r/a], /r/a) ! string(), " ")', '3',
+    'string-join(array:index-of(["a", "A", ["A"]], ["a"], ' +
+      '"http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive") ! string(), " ")', '3',
+    'array:index-of(["a"], "a", "urn:none")', 'error FOCH0002']);
+end;
+
+{ The functions after xfnXsENTITIES exist in xppXPath40 only: in static
+  calls, as references and for function-lookup }
+procedure TestNewFunctionProfiles;
+var
+  Id: TLandrixXmlXPathFunctionId;
+  P: TLandrixXmlXPathProfile;
+  A, Count, Colon: Integer;
+  Sig: TLandrixXmlXPathSignature;
+  Name, Uri: string;
+begin
+  for Id := Succ(xfnXsENTITIES) to High(TLandrixXmlXPathFunctionId) do
+  begin
+    Name := LandrixXmlXPathFunctionName(Id);
+    Uri := 'http://www.w3.org/2005/xpath-functions';
+    Colon := Pos(':', Name);
+    if Colon > 0 then
+      Uri := Uri + '/' + Copy(Name, 1, Colon - 1);
+    Count := 0;
+    for A := 0 to 6 do
+    begin
+      if LandrixXmlXPathBuiltinExists(U(Uri), U(Copy(Name, Colon + 1, MaxInt)), A, xppXPath40) then
+        Inc(Count);
+      for P := xppXPath20 to xppSaxon do
+        Check(not LandrixXmlXPathFindSignature(Id, A, P, Sig) and
+          not LandrixXmlXPathBuiltinExists(U(Uri), U(Copy(Name, Colon + 1, MaxInt)), A, P),
+          Name + '#' + IntToStr(A) + ' in an older profile');
+    end;
+    Check(Count > 0, Name + ' in XPath 4.0');
+  end;
+  Check(LandrixXmlXPathFindSignature(xfnSiblings, 1, xppXPath40, Sig) and Sig.Params[0].ContextDefault,
+    'siblings takes the context item');
+  for A := 0 to LandrixXmlXPathSignatureCount - 1 do
+    if LandrixXmlXPathSignatureAt(A).Id = xfnSiblings then
+      Check(LandrixXmlXPathSignatureAt(A).Params[0].ContextDefault, 'also in the list of all');
+  CheckCases([
+    'string-join(function-lookup(xs:QName("fn:foot"), 1)(("a", "b")), "")', 'b',
+    'string(function-arity(slice#2))', '2',
+    'string-join(slice#2(("a", "b", "c"), 2), "")', 'bc',
+    'local-name-from-QName(function-name(map:build#2))', 'build',
+    'prefix-from-QName(function-name(array:build#1))', 'array',
+    'highest(?, key := string-length#1)(("a", "bb"))', 'bb',
+    'slice#5', 'error XPST0017',
+    'items-at("a")', 'error XPST0017',
+    'string-join((1, 2) ! string(some(., fn { . = 2 })), " ")', 'false true']);
+  for P := xppXPath20 to xppSaxon do
+  begin
+    CheckEqualsStr('error XPST0017', Run('identity(1)', P), 'identity');
+    CheckEqualsStr('error XPST0017', Run('foot((1, 2))', P), 'foot');
+    CheckEqualsStr('error XPST0017', Run('slice((1, 2), 1, 2, 1)', P), 'slice');
+    CheckEqualsStr('error XPST0017', Run('siblings(/r/a)', P), 'siblings');
+    CheckEqualsStr('error XPST0017', Run('substring-before-last("a", "b", "c")', P), 'substring-before-last');
+    CheckEqualsStr('error XPST0017', Run('map:empty(1)', P), 'map:empty');
+    CheckEqualsStr('error XPST0017', Run('array:foot(1)', P), 'array:foot');
+  end;
+  CheckEqualsStr('error XPST0017', Run('Q{http://www.w3.org/2005/xpath-functions/math}e()', xppSaxon), 'math:e');
+  CheckEqualsStr('error XPST0017', Run('op#1', xppSaxon), 'op#1');
+  CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("fn:foot"), 1)))', xppSaxon),
+    'function-lookup in XPath 3.1');
+end;
+
 { The other profiles have none of it }
 procedure TestOldProfiles;
 var
@@ -852,6 +1219,9 @@ begin
     CheckEqualsStr('error XPST0017', Run('xs:int()', P), 'a constructor without an argument');
     CheckEqualsStr('error XPST0017', Run('replace("a", "a")', P), 'replace#2');
     CheckEqualsStr('error XPST0017', Run('concat("a")', P), 'concat#1');
+    CheckEqualsStr('error XPST0017', Run('replicate(1, 2)', P), 'replicate');
+    CheckEqualsStr('error XPST0017', Run('all-different((1, 2))', P), 'all-different');
+    CheckEqualsStr('error XPST0017', Run('substring-after-last("a", "b")', P), 'substring-after-last');
   end;
   CheckEqualsStr('error XPST0003', Run('let $x as xs:integer := 1 return $x', xppSaxon), 'let with a type');
   CheckEqualsStr('error XPST0003', Run('1 instance of (xs:integer | xs:string)', xppSaxon), 'a choice');
@@ -906,8 +1276,48 @@ begin
     'a partial application has no name');
 end;
 
+{ The ids of the functions of XPath 4.0 go beyond 255, the last value a
+  set can hold; the evaluator asks "Id in [...]" for older ids. A compiler
+  that cut the id to a byte would take a new function for an old one:
+  each form of the test (ranges, single ids, a set constant, a larger set)
+  has to be false for all of them, in a variable, a parameter and an
+  integer made an id. }
+procedure TestFunctionIds;
+const
+  Old = [xfnNot .. xfnConcat, xfnMapMerge .. xfnMapForEach, xfnXsDateTimeStamp];
+var
+  Id, Last: TLandrixXmlXPathFunctionId;
+  N, Beyond: Integer;
+
+  function InOld(F: TLandrixXmlXPathFunctionId): Boolean;
+  begin
+    Result := F in Old;
+  end;
+
+begin
+  Last := High(TLandrixXmlXPathFunctionId);
+  Check(Ord(Last) > 255, 'there are ids beyond 255');
+  Beyond := 0;
+  for Id := Succ(xfnXsENTITIES) to Last do
+  begin
+    N := Ord(Id);
+    if N > 255 then
+      Inc(Beyond);
+    Check(not (Id in [xfnNot .. xfnXsENTITIES]), 'a range of all, id ' + IntToStr(N));
+    Check(not (Id in [xfnNot .. xfnFalse]), 'the first ids, id ' + IntToStr(N));
+    Check(not (Id in [xfnNot, xfnCount, xfnSubstring, xfnReplace, xfnXsInteger]), 'single ids, id ' + IntToStr(N));
+    Check(not (Id in Old), 'a set constant, id ' + IntToStr(N));
+    Check(not InOld(Id), 'a parameter, id ' + IntToStr(N));
+    Check(not (TLandrixXmlXPathFunctionId(N) in Old), 'an integer, id ' + IntToStr(N));
+  end;
+  Check(Beyond > 0, 'ids beyond 255 were tested');
+  Check(xfnNot in Old, 'an old id is found');
+  Check(InOld(xfnXsDateTimeStamp), 'the last old id is found');
+end;
+
 procedure Register;
 begin
+  RegisterTest('XPath40.FunctionIds', TestFunctionIds);
   RegisterTest('XPath40.Keywords', TestKeywords);
   RegisterTest('XPath40.KeywordErrors', TestKeywordErrors);
   RegisterTest('XPath40.Defaults', TestDefaults);
@@ -927,6 +1337,12 @@ begin
   RegisterTest('XPath40.Comparison', TestComparison);
   RegisterTest('XPath40.Order', TestOrder);
   RegisterTest('XPath40.Prolog', TestProlog);
+  RegisterTest('XPath40.NewSequences', TestNewSequences);
+  RegisterTest('XPath40.NewValues', TestNewValues);
+  RegisterTest('XPath40.NewCallbacks', TestNewCallbacks);
+  RegisterTest('XPath40.NewFunctionsNodes', TestNewFunctionsNodes);
+  RegisterTest('XPath40.NewMapsArrays', TestNewMapsArrays);
+  RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;
 

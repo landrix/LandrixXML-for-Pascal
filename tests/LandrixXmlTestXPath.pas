@@ -608,7 +608,8 @@ begin
     Row := 0;
     while (Row < Lines.Count) and (Copy(Lines[Row], 1, 1) = '#') do
       Inc(Row);
-    for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
+    { the functions after xfnXsENTITIES are those of XPath 4.0 only }
+    for Id := Low(TLandrixXmlXPathFunctionId) to xfnXsENTITIES do
       { the file lists the forms of 2.0 and 3.1 }
       for Profile := xppXPath20 to xppSaxon do
       begin

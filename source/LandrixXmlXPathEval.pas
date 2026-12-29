@@ -614,6 +614,8 @@ type
       MaxCachedArity + arity: the reference and the object }
     FCallRefs: array of IInterface;
     FCallCodes: array of TLandrixXmlXPathCode;
+    { the function items of fn:op made so far (OperatorFunction40) }
+    FOperators: TLandrixXmlXPathSequence;
     procedure SetImplicitTimeZone(Value: Integer);
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     function GetCurrentDateTime: TLandrixXmlXsdDateTime;
@@ -820,6 +822,41 @@ type
     function SortIgnoresCase(const Collation: TLandrixXmlXPathSequence; const FunctionName: string): Boolean;
     function LookupFunctionItem(const Name, Arity: TLandrixXmlXPathItem; Context: Integer;
       Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { the functions of XPath 4.0 only (LandrixXmlXPathFunctions40.inc) }
+    procedure CallFunction40(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    function CallPredicate40(const F: TLandrixXmlXPathSequence; const CallArgs: array of TLandrixXmlXPathSequence;
+      Id: TLandrixXmlXPathFunctionId): Boolean;
+    function ItemSatisfies40(const F: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem; I: Integer;
+      Id: TLandrixXmlXPathFunctionId): Boolean;
+    function DistinctForm40(const Item: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlXPathItem;
+    function CallDistinctFunction40(Id: TLandrixXmlXPathFunctionId; const V: TLandrixXmlXPathSequence;
+      Folds: Boolean): TLandrixXmlXPathSequence;
+    function SequencesEqual40(const A, B: TLandrixXmlXPathSequence; Folds: Boolean;
+      var DeepEqual: TLandrixXmlXPathItem): Boolean;
+    function CallValueFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function HighestItems(const Input, Key: TLandrixXmlXPathSequence; Highest, Folds: Boolean):
+      TLandrixXmlXPathSequence;
+    function PartitionItems(const Input, SplitWhen: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function ScanItems(const Input, Init, Action: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function RepeatAction(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function HasSubsequence(Id: TLandrixXmlXPathFunctionId;
+      const Input, Part, Compare: TLandrixXmlXPathSequence): Boolean;
+    function CallCallbackFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function PartialApply40(const Callee, Bound: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+    function OperatorFunction40(const Symbol: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+    function SiblingsOf(Node: Integer): TLandrixXmlXPathSequence;
+    function ReachableNodes(const Start, Step: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function BuildMap(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathItem;
+    function CallMapFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function CallArrayMembers40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function CallArrayFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -2650,6 +2687,18 @@ const
   BaseFunctions = [xfnJsonToXml, xfnParseXml, xfnParseXmlFragment, xfnStaticBaseUri, xfnResolveUri,
     xfnDoc, xfnDocAvailable, xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnJsonDoc];
 
+{ CallbackFunctions for those that XPath 4.0 adds: their ordinals are
+  beyond the range of a set }
+function CallsBack40(Id: TLandrixXmlXPathFunctionId): Boolean;
+begin
+  case Id of
+    xfnIndexWhere .. xfnContainsSubsequence, xfnTransitiveClosure, xfnMapFilter, xfnMapBuild, xfnArrayBuild,
+    xfnArrayIndexWhere: Result := True;
+  else
+    Result := False;
+  end;
+end;
+
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
   root of the context's tree, Rooted those that depend on that root. A
@@ -2755,7 +2804,7 @@ begin
         Include(Deps, xdFocus)
       else if Id = xfnCurrent then
         Include(Deps, xdOther);
-      if Id in CallbackFunctions then
+      if (Id in CallbackFunctions) or CallsBack40(Id) then
         Include(Deps, xdVolatile);
       { function-lookup takes the focus for a focus-dependent function }
       if Id = xfnFunctionLookup then
@@ -4613,6 +4662,9 @@ begin
   else
     Result := True;
   end;
+  if T.Kind = xtkAnyItem then
+    { every item is one }
+    Exit;
   I := 0;
   while Result and (I < S.Count) do
   begin
@@ -4625,8 +4677,6 @@ begin
       xtkChoice: Result := ChoiceMatches(S.Items[I], T);
       { an xs:string or a type derived from it, compared by code points }
       xtkEnum: Result := (BasicKind(S.Items[I].Kind) = xikString) and (S.Items[I].Text = T.LocalName);
-    else
-      { item() }
     end;
     Inc(I);
   end;
@@ -6991,6 +7041,9 @@ begin
       { a value of a map, a member of an array, a result of a callback }
       else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) in [xfnMapGet, xfnMapForEach, xfnArrayGet, xfnArrayHead,
         xfnArrayFlatten, xfnArrayFoldLeft, xfnArrayFoldRight, xfnApply] then
+        Result := True
+      { the functions of XPath 4.0 only: taken to be such }
+      else if Nodes[Index].Op > Ord(xfnXsENTITIES) then
         Result := True;
     xakVariable:
       { a let binding of "." }
@@ -7104,6 +7157,9 @@ begin
       else if TLandrixXmlXPathFunctionId(Nodes[Index].Op) = xfnInsertBefore then
         Result := (Length(Nodes[Index].Children) < 3) or MayBeNumeric(Nodes, Nodes[Index].Children[0]) or
           MayBeNumeric(Nodes, Nodes[Index].Children[2])
+      { the functions of XPath 4.0 only: taken to be numeric }
+      else if Nodes[Index].Op > Ord(xfnXsENTITIES) then
+        Result := True
       else
         Result := TLandrixXmlXPathFunctionId(Nodes[Index].Op) in Numeric;
   else
@@ -9142,6 +9198,11 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
+    xfnIdentity .. xfnArrayIndexOf:
+      begin
+        CallFunction40(Index, Context, Position, Size, ContextItem, Output);
+        Exit;
+      end;
   else
     { the others below }
   end;
@@ -10727,13 +10788,55 @@ begin
   Output := Collected;
 end;
 
+{ The function item, map or array Callee of a partial application: its
+  signature, name (for messages) and what it is bound to }
+procedure CalleeSignature(E: TLandrixXmlXPathEvaluator; const Callee: TLandrixXmlXPathItem;
+  out Sig: TFunctionSignature; out Owner, ContextOwner: IInterface; out Name: string);
+var
+  T: TFunctionValue;
+begin
+  if Callee.Kind = xikFunction then
+  begin
+    T := ItemFunction(Callee);
+    Name := FunctionItemName(T);
+    Sig := ItemSignature(E, T);
+    Owner := T.Owner;
+    ContextOwner := T.ContextOwner;
+    Exit;
+  end;
+  { a map: function(xs:anyAtomicType) as item()*, an array:
+    function(xs:integer) as item()* (XPath 3.1 sections 3.11.1 and
+    3.11.2); bound as the map or array is }
+  E.CheckContainer(Callee);
+  Sig.Params := nil;
+  SetLength(Sig.Params, 1);
+  Sig.Params[0] := AnySequenceType;
+  Sig.Params[0].Kind := xtkAtomic;
+  Sig.Params[0].Occurrence := xocOne;
+  Sig.ResultType := AnySequenceType;
+  if Callee.Kind = xikMap then
+  begin
+    Name := 'map(*)';
+    Sig.Params[0].AtomicType := xikAnyAtomic;
+    Owner := ItemMap(Callee).Owner;
+    ContextOwner := ItemMap(Callee).ContextOwner;
+  end
+  else
+  begin
+    Name := 'array(*)';
+    Sig.Params[0].AtomicType := xikInteger;
+    Owner := ItemArray(Callee).Owner;
+    ContextOwner := ItemArray(Callee).ContextOwner;
+  end;
+end;
+
 { The partial application Index of the one function item Callee }
 procedure TLandrixXmlXPathEvaluator.ApplyPartially(Index: Integer; const Callee: TLandrixXmlXPathSequence;
   Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence;
   var Output: TLandrixXmlXPathSequence);
 var
   V: TLandrixXmlXPathSequence;
-  T, F: TFunctionValue;
+  F: TFunctionValue;
   Sig: TFunctionSignature;
   Item: TLandrixXmlXPathItem;
   I, K, Count, Arity: Integer;
@@ -10743,43 +10846,8 @@ begin
   if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
     Fail('XPTY0004', 'a partial function application needs a function item, not ' +
       KindName(Callee.Items[0].Kind));
-  if Callee.Items[0].Kind = xikFunction then
-  begin
-    T := ItemFunction(Callee.Items[0]);
-    Arity := T.Arity;
-    Name := FunctionItemName(T);
-    Sig := ItemSignature(Self, T);
-    Owner := T.Owner;
-    ContextOwner := T.ContextOwner;
-  end
-  else
-  begin
-    { a map: function(xs:anyAtomicType) as item()*, an array:
-      function(xs:integer) as item()* (XPath 3.1 sections 3.11.1 and
-      3.11.2); bound as the map or array is }
-    CheckContainer(Callee.Items[0]);
-    Arity := 1;
-    Sig.Params := nil;
-    SetLength(Sig.Params, 1);
-    Sig.Params[0] := AnySequenceType;
-    Sig.Params[0].Kind := xtkAtomic;
-    Sig.Params[0].Occurrence := xocOne;
-    Sig.ResultType := AnySequenceType;
-    if Callee.Items[0].Kind = xikMap then
-    begin
-      Name := 'map(*)';
-      Sig.Params[0].AtomicType := xikAnyAtomic;
-      Owner := ItemMap(Callee.Items[0]).Owner;
-      ContextOwner := ItemMap(Callee.Items[0]).ContextOwner;
-    end
-    else
-    begin
-      Name := 'array(*)';
-      Sig.Params[0].AtomicType := xikInteger;
-      Owner := ItemArray(Callee.Items[0]).Owner;
-      ContextOwner := ItemArray(Callee.Items[0]).ContextOwner;
-    end;
-  end;
+  CalleeSignature(Self, Callee.Items[0], Sig, Owner, ContextOwner, Name);
+  Arity := Integer(Length(Sig.Params));
   Count := Integer(Length(FNodes[Index].Children)) - 1;
   if Count <> Arity then
     Fail('XPTY0004', 'the function ' + Name + ' is applied to ' + IntToStr(Count) + ' arguments');
@@ -10930,7 +10998,10 @@ begin
     xfnContains, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnIndexOf, xfnCompare,
     xfnDeepEqual, xfnContainsToken:
       Result := Arity >= 3;
-    xfnDistinctValues, xfnMin, xfnMax, xfnSort, xfnArraySort, xfnCollationKey:
+    xfnSubstringBeforeLast, xfnSubstringAfterLast, xfnArrayIndexOf:
+      Result := Arity >= 3;
+    xfnDistinctValues, xfnMin, xfnMax, xfnSort, xfnArraySort, xfnCollationKey, xfnAllEqual, xfnAllDifferent,
+    xfnDuplicateValues, xfnHighest, xfnLowest:
       Result := Arity >= 2;
   else
     Result := False;
@@ -11302,6 +11373,8 @@ begin
 end;
 
 {$I LandrixXmlXPathFunctions.inc}
+
+{$I LandrixXmlXPathFunctions40.inc}
 
 {$I LandrixXmlXPathCoerce.inc}
 
