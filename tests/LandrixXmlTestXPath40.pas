@@ -36,7 +36,8 @@ end;
   a small document as the context item, or "error CODE". The static
   context has the user function u:f#1 (not implemented) and the default
   collation Collation. }
-function Run(const Expr: string; Profile: TLandrixXmlXPathProfile; const Collation: TLandrixXmlUtf8 = ''): string;
+function Run(const Expr: string; Profile: TLandrixXmlXPathProfile; const Collation: TLandrixXmlUtf8 = '';
+  Compatible: Boolean = False): string;
 var
   Tree: TLandrixXmlXPathTree;
   Context: TLandrixXmlXPathStaticContext;
@@ -52,6 +53,7 @@ begin
     Context := TLandrixXmlXPathStaticContext.Create;
     Context.Profile := Profile;
     Context.DefaultCollation := Collation;
+    Context.XPath10Compatible := Compatible;
     Context.AddNamespace(U('u'), U('urn:u'));
     Context.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
     Context.AddNamespace(U('array'), U('http://www.w3.org/2005/xpath-functions/array'));
@@ -158,10 +160,9 @@ begin
     'concat()', '',
     'concat("x")', 'x',
     'string-join(for-each(("a", "b"), concat#1), "+")', 'a+b',
-    { the default would not be a valid argument of the function yet }
-    'tokenize("a b", flags := "i")', 'error XPST0017',
-    'error(value := 1)', 'error XPST0017',
-    { the code of fn:error has one that is }
+    { without a pattern the form with one argument }
+    'string-join(tokenize(" a  b ", flags := "i"), "+")', 'a+b',
+    'error(value := 1)', 'error FOER0000',
     'error(description := "x")', 'error FOER0000']);
   { the default collation of the static context: a before b before c, or
     B between them }
@@ -274,6 +275,135 @@ begin
       end;
 end;
 
+{ let, for, some and every with a type: the coercion rules }
+procedure TestCoercion;
+begin
+  CheckCases([
+    { untyped values are cast, nodes and arrays atomized }
+    'string-join(let $x as xs:integer* := /r/* return $x ! string(. + 1), " ")', '2 21 4',
+    'string(let $x as xs:integer* := [1, [2, 3]] return sum($x))', '6',
+    'let $x as xs:integer := /r return $x', '1203',
+    'let $x as xs:date := /r/a return $x', 'error FORG0001',
+    { between the primitive numeric types, both ways }
+    'let $x as xs:double := 1.5 return $x instance of xs:double', 'true',
+    'let $x as xs:decimal := 1.5e0 return $x instance of xs:decimal', 'true',
+    'let $x as xs:float := 2 return $x instance of xs:float', 'true',
+    { strings and URIs, the two binary types }
+    'let $x as xs:string := xs:anyURI("u") return $x instance of xs:string', 'true',
+    'let $x as xs:anyURI := "u" return $x instance of xs:anyURI', 'true',
+    'let $x as xs:base64Binary := xs:hexBinary("00") return string($x)', 'AA==',
+    { a derived type, if the value is one of it }
+    'let $x as xs:unsignedByte := 200 return $x instance of xs:unsignedByte', 'true',
+    'let $x as xs:integer := 3.0 return $x instance of xs:integer', 'true',
+    'let $x as xs:unsignedByte := 300 return $x', 'error XPTY0004',
+    'let $x as xs:integer := 3.5 return $x', 'error XPTY0004',
+    'let $x as xs:integer := 3e0 return $x', 'error XPTY0004',
+    'let $x as xs:NCName := "a" return $x instance of xs:NCName', 'true',
+    'let $x as xs:NCName := "a b" return $x', 'error XPTY0004',
+    'let $x as xs:dayTimeDuration := xs:duration("P1D") return string($x)', 'P1D',
+    'let $x as xs:dayTimeDuration := xs:duration("P1Y") return string($x)', 'error XPTY0004',
+    'let $x as xs:integer := "1" return $x', 'error XPTY0004',
+    'let $x as xs:QName := /r/a return 1', '1',
+    'let $x as xs:QName := /r/a return $x', 'error XPTY0117',
+    { an instance keeps its type }
+    'let $x as xs:decimal := xs:int(1) return $x instance of xs:int', 'true',
+    { the number of items }
+    'let $x as xs:integer := () return $x', 'error XPTY0004',
+    'let $x as xs:integer? := (1, 2) return $x', 'error XPTY0004',
+    'let $x as empty-sequence() := 1 return $x', 'error XPTY0004',
+    'let $x as node() := 1 return $x', 'error XPTY0004',
+    { arrays and maps member by member }
+    'let $x as array(xs:double) := [1, 2] return $x(1) instance of xs:double', 'true',
+    'let $x as array(xs:integer) := ["a"] return $x(1)', 'error XPTY0004',
+    'let $x as map(xs:string, xs:double*) := map { xs:anyURI("k"): (1, 2) } return ' +
+      'string(map:keys($x) instance of xs:string and $x?k instance of xs:double+)', 'true',
+    'let $x as map(xs:float, item()) := map { 1.1: 1, 1.10000000001: 2 } return map:size($x)', 'error XPTY0004',
+    { functions: one with fewer parameters ignores the rest }
+    'let $f as function(xs:integer, xs:integer) as xs:double := function($a) { $a } return ' +
+      '$f(4, 5) instance of xs:double', 'true',
+    'let $f as function(xs:integer) as item() := function($a, $b) { $a } return $f(4)', 'error XPTY0004',
+    'apply(upper-case#1, ["a", "b"])', 'A',
+    'apply(contains#2, ["a"])', 'error FOAP0001',
+    { each item by itself; an unused variable of a loop is converted too }
+    'string-join(for $x as xs:integer in /r/*, $y as xs:double in ($x, 1) return string($x * $y), " ")',
+      '1 1 400 20 9 3',
+    'string(some $x as xs:integer in /r/* satisfies $x eq 20)', 'true',
+    'string(every $x as xs:integer in /r/*, $y in $x satisfies $y gt 1)', 'false',
+    'string(some $x as xs:integer in "a" satisfies true())', 'error XPTY0004',
+    'for $x as xs:integer in (/r) return $x', '1203']);
+end;
+
+{ (A | B) and enum("a", "b") }
+procedure TestChoiceEnum;
+begin
+  CheckCases([
+    'string-join((1, "a", 1.5) ! string(. instance of (xs:integer | xs:string)), " ")', 'true true false',
+    '(1, "a") instance of (xs:integer | xs:string)+', 'true',
+    '/r/a instance of (element(a) | element(b))', 'true',
+    '"a" instance of enum("a", "b")', 'true',
+    '"c" instance of enum("a", "b")', 'false',
+    'xs:untypedAtomic("a") instance of enum("a")', 'false',
+    { the alternative it matches, else the first it converts to }
+    'let $x as (xs:string | xs:double) := 1 return $x instance of xs:double', 'true',
+    'let $x as (xs:integer | xs:date) := xs:untypedAtomic("2026-12-16") return $x instance of xs:date', 'true',
+    'let $x as (xs:integer | xs:date) := "a" return $x', 'error XPTY0004',
+    'let $x as enum("a", "b") := xs:untypedAtomic("b") return $x instance of xs:string', 'true',
+    'let $x as enum("a", "b") := "c" return $x', 'error XPTY0004',
+    { cast }
+    '"2" cast as (xs:integer | xs:string) instance of xs:integer', 'true',
+    '"x" cast as (xs:integer | xs:string) instance of xs:string', 'true',
+    '"x" cast as (xs:integer | xs:date)', 'error FORG0001',
+    '"x" castable as (xs:integer | xs:date)', 'false',
+    '"a" cast as enum("a", "b")', 'a',
+    '"c" castable as enum("a", "b")', 'false',
+    '() castable as enum("a")?', 'true',
+    '() cast as enum("a")', 'error XPTY0004',
+    '1 cast as (element() | xs:integer)', 'error XPST0080',
+    { subtypes, read from the types of functions }
+    'function($x as item()) as enum("a") { "a" } instance of function(item()) as xs:string', 'true',
+    'function($x as item()) as xs:string { "a" } instance of function(item()) as enum("a")', 'false',
+    'function($x as item()) as xs:int { 1 } instance of function(item()) as (xs:string | xs:integer)', 'true',
+    'function($x as item()) as (xs:int | xs:string) { 1 } instance of function(item()) as xs:anyAtomicType', 'true',
+    { the type of a parameter has to be the same }
+    'function($x as item()) { 1 } instance of function(xs:integer) as item()*', 'false',
+    'function($x as xs:integer) { 1 } instance of function(xs:integer) as item()*', 'true',
+    { keys of maps }
+    'map { "a": 1 } instance of map(enum("a", "b"), xs:integer)', 'true',
+    'map { "a": 1, 2: 2 } instance of map((xs:string | xs:integer), xs:integer)', 'true',
+    'map { "c": 1 } instance of map(enum("a", "b"), xs:integer)', 'false']);
+end;
+
+{ Built-in functions with the parameter types of F&O 4.0 }
+procedure TestParameterTypes;
+begin
+  CheckCases([
+    'string(string-length(1234))', '4',
+    'normalize-space(xs:date("2026-12-16"))', '2026-12-16',
+    'concat(("a", "b"), 1, ())', 'ab1',
+    'string-join(remove(("a", "b", "c", "d"), (2, 4, 9)), "")', 'ac',
+    'string-join(remove(("a", "b"), ()), "")', 'ab',
+    'string(array:size(array:subarray([1, 2, 3], 2, ())))', '2',
+    '["a", "b"](2.0)', 'b',
+    '["a", "b"](1.5)', 'error XPTY0004',
+    { a callback gets the position too, if it takes it }
+    'string-join(for-each(("a", "b"), function($x, $p) { $x || $p }), " ")', 'a1 b2',
+    'string-join(for-each(("a", "b"), upper-case#1), " ")', 'A B',
+    'string-join(filter(("a", "b", "c"), function($x, $p) { $p ne 2 }), " ")', 'a c',
+    'string-join(filter(("a", "b"), function($x) { () }), " ")', '',
+    'string-join(for-each-pair(("a", "b"), ("c", "d"), function($x, $y, $p) { $x || $y || $p }), " ")', 'ac1 bd2',
+    'string-join(map:for-each(map { "k": "v" }, function($k, $v, $p) { $k || $v || $p }), " ")', 'kv1',
+    'string-join(array:for-each(["a", "b"], function($x, $p) { $x || $p })?*, " ")', 'a1 b2',
+    'string-join(array:filter(["a", "b"], function($x, $p) { $p eq 2 })?*, " ")', 'b',
+    'string-join(array:for-each-pair(["a"], ["b"], function($x, $y, $p) { $x || $y || $p })?*, " ")', 'ab1',
+    { all parameters open: the function itself }
+    'let $f := function($x) { $x } return function-arity($f(?)) = 1 and string($f(?)(3)) = "3"', 'true',
+    'local-name-from-QName(function-name(let $f := count#1 return $f(?)))', 'count']);
+  { XPath 1.0 compatibility mode: arithmetic gives xs:double }
+  CheckEqualsStr('b', Run('string(remove(("a", "b"), /r/a))', xppXPath40, '', True), 'remove, compatible, a node');
+  CheckEqualsStr('error XPTY0004', Run('remove(("a", "b"), 1 + 0)', xppXPath40, '', True),
+    'remove, compatible, xs:double');
+end;
+
 { The other profiles have none of it }
 procedure TestOldProfiles;
 var
@@ -287,6 +417,12 @@ begin
     CheckEqualsStr('error XPST0017', Run('replace("a", "a")', P), 'replace#2');
     CheckEqualsStr('error XPST0017', Run('concat("a")', P), 'concat#1');
   end;
+  CheckEqualsStr('error XPST0003', Run('let $x as xs:integer := 1 return $x', xppSaxon), 'let with a type');
+  CheckEqualsStr('error XPST0003', Run('1 instance of (xs:integer | xs:string)', xppSaxon), 'a choice');
+  CheckEqualsStr('true', Run('function($x as item()) { 1 } instance of function(xs:integer) as item()*', xppSaxon),
+    'a wider parameter type');
+  CheckEqualsStr('error XPTY0004', Run('for-each(1, function($x, $p) { $p })', xppSaxon), 'a callback with a position');
+  CheckEqualsStr('error XPTY0004', Run('string-length(1234)', xppSaxon), 'string-length of a number');
   CheckEqualsStr('error XPST0017', Run('xs:int#0', xppSaxon), 'xs:int#0');
   CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("xs:int"), 0)))', xppSaxon),
     'function-lookup of xs:int#0');
@@ -303,6 +439,9 @@ begin
   RegisterTest('XPath40.References', TestReferences);
   RegisterTest('XPath40.Placeholders', TestPlaceholders);
   RegisterTest('XPath40.Signatures', TestSignatures);
+  RegisterTest('XPath40.Coercion', TestCoercion);
+  RegisterTest('XPath40.ChoiceEnum', TestChoiceEnum);
+  RegisterTest('XPath40.ParameterTypes', TestParameterTypes);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;
 

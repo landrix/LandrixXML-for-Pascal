@@ -24,6 +24,11 @@ begin
     Result := S;
     Exit;
   end;
+  if Xp40 and not AsXPath20 then
+  begin
+    Result := CoerceValue(S, T, FunctionName);
+    Exit;
+  end;
   if T.Kind = xtkAnyItem then
     Result := S
   else if T.Kind = xtkEmpty then
@@ -3419,7 +3424,8 @@ end;
 
 { fn:for-each, fn:filter (Second unused), fn:fold-left, fn:fold-right and
   fn:for-each-pair: the arguments converted to their declared types, the
-  callback F coerced to its function type. Each callback call goes
+  callback F coerced to its function type (in XPath 4.0 for-each, filter
+  and for-each-pair pass it the position too). Each callback call goes
   through CallFunctionItem (MaxDepth, the stack budget, the evaluator
   checks); the items are visited in a loop, so a long input needs no
   stack (fold-right from the end). }
@@ -3436,15 +3442,22 @@ begin
     xfnForEach, xfnFilter:
       begin
         SetLength(CallArgs, 1);
+        if Xp40 then
+          SetLength(CallArgs, 2);
         for I := 0 to Input.Count - 1 do
         begin
           CallArgs[0] := SingleSeq(Input.Items[I]);
+          if Length(CallArgs) > 1 then
+            CallArgs[1] := SingleSeq(IntegerItemOf(Int64(I) + 1));
           R := CallFunctionItem(F.Items[0], CallArgs);
           if Id = xfnForEach then
             AppendAll(Result, R)
           else
           begin
-            { the callback's result type is xs:boolean (coerced) }
+            { the callback's result type is xs:boolean (coerced), in XPath
+              4.0 xs:boolean? }
+            if (R.Count = 0) and Xp40 then
+              Continue;
             if (R.Count <> 1) or (R.Items[0].Kind <> xikBoolean) then
               Fail('XPTY0004', 'filter(): the function must return one xs:boolean');
             if ItemBoolean(R.Items[0]) then
@@ -3477,6 +3490,8 @@ begin
   else
     { for-each-pair: up to the end of the shorter input }
     SetLength(CallArgs, 2);
+    if Xp40 then
+      SetLength(CallArgs, 3);
     Count := Input.Count;
     if Second.Count < Count then
       Count := Second.Count;
@@ -3484,6 +3499,8 @@ begin
     begin
       CallArgs[0] := SingleSeq(Input.Items[I]);
       CallArgs[1] := SingleSeq(Second.Items[I]);
+      if Length(CallArgs) > 2 then
+        CallArgs[2] := SingleSeq(IntegerItemOf(Int64(I) + 1));
       AppendAll(Result, CallFunctionItem(F.Items[0], CallArgs));
     end;
   end;
@@ -3559,7 +3576,8 @@ begin
 end;
 
 { fn:apply: the members of the array are the arguments (converted as in
-  a dynamic call) }
+  a dynamic call); in XPath 4.0 those the function has no parameter for
+  are ignored }
 procedure TLandrixXmlXPathEvaluator.CallApply(const F, Members: TLandrixXmlXPathSequence;
   var Output: TLandrixXmlXPathSequence);
 var
@@ -3568,6 +3586,8 @@ var
 begin
   CheckContainer(Members.Items[0]);
   Len := ItemArray(Members.Items[0]).Count;
+  if Xp40 and (Len > ItemArity(F.Items[0])) then
+    Len := ItemArity(F.Items[0]);
   if Len <> ItemArity(F.Items[0]) then
     Fail('FOAP0001', 'apply(): the array has ' + IntToStr(Len) + ' members, the function ' +
       ItemFunctionName(F.Items[0]) + ' takes ' + IntToStr(ItemArity(F.Items[0])) + ' arguments');
@@ -4158,6 +4178,8 @@ var
   T2: TLandrixXmlXPathItemKind;
   OwnTree: TLandrixXmlXPathTree;
   MapArgs: array of TLandrixXmlXPathSequence;
+  Removed: array of Boolean;
+  Positions: TLandrixXmlXPathSequenceType;
   Raised: ELandrixXmlXPathError;
 
   function Arg(K: Integer): TLandrixXmlXPathSequence;
@@ -4479,6 +4501,21 @@ var
       end;
     end;
     Result := True;
+  end;
+
+  { XPath 4.0: argument K, an xs:string? that has a meaning of its own if
+    it is empty (evaluated once, converted by CoerceArguments) }
+  function GivenText(K: Integer; out Value: TLandrixXmlUtf8): Boolean;
+  var
+    V: TLandrixXmlXPathSequence;
+  begin
+    V := Arg(K);
+    Result := V.Count > 0;
+    Value := '';
+    if Result and Xp10 then
+      Value := String10(V)
+    else if Result then
+      Value := V.Items[0].Text;
   end;
 
   function Compile(PatternArg, FlagArg: Integer): TLandrixXmlRegex;
@@ -5225,9 +5262,18 @@ begin
     xfnConcat:
       begin
         S := '';
-        for I := 0 to ArgCount - 1 do
-          if OptAtom(I, Item) then
-            S := S + AtomicString(Item);
+        if Xp40 then
+          { each argument any number of values }
+          for I := 0 to ArgCount - 1 do
+          begin
+            A := Atomize(Arg(I));
+            for J := 0 to A.Count - 1 do
+              S := S + AtomicString(A.Items[J]);
+          end
+        else
+          for I := 0 to ArgCount - 1 do
+            if OptAtom(I, Item) then
+              S := S + AtomicString(Item);
         Result := LandrixXmlXPathStringItem(S);
       end;
     xfnStringJoin:
@@ -5407,7 +5453,7 @@ begin
         Result := LandrixXmlXPathNodeItem(AnalyzeString(S, Re));
       end;
     xfnTokenize:
-      if ArgCount = 1 then
+      if (ArgCount = 1) or Xp40 and not GivenText(1, T) then
       begin
         { XPath 3.1: the words of the normalized string }
         S := NormalizeSpace(StrArg(0));
@@ -5424,7 +5470,12 @@ begin
       else
       begin
         S := StrArg(0);
-        Re := Compile(1, 2);
+        if not Xp40 then
+          Re := Compile(1, 2)
+        else if ArgCount > 2 then
+          Re := Regex(T, ReqStrArg(2))
+        else
+          Re := Regex(T, '');
         if S = '' then
           Exit;
         if Re.MatchesEmptyString then
@@ -5607,6 +5658,24 @@ begin
       else
         Result := SingleSeq(StringItem(xikString, LandrixXmlXPathCodepointCollation));
     xfnRemove:
+      if Xp40 then
+      begin
+        { any number of positions, marked in a list; converted here too:
+          CoerceArguments leaves them in XPath 1.0 compatibility mode }
+        A := Arg(0);
+        Positions := SingleAtomicType(xikInteger);
+        Positions.Occurrence := xocMany;
+        B := CoerceValue(Arg(1), Positions, 'remove()');
+        Removed := nil;
+        SetLength(Removed, A.Count);
+        for I := 0 to B.Count - 1 do
+          if LandrixXmlDecimalTryToInt64(ItemDecimal(B.Items[I]), V64) and (V64 >= 1) and (V64 <= A.Count) then
+            Removed[Integer(V64) - 1] := True;
+        for I := 0 to A.Count - 1 do
+          if not Removed[I] then
+            LandrixXmlXPathAppend(Result, A.Items[I]);
+      end
+      else
       begin
         A := Arg(0);
         V64 := PositionArg(1);
@@ -5913,7 +5982,11 @@ begin
           invalid reference or a base that is no absolute hierarchical URI
           or has a fragment; without a base: the static base URI, FONS0005
           if there is none }
-        if ArgCount > 1 then
+        { without a base, also () in XPath 4.0: the static base URI }
+        Second := ArgCount > 1;
+        if Second and Xp40 then
+          Second := GivenText(1, T)
+        else if Second then
           T := ReqStrArg(1);
         if not OptStr(0, Item) then
           Exit;
@@ -5929,7 +6002,7 @@ begin
           Result := SingleSeq(StringItem(xikAnyUri, S));
           Exit;
         end;
-        if ArgCount < 2 then
+        if not Second then
         begin
           if FExpr.BaseUri = '' then
             Fail('FONS0005', Name + ': there is no static base URI');
@@ -6639,6 +6712,8 @@ begin
   Count := Integer(Length(FCheckCalls[Call].Nodes[FCheckCalls[Call].Index].Children));
   if Xp20 then
     Profile := xppXPath20
+  else if Xp40 then
+    Profile := xppXPath40
   else
     Profile := xppSaxon;
   Name := LandrixXmlXPathFunctionName(Id) + '#' + IntToStr(Count);
@@ -6648,8 +6723,10 @@ begin
     FCheckTypes := TStringList.Create;
     FCheckTypes.Sorted := True;
     FCheckContext := TLandrixXmlXPathStaticContext.Create;
-    FCheckContext.Profile := xppSaxon;
   end;
+  FCheckContext.Profile := xppSaxon;
+  if Profile = xppXPath40 then
+    FCheckContext.Profile := xppXPath40;
   I := FCheckTypes.IndexOf(Key);
   if I >= 0 then
     Types := TCheckedTypes(FCheckTypes.Objects[I])
@@ -6664,7 +6741,7 @@ begin
       { the parameter types of Saxon in its profile (an argument that
         Saxon takes and F&O does not is accepted there) }
       for P := 0 to Integer(Length(Sig.Params)) - 1 do
-        if Profile <> xppXPath20 then
+        if (Profile <> xppXPath20) and (Profile <> xppXPath40) then
           Types.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(
             SaxonSignatureType(Id, Count, P, Sig.Params[P].SequenceType)), FCheckContext)
         else

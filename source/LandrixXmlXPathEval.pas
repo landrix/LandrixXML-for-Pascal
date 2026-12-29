@@ -738,6 +738,8 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInstanceTreat(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalCoerce(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalCast(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function EvalStep(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis): TLandrixXmlXPathSequence;
@@ -836,6 +838,8 @@ type
     { the expression being evaluated was compiled for XPath 2.0 (not the
       Saxon profile) }
     function Xp20: Boolean;
+    { it was compiled in the profile xppXPath40 }
+    function Xp40: Boolean;
     { the expression being evaluated was compiled in XPath 1.0
       compatibility mode }
     function Xp10: Boolean;
@@ -920,6 +924,21 @@ type
       function, the variable), not that of the caller }
     function ConvertTo(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
       const FunctionName: string; AsXPath20: Boolean): TLandrixXmlXPathSequence;
+    { the coercion rules of XPath 4.0 and what they need, Name for
+      messages (LandrixXmlXPathCoerce.inc) }
+    function CoerceValue(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
+      const Name: string): TLandrixXmlXPathSequence;
+    procedure CoerceItem(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      const Name: string; var Output: TLandrixXmlXPathSequence);
+    procedure CoerceAtomic(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      const Name: string; out Output: TLandrixXmlXPathItem);
+    procedure CoerceChoice(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      const Name: string; var Output: TLandrixXmlXPathSequence);
+    function CoerceContainer(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      const Name: string): TLandrixXmlXPathItem;
+    function ChoiceMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    function CastToChoice(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      Literal: Boolean): TLandrixXmlXPathItem;
   public
     { The tree is not owned. }
     constructor Create(Tree: TLandrixXmlXPathTree);
@@ -2265,6 +2284,8 @@ end;
 {$I LandrixXmlXPathCast.inc}
 
 {$I LandrixXmlXPathMath.inc}
+
+function SingleAtomicType(Kind: TLandrixXmlXPathItemKind): TLandrixXmlXPathSequenceType; forward;
 
 {$I LandrixXmlXPathMaps.inc}
 
@@ -3692,10 +3713,12 @@ begin
 end;
 
 function SequenceSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean; forward;
+function ItemTypeSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean; forward;
 
 { The function test A within the function test B: B is function(*), or
   both have the same number of parameters, each parameter type of B
-  within A's (contravariant) and A's result type within B's. }
+  within A's (contravariant; the same in XPath 4.0, section 3.3.2.6) and
+  A's result type within B's. }
 function FunctionTestSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 var
   I, N: Integer;
@@ -3709,7 +3732,9 @@ begin
   I := 0;
   while Result and (I < N - 1) do
   begin
-    Result := SequenceSubtype(LandrixXmlXPathTypePart(B, I), LandrixXmlXPathTypePart(A, I));
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(B, I), LandrixXmlXPathTypePart(A, I)) and
+      (not LandrixXmlXPathTypeInvariant(B) or
+      SequenceSubtype(LandrixXmlXPathTypePart(A, I), LandrixXmlXPathTypePart(B, I)));
     Inc(I);
   end;
 end;
@@ -3748,12 +3773,12 @@ begin
 end;
 
 { The key type of a map test: xs:anyAtomicType for map(*) }
-function MapKeyKind(const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathItemKind;
+function MapKeyType(const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequenceType;
 begin
   if T.Parts = nil then
-    Result := xikAnyAtomic
+    Result := SingleAtomicType(xikAnyAtomic)
   else
-    Result := LandrixXmlXPathTypePart(T, 0).AtomicType;
+    Result := LandrixXmlXPathTypePart(T, 0);
 end;
 
 { item()* (any number of any items) }
@@ -3766,13 +3791,17 @@ end;
   keys of a map (xs:anyAtomicType) or the positions of an array
   (xs:integer): a map of map(K, V) is a function(xs:anyAtomicType) as V?,
   an array of array(X) a function(xs:integer) as X (XPath 3.1 sections
-  2.5.5.8, 2.5.5.9). }
+  2.5.5.8, 2.5.5.9); in XPath 4.0 of no narrower parameter type. }
 function ContainerParamWithin(ContainerKind: TLandrixXmlXPathTypeKind; const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  Param: TLandrixXmlXPathSequenceType;
 begin
   if ContainerKind = xtkMap then
-    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, 0), SingleAtomicType(xikAnyAtomic))
+    Param := SingleAtomicType(xikAnyAtomic)
   else
-    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, 0), SingleAtomicType(xikInteger));
+    Param := SingleAtomicType(xikInteger);
+  Result := SequenceSubtype(LandrixXmlXPathTypePart(T, 0), Param) and
+    (not LandrixXmlXPathTypeInvariant(T) or SequenceSubtype(Param, LandrixXmlXPathTypePart(T, 0)));
 end;
 
 { The map or array test A within the item type B (not item()): XPath 3.1
@@ -3803,10 +3832,75 @@ begin
     if B.Parts = nil then
       Result := True
     else if A.Kind = xtkMap then
-      Result := AtomicSubtype(MapKeyKind(A), LandrixXmlXPathTypePart(B, 0).AtomicType) and
+      Result := ItemTypeSubtype(MapKeyType(A), LandrixXmlXPathTypePart(B, 0)) and
         SequenceSubtype(ContainerContentType(A), LandrixXmlXPathTypePart(B, 1))
     else
       Result := SequenceSubtype(ContainerContentType(A), LandrixXmlXPathTypePart(B, 0));
+  end;
+end;
+
+{ A within B, one of them a choice or an enumeration of XPath 4.0
+  (sections 3.3.2.2 to 3.3.2.4): a choice is within B if each of its
+  alternatives is, another type within a choice if it is within one of
+  them. An abstract type counts as the choice of the types below it:
+  xs:anyAtomicType of the primitive types, xs:numeric of the numeric
+  ones, item() of node(), xs:anyAtomicType and function(*). }
+function ChoiceSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+const
+  Primitive = [xikString, xikUntypedAtomic, xikBoolean, xikDecimal, xikDouble, xikFloat, xikDate, xikDateTime,
+    xikTime, xikAnyUri, xikDuration, xikGYearMonth .. xikGMonth, xikHexBinary, xikBase64Binary, xikQName];
+var
+  I: Integer;
+  K: TLandrixXmlXPathItemKind;
+  Part: TLandrixXmlXPathSequenceType;
+begin
+  Result := False;
+  if A.Kind = xtkChoice then
+  begin
+    Result := True;
+    I := 0;
+    while Result and (I < LandrixXmlXPathTypePartCount(A)) do
+    begin
+      Result := ItemTypeSubtype(LandrixXmlXPathTypePart(A, I), B);
+      Inc(I);
+    end;
+    Exit;
+  end;
+  if B.Kind <> xtkChoice then
+  begin
+    { a string of an enumeration }
+    if (A.Kind = xtkEnum) and (B.Kind = xtkEnum) then
+      Result := A.LocalName = B.LocalName
+    else if (A.Kind = xtkEnum) and (B.Kind = xtkAtomic) then
+      Result := AtomicSubtype(xikString, B.AtomicType);
+    Exit;
+  end;
+  I := 0;
+  while not Result and (I < LandrixXmlXPathTypePartCount(B)) do
+  begin
+    Result := ItemTypeSubtype(A, LandrixXmlXPathTypePart(B, I));
+    Inc(I);
+  end;
+  if Result then
+    Exit;
+  if A.Kind = xtkAnyItem then
+  begin
+    Part := AnySequenceType;
+    Part.Occurrence := xocOne;
+    Part.Kind := xtkNode;
+    Result := ChoiceSubtype(Part, B);
+    Part.Kind := xtkFunction;
+    Result := Result and ChoiceSubtype(Part, B) and ChoiceSubtype(SingleAtomicType(xikAnyAtomic), B);
+  end
+  else if (A.Kind = xtkAtomic) and (A.AtomicType in [xikAnyAtomic, xikNumeric]) then
+  begin
+    Result := True;
+    for K := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
+      if Result and (K in Primitive) and ((A.AtomicType = xikAnyAtomic) or IsNumeric(K)) then
+        Result := ChoiceSubtype(SingleAtomicType(K), B);
+    { xs:NOTATION is a primitive type too }
+    if Result and (A.AtomicType = xikAnyAtomic) then
+      Result := ChoiceSubtype(SingleAtomicType(xikNone), B);
   end;
 end;
 
@@ -3816,6 +3910,8 @@ begin
   Result := False;
   if B.Kind = xtkAnyItem then
     Result := True
+  else if (A.Kind in [xtkChoice, xtkEnum]) or (B.Kind in [xtkChoice, xtkEnum]) then
+    Result := ChoiceSubtype(A, B)
   else if A.Kind = xtkAnyItem then
     { item() is within no other item type }
   else if A.Kind in [xtkMap, xtkArray] then
@@ -3866,7 +3962,8 @@ begin
 end;
 
 { The signature S within the function test T (T.Parts set): the same
-  number of parameters, each of T's within S's, S's result within T's. }
+  number of parameters, each of T's within S's (in XPath 4.0 the same),
+  S's result within T's. }
 function SignatureSubtype(const S: TFunctionSignature; const T: TLandrixXmlXPathSequenceType): Boolean;
 var
   I, N: Integer;
@@ -3876,7 +3973,8 @@ begin
   I := 0;
   while Result and (I < N) do
   begin
-    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, I), S.Params[I]);
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(T, I), S.Params[I]) and
+      (not LandrixXmlXPathTypeInvariant(T) or SequenceSubtype(S.Params[I], LandrixXmlXPathTypePart(T, I)));
     Inc(I);
   end;
 end;
@@ -3920,7 +4018,8 @@ end;
 
 { The signature of the built-in form Id#Arity in Profile, parsed once per
   evaluator: the declared types of F&O 3.1 (the last parameter of a
-  variadic form repeated), with Saxon's where they differ. }
+  variadic form repeated), with Saxon's where they differ; in XPath 4.0
+  those of F&O 4.0. }
 function BuiltinSignature(E: TLandrixXmlXPathEvaluator; Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   Profile: TLandrixXmlXPathProfile): TFunctionSignature;
 var
@@ -3943,6 +4042,9 @@ begin
     Result := TBuiltinSignature(E.FSignatures.Objects[I]).Signature;
     Exit;
   end;
+  E.FSignatureContext.Profile := xppSaxon;
+  if Profile = xppXPath40 then
+    E.FSignatureContext.Profile := xppXPath40;
   Holder := TBuiltinSignature.Create;
   try
     if LandrixXmlXPathFindSignature(Id, Arity, Profile, Sig) then
@@ -3954,14 +4056,16 @@ begin
           Text := Sig.Params[P].SequenceType
         else
           Text := Sig.Params[High(Sig.Params)].SequenceType;
-        Text := SaxonSignatureType(Id, Arity, P, Text);
+        if Profile <> xppXPath40 then
+          Text := SaxonSignatureType(Id, Arity, P, Text);
         Holder.Signature.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
           E.FSignatureContext);
       end;
       Text := Sig.ResultType;
       if Text = 'none' then
         Text := 'item()?';
-      Text := SaxonSignatureType(Id, Arity, -1, Text);
+      if Profile <> xppXPath40 then
+        Text := SaxonSignatureType(Id, Arity, -1, Text);
       Holder.Signature.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
         E.FSignatureContext);
     end
@@ -3998,6 +4102,7 @@ begin
   I := FSignatures.IndexOf(Key);
   if I < 0 then
   begin
+    FSignatureContext.Profile := xppSaxon;
     Holder := TBuiltinSignature.Create;
     try
       Holder.Signature.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
@@ -4204,7 +4309,7 @@ function ContainerMatches(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlX
   const T: TLandrixXmlXPathSequenceType): Boolean;
 var
   KeyKind: TLandrixXmlXPathItemKind;
-  ValueType: TLandrixXmlXPathSequenceType;
+  KeyType, ValueType: TLandrixXmlXPathSequenceType;
   Keys: TLandrixXmlXPathItems;
   Values: TArrayMembers;
   AnyKey, AnyValue, Nested: Boolean;
@@ -4233,10 +4338,15 @@ begin
     if not Result or (T.Parts = nil) then
       Exit;
     ValueType := ContainerContentType(T);
+    KeyKind := xikAnyAtomic;
     if T.Kind = xtkMap then
-      KeyKind := LandrixXmlXPathTypePart(T, 0).AtomicType
-    else
-      KeyKind := xikAnyAtomic;
+    begin
+      KeyType := LandrixXmlXPathTypePart(T, 0);
+      { xikNode: a choice or an enumeration }
+      KeyKind := xikNode;
+      if KeyType.Kind = xtkAtomic then
+        KeyKind := KeyType.AtomicType;
+    end;
   end;
   AnyKey := KeyKind = xikAnyAtomic;
   AnyValue := IsAnySequence(ValueType);
@@ -4269,7 +4379,9 @@ begin
     I := 0;
     while Result and (I < Integer(Length(Values))) do
     begin
-      if not AnyKey then
+      if KeyKind = xikNode then
+        Result := E.SequenceMatches(SingleSeq(Keys[I]), KeyType)
+      else if not AnyKey then
         Result := AtomicKindMatches(Keys[I].Kind, KeyKind);
       if Result and not AnyValue then
         Result := E.SequenceMatches(Values[I], ValueType);
@@ -4310,7 +4422,8 @@ end;
   the name and arity of the original, which it calls with the arguments
   converted to T's parameter types, its result converted to T's result
   type (the errors at the call). A function item coerced to the same
-  type again stays as it is. }
+  type again stays as it is. In XPath 4.0 (section 3.4.4) Item may have
+  fewer parameters than T: it gets the first arguments only. }
 function CoerceFunction(E: TLandrixXmlXPathEvaluator; const Item: TLandrixXmlXPathItem;
   const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathItem;
 var
@@ -4328,23 +4441,21 @@ begin
   W.CoercedType.Occurrence := xocOne;
   W.FocusNode := -1;
   W.FocusItem := LandrixXmlXPathEmpty;
+  W.Arity := LandrixXmlXPathTypePartCount(T) - 1;
   if Item.Kind = xikMap then
   begin
     { anonymous, bound as the map }
-    W.Arity := 1;
     W.Owner := ItemMap(Item).Owner;
     W.ContextOwner := ItemMap(Item).ContextOwner;
     Exit;
   end;
   if Item.Kind = xikArray then
   begin
-    W.Arity := 1;
     W.Owner := ItemArray(Item).Owner;
     W.ContextOwner := ItemArray(Item).ContextOwner;
     Exit;
   end;
   F := ItemFunction(Item);
-  W.Arity := F.Arity;
   W.NamespaceUri := F.NamespaceUri;
   W.Prefix := F.Prefix;
   W.LocalName := F.LocalName;
@@ -4369,6 +4480,8 @@ begin
     SetLength(Values, Length(Args));
     for I := 0 to Integer(Length(Args)) - 1 do
       Values[I] := E.ConvertTo(Args[I], LandrixXmlXPathTypePart(F.CoercedType, I), FunctionItemName(F), False);
+    if ItemArity(F.Target) < Integer(Length(Values)) then
+      SetLength(Values, ItemArity(F.Target));
     { a map or array called without the XPath 1.0 conversion: the key or
       position one atomic value }
     if F.Target.Kind <> xikFunction then
@@ -4436,7 +4549,7 @@ begin
     Result := S.Count = 0;
     Exit;
   end;
-  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray]) then
+  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray, xtkChoice]) then
   begin
     { the items one match: a map or array that several items share is
       read once }
@@ -4464,6 +4577,9 @@ begin
         AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
       xtkFunction: Result := FunctionItemMatches(Self, S.Items[I], T);
       xtkMap, xtkArray: Result := ContainerMatches(Self, S.Items[I], T);
+      xtkChoice: Result := ChoiceMatches(S.Items[I], T);
+      { an xs:string or a type derived from it, compared by code points }
+      xtkEnum: Result := (BasicKind(S.Items[I].Kind) = xikString) and (S.Items[I].Text = T.LocalName);
     else
       { item() }
     end;
@@ -4933,6 +5049,11 @@ end;
 function TLandrixXmlXPathEvaluator.Xp20: Boolean;
 begin
   Result := (FExpr = nil) or (FExpr.Profile = xppXPath20);
+end;
+
+function TLandrixXmlXPathEvaluator.Xp40: Boolean;
+begin
+  Result := (FExpr <> nil) and (FExpr.Profile = xppXPath40);
 end;
 
 function TLandrixXmlXPathEvaluator.Xp10: Boolean;
@@ -6779,7 +6900,7 @@ begin
     xakIf:
       Result := MayReturnContext(Nodes, Nodes[Index].Children[1]) or
         MayReturnContext(Nodes, Nodes[Index].Children[2]);
-    xakFilter, xakTreat:
+    xakFilter, xakTreat, xakCoerce:
       Result := MayReturnContext(Nodes, Nodes[Index].Children[0]);
     { an inner simple map passes on the outer "." if each operand passes
       on its own }
@@ -8787,6 +8908,8 @@ begin
       EvalNodeCompare(Index, Context, Position, Size, ContextItem, Output);
     xakInstanceOf, xakTreat:
       EvalInstanceTreat(Index, Context, Position, Size, ContextItem, Output);
+    xakCoerce:
+      EvalCoerce(Index, Context, Position, Size, ContextItem, Output);
     xakCast, xakCastable:
       EvalCast(Index, Context, Position, Size, ContextItem, Output);
     xakFunction:
@@ -9075,8 +9198,16 @@ begin
   if V.Count = 0 then
     Exit;
   if not IsStringLike(V.Items[0].Kind) then
+  begin
+    { any atomic value in XPath 4.0 }
+    if Xp40 and (Id in [xfnStringLength, xfnNormalizeSpace]) then
+    begin
+      Result := AtomicString(V.Items[0]);
+      Exit;
+    end;
     FailCall(Id, 'XPTY0004', ': argument ' + IntToStr(K + 1) + ' is ' + KindName(V.Items[0].Kind) +
       ', not xs:string');
+  end;
   Result := V.Items[0].Text;
 end;
 
@@ -9311,6 +9442,9 @@ begin
     FLocals[K].Count := -1;
   end;
   try
+    { the typed variable of a for, some or every: converted in any case }
+    if FNodes[Index].Op = 1 then
+      ReadLetBinding(FLocalBase + FNodes[Index].Slots[0] - FExpr.FirstLocalSlot);
     Output := Eval(FNodes[Index].Children[Last], Context, Position, Size, ContextItem);
   finally
     for I := 0 to Last - 1 do
@@ -9940,7 +10074,23 @@ var
 begin
   A := Atomize(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));
   N := @FNodes[Index];
-  if N^.Kind = xakCastable then
+  if (N^.AtomicType = xikNone) and (A.Count = 1) then
+  begin
+    { an enumeration or a choice (XPath 4.0) }
+    try
+      Output := SingleSeq(CastToChoice(A.Items[0], N^.SequenceType, FNodes[N^.Children[0]].Kind = xakString));
+      if N^.Kind = xakCastable then
+        Output := BooleanSeq(True);
+    except
+      on E: ELandrixXmlXPathError do
+      begin
+        if (N^.Kind <> xakCastable) or (E.XPathCode = 'FOER0000') then
+          raise;
+        Output := BooleanSeq(False);
+      end;
+    end;
+  end
+  else if N^.Kind = xakCastable then
   begin
     if A.Count = 0 then
       Output := BooleanSeq(N^.AllowEmpty)
@@ -9954,7 +10104,11 @@ begin
   else if A.Count = 0 then
   begin
     if not N^.AllowEmpty then
+    begin
+      if N^.AtomicType = xikNone then
+        Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathSequenceTypeName(N^.SequenceType));
       Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathAtomicTypeName(N^.AtomicType));
+    end;
     Output := LandrixXmlXPathEmpty;
   end
   else
@@ -10303,6 +10457,20 @@ begin
   Count := Integer(Length(FNodes[Index].Children)) - 1;
   if Count <> Arity then
     Fail('XPTY0004', 'the function ' + Name + ' is applied to ' + IntToStr(Count) + ' arguments');
+  { XPath 4.0 (section 4.6.4): with a placeholder for every parameter a
+    function like the one applied, its name too: that one (a map or array
+    would stay one: not these) }
+  if Xp40 and (Callee.Items[0].Kind = xikFunction) and (FNodes[Index].Arity = Count) then
+  begin
+    I := 0;
+    while (I < Count) and (FNodes[FNodes[Index].Children[I + 1]].Op = I) do
+      Inc(I);
+    if I = Count then
+    begin
+      Output := Callee;
+      Exit;
+    end;
+  end;
   F := TFunctionValue.Create;
   InitItem(Item, xikFunction);
   Item.Payload := F;
@@ -10808,6 +10976,8 @@ begin
 end;
 
 {$I LandrixXmlXPathFunctions.inc}
+
+{$I LandrixXmlXPathCoerce.inc}
 
 function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin

@@ -3240,6 +3240,9 @@ begin
   K := A.Items[0];
   if K.Kind = xikUntypedAtomic then
     K := CastTo(K, xikInteger, False);
+  { XPath 4.0: 1.0 too }
+  if (K.Kind = xikDecimal) and Xp40 then
+    K := CoerceValue(A, SingleAtomicType(xikInteger), 'the call of an array').Items[0];
   if BasicKind(K.Kind) <> xikInteger then
     Fail('XPTY0004', 'an array is called with ' + KindName(K.Kind) + ', it takes an xs:integer');
   if not LandrixXmlDecimalTryToInt64(ItemDecimal(K), V) or (V < 1) or (V > ItemArray(Item).FCount) then
@@ -3786,11 +3789,16 @@ begin
     { map:for-each: the coerced action on each entry in order }
     CallArgs := nil;
     SetLength(CallArgs, 2);
+    { the position too in XPath 4.0 }
+    if Xp40 then
+      SetLength(CallArgs, 3);
     M.GetEntries(Keys, Values);
     for I := 0 to Integer(Length(Keys)) - 1 do
     begin
       CallArgs[0] := SingleSeq(Keys[I]);
       CallArgs[1] := OwnSequence(Values[I]);
+      if Length(CallArgs) > 2 then
+        CallArgs[2] := SingleSeq(IntegerItemOf(Int64(I) + 1));
       AppendAll(Result, CallFunctionItem(Args[1].Items[0], CallArgs));
     end;
   end;
@@ -3936,7 +3944,8 @@ begin
           (FOAY0002) and not past the end (FOAY0001), as the start }
         Start := ArrayPosition(Args[1].Items[0], Int64(A.Count) + 1);
         Count := A.Count - Start;
-        if Length(Args) > 2 then
+        { () only in XPath 4.0 }
+        if (Length(Args) > 2) and (Args[2].Count > 0) then
         begin
           if LandrixXmlDecimalSign(ItemDecimal(Args[2].Items[0])) < 0 then
             Fail('FOAY0002', 'array:subarray(): the length ' +
@@ -4027,21 +4036,29 @@ begin
       case Id of
         xfnArrayForEach:
           begin
-            SetLength(CallArgs, 1);
+            { the position too in XPath 4.0 (also below) }
+            SetLength(CallArgs, 1 + Ord(Xp40));
             for I := 0 to A.Count - 1 do
             begin
               CallArgs[0] := OwnSequence(M[I]);
+              if Length(CallArgs) > 1 then
+                CallArgs[1] := SingleSeq(IntegerItemOf(Int64(I) + 1));
               Builder.Add(CallFunctionItem(Args[1].Items[0], CallArgs));
             end;
           end;
         xfnArrayFilter:
           begin
-            SetLength(CallArgs, 1);
+            SetLength(CallArgs, 1 + Ord(Xp40));
             for I := 0 to A.Count - 1 do
             begin
               CallArgs[0] := OwnSequence(M[I]);
+              if Length(CallArgs) > 1 then
+                CallArgs[1] := SingleSeq(IntegerItemOf(Int64(I) + 1));
               R := CallFunctionItem(Args[1].Items[0], CallArgs);
-              { the callback's result type is xs:boolean (coerced) }
+              { the callback's result type is xs:boolean (coerced), in
+                XPath 4.0 xs:boolean? }
+              if (R.Count = 0) and Xp40 then
+                Continue;
               if (R.Count <> 1) or (R.Items[0].Kind <> xikBoolean) then
                 Fail('XPTY0004', 'array:filter(): the function must return one xs:boolean');
               if ItemBoolean(R.Items[0]) then
@@ -4051,11 +4068,13 @@ begin
         xfnArrayForEachPair:
           begin
             { up to the end of the shorter array (N) }
-            SetLength(CallArgs, 2);
+            SetLength(CallArgs, 2 + Ord(Xp40));
             for I := 0 to N - 1 do
             begin
               CallArgs[0] := OwnSequence(M[I]);
               CallArgs[1] := OwnSequence(M2[I]);
+              if Length(CallArgs) > 2 then
+                CallArgs[2] := SingleSeq(IntegerItemOf(Int64(I) + 1));
               Builder.Add(CallFunctionItem(Args[2].Items[0], CallArgs));
             end;
           end;

@@ -2744,10 +2744,26 @@ Differences from Xerces, also on purpose:
   context item, `format-date($d, $p, "en")`, `replace($s, "x")`,
   `concat()`), also in `name#arity` and `function-lookup`; a static call
   with a placeholder for every parameter in order (`substring(?, ?)`) is
-  the function itself and keeps its name. Still missing
+  the function itself and keeps its name (so is a dynamic partial
+  application of a named or inline function, `$f(?)`); the coercion rules
+  for arguments, function results and typed variables
+  (`let $x as xs:integer := /a/b`, also in `for`, `some` and `every`):
+  numbers convert between `xs:decimal`, `xs:float` and `xs:double`,
+  `xs:string` and `xs:anyURI` and the two binary types into each other, a
+  value to a derived type it is one of (`3.0` to `xs:integer`), arrays and
+  maps member by member, and a function may have fewer parameters than
+  the type asks for; choice types `(xs:integer | xs:string)` and
+  enumerations `enum("a", "b")`, also in `cast` and `castable`; and most
+  parameter types of the draft: `concat` and `remove` take several items
+  per argument, `string-length` and `normalize-space` any atomic value,
+  and the callbacks of `for-each`, `filter` and their like get the
+  position as one more argument. The parameter types of a function type
+  have to be the same (not only wider) for `instance of`. Still missing
   (XPST0017): the forms and parameters whose rules are new, for example
-  `round#3`, `map:get#3`, `path#2`, the options of `doc` or `parse-xml`,
-  and `flags` without `pattern` in `tokenize`. Its test suite is that of the
+  `round#3`, `map:get#3`, `path#2` and the options of `doc` or
+  `parse-xml`; `year-from-dateTime` and the like still take `xs:dateTime`
+  only, and `substring` and `subsequence` compute positions as
+  `xs:double`. Its test suite is that of the
   [QT4 community group](https://github.com/qt4cg/qt4tests), with a
   baseline too. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,

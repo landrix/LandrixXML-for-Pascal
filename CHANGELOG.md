@@ -21,6 +21,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constructors without an argument take the context item,
   `format-date#3`, `replace#2`, `concat#0` and the like exist, also as
   named references and for `function-lookup`.
+- XPath 4.0 (`xppXPath40` only): the coercion rules for arguments and
+  results, variables with a type in `let`, `for`, `some` and `every`
+  (`let $x as xs:double := 1`), choice types (`(xs:integer | xs:string)`)
+  and enumerations (`enum("a", "b")`), also in `cast` and `castable`, and
+  most parameter types of the draft: `concat(("a", "b"), 1)`,
+  `string-length(1234)`, `remove($s, (2, 4))`, callbacks of `for-each`,
+  `filter` and their like that take the position too.
+- `TLandrixXmlXPathTypeKind` has the values `xtkChoice` and `xtkEnum`, the
+  expression tree the node kind `xakCoerce`; both occur in the profile
+  `xppXPath40` only.
 
 ## Releases
 

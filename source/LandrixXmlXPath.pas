@@ -110,7 +110,9 @@ type
     xakVariable,      { Slot }
     xakContextItem,   { . }
     xakFunction,      { Op = function id (built-in) or -1 - user function index; Children = arguments }
-    xakLet,           { let (XPath 3.0): as for, last = return; Slots }
+    xakLet,           { let (XPath 3.0): as for, last = return; Slots;
+                        Op 1 = its binding is evaluated at once, used or
+                        not (the typed variable of a for, some or every) }
     xakInstanceOf,    { Children = operand; SequenceType }
     xakTreat,         { Children = operand; SequenceType }
     xakSimpleMap,     { E1 ! E2 ! ... (XPath 3.0): Children = the operands }
@@ -136,6 +138,11 @@ type
     xakLookup         { E?K (XPath 3.1): Children = E (an xakContextItem for the unary lookup ?K), then the key
                         expression (an xakString for a name, an xakInteger, the parenthesized expression);
                         Op 1: the wildcard "*", no key expression }
+    ,
+    xakCoerce         { the coercion rules of XPath 4.0 applied to a value: Children = the operand, then for an
+                        argument that may be empty the expression to take in place of the empty sequence;
+                        SequenceType; Text = what is converted, for messages; Op 1: the argument of a
+                        built-in function (not converted in XPath 1.0 compatibility mode) }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -194,12 +201,16 @@ type
     result. Occurrence: exactly one, ?, * and +. }
   TLandrixXmlXPathOccurrence = (xocOne, xocOptional, xocMany, xocOneOrMore);
   { item(), a kind test, an atomic type, empty-sequence(); of XPath 3.1
-    function(...), map(...) and array(...) }
-  TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty, xtkFunction, xtkMap, xtkArray);
+    function(...), map(...) and array(...); of XPath 4.0 (profile
+    xppXPath40) a choice of item types, (T | U), and enum("V"), one
+    string (an enumeration of several strings is a choice of these) }
+  TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty, xtkFunction, xtkMap, xtkArray,
+    xtkChoice, xtkEnum);
 
-  { The parts of a function, map or array type: of a function the
+  { The parts of a function, map, array or choice type: of a function the
     parameter types and the result type last, of a map the key and the
-    value type, of an array the member type. Immutable once built and
+    value type, of an array the member type, of a choice the alternatives
+    (never choices themselves). Immutable once built and
     shared by the copies of a sequence type; read them with
     LandrixXmlXPathTypePartCount and LandrixXmlXPathTypePart. }
   ILandrixXmlXPathTypeParts = interface
@@ -218,7 +229,7 @@ type
     { xtkNode }
     KindTest: TLandrixXmlXPathKindTest;
     { the name of element(N), attribute(N) and processing-instruction(N),
-      empty LocalName for any name }
+      empty LocalName for any name; xtkEnum: LocalName is the string }
     NamespaceUri: TLandrixXmlUtf8;
     LocalName: TLandrixXmlUtf8;
     { element(N, T) and attribute(N, T): the local name of T in the xs
@@ -232,8 +243,8 @@ type
     Occurrence: TLandrixXmlXPathOccurrence;
     { False: no "as", anything goes }
     Declared: Boolean;
-    { xtkFunction, xtkMap, xtkArray: the parts, nil for function(*),
-      map(*) and array(*) }
+    { xtkFunction, xtkMap, xtkArray, xtkChoice: the parts, nil for
+      function(*), map(*) and array(*) }
     Parts: ILandrixXmlXPathTypeParts;
   end;
 
@@ -698,7 +709,10 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
   arguments in Profile (False if there is none). The signatures of XPath
   4.0 are not in the list of all: for xppXPath40 FindSignature gives the
   parameter names of 4.0 and also finds the forms whose missing arguments
-  have a default; the types are still those of 3.1. }
+  have a default; the types are those of 4.0 too, but for the parameters
+  and results whose new types are not supported yet (records and options,
+  the arguments of year-from-dateTime and the like, document-node(name):
+  those of 3.1). }
 function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
@@ -726,6 +740,13 @@ function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType):
   part I (0-based; see ILandrixXmlXPathTypeParts). }
 function LandrixXmlXPathTypePartCount(const T: TLandrixXmlXPathSequenceType): Integer;
 function LandrixXmlXPathTypePart(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
+{ The function type T was read in the profile xppXPath40, where the
+  parameter types of a function that matches it are the same as T's (in
+  XPath 3.1 they may be more general) }
+function LandrixXmlXPathTypeInvariant(const T: TLandrixXmlXPathSequenceType): Boolean;
+{ T is an atomic type, an enumeration or a choice of only these (a
+  generalized atomic type of XPath 4.0) }
+function LandrixXmlXPathTypeIsAtomic(const T: TLandrixXmlXPathSequenceType): Boolean;
 
 implementation
 
@@ -768,12 +789,19 @@ type
     Name: string;
     Default: string;
     Focus: Boolean;
+    { the type where the argument is converted to it before the call (''
+      elsewhere: the type of the form), and the expression that stands for
+      the empty sequence then ('' if the function takes that) }
+    SequenceType: string;
+    Empty: string;
   end;
   TSignature40Row = record
     Required: Integer;
     Count: Integer;
     FirstParam: Integer;
     Variadic: Boolean;
+    { '' if it is that of the form }
+    ResultType: string;
   end;
 
 {$I LandrixXmlXPathSignatures.inc}
@@ -1132,9 +1160,8 @@ end;
 
 { Whether the default expression of parameter I of F can be the argument
   of the form Row: there is one that compiles so far (not the empty map
-  constructor without "map"), and the empty sequence only where the form
-  takes it (the forms are those of XPath 3.1: not the pattern of
-  fn:tokenize nor the description of fn:error). }
+  constructor without "map"), and the empty sequence only where the
+  parameter takes it. }
 function DefaultWorks(F: TLandrixXmlXPathFunctionId; Row, I: Integer): Boolean;
 var
   P: Integer;
@@ -1146,7 +1173,9 @@ begin
   begin
     if I >= Signatures[Row].Arity then
       I := Signatures[Row].Arity - 1;
-    T := SignatureParams[Signatures[Row].FirstParam + I].SequenceType;
+    T := Signature40Params[P].SequenceType;
+    if T = '' then
+      T := SignatureParams[Signatures[Row].FirstParam + I].SequenceType;
     Result := (T <> '') and ((T[Length(T)] = '?') or (T[Length(T)] = '*'));
   end;
 end;
@@ -1251,7 +1280,13 @@ begin
       SetLength(Signature.Params, Arity);
     end;
     for I := 0 to Integer(Length(Signature.Params)) - 1 do
+    begin
       Signature.Params[I].Name := Signature40Params[Param40(Id, I)].Name;
+      if Signature40Params[Param40(Id, I)].SequenceType <> '' then
+        Signature.Params[I].SequenceType := Signature40Params[Param40(Id, I)].SequenceType;
+    end;
+    if Signatures40[Ord(Id)].ResultType <> '' then
+      Signature.ResultType := Signatures40[Ord(Id)].ResultType;
     { the constructors: xs:int() takes the context item }
     I := Integer(Length(Signature.Params)) - 1;
     if (I >= 0) and (Signature40Params[Param40(Id, I)].Default = '.') then
@@ -1734,6 +1769,9 @@ type
     function ParseExprSingle: Integer;
     function ParseExprSingleCore: Integer;
     function ParseQuantified(Kind: TLandrixXmlXPathAstKind; const Keyword: TLandrixXmlUtf8): Integer;
+    function AddLocal(Node: Integer; const Key: TLandrixXmlUtf8): Integer;
+    function CoerceNode(Child: Integer; const T: TLandrixXmlXPathSequenceType; const What: TLandrixXmlUtf8): Integer;
+    procedure CoerceArguments(Node: Integer);
     function ParseIf: Integer;
     function ParseOr: Integer;
     function ParseAnd: Integer;
@@ -1780,6 +1818,8 @@ type
     function ParseSequenceType: TLandrixXmlXPathSequenceType;
     procedure ParseItemType(var T: TLandrixXmlXPathSequenceType);
     procedure ParseItemTypeCore(var T: TLandrixXmlXPathSequenceType);
+    procedure ParseChoice(var T: TLandrixXmlXPathSequenceType);
+    procedure ParseEnum(var T: TLandrixXmlXPathSequenceType);
     procedure ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseKindTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseSchemaTest;
@@ -2476,15 +2516,51 @@ begin
   Result := ParseOr;
 end;
 
+{ A new local variable Key (namespace URI, #0, local name) bound by
+  Node, in scope from here on; returns its slot }
+function TParser.AddLocal(Node: Integer; const Key: TLandrixXmlUtf8): Integer;
+begin
+  Result := FSlotCount;
+  Inc(FSlotCount);
+  SetLength(FNodes[Node].Slots, Length(FNodes[Node].Slots) + 1);
+  FNodes[Node].Slots[High(FNodes[Node].Slots)] := Result;
+  if FLocalCount = Length(FLocalNames) then
+  begin
+    SetLength(FLocalNames, 2 * FLocalCount + 4);
+    SetLength(FLocalSlots, 2 * FLocalCount + 4);
+  end;
+  FLocalNames[FLocalCount] := Key;
+  FLocalSlots[FLocalCount] := Result;
+  Inc(FLocalCount);
+end;
+
+{ The value of Child converted to T by the coercion rules of XPath 4.0
+  (section 3.4), What for messages }
+function TParser.CoerceNode(Child: Integer; const T: TLandrixXmlXPathSequenceType;
+  const What: TLandrixXmlUtf8): Integer;
+begin
+  Result := NewNode(xakCoerce, FNodes[Child].Position);
+  FNodes[Result].SequenceType := T;
+  FNodes[Result].Text := What;
+  AddChild(Result, Child);
+end;
+
 { for/some/every $a in E (, $b in E)* return|satisfies E; let $a := E
-  (, $b := E)* return E }
+  (, $b := E)* return E. In XPath 4.0 "as" and a type may follow each
+  variable: the value of let is converted to it; "for $a as T in E" is
+  "for $i in E return let $a as T := $i", so each item is converted by
+  itself, and the bindings after it belong to an expression of their own
+  within that let. }
 function TParser.ParseQuantified(Kind: TLandrixXmlXPathAstKind; const Keyword: TLandrixXmlUtf8): Integer;
 var
-  SavedLocals: Integer;
+  SavedLocals, Node, Inner, Item: Integer;
   Name, Uri, Local: TLandrixXmlUtf8;
-  Slot: Integer;
+  T: TLandrixXmlXPathSequenceType;
+  Typed: Boolean;
 begin
   Result := NewNode(Kind, FToken.Position);
+  { the expression the bindings go to }
+  Node := Result;
   SavedLocals := FLocalCount;
   Next;
   repeat
@@ -2493,6 +2569,12 @@ begin
     Name := FToken.Text;
     ResolveName(Name, FToken.Position, ndNone, Uri, Local);
     Next;
+    Typed := (FContext.Profile = xppXPath40) and IsName('as');
+    if Typed then
+    begin
+      Next;
+      T := ParseSequenceType;
+    end;
     if Kind = xakLet then
     begin
       if not IsSymbol(':=') then
@@ -2502,23 +2584,34 @@ begin
       Error('"in" was expected', FToken.Position);
     Next;
     { the binding expression does not see its own variable }
-    AddChild(Result, ParseExprSingle);
+    Item := ParseExprSingle;
+    if Typed and (Kind = xakLet) then
+      Item := CoerceNode(Item, T, 'the variable $' + Name);
+    AddChild(Node, Item);
     { for/some/every evaluate their bindings recursively, one level each }
-    if (Kind <> xakLet) and (Length(FNodes[Result].Children) > MaxTreeDepth) then
+    if (Kind <> xakLet) and (Length(FNodes[Node].Children) > MaxTreeDepth) then
       raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'more than ' + IntToStr(MaxTreeDepth) +
         ' bindings in one expression at offset ' + IntToStr(FNodes[Result].Position - 1), 0, 0);
-    Slot := FSlotCount;
-    Inc(FSlotCount);
-    SetLength(FNodes[Result].Slots, Length(FNodes[Result].Slots) + 1);
-    FNodes[Result].Slots[High(FNodes[Result].Slots)] := Slot;
-    if FLocalCount = Length(FLocalNames) then
+    if Typed and (Kind <> xakLet) then
     begin
-      SetLength(FLocalNames, 2 * FLocalCount + 4);
-      SetLength(FLocalSlots, 2 * FLocalCount + 4);
-    end;
-    FLocalNames[FLocalCount] := Uri + #0 + Local;
-    FLocalSlots[FLocalCount] := Slot;
-    Inc(FLocalCount);
+      { a variable without a name for the item, a let for the named one }
+      Item := NewNode(xakVariable, FNodes[Item].Position);
+      FNodes[Item].Slot := AddLocal(Node, #0);
+      Inner := NewNode(xakLet, FNodes[Item].Position);
+      FNodes[Inner].Op := 1;
+      AddChild(Inner, CoerceNode(Item, T, 'the variable $' + Name));
+      AddChild(Node, Inner);
+      AddLocal(Inner, Uri + #0 + Local);
+      Node := Inner;
+      if IsSymbol(',') then
+      begin
+        Inner := NewNode(Kind, FToken.Position);
+        AddChild(Node, Inner);
+        Node := Inner;
+      end;
+    end
+    else
+      AddLocal(Node, Uri + #0 + Local);
     if not IsSymbol(',') then
       Break;
     Next;
@@ -2526,7 +2619,7 @@ begin
   if not IsName(Keyword) then
     Error('"' + LandrixXmlUtf8ToString(Keyword) + '" was expected', FToken.Position);
   Next;
-  AddChild(Result, ParseExprSingle);
+  AddChild(Node, ParseExprSingle);
   FLocalCount := SavedLocals;
 end;
 
@@ -2842,15 +2935,55 @@ begin
   end;
 end;
 
+procedure InitSequenceType(out T: TLandrixXmlXPathSequenceType);
+begin
+  T.Kind := xtkAnyItem;
+  T.AtomicType := xikNone;
+  T.KindTest := xktAnyNode;
+  T.NamespaceUri := '';
+  T.LocalName := '';
+  T.ContentType := '';
+  T.Nilled := False;
+  T.ElementTest := False;
+  T.Occurrence := xocOne;
+  T.Declared := True;
+  T.Parts := nil;
+end;
+
 procedure TParser.ParseSingleType(Node: Integer);
 var
   Uri, Local: TLandrixXmlUtf8;
   Unknown: string;
+  T: TLandrixXmlXPathSequenceType;
+  Position: Integer;
 begin
   { an unknown type has an error code of its own since XPath 3.1 }
   Unknown := 'XQST0052';
   if FContext.Profile = xppXPath20 then
     Unknown := 'XPST0051';
+  InitSequenceType(T);
+  FNodes[Node].SequenceType := T;
+  { XPath 4.0 (section 4.19.2): also a choice of atomic types and an
+    enumeration: AtomicType stays xikNone, SequenceType has it }
+  if (FContext.Profile = xppXPath40) and
+    (IsSymbol('(') or (FToken.Kind = tkName) and (FToken.Text = 'enum') and NextIsSymbol('(')) then
+  begin
+    Position := FToken.Position;
+    ParseItemType(T);
+    if not LandrixXmlXPathTypeIsAtomic(T) or (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
+      ErrorCode('XPST0080', 'cannot cast to ' + LandrixXmlXPathSequenceTypeName(T), Position);
+    { a type in parentheses }
+    if T.Kind = xtkAtomic then
+      FNodes[Node].AtomicType := T.AtomicType
+    else
+      FNodes[Node].SequenceType := T;
+    if IsSymbol('?') then
+    begin
+      FNodes[Node].AllowEmpty := True;
+      Next;
+    end;
+    Exit;
+  end;
   if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) or
     (FContext.Profile <> xppXPath20) and NextIsSymbol('(') then
     Error('an atomic type name was expected', FToken.Position);
@@ -2876,26 +3009,13 @@ begin
   end;
 end;
 
-procedure InitSequenceType(out T: TLandrixXmlXPathSequenceType);
-begin
-  T.Kind := xtkAnyItem;
-  T.AtomicType := xikNone;
-  T.KindTest := xktAnyNode;
-  T.NamespaceUri := '';
-  T.LocalName := '';
-  T.ContentType := '';
-  T.Nilled := False;
-  T.ElementTest := False;
-  T.Occurrence := xocOne;
-  T.Declared := True;
-  T.Parts := nil;
-end;
-
 type
   { the parts of a compound type, filled while it is parsed }
   TTypeParts = class(TInterfacedObject, ILandrixXmlXPathTypeParts)
   public
     Types: array of TLandrixXmlXPathSequenceType;
+    { of a function type: read in XPath 4.0 (LandrixXmlXPathTypeInvariant) }
+    Invariant: Boolean;
     function Count: Integer;
     function GetObject: TObject;
     procedure Add(const T: TLandrixXmlXPathSequenceType);
@@ -2930,6 +3050,22 @@ begin
   if (I < 0) or (I >= LandrixXmlXPathTypePartCount(T)) or not (T.Parts.GetObject is TTypeParts) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'type part ' + IntToStr(I) + ' does not exist');
   Result := TTypeParts(T.Parts.GetObject).Types[I];
+end;
+
+function LandrixXmlXPathTypeInvariant(const T: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := (T.Parts <> nil) and (T.Parts.GetObject is TTypeParts) and TTypeParts(T.Parts.GetObject).Invariant;
+end;
+
+function LandrixXmlXPathTypeIsAtomic(const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  I: Integer;
+begin
+  Result := T.Kind in [xtkAtomic, xtkEnum, xtkChoice];
+  if T.Kind = xtkChoice then
+    for I := 0 to LandrixXmlXPathTypePartCount(T) - 1 do
+      if not (LandrixXmlXPathTypePart(T, I).Kind in [xtkAtomic, xtkEnum]) then
+        Result := False;
 end;
 
 const
@@ -3003,6 +3139,8 @@ begin
   begin
     Next;
     ParseItemType(T);
+    if IsSymbol('|') and (FContext.Profile = xppXPath40) then
+      ParseChoice(T);
     Expect(')');
     Exit;
   end;
@@ -3020,6 +3158,8 @@ begin
     end
     else if ((Name = 'function') or (Name = 'map') or (Name = 'array')) and (FContext.Profile <> xppXPath20) then
       ParseCompoundTest(T)
+    else if (Name = 'enum') and (FContext.Profile = xppXPath40) then
+      ParseEnum(T)
     else
     begin
       T.Kind := xtkNode;
@@ -3043,12 +3183,79 @@ begin
   end;
 end;
 
+{ T, or the alternatives of a choice T, added to a choice }
+procedure AddAlternatives(Parts: TTypeParts; const T: TLandrixXmlXPathSequenceType);
+var
+  I: Integer;
+begin
+  if T.Kind = xtkChoice then
+    for I := 0 to LandrixXmlXPathTypePartCount(T) - 1 do
+      Parts.Add(LandrixXmlXPathTypePart(T, I))
+  else
+    Parts.Add(T);
+end;
+
+{ (T | U | ...) of XPath 4.0 (section 3.2.5) at the first "|", T read }
+procedure TParser.ParseChoice(var T: TLandrixXmlXPathSequenceType);
+var
+  Parts: TTypeParts;
+  Choice, Part: TLandrixXmlXPathSequenceType;
+begin
+  InitSequenceType(Choice);
+  Choice.Kind := xtkChoice;
+  Parts := TTypeParts.Create;
+  { from here the record owns it }
+  Choice.Parts := Parts;
+  AddAlternatives(Parts, T);
+  while IsSymbol('|') do
+  begin
+    Next;
+    InitSequenceType(Part);
+    ParseItemType(Part);
+    AddAlternatives(Parts, Part);
+  end;
+  T := Choice;
+end;
+
+{ enum("A", "B", ...) of XPath 4.0 (section 3.2.6) at the current token
+  (its name; "(" follows): with one string that string, else a choice }
+procedure TParser.ParseEnum(var T: TLandrixXmlXPathSequenceType);
+var
+  Parts: TTypeParts;
+  Choice, Part: TLandrixXmlXPathSequenceType;
+begin
+  InitSequenceType(Choice);
+  Choice.Kind := xtkChoice;
+  Parts := TTypeParts.Create;
+  Choice.Parts := Parts;
+  Next;
+  Expect('(');
+  repeat
+    if FToken.Kind <> tkString then
+      Error('a string literal was expected', FToken.Position);
+    InitSequenceType(Part);
+    Part.Kind := xtkEnum;
+    Part.LocalName := FToken.Text;
+    Parts.Add(Part);
+    Next;
+    if not IsSymbol(',') then
+      Break;
+    Next;
+  until False;
+  Expect(')');
+  if Parts.Count = 1 then
+    T := Part
+  else
+    T := Choice;
+end;
+
 { function(*), function(T, ...) as R, map(*), map(K, V), array(*),
   array(T) at the current token (its name; "(" follows). }
 procedure TParser.ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
 var
   Parts: TTypeParts;
   Key: TLandrixXmlXPathSequenceType;
+  Position: Integer;
 begin
   if FToken.Text = 'function' then
     T.Kind := xtkFunction
@@ -3067,6 +3274,7 @@ begin
   Parts := TTypeParts.Create;
   { from here the record owns it }
   T.Parts := Parts;
+  Parts.Invariant := (T.Kind = xtkFunction) and (FContext.Profile = xppXPath40);
   case T.Kind of
     xtkFunction:
       begin
@@ -3085,11 +3293,16 @@ begin
       end;
     xtkMap:
       begin
-        { the key: an atomic type, no occurrence indicator }
-        if (FToken.Kind <> tkName) or NextIsSymbol('(') then
+        { the key: an atomic type (in XPath 4.0 also an enumeration or a
+          choice of atomic types), no occurrence indicator }
+        if (FContext.Profile <> xppXPath40) and ((FToken.Kind <> tkName) or NextIsSymbol('(')) then
           Error('an atomic type name was expected', FToken.Position);
         InitSequenceType(Key);
+        Position := FToken.Position;
         ParseItemType(Key);
+        if not LandrixXmlXPathTypeIsAtomic(Key) then
+          ErrorCode('XPST0152', 'the key type of a map must be atomic, not ' +
+            LandrixXmlXPathSequenceTypeName(Key), Position);
         Parts.Add(Key);
         Expect(',');
         Parts.Add(ParseSequenceType);
@@ -4112,6 +4325,58 @@ begin
   Result := Integer(Length(FNodes[Node].Children));
 end;
 
+{ Whether the literal Node is of the type Text of a parameter, so that
+  there is nothing to convert }
+function LiteralFits(const Node: TLandrixXmlXPathAstNode; const Text: string): Boolean;
+
+  function StartsWith(const S: string): Boolean;
+  begin
+    Result := Copy(Text, 1, Length(S)) = S;
+  end;
+
+begin
+  case Node.Kind of
+    xakString: Result := StartsWith('xs:string') or StartsWith('xs:anyAtomicType');
+    xakInteger: Result := StartsWith('xs:integer') or StartsWith('xs:numeric') or StartsWith('xs:anyAtomicType');
+  else
+    Result := False;
+  end;
+end;
+
+{ The arguments of Node, the call of a built-in function in XPath 4.0
+  (kind xakFunction): each one whose parameter has a type in
+  Signature40Params is converted to it by a node of its own, with the
+  default expression for the empty sequence where the function (that of
+  XPath 3.1) does not take it. }
+procedure TParser.CoerceArguments(Node: Integer);
+var
+  I, P, N: Integer;
+  Id: TLandrixXmlXPathFunctionId;
+  Context: TLandrixXmlXPathStaticContext;
+begin
+  Id := TLandrixXmlXPathFunctionId(FNodes[Node].Op);
+  for I := 0 to Integer(High(FNodes[Node].Children)) do
+  begin
+    P := Param40(Id, I);
+    if (P < 0) or (Signature40Params[P].SequenceType = '') or
+      LiteralFits(FNodes[FNodes[Node].Children[I]], Signature40Params[P].SequenceType) then
+      Continue;
+    Context := TLandrixXmlXPathStaticContext.Create;
+    try
+      Context.Profile := xppXPath40;
+      N := CoerceNode(FNodes[Node].Children[I], LandrixXmlXPathParseSequenceType(
+        LandrixXmlStringToUtf8(Signature40Params[P].SequenceType), Context),
+        LandrixXmlStringToUtf8(LandrixXmlXPathFunctionName(Id) + '()'));
+    finally
+      Context.Free;
+    end;
+    FNodes[N].Op := 1;
+    FNodes[Node].Children[I] := N;
+    if Signature40Params[P].Empty <> '' then
+      AddChild(N, ParseDefault(Signature40Params[P].Empty, FNodes[N].Position));
+  end;
+end;
+
 { The names XPath 3.1 reserves (appendix A.3): unprefixed, they name no
   function. }
 function IsReservedFunctionName(const Name: TLandrixXmlUtf8): Boolean;
@@ -4232,6 +4497,8 @@ begin
         keeps no value of the call (a reference to it is no call) }
       if xfpNondeterministic in Signatures[Row].Properties then
         FNodes[Result].FunctionFlags := [xffVolatile];
+      if FContext.Profile = xppXPath40 then
+        CoerceArguments(Result);
       if Functions[Id].Xs then
         FNodes[Result].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
       if Id = xfnFunctionLookup then
@@ -4628,6 +4895,20 @@ begin
       else
         Result := 'node()';
       end;
+    xtkEnum:
+      Result := 'enum("' + StringReplace(LandrixXmlUtf8ToString(T.LocalName), '"', '""', [rfReplaceAll]) + '")';
+    xtkChoice:
+      begin
+        Result := '(';
+        N := LandrixXmlXPathTypePartCount(T);
+        for I := 0 to N - 1 do
+        begin
+          if I > 0 then
+            Result := Result + ' | ';
+          Result := Result + LandrixXmlXPathSequenceTypeName(LandrixXmlXPathTypePart(T, I));
+        end;
+        Result := Result + ')';
+      end;
     xtkFunction, xtkMap, xtkArray:
       begin
         case T.Kind of
@@ -4787,7 +5068,7 @@ begin
     C.FNodes[I].Slot := I - 1;
     C.FNodes[0].Children[I - 1] := I;
   end;
-  if Arity < Signatures[Row].Arity then
+  if Profile = xppXPath40 then
   begin
     Base := 0;
     P := TParser.Create('', nil);
@@ -4797,6 +5078,7 @@ begin
       P.FCount := Arity + 1;
       for I := Arity to Signatures[Row].Arity - 1 do
         P.AddChild(0, P.ParseDefault(Signature40Params[Param40(Id, I)].Default, 1));
+      P.CoerceArguments(0);
       C.FNodes := Copy(P.FNodes, 0, P.FCount);
     finally
       P.Free;

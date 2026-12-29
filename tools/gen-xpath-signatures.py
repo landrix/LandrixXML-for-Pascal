@@ -72,6 +72,33 @@ DEFAULTS_40 = {
 # the XSLT functions (XSLT 4.0, draft of the same day): [(name, default)]
 EXTRA_40 = {("fn", "current"): [], ("fn", "document"): [("uri-sequence", None), ("options", "map{}")]}
 
+# Parameter types of the draft that the library does not have yet: the type
+# to take instead, None for that of the form of XPath 3.1
+DATE_40 = ("year-from-dateTime", "month-from-dateTime", "day-from-dateTime", "hours-from-dateTime",
+           "minutes-from-dateTime", "seconds-from-dateTime", "timezone-from-dateTime")
+TYPES_40 = {("fn", name, "value"): None for name in DATE_40}
+TYPES_40.update({
+    ("fn", "compare", "value1"): None, ("fn", "compare", "value2"): None,
+    ("fn", "deep-equal", "options"): "xs:string?", ("fn", "format-number", "options"): None,
+    ("fn", "parse-xml", "value"): None, ("fn", "parse-xml-fragment", "value"): None,
+    ("fn", "replace", "replacement"): "xs:string?", ("fn", "serialize", "options"): None,
+    ("fn", "unparsed-text", "options"): None, ("fn", "unparsed-text-lines", "options"): None,
+    ("fn", "unparsed-text-available", "options"): None,
+    ("fn", "collection", "source"): None, ("fn", "uri-collection", "source"): None,
+})
+RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml"), ("fn", "json-to-xml"), ("fn", "error"),
+              ("fn", "random-number-generator")}
+# What stands for the empty sequence where the functions, written for XPath
+# 3.1, do not take it and the draft does not name a default for it; None: the
+# function takes it
+EMPTY_40 = {
+    ("fn", "deep-equal", "options"): "fn:default-collation()",
+    ("fn", "substring", "length"): "xs:double('INF')", ("fn", "subsequence", "length"): "xs:double('INF')",
+    ("fn", "error", "description"): "'error() was called'", ("fn", "trace", "label"): '""',
+    ("fn", "error", "code"): None, ("fn", "tokenize", "pattern"): None, ("fn", "resolve-uri", "base"): None,
+    ("fn", "remove", "positions"): None, ("array", "subarray", "length"): None,
+}
+
 PROFILES = ("xppXPath20", "xppSaxon")
 # catalog property -> TLandrixXmlXPathFunctionProperty; the others
 # (deterministic, context-independent, focus-independent, special-streaming-rules)
@@ -357,7 +384,8 @@ def context_defaults(rows):
 
 
 def read_catalog_40(root):
-    """{(prefix, name): ([(parameter, default or None)], required, variadic)}.
+    """{(prefix, name): ([(parameter, default or None)], required, variadic,
+    {parameter: (type, default for the empty sequence)}, result type)}.
     A function with two prototypes (array:get) has the parameters of the
     longer one; those the shorter one does not have are optional, but have
     no default expression."""
@@ -380,23 +408,76 @@ def read_catalog_40(root):
             required += 1
         if any(d is None for _, d in protos[0][required:]):
             fail("%s:%s: a required parameter after an optional one" % key)
-        result[key] = (params, required, "variadic" in properties)
+        proto = max(f.findall(FOS + "signatures/" + FOS + "proto"), key=lambda p: len(p.findall(FOS + "arg")))
+        types = {a.get("name"): (a.get("type"), a.get("default") if a.get("note") == "default-on-empty" else None)
+                 for a in proto.findall(FOS + "arg")}
+        result[key] = (params, required, "variadic" in properties, types, proto.get("return-type"))
     return result
 
 
+def plain_type(text):
+    """A sequence type of the draft as the library reads it: no names of the
+    parameters of function types, node() for xnode() (there are no others)."""
+    if text is None:
+        return None
+    text = re.sub(r"\$[\w-]+ as ", "", " ".join(text.split()))
+    return re.sub(r"\bfn\(", "function(", text).replace("xnode()", "node()")
+
+
+def takes_empty(text):
+    # the indicator at the end of a function type is that of its result
+    return text.endswith(("?", "*")) and not text.startswith("function(")
+
+
+def types_40(key, params, types, result_type, forms):
+    """({parameter: (type, expression for the empty sequence)}, result type)
+    where they differ from those of the forms of XPath 3.1. Parameters of
+    whole numbers are converted too: in XPath 4.0 they take 1.0."""
+    result = {}
+    for i, (name, _) in enumerate(params):
+        if name not in types:
+            continue
+        before = {" ".join(f["types"][min(i, a - 1)].split()) for a, f in forms if a > i or f["variadic"] and a}
+        t, on_empty = types[name]
+        t = plain_type(t)
+        if not before or before == {t} and not t.startswith("xs:integer"):
+            continue
+        place = key + (name,)
+        if place in TYPES_40:
+            t = TYPES_40[place]
+        if t is None:
+            continue
+        empty = ""
+        if takes_empty(t) and not all(takes_empty(b) for b in before):
+            if place in EMPTY_40:
+                empty = EMPTY_40[place] or ""
+            elif on_empty is not None:
+                empty = "map{}" if on_empty == "{}" else on_empty
+            else:
+                fail("%s:%s: no expression for the empty sequence as $%s" % place)
+        result[name] = (t, empty)
+    changed = ""
+    if result_type is not None and key not in RESULTS_40:
+        t = plain_type(result_type)
+        if any(t != " ".join(f["result"].split()) for _, f in forms):
+            changed = t
+    return result, changed
+
+
 def rows_40(functions, catalog, rows):
-    """[(identifier, prefix:name, params, required, variadic)] in the order
-    of the enumeration; every form of XPath 3.1 must fit."""
+    """[(identifier, prefix:name, params, required, variadic, types, result
+    type)] in the order of the enumeration; every form of XPath 3.1 must fit."""
     result = []
     for ident, prefix, name in functions:
         key = (prefix, name)
+        types, result_type = {}, None
         if prefix == "xs":
             params, required, variadic = [("value", ".")], 0, False
         elif key in EXTRA_40:
             params, variadic = EXTRA_40[key], False
             required = sum(1 for _, d in params if d is None)
         elif key in catalog:
-            params, required, variadic = catalog[key]
+            params, required, variadic, types, result_type = catalog[key]
         else:
             fail("%s:%s is not in the 4.0 catalog" % key)
         for _, default in params:
@@ -408,7 +489,9 @@ def rows_40(functions, catalog, rows):
                 fail("%s:%s#%d of XPath 3.1 does not fit the 4.0 signature" % (prefix, name, arity))
         if len({n for n, _ in params}) != len(params):
             fail("%s:%s: two parameters of one name" % key)
-        result.append((ident, prefix + ":" + name, params, required, variadic))
+        forms = [(a, f) for i, a, f in rows if i == ident and "xppSaxon" in f["profiles"]]
+        types, result_type = types_40(key, params, types, result_type, forms)
+        result.append((ident, prefix + ":" + name, params, required, variadic, types, result_type))
     return result
 
 
@@ -536,7 +619,11 @@ def table_40(rows):
     out.append("  Signature40Params from FirstParam on, Count of them, the first")
     out.append("  Required of them without a default; Default is the default expression")
     out.append("  ('' for an optional parameter: the draft gives a second signature")
-    out.append("  instead), Focus whether its value depends on the focus. A variadic")
+    out.append("  instead), Focus whether its value depends on the focus. SequenceType")
+    out.append("  is the type an argument is converted to before the call ('': the type")
+    out.append("  of the form of XPath 3.1, nothing to do), Empty the expression that")
+    out.append("  stands for the empty sequence where the function does not take it;")
+    out.append("  ResultType '' is that of the form. A variadic")
     out.append("  function takes any number of its last parameter. Source: the function")
     out.append("  catalog of XPath and XQuery Functions and Operators 4.0, draft of 16")
     out.append("  December 2026 (" + CATALOG_40_URL.replace("function-catalog.xml", ""))
@@ -548,14 +635,16 @@ def table_40(rows):
     out.append("  Signature40Count = %d;" % len(rows))
     out.append("  Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (")
     params = []
-    for n, (_, name, ps, required, variadic) in enumerate(rows):
+    for n, (_, name, ps, required, variadic, types, result_type) in enumerate(rows):
         out.append("    { %s }" % name)
-        out.extend(wrap_row("(Required: %d; Count: %d; FirstParam: %d; Variadic: %s)%s"
+        out.extend(wrap_row("(Required: %d; Count: %d; FirstParam: %d; Variadic: %s; ResultType: %s)%s"
                             % (required, len(ps), len(params), "True" if variadic else "False",
+                               literal(result_type),
                                "," if n < len(rows) - 1 else "")))
         for pname, default in ps:
-            params.append("(Name: %s; Default: %s; Focus: %s)"
-                          % (literal(pname), literal(default or ""), DEFAULTS_40.get(default, False)))
+            params.append("(Name: %s; Default: %s; Focus: %s; SequenceType: %s; Empty: %s)"
+                          % ((literal(pname), literal(default or ""), DEFAULTS_40.get(default, False))
+                             + tuple(literal(t) for t in types.get(pname, ("", "")))))
     out.append("  );")
     out.append("")
     out.append("  Signature40ParamCount = %d;" % len(params))
