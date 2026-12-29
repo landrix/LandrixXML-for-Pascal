@@ -30,12 +30,18 @@ type
     json-to-xml only, jdUseLast: of the others only) }
   TJsonDuplicates = (jdReject, jdUseFirst, jdUseLast, jdRetain);
 
+  { the option number-format of XPath 4.0 }
+  TJsonNumbers = (jnDouble, jnDecimal, jnAdaptive);
+
   TJsonOptions = record
     Liberal: Boolean;
     Escape: Boolean;
     Duplicates: TJsonDuplicates;
     HasFallback: Boolean;
     Fallback: TLandrixXmlXPathItem;
+    Numbers: TJsonNumbers;
+    { the value of null }
+    Null: TLandrixXmlXPathSequence;
   end;
 
 const
@@ -716,7 +722,10 @@ end;
   the expression). The
   elements are built while the text is read; a duplicate key is found
   when the key is read: reject raises FOJS0003, use-first skips the
-  entry, retain (the default) keeps it. }
+  entry, retain (the default) keeps it.
+  XPath 4.0 (F&O 4.0 sections 17.4.5 and 17.4.7): the fallback function may
+  return any atomic value, the options number-format and null, and an
+  option of another name is XPTY0004. }
 function TLandrixXmlXPathEvaluator.ParseJson(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
   const Name: string; ToXml: Boolean): TLandrixXmlXPathSequence;
 var
@@ -819,7 +828,10 @@ var
       SetLength(Args, 1);
       Args[0] := LandrixXmlXPathStringItem(BufText(E));
       R := CallFunctionItem(O.Fallback, Args);
-      { the coerced function returns one xs:string }
+      { the coerced function returns one xs:string, in XPath 4.0 one
+        atomic value }
+      if Xp40 then
+        R.Items[0].Text := StringOf(R.Items[0]);
       BufAdd(Buf, PAnsiChar(R.Items[0].Text), TextLen(R.Items[0].Text));
     end
     else
@@ -1138,6 +1150,23 @@ var
     Inc(P, Length(Word));
   end;
 
+  { a number for the option number-format decimal or adaptive: without an
+    exponent an xs:integer or an xs:decimal, with one an xs:double
+    (adaptive) or that as xs:decimal }
+  function DecimalNumber(const NumberText: TLandrixXmlUtf8; const D: TLandrixXmlDouble): TLandrixXmlXPathItem;
+  begin
+    if ContainsByte(NumberText, 'e') or ContainsByte(NumberText, 'E') then
+    begin
+      Result := DoubleItem(D);
+      if O.Numbers = jnDecimal then
+        Result := CastTo(Result, xikDecimal, False);
+      Exit;
+    end;
+    Result := CastTo(StringItem(xikString, NumberText), xikDecimal, False);
+    if LandrixXmlDecimalCompare(ItemDecimal(Result), LandrixXmlDecimalRound(ItemDecimal(Result), 0, xdrDown)) = 0 then
+      Result := IntegerItem(ItemDecimal(Result));
+  end;
+
   procedure ReadNumber;
   var
     Start, IntStart, IntDigits, FracDigits, ExpStart: Integer;
@@ -1192,8 +1221,10 @@ var
       SyntaxError('an invalid number');
     if ToXml then
       ScalarElement('number', NumberText)
+    else if O.Numbers = jnDouble then
+      Value := SingleSeq(DoubleItem(D))
     else
-      Value := SingleSeq(DoubleItem(D));
+      Value := SingleSeq(DecimalNumber(NumberText, D));
   end;
 
   { The options of parse-json and json-doc (F&O 3.1 section 17.5.1): a
@@ -1209,7 +1240,10 @@ var
     M: TMapValue;
     V: TLandrixXmlXPathSequence;
     Value: TLandrixXmlUtf8;
+    Fields: TLandrixXmlXPathSequences;
   begin
+    O.Numbers := jnDouble;
+    O.Null := LandrixXmlXPathEmpty;
     O.Liberal := False;
     O.Escape := False;
     if ToXml then
@@ -1221,6 +1255,22 @@ var
     if Options.Count = 0 then
       Exit;
     CheckContainer(Options.Items[0]);
+    if Xp40 and ToXml then
+      ReadRecord40(Options.Items[0], ['!liberal', '!duplicates', '!escape', 'fallback', '!validate'], True, Name,
+        Fields)
+    else if Xp40 then
+    begin
+      ReadRecord40(Options.Items[0], ['!liberal', '!duplicates', '!escape', 'fallback', '!number-format', 'null'],
+        True, Name, Fields);
+      Value := OptionText40(Fields[4], ['double', 'decimal', 'adaptive'], 'number-format', Name);
+      if Value = 'decimal' then
+        O.Numbers := jnDecimal
+      else if Value = 'adaptive' then
+        O.Numbers := jnAdaptive;
+      O.Null := Fields[5];
+      if O.Null.Count > 1 then
+        Fail('XPTY0004', Name + ': the option null has more than one item');
+    end;
     M := ItemMap(Options.Items[0]);
     if M.Get(StringItem(xikString, 'duplicates'), V) then
     begin
@@ -1242,9 +1292,12 @@ var
       O.Liberal := ItemBoolean(ConvertTo(V, OptionBooleanType, Name, False).Items[0]);
     if M.Get(StringItem(xikString, 'escape'), V) then
       O.Escape := ItemBoolean(ConvertTo(V, OptionBooleanType, Name, False).Items[0]);
-    if M.Get(StringItem(xikString, 'fallback'), V) then
+    if M.Get(StringItem(xikString, 'fallback'), V) and ((V.Count > 0) or not Xp40) then
     begin
-      V := ConvertTo(V, ParsedType('function(xs:string) as xs:string'), Name, False);
+      if Xp40 then
+        V := ConvertTo(V, ParsedType('function(xs:string) as xs:anyAtomicType'), Name, False)
+      else
+        V := ConvertTo(V, ParsedType('function(xs:string) as xs:string'), Name, False);
       O.Fallback := V.Items[0];
       O.HasFallback := True;
     end;
@@ -1347,7 +1400,7 @@ begin
               Keyword('null');
               if ToXml then
                 ScalarElement('null', '');
-              Value := LandrixXmlXPathEmpty;
+              Value := O.Null;
             end;
           '-', '0' .. '9':
             ReadNumber;
@@ -1515,9 +1568,10 @@ end;
   a backslash is written as \\. Quotation mark, backspace, form feed,
   newline, carriage return and tab are written as \" \b \f \n \r \t, the
   other characters U+0001 to U+001F and U+007F to U+009F as \uXXXX, the
-  solidus as \/ (as Saxon and the test suite; F&O 3.1 names it for
+  solidus with Solidus as \/ (as Saxon and the test suite; F&O 3.1 names it for
   escaped strings only); every other character as it is. }
-procedure JsonString(var B: TTextBuffer; const Text: TLandrixXmlUtf8; Escaped: Boolean; const Name: string);
+procedure JsonString(var B: TTextBuffer; const Text: TLandrixXmlUtf8; Escaped, Solidus: Boolean;
+  const Name: string);
 var
   S: PAnsiChar;
   Len, P, Start, N: Integer;
@@ -1558,7 +1612,13 @@ begin
       '"':
         Two('"');
       '/':
-        Two('/');
+        if Solidus then
+          Two('/')
+        else
+        begin
+          Inc(P);
+          Continue;
+        end;
       #8:
         Two('b');
       #12:
@@ -1672,6 +1732,40 @@ begin
   Result := BufText(B);
 end;
 
+{ XPath 4.0: the xs:double S (finite, white space around it allowed) as a
+  JSON number: without "+" and leading zeros, with a digit on both sides
+  of the decimal point }
+function JsonNumberKept(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  First, Last, Dot: Integer;
+  Sign: TLandrixXmlUtf8;
+begin
+  First := 1;
+  Last := Length(S);
+  while (First < Last) and (S[First] <= ' ') do
+    Inc(First);
+  while (Last > First) and (S[Last] <= ' ') do
+    Dec(Last);
+  Sign := '';
+  if (S[First] = '-') or (S[First] = '+') then
+  begin
+    if S[First] = '-' then
+      Sign := '-';
+    Inc(First);
+  end;
+  while (First < Last) and (S[First] = '0') and (S[First + 1] in ['0'..'9']) do
+    Inc(First);
+  Result := Copy(S, First, Last - First + 1);
+  if Result[1] = '.' then
+    Result := '0' + Result;
+  Dot := 1;
+  while (Dot <= Length(Result)) and (Result[Dot] <> '.') do
+    Inc(Dot);
+  if (Dot <= Length(Result)) and ((Dot = Length(Result)) or not (Result[Dot + 1] in ['0'..'9'])) then
+    Insert('0', Result, Dot + 1);
+  Result := Sign + Result;
+end;
+
 { fn:xml-to-json (F&O 3.1 section 17.5.4): Node (a document node with
   one element child and no text child, or an element) in the XML
   representation of JSON as JSON text. The nodes are read once in
@@ -1688,16 +1782,20 @@ end;
   map with the same key attribute (the constraint unique-key-2 of the
   schema). indent true() writes white space as
   Saxon does: each map and array on a new line indented by its depth,
-  members after the first on new lines, " : " after keys. }
+  members after the first on new lines, " : " after keys.
+  XPath 4.0: a number as it is written, but for what JSON does not have
+  (JsonNumberKept), the option escape-solidus, and an option of another
+  name is XPTY0004. }
 function TLandrixXmlXPathEvaluator.XmlToJson(Node: Integer; const Options: TLandrixXmlXPathSequence;
   const Name: string): TLandrixXmlXPathSequence;
 var
-  Indent: Boolean;
+  Indent, Solidus: Boolean;
   Tree: TLandrixXmlXPathTree;
   Base, Root, E, I, Depth, K: Integer;
   Output, Value: TTextBuffer;
   M: TMapValue;
   V: TLandrixXmlXPathSequence;
+  Fields: TLandrixXmlXPathSequences;
   { per open map or array: the last node of its subtree, 1 for an array
     or 2 for a map, whether a member was written, the normalized keys of
     a map, the key attributes of a map in a map (nil for others) }
@@ -1862,7 +1960,7 @@ var
       if (RawSets[Depth - 1] <> nil) and
         not TMapBuilder(RawSets[Depth - 1]).Add(StringItem(xikString, Key), LandrixXmlXPathEmpty, False) then
         Invalid('the key attribute "' + LandrixXmlEscapeForMessage(Key, 60) + '" occurs twice in a map in a map');
-      JsonString(Output, Key, EscapedKey, Name);
+      JsonString(Output, Key, EscapedKey, Solidus, Name);
       if Indent then
         BufAdd(Output, ' : ', 3)
       else
@@ -1899,13 +1997,16 @@ var
       if Value.Len >= MaxInt then
         TextTooLarge;
       if Local = 'string' then
-        JsonString(Output, BufText(Value), Escaped, Name)
+        JsonString(Output, BufText(Value), Escaped, Solidus, Name)
       else if Local = 'number' then
       begin
         if not LandrixXmlDoubleTryParse(BufText(Value), D) or LandrixXmlDoubleIsNaN(D) or
           LandrixXmlDoubleIsInfinite(D) then
           Invalid('the number "' + LandrixXmlEscapeForMessage(BufText(Value), 60) + '" is no finite xs:double');
-        Key := LandrixXmlDoubleFormat(D);
+        if Xp40 then
+          Key := JsonNumberKept(BufText(Value))
+        else
+          Key := LandrixXmlDoubleFormat(D);
         BufAdd(Output, PAnsiChar(Key), Integer(Length(Key)));
       end
       else if Local = 'boolean' then
@@ -1925,9 +2026,16 @@ var
 begin
   Result := LandrixXmlXPathEmpty;
   Indent := False;
+  Solidus := True;
   if Options.Count > 0 then
   begin
     CheckContainer(Options.Items[0]);
+    if Xp40 then
+    begin
+      ReadRecord40(Options.Items[0], ['!indent', '!escape-solidus'], True, Name, Fields);
+      if Fields[1].Count > 0 then
+        Solidus := ItemBoolean(ConvertTo(Fields[1], OptionBooleanType, Name, False).Items[0]);
+    end;
     M := ItemMap(Options.Items[0]);
     if M.Get(StringItem(xikString, 'indent'), V) then
       Indent := ItemBoolean(ConvertTo(V, OptionBooleanType, Name, False).Items[0]);
@@ -2563,6 +2671,10 @@ var
     end
     else if IsNumeric(Item.Kind) then
       Put(ItemString(Item))
+    { XPath 4.0: the xs:QName fn:null stands for null }
+    else if Xp40 and (Item.Kind = xikQName) and (ItemQName(Item).LocalName = 'null') and
+      (ItemQName(Item).NamespaceUri = LandrixXmlXPathFunctionNamespace) then
+      Put('null')
     else
       PutString(ItemString(Item));
   end;

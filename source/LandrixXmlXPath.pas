@@ -750,12 +750,12 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
   TLandrixXmlXPathFunctionId), and the form of Id that takes Arity
   arguments in Profile (False if there is none). Of XPath 4.0 the list of
   all has the functions that are new there, each in its longest form, and
-  not the new signatures of the others: for xppXPath40 FindSignature gives
+  the longer forms of round, path, map:get and array:get, but not the
+  other new signatures: for xppXPath40 FindSignature gives
   the parameter names of 4.0 and also finds the forms whose missing arguments
   have a default; the types are those of 4.0 too, but for the parameters
   and results whose new types are not supported yet (records and options,
-  the arguments of year-from-dateTime and the like, document-node(name):
-  those of 3.1). }
+  document-node(name): those of 3.1). }
 function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
@@ -1438,6 +1438,9 @@ begin
       Signature.Params[I].Name := Signature40Params[Param40(Id, I)].Name;
       if Signature40Params[Param40(Id, I)].SequenceType <> '' then
         Signature.Params[I].SequenceType := Signature40Params[Param40(Id, I)].SequenceType;
+      { fn:replace takes a function in XPath 4.0 only }
+      if Pos('function(', Signature.Params[I].SequenceType) > 0 then
+        Include(Signature.Properties, xfpHigherOrder);
     end;
     if Signatures40[Ord(Id)].ResultType <> '' then
       Signature.ResultType := Signatures40[Ord(Id)].ResultType;
@@ -5499,7 +5502,7 @@ function LiteralFits(const Node: TLandrixXmlXPathAstNode; const Text: string): B
 
 begin
   case Node.Kind of
-    xakString: Result := StartsWith('xs:string') or StartsWith('xs:anyAtomicType');
+    xakString: Result := StartsWith('xs:string') or StartsWith('(xs:string |') or StartsWith('xs:anyAtomicType');
     xakInteger: Result := StartsWith('xs:integer') or StartsWith('xs:numeric') or StartsWith('xs:anyAtomicType');
   else
     Result := False;
@@ -5610,8 +5613,7 @@ end;
 
 { The sequence of fn:generate may have no end (F&O 4.0: a processor is
   expected to stop at least in simple cases). These are the filters [N]
-  and [M to N] (a predicate cannot give several numbers yet, only one, as
-  [2 to 2]), with integer literals, fn:head, fn:subsequence and fn:slice
+  and [M to N] with integer literals, fn:head, fn:subsequence and fn:slice
   with literals, fn:take-while and fn:starts-with-subsequence: Node, just
   made, or an xakDemand in its place; for the last two functions the Slot
   of Node is the call of fn:generate. }

@@ -1089,6 +1089,8 @@ var
   Value, Picture, FormatName, Language, Calendar: TLandrixXmlUtf8;
   Scale: Integer;
   DF: TXPathDecimalFormat;
+  Options: TLandrixXmlXPathSequence;
+  HasOptions: Boolean;
 
   { argument K atomized: at most one item (XPath 1.0 compatibility mode:
     the first) }
@@ -1165,12 +1167,12 @@ begin
     { an empty value: '', the picture checked only when it is a literal
       (Saxon checks that when compiling) }
     if HasValue then
-      Value := XPathFormatInteger(Value, Picture)
+      Value := XPathFormatInteger(Value, Picture, Xp40)
     else
     begin
       if FNodes[FNodes[Index].Children[1]].Kind = xakString then
         try
-          XPathFormatInteger(Value, Picture);
+          XPathFormatInteger(Value, Picture, Xp40);
         except
           { an unsupported format token is no error of the picture }
           on E: ELandrixXmlError do
@@ -1201,12 +1203,28 @@ begin
       Value := 'NaN';
     Picture := Str(1, True, Present);
     HasName := False;
+    HasOptions := False;
     if Length(FNodes[Index].Children) > 2 then
-      FormatName := Str(2, False, HasName);
+      if Xp40 then
+      begin
+        Options := Eval(FNodes[Index].Children[2], Context, Position, Size, ContextItem);
+        HasOptions := (Options.Count = 1) and (Options.Items[0].Kind = xikMap);
+        if not HasOptions then
+        begin
+          Options := Atomize(Options);
+          HasName := Options.Count > 0;
+          if HasName then
+            FormatName := ConvertTo(Options, OptionStringType, Name, False).Items[0].Text;
+        end;
+      end
+      else
+        FormatName := Str(2, False, HasName);
     if HasName then
       Fail('FODF1280', Name + ': there is no decimal format ' + LandrixXmlUtf8ToString(FormatName));
     DF := TXPathDecimalFormat.Create;
     try
+      if HasOptions then
+        NumberFormat40(Options.Items[0], DF, Name);
       { a double in a picture with percent or per mille: multiplied as a
         double (Saxon: 0.545 is 55%) }
       Scaled := False;
@@ -1341,7 +1359,7 @@ begin
     Tree.BuildNamespace('', LandrixXmlXPathFunctionNamespace);
     Text := nil;
     Found := nil;
-    if S <> '' then
+    if (S <> '') or Re.MatchesEmptyString then
       Found := Re.Analyze(S, Text);
     Slots := 2 * (Re.GroupCount + 1);
     Stack := nil;
@@ -4220,6 +4238,8 @@ var
   Id: TLandrixXmlXPathFunctionId;
   ArgCount, I, J, K, Len, Tok, DecimalPrecision, First: Integer;
   A, B: TLandrixXmlXPathSequence;
+  { the value the procedures for XPath 4.0 give }
+  Value40: TLandrixXmlXPathSequence;
   S, T, R: TLandrixXmlUtf8;
   Item, Acc: TLandrixXmlXPathItem;
   CPs, Map, Trans: TLandrixXmlCodePoints;
@@ -4368,6 +4388,23 @@ var
       Fail('XPTY0004', Name + ': argument ' + IntToStr(K + 1) + ' is empty');
     V := NumericOperand(V, Xp20);
     Result := ToDouble(V);
+  end;
+
+  { XPath 4.0: the positions First to Last from 1 to Count that the
+    arguments 2 and 3 of substring() and subsequence() take; False if
+    there is none }
+  function Bounds40(Count: Integer; out First, Last: Integer): Boolean;
+  var
+    V, L: TLandrixXmlXPathItem;
+    HasLength: Boolean;
+  begin
+    if not OptAtom(1, V) then
+      Fail('XPTY0004', Name + ': argument 2 is empty');
+    V := NumericOperand(V, False);
+    HasLength := (ArgCount > 2) and OptAtom(2, L);
+    if HasLength then
+      L := NumericOperand(L, False);
+    Result := Positions40(V, L, HasLength, Count, First, Last);
   end;
 
   { the precision of round() and round-half-to-even(): beyond the Integer
@@ -5105,6 +5142,113 @@ var
       end;
   end;
 
+  { The functions of XPath 3.1 whose rules XPath 4.0 changes as a whole:
+    False for another function or form, left to the case statement (which
+    has the smaller changes, as those of avg, tokenize and round). They and the
+    procedures below stand apart from the case statement of CallFunction,
+    where the temporary values of each branch cost time in every call. }
+  function Changed40: Boolean;
+  var
+    A, B, C: TLandrixXmlXPathSequence;
+    S, T: TLandrixXmlUtf8;
+    Item: TLandrixXmlXPathItem;
+    I, J, K: Integer;
+    Found: Boolean;
+  begin
+    Result := True;
+    A := LandrixXmlXPathEmpty;
+    case Id of
+      xfnDeepEqual:
+        begin
+          C := LandrixXmlXPathEmpty;
+          if ArgCount > 2 then
+            C := Arg(2);
+          B := Arg(0);
+          A := BooleanSeq(DeepEqual40(B, Arg(1), C));
+        end;
+      xfnSubstring:
+        begin
+          S := StrArg(0);
+          T := '';
+          if Bounds40(Integer(Length(LandrixXmlUtf8ToCodePoints(S))), J, K) then
+            T := Copy(S, BytePosition(S, J), BytePosition(S, K + 1) - BytePosition(S, J));
+          A := LandrixXmlXPathStringItem(T);
+        end;
+      xfnReplace:
+        begin
+          S := StrArg(0);
+          { a string or a function item (CoerceArguments) }
+          B := Arg(2);
+          T := '';
+          if ArgCount > 3 then
+            T := ReqStrArg(3);
+          A := LandrixXmlXPathStringItem(Replace40(S, Regex(ReqStrArg(1), T), B.Items[0], ContainsByte(T, 'q')));
+        end;
+      xfnPath:
+        begin
+          Result := ArgCount > 1;
+          if Result then
+            I := NodeArg
+          else
+            I := -1;
+          if I >= 0 then
+          begin
+            B := Arg(1);
+            A := LandrixXmlXPathStringItem(Path40(I, B.Items[0]));
+          end;
+        end;
+      xfnSubsequence:
+        begin
+          B := Arg(0);
+          if Bounds40(B.Count, J, K) then
+            for I := J - 1 to K - 1 do
+              LandrixXmlXPathAppend(A, B.Items[I]);
+        end;
+      xfnYearFromDateTime .. xfnTimezoneFromDateTime:
+        { any type of dates and times; a component it does not have: () }
+        if OptAtom(0, Item) then
+        begin
+          Item := PlainDateTime(Item);
+          case Id of
+            xfnYearFromDateTime: Found := Item.Kind in [xikDateTime, xikDate, xikGYear, xikGYearMonth];
+            xfnMonthFromDateTime:
+              Found := Item.Kind in [xikDateTime, xikDate, xikGYearMonth, xikGMonth, xikGMonthDay];
+            xfnDayFromDateTime: Found := Item.Kind in [xikDateTime, xikDate, xikGMonthDay, xikGDay];
+            xfnTimezoneFromDateTime: Found := False;
+          else
+            Found := Item.Kind in [xikDateTime, xikTime];
+          end;
+          if Found then
+            A := SingleSeq(DateComponent(Item, Id))
+          else if (Id = xfnTimezoneFromDateTime) and ItemDateTime(Item).HasTimeZone then
+            A := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
+              LandrixXmlDecimalFromInt64(Int64(ItemDateTime(Item).TimeZone) * 60)));
+        end;
+    else
+      Result := False;
+    end;
+    if Result then
+      Value40 := A;
+  end;
+
+  { Acc, a sum of Count durations, divided by Count }
+  procedure Average40(Count: Integer);
+  begin
+    Acc := ScaleDuration40(Acc, IntegerItemOf(Count), True);
+  end;
+
+  { fn:tokenize: S at the matches of Re }
+  procedure Tokens40;
+  begin
+    Value40 := Tokenize40(S, Re);
+  end;
+
+  { fn:round with a rounding mode: Item with the precision K }
+  procedure Rounded40;
+  begin
+    Value40 := SingleSeq(RoundItem40(Item, K, ReqStrArg(2)));
+  end;
+
 begin
   CPs := nil;
   Map := nil;
@@ -5117,6 +5261,11 @@ begin
   Id := TLandrixXmlXPathFunctionId(N^.Op);
   Name := LandrixXmlXPathFunctionName(Id) + '()';
   Result := LandrixXmlXPathEmpty;
+  if Xp40 and Changed40 then
+  begin
+    Result := Value40;
+    Exit;
+  end;
   case Id of
     xfnContains, xfnStartsWith, xfnEndsWith, xfnSubstringBefore, xfnSubstringAfter, xfnIndexOf,
     xfnCompare:
@@ -5245,8 +5394,11 @@ begin
           to the type xs:integer for its derived types) }
         if (Id = xfnSum) and (A.Count = 1) and IsNumeric(A.Items[0].Kind) then
           Acc := A.Items[0];
-        { the average of durations is the exact quotient (Saxon too) }
-        if (Id = xfnAvg) and (Acc.Kind in DurationKinds) then
+        { the average of durations is the exact quotient (Saxon too), cut off
+          or in XPath 4.0 rounded to nanoseconds }
+        if (Id = xfnAvg) and (Acc.Kind in DurationKinds) and Xp40 then
+          Average40(A.Count)
+        else if (Id = xfnAvg) and (Acc.Kind in DurationKinds) then
           Acc := ScaleDuration(Acc, IntegerItemOf(A.Count), True, True)
         else if Id = xfnAvg then
           Acc := Arithmetic(Acc, IntegerItemOf(A.Count), xpaDivide, Xp20, FImplicitTimeZone);
@@ -5526,7 +5678,7 @@ begin
       begin
         S := StrArg(0);
         Re := Compile(1, 2);
-        if Re.MatchesEmptyString then
+        if Re.MatchesEmptyString and not Xp40 then
           Fail('FORX0003', Name + ': the pattern matches the empty string');
         Result := LandrixXmlXPathNodeItem(AnalyzeString(S, Re));
       end;
@@ -5556,6 +5708,12 @@ begin
           Re := Regex(T, '');
         if S = '' then
           Exit;
+        if Xp40 then
+        begin
+          Tokens40;
+          Result := Value40;
+          Exit;
+        end;
         if Re.MatchesEmptyString then
           Fail('FORX0003', Name + ': the pattern matches the empty string');
         Parts := Re.Tokenize(S);
@@ -5632,6 +5790,13 @@ begin
         { far below the value's digits the result is 0 either way (a float
           or double has far fewer than 100000 digits; a decimal is rounded
           at any precision) }
+        { XPath 4.0: a rounding mode }
+        if (Id = xfnRound) and (ArgCount > 2) then
+        begin
+          Rounded40;
+          Result := Value40;
+          Exit;
+        end;
         DecimalPrecision := K;
         if K < -100000 then
           K := -100000;
@@ -6097,8 +6262,10 @@ begin
             Fail('FONS0005', Name + ': there is no static base URI');
           T := FExpr.BaseUri;
         end;
-        Found := AnyUriValid(T) and UriResolvable(T) and SplitUri(T).HasScheme and not SplitUri(T).HasFragment and
-          (SplitUri(T).HasAuthority or (Copy(SplitUri(T).Path, 1, 1) = '/'));
+        { XPath 4.0: a fragment of the base is ignored, and a base such as
+          "urn:x:y" resolved as RFC 3986 says }
+        Found := AnyUriValid(T) and UriResolvable(T) and SplitUri(T).HasScheme and (Xp40 or
+          not SplitUri(T).HasFragment and (SplitUri(T).HasAuthority or (Copy(SplitUri(T).Path, 1, 1) = '/')));
         if not Found then
           Fail('FORG0002', Name + ': the base ''' + LandrixXmlEscapeForMessage(T, 60) +
             ''' is no absolute hierarchical URI');

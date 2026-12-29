@@ -1371,6 +1371,63 @@ begin
       LandrixXmlDecimalRound(LandrixXmlDecimalMultiply(ItemSeconds(D), Factor), 9, xdrDown));
 end;
 
+{ XPath 4.0: a duration times or divided by a number, the number as
+  xs:decimal; the seconds to the nearest value with 9 fraction digits (to
+  even between two) }
+function ScaleDuration40(const D, Number: TLandrixXmlXPathItem; Divide: Boolean): TLandrixXmlXPathItem;
+var
+  N: TLandrixXmlXPathItem;
+  Factor, Months, Seconds: TLandrixXmlDecimal;
+begin
+  N := NumericOperand(Number, False);
+  if N.Kind in [xikDouble, xikFloat] then
+  begin
+    if LandrixXmlDoubleIsNaN(ItemDouble(N)) then
+      Fail('FOCA0005', 'NaN as the factor or divisor of a duration');
+    if LandrixXmlDoubleIsInfinite(ItemDouble(N)) then
+      if Divide then
+        Fail('FOCA0002', 'a duration divided by infinity')
+      else
+        Fail('FODT0002', 'the duration is too large');
+    N := CastTo(N, xikDecimal, False);
+  end;
+  Factor := ItemDecimal(N);
+  Months := LandrixXmlDecimalFromInt64(ItemMonths(D));
+  if Divide then
+  begin
+    if LandrixXmlDecimalIsZero(Factor) then
+      Fail('FODT0002', 'division of a duration by zero');
+    Months := DivideRounded(Months, Factor, 0, xdrHalfCeiling);
+    Seconds := DivideRounded(ItemSeconds(D), Factor, 9, xdrHalfEven);
+  end
+  else
+  begin
+    Months := LandrixXmlDecimalRound(LandrixXmlDecimalMultiply(Months, Factor), 0, xdrHalfCeiling);
+    Seconds := LandrixXmlDecimalRound(LandrixXmlDecimalMultiply(ItemSeconds(D), Factor), 9, xdrHalfEven);
+  end;
+  Result := DurationItem(D.Kind, Months, Seconds);
+end;
+
+{ XPath 4.0: A Op B in Value if it is a duration (also xs:duration) times
+  or divided by a number }
+function ScaledDuration40(const A, B: TLandrixXmlXPathItem; Op: TLandrixXmlXPathArithmetic;
+  var Value: TLandrixXmlXPathSequence): Boolean;
+begin
+  if (Op in [xpaMultiply, xpaDivide]) and (A.Kind in DurationKinds) then
+  begin
+    Result := IsNumeric(B.Kind) or (B.Kind = xikUntypedAtomic);
+    if Result then
+      Value := SingleSeq(ScaleDuration40(A, B, Op = xpaDivide));
+  end
+  else
+  begin
+    Result := (Op = xpaMultiply) and (B.Kind in DurationKinds) and
+      (IsNumeric(A.Kind) or (A.Kind = xikUntypedAtomic));
+    if Result then
+      Value := SingleSeq(ScaleDuration40(B, A, False));
+  end;
+end;
+
 { Arithmetic with a duration operand: the sum and difference of two
   durations of the same subtype, their quotient (xs:decimal), a duration
   times or divided by a number. xs:duration itself has no operators. }

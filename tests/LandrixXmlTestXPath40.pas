@@ -126,8 +126,6 @@ begin
     'nothing(value := 1)', 'error XPST0017',
     { fn:concat takes no keywords }
     'concat(values := "x")', 'error XPST0017',
-    { a parameter of 4.0 whose function does not know it yet }
-    'round(2.5, mode := "half-up")', 'error XPST0017',
     { a positional argument after a keyword }
     'substring("landrix", start := 3, 2)', 'error XPST0003',
     { an argument is missing, or no name }
@@ -207,8 +205,8 @@ begin
     'concat#0()', '',
     'format-date#6', 'error XPST0017',
     'format-date#1', 'error XPST0017',
-    'round#3', 'error XPST0017',
-    'string(empty(function-lookup(xs:QName("fn:round"), 3)))', 'true']);
+    'round#4', 'error XPST0017',
+    'string(empty(function-lookup(xs:QName("fn:round"), 4)))', 'true']);
 end;
 
 procedure TestPlaceholders;
@@ -273,6 +271,11 @@ begin
               ': two parameters ' + Sig.Params[I].Name);
         end;
       end;
+  { fn:replace takes a function in XPath 4.0 only }
+  Check(LandrixXmlXPathFindSignature(xfnReplace, 3, xppXPath40, Sig) and (xfpHigherOrder in Sig.Properties),
+    'replace#3 is higher order');
+  Check(LandrixXmlXPathFindSignature(xfnReplace, 3, xppSaxon, Sig) and not (xfpHigherOrder in Sig.Properties),
+    'replace#3 of XPath 3.1 is not');
 end;
 
 { let, for, some and every with a type: the coercion rules }
@@ -1395,6 +1398,199 @@ begin
     'function-annotations(1)', 'error XPTY0004']);
 end;
 
+{ fn:deep-equal with the options of XPath 4.0, and of function items }
+procedure TestDeepEqual40;
+begin
+  CheckCases([
+    'string(deep-equal((1, 2), (2, 1)))', 'false',
+    'string(deep-equal((1, 2), (2, 1), { "ordered": false() }))', 'true',
+    'string(deep-equal((1, 1, 2, 3), (1, 2, 3, 3), { "ordered": false() }))', 'false',
+    'string(deep-equal("a", "A", "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"))',
+    'true',
+    'string(deep-equal(("a", { "k": "b" }), ("A", { "k": "B" }), { "collation": ' +
+      '"http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive" }))', 'true',
+    'string(deep-equal(parse-xml("<a><b/><!--x--><c/></a>"), parse-xml("<a><b/><c/></a>")))', 'true',
+    'string(deep-equal(parse-xml("<a><b/><!--x--><c/></a>"), parse-xml("<a><b/><c/></a>"), { "comments": true() }))',
+    'false',
+    'string(deep-equal(parse-xml("<a><?p x?></a>"), parse-xml("<a/>"), { "processing-instructions": true() }))',
+    'false',
+    'string(deep-equal(parse-xml("<a><b/><c/></a>"), parse-xml("<a><c/><b/></a>"), { "unordered-elements": ' +
+      'xs:QName("a") }))', 'true',
+    'string(deep-equal(parse-xml("<a><b/><c/></a>"), parse-xml("<a><c/><b/></a>")))', 'false',
+    'string(deep-equal(parse-xml("<a> <b/> </a>"), parse-xml("<a><b/></a>"), { "whitespace": "strip" }))', 'true',
+    'string(deep-equal(parse-xml("<a> x  y </a>"), parse-xml("<a>x y</a>"), { "whitespace": "normalize" }))', 'true',
+    'string(deep-equal(parse-xml("<p:a xmlns:p=''urn:p''/>"), parse-xml("<q:a xmlns:q=''urn:p''/>")))', 'true',
+    'string(deep-equal(parse-xml("<p:a xmlns:p=''urn:p''/>"), parse-xml("<q:a xmlns:q=''urn:p''/>"), ' +
+      '{ "namespace-prefixes": true() }))', 'false',
+    'string(deep-equal({ "a": 1, "b": 2 }, { "b": 2, "a": 1 }))', 'true',
+    'string(deep-equal({ "a": 1, "b": 2 }, { "b": 2, "a": 1 }, { "map-order": true() }))', 'false',
+    'string(deep-equal((1, 2.1), (1.4, 2), { "items-equal": fn($x, $y) { floor($x) = floor($y) } }))', 'true',
+    { functions: the same function, or the same code with the same values }
+    'string(deep-equal(abs#1, abs#1))', 'true',
+    'string(deep-equal(abs#1, round#1))', 'false',
+    'let $f := fn($x) { fn() { $x } } return string-join((deep-equal($f(1), $f(1.0)), ' +
+      'deep-equal($f(1), $f(2))) ! string(), " ")', 'true false',
+    'string(deep-equal(char(233), "e" || char(769), { "normalization-form": " nfc " }))', 'true',
+    'string(deep-equal(schema-type(#xs:int), schema-type(#xs:int)))', 'true',
+    'deep-equal(1, 1, { "order": true() })', 'error XPTY0004',
+    'deep-equal(1, 1, { "whitespace": "keep" })', 'error XPTY0004']);
+end;
+
+{ fn:round, fn:replace, fn:tokenize and fn:path in their forms of XPath
+  4.0 }
+procedure TestChangedFunctions40;
+begin
+  CheckCases([
+    'string-join(for $m in ("floor", "ceiling", "toward-zero", "away-from-zero", "half-to-floor", ' +
+      '"half-to-ceiling", "half-toward-zero", "half-away-from-zero", "half-to-even") ' +
+      'return round(-2.5, 0, $m), " ")', '-3 -2 -2 -3 -3 -2 -2 -3 -2',
+    'string-join(for $m in ("floor", "ceiling", "away-from-zero", "half-to-even") ' +
+      'return round(1.25e0, 1, $m), " ")', '1.2 1.3 1.3 1.2',
+    'string(round(1250, -2, "half-to-even"))', '1200',
+    'string(round(2.5, ()))', '3',
+    'round(1, 0, "up")', 'error XPTY0004',
+    'replace("abcd", "[bc]", fn($m, $g) { "[" || upper-case($m) || "]" })', 'a[B][C]d',
+    'replace("2026-02", "(\d+)-(\d+)", fn($m, $g) { $g(2) || "/" || $g(1) })', '02/2026',
+    'replace("abc", "x*", "-")', '-a-b-c-',
+    'replace("abc", "b", "$$")', 'error FORX0004',
+    'replace("abc", "b", ())', 'ac',
+    'string-join(tokenize("abc", ""), "|")', 'a|b|c',
+    'string-join(tokenize(" a  b "), "|")', 'a|b',
+    'string-join(for $s in ("", "abc", "x") return serialize(analyze-string($s, "b?")/*/name()), "|")',
+    'match|match non-match match match non-match match|match non-match match',
+    'path(/r/b)', '/Q{}r[1]/Q{}b[1]',
+    'path(/r/b, { "lexical": true() })', '/r[1]/b[1]',
+    'path(/r/b, { "indexes": false() })', '/Q{}r/Q{}b',
+    'path(/r/b, { "origin": /r })', 'Q{}b[1]',
+    'path(/r/b, { "origin": /r/a })', 'error FOPA0001',
+    'path(/r/b, { "index": false() })', 'error XPTY0004',
+    { a predicate of several numbers }
+    'string-join((0 to 20)[3 to 5], " ")', '2 3 4',
+    'string-join((0 to 20)[5, 3, 3, 2.5, -1], " ")', '2 4',
+    'string-join((1 to 5)[2 to last()], " ")', '2 3 4 5',
+    'string-join((8, 6, 4, 2)[(. - 1) to (. + 1)], " ")', '4',
+    'string-join(/r/*[(1, last())] ! name(), " ")', 'a c',
+    'string-join(//*[position() = 1 or true()][2 to 3] ! name(), " ")', 'b c',
+    'let $p := (3, 1) return string-join((1 to 5)[$p], " ")', '1 3',
+    '(1 to 5)[1, "a"]', 'error FORG0006',
+    { positions as numbers of any type }
+    'substring("abcde", 2.4999999999999999999)', 'bcde',
+    'substring("XY", -9223372036854775805, 9223372036854775807)', 'X',
+    'substring("12345", 1.5, 2.6)', '234',
+    'substring("12345", 0e0 div 0e0, 3)', '',
+    'substring("12345", -1e0 div 0e0, 1e0 div 0e0)', '',
+    'substring("12345", -42, 1e0 div 0e0)', '12345',
+    'substring("12345", 2, ())', '2345',
+    'string-join(subsequence(1 to 5, -18446744073709551615, 18446744073709551618), " ")', '1 2',
+    'string-join(subsequence(1 to 5, 2.5, 2), " ")', '3 4',
+    'string(resolve-uri("b.html", "http://example.com/a.html#x"))', 'http://example.com/b.html',
+    'string(resolve-uri("#s", "urn:uuid:1234"))', 'urn:uuid:1234#s',
+    'string(resolve-uri("b", "a.html"))', 'error FORG0002',
+    'string(deep-equal(random-number-generator(1)?take(3), let $r := random-number-generator(1) return ' +
+      '($r?number, $r?next()?number, $r?next()?next()?number)))', 'true',
+    'string(count(random-number-generator()?take(0)))', '0',
+    'random-number-generator()?take(-1)', 'error XPTY0004',
+    'string(random-number-generator()?take instance of function(xs:nonNegativeInteger) as xs:double*)', 'true',
+    'string(random-number-generator()?take instance of function(xs:integer) as xs:double*)', 'false',
+    { path(): a prefix goes before the default namespace }
+    'path(parse-xml("<a xmlns=''u''/>")/*, { "namespaces": { "": "u", "p": "u" } })', '/p:a[1]',
+    'path(parse-xml("<a xmlns=''u''/>")/*, { "namespaces": { "": "u" } })', '/a[1]',
+    { arguments that are literals or a map of literals, in a predicate }
+    'string(count((1 to 1000)[replace("abc", "b", "x") = "axc"]))', '1000',
+    'string(count((1 to 1000)[map:merge(({ "a": 1 }, { "a": 2 }), { "duplicates": "use-last" })?a = 2]))', '1000',
+    { the characters of XML 1.0 only, as in the other profiles }
+    'codepoints-to-string(0)', 'error FOCH0001',
+    'codepoints-to-string(1)', 'error FOCH0001',
+    'codepoints-to-string(65535)', 'error FOCH0001',
+    'char(1)', 'error FOCH0001',
+    'char("\b")', 'error FOCH0001',
+    'char("\f")', 'error FOCH0001']);
+end;
+
+{ fn:year-from-dateTime and its like, the format functions and arithmetic
+  on durations as XPath 4.0 has them }
+procedure TestChangedValues40;
+begin
+  CheckCases([
+    'string-join((year-from-dateTime(xs:gYearMonth("2026-03")), month-from-dateTime(xs:date("2026-03-04")), ' +
+      'day-from-dateTime(xs:gMonthDay("--03-04")), hours-from-dateTime(xs:time("05:06:07.5")), ' +
+      'minutes-from-dateTime(xs:time("05:06:07.5")), seconds-from-dateTime(xs:time("05:06:07.5")), ' +
+      'timezone-from-dateTime(xs:gYear("2026Z"))) ! string(), " ")', '2026 3 4 5 6 7.5 PT0S',
+    'string(count((year-from-dateTime(xs:time("01:02:03")), hours-from-dateTime(xs:date("2026-01-01")), ' +
+      'day-from-dateTime(xs:gYear("2026")), timezone-from-dateTime(xs:date("2026-01-01")))))', '0',
+    'year-from-dateTime(2026)', 'error XPTY0004',
+    'format-integer(1234, "16^xxxx")', '04d2',
+    'format-integer(12345678, "16^XXXX_XXXX")', '00BC_614E',
+    'format-integer(12345678, "16^#_xxxx")', 'bc_614e',
+    'format-integer(-12, "16^XX")', '-0C',
+    'format-integer(21, "16^xx;o")', '15st',
+    'format-integer(340282366920938463463374607431768211455, "36^X")', 'F5LXX1ZZ5PNORYNQGLHZMSP33',
+    'format-integer(2345, "9^000")', '2^345',
+    'format-integer(1234, "Wwfoo")', '1234',
+    'format-integer(1, "16^xX")', 'error FODF1310',
+    'format-integer(1, "16^x1")', 'error FODF1310',
+    'format-number(1234.56, "#.##0,0", { "decimal-separator": ",", "grouping-separator": "." })', '1.234,6',
+    'format-number(0.14, "01%", { "percent": "%:pc" })', '14pc',
+    'format-number(12345, "0.0###^0", { "exponent-separator": "^:x10^" })', '1.2345x10^4',
+    'format-number(1234.5, "#,##0.0", { "grouping-separator": ",: " , "decimal-separator": ".:" })', '1 2345',
+    'format-number(-1e0 div 0, "0", { "infinity": "inf", "minus-sign": "minus " })', 'minus inf',
+    'format-number(0.01, "0e0", { "minus-sign": "~" })', '1e~2',
+    'format-number(1, "0", ())', '1',
+    'format-number(1, "0", "f")', 'error FODF1280',
+    'format-number(1, "0", { "format-name": "f" })', 'error FODF1280',
+    'format-number(1, "0", { "digit": "0" })', 'error FODF1290',
+    'format-number(1, "0", { "percent": "ab" })', 'error FODF1290',
+    'format-number(1, "0", { "percents": "a" })', 'error XPTY0004',
+    'format-date(xs:date("2026-03-04"), "[MNn] [D]", "en")', 'March 4',
+    'string(xs:dayTimeDuration("PT0.003S") div 3)', 'PT0.001S',
+    'string(xs:dayTimeDuration("PT2S") div 3)', 'PT0.666666667S',
+    'string(xs:dayTimeDuration("PT1S") * (1 div 3))', 'PT0.333333333S',
+    'string(avg((xs:dayTimeDuration("PT1S"), xs:dayTimeDuration("PT0S"), xs:dayTimeDuration("PT1S"))))',
+    'PT0.666666667S',
+    'string(xs:duration("P1Y1D") * -1)', '-P1Y1D',
+    'string(2 * xs:duration("P1Y1D"))', 'P2Y2D',
+    'string(xs:duration("P1M1D") div 2)', 'P1MT12H',
+    'xs:duration("P1D") div 0', 'error FODT0002',
+    'xs:duration("P1D") div (1e0 div 0)', 'error FOCA0002',
+    'xs:duration("P1D") + xs:duration("P1D")', 'error XPTY0004']);
+end;
+
+{ Maps, arrays and JSON: the functions with new arguments and options }
+procedure TestJsonOptions40;
+const
+  Text = '''[1, 2.50, 1e2, null]''';
+begin
+  CheckCases([
+    'string(map:get({ "a": 1 }, "b", 7))', '7',
+    'string(map:get({ "a": 1 }, "a", 7))', '1',
+    'string(count(map:get({ "a": () }, "a", 7)))', '0',
+    'string(array:get([1, 2], 3, 9))', '9',
+    'array:get([1, 2], 3)', 'error FOAY0001',
+    'string(map:merge(({ "a": 1 }, { "a": 2 }, { "a": 3 }), { "duplicates": op("+") })?a)', '6',
+    'map:merge((), { "duplicate": "use-last" })', 'error XPTY0004',
+    'string-join(parse-json(' + Text + ')?* ! type-of(.), " ")', 'xs:double xs:double xs:double',
+    'string-join(parse-json(' + Text + ', { "number-format": "decimal" })?* ! (type-of(.) || "=" || .), " ")',
+    'xs:integer=1 xs:decimal=2.5 xs:decimal=100',
+    'string-join(parse-json(' + Text + ', { "number-format": "adaptive" })?* ! (type-of(.) || "=" || .), " ")',
+    'xs:integer=1 xs:decimal=2.5 xs:double=100',
+    'string(parse-json(' + Text + ', { "null": #fn:null })?4)', 'fn:null',
+    'serialize(parse-json("[null]", { "null": #fn:null }), { "method": "json" })', '[null]',
+    'parse-json("null", { "null": (1, 2) })', 'error XPTY0004',
+    'parse-json("1", { "number-format": "integer" })', 'error XPTY0004',
+    'parse-json("1", { "validate": true() })', 'error XPTY0004',
+    'parse-json(''"\u0001"'', { "fallback": fn($s) { "?" } })', '?',
+    'string(string-to-codepoints(parse-json(''"\u0001"'')))', '65533',
+    'parse-json(''"a\u0000b"'', { "fallback": fn($s) { string-length($s) } })', 'a6b',
+    'string(json-to-xml(''"\u0001"'', { "fallback": fn($s) { $s } }))', '\u0001',
+    'json-to-xml("1", { "number-format": "decimal" })', 'error XPTY0004',
+    'xml-to-json(json-to-xml(''{"a/b": "c/d"}''))', '{"a\/b":"c\/d"}',
+    'xml-to-json(json-to-xml(''{"a/b": "c/d"}''), { "escape-solidus": false() })', '{"a/b":"c/d"}',
+    'xml-to-json(parse-xml("<array xmlns=''http://www.w3.org/2005/xpath-functions''><number> +007.50 </number>' +
+      '<number>-.5E+02</number><number>10.</number><number>1.e3</number><number>00</number>' +
+      '<number>12345678901234567890</number></array>"))', '[7.50,-0.5E+02,10.0,1.0e3,0,12345678901234567890]',
+    'xml-to-json(json-to-xml("1"), { "solidus": false() })', 'error XPTY0004']);
+end;
+
 { The functions after xfnXsENTITIES exist in xppXPath40 only: in static
   calls, as references and for function-lookup }
 procedure TestNewFunctionProfiles;
@@ -1522,6 +1718,28 @@ begin
     CheckEqualsStr('1', Run('string(count(distinct-values((0.1, 0.1e0))))', P), 'distinct-values()');
     CheckEqualsStr('0', Run('string(count(index-of(xs:double("NaN"), xs:double("NaN"))))', P), 'index-of() NaN');
   end;
+  { the functions whose rules XPath 4.0 changes }
+  for P := xppXPath20 to xppSaxon do
+  begin
+    CheckEqualsStr('error XPTY0004', Run('string(year-from-dateTime(xs:date("2026-01-01")))', P),
+      'year-from-dateTime() of a date');
+    CheckEqualsStr('error XPTY0004', Run('xs:duration("P1D") * 2', P), 'an xs:duration by a number');
+    CheckEqualsStr('error FORX0003', Run('replace("abc", "x*", "-")', P), 'replace() of nothing');
+    CheckEqualsStr('error FOCH0001', Run('codepoints-to-string(1)', P), 'a control character');
+    CheckEqualsStr('error FORG0006', Run('(1 to 5)[position() to 3]', P), 'a predicate of several numbers');
+    CheckEqualsStr('cde', Run('substring("abcde", 2.4999999999999999999)', P), 'a position as xs:double');
+    CheckEqualsStr('error FORG0002', Run('string(resolve-uri("#s", "urn:uuid:1234"))', P), 'an opaque base');
+  end;
+  CheckEqualsStr('PT0.000999999S', Run('string(xs:dayTimeDuration("PT0.003S") div 3)', xppSaxon),
+    'a duration by 3');
+  CheckEqualsStr('error XPST0017', Run('round(1, 0, "floor")', xppSaxon), 'round#3');
+  CheckEqualsStr('error XPST0017', Run('path(/, map{})', xppSaxon), 'path#2');
+  CheckEqualsStr('error FOTY0015', Run('string(deep-equal(abs#1, abs#1))', xppSaxon), 'deep-equal() of functions');
+  CheckEqualsStr('error FODF1310', Run('format-integer(255, "16^xx")', xppSaxon), 'a radix');
+  CheckEqualsStr('One', Run('format-integer(1, "Wwfoo")', xppSaxon), 'a longer token');
+  CheckEqualsStr('1', Run('string(parse-json("1", map { "number-format": "x", "validate": 1 }))', xppSaxon),
+    'unknown options');
+  CheckEqualsStr('100', Run('xml-to-json(json-to-xml("1e2"))', xppSaxon), 'a JSON number');
   CheckEqualsStr('2', Run('string(map:size(map { xs:hexBinary("61"): 1, xs:base64Binary("YQ=="): 2 }))', xppSaxon),
     'binary keys');
   CheckEqualsStr('error XPTY0020', Run('1 ! a', xppSaxon), 'a step from an atomic value');
@@ -1605,6 +1823,10 @@ begin
   RegisterTest('XPath40.Strings', TestStrings40);
   RegisterTest('XPath40.Dates', TestDates40);
   RegisterTest('XPath40.Types', TestTypes40);
+  RegisterTest('XPath40.DeepEqual', TestDeepEqual40);
+  RegisterTest('XPath40.ChangedFunctions', TestChangedFunctions40);
+  RegisterTest('XPath40.ChangedValues', TestChangedValues40);
+  RegisterTest('XPath40.JsonOptions', TestJsonOptions40);
   RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;

@@ -742,7 +742,9 @@ const
     (Name: 'flags'; Default: '""'; Focus: False; SequenceType: 'xs:string?'; Empty: '""'),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'pattern'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'replacement'; Default: '""'; Focus: False; SequenceType: 'xs:string?'; Empty: '""'),
+    (Name: 'replacement'; Default: '""'; Focus: False;
+      SequenceType: '(xs:string | function(xs:untypedAtomic, map((xs:integer | xs:string), xs:untypedAtomic)) as item()?)?';
+      Empty: '""'),
     (Name: 'flags'; Default: '""'; Focus: False; SequenceType: 'xs:string?'; Empty: '""'),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'pattern'; Default: '()'; Focus: False; SequenceType: 'xs:string?'; Empty: ''),
@@ -753,7 +755,9 @@ const
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'precision'; Default: '0'; Focus: False; SequenceType: 'xs:integer?'; Empty: '0'),
-    (Name: 'mode'; Default: '''half-to-ceiling'''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'mode'; Default: '''half-to-ceiling'''; Focus: False;
+      SequenceType: 'enum(''floor'', ''ceiling'', ''toward-zero'', ''away-from-zero'', ''half-to-floor'', ''half-to-ceiling'', ''half-toward-zero'', ''half-away-from-zero'', ''half-to-even'')?';
+      Empty: '''half-to-ceiling'''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'precision'; Default: '0'; Focus: False; SequenceType: 'xs:integer?'; Empty: '0'),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -820,13 +824,27 @@ const
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False;
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -864,8 +882,7 @@ const
     (Name: 'element'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input1'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input2'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: 'xs:string?';
-      Empty: 'fn:default-collation()'),
+    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: '(xs:string | map(*))?'; Empty: ''),
     (Name: 'value1'; Default: ''; Focus: False; SequenceType: 'xs:anyAtomicType?'; Empty: ''),
     (Name: 'value2'; Default: ''; Focus: False; SequenceType: 'xs:anyAtomicType?'; Empty: ''),
     (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: 'xs:string?';
@@ -908,7 +925,7 @@ const
     (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'picture'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: '(xs:string | map(*))?'; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'picture'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'language'; Default: '()'; Focus: False; SequenceType: ''; Empty: ''),
@@ -934,7 +951,7 @@ const
     (Name: 'nodes'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'nodes'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: 'xs:integer?'; Empty: ''),
     (Name: 'picture'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'language'; Default: '()'; Focus: False; SequenceType: ''; Empty: ''),

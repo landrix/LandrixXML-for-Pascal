@@ -2830,20 +2830,48 @@ Differences from Xerces, also on purpose:
   expressions have lookahead or the flag `c`), `schema-type` knows the
   built-in types, `message` writes nothing (as `trace`), `location` and
   `function-annotations` are always empty, and `system-properties` tells
-  about the library only. Still missing: JNodes (a path from
+  about the library only. Functions of XPath 3.1 with new rules:
+  `deep-equal` takes a map of options (`ordered` for the order of the
+  top-level items, `collation`,
+  `comments`, `processing-instructions`, `whitespace`,
+  `unordered-elements`, `map-order`, `items-equal` and the others of the
+  draft; `type-annotations` compares the types of atomic values, those that
+  need a schema or a DTD, such as `nilled-property` and `id-property`,
+  and `debug` change nothing), ignores comments and processing instructions without
+  being asked, and compares function items: they are equal if they are the
+  same function or inline functions that differ only in the names of their
+  variables, with equal captured values (1 and 1.0 are equal here, as the
+  test suite expects; by the text of the draft the functions would differ). `round` has nine rounding
+  modes (`round(2.5, 0, "half-to-even")`); `replace` takes a function
+  that makes the replacement, and it, `tokenize` and `analyze-string` a
+  regular expression that matches the empty string; `path` has the options `origin`,
+  `lexical`, `namespaces` and `indexes`; `map:get` and `array:get` have a
+  default as the third argument, and the option `duplicates` of
+  `map:merge` may be a function. `parse-json` has the options
+  `number-format` and `null`, `xml-to-json` has `escape-solidus` and
+  writes numbers as they stand; an unknown option is
+  XPTY0004 in all these functions (not a key that is an `xs:QName` with a
+  namespace). `year-from-dateTime` and its like take
+  every type of dates and times. `format-integer` writes other bases (`16^xxxx`),
+  `format-number` takes the properties of a decimal format in a map (only
+  0 as the zero digit; a named format is FODF1280, there are none).
+  `format-date`, `format-time` and `format-dateTime` follow the rules of
+  XPath 3.1. `substring` and `subsequence` compute with exact numbers,
+  `resolve-uri` takes a base with a fragment or without a hierarchy
+  (`urn:x:y`), `random-number-generator` has `take` (up to 1,000,000
+  numbers, FOAR0002 above). Strings hold the characters of XML 1.0 only, as in
+  the other profiles, where the draft also has U+0001 to U+001F
+  (`codepoints-to-string(1)` is FOCH0001). A
+  duration times or divided by a number is rounded to the nearest
+  nanosecond (`xppSaxon` cuts it off), also an `xs:duration`. A predicate may give several numbers
+  (`$s[1 to 3]`, `$s[1, last()]`). Still missing: JNodes (a path from
   a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
   a node test in braces, record types, `cast as` an array or map type,
   `but with` (also `op("but with")`, XPTY0004) and the node constructors;
-  a predicate that gives several numbers (`[1 to 3]`, FORG0006);
   and (XPST0017) the other new functions, for example `parse-csv`,
   `parse-uri`, `graphemes`, `civil-timezone`, `array:members` and
-  `array:of-members`, and the forms and parameters
-  whose rules are new, for example
-  `round#3`, `map:get#3`, `path#2` and the options of `doc` or
-  `parse-xml`; `year-from-dateTime` and the like still take `xs:dateTime`
-  only, function items have no equality (`deep-equal(abs#1, abs#1)` is
-  FOTY0015, also in `contains-subsequence` and its like), and `substring` and `subsequence` compute positions as
-  `xs:double`. Its test suite is that of the
+  `array:of-members`; the new options of `serialize`, `doc`,
+  `parse-xml` and `unparsed-text` are not there yet. Its test suite is that of the
   [QT4 community group](https://github.com/qt4cg/qt4tests), with a
   baseline too. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,

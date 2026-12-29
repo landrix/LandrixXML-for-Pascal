@@ -881,6 +881,10 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure ReadRecord40(const Item: TLandrixXmlXPathItem; const Names: array of string; Options: Boolean;
       const Name: string; out Fields: TLandrixXmlXPathSequences);
+    { DF: a TXPathDecimalFormat, whose unit the interface does not use }
+    function Positions40(const Start, Length: TLandrixXmlXPathItem; HasLength: Boolean; Count: Integer;
+      out First, Last: Integer): Boolean;
+    procedure NumberFormat40(const Item: TLandrixXmlXPathItem; DF: TObject; const Name: string);
     function OptionText40(const Field: TLandrixXmlXPathSequence; const Allowed: array of string;
       const Option, Name: string): TLandrixXmlUtf8;
     function CallSort40(Id: TLandrixXmlXPathFunctionId; const Args: TLandrixXmlXPathSequences):
@@ -895,6 +899,14 @@ type
     function CallDateFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     function TypeOf40(const S: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+    { LandrixXmlXPathFunctions40c.inc }
+    function DeepEqual40(const A, B, Options: TLandrixXmlXPathSequence): Boolean;
+    function RoundItem40(const Item: TLandrixXmlXPathItem; Precision: Integer;
+      const ModeName: TLandrixXmlUtf8): TLandrixXmlXPathItem;
+    function Replace40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex;
+      const Replacement: TLandrixXmlXPathItem; Literal: Boolean): TLandrixXmlUtf8;
+    function Path40(Node: Integer; const Options: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function Tokenize40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): TLandrixXmlXPathSequence;
     function SchemaType40(const LocalName: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
     function SystemProperties40: TLandrixXmlXPathItem;
     function InScopeNamespaces40(Node: Integer): TLandrixXmlXPathItem;
@@ -1002,6 +1014,8 @@ type
       their declared types (LandrixXmlXPathMaps.inc) }
     function CallMapFunction(Id: TLandrixXmlXPathFunctionId;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function MergeWith40(const Maps: TLandrixXmlXPathSequence; const Combine: TLandrixXmlXPathItem):
+      TLandrixXmlXPathItem;
     function MergeMaps(const Maps, Options: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     function FindInMaps(const Input: TLandrixXmlXPathSequence; const Key: TLandrixXmlXPathItem):
       TLandrixXmlXPathItem;
@@ -1661,7 +1675,7 @@ type
     { fkUser: the declared types of the definition when the reference was
       made; fkPartial: the target's parameter types of the placeholders
       and its result type; fkRandom: next () as map(xs:string, item()),
-      permute (item()*) as item()* }
+      permute (item()*) as item()*, take (xs:integer) as xs:double* }
     Signature: TFunctionSignature;
     { fkCoerced and fkPartial: the function item coerced or applied;
       fkCoerced: the function type (its signature) }
@@ -1684,7 +1698,8 @@ type
     FocusPosition: Integer;
     FocusSize: Integer;
     FocusItem: TLandrixXmlXPathSequence;
-    { fkRandom: the state next (arity 0) or permute (arity 1) starts from }
+    { fkRandom: the state next (arity 0), permute (arity 1) or take
+      (arity 1, Node 1) starts from }
     RandomState: TRandomState;
     destructor Destroy; override;
     function Instance: TObject;
@@ -2743,6 +2758,28 @@ begin
   end;
 end;
 
+{ Whether the node Index is a literal, true(), false() or a map made of
+  them: no function item can come from it }
+function PlainData(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
+var
+  I: Integer;
+begin
+  case Nodes[Index].Kind of
+    xakString, xakInteger, xakDecimal, xakDouble:
+      Result := True;
+    xakFunction:
+      Result := (Nodes[Index].Op = Ord(xfnTrue)) or (Nodes[Index].Op = Ord(xfnFalse));
+    xakMapConstructor:
+      begin
+        Result := True;
+        for I := 0 to Integer(High(Nodes[Index].Children)) do
+          Result := Result and PlainData(Nodes, Nodes[Index].Children[I]);
+      end;
+  else
+    Result := False;
+  end;
+end;
+
 { What the value of node Index depends on besides the tree and the global
   variables; Free receives the nodes that depend on nothing else but the
   root of the context's tree, Rooted those that depend on that root. A
@@ -2850,6 +2887,17 @@ begin
         Include(Deps, xdOther);
       if (Id in CallbackFunctions) or CallsBack40(Id) then
         Include(Deps, xdVolatile);
+      { those that take a function in XPath 4.0 only, where the argument
+        is an xakCoerce; not one that is a string or a map of literals }
+      if Id in [xfnReplace, xfnDeepEqual, xfnMapMerge] then
+      begin
+        I := 1;
+        if Id <> xfnMapMerge then
+          I := 2;
+        if (Length(Nodes[Index].Children) > I) and (Nodes[Nodes[Index].Children[I]].Kind = xakCoerce) and
+          not PlainData(Nodes, Nodes[Nodes[Index].Children[I]].Children[0]) then
+          Include(Deps, xdVolatile);
+      end;
       { function-lookup takes the focus for a focus-dependent function }
       if Id = xfnFunctionLookup then
         Include(Deps, xdFocus);
@@ -7269,30 +7317,59 @@ begin
   end;
 end;
 
-{ a predicate's value: a number is a position }
-function PredicateTrue(const V: TLandrixXmlXPathSequence; Pos: Integer): Boolean;
+{ XPath 4.0: whether a predicate's value V is several numbers (or a
+  number and something else, FORG0006) }
+function SeveralNumbers(const V: TLandrixXmlXPathSequence): Boolean;
+var
+  I: Integer;
+begin
+  Result := (V.Count > 1) and IsNumeric(V.Items[0].Kind);
+  if Result then
+    for I := 1 to V.Count - 1 do
+      if not IsNumeric(V.Items[I].Kind) then
+        Fail('FORG0006', 'a predicate gives a number and ' + KindName(V.Items[I].Kind));
+end;
+
+{ a predicate's value: a number is a position; Xp40: several numbers are
+  positions too }
+function PredicateTrue(const V: TLandrixXmlXPathSequence; Pos: Integer; Xp40: Boolean): Boolean;
+var
+  I: Integer;
 begin
   if (V.Count = 1) and IsNumeric(V.Items[0].Kind) then
     Result := NumericEqualsInteger(V.Items[0], Pos)
+  else if Xp40 and SeveralNumbers(V) then
+  begin
+    I := 0;
+    while (I < V.Count) and not NumericEqualsInteger(V.Items[I], Pos) do
+      Inc(I);
+    Result := I < V.Count;
+  end
   else
     Result := SequenceBoolean(V);
 end;
 
+function IsPositionCall(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer;
+  Id: TLandrixXmlXPathFunctionId): Boolean; forward;
+
 { Whether a predicate consists of variables, number literals and
-  arithmetic on them only ($i, $i + 1): its value is the same for every
-  item, and so are its errors. }
-function FocusFreeNumber(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer): Boolean;
+  arithmetic on them only ($i, $i + 1), in XPath 4.0 also last(), lists
+  and ranges of these: its value is the same for every item, and so are
+  its errors. }
+function FocusFreeNumber(const Nodes: TLandrixXmlXPathAstNodes; Index: Integer; Xp40: Boolean): Boolean;
 var
   J: Integer;
 begin
-  Result := Nodes[Index].Kind in [xakVariable, xakInteger, xakDecimal, xakDouble];
-  if Result or not (Nodes[Index].Kind in [xakArithmetic, xakNegate, xakUnaryPlus]) then
+  Result := (Nodes[Index].Kind in [xakVariable, xakInteger, xakDecimal, xakDouble]) or
+    (Xp40 and IsPositionCall(Nodes, Index, xfnLast));
+  if Result or not ((Nodes[Index].Kind in [xakArithmetic, xakNegate, xakUnaryPlus]) or
+    (Xp40 and (Nodes[Index].Kind in [xakSequence, xakRange]))) then
     Exit;
   Result := Length(Nodes[Index].Children) > 0;
   J := 0;
   while Result and (J < Length(Nodes[Index].Children)) do
   begin
-    Result := FocusFreeNumber(Nodes, Nodes[Index].Children[J]);
+    Result := FocusFreeNumber(Nodes, Nodes[Index].Children[J], Xp40);
     Inc(J);
   end;
 end;
@@ -7425,6 +7502,29 @@ begin
   S.Count := J;
 end;
 
+{ The items of S whose positions are among the numbers Positions, in the
+  order of S }
+function ItemsAt(const S, Positions: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Wanted: array of Boolean;
+  I, Pos: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  Wanted := nil;
+  SetLength(Wanted, S.Count);
+  for I := 0 to S.Count - 1 do
+    Wanted[I] := False;
+  for I := 0 to Positions.Count - 1 do
+  begin
+    Pos := PositionOfNumber(Positions.Items[I], S.Count);
+    if Pos > 0 then
+      Wanted[Pos - 1] := True;
+  end;
+  for I := 0 to S.Count - 1 do
+    if Wanted[I] then
+      LandrixXmlXPathAppend(Result, S.Items[I]);
+end;
+
 { In a pattern, a predicate failing on an item makes the positions of
   the items after it unknown (FailAt, the first such node; InputFailedAt
   for the input of a filter, MaxInt if none). A later predicate that may
@@ -7440,10 +7540,11 @@ var
   P, I, Pos, Size, FailAt, Before: Integer;
   K: Int64;
   Current, Next, Value: TLandrixXmlXPathSequence;
-  Keep, Pattern, Final, Own, OwnSize: Boolean;
+  Keep, Pattern, Final, Own, OwnSize, Several: Boolean;
   Ctx: TLandrixXmlXPathSequence;
 begin
   Current := Input;
+  Several := Xp40;
   { a pattern's own predicates: what they contain is evaluated as usual }
   Pattern := FPattern;
   Final := FFinal;
@@ -7496,7 +7597,7 @@ begin
       { [$i], [$i + 1] outside a pattern: evaluated once, as its value
         does not depend on the item (a loop over a long sequence, such
         as $digits[$i + 1] for every $i, would take quadratic time) }
-      if not Pattern and (Current.Count > 0) and FocusFreeNumber(FNodes, Predicates[P]) then
+      if not Pattern and (Current.Count > 0) and FocusFreeNumber(FNodes, Predicates[P], Several) then
       begin
         Ctx := SingleSeq(Current.Items[0]);
         Value := Eval(Predicates[P], Current.Items[0].Node, 1, Current.Count, Ctx);
@@ -7508,6 +7609,8 @@ begin
             LandrixXmlXPathAppend(Next, Current.Items[Pos - 1]);
           Current := Next;
         end
+        else if Several and SeveralNumbers(Value) then
+          Current := ItemsAt(Current, Value)
         else if not SequenceBoolean(Value) then
           Current := LandrixXmlXPathEmpty;
         Continue;
@@ -7526,13 +7629,13 @@ begin
         Pos := I + 1;
         Ctx := SingleSeq(Current.Items[I]);
         if not Pattern then
-          Keep := PredicateTrue(Eval(Predicates[P], Current.Items[I].Node, Pos, Size, Ctx), Pos)
+          Keep := PredicateTrue(Eval(Predicates[P], Current.Items[I].Node, Pos, Size, Ctx), Pos, Several)
         else
         begin
           { an error: the item does not match the pattern }
           Keep := False;
           try
-            if PredicateTrue(Eval(Predicates[P], Current.Items[I].Node, Pos, Size, Ctx), Pos) then
+            if PredicateTrue(Eval(Predicates[P], Current.Items[I].Node, Pos, Size, Ctx), Pos, Several) then
               Keep := True;
           except
             on E: ELandrixXmlError do
@@ -10356,8 +10459,10 @@ begin
     begin
       if (A.Count > 1) or (B.Count > 1) then
         Fail('XPTY0004', 'arithmetic needs single items');
-      Output := SingleSeq(Arithmetic(A.Items[0], B.Items[0], TLandrixXmlXPathArithmetic(FNodes[Index].Op), Xp20,
-        FImplicitTimeZone));
+      if not (Xp40 and ((A.Items[0].Kind in DurationKinds) or (B.Items[0].Kind in DurationKinds)) and
+        ScaledDuration40(A.Items[0], B.Items[0], TLandrixXmlXPathArithmetic(FNodes[Index].Op), Output)) then
+        Output := SingleSeq(Arithmetic(A.Items[0], B.Items[0], TLandrixXmlXPathArithmetic(FNodes[Index].Op), Xp20,
+          FImplicitTimeZone));
     end;
   end;
 end;
@@ -11240,7 +11345,8 @@ end;
 
 { The generator of state State (F&O 3.1 section 4.9.1): the map with
   "number" (two outputs), "permute" (a state seeded from four more) and
-  "next" (the state after them). The values are bound to no evaluator; a
+  "next" (the state after them), in XPath 4.0 also "take" (State). The
+  values are bound to no evaluator; a
   call of next or permute is a function of the state alone, so the same
   seed gives the same numbers and permutations everywhere. }
 function RandomGenerator(E: TLandrixXmlXPathEvaluator; const State: TRandomState): TLandrixXmlXPathItem;
@@ -11248,6 +11354,7 @@ var
   S, P: TRandomState;
   B: TMapBuilder;
   Number: TLandrixXmlDouble;
+  Take: TLandrixXmlXPathItem;
   I: Integer;
 begin
   S := State;
@@ -11256,14 +11363,48 @@ begin
     P[I] := LandrixXmlHashFinish(RandomNext(S) xor Cardinal(I + 1));
   if (P[0] or P[1] or P[2] or P[3]) = 0 then
     P[0] := 1;
+  if E.Xp40 then
+  begin
+    Take := RandomFunction(E, State, 1);
+    TFunctionValue(ItemFunction(Take)).Node := 1;
+    TFunctionValue(ItemFunction(Take)).Signature.Params[0] := E.ParsedType('xs:nonNegativeInteger');
+    TFunctionValue(ItemFunction(Take)).Signature.ResultType := E.ParsedType('xs:double*');
+  end;
   B := TMapBuilder.Create(E);
   try
     B.Add(StringItem(xikString, 'number'), SingleSeq(DoubleItem(Number)), False);
     B.Add(StringItem(xikString, 'next'), SingleSeq(RandomFunction(E, S, 0)), False);
     B.Add(StringItem(xikString, 'permute'), SingleSeq(RandomFunction(E, P, 1)), False);
+    if E.Xp40 then
+      B.Add(StringItem(xikString, 'take'), SingleSeq(Take), False);
     Result := B.Freeze;
   finally
     B.Free;
+  end;
+end;
+
+{ The function take of a generator in XPath 4.0: the numbers of as many
+  generators, State and the ones next gives after it, as Count says }
+function RandomNumbers(const State: TRandomState; const Count: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+const
+  MaxTaken = 1000000;
+var
+  S: TRandomState;
+  N: Int64;
+  I, J: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  if LandrixXmlDecimalSign(ItemDecimal(Count.Items[0])) < 0 then
+    Fail('XPTY0004', 'take(): the number of values is negative');
+  if not LandrixXmlDecimalTryToInt64(ItemDecimal(Count.Items[0]), N) or (N > MaxTaken) then
+    Fail('FOAR0002', 'take(): a sequence of more than ' + IntToStr(MaxTaken) + ' items is not supported');
+  S := State;
+  for I := 1 to Integer(N) do
+  begin
+    LandrixXmlXPathAppend(Result, DoubleItem(RandomDouble(S)));
+    { the outputs permute would start from }
+    for J := 0 to 3 do
+      RandomNext(S);
   end;
 end;
 
@@ -11348,6 +11489,8 @@ begin
     try
       if F.Arity = 0 then
         Result := SingleSeq(RandomGenerator(Self, F.RandomState))
+      else if F.Node = 1 then
+        Result := RandomNumbers(F.RandomState, ConvertTo(Args[0], ParsedType('xs:integer'), 'take()', False))
       else
         Result := RandomPermutation(F.RandomState, Args[0]);
     finally
@@ -11426,6 +11569,8 @@ end;
 {$I LandrixXmlXPathFunctions40.inc}
 
 {$I LandrixXmlXPathFunctions40b.inc}
+
+{$I LandrixXmlXPathFunctions40c.inc}
 
 {$I LandrixXmlXPathCoerce.inc}
 

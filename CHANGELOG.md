@@ -62,6 +62,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `build-dateTime`, `parts-of-dateTime`, `unix-dateTime`, `type-of`,
   `schema-type`, `parse-QName` and `in-scope-namespaces`;
   the README has the full list.
+- XPath 4.0 (`xppXPath40` only): the new rules of functions that XPath 3.1
+  has. `deep-equal` with a map of options and for function items; `round`
+  with a rounding mode; `replace` with a function, `replace` and
+  `tokenize` with a regular expression that matches the empty string;
+  `path`, `parse-json`, `xml-to-json`, `format-number` and `map:merge` with
+  the new options; `map:get` and `array:get` with a default; `format-integer`
+  with other bases; `year-from-dateTime` and its like for all types of
+  dates and times; exact positions in `substring` and `subsequence`;
+  `resolve-uri` with any absolute base; `take` of `random-number-generator`;
+  durations times and
+  divided by a number to the nearest nanosecond; predicates of several
+  numbers (`$s[1 to 3]`).
 - `TLandrixXmlXPathFunctionId` has 84 more values, 329 in all: a `set of`
   this type is no longer possible, and an array indexed by it needs their
   entries.

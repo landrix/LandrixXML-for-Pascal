@@ -79,24 +79,27 @@ EXTRA_40 = {("fn", "current"): [], ("fn", "document"): [("uri-sequence", None), 
 
 # Parameter types of the draft that the library does not have yet: the type
 # to take instead, None for that of the form of XPath 3.1
-DATE_40 = ("year-from-dateTime", "month-from-dateTime", "day-from-dateTime", "hours-from-dateTime",
-           "minutes-from-dateTime", "seconds-from-dateTime", "timezone-from-dateTime")
-TYPES_40 = {("fn", name, "value"): None for name in DATE_40}
-TYPES_40.update({
-    ("fn", "deep-equal", "options"): "xs:string?", ("fn", "format-number", "options"): None,
+TYPES_40 = {
+    ("fn", "deep-equal", "options"): "(xs:string | map(*))?", ("fn", "format-number", "options"): "(xs:string | map(*))?",
     ("fn", "parse-xml", "value"): None, ("fn", "parse-xml-fragment", "value"): None,
-    ("fn", "replace", "replacement"): "xs:string?", ("fn", "serialize", "options"): None,
+    ("fn", "serialize", "options"): None,
     ("fn", "unparsed-text", "options"): None, ("fn", "unparsed-text-lines", "options"): None,
     ("fn", "unparsed-text-available", "options"): None,
     ("fn", "collection", "source"): None, ("fn", "uri-collection", "source"): None,
-})
+}
 RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml"), ("fn", "json-to-xml"), ("fn", "error"),
               ("fn", "random-number-generator")}
+# The functions of XPath 3.1 that have a longer form in the draft, which the
+# library has; its row is for XPath 4.0 only
+LONGER_40 = [("fn", "round"), ("fn", "path"), ("map", "get"), ("array", "get")]
+# Parameters that are converted although their type is that of XPath 3.1: the
+# evaluator tells by the conversion that the map may hold a function
+COERCED_40 = {("map", "merge", "options")}
 # What stands for the empty sequence where the functions, written for XPath
 # 3.1, do not take it and the draft does not name a default for it; None: the
 # function takes it
 EMPTY_40 = {
-    ("fn", "deep-equal", "options"): "fn:default-collation()",
+    ("fn", "deep-equal", "options"): None, ("fn", "format-number", "options"): None,
     ("fn", "substring", "length"): "xs:double('INF')", ("fn", "subsequence", "length"): "xs:double('INF')",
     ("fn", "error", "description"): "'error() was called'", ("fn", "trace", "label"): '""',
     ("fn", "error", "code"): None, ("fn", "tokenize", "pattern"): None, ("fn", "resolve-uri", "base"): None,
@@ -358,6 +361,14 @@ def apply_overlay(functions, forms, stray, catalog_40):
                     extra_20.append((ident, a, new))
                 else:
                     fail("overlay line %d: unknown directive %s" % (line_no, directive))
+    for key in LONGER_40:
+        form = form_40(key, catalog_40[key])
+        if len(form["types"]) != max(wanted[by_key[key]]) + 1:
+            fail("%s:%s: not one parameter more than in XPath 3.1" % key)
+        # the parameters before the new one stay those of XPath 3.1
+        form["defaults"] = [""] * len(form["types"])
+        wanted[by_key[key]][len(form["types"])] = form
+        overlaid_props.add((by_key[key], len(form["types"])))
     rows = []
     for ident, prefix, name in functions:
         table = wanted[ident]
@@ -480,7 +491,13 @@ def types_40(key, params, types, result_type, forms):
         before = {" ".join(f["types"][min(i, a - 1)].split()) for a, f in forms if a > i or f["variadic"] and a}
         t, on_empty = types[name]
         t = plain_type(t)
-        if not before or before == {t} and not t.startswith("xs:integer"):
+        if not before and key in LONGER_40:
+            # not for map:get and array:get, whose default is item()*
+            result[name] = (t, on_empty or "") if t != "item()*" else ("", "")
+            if on_empty == "{}":
+                result[name] = (t, "map{}")
+            continue
+        if not before or before == {t} and not t.startswith("xs:integer") and key + (name,) not in COERCED_40:
             continue
         place = key + (name,)
         if place in TYPES_40:

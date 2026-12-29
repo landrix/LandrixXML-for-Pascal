@@ -21,7 +21,7 @@
   catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }
 
 const
-  SignatureCount = 412;
+  SignatureCount = 416;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -129,732 +129,740 @@ const
       ResultType: 'xs:numeric?'; Properties: []),
     (Id: xfnRound; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 83;
       ResultType: 'xs:numeric?'; Properties: []),
+    (Id: xfnRound; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 85;
+      ResultType: 'xs:numeric?'; Properties: []),
     (Id: xfnRoundHalfToEven; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 85; ResultType: 'xs:numeric?'; Properties: []),
+      FirstParam: 88; ResultType: 'xs:numeric?'; Properties: []),
     (Id: xfnRoundHalfToEven; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 86; ResultType: 'xs:numeric?'; Properties: []),
-    (Id: xfnFloor; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 88;
+      FirstParam: 89; ResultType: 'xs:numeric?'; Properties: []),
+    (Id: xfnFloor; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 91;
       ResultType: 'xs:numeric?'; Properties: []),
-    (Id: xfnCeiling; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 89;
+    (Id: xfnCeiling; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 92;
       ResultType: 'xs:numeric?'; Properties: []),
-    (Id: xfnName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 90;
+    (Id: xfnName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 93;
       ResultType: 'xs:string'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 90;
+    (Id: xfnName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 93;
       ResultType: 'xs:string'; Properties: []),
     (Id: xfnLocalName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 91; ResultType: 'xs:string'; Properties: [xfpContextDependent, xfpFocusDependent]),
+      FirstParam: 94; ResultType: 'xs:string'; Properties: [xfpContextDependent, xfpFocusDependent]),
     (Id: xfnLocalName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 91; ResultType: 'xs:string'; Properties: []),
+      FirstParam: 94; ResultType: 'xs:string'; Properties: []),
     (Id: xfnNamespaceUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 92; ResultType: 'xs:anyURI'; Properties: [xfpContextDependent, xfpFocusDependent]),
+      FirstParam: 95; ResultType: 'xs:anyURI'; Properties: [xfpContextDependent, xfpFocusDependent]),
     (Id: xfnNamespaceUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 92; ResultType: 'xs:anyURI'; Properties: []),
-    (Id: xfnRoot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 93;
+      FirstParam: 95; ResultType: 'xs:anyURI'; Properties: []),
+    (Id: xfnRoot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 96;
       ResultType: 'node()'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnRoot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 93;
+    (Id: xfnRoot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 96;
       ResultType: 'node()?'; Properties: []),
     (Id: xfnPosition; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 94; ResultType: 'xs:integer'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnLast; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 94;
+      FirstParam: 97; ResultType: 'xs:integer'; Properties: [xfpContextDependent, xfpFocusDependent]),
+    (Id: xfnLast; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 97;
       ResultType: 'xs:integer'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnReverse; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 94;
+    (Id: xfnReverse; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 97;
       ResultType: 'item()*'; Properties: []),
     (Id: xfnDistinctValues; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 95; ResultType: 'xs:anyAtomicType*';
+      FirstParam: 98; ResultType: 'xs:anyAtomicType*';
       Properties: [xfpNondeterministicOrder, xfpContextDependent]),
     (Id: xfnDistinctValues; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 96; ResultType: 'xs:anyAtomicType*';
+      FirstParam: 99; ResultType: 'xs:anyAtomicType*';
       Properties: [xfpNondeterministicOrder, xfpContextDependent]),
     (Id: xfnSubsequence; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 98; ResultType: 'item()*'; Properties: []),
+      FirstParam: 101; ResultType: 'item()*'; Properties: []),
     (Id: xfnSubsequence; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False;
-      FirstParam: 100; ResultType: 'item()*'; Properties: []),
+      FirstParam: 103; ResultType: 'item()*'; Properties: []),
     (Id: xfnIndexOf; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 103; ResultType: 'xs:integer*'; Properties: [xfpContextDependent]),
+      FirstParam: 106; ResultType: 'xs:integer*'; Properties: [xfpContextDependent]),
     (Id: xfnIndexOf; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False;
-      FirstParam: 105; ResultType: 'xs:integer*'; Properties: [xfpContextDependent]),
-    (Id: xfnData; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 108;
+      FirstParam: 108; ResultType: 'xs:integer*'; Properties: [xfpContextDependent]),
+    (Id: xfnData; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 111;
       ResultType: 'xs:anyAtomicType*'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnData; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 108;
+    (Id: xfnData; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 111;
       ResultType: 'xs:anyAtomicType*'; Properties: []),
-    (Id: xfnData; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 109;
+    (Id: xfnData; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 112;
       ResultType: 'xs:anyAtomicType*'; Properties: []),
     (Id: xfnExactlyOne; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 110; ResultType: 'item()'; Properties: []),
+      FirstParam: 113; ResultType: 'item()'; Properties: []),
     (Id: xfnZeroOrOne; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 111; ResultType: 'item()?'; Properties: []),
+      FirstParam: 114; ResultType: 'item()?'; Properties: []),
     (Id: xfnOneOrMore; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 112; ResultType: 'item()+'; Properties: []),
+      FirstParam: 115; ResultType: 'item()+'; Properties: []),
     (Id: xfnCurrent; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 113; ResultType: 'item()'; Properties: [xfpContextDependent, xfpFocusDependent]),
+      FirstParam: 116; ResultType: 'item()'; Properties: [xfpContextDependent, xfpFocusDependent]),
     (Id: xfnDocument; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 113; ResultType: 'node()*'; Properties: [xfpContextDependent]),
+      FirstParam: 116; ResultType: 'node()*'; Properties: [xfpContextDependent]),
     (Id: xfnXsString; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 114; ResultType: 'xs:string?'; Properties: []),
+      FirstParam: 117; ResultType: 'xs:string?'; Properties: []),
     (Id: xfnXsBoolean; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 115; ResultType: 'xs:boolean?'; Properties: []),
+      FirstParam: 118; ResultType: 'xs:boolean?'; Properties: []),
     (Id: xfnXsDecimal; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 116; ResultType: 'xs:decimal?'; Properties: []),
+      FirstParam: 119; ResultType: 'xs:decimal?'; Properties: []),
     (Id: xfnXsInteger; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 117; ResultType: 'xs:integer?'; Properties: []),
+      FirstParam: 120; ResultType: 'xs:integer?'; Properties: []),
     (Id: xfnXsDouble; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 118; ResultType: 'xs:double?'; Properties: []),
+      FirstParam: 121; ResultType: 'xs:double?'; Properties: []),
     (Id: xfnXsFloat; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 119; ResultType: 'xs:float?'; Properties: []),
-    (Id: xfnXsDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 120;
+      FirstParam: 122; ResultType: 'xs:float?'; Properties: []),
+    (Id: xfnXsDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 123;
       ResultType: 'xs:date?'; Properties: []),
     (Id: xfnXsDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 121; ResultType: 'xs:dateTime?'; Properties: []),
-    (Id: xfnXsTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 122;
+      FirstParam: 124; ResultType: 'xs:dateTime?'; Properties: []),
+    (Id: xfnXsTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 125;
       ResultType: 'xs:time?'; Properties: []),
     (Id: xfnXsAnyUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 123; ResultType: 'xs:anyURI?'; Properties: []),
+      FirstParam: 126; ResultType: 'xs:anyURI?'; Properties: []),
     (Id: xfnXsUntypedAtomic; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 124; ResultType: 'xs:untypedAtomic?'; Properties: []),
+      FirstParam: 127; ResultType: 'xs:untypedAtomic?'; Properties: []),
     (Id: xfnXsNonPositiveInteger; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 125; ResultType: 'xs:nonPositiveInteger?'; Properties: []),
+      FirstParam: 128; ResultType: 'xs:nonPositiveInteger?'; Properties: []),
     (Id: xfnXsNegativeInteger; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 126; ResultType: 'xs:negativeInteger?'; Properties: []),
-    (Id: xfnXsLong; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 127;
+      FirstParam: 129; ResultType: 'xs:negativeInteger?'; Properties: []),
+    (Id: xfnXsLong; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 130;
       ResultType: 'xs:long?'; Properties: []),
-    (Id: xfnXsInt; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 128;
+    (Id: xfnXsInt; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 131;
       ResultType: 'xs:int?'; Properties: []),
     (Id: xfnXsShort; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 129; ResultType: 'xs:short?'; Properties: []),
-    (Id: xfnXsByte; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 130;
+      FirstParam: 132; ResultType: 'xs:short?'; Properties: []),
+    (Id: xfnXsByte; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 133;
       ResultType: 'xs:byte?'; Properties: []),
     (Id: xfnXsNonNegativeInteger; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 131; ResultType: 'xs:nonNegativeInteger?'; Properties: []),
+      FirstParam: 134; ResultType: 'xs:nonNegativeInteger?'; Properties: []),
     (Id: xfnXsUnsignedLong; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 132; ResultType: 'xs:unsignedLong?'; Properties: []),
+      FirstParam: 135; ResultType: 'xs:unsignedLong?'; Properties: []),
     (Id: xfnXsUnsignedInt; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 133; ResultType: 'xs:unsignedInt?'; Properties: []),
+      FirstParam: 136; ResultType: 'xs:unsignedInt?'; Properties: []),
     (Id: xfnXsUnsignedShort; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 134; ResultType: 'xs:unsignedShort?'; Properties: []),
+      FirstParam: 137; ResultType: 'xs:unsignedShort?'; Properties: []),
     (Id: xfnXsUnsignedByte; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 135; ResultType: 'xs:unsignedByte?'; Properties: []),
+      FirstParam: 138; ResultType: 'xs:unsignedByte?'; Properties: []),
     (Id: xfnXsPositiveInteger; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 136; ResultType: 'xs:positiveInteger?'; Properties: []),
+      FirstParam: 139; ResultType: 'xs:positiveInteger?'; Properties: []),
     (Id: xfnXsNormalizedString; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 137; ResultType: 'xs:normalizedString?'; Properties: []),
+      FirstParam: 140; ResultType: 'xs:normalizedString?'; Properties: []),
     (Id: xfnXsToken; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 138; ResultType: 'xs:token?'; Properties: []),
+      FirstParam: 141; ResultType: 'xs:token?'; Properties: []),
     (Id: xfnXsLanguage; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 139; ResultType: 'xs:language?'; Properties: []),
+      FirstParam: 142; ResultType: 'xs:language?'; Properties: []),
     (Id: xfnXsNMTOKEN; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 140; ResultType: 'xs:NMTOKEN?'; Properties: []),
-    (Id: xfnXsName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 141;
+      FirstParam: 143; ResultType: 'xs:NMTOKEN?'; Properties: []),
+    (Id: xfnXsName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 144;
       ResultType: 'xs:Name?'; Properties: []),
     (Id: xfnXsNCName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 142; ResultType: 'xs:NCName?'; Properties: []),
-    (Id: xfnXsID; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 143;
+      FirstParam: 145; ResultType: 'xs:NCName?'; Properties: []),
+    (Id: xfnXsID; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 146;
       ResultType: 'xs:ID?'; Properties: []),
     (Id: xfnXsIDREF; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 144; ResultType: 'xs:IDREF?'; Properties: []),
+      FirstParam: 147; ResultType: 'xs:IDREF?'; Properties: []),
     (Id: xfnXsENTITY; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 145; ResultType: 'xs:ENTITY?'; Properties: []),
+      FirstParam: 148; ResultType: 'xs:ENTITY?'; Properties: []),
     (Id: xfnXsDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 146; ResultType: 'xs:duration?'; Properties: []),
+      FirstParam: 149; ResultType: 'xs:duration?'; Properties: []),
     (Id: xfnXsYearMonthDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 147; ResultType: 'xs:yearMonthDuration?'; Properties: []),
+      FirstParam: 150; ResultType: 'xs:yearMonthDuration?'; Properties: []),
     (Id: xfnXsDayTimeDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 148; ResultType: 'xs:dayTimeDuration?'; Properties: []),
+      FirstParam: 151; ResultType: 'xs:dayTimeDuration?'; Properties: []),
     (Id: xfnYearsFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 149; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnMonthsFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 150; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnDaysFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 151; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnHoursFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 152; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnMinutesFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnMonthsFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 153; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnSecondsFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 154; ResultType: 'xs:decimal?'; Properties: []),
-    (Id: xfnYearFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnDaysFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 154; ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnHoursFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 155; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnMonthFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnMinutesFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 156; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnDayFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 157; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnHoursFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnSecondsFromDuration; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 157; ResultType: 'xs:decimal?'; Properties: []),
+    (Id: xfnYearFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 158; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnMinutesFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnMonthFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 159; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnSecondsFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 160; ResultType: 'xs:decimal?'; Properties: []),
-    (Id: xfnTimezoneFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 161; ResultType: 'xs:dayTimeDuration?'; Properties: []),
-    (Id: xfnYearFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnDayFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 160; ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnHoursFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 161; ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnMinutesFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 162; ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnSecondsFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 163; ResultType: 'xs:decimal?'; Properties: []),
+    (Id: xfnTimezoneFromDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 164; ResultType: 'xs:dayTimeDuration?'; Properties: []),
+    (Id: xfnYearFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 165; ResultType: 'xs:integer?'; Properties: []),
     (Id: xfnMonthFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 163; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnDayFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 164; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnTimezoneFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 165; ResultType: 'xs:dayTimeDuration?'; Properties: []),
-    (Id: xfnHoursFromTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 166; ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnMinutesFromTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+    (Id: xfnDayFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
       FirstParam: 167; ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnTimezoneFromDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 168; ResultType: 'xs:dayTimeDuration?'; Properties: []),
+    (Id: xfnHoursFromTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 169; ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnMinutesFromTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
+      FirstParam: 170; ResultType: 'xs:integer?'; Properties: []),
     (Id: xfnSecondsFromTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 168; ResultType: 'xs:decimal?'; Properties: []),
+      FirstParam: 171; ResultType: 'xs:decimal?'; Properties: []),
     (Id: xfnTimezoneFromTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 169; ResultType: 'xs:dayTimeDuration?'; Properties: []),
+      FirstParam: 172; ResultType: 'xs:dayTimeDuration?'; Properties: []),
     (Id: xfnAdjustDateTimeToTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1;
-      Variadic: False; FirstParam: 170; ResultType: 'xs:dateTime?'; Properties: [xfpContextDependent]),
+      Variadic: False; FirstParam: 173; ResultType: 'xs:dateTime?'; Properties: [xfpContextDependent]),
     (Id: xfnAdjustDateTimeToTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2;
-      Variadic: False; FirstParam: 171; ResultType: 'xs:dateTime?'; Properties: []),
+      Variadic: False; FirstParam: 174; ResultType: 'xs:dateTime?'; Properties: []),
     (Id: xfnAdjustDateToTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 173; ResultType: 'xs:date?'; Properties: [xfpContextDependent]),
+      FirstParam: 176; ResultType: 'xs:date?'; Properties: [xfpContextDependent]),
     (Id: xfnAdjustDateToTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 174; ResultType: 'xs:date?'; Properties: []),
+      FirstParam: 177; ResultType: 'xs:date?'; Properties: []),
     (Id: xfnAdjustTimeToTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 176; ResultType: 'xs:time?'; Properties: [xfpContextDependent]),
+      FirstParam: 179; ResultType: 'xs:time?'; Properties: [xfpContextDependent]),
     (Id: xfnAdjustTimeToTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 177; ResultType: 'xs:time?'; Properties: []),
+      FirstParam: 180; ResultType: 'xs:time?'; Properties: []),
     (Id: xfnDateTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 179; ResultType: 'xs:dateTime?'; Properties: []),
-    (Id: xfnCurrentDateTime; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 181;
+      FirstParam: 182; ResultType: 'xs:dateTime?'; Properties: []),
+    (Id: xfnCurrentDateTime; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 184;
       ResultType: 'xs:dateTimeStamp'; Properties: [xfpContextDependent]),
-    (Id: xfnCurrentDateTime; Profiles: [xppXPath20]; Arity: 0; Variadic: False; FirstParam: 181;
+    (Id: xfnCurrentDateTime; Profiles: [xppXPath20]; Arity: 0; Variadic: False; FirstParam: 184;
       ResultType: 'xs:dateTime'; Properties: [xfpContextDependent]),
     (Id: xfnCurrentDate; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 181; ResultType: 'xs:date'; Properties: [xfpContextDependent]),
+      FirstParam: 184; ResultType: 'xs:date'; Properties: [xfpContextDependent]),
     (Id: xfnCurrentTime; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 181; ResultType: 'xs:time'; Properties: [xfpContextDependent]),
+      FirstParam: 184; ResultType: 'xs:time'; Properties: [xfpContextDependent]),
     (Id: xfnImplicitTimezone; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 181; ResultType: 'xs:dayTimeDuration'; Properties: [xfpContextDependent]),
+      FirstParam: 184; ResultType: 'xs:dayTimeDuration'; Properties: [xfpContextDependent]),
     (Id: xfnXsGYearMonth; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 181; ResultType: 'xs:gYearMonth?'; Properties: []),
+      FirstParam: 184; ResultType: 'xs:gYearMonth?'; Properties: []),
     (Id: xfnXsGYear; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 182; ResultType: 'xs:gYear?'; Properties: []),
+      FirstParam: 185; ResultType: 'xs:gYear?'; Properties: []),
     (Id: xfnXsGMonthDay; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 183; ResultType: 'xs:gMonthDay?'; Properties: []),
-    (Id: xfnXsGDay; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 184;
+      FirstParam: 186; ResultType: 'xs:gMonthDay?'; Properties: []),
+    (Id: xfnXsGDay; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 187;
       ResultType: 'xs:gDay?'; Properties: []),
     (Id: xfnXsGMonth; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 185; ResultType: 'xs:gMonth?'; Properties: []),
+      FirstParam: 188; ResultType: 'xs:gMonth?'; Properties: []),
     (Id: xfnXsHexBinary; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 186; ResultType: 'xs:hexBinary?'; Properties: []),
+      FirstParam: 189; ResultType: 'xs:hexBinary?'; Properties: []),
     (Id: xfnXsBase64Binary; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 187; ResultType: 'xs:base64Binary?'; Properties: []),
+      FirstParam: 190; ResultType: 'xs:base64Binary?'; Properties: []),
     (Id: xfnXsQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 188; ResultType: 'xs:QName?'; Properties: [xfpContextDependent]),
-    (Id: xfnQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 189;
+      FirstParam: 191; ResultType: 'xs:QName?'; Properties: [xfpContextDependent]),
+    (Id: xfnQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 192;
       ResultType: 'xs:QName'; Properties: []),
     (Id: xfnPrefixFromQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 191; ResultType: 'xs:NCName?'; Properties: []),
+      FirstParam: 194; ResultType: 'xs:NCName?'; Properties: []),
     (Id: xfnLocalNameFromQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 192; ResultType: 'xs:NCName?'; Properties: []),
+      FirstParam: 195; ResultType: 'xs:NCName?'; Properties: []),
     (Id: xfnNamespaceUriFromQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 193; ResultType: 'xs:anyURI?'; Properties: []),
-    (Id: xfnNodeName; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 194;
+      FirstParam: 196; ResultType: 'xs:anyURI?'; Properties: []),
+    (Id: xfnNodeName; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 197;
       ResultType: 'xs:QName?'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnNodeName; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 194;
+    (Id: xfnNodeName; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 197;
       ResultType: 'xs:QName?'; Properties: []),
-    (Id: xfnNodeName; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 195;
+    (Id: xfnNodeName; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 198;
       ResultType: 'xs:QName?'; Properties: []),
     (Id: xfnResolveQName; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 196; ResultType: 'xs:QName?'; Properties: []),
+      FirstParam: 199; ResultType: 'xs:QName?'; Properties: []),
     (Id: xfnNamespaceUriForPrefix; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 198; ResultType: 'xs:anyURI?'; Properties: []),
+      FirstParam: 201; ResultType: 'xs:anyURI?'; Properties: []),
     (Id: xfnInScopePrefixes; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 200; ResultType: 'xs:string*'; Properties: [xfpNondeterministicOrder]),
+      FirstParam: 203; ResultType: 'xs:string*'; Properties: [xfpNondeterministicOrder]),
     (Id: xfnDeepEqual; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 201; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+      FirstParam: 204; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
     (Id: xfnDeepEqual; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False;
-      FirstParam: 203; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+      FirstParam: 206; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
     (Id: xfnCompare; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 206; ResultType: 'xs:integer?'; Properties: [xfpContextDependent]),
+      FirstParam: 209; ResultType: 'xs:integer?'; Properties: [xfpContextDependent]),
     (Id: xfnCompare; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False;
-      FirstParam: 208; ResultType: 'xs:integer?'; Properties: [xfpContextDependent]),
+      FirstParam: 211; ResultType: 'xs:integer?'; Properties: [xfpContextDependent]),
     (Id: xfnCodepointEqual; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 211; ResultType: 'xs:boolean?'; Properties: []),
+      FirstParam: 214; ResultType: 'xs:boolean?'; Properties: []),
     (Id: xfnDefaultCollation; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 213; ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnRemove; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 213;
+      FirstParam: 216; ResultType: 'xs:string'; Properties: [xfpContextDependent]),
+    (Id: xfnRemove; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 216;
       ResultType: 'item()*'; Properties: []),
     (Id: xfnInsertBefore; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False;
-      FirstParam: 215; ResultType: 'item()*'; Properties: []),
+      FirstParam: 218; ResultType: 'item()*'; Properties: []),
     (Id: xfnUnordered; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 218; ResultType: 'item()*'; Properties: [xfpNondeterministicOrder]),
-    (Id: xfnError; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 219;
+      FirstParam: 221; ResultType: 'item()*'; Properties: [xfpNondeterministicOrder]),
+    (Id: xfnError; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 222;
       ResultType: 'none'; Properties: [xfpNondeterministic]),
-    (Id: xfnError; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 219;
+    (Id: xfnError; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 222;
       ResultType: 'none'; Properties: [xfpNondeterministic]),
-    (Id: xfnError; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 220; ResultType: 'none';
+    (Id: xfnError; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 223; ResultType: 'none';
       Properties: [xfpNondeterministic]),
-    (Id: xfnError; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 221;
+    (Id: xfnError; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 224;
       ResultType: 'none'; Properties: [xfpNondeterministic]),
-    (Id: xfnError; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 223;
+    (Id: xfnError; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 226;
       ResultType: 'none'; Properties: [xfpNondeterministic]),
     (Id: xfnEncodeForUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 226; ResultType: 'xs:string'; Properties: []),
+      FirstParam: 229; ResultType: 'xs:string'; Properties: []),
     (Id: xfnIriToUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 227; ResultType: 'xs:string'; Properties: []),
+      FirstParam: 230; ResultType: 'xs:string'; Properties: []),
     (Id: xfnEscapeHtmlUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 228; ResultType: 'xs:string'; Properties: []),
+      FirstParam: 231; ResultType: 'xs:string'; Properties: []),
     (Id: xfnResolveUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 229; ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent]),
+      FirstParam: 232; ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent]),
     (Id: xfnResolveUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 230; ResultType: 'xs:anyURI?'; Properties: []),
-    (Id: xfnLang; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 232;
+      FirstParam: 233; ResultType: 'xs:anyURI?'; Properties: []),
+    (Id: xfnLang; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 235;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnLang; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 233;
+    (Id: xfnLang; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 236;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnTrace; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 235;
+    (Id: xfnTrace; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 238;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnTrace; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 236;
+    (Id: xfnTrace; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 239;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnDoc; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 238;
+    (Id: xfnDoc; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 241;
       ResultType: 'document-node()?'; Properties: [xfpContextDependent]),
     (Id: xfnDocAvailable; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 239; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnDocumentUri; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 240;
+      FirstParam: 242; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnDocumentUri; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 243;
       ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnDocumentUri; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 240;
+    (Id: xfnDocumentUri; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 243;
       ResultType: 'xs:anyURI?'; Properties: []),
-    (Id: xfnDocumentUri; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 241;
+    (Id: xfnDocumentUri; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 244;
       ResultType: 'xs:anyURI?'; Properties: []),
     (Id: xfnNormalizeUnicode; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 242; ResultType: 'xs:string'; Properties: []),
+      FirstParam: 245; ResultType: 'xs:string'; Properties: []),
     (Id: xfnNormalizeUnicode; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 243; ResultType: 'xs:string'; Properties: []),
-    (Id: xfnNilled; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 245;
+      FirstParam: 246; ResultType: 'xs:string'; Properties: []),
+    (Id: xfnNilled; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 248;
       ResultType: 'xs:boolean?'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnNilled; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 245;
+    (Id: xfnNilled; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 248;
       ResultType: 'xs:boolean?'; Properties: []),
-    (Id: xfnNilled; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 246;
+    (Id: xfnNilled; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 249;
       ResultType: 'xs:boolean?'; Properties: []),
     (Id: xfnStaticBaseUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 247; ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent]),
+      FirstParam: 250; ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent]),
     (Id: xfnBaseUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 247; ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent, xfpFocusDependent]),
+      FirstParam: 250; ResultType: 'xs:anyURI?'; Properties: [xfpContextDependent, xfpFocusDependent]),
     (Id: xfnBaseUri; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 247; ResultType: 'xs:anyURI?'; Properties: []),
-    (Id: xfnCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 248;
+      FirstParam: 250; ResultType: 'xs:anyURI?'; Properties: []),
+    (Id: xfnCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 251;
       ResultType: 'item()*'; Properties: [xfpContextDependent]),
-    (Id: xfnCollection; Profiles: [xppXPath20]; Arity: 0; Variadic: False; FirstParam: 248;
+    (Id: xfnCollection; Profiles: [xppXPath20]; Arity: 0; Variadic: False; FirstParam: 251;
       ResultType: 'node()*'; Properties: [xfpContextDependent]),
-    (Id: xfnCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 248;
+    (Id: xfnCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 251;
       ResultType: 'item()*'; Properties: [xfpContextDependent]),
-    (Id: xfnCollection; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 249;
+    (Id: xfnCollection; Profiles: [xppXPath20]; Arity: 1; Variadic: False; FirstParam: 252;
       ResultType: 'node()*'; Properties: [xfpContextDependent]),
-    (Id: xfnId; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 250;
+    (Id: xfnId; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 253;
       ResultType: 'element()*'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnId; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 251;
+    (Id: xfnId; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 254;
       ResultType: 'element()*'; Properties: []),
-    (Id: xfnIdref; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 253;
+    (Id: xfnIdref; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 256;
       ResultType: 'node()*'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnIdref; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 254;
+    (Id: xfnIdref; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 257;
       ResultType: 'node()*'; Properties: []),
-    (Id: xfnFormatNumber; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 256;
+    (Id: xfnFormatNumber; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 259;
       ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatNumber; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 258;
+    (Id: xfnFormatNumber; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 261;
       ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatDateTime; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 261;
+    (Id: xfnFormatDateTime; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 264;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatDateTime; Profiles: [xppSaxon, xppXPath40]; Arity: 5; Variadic: False; FirstParam: 263;
+    (Id: xfnFormatDateTime; Profiles: [xppSaxon, xppXPath40]; Arity: 5; Variadic: False; FirstParam: 266;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatDate; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 268;
+    (Id: xfnFormatDate; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 271;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatDate; Profiles: [xppSaxon, xppXPath40]; Arity: 5; Variadic: False; FirstParam: 270;
+    (Id: xfnFormatDate; Profiles: [xppSaxon, xppXPath40]; Arity: 5; Variadic: False; FirstParam: 273;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatTime; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 275;
+    (Id: xfnFormatTime; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 278;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatTime; Profiles: [xppSaxon, xppXPath40]; Arity: 5; Variadic: False; FirstParam: 277;
+    (Id: xfnFormatTime; Profiles: [xppSaxon, xppXPath40]; Arity: 5; Variadic: False; FirstParam: 280;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnHead; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 282;
+    (Id: xfnHead; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 285;
       ResultType: 'item()?'; Properties: []),
-    (Id: xfnTail; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 283;
+    (Id: xfnTail; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 286;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnContainsToken; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 284;
+    (Id: xfnContainsToken; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 287;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnContainsToken; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 286;
+    (Id: xfnContainsToken; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 289;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnHasChildren; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 289;
+    (Id: xfnHasChildren; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 292;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnHasChildren; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 289;
+    (Id: xfnHasChildren; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 292;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnInnermost; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 290;
+    (Id: xfnInnermost; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 293;
       ResultType: 'node()*'; Properties: []),
-    (Id: xfnOutermost; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 291;
+    (Id: xfnOutermost; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 294;
       ResultType: 'node()*'; Properties: []),
-    (Id: xfnPath; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 292;
+    (Id: xfnPath; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 295;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnPath; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 292;
+    (Id: xfnPath; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 295;
       ResultType: 'xs:string?'; Properties: []),
-    (Id: xfnFormatInteger; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 293;
+    (Id: xfnPath; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 296;
+      ResultType: 'xs:string?'; Properties: []),
+    (Id: xfnFormatInteger; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 298;
       ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnFormatInteger; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 295;
+    (Id: xfnFormatInteger; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 300;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnAnalyzeString; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 298;
+    (Id: xfnAnalyzeString; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 303;
       ResultType: 'element(fn:analyze-string-result)'; Properties: [xfpNondeterministic]),
-    (Id: xfnAnalyzeString; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 300;
+    (Id: xfnAnalyzeString; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 305;
       ResultType: 'element(fn:analyze-string-result)'; Properties: [xfpNondeterministic]),
-    (Id: xfnParseXml; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 303;
+    (Id: xfnParseXml; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 308;
       ResultType: 'document-node(element(*))?'; Properties: [xfpNondeterministic, xfpContextDependent]),
-    (Id: xfnParseXmlFragment; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 304;
+    (Id: xfnParseXmlFragment; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 309;
       ResultType: 'document-node()?'; Properties: [xfpNondeterministic, xfpContextDependent]),
-    (Id: xfnSerialize; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 305;
+    (Id: xfnSerialize; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 310;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnSerialize; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 306;
+    (Id: xfnSerialize; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 311;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnMathPi; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 308;
+    (Id: xfnMathPi; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 313;
       ResultType: 'xs:double'; Properties: []),
-    (Id: xfnMathExp; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 308;
+    (Id: xfnMathExp; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 313;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathExp10; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 309;
+    (Id: xfnMathExp10; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 314;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathLog; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 310;
+    (Id: xfnMathLog; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 315;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathLog10; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 311;
+    (Id: xfnMathLog10; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 316;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathPow; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 312;
+    (Id: xfnMathPow; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 317;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathSqrt; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 314;
+    (Id: xfnMathSqrt; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 319;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathSin; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 315;
+    (Id: xfnMathSin; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 320;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathCos; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 316;
+    (Id: xfnMathCos; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 321;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathTan; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 317;
+    (Id: xfnMathTan; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 322;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathAsin; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 318;
+    (Id: xfnMathAsin; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 323;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathAcos; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 319;
+    (Id: xfnMathAcos; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 324;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathAtan; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 320;
+    (Id: xfnMathAtan; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 325;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathAtan2; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 321;
+    (Id: xfnMathAtan2; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 326;
       ResultType: 'xs:double'; Properties: []),
-    (Id: xfnXsNumeric; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 323;
+    (Id: xfnXsNumeric; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 328;
       ResultType: 'xs:numeric?'; Properties: []),
-    (Id: xfnFunctionName; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 324;
+    (Id: xfnFunctionName; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 329;
       ResultType: 'xs:QName?'; Properties: [xfpHigherOrder]),
-    (Id: xfnFunctionArity; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 325;
+    (Id: xfnFunctionArity; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 330;
       ResultType: 'xs:integer'; Properties: [xfpHigherOrder]),
-    (Id: xfnForEach; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 326;
+    (Id: xfnForEach; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 331;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnFilter; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 328;
+    (Id: xfnFilter; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 333;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnFoldLeft; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 330;
+    (Id: xfnFoldLeft; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 335;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnFoldRight; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 333;
+    (Id: xfnFoldRight; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 338;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnForEachPair; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 336;
+    (Id: xfnForEachPair; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 341;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnSort; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 339;
+    (Id: xfnSort; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 344;
       ResultType: 'item()*'; Properties: [xfpContextDependent]),
-    (Id: xfnSort; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 340;
+    (Id: xfnSort; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 345;
       ResultType: 'item()*'; Properties: [xfpContextDependent]),
-    (Id: xfnSort; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 342;
+    (Id: xfnSort; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 347;
       ResultType: 'item()*'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnFunctionLookup; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 345;
+    (Id: xfnFunctionLookup; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 350;
       ResultType: 'function(*)?'; Properties: [xfpContextDependent, xfpFocusDependent, xfpHigherOrder]),
-    (Id: xfnMapMerge; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 347;
+    (Id: xfnMapMerge; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 352;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnMapMerge; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 348;
+    (Id: xfnMapMerge; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 353;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnMapSize; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 350;
+    (Id: xfnMapSize; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 355;
       ResultType: 'xs:integer'; Properties: []),
-    (Id: xfnMapKeys; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 351;
+    (Id: xfnMapKeys; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 356;
       ResultType: 'xs:anyAtomicType*'; Properties: [xfpNondeterministicOrder]),
-    (Id: xfnMapContains; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 352;
+    (Id: xfnMapContains; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 357;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnMapGet; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 354;
+    (Id: xfnMapGet; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 359;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnMapFind; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 356;
+    (Id: xfnMapGet; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 361;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnMapFind; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 364;
       ResultType: 'array(*)'; Properties: []),
-    (Id: xfnMapPut; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 358;
+    (Id: xfnMapPut; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 366;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnMapEntry; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 361;
+    (Id: xfnMapEntry; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 369;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnMapRemove; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 363;
+    (Id: xfnMapRemove; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 371;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnMapForEach; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 365;
+    (Id: xfnMapForEach; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 373;
       ResultType: 'item()*'; Properties: [xfpNondeterministicOrder, xfpHigherOrder]),
-    (Id: xfnArraySize; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 367;
+    (Id: xfnArraySize; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 375;
       ResultType: 'xs:integer'; Properties: []),
-    (Id: xfnArrayGet; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 368;
+    (Id: xfnArrayGet; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 376;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnArrayPut; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 370;
-      ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayAppend; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 373;
-      ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArraySubarray; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 375;
-      ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArraySubarray; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 377;
-      ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayRemove; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 380;
-      ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayInsertBefore; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 382;
-      ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayHead; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 385;
+    (Id: xfnArrayGet; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 378;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnArrayTail; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 386;
+    (Id: xfnArrayPut; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 381;
       ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayReverse; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 387;
+    (Id: xfnArrayAppend; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 384;
       ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayJoin; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 388;
+    (Id: xfnArraySubarray; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 386;
       ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayFlatten; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 389;
+    (Id: xfnArraySubarray; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 388;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayRemove; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 391;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayInsertBefore; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 393;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayHead; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 396;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnArrayForEach; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 390;
+    (Id: xfnArrayTail; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 397;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayReverse; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 398;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayJoin; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 399;
+      ResultType: 'array(*)'; Properties: []),
+    (Id: xfnArrayFlatten; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 400;
+      ResultType: 'item()*'; Properties: []),
+    (Id: xfnArrayForEach; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 401;
       ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayFilter; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 392;
+    (Id: xfnArrayFilter; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 403;
       ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayFoldLeft; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 394;
+    (Id: xfnArrayFoldLeft; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 405;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayFoldRight; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 397;
+    (Id: xfnArrayFoldRight; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 408;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayForEachPair; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 400;
+    (Id: xfnArrayForEachPair; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 411;
       ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnArraySort; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 403;
+    (Id: xfnArraySort; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 414;
       ResultType: 'array(*)'; Properties: [xfpContextDependent]),
-    (Id: xfnArraySort; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 404;
+    (Id: xfnArraySort; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 415;
       ResultType: 'array(*)'; Properties: [xfpContextDependent]),
-    (Id: xfnArraySort; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 406;
+    (Id: xfnArraySort; Profiles: [xppSaxon, xppXPath40]; Arity: 3; Variadic: False; FirstParam: 417;
       ResultType: 'array(*)'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnUnparsedText; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 409;
+    (Id: xfnUnparsedText; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 420;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnUnparsedText; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 410;
+    (Id: xfnUnparsedText; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 421;
       ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
-    (Id: xfnUnparsedTextLines; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 412;
+    (Id: xfnUnparsedTextLines; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 423;
       ResultType: 'xs:string*'; Properties: [xfpContextDependent]),
-    (Id: xfnUnparsedTextLines; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 413;
+    (Id: xfnUnparsedTextLines; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 424;
       ResultType: 'xs:string*'; Properties: [xfpContextDependent]),
     (Id: xfnUnparsedTextAvailable; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 415; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+      FirstParam: 426; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
     (Id: xfnUnparsedTextAvailable; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False;
-      FirstParam: 416; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnParseJson; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 418;
+      FirstParam: 427; ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnParseJson; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 429;
       ResultType: 'item()?'; Properties: []),
-    (Id: xfnParseJson; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 419;
+    (Id: xfnParseJson; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 430;
       ResultType: 'item()?'; Properties: []),
-    (Id: xfnJsonDoc; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 421;
+    (Id: xfnJsonDoc; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 432;
       ResultType: 'item()?'; Properties: [xfpContextDependent]),
-    (Id: xfnJsonDoc; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 422;
+    (Id: xfnJsonDoc; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 433;
       ResultType: 'item()?'; Properties: [xfpContextDependent]),
-    (Id: xfnJsonToXml; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 424;
+    (Id: xfnJsonToXml; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 435;
       ResultType: 'document-node()?'; Properties: [xfpNondeterministic, xfpContextDependent]),
-    (Id: xfnJsonToXml; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 425;
+    (Id: xfnJsonToXml; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 436;
       ResultType: 'document-node()?'; Properties: [xfpNondeterministic, xfpContextDependent]),
-    (Id: xfnXmlToJson; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 427;
+    (Id: xfnXmlToJson; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 438;
       ResultType: 'xs:string?'; Properties: []),
-    (Id: xfnXmlToJson; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 428;
+    (Id: xfnXmlToJson; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 439;
       ResultType: 'xs:string?'; Properties: []),
     (Id: xfnRandomNumberGenerator; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 430; ResultType: 'map(xs:string, item())';
+      FirstParam: 441; ResultType: 'map(xs:string, item())';
       Properties: [xfpContextDependent, xfpHigherOrder]),
     (Id: xfnRandomNumberGenerator; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 430; ResultType: 'map(xs:string, item())';
+      FirstParam: 441; ResultType: 'map(xs:string, item())';
       Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnApply; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 431;
+    (Id: xfnApply; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 442;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnDefaultLanguage; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 433;
+    (Id: xfnDefaultLanguage; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 444;
       ResultType: 'xs:language'; Properties: [xfpContextDependent]),
     (Id: xfnEnvironmentVariable; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False;
-      FirstParam: 433; ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
+      FirstParam: 444; ResultType: 'xs:string?'; Properties: [xfpContextDependent]),
     (Id: xfnAvailableEnvironmentVariables; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False;
-      FirstParam: 434; ResultType: 'xs:string*'; Properties: [xfpContextDependent]),
-    (Id: xfnElementWithId; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 434;
+      FirstParam: 445; ResultType: 'xs:string*'; Properties: [xfpContextDependent]),
+    (Id: xfnElementWithId; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 445;
       ResultType: 'element()*'; Properties: [xfpContextDependent, xfpFocusDependent]),
-    (Id: xfnElementWithId; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 435;
+    (Id: xfnElementWithId; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 446;
       ResultType: 'element()*'; Properties: []),
-    (Id: xfnCollationKey; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 437;
+    (Id: xfnCollationKey; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 448;
       ResultType: 'xs:base64Binary'; Properties: [xfpContextDependent]),
-    (Id: xfnCollationKey; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 438;
+    (Id: xfnCollationKey; Profiles: [xppSaxon, xppXPath40]; Arity: 2; Variadic: False; FirstParam: 449;
       ResultType: 'xs:base64Binary'; Properties: [xfpContextDependent]),
-    (Id: xfnParseIetfDate; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 440;
+    (Id: xfnParseIetfDate; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 451;
       ResultType: 'xs:dateTime?'; Properties: []),
-    (Id: xfnUriCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 441;
+    (Id: xfnUriCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 0; Variadic: False; FirstParam: 452;
       ResultType: 'xs:anyURI*'; Properties: [xfpContextDependent]),
-    (Id: xfnUriCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 441;
+    (Id: xfnUriCollection; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 452;
       ResultType: 'xs:anyURI*'; Properties: [xfpContextDependent]),
-    (Id: xfnXsDateTimeStamp; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 442;
+    (Id: xfnXsDateTimeStamp; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 453;
       ResultType: 'xs:dateTimeStamp?'; Properties: []),
-    (Id: xfnXsError; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 443;
+    (Id: xfnXsError; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 454;
       ResultType: 'xs:error?'; Properties: []),
-    (Id: xfnXsNMTOKENS; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 444;
+    (Id: xfnXsNMTOKENS; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 455;
       ResultType: 'xs:NMTOKEN*'; Properties: []),
-    (Id: xfnXsIDREFS; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 445;
+    (Id: xfnXsIDREFS; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 456;
       ResultType: 'xs:IDREF*'; Properties: []),
-    (Id: xfnXsENTITIES; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 446;
+    (Id: xfnXsENTITIES; Profiles: [xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 457;
       ResultType: 'xs:ENTITY*'; Properties: []),
-    (Id: xfnIdentity; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 447;
+    (Id: xfnIdentity; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 458;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnVoid; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 448;
+    (Id: xfnVoid; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 459;
       ResultType: 'empty-sequence()'; Properties: []),
-    (Id: xfnFoot; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 449; ResultType: 'item()?';
+    (Id: xfnFoot; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 460; ResultType: 'item()?';
       Properties: []),
-    (Id: xfnTrunk; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 450; ResultType: 'item()*';
+    (Id: xfnTrunk; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 461; ResultType: 'item()*';
       Properties: []),
-    (Id: xfnItemsAt; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 451;
+    (Id: xfnItemsAt; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 462;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnSlice; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 453; ResultType: 'item()*';
+    (Id: xfnSlice; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 464; ResultType: 'item()*';
       Properties: []),
-    (Id: xfnReplicate; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 457;
+    (Id: xfnReplicate; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 468;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnInsertSeparator; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 459;
+    (Id: xfnInsertSeparator; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 470;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnCharacters; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 461;
+    (Id: xfnCharacters; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 472;
       ResultType: 'xs:string*'; Properties: []),
-    (Id: xfnIsNaN; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 462;
+    (Id: xfnIsNaN; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 473;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnAtomicEqual; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 463;
+    (Id: xfnAtomicEqual; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 474;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnAllEqual; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 465;
+    (Id: xfnAllEqual; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 476;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnAllDifferent; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 467;
+    (Id: xfnAllDifferent; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 478;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnDuplicateValues; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 469;
+    (Id: xfnDuplicateValues; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 480;
       ResultType: 'xs:anyAtomicType*'; Properties: [xfpContextDependent]),
-    (Id: xfnIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 471;
+    (Id: xfnIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 482;
       ResultType: 'xs:integer*'; Properties: [xfpHigherOrder]),
-    (Id: xfnTakeWhile; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 473;
+    (Id: xfnTakeWhile; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 484;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnDropWhile; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 475;
+    (Id: xfnDropWhile; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 486;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnSome; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 477;
+    (Id: xfnSome; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 488;
       ResultType: 'xs:boolean'; Properties: [xfpHigherOrder]),
-    (Id: xfnEvery; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 479;
+    (Id: xfnEvery; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 490;
       ResultType: 'xs:boolean'; Properties: [xfpHigherOrder]),
-    (Id: xfnHighest; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 481;
+    (Id: xfnHighest; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 492;
       ResultType: 'item()*'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnLowest; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 484;
+    (Id: xfnLowest; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 495;
       ResultType: 'item()*'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnPartition; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 487;
+    (Id: xfnPartition; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 498;
       ResultType: 'array(item()*)*'; Properties: [xfpHigherOrder]),
-    (Id: xfnScan; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 489;
+    (Id: xfnScan; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 500;
       ResultType: 'array(item()*)*'; Properties: [xfpHigherOrder]),
-    (Id: xfnWhileDo; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 492;
+    (Id: xfnWhileDo; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 503;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnDoUntil; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 495;
+    (Id: xfnDoUntil; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 506;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnStartsWithSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 498;
+    (Id: xfnStartsWithSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 509;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnEndsWithSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 501;
+    (Id: xfnEndsWithSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 512;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnContainsSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 504;
+    (Id: xfnContainsSubsequence; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 515;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent, xfpHigherOrder]),
-    (Id: xfnPartialApply; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 507;
+    (Id: xfnPartialApply; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 518;
       ResultType: 'function(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnOp; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 509;
+    (Id: xfnOp; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 520;
       ResultType: 'function(item()*, item()*) as item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnDistinctOrderedNodes; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 510;
+    (Id: xfnDistinctOrderedNodes; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 521;
       ResultType: 'node()*'; Properties: []),
-    (Id: xfnSiblings; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 511;
+    (Id: xfnSiblings; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 522;
       ResultType: 'node()*'; Properties: []),
-    (Id: xfnTransitiveClosure; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 512;
+    (Id: xfnTransitiveClosure; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 523;
       ResultType: 'node()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnSubstringBeforeLast; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 514;
+    (Id: xfnSubstringBeforeLast; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 525;
       ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnSubstringAfterLast; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 517;
+    (Id: xfnSubstringAfterLast; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 528;
       ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnIndexOfSubstring; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 520;
+    (Id: xfnIndexOfSubstring; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 531;
       ResultType: 'xs:integer*'; Properties: []),
-    (Id: xfnMathE; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 522;
+    (Id: xfnMathE; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 533;
       ResultType: 'xs:double'; Properties: []),
-    (Id: xfnMathCosh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 522;
+    (Id: xfnMathCosh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 533;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathSinh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 523;
+    (Id: xfnMathSinh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 534;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMathTanh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 524;
+    (Id: xfnMathTanh; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 535;
       ResultType: 'xs:double?'; Properties: []),
-    (Id: xfnMapEmpty; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 525;
+    (Id: xfnMapEmpty; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 536;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnMapEntries; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 526;
+    (Id: xfnMapEntries; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 537;
       ResultType: 'map(*)*'; Properties: []),
-    (Id: xfnMapItems; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 527;
+    (Id: xfnMapItems; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 538;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnMapFilter; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 528;
+    (Id: xfnMapFilter; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 539;
       ResultType: 'map(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnMapBuild; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 530;
+    (Id: xfnMapBuild; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 541;
       ResultType: 'map(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayEmpty; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 534;
+    (Id: xfnArrayEmpty; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 545;
       ResultType: 'xs:boolean'; Properties: []),
-    (Id: xfnArrayFoot; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 535;
+    (Id: xfnArrayFoot; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 546;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnArrayTrunk; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 536;
+    (Id: xfnArrayTrunk; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 547;
       ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArraySlice; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 537;
+    (Id: xfnArraySlice; Profiles: [xppXPath40]; Arity: 4; Variadic: False; FirstParam: 548;
       ResultType: 'array(*)'; Properties: []),
-    (Id: xfnArrayBuild; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 541;
+    (Id: xfnArrayBuild; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 552;
       ResultType: 'array(*)'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayItems; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 543;
+    (Id: xfnArrayItems; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 554;
       ResultType: 'item()*'; Properties: []),
-    (Id: xfnArraySplit; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 544;
+    (Id: xfnArraySplit; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 555;
       ResultType: 'array(*)*'; Properties: []),
-    (Id: xfnArrayIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 545;
+    (Id: xfnArrayIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 556;
       ResultType: 'xs:integer*'; Properties: [xfpHigherOrder]),
-    (Id: xfnArrayIndexOf; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 547;
+    (Id: xfnArrayIndexOf; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 558;
       ResultType: 'xs:integer*'; Properties: [xfpContextDependent]),
-    (Id: xfnGenerate; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 550;
+    (Id: xfnGenerate; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 561;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnSortBy; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 552;
+    (Id: xfnSortBy; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 563;
       ResultType: 'item()*'; Properties: [xfpContextDependent]),
-    (Id: xfnSortWith; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 554;
+    (Id: xfnSortWith; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 565;
       ResultType: 'item()*'; Properties: [xfpHigherOrder]),
-    (Id: xfnChar; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 556;
+    (Id: xfnChar; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 567;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnTrimSpace; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 557;
+    (Id: xfnTrimSpace; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 568;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnPadString; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 559;
+    (Id: xfnPadString; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 570;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnCollation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 562;
+    (Id: xfnCollation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 573;
       ResultType: 'xs:string'; Properties: [xfpContextDependent]),
-    (Id: xfnCollationAvailable; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 563;
+    (Id: xfnCollationAvailable; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 574;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
-    (Id: xfnMatchingSegments; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 564;
+    (Id: xfnMatchingSegments; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 575;
       ResultType: 'map(*)*'; Properties: []),
-    (Id: xfnParseInteger; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 567;
+    (Id: xfnParseInteger; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 578;
       ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnDivideDecimals; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 569;
+    (Id: xfnDivideDecimals; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 580;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnBuildDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 572;
+    (Id: xfnBuildDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 583;
       ResultType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
       Properties: []),
-    (Id: xfnPartsOfDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 573;
+    (Id: xfnPartsOfDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 584;
       ResultType: 'map(*)?'; Properties: []),
-    (Id: xfnUnixDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 574;
+    (Id: xfnUnixDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 585;
       ResultType: 'xs:dateTimeStamp'; Properties: []),
-    (Id: xfnDaysInMonth; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 575;
+    (Id: xfnDaysInMonth; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 586;
       ResultType: 'xs:integer?'; Properties: []),
-    (Id: xfnSeconds; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 576;
+    (Id: xfnSeconds; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 587;
       ResultType: 'xs:dayTimeDuration?'; Properties: []),
-    (Id: xfnDurationToSeconds; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 577;
+    (Id: xfnDurationToSeconds; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 588;
       ResultType: 'xs:decimal?'; Properties: []),
-    (Id: xfnTypeOf; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 578;
+    (Id: xfnTypeOf; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 589;
       ResultType: 'xs:string'; Properties: []),
-    (Id: xfnSchemaType; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 579;
+    (Id: xfnSchemaType; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 590;
       ResultType: 'map(*)?'; Properties: [xfpContextDependent]),
-    (Id: xfnAtomicTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 580;
+    (Id: xfnAtomicTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 591;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnNodeTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 581;
+    (Id: xfnNodeTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 592;
       ResultType: 'map(*)'; Properties: []),
-    (Id: xfnParseQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 582;
+    (Id: xfnParseQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 593;
       ResultType: 'xs:QName?'; Properties: [xfpContextDependent]),
-    (Id: xfnExpandedQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 583;
+    (Id: xfnExpandedQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 594;
       ResultType: 'xs:string?'; Properties: []),
-    (Id: xfnMessage; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 584;
+    (Id: xfnMessage; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 595;
       ResultType: 'empty-sequence()'; Properties: [xfpNondeterministic]),
-    (Id: xfnInScopeNamespaces; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 586;
+    (Id: xfnInScopeNamespaces; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 597;
       ResultType: 'map((xs:NCName | enum('''')), xs:anyURI)'; Properties: []),
-    (Id: xfnLocation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 587;
+    (Id: xfnLocation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 598;
       ResultType: 'map(*)?'; Properties: []),
-    (Id: xfnSystemProperties; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 588;
+    (Id: xfnSystemProperties; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 599;
       ResultType: 'map(xs:QName, xs:anyAtomicType)'; Properties: []),
-    (Id: xfnFunctionAnnotations; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 588;
+    (Id: xfnFunctionAnnotations; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 599;
       ResultType: 'map(xs:QName, xs:anyAtomicType*)*'; Properties: [xfpHigherOrder]),
-    (Id: xfnArraySortBy; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 589;
+    (Id: xfnArraySortBy; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 600;
       ResultType: 'array(*)'; Properties: [xfpContextDependent]),
-    (Id: xfnArraySortWith; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 591;
+    (Id: xfnArraySortWith; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 602;
       ResultType: 'array(*)'; Properties: [xfpHigherOrder])
   );
 
-  SignatureParamCount = 593;
+  SignatureParamCount = 604;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -941,6 +949,11 @@ const
     (Name: 'arg'; SequenceType: 'xs:numeric?'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'xs:numeric?'; ContextDefault: False),
     (Name: 'precision'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:numeric?'; ContextDefault: False),
+    (Name: 'precision'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'mode';
+      SequenceType: 'enum(''floor'', ''ceiling'', ''toward-zero'', ''away-from-zero'', ''half-to-floor'', ''half-to-ceiling'', ''half-toward-zero'', ''half-away-from-zero'', ''half-to-even'')?';
+      ContextDefault: False),
     (Name: 'arg'; SequenceType: 'xs:numeric?'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'xs:numeric?'; ContextDefault: False),
     (Name: 'precision'; SequenceType: 'xs:integer'; ContextDefault: False),
@@ -1149,6 +1162,8 @@ const
     (Name: 'nodes'; SequenceType: 'node()*'; ContextDefault: False),
     (Name: 'nodes'; SequenceType: 'node()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'node()?'; ContextDefault: True),
+    (Name: 'node'; SequenceType: 'node()?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
     (Name: 'value'; SequenceType: 'xs:integer?'; ContextDefault: False),
     (Name: 'picture'; SequenceType: 'xs:string'; ContextDefault: False),
     (Name: 'value'; SequenceType: 'xs:integer?'; ContextDefault: False),
@@ -1212,6 +1227,9 @@ const
     (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
     (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
     (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'default'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'key'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
     (Name: 'map'; SequenceType: 'map(*)'; ContextDefault: False),
@@ -1226,6 +1244,9 @@ const
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'position'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'position'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'default'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'position'; SequenceType: 'xs:integer'; ContextDefault: False),
     (Name: 'member'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1461,20 +1482,20 @@ const
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
     0, 1, 2, 3, 4, 5, 7, 8, 10, 12, 13, 14, 16, 18, 20, 21, 24, 26, 28, 30, 32, 34, 36, 37, 38, 39,
-    41, 43, 46, 47, 48, 50, 51, 53, 55, 56, 57, 59, 61, 63, 65, 66, 67, 68, 70, 72, 74, 77, 78, 79,
-    80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
-    103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
-    122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 140, 142,
-    144, 145, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 165,
-    166, 167, 168, 170, 172, 173, 174, 175, 176, 177, 182, 183, 184, 185, 187, 189, 191, 192, 193,
-    196, 198, 201, 202, 204, 208, 210, 212, 214, 216, 218, 220, 221, 222, 224, 226, 227, 228, 230,
-    232, 234, 235, 236, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252,
-    253, 254, 255, 256, 257, 258, 259, 260, 263, 264, 266, 267, 268, 269, 270, 271, 272, 273, 274,
-    275, 276, 277, 278, 279, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 296,
-    298, 300, 302, 304, 306, 308, 310, 312, 313, 314, 315, 316, 318, 320, 321, 323, 324, 325, 326,
-    327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
-    346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364,
-    365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383,
-    384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402,
-    403, 404, 405, 406, 407, 408, 409, 410, 411
+    41, 43, 46, 47, 48, 50, 51, 54, 56, 57, 58, 60, 62, 64, 66, 67, 68, 69, 71, 73, 75, 78, 79, 80,
+    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
+    104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
+    123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 141, 143,
+    145, 146, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 166,
+    167, 168, 169, 171, 173, 174, 175, 176, 177, 178, 183, 184, 185, 186, 188, 190, 192, 193, 194,
+    197, 199, 202, 203, 205, 209, 211, 213, 215, 217, 219, 221, 222, 223, 225, 227, 228, 229, 232,
+    234, 236, 237, 238, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254,
+    255, 256, 257, 258, 259, 260, 261, 262, 265, 266, 268, 269, 270, 271, 273, 274, 275, 276, 277,
+    278, 279, 281, 282, 283, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 300,
+    302, 304, 306, 308, 310, 312, 314, 316, 317, 318, 319, 320, 322, 324, 325, 327, 328, 329, 330,
+    331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349,
+    350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368,
+    369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387,
+    388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406,
+    407, 408, 409, 410, 411, 412, 413, 414, 415
   );

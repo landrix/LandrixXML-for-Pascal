@@ -3440,6 +3440,36 @@ begin
   Result.Parts := nil;
 end;
 
+{ map:merge in XPath 4.0 with a function as the option duplicates: the
+  value of a repeated key is what Combine makes of the values so far and
+  the next one }
+function TLandrixXmlXPathEvaluator.MergeWith40(const Maps: TLandrixXmlXPathSequence;
+  const Combine: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+var
+  B: TMapBuilder;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  Old: TLandrixXmlXPathSequence;
+  I, J: Integer;
+begin
+  B := TMapBuilder.Create(Self);
+  try
+    for I := 0 to Maps.Count - 1 do
+    begin
+      CheckContainer(Maps.Items[I]);
+      ItemMap(Maps.Items[I]).GetEntries(Keys, Values);
+      for J := 0 to Integer(High(Keys)) do
+        if B.Get(Keys[J], Old) then
+          B.Add(Keys[J], CallFunctionItem(Combine, [Old, SharedSequence(Values[J])]), True)
+        else
+          B.Add(Keys[J], SharedSequence(Values[J]), False);
+    end;
+    Result := B.Freeze;
+  finally
+    B.Free;
+  end;
+end;
+
 { map:merge (F&O 3.1 section 17.1.1): the maps in order, a key in more
   than one map as the option duplicates says (its value converted to one
   xs:string by the function conversion rules, XPTY0004 otherwise;
@@ -3469,6 +3499,7 @@ var
   Exists: Boolean;
   Cur, Last: TLandrixXmlXPathItem;
   E: PMapEntry;
+  Fields: TLandrixXmlXPathSequences;
 
   procedure Repeated(const K: TLandrixXmlXPathItem);
   begin
@@ -3503,8 +3534,18 @@ begin
   if Options.Count > 0 then
   begin
     CheckContainer(Options.Items[0]);
+    { an option of another name is an error }
+    if Xp40 then
+      ReadRecord40(Options.Items[0], ['!duplicates'], True, 'map:merge()', Fields);
     if ItemMap(Options.Items[0]).Get(StringItem(xikString, 'duplicates'), V) then
     begin
+      { XPath 4.0: a function that combines two values }
+      if Xp40 and (V.Count = 1) and (V.Items[0].Kind = xikFunction) then
+      begin
+        Result := MergeWith40(Maps, ConvertTo(V, ParsedType('function(item()*, item()*) as item()*'), 'map:merge()',
+          False).Items[0]);
+        Exit;
+      end;
       { Saxon difference: map-merge-option-code (a map or function item
         is atomized here, FOTY0013) }
       V := ConvertTo(V, OptionStringType, 'map:merge()', False);
@@ -3804,7 +3845,10 @@ begin
       Result := SingleSeq(BooleanItem(M.Contains(Args[1].Items[0])));
     xfnMapGet:
       if M.Get(Args[1].Items[0], Result) then
-        Result := SharedSequence(Result);
+        Result := SharedSequence(Result)
+      { XPath 4.0: a default }
+      else if Length(Args) > 2 then
+        Result := Args[2];
     xfnMapFind:
       Result := SingleSeq(FindInMaps(Args[0], Args[1].Items[0]));
     xfnMapPut:
@@ -3972,7 +4016,12 @@ begin
     xfnArraySize:
       Result := SingleSeq(IntegerItemOf(A.Count));
     xfnArrayGet:
-      Result := A.Get(ArrayPosition(Args[1].Items[0], A.Count));
+      { XPath 4.0: a default for a position that is not there }
+      if (Length(Args) > 2) and (not LandrixXmlDecimalTryToInt64(ItemDecimal(Args[1].Items[0]), Length64) or
+        (Length64 < 1) or (Length64 > A.Count)) then
+        Result := Args[2]
+      else
+        Result := A.Get(ArrayPosition(Args[1].Items[0], A.Count));
     xfnArrayPut:
       Result := SingleSeq(A.Put(ArrayPosition(Args[1].Items[0], A.Count), Args[2], Self));
     xfnArrayAppend:
