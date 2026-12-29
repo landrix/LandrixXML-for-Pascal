@@ -25,7 +25,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 331;
+  Signature40Count = 335;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -688,10 +688,18 @@ const
     { fn:generate-id }
     (Required: 0; Count: 1; FirstParam: 515; Variadic: False; ResultType: ''),
     { fn:unparsed-binary }
-    (Required: 1; Count: 1; FirstParam: 516; Variadic: False; ResultType: '')
+    (Required: 1; Count: 1; FirstParam: 516; Variadic: False; ResultType: ''),
+    { fn:decode-from-uri }
+    (Required: 1; Count: 1; FirstParam: 517; Variadic: False; ResultType: ''),
+    { fn:parse-uri }
+    (Required: 1; Count: 2; FirstParam: 518; Variadic: False; ResultType: ''),
+    { fn:build-uri }
+    (Required: 1; Count: 2; FirstParam: 520; Variadic: False; ResultType: ''),
+    { fn:hash }
+    (Required: 1; Count: 3; FirstParam: 522; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 517;
+  Signature40ParamCount = 525;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1251,5 +1259,13 @@ const
     (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'comparators'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
-    (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'parts'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'algorithm'; Default: '"MD5"'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: '')
   );

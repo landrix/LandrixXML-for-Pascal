@@ -1806,6 +1806,190 @@ begin
   CheckEqualsStr('error XPST0017', Run('generate-id()', xppSaxon), 'generate-id outside of XSLT');
 end;
 
+{ fn:decode-from-uri, fn:parse-uri and fn:build-uri }
+procedure TestUris40;
+
+  { the fields of parse-uri that are not empty, as "name=value|..." }
+  function Parts(const Arguments: string): string;
+  begin
+    Result := Run('let $m := parse-uri(' + Arguments + ') return string-join(map:for-each($m, fn($k, $v) { ' +
+      'if (empty($v)) then () else if ($v instance of map(*)) then string-join(map:for-each($v, ' +
+      'fn($a, $b) { $a || ":" || string-join($b, ",") }), ";") else $k || "=" || string-join($v, ",") }), "|")',
+      xppXPath40);
+  end;
+
+begin
+  CheckCases([
+    'string(count(decode-from-uri(())))', '1',
+    'decode-from-uri(())', '',
+    'string(count((parse-uri(()), hash(()))))', '0',
+    'decode-from-uri("a%42%20c+d")', 'aB c+d',
+    'string-join(string-to-codepoints(decode-from-uri("%C3%A9%F0%9F%92%A1")), " ")', '233 128161',
+    { no two hex digits: one U+FFFD for them and the "%" }
+    'string-join(string-to-codepoints(decode-from-uri("%")), " ")', '65533',
+    'string-join(string-to-codepoints(decode-from-uri("%4")), " ")', '65533',
+    'string-join(string-to-codepoints(decode-from-uri("%4Xy")), " ")', '65533 121',
+    'string-join(string-to-codepoints(decode-from-uri("%X" || codepoints-to-string((8364, 33)))), " ")', '65533 33',
+    { incomplete, not the shortest form, a surrogate, no first octet, no
+      character of XML 1.0, beyond U+10FFFF }
+    'string-join(string-to-codepoints(decode-from-uri("%F0%9F%92A")), " ")', '65533 65',
+    'string-join(string-to-codepoints(decode-from-uri("%C1%81a")), " ")', '65533 97',
+    'string-join(string-to-codepoints(decode-from-uri("%ED%A0%80a")), " ")', '65533 97',
+    'string-join(string-to-codepoints(decode-from-uri("%80%FFa")), " ")', '65533 65533 97',
+    'string-join(string-to-codepoints(decode-from-uri("%00%01%EF%BF%BF%09")), " ")', '65533 65533 65533 9',
+    'string-join(string-to-codepoints(decode-from-uri("%F4%90%80%80a")), " ")', '65533 97']);
+  CheckEqualsStr('uri=https://u@a.example:80/p%2Fq/r+s?a=1&b=2+%26&a=3&c#x%20y|scheme=https|hierarchical=true|' +
+    'authority=u@a.example:80|userinfo=u|host=a.example|port=80|path=/p%2Fq/r+s|query=a=1&b=2+%26&a=3&c|' +
+    'fragment=x y|path-segments=,p/q,r+s|a:1,3;b:2 &;:c',
+    Parts('"https://u@a.example:80/p%2Fq/r+s?a=1&b=2+%26&a=3&c#x%20y"'), 'all parts');
+  CheckEqualsStr('uri=HTTP://u:p@a:80/|scheme=HTTP|absolute=true|hierarchical=true|authority=u:p@a:80|host=a|' +
+    'path=/|path-segments=,', Parts('"HTTP://u:p@a:80/", { "omit-default-ports": true() }'), 'password, port');
+  CheckEqualsStr('uri=ssh://u:p@a:22|scheme=ssh|absolute=true|hierarchical=true|authority=u:p@a:22|userinfo=u:p|' +
+    'host=a|port=22', Parts('"ssh://u:p@a:22", { "allow-deprecated-features": true() }'), 'a password allowed');
+  { a port that is no number }
+  CheckEqualsStr('uri=xy://a:b/|scheme=xy|absolute=true|hierarchical=true|authority=a:b|host=a|path=/|path-segments=,',
+    Parts('"xy://a:b/"'), 'a port of letters');
+  CheckEqualsStr('uri=xy://[::1]:7|scheme=xy|absolute=true|hierarchical=true|authority=[::1]:7|host=[::1]|port=7',
+    Parts('"xy://[::1]:7"'), 'an IPv6 address');
+  CheckEqualsStr('uri=C:\a b\c|scheme=file|hierarchical=true|path=/C:/a b/c|path-segments=,C:,a b,c|' +
+    'filepath=C:/a b/c', Parts('"C:\a b\c"'), 'a Windows path');
+  CheckEqualsStr('uri=FILE:///a%20b|scheme=FILE|absolute=true|hierarchical=true|path=/a%20b|path-segments=,a b|' +
+    'filepath=/a b', Parts('"FILE:///a%20b"'), 'a file URI');
+  CheckEqualsStr('uri=\\h\d|scheme=file|hierarchical=true|path=//h/d|path-segments=,,h,d|filepath=//h/d',
+    Parts('"\\h\d", { "unc-path": true() }'), 'a UNC path');
+  CheckEqualsStr('uri=urn:a:b|scheme=urn|hierarchical=false|path=a:b|path-segments=a:b', Parts('"urn:a:b"'),
+    'a URN');
+  CheckEqualsStr('uri=', Parts('""'), 'an empty string');
+  CheckCases([
+    'string(count(parse-uri(())))', '0',
+    'string(map:size(parse-uri("a")))', '14',
+    'string(parse-uri("http://a:80")?port instance of xs:integer)', 'true',
+    'parse-uri("http://[::1/a")', 'error FOUR0001',
+    'parse-uri("a", { "unc": true() })', 'error XPTY0004',
+    'parse-uri("a", { "unc-path": "yes" })', 'error XPTY0004',
+    'build-uri({ "scheme": "http", "userinfo": "u:p", "host": "h", "port": 80, "path": "/a b" })', 'http://h:80/a b',
+    'build-uri({ "scheme": "http", "userinfo": "u:p", "host": "h", "port": 80 }, ' +
+      '{ "omit-default-ports": true(), "allow-deprecated-features": true() })', 'http://u:p@h',
+    'build-uri({ "scheme": "http", "authority": "h", "path-segments": ("", "a/b", "c+d[1]") })',
+    'http://h/a%2Fb/c+d%5B1%5D',
+    { of a scheme without a hierarchy as they are }
+    'build-uri({ "scheme": "urn", "path-segments": "a b" })', 'urn:a b',
+    'build-uri({ "query-parameters": { "a+b": ("1", "=/?"), "": "x y" }, "query": "no", "fragment": "a%b/c" })',
+    '?a%2Bb=1&a%2Bb=%3D/?&x%20y#a%25b/c',
+    'build-uri({ "query-parameters": {} })', '',
+    'build-uri({ "port": "80" })', 'error XPTY0004',
+    'build-uri({ "name": "x" })', 'error XPTY0004',
+    'build-uri({}, { "unc-path": true() })', '',
+    'build-uri({}, { "other": true() })', 'error XPTY0004',
+    'build-uri(parse-uri("https://u@h:1/a%2Fb/?c=%26&d=1+2#e"))', 'https://u@h:1/a%2Fb/?c=%26&d=1%202#e']);
+end;
+
+{ fn:hash }
+procedure TestHash40;
+begin
+  CheckCases([
+    'string(hash("abc"))', '900150983CD24FB0D6963F7D28E17F72',
+    'string(hash("abc", ()))', '900150983CD24FB0D6963F7D28E17F72',
+    'string(hash("", "crc-32"))', '00000000',
+    'string(hash("input", "CRC-32"))', 'D82832D7',
+    'string(hash("ABC", " sha-1 "))', '3C01BDBB26F358BAB27F267924AA2C9A03FCFDB8',
+    'string(hash("ABC", "sha-256"))', 'B5D4045C3F466FA91FE2CC6ABE79232A1A57CDF104F7A26E716E0A1E2789DF78',
+    'string(hash("ABC", "BLAKE3"))', 'D1717274597CF0289694F75D96D444B992A096F1AFD8E7BBFA6EBB1D360FEDFC',
+    { a string is its UTF-8; the binary types; an untyped value }
+    'string(hash(codepoints-to-string(233)) = hash(xs:hexBinary("C3A9")))', 'true',
+    'string(hash(xs:base64Binary("w6k=")) = hash(xs:hexBinary("C3A9")))', 'true',
+    'string(hash(/r/a) = hash("1"))', 'true',
+    'string(hash("a") instance of xs:hexBinary)', 'true',
+    'string(count((hash(()), hash((), "x"))))', '0',
+    'string(hash("a", options := {}) = hash("a"))', 'true',
+    'hash("a", "SHA-512")', 'error FOHA0001',
+    'hash("a", "MD5", { "salt": "b" })', 'error XPTY0004',
+    'hash(1)', 'error XPTY0004']);
+end;
+
+{ "cast as" and "castable as" with array and map types }
+procedure TestContainerCasts;
+begin
+  CheckCases([
+    'serialize([1, "2", (3, 4)] cast as array(xs:string+), { "method": "adaptive" })', '["1","2",("3","4")]',
+    'string(([1, "2"] cast as array(xs:integer))?2 + 1)', '3',
+    'string([1, 2] cast as array(*) instance of array(xs:integer))', 'true',
+    'string(array:size([["1"], 2] cast as array(array(xs:integer))))', 'error XPTY0004',
+    'serialize([["1"], [2]] cast as array(array(xs:integer)), { "method": "adaptive" })', '[[1],[2]]',
+    'serialize([["1"], /r/b] cast as array(xs:integer), { "method": "adaptive" })', '[1,20]',
+    'serialize({ "1": "2" } cast as map(xs:integer, xs:double), { "method": "adaptive" })', '{1:2.0e0}',
+    'local-name-from-QName(([#xml:id] cast as array(xs:QName))?1)', 'id',
+    'namespace-uri-from-QName((["u:a"] cast as array(xs:QName))?1)', 'urn:u',
+    'string(count(() cast as array(xs:string)?))', '0',
+    '() cast as map(*)', 'error XPTY0004',
+    '([1], [2]) cast as array(*)', 'error XPTY0004',
+    '1 cast as array(*)', 'error XPTY0004',
+    '[1] cast as map(*)', 'error XPTY0004',
+    '["a"] cast as array(xs:integer)', 'error FORG0001',
+    '[(1, 2)] cast as array(xs:integer)', 'error XPTY0004',
+    '[/r/a] cast as array(text())', 'error XPTY0004',
+    '{ 1: "a", "1": "b" } cast as map(xs:string, xs:string)', 'error XQDY0137',
+    '[1] cast as (array(*) | xs:integer)', 'error XPST0080',
+    { items that match stay as they are, functions with what they captured }
+    'let $x := 5 return (["1", fn() { $x }] cast as array((xs:string | function(*))))?2()', '5',
+    '["1", abs#1] cast as array((xs:integer | function(*)))', 'error XPTY0004',
+    'string(["1", "x"] castable as array(xs:integer))', 'false',
+    'string(["1", "2"] castable as array(xs:integer))', 'true',
+    'string(() castable as map(*)?)', 'true',
+    'string(() castable as map(*))', 'false',
+    'string(["u:a", "nope:a"] castable as array(xs:QName))', 'false',
+    'string({ 1: "a", "1": "b" } castable as map(xs:string, xs:string))', 'false',
+    { a value without a typed value is not castable, but its own errors stay }
+    'string({ "a": 1 } castable as xs:integer)', 'false',
+    'string(abs#1 castable as enum("a", "b"))', 'false',
+    'string([1] castable as xs:string)', 'true',
+    '({} + 1) castable as xs:integer', 'error FOTY0013',
+    '{ "a": 1 } cast as xs:integer', 'error FOTY0013',
+    { a cast may give a number for a predicate }
+    'string(("a", "b")[2 cast as (xs:integer | xs:string)])', 'b',
+    'string(("a", "b")[data([2] cast as array(xs:integer))])', 'b']);
+  CheckEqualsStr('error XPST0003', Run('[1] cast as array(*)', xppSaxon), 'an array type in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('map{} castable as map(*)', xppSaxon), 'a map type in XPath 3.1');
+  CheckEqualsStr('error FOTY0013', Run('string(map{} castable as xs:integer)', xppSaxon), 'a map in XPath 3.1');
+end;
+
+{ A cast to a choice type may give a number: after an error on an earlier
+  sibling a later predicate of a pattern with one matches nothing, as in
+  TestPatternNumericComponents (LandrixXmlTestXPathEval) }
+procedure TestPatternNumericCasts;
+const
+  Casts: array[0..1] of string = ('1 cast as (xs:integer | xs:string)', '1 cast as xs:integer');
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  X: TLandrixXmlXPathExpression;
+  I: Integer;
+begin
+  X := nil;
+  Evaluator := nil;
+  Context := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<r><a k="bad"/><a k="5"/></r>'));
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Context.Profile := xppXPath40;
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    for I := 0 to High(Casts) do
+    begin
+      X.Free;
+      X := nil;
+      X := TLandrixXmlXPathExpression.Create(U('//a[xs:integer(@k) gt 0][' + Casts[I] + ']'), Context);
+      CheckEquals(0, Evaluator.EvaluatePattern(X, 0).Count, Casts[I]);
+    end;
+  finally
+    X.Free;
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { The functions after xfnXsENTITIES exist in xppXPath40 only: in static
   calls, as references and for function-lookup }
 procedure TestNewFunctionProfiles;
@@ -1869,6 +2053,8 @@ begin
     CheckEqualsStr('error XPST0017', Run('message(1)', P), 'message');
     CheckEqualsStr('error XPST0017', Run('system-properties()', P), 'system-properties');
     CheckEqualsStr('error XPST0017', Run('generate(1, 2)', P), 'generate');
+    CheckEqualsStr('error XPST0017', Run('parse-uri("a")', P), 'parse-uri');
+    CheckEqualsStr('error XPST0017', Run('hash("a")', P), 'hash');
   end;
   CheckEqualsStr('error XPST0017', Run('Q{http://www.w3.org/2005/xpath-functions/math}e()', xppSaxon), 'math:e');
   CheckEqualsStr('error XPST0017', Run('op#1', xppSaxon), 'op#1');
@@ -2047,6 +2233,10 @@ begin
   RegisterTest('XPath40.Resources', TestResources40);
   RegisterTest('XPath40.DatePictures', TestDatePictures40);
   RegisterTest('XPath40.GenerateId', TestGenerateId40);
+  RegisterTest('XPath40.Uris', TestUris40);
+  RegisterTest('XPath40.Hash', TestHash40);
+  RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
+  RegisterTest('XPath40.PatternNumericCasts', TestPatternNumericCasts);
   RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;

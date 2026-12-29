@@ -410,8 +410,8 @@ type
     xfnInScopeNamespaces, xfnLocation, xfnSystemProperties, xfnFunctionAnnotations,
     { its array namespace }
     xfnArraySortBy, xfnArraySortWith,
-    { of fn again: a node and a text resource }
-    xfnGenerateId, xfnUnparsedBinary
+    { of fn again: a node and a text resource; URIs and hashes }
+    xfnGenerateId, xfnUnparsedBinary, xfnDecodeFromUri, xfnParseUri, xfnBuildUri, xfnHash
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -1184,7 +1184,11 @@ const
     (Name: 'sort-by'; Xs: False),
     (Name: 'sort-with'; Xs: False),
     (Name: 'generate-id'; Xs: False),
-    (Name: 'unparsed-binary'; Xs: False)
+    (Name: 'unparsed-binary'; Xs: False),
+    (Name: 'decode-from-uri'; Xs: False),
+    (Name: 'parse-uri'; Xs: False),
+    (Name: 'build-uri'; Xs: False),
+    (Name: 'hash'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -3709,14 +3713,17 @@ begin
     Unknown := 'XPST0051';
   InitSequenceType(T);
   FNodes[Node].SequenceType := T;
-  { XPath 4.0 (section 4.19.2): also a choice of atomic types and an
-    enumeration: AtomicType stays xikNone, SequenceType has it }
+  { XPath 4.0 (section 4.19.2): also a choice of atomic types, an
+    enumeration, an array or a map type: AtomicType stays xikNone,
+    SequenceType has it }
   if (FContext.Profile = xppXPath40) and
-    (IsSymbol('(') or (FToken.Kind = tkName) and (FToken.Text = 'enum') and NextIsSymbol('(')) then
+    (IsSymbol('(') or (FToken.Kind = tkName) and ((FToken.Text = 'enum') or (FToken.Text = 'array') or
+    (FToken.Text = 'map')) and NextIsSymbol('(')) then
   begin
     Position := FToken.Position;
     ParseItemType(T);
-    if not LandrixXmlXPathTypeIsAtomic(T) or (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
+    if not (LandrixXmlXPathTypeIsAtomic(T) or (T.Kind in [xtkArray, xtkMap])) or
+      (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
       ErrorCode('XPST0080', 'cannot cast to ' + LandrixXmlXPathSequenceTypeName(T), Position);
     { a type in parentheses }
     if T.Kind = xtkAtomic then

@@ -24,7 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XPath 4.0 (`xppXPath40` only): the coercion rules for arguments and
   results, variables with a type in `let`, `for`, `some` and `every`
   (`let $x as xs:double := 1`), choice types (`(xs:integer | xs:string)`)
-  and enumerations (`enum("a", "b")`), also in `cast` and `castable`, and
+  and enumerations (`enum("a", "b")`), also in `cast` and `castable`
+  (which take array and map types too: `$a cast as array(xs:integer)`), and
   most parameter types of the draft: `concat(("a", "b"), 1)`,
   `string-length(1234)`, `remove($s, (2, 4))`, callbacks of `for-each`,
   `filter` and their like that take the position too.
@@ -51,7 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xs:base64Binary` compare with each other. Typed values compare so in
   `min`, `max`, `sort`, `distinct-values`, `index-of`, `deep-equal` and
   the keys of maps; `compare` takes values of any type.
-- XPath 4.0 (`xppXPath40` only): 86 new functions, among them `slice`,
+- XPath 4.0 (`xppXPath40` only): 90 new functions, among them `slice`,
   `foot`, `trunk`, `items-at`, `replicate`, `characters`, `all-equal`,
   `duplicate-values`, `index-where`, `take-while`, `some`, `every`,
   `highest`, `lowest`, `partition`, `while-do`, `contains-subsequence`,
@@ -60,8 +61,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `sort-by`, `sort-with`, `generate`, `char`, `trim-space`, `pad-string`,
   `matching-segments`, `parse-integer`, `divide-decimals`,
   `build-dateTime`, `parts-of-dateTime`, `unix-dateTime`, `type-of`,
-  `schema-type`, `parse-QName`, `in-scope-namespaces`, `unparsed-binary`
-  and `generate-id` (outside of XSLT);
+  `schema-type`, `parse-QName`, `in-scope-namespaces`, `unparsed-binary`,
+  `generate-id` (outside of XSLT), `decode-from-uri`, `parse-uri`,
+  `build-uri` and `hash` (MD5, SHA-1, SHA-256, BLAKE3, CRC-32);
   the README has the full list.
 - XPath 4.0 (`xppXPath40` only): the new rules of functions that XPath 3.1
   has. `deep-equal` with a map of options and for function items; `round`
@@ -83,7 +85,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   access to anything the host has not added), binary values for
   `parse-xml`; the pictures of `format-date` and its like with the digit
   patterns of `format-integer`, the week in the month and military time zones.
-- `TLandrixXmlXPathFunctionId` has 86 more values, 331 in all: a `set of`
+- New unit `LandrixXmlHash`, internal, used by `LandrixXmlXPathEval` for
+  `fn:hash`.
+- `TLandrixXmlXPathFunctionId` has 90 more values, 335 in all: a `set of`
   this type is no longer possible, and an array indexed by it needs their
   entries.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an

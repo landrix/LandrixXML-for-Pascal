@@ -931,6 +931,16 @@ type
       const Name: string): TLandrixXmlXPathSequence;
     function UnparsedBinary40(const Source: TLandrixXmlXPathSequence; const Name: string): TLandrixXmlXPathSequence;
     function GenerateId40(const Node: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+    { LandrixXmlXPathFunctions40e.inc }
+    function QueryParameters40(const S: TLandrixXmlUtf8): TLandrixXmlXPathItem;
+    function ParseUri40(const Value: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
+      const Name: string): TLandrixXmlXPathItem;
+    function BuildUri40(const Parts: TLandrixXmlXPathItem; const Options: TLandrixXmlXPathSequence;
+      const Name: string): TLandrixXmlUtf8;
+    function Hash40(const Value: TLandrixXmlXPathItem; const Algorithm, Options: TLandrixXmlXPathSequence;
+      const Name: string): TLandrixXmlXPathItem;
+    function CallUriFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1069,10 +1079,16 @@ type
     procedure CoerceChoice(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
       const Name: string; var Output: TLandrixXmlXPathSequence);
     function CoerceContainer(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
-      const Name: string): TLandrixXmlXPathItem;
+      const Name: string; AsCast: Boolean): TLandrixXmlXPathItem;
     function ChoiceMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
     function CastToChoice(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
       Literal: Boolean): TLandrixXmlXPathItem;
+    function CastItem40(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType):
+      TLandrixXmlXPathItem;
+    function CastToSequence40(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType):
+      TLandrixXmlXPathSequence;
+    function CastValue40(Index: Integer; const S: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence):
+      Boolean;
   public
     { The tree is not owned. }
     constructor Create(Tree: TLandrixXmlXPathTree);
@@ -1490,6 +1506,8 @@ implementation
 uses
   LandrixXmlEncoding,
   LandrixXmlReader,
+  LandrixXmlSha256,
+  LandrixXmlHash,
   LandrixXmlXPathFormat,
   LandrixXmlXPathSerialize;
 
@@ -7256,8 +7274,9 @@ begin
           if MayBeNumeric(Nodes, Nodes[Index].Children[J]) then
             Result := True;
       end;
+    { xikNone: another type of XPath 4.0 (a choice, an array) }
     xakCast:
-      Result := Nodes[Index].AtomicType in IntegerKinds + [xikAnyAtomic, xikDecimal, xikDouble, xikFloat,
+      Result := Nodes[Index].AtomicType in IntegerKinds + [xikNone, xikAnyAtomic, xikDecimal, xikDouble, xikFloat,
         xikNumeric];
     xakFunction:
       if Nodes[Index].Op < 0 then
@@ -9366,7 +9385,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnUnparsedBinary:
+    xfnIdentity .. xfnHash:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -10567,25 +10586,12 @@ var
   A: TLandrixXmlXPathSequence;
   N: ^TLandrixXmlXPathAstNode;
 begin
-  A := Atomize(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem));
+  A := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Xp40 and CastValue40(Index, A, Output) then
+    Exit;
+  A := Atomize(A);
   N := @FNodes[Index];
-  if (N^.AtomicType = xikNone) and (A.Count = 1) then
-  begin
-    { an enumeration or a choice (XPath 4.0) }
-    try
-      Output := SingleSeq(CastToChoice(A.Items[0], N^.SequenceType, FNodes[N^.Children[0]].Kind = xakString));
-      if N^.Kind = xakCastable then
-        Output := BooleanSeq(True);
-    except
-      on E: ELandrixXmlXPathError do
-      begin
-        if (N^.Kind <> xakCastable) or (E.XPathCode = 'FOER0000') then
-          raise;
-        Output := BooleanSeq(False);
-      end;
-    end;
-  end
-  else if N^.Kind = xakCastable then
+  if N^.Kind = xakCastable then
   begin
     if A.Count = 0 then
       Output := BooleanSeq(N^.AllowEmpty)
@@ -10599,11 +10605,7 @@ begin
   else if A.Count = 0 then
   begin
     if not N^.AllowEmpty then
-    begin
-      if N^.AtomicType = xikNone then
-        Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathSequenceTypeName(N^.SequenceType));
       Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathAtomicTypeName(N^.AtomicType));
-    end;
     Output := LandrixXmlXPathEmpty;
   end
   else
@@ -11592,6 +11594,8 @@ end;
 {$I LandrixXmlXPathFunctions40c.inc}
 
 {$I LandrixXmlXPathFunctions40d.inc}
+
+{$I LandrixXmlXPathFunctions40e.inc}
 
 {$I LandrixXmlXPathCoerce.inc}
 

@@ -1245,6 +1245,8 @@ begin
       Output := LandrixXmlXPathStringItem(GenerateId40(Args[0]));
     xfnUnparsedBinary:
       Output := UnparsedBinary40(Args[0], LandrixXmlXPathFunctionName(Id) + '()');
+    xfnDecodeFromUri .. xfnHash:
+      Output := CallUriFunction40(Id, Args);
   else
     Output := CallValueFunction40(Id, Args);
   end;

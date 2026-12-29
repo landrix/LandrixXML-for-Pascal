@@ -82,7 +82,8 @@ Schematron and XSLT 3.0.
 | `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies or XPath 3.1 as Saxon HE runs it (by profile), optional validation unit |
 | `LandrixXmlSchematron` | Schematron validation (EN16931, XRechnung, Peppol BIS, Factur-X), SVRL output, optional validation unit |
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
-| `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules |
+| `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules and `fn:hash` |
+| `LandrixXmlHash` | MD5, SHA-1, BLAKE3 and CRC-32 for `fn:hash`, internal, no security component |
 | `LandrixXmlXslt` | XSLT 3.0 transformations (without streaming and schema awareness, see below): `TLandrixXmlXsltStylesheet`, `TLandrixXmlXsltTransformer`, optional unit |
 | `LandrixXmlXsltCompiler`, `LandrixXmlXsltRuntime` | internals of `LandrixXmlXslt` |
 | `LandrixXmlXPathSerialize` | the serializer (output methods xml, html, xhtml and text), internal, shared by `LandrixXmlXslt` and the XPath evaluator (`fn:serialize`) |
@@ -2753,7 +2754,10 @@ Differences from Xerces, also on purpose:
   value to a derived type it is one of (`3.0` to `xs:integer`), arrays and
   maps member by member, and a function may have fewer parameters than
   the type asks for; choice types `(xs:integer | xs:string)` and
-  enumerations `enum("a", "b")`, also in `cast` and `castable`; and most
+  enumerations `enum("a", "b")`, also in `cast` and `castable`, which take
+  array and map types too (`$a cast as array(xs:integer)`: each value
+  that does not match is cast, at any depth up to the limit of the
+  evaluator; two keys that become the same are XQDY0137); and most
   parameter types of the draft: `concat` and `remove` take several items
   per argument, `string-length` and `normalize-space` any atomic value,
   and the callbacks of `for-each`, `filter` and their like get the
@@ -2808,7 +2812,8 @@ Differences from Xerces, also on purpose:
   `days-in-month`, `seconds`, `duration-to-seconds`, `type-of`,
   `schema-type`, `atomic-type-annotation`, `node-type-annotation`,
   `parse-QName`, `expanded-QName`, `message`, `in-scope-namespaces`,
-  `location`, `system-properties` and `function-annotations`;
+  `location`, `system-properties`, `function-annotations`,
+  `decode-from-uri`, `parse-uri`, `build-uri` and `hash`;
   `array:empty`, `foot`, `trunk`, `slice`, `build`,
   `items`, `split`, `index-where`, `index-of`, `sort-by` and `sort-with`;
   `map:empty`, `entries`,
@@ -2830,7 +2835,20 @@ Differences from Xerces, also on purpose:
   expressions have lookahead or the flag `c`), `schema-type` knows the
   built-in types, `message` writes nothing (as `trace`), `location` and
   `function-annotations` are always empty, and `system-properties` tells
-  about the library only. Functions of XPath 3.1 with new rules:
+  about the library only. `parse-uri` and `build-uri` work on the string
+  alone, nothing is opened; the result of `parse-uri` for a string has every
+  field of the draft's record, empty where the URI has no such part, a
+  port that is no number is left out, the default ports known are those of
+  `http`, `https`, `ftp` and `ssh`, and `build-uri` accepts the option
+  `unc-path` without an effect (the test suite passes it).
+  `decode-from-uri`, also inside `parse-uri`, gives U+FFFD for octets that
+  are not UTF-8 and for characters XML 1.0 does not have (`%00`). `hash`
+  has the algorithms MD5 (the default), SHA-1, SHA-256, BLAKE3 and CRC-32,
+  another one is FOHA0001, and it knows no options (a key in the map of
+  options is XPTY0004, but for an `xs:QName` with a namespace). For an
+  empty first argument `parse-uri` and `hash` give the empty sequence and
+  `decode-from-uri` a zero-length string.
+  Functions of XPath 3.1 with new rules:
   `deep-equal` takes a map of options (`ordered` for the order of the
   top-level items, `collation`,
   `comments`, `processing-instructions`, `whitespace`,
@@ -2895,10 +2913,10 @@ Differences from Xerces, also on purpose:
   nanosecond (`xppSaxon` cuts it off), also an `xs:duration`. A predicate may give several numbers
   (`$s[1 to 3]`, `$s[1, last()]`). Still missing: JNodes (a path from
   a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
-  a node test in braces, record types, `cast as` an array or map type,
+  a node test in braces, record types,
   `but with` (also `op("but with")`, XPTY0004) and the node constructors;
   and (XPST0017) the other new functions, for example `parse-csv`,
-  `parse-uri`, `graphemes`, `civil-timezone`, `array:members` and
+  `graphemes`, `civil-timezone`, `array:members` and
   `array:of-members`, and `collection` with options. Its test suite is that of the
   [QT4 community group](https://github.com/qt4cg/qt4tests), with a
   baseline too. `xppSaxon` grows towards XPath 3.1:

@@ -69,7 +69,7 @@ CATALOG_40_SHA256 = "14848f941150c8180e4fb629d44115792a0b668763b5bc386a34f576038
 # whether the value depends on the focus of the call
 DEFAULTS_40 = {
     ".": True, "fn:string(.)": True,
-    "()": False, "{}": False, "map{}": False, '""': False, '"NFC"': False, "0": False, "10": False,
+    "()": False, "{}": False, "map{}": False, '""': False, '"NFC"': False, '"MD5"': False, "0": False, "10": False,
     "'half-to-ceiling'": False,
     "fn:default-collation()": False, "fn:implicit-timezone()": False, "fn:data#1": False,
     "fn:boolean#1": False, "fn:identity#1": False, "fn:deep-equal#2": False,

@@ -48,6 +48,7 @@ uses
   LandrixXmlTestXPathMaps,
   LandrixXmlTestXPath40,
   LandrixXmlTestSha256,
+  LandrixXmlTestHash,
   LandrixXmlTestSchematron,
   LandrixXmlTestXslt,
   LandrixXmlTestLocal;
@@ -85,6 +86,7 @@ begin
   LandrixXmlTestXPathMaps.Register;
   LandrixXmlTestXPath40.Register;
   LandrixXmlTestSha256.Register;
+  LandrixXmlTestHash.Register;
   LandrixXmlTestSchematron.Register;
   LandrixXmlTestXslt.Register;
   LandrixXmlTestLocal.Register;
