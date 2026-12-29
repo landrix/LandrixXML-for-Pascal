@@ -2292,7 +2292,7 @@ begin
     CheckEqualsStr('true', F.Text('function() { $a()?number eq 0.689867330304781e0 }()', nil), 'within MaxDepth');
     F.Evaluator.MaxDepth := 500;
     F.Evaluator.BindValue(F.SlotA, LandrixXmlXPathEmpty);
-    { only in the Saxon profile }
+    { not in XPath 2.0 }
     F.Context.Profile := xppXPath20;
     Code := '';
     try

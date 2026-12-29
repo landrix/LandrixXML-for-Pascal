@@ -8,10 +8,18 @@ the helper tests/LandrixXmlQt3.dpr evaluate them; this script checks
 the assertions and compares the outcome with the committed baseline of
 the profile (tests/data/qt3-baseline.txt, qt3-baseline-saxon.txt).
 
+The profile xpath40 (XPath 4.0, experimental) runs the suite of the QT4
+community group instead (qt4cg/qt4tests, pinned commit, into
+tests/data/qt4-suite/, git-ignored; baseline tests/data/qt4-baseline.txt).
+A case that expects an error may pass by accident as long as its syntax
+or function is missing: the run prints how many of the passing cases
+ended in an error (rightly or by accident).
+
 Applicability: the dependencies of the test set and of the test case
 must all hold (the tokens of one spec value are alternatives): spec
-XP20 or XP20+ (profile saxon: XP20+, XP30+, XP31 or XP31+), no optional
-feature (profile saxon: higherOrderFunctions), XML 1.0 (fifth edition), XSD 1.0 (profile saxon: 1.1), the normalization forms NFC,
+XP20 or XP20+ (profile saxon: XP20+, XP30+, XP31 or XP31+; xpath40: XP20+,
+XP30+, XP31+, XP40 or XP40+), no optional feature but
+namespace-axis (profiles saxon and xpath40: also higherOrderFunctions), XML 1.0 (fifth edition), XSD 1.0 (saxon and xpath40: 1.1), the normalization forms NFC,
 NFD, NFKC and NFKD (not FULLY-NORMALIZED).
 Text resources (unparsed-text, json-doc) are registered with the helper
 under their URI, with the encoding the catalog gives them; so is a file
@@ -19,8 +27,10 @@ that a case names in a string literal as the first argument of one of
 these functions (a URI relative to the test set, its static base URI;
 a file within the suite). Environments
 with schemas, typed sources, collections, collations (except
-html-ascii-case-insensitive in the profile saxon), a static base URI
-or decimal formats are not provided.
+html-ascii-case-insensitive in the profiles saxon and xpath40)
+or decimal formats are not provided; the profile xpath40 leaves out only
+the cases that call format-number and use a decimal format of their
+environment (it declares the default one, or the case names it).
 
 Assertions: values are checked here from the typed lines the helper
 writes (type and string value per item), so that the engine does not
@@ -60,7 +70,7 @@ the case, reading its helper lines or checking it, the run goes on).
 
 Usage:
   python tools/run-qt3.py [--exe PATH] [--filter PREFIX] [--jobs N]
-                          [--profile xpath20|saxon] [--update-baseline]
+                          [--profile xpath20|saxon|xpath40] [--update-baseline]
                           [--force-baseline] [--verbose] [--sets [N]] [--self-test]
 Build the helper first, e.g.
   ./tools/build.ps1 fpc322-win64 -Program tests/LandrixXmlQt3.dpr -NoRun
@@ -112,8 +122,15 @@ CATALOG_SHA256 = "d65d6fb5e77776a537db32ca59554cbf00388a38f2c532866691de9e668e88
 SUITE_DIR = os.path.join(ROOT, "tests", "data", "qt3-suite")
 SUITE = os.path.join(SUITE_DIR, "qt3tests-" + COMMIT)
 BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
-             "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt")}
+             "saxon": os.path.join(ROOT, "tests", "data", "qt3-baseline-saxon.txt"),
+             "xpath40": os.path.join(ROOT, "tests", "data", "qt4-baseline.txt")}
 BASELINE = BASELINES["xpath20"]
+# the suite of the profile xpath40 (main() puts it in place of the one above)
+QT4_COMMIT = "722ef04708942469ad7c2891bc6101e7ee457a39"
+QT4_URL = "https://codeload.github.com/qt4cg/qt4tests/tar.gz/" + QT4_COMMIT
+QT4_CATALOG_SHA256 = "10f2b84e557d7fa409141d91f7588cb30d2b8ee0e487209ed6eda985bb8b218c"
+QT4_SUITE_DIR = os.path.join(ROOT, "tests", "data", "qt4-suite")
+SUITE_NAME = "QT3"
 WORK = os.path.join(ROOT, "build", "qt3")
 HARNESS_VERSION = "7"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
@@ -126,19 +143,26 @@ PLATFORM_DEPENDENT = {
     "fn-count/cbcl-count-001": "10^7 items do not fit into a 32-bit process",
 }
 
+# Cases of the QT4 suite that cannot be set up: the reason they are left out.
+NOT_PROVIDED = {
+    "fn-serialize/serialize-xml-canonical-5": "source with DTD entities",
+}
+
 # Spec tokens per profile: the XPath 2.0 profile runs the XPath 2.0 cases, the
 # Saxon profile those of an XPath 3.1 processor (Saxon HE 12 evaluates XPath
 # 3.1 also in XSLT 2.0 stylesheets), so cases of XPath 2.0 only drop out.
 SPECS_BY_PROFILE = {"xpath20": {"XP20", "XP20+"},
-                    "saxon": {"XP20+", "XP30+", "XP31", "XP31+"}}
+                    "saxon": {"XP20+", "XP30+", "XP31", "XP31+"},
+                    "xpath40": {"XP20+", "XP30+", "XP31+", "XP40", "XP40+"}}
 SPECS = SPECS_BY_PROFILE["xpath20"]
 # Optional features per profile: Saxon HE 12 has higher-order functions.
-FEATURES_BY_PROFILE = {"xpath20": {"namespace-axis"}, "saxon": {"namespace-axis", "higherOrderFunctions"}}
+FEATURES_BY_PROFILE = {"xpath20": {"namespace-axis"}, "saxon": {"namespace-axis", "higherOrderFunctions"},
+                       "xpath40": {"namespace-axis", "higherOrderFunctions"}}
 FEATURES = FEATURES_BY_PROFILE["xpath20"]
 XML_VERSIONS = {"1.0", "1.0:5+"}
 # the Saxon profile has the types and the year 0 of XSD 1.1
 HTML_COLLATION = "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"
-XSD_VERSIONS_BY_PROFILE = {"xpath20": {"1.0"}, "saxon": {"1.1"}}
+XSD_VERSIONS_BY_PROFILE = {"xpath20": {"1.0"}, "saxon": {"1.1"}, "xpath40": {"1.1"}}
 XSD_VERSIONS = XSD_VERSIONS_BY_PROFILE["xpath20"]
 NORMALIZATION_FORMS = {"NFC", "NFD", "NFKC", "NFKD"}
 
@@ -215,6 +239,9 @@ class Environment:
         self.resources = []
         self.ns = []
         self.params = []
+        # the local names of its decimal formats, "" for the default one
+        # (accepted in the profile xpath40 only)
+        self.decimal_formats = []
         # the static base URI: None if not given, "" for #UNDEFINED
         self.base_uri = None
         for ch in el:
@@ -254,9 +281,11 @@ class Environment:
                                            os.path.join(base, ch.get("file"))))
             elif tag == "description" or tag == "created" or tag == "modified":
                 pass
-            elif (tag == "collation" and PROFILE == "saxon" and ch.get("uri") == HTML_COLLATION
+            elif (tag == "collation" and PROFILE != "xpath20" and ch.get("uri") == HTML_COLLATION
                   and ch.get("default") != "true"):
                 pass                    # built in
+            elif tag == "decimal-format" and PROFILE == "xpath40":
+                self.decimal_formats.append((ch.get("name") or "").rpartition(":")[2])
             else:
                 self.problem = "environment " + tag
 
@@ -285,6 +314,8 @@ class Case:
         self.resources = []
         # an exception while planning the case: a harness error, not run
         self.harness = None
+        # the expression ended in an error (whatever was expected)
+        self.gave_error = False
         self.outcome = None
         self.detail = ""
 
@@ -355,6 +386,8 @@ def load_cases(filt):
                 if problem:
                     case.excluded = problem
                     break
+            if PROFILE == "xpath40" and case.excluded is None:
+                case.excluded = NOT_PROVIDED.get(case.key)
             if case.excluded:
                 continue
             env = tc.find(NS + "environment")
@@ -378,6 +411,12 @@ def load_cases(filt):
                 case.excluded = "test in a file"
                 continue
             case.expr = test.text or ""
+            text = "".join(tc.itertext())
+            if (case.env is not None and "format-number" in text and
+                    any(n == "" or re.search("['\":}]\\s*" + re.escape(n) + "\\s*['\"]", text)
+                        for n in case.env.decimal_formats)):
+                case.excluded = "environment decimal-format"
+                continue
             # only with the default base URI (the test set file): with
             # #UNDEFINED a relative URI has nothing to be resolved against,
             # with an explicit base the environment names its resources
@@ -421,8 +460,8 @@ def job_text(cases, profile):
     lines = []
     for c in cases:
         lines.append("case " + esc(c.name, True))
-        if profile == "saxon":
-            lines.append("profile saxon")
+        if profile != "xpath20":
+            lines.append("profile " + profile)
         if c.serialize:
             lines.append("serialize")
         if c.base_uri:
@@ -441,16 +480,17 @@ def job_text(cases, profile):
                 lines.append("ns %s %s" % (esc(prefix, True), esc(uri)))
             for n, s in env.params:
                 lines.append("param %s %s" % (esc(n, True), esc(s)))
-        # the assertions are XQuery 3.1, which predeclares the prefixes map,
+        # the assertions are XQuery 3.1 or 4.0, which predeclares the prefixes map,
         # array and math; for them only (not the expression), unless the
-        # environment binds the prefix
-        if profile == "saxon":
+        # environment binds the prefix. The expressions of the QT4 suite use
+        # these prefixes without a declaration (the host provides them).
+        if profile != "xpath20":
             bound = set(prefix for prefix, uri in env.ns) if env else set()
             for prefix, uri in (("map", "http://www.w3.org/2005/xpath-functions/map"),
                                 ("array", "http://www.w3.org/2005/xpath-functions/array"),
                                 ("math", "http://www.w3.org/2005/xpath-functions/math")):
                 if prefix not in bound:
-                    lines.append("assertns %s %s" % (prefix, esc(uri)))
+                    lines.append("%s %s %s" % ("ns" if profile == "xpath40" else "assertns", prefix, esc(uri)))
         for u, e, p in c.resources:
             lines.append("resource %s %s %s" % (esc(u, True), esc(e, True), esc(p)))
         lines.append("expr " + esc(c.expr))
@@ -1633,7 +1673,7 @@ def read_baseline():
 
 def write_baseline(cases):
     with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# QT3 baseline: the cases of the profile that pass (or give another error code)\n")
+        f.write("# %s baseline: the cases of the profile that pass (or give another error code)\n" % SUITE_NAME)
         f.write("# profile %s, suite commit %s, harness %s; written by tools/run-qt3.py --update-baseline\n"
                 % (PROFILE, COMMIT, HARNESS_VERSION))
         for c in sorted(cases, key=lambda c: c.key):
@@ -2186,11 +2226,16 @@ def main():
     if args.force_baseline and not args.update_baseline:
         sys.exit("--force-baseline only goes with --update-baseline")
     global BASELINE, PROFILE, SPECS, FEATURES, XSD_VERSIONS
+    global SUITE_NAME, COMMIT, URL, CATALOG_SHA256, SUITE_DIR, SUITE
     PROFILE = args.profile
     SPECS = SPECS_BY_PROFILE[PROFILE]
     FEATURES = FEATURES_BY_PROFILE[PROFILE]
     XSD_VERSIONS = XSD_VERSIONS_BY_PROFILE[PROFILE]
     BASELINE = BASELINES[PROFILE]
+    if PROFILE == "xpath40":
+        SUITE_NAME, COMMIT, URL, CATALOG_SHA256 = "QT4", QT4_COMMIT, QT4_URL, QT4_CATALOG_SHA256
+        SUITE_DIR = QT4_SUITE_DIR
+        SUITE = os.path.join(SUITE_DIR, "qt4tests-" + COMMIT)
     if not os.path.exists(os.path.join(SUITE, "catalog.xml")):
         download()
     check_catalog()
@@ -2219,6 +2264,7 @@ def main():
             if EXIT_KEY in results:
                 exit_problems.append(results[EXIT_KEY])
             for c in cs:
+                c.gave_error = isinstance(results.get(c.name, {}).get("R"), tuple)
                 try:
                     c.outcome, c.detail = judge(c, results.get(c.name, {"harness": "missing"}))
                 except Exception as e:
@@ -2234,10 +2280,12 @@ def main():
 
     applicable = [c for c in cases if c.outcome != "excluded"]
     totals = collections.Counter(c.outcome for c in applicable)
-    print("QT3 %s, profile %s: %d cases, %d excluded, %d applicable" % (COMMIT[:7], PROFILE, len(cases), len(cases) - len(applicable),
+    print("%s %s, profile %s: %d cases, %d excluded, %d applicable" % (SUITE_NAME, COMMIT[:7], PROFILE, len(cases), len(cases) - len(applicable),
                                                          len(applicable)))
     for o in ("pass", "wrong-code", "fail", "assertion-error", "assertion-unsupported", "harness-error"):
         print("  %-22s %6d" % (o, totals[o]))
+    if PROFILE == "xpath40":
+        print("  of the passes, %d gave an expected error" % sum(c.outcome == "pass" and c.gave_error for c in applicable))
     print("per category (pass / applicable):")
     cats = collections.defaultdict(collections.Counter)
     for c in applicable:

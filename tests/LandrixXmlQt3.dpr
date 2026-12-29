@@ -18,7 +18,8 @@
                        (ENC its encoding, - for none)
     ns PREFIX URI
     assertns PREFIX URI  a namespace of the checks and values only
-    profile saxon      the Saxon profile (else XPath 2.0)
+    profile saxon      the Saxon profile (else XPath 2.0); xpath40: the
+                       experimental XPath 4.0 profile
     serialize          write the content of the nodes in the values
     param NAME EXPR    $NAME is the value of EXPR
     expr EXPR          the expression under test
@@ -305,7 +306,7 @@ type
     Expr: TLandrixXmlUtf8;
     Checks: TLandrixXmlUtf8Array;
     Values: TLandrixXmlUtf8Array;
-    Saxon: Boolean;
+    Profile: TLandrixXmlXPathProfile;
     Serialize: Boolean;
   end;
 
@@ -323,7 +324,7 @@ type
     ItemStrings: TLandrixXmlXPathExpression;
     ItemNames: TLandrixXmlXPathExpression;
     { the expanded name (- for none) and the arity of function items
-      (compiled at the first one: only the Saxon profile has them) }
+      (compiled at the first one: XPath 2.0 does not have them) }
     ItemFunctions: TLandrixXmlXPathExpression;
     Serialize: Boolean;
     constructor Create;
@@ -913,8 +914,7 @@ begin
           on ELandrixXmlError do
             ;
         end;
-      if C.Saxon then
-        R.Context.Profile := xppSaxon;
+      R.Context.Profile := C.Profile;
       R.Context.BaseUri := C.BaseUri;
       for I := 0 to Integer(Length(C.NsPrefixes)) - 1 do
         R.Context.AddNamespace(C.NsPrefixes[I], C.NsUris[I]);
@@ -1067,7 +1067,12 @@ begin
         Add(C.ParamExprs, Unesc(Rest));
       end
       else if Head = 'profile' then
-        C.Saxon := Rest = 'saxon'
+      begin
+        if Rest = 'saxon' then
+          C.Profile := xppSaxon
+        else if Rest = 'xpath40' then
+          C.Profile := xppXPath40;
+      end
       else if Head = 'serialize' then
         C.Serialize := True
       else if Head = 'expr' then

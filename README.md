@@ -79,7 +79,7 @@ Schematron and XSLT 3.0.
 | `LandrixXmlXsdValidator` | validates documents (reader or DOM) against a loaded schema, optional validation unit |
 | `LandrixXmlXPathTree` | read-only document tree for XPath (from reader or DOM), optional validation unit |
 | `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppSaxon`: XPath 3.1), optional validation unit |
-| `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies or XPath 3.1 as Saxon HE runs it (two profiles), optional validation unit |
+| `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies or XPath 3.1 as Saxon HE runs it (by profile), optional validation unit |
 | `LandrixXmlSchematron` | Schematron validation (EN16931, XRechnung, Peppol BIS, Factur-X), SVRL output, optional validation unit |
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
 | `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules |
@@ -2724,7 +2724,7 @@ Differences from Xerces, also on purpose:
   pass (99.9 %) and 9 more raise an error where one is expected, but
   with another code.
   The passing cases are a baseline: the CI fails if one of them stops
-  passing. The evaluator has two profiles
+  passing. The evaluator has two finished profiles
   (`TLandrixXmlXPathStaticContext.Profile`): `xppXPath20` (the default)
   follows XPath 2.0 where Saxon, which runs XPath 2.0 rule sets as XPath
   3.1, differs, e.g. `round` with two arguments is an error;
@@ -2733,7 +2733,12 @@ Differences from Xerces, also on purpose:
   what the Schematron validator uses; it also accepts the XPath 3.0 string
   concatenation operator `||`, which XSLT 2.0 stylesheets run by Saxon
   use. Both profiles have a QT3 baseline; the differences are tested in
-  `tests/data/xpath/profiles.txt`. `xppSaxon` grows towards XPath 3.1:
+  `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
+  experimental: the place where XPath 4.0 (draft of 16 December 2026) is
+  being built. So far it behaves as `xppSaxon`; it may change in every
+  release. Its test suite is that of the
+  [QT4 community group](https://github.com/qt4cg/qt4tests), with a
+  baseline too. `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 21,048 applicable cases

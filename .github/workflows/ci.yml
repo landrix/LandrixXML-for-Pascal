@@ -17,6 +17,7 @@ jobs:
           path: |
             tests/data/xmlconf-suite
             tests/data/qt3-suite
+            tests/data/qt4-suite
             tests/data/kosit-suite
             tests/data/unicode-suite
             tests/data/xsts-suite
@@ -26,7 +27,7 @@ jobs:
       # a failed restore may leave a partial suite that the scripts would reuse
       - name: Remove a partially restored cache
         if: steps.suites.outputs.cache-hit != 'true'
-        run: rm -rf tests/data/xmlconf-suite tests/data/qt3-suite tests/data/kosit-suite tests/data/unicode-suite tests/data/xsts-suite tests/data/xslt30-suite
+        run: rm -rf tests/data/xmlconf-suite tests/data/qt3-suite tests/data/qt4-suite tests/data/kosit-suite tests/data/unicode-suite tests/data/xsts-suite tests/data/xslt30-suite
 
       - name: Install Free Pascal
         run: |
@@ -94,6 +95,7 @@ jobs:
           python3 tools/fuzz-xpath.py --self-test
           python3 tools/run-qt3.py --exe build/fpc322-linux/LandrixXmlQt3
           python3 tools/run-qt3.py --exe build/fpc322-linux/LandrixXmlQt3 --profile saxon
+          python3 tools/run-qt3.py --exe build/fpc322-linux/LandrixXmlQt3 --profile xpath40
 
       - name: KoSIT XRechnung test suite (XML schema and Schematron, against KoSIT and Saxon)
         run: |

@@ -583,7 +583,7 @@ end;
   a few forms in detail. }
 procedure TestBuiltinSignatures;
 const
-  ProfileNames: array[TLandrixXmlXPathProfile] of string = ('xpath20', 'saxon');
+  ProfileNames: array[xppXPath20..xppSaxon] of string = ('xpath20', 'saxon');
 var
   Lines: TStringList;
   Id: TLandrixXmlXPathFunctionId;
@@ -608,7 +608,8 @@ begin
     while (Row < Lines.Count) and (Copy(Lines[Row], 1, 1) = '#') do
       Inc(Row);
     for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
-      for Profile := Low(TLandrixXmlXPathProfile) to High(TLandrixXmlXPathProfile) do
+      { the file lists the forms of 2.0 and 3.1 }
+      for Profile := xppXPath20 to xppSaxon do
       begin
         Name := LandrixXmlXPathFunctionName(Id);
         if Copy(Name, 1, 3) = 'xs:' then

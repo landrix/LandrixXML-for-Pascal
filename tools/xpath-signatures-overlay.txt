@@ -3,13 +3,13 @@
 # Tab-separated: directive, form (prefix:name or prefix:name#arity), fields.
 #
 #   omit     form#n                          catalog form not implemented
-#   saxon    form#n or form                  only in profile xppSaxon (XPath 3.0/3.1)
+#   saxon    form#n or form                  not in profile xppXPath20 (XPath 3.0/3.1)
 #   xpath20  form#n names types result props  the XPath 2.0 signature (F&O 2.0,
 #                                            second edition) where it differs;
-#                                            the catalog row stays for xppSaxon
-#   result   form#n type                     another result type in both profiles
+#                                            the catalog row stays for the others
+#   result   form#n type                     another result type in all profiles
 #   props    form#n props                    other properties (catalog errors), in
-#                                            both profiles
+#                                            all profiles
 #   nodefault form#n                         no context item default (catalog error)
 #   extra    form#n names types result props  a form the catalog does not have
 #

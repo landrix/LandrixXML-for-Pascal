@@ -375,8 +375,11 @@ type
     (it applies XPath 3.1 rules: round and string-join with other
     arities, string-join on any atomic values, XML Schema 1.1 lexical
     forms); where the README list "XSLT: the specification, not Saxon"
-    says so, it follows the specification instead. }
-  TLandrixXmlXPathProfile = (xppXPath20, xppSaxon);
+    says so, it follows the specification instead.
+    xppXPath40: XPath 4.0 (the draft of 16 December 2026), experimental
+    and unfinished: what is not done yet behaves as in xppSaxon, and it
+    may change in every release. }
+  TLandrixXmlXPathProfile = (xppXPath20, xppSaxon, xppXPath40);
   TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
 
   { The properties of a form of a built-in function (F&O 3.1 section
@@ -1013,7 +1016,7 @@ const
     'duration', 'yearMonthDuration', 'dayTimeDuration', 'gYearMonth', 'gYear', 'gMonthDay', 'gDay', 'gMonth',
     'hexBinary', 'base64Binary', 'QName', 'numeric', '', '', '', 'dateTimeStamp', 'error', 'NMTOKENS', 'IDREFS',
     'ENTITIES');
-  { the types only the Saxon profile (XPath 3.1, XML Schema 1.1) has, and
+  { the types XPath 3.1 with XML Schema 1.1 has (not xppXPath20), and
     those of them no sequence type can name }
   XPath31Types = [xikNumeric, xikDateTimeStamp, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES];
   ListTypes = [xikNMTOKENS, xikIDREFS, xikENTITIES];
@@ -2519,7 +2522,7 @@ begin
   Result := N;
 end;
 
-{ a || b || c (XPath 3.0, only in the Saxon profile) is concat(a, b, c) }
+{ a || b || c (XPath 3.0, not in xppXPath20) is concat(a, b, c) }
 function TParser.ParseStringConcat: Integer;
 var
   N: Integer;
@@ -3173,7 +3176,7 @@ begin
     Result := ParseSimpleMap;
 end;
 
-{ E1 ! E2 ! ... (XPath 3.0, only in the Saxon profile): the operands are
+{ E1 ! E2 ! ... (XPath 3.0, not in xppXPath20): the operands are
   path expressions (a sign binds weaker: -a!b is -(a!b)); a chain is one
   node, evaluated from the left }
 function TParser.ParseSimpleMap: Integer;

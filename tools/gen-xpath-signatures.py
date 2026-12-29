@@ -9,7 +9,8 @@ and Operators 3.1 (function-catalog.xml of w3c/qtspecs, pinned commit
 and SHA-256 below; downloaded into build/xpath-signatures/ unless
 --catalog names a copy) and the overlay tools/xpath-signatures-overlay.txt,
 which says what the catalog does not: the forms not implemented yet,
-the forms and functions only in profile xppSaxon (XPath 3.0 and 3.1),
+the forms and functions not in profile xppXPath20 (XPath 3.0 and 3.1;
+xppXPath40 starts from the forms of xppSaxon),
 the XPath 2.0 signatures that differ (Functions and Operators 2.0,
 second edition), type replacements, and the forms the catalog does not
 have (the XSLT functions current() and document()). The constructor
@@ -392,6 +393,9 @@ def main():
             fail("%s#%d: no properties in the catalog" % (ident, arity))
         props = [pas for cat, pas in PROPERTIES if cat in form["props"]]
         profiles = [p for p in PROFILES if p in form["profiles"]]
+        # XPath 4.0 starts from the forms of 3.1
+        if "xppSaxon" in profiles:
+            profiles.append("xppXPath40")
         fields = [
             "Id: %s" % ident,
             "Profiles: [%s]" % ", ".join(profiles),

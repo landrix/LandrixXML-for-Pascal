@@ -15,12 +15,13 @@
   fn:upper-case and fn:lower-case map as Saxon does (U+00DF becomes SS;
   the table is generated from Saxon).
 
-  Two profiles (TLandrixXmlXPathStaticContext.Profile, kept by every
+  Profiles (TLandrixXmlXPathStaticContext.Profile, kept by every
   compiled expression): xppXPath20 follows XPath 2.0 and XML Schema 1.0
   where Saxon applies XPath 3.1 rules; xppSaxon behaves as Saxon HE 12
   does in the KoSIT validator (LandrixXmlSchematron uses it), but for the
   differences marked "Saxon difference" (see the README). The tested
-  differences of the profiles are listed in tests/data/xpath/profiles.txt.
+  differences of the two are listed in tests/data/xpath/profiles.txt.
+  xppXPath40 is experimental and so far the same as xppSaxon.
 
   Like Saxon the evaluator does not evaluate what it does not need: "and"
   and "or" decide on either operand (an error in one operand does not

@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The profile `xppXPath40` (`TLandrixXmlXPathStaticContext.Profile`),
+  experimental: the place where XPath 4.0 (draft of 16 December 2026) is
+  being built. So far it behaves as `xppSaxon`. Code with a `case` over
+  the profiles, or an array indexed by them, needs a third entry.
+
 ## Releases
 
 - [0.8.0](docs/changelog/0.8.0.md) - 2026-12-28

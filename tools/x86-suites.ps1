@@ -18,7 +18,7 @@
   folder build/x86-suites/local.lock) and there (suites.lock; remove it by
   hand after a crash, once no runner of that call runs any more).
 
-  What comes back into build/ here, as from a local run: QT3
+  What comes back into build/ here, as from a local run: QT3 and QT4
   build/qt3/results-<profile>.txt and sets-<profile>.txt, XSLT
   build/xslt-tests/results.txt and sets.txt, XSTS build/xsts/results.txt,
   KoSIT build/kosit/results.txt, cross-check build/xslt-crosscheck/<config>
@@ -27,12 +27,13 @@
   name the documents' paths there: run it locally without it first); the
   console output of every suite (also xmlconf, which writes no file) is in
   build/x86-suites/<suite>.log (stderr in <suite>.log.err).
-  -UpdateBaseline passes --update-baseline (QT3, XSLT, XSTS) and brings back the baseline of each suite that ended with exit
+  -UpdateBaseline passes --update-baseline (QT3, QT4, XSLT, XSTS) and brings back the baseline of each suite that ended with exit
   code 0, to be reviewed and committed like a local update; under the load
-  of six suites at once a timing-dependent case can drop out, so run an
+  of seven suites at once a timing-dependent case can drop out, so run an
   updated suite once more alone before committing its baseline.
 
-  Suites: qt3 (XPath 2.0 profile), qt3-saxon, xslt, xsts, kosit, xmlconf.
+  Suites: qt3 (XPath 2.0 profile), qt3-saxon, qt4 (XPath 4.0), xslt, xsts,
+  kosit, xmlconf.
 
   crosscheck (not in the default list) runs tools/xslt-crosscheck.py there
   with -Config (default all) and the Java of D:\AI-Work\jdk-21.0.6+7 and
@@ -70,7 +71,7 @@
   ./tools/x86-suites.ps1 bench
 #>
 param(
-  [string[]]$Suites = @('qt3', 'qt3-saxon', 'xslt', 'xsts', 'kosit', 'xmlconf'),
+  [string[]]$Suites = @('qt3', 'qt3-saxon', 'qt4', 'xslt', 'xsts', 'kosit', 'xmlconf'),
   [switch]$NoBuild,
   [switch]$UpdateBaseline,
   [int]$Sets = 25,
@@ -101,6 +102,8 @@ $Known = [ordered]@{
                    Back = @('build/qt3/results-xpath20.txt', 'build/qt3/sets-xpath20.txt'); Baseline = 'tests/data/qt3-baseline.txt' }
   'qt3-saxon' = @{ Helper = 'LandrixXmlQt3'; Args = 'tools\run-qt3.py --profile saxon'; Jobs = $true; SetsOption = $true
                    Back = @('build/qt3/results-saxon.txt', 'build/qt3/sets-saxon.txt'); Baseline = 'tests/data/qt3-baseline-saxon.txt' }
+  'qt4'       = @{ Helper = 'LandrixXmlQt3'; Args = 'tools\run-qt3.py --profile xpath40'; Jobs = $true; SetsOption = $true
+                   Back = @('build/qt3/results-xpath40.txt', 'build/qt3/sets-xpath40.txt'); Baseline = 'tests/data/qt4-baseline.txt' }
   'xslt'      = @{ Helper = 'LandrixXmlXsltSuite'; Args = 'tools\run-xslt-tests.py'; Jobs = $true; SetsOption = $true
                    Back = @('build/xslt-tests/results.txt', 'build/xslt-tests/sets.txt'); Baseline = 'tests/data/xslt-baseline.txt' }
   'xsts'      = @{ Helper = 'LandrixXmlXsts'; Args = 'tools\run-xsts.py'; Jobs = $true; SetsOption = $false
