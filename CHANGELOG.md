@@ -25,7 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   results, variables with a type in `let`, `for`, `some` and `every`
   (`let $x as xs:double := 1`), choice types (`(xs:integer | xs:string)`)
   and enumerations (`enum("a", "b")`), also in `cast` and `castable`
-  (which take array and map types too: `$a cast as array(xs:integer)`), and
+  (which take array and map types too: `$a cast as array(xs:integer)`), a
+  string without a prefix cast to `xs:QName` is in the default
+  element/type namespace, `"+INF"` can be cast to `xs:numeric`, and
   most parameter types of the draft: `concat(("a", "b"), 1)`,
   `string-length(1234)`, `remove($s, (2, 4))`, callbacks of `for-each`,
   `filter` and their like that take the position too.

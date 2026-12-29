@@ -1,5 +1,5 @@
 # QT4 baseline: the cases of the profile that pass (or give another error code)
-# profile xpath40, suite commit 722ef04708942469ad7c2891bc6101e7ee457a39, harness 9; written by tools/run-qt3.py --update-baseline
+# profile xpath40, suite commit 722ef04708942469ad7c2891bc6101e7ee457a39, harness 10; written by tools/run-qt3.py --update-baseline
 app-FunctxFn/functx-fn-QName-1 pass
 app-FunctxFn/functx-fn-QName-2 pass
 app-FunctxFn/functx-fn-QName-3 pass
@@ -22983,6 +22983,7 @@ prod-CastExpr/K2-SeqExprCast-199 pass
 prod-CastExpr/K2-SeqExprCast-2 pass
 prod-CastExpr/K2-SeqExprCast-20 pass
 prod-CastExpr/K2-SeqExprCast-200 pass
+prod-CastExpr/K2-SeqExprCast-201 pass
 prod-CastExpr/K2-SeqExprCast-202 pass
 prod-CastExpr/K2-SeqExprCast-203 pass
 prod-CastExpr/K2-SeqExprCast-204 pass

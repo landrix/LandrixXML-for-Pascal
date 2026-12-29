@@ -1878,8 +1878,10 @@ end;
 
 { A lexical QName (white space trimmed) with its prefix resolved by the
   static namespaces of Expr: FORG0001 for an invalid name, FONS0004 for
-  an unbound prefix; without a prefix the name is in no namespace (also
-  with a default element/type namespace, as in Saxon). }
+  an unbound prefix. Without a prefix the name is in no namespace (also
+  with a default element/type namespace, as in Saxon), but in XPath 4.0
+  in the default namespace for elements and types (F&O 4.0 section 22.2;
+  none if that is "##any"). }
 function StringToQName(const S: TLandrixXmlUtf8; Expr: TLandrixXmlXPathCode): TLandrixXmlXPathItem;
 var
   T, Prefix, Local, Uri: TLandrixXmlUtf8;
@@ -1888,7 +1890,12 @@ begin
   if not SplitQName(T, Prefix, Local) then
     Fail('FORG0001', 'cannot convert ''' + LandrixXmlEscapeForMessage(S, 60) + ''' to xs:QName');
   Uri := '';
-  if (Prefix <> '') and ((Expr = nil) or not Expr.LookupNamespace(Prefix, Uri)) then
+  if Prefix = '' then
+  begin
+    if (Expr <> nil) and (Expr.Profile = xppXPath40) and (Expr.DefaultElementNamespace <> '##any') then
+      Uri := Expr.DefaultElementNamespace;
+  end
+  else if (Expr = nil) or not Expr.LookupNamespace(Prefix, Uri) then
     Fail('FONS0004', 'the prefix "' + LandrixXmlUtf8ToString(Prefix) + '" is not bound');
   Result := QNameItem(Uri, Prefix, Local);
 end;
@@ -1946,6 +1953,17 @@ begin
   Result := QNameItem(Uri, Prefix, Local);
 end;
 
+{ The type to cast Item to for T: xs:double for a string and xs:numeric
+  in XPath 4.0, where "+INF" is a number of that type too (F&O 4.0
+  section 22.4) }
+function CastKind(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind;
+  Xp40: Boolean): TLandrixXmlXPathItemKind;
+begin
+  Result := T;
+  if (T = xikNumeric) and Xp40 and (BasicKind(Item.Kind) in [xikString, xikUntypedAtomic]) then
+    Result := xikDouble;
+end;
+
 function CastTo(const Item: TLandrixXmlXPathItem; T: TLandrixXmlXPathItemKind;
   Xp20: Boolean): TLandrixXmlXPathItem;
 var
@@ -1965,7 +1983,8 @@ begin
   begin
     { the union type xs:numeric: a number stays as it is, anything else
       is cast to the first member type, xs:double; FORG0001 if that is
-      not possible. "+INF" is not taken here (tests/data/xpath/numeric). }
+      not possible. "+INF" is not taken here (tests/data/xpath/numeric),
+      for XPath 4.0 see CastKind. }
     if IsNumeric(Item.Kind) then
       Result := Item
     else if (BasicKind(Item.Kind) in [xikString, xikUntypedAtomic]) and (Trimmed(Item.Text) = '+INF') then

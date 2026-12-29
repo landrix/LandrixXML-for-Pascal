@@ -1253,7 +1253,8 @@ begin
 end;
 
 { fn:parse-QName: name, prefix:name, or a name after its namespace URI in
-  braces after Q; prefixes are those of Expr }
+  braces after Q; prefixes are those of Expr, a name alone is in no
+  namespace }
 function ParsedQName(const S: TLandrixXmlUtf8; Expr: TLandrixXmlXPathCode): TLandrixXmlXPathItem;
 var
   T, Uri, Prefix, Local: TLandrixXmlUtf8;
@@ -1275,7 +1276,10 @@ begin
   end
   else if SplitQName(T, Prefix, Local) then
   begin
-    Result := StringToQName(T, Expr);
+    if Prefix = '' then
+      Result := QNameItem('', '', Local)
+    else
+      Result := StringToQName(T, Expr);
     Exit;
   end;
   Fail('FOCA0002', 'parse-QName(): "' + LandrixXmlEscapeForMessage(S, 60) + '" is no name');

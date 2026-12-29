@@ -7032,7 +7032,7 @@ begin
           xfnXsUntypedAtomic: Result := SingleSeq(CastTo(Item, xikUntypedAtomic, Xp20));
           xfnXsNonPositiveInteger .. xfnXsPositiveInteger, xfnXsNormalizedString .. xfnXsENTITY,
           xfnXsDuration .. xfnXsDayTimeDuration, xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
-            Result := SingleSeq(CastTo(Item, FNodes[Index].AtomicType, Xp20));
+            Result := SingleSeq(CastTo(Item, CastKind(Item, FNodes[Index].AtomicType, Xp40), Xp20));
           xfnXsDateTimeStamp .. xfnXsENTITIES:
             Result := CastToSequence(Item, FNodes[Index].AtomicType, Xp20);
         else

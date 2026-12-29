@@ -917,7 +917,10 @@ begin
       R.Context.Profile := C.Profile;
       R.Context.BaseUri := C.BaseUri;
       for I := 0 to Integer(Length(C.NsPrefixes)) - 1 do
-        R.Context.AddNamespace(C.NsPrefixes[I], C.NsUris[I]);
+        if C.NsPrefixes[I] = '' then
+          R.Context.DefaultElementNamespace := C.NsUris[I]
+        else
+          R.Context.AddNamespace(C.NsPrefixes[I], C.NsUris[I]);
       for I := 0 to Integer(Length(C.VarNames)) - 1 do
         R.Context.DeclareVariable(C.VarNames[I]);
       for I := 0 to Integer(Length(C.ParamNames)) - 1 do

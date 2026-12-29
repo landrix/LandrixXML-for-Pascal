@@ -560,7 +560,8 @@ type
       of an unprefixed name in an element name test (not on the attribute
       axis), in element() and schema-element(), and of an unprefixed
       atomic type name. Attribute, variable and function names are not
-      affected, nor is a string cast to xs:QName (as in Saxon). }
+      affected, nor is a string cast to xs:QName (as in Saxon) but
+      in xppXPath40, where one without a prefix is in this namespace. }
     property DefaultElementNamespace: TLandrixXmlUtf8 read FDefaultElementNamespace
       write FDefaultElementNamespace;
     { The static base URI ('' unless set: there is none), an absolute

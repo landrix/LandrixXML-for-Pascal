@@ -1087,8 +1087,7 @@ type
       TLandrixXmlXPathItem;
     function CastToSequence40(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType):
       TLandrixXmlXPathSequence;
-    function CastValue40(Index: Integer; const S: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence):
-      Boolean;
+    function CastValue40(Index: Integer; var S, Output: TLandrixXmlXPathSequence): Boolean;
   public
     { The tree is not owned. }
     constructor Create(Tree: TLandrixXmlXPathTree);
@@ -10600,7 +10599,7 @@ begin
     else if N^.AtomicType = xikQName then
       Output := BooleanSeq(CastableToQName(A.Items[0], FExpr, Xp20, FNodes[N^.Children[0]].Kind = xakString))
     else
-      Output := BooleanSeq(Castable(A.Items[0], N^.AtomicType, Xp20));
+      Output := BooleanSeq(Castable(A.Items[0], CastKind(A.Items[0], N^.AtomicType, Xp40), Xp20));
   end
   else if A.Count = 0 then
   begin
@@ -10615,7 +10614,7 @@ begin
     if N^.AtomicType = xikQName then
       Output := SingleSeq(CastToQName(A.Items[0], FExpr, Xp20, FNodes[N^.Children[0]].Kind = xakString))
     else
-      Output := CastToSequence(A.Items[0], N^.AtomicType, Xp20);
+      Output := CastToSequence(A.Items[0], CastKind(A.Items[0], N^.AtomicType, Xp40), Xp20);
   end;
 end;
 

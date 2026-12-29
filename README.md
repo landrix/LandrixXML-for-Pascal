@@ -2757,7 +2757,9 @@ Differences from Xerces, also on purpose:
   enumerations `enum("a", "b")`, also in `cast` and `castable`, which take
   array and map types too (`$a cast as array(xs:integer)`: each value
   that does not match is cast, at any depth up to the limit of the
-  evaluator; two keys that become the same are XQDY0137); and most
+  evaluator; two keys that become the same are XQDY0137); a string
+  without a prefix cast to `xs:QName` is in the default element/type
+  namespace, and `"+INF"` can be cast to `xs:numeric`; and most
   parameter types of the draft: `concat` and `remove` take several items
   per argument, `string-length` and `normalize-space` any atomic value,
   and the callbacks of `for-each`, `filter` and their like get the
@@ -3529,7 +3531,8 @@ Differences from Xerces, also on purpose:
   `DefaultElementNamespace` (default '') is the default element/type
   namespace of XPath 2.0: unprefixed element names in name tests (not on
   the attribute axis), `element()` and atomic type names are in it (a
-  string cast to `xs:QName` is not, as in Saxon).
+  string cast to `xs:QName` is not, as in Saxon, but it is in
+  `xppXPath40`).
   `BaseUri` (default '': none) is the static base URI, an absolute URI
   (not checked: with a relative one, `resolve-uri` of a relative
   reference raises FORG0002):

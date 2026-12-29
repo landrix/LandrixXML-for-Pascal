@@ -1953,6 +1953,65 @@ begin
   CheckEqualsStr('error FOTY0013', Run('string(map{} castable as xs:integer)', xppSaxon), 'a map in XPath 3.1');
 end;
 
+{ A string without a prefix cast to xs:QName is in the default namespace
+  for elements and types (XPath 4.0 only; not by parse-QName), and "+INF"
+  is an xs:numeric there }
+procedure TestScalarCasts;
+
+  procedure InNamespace(const Uri, Expected, Expr: string; Profile: TLandrixXmlXPathProfile);
+  var
+    Tree: TLandrixXmlXPathTree;
+    Context: TLandrixXmlXPathStaticContext;
+    Evaluator: TLandrixXmlXPathEvaluator;
+    X: TLandrixXmlXPathExpression;
+  begin
+    X := nil;
+    Evaluator := nil;
+    Context := nil;
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      Tree.LoadFromUtf8(U('<r a="n"/>'));
+      Context := TLandrixXmlXPathStaticContext.Create;
+      Context.Profile := Profile;
+      Context.DefaultElementNamespace := U(Uri);
+      Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+      X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
+      CheckEqualsStr(Expected, LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0)), Expr + ' with ' + Uri);
+    finally
+      X.Free;
+      Evaluator.Free;
+      Context.Free;
+      Tree.Free;
+    end;
+  end;
+
+begin
+  InNamespace('urn:d', 'urn:d', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath40);
+  InNamespace('urn:d', 'urn:d', 'namespace-uri-from-QName("n" cast as Q{http://www.w3.org/2001/XMLSchema}QName)',
+    xppXPath40);
+  InNamespace('urn:d', 'urn:d', 'namespace-uri-from-QName(xs:QName(/*/@a))', xppXPath40);
+  InNamespace('urn:d', 'urn:d', 'namespace-uri-from-QName(("n" ! xs:QName#1(.)))', xppXPath40);
+  InNamespace('urn:d', '', 'namespace-uri-from-QName(parse-QName("n"))', xppXPath40);
+  InNamespace('##any', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath40);
+  InNamespace('', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath40);
+  InNamespace('urn:d', '', 'namespace-uri-from-QName(xs:QName("n"))', xppSaxon);
+  InNamespace('urn:d', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath20);
+  CheckCases([
+    'string("+INF" cast as xs:numeric)', 'INF',
+    'string(xs:numeric(" +INF "))', 'INF',
+    'string(xs:numeric(xs:untypedAtomic("+INF")) instance of xs:double)', 'true',
+    'string("+INF" castable as xs:numeric)', 'true',
+    'string("+INF" cast as (xs:boolean | xs:numeric))', 'INF',
+    'string((["+INF"] cast as array(xs:numeric))?1)', 'INF',
+    'string(xs:numeric(2.5) instance of xs:decimal)', 'true',
+    'xs:numeric("x")', 'error FORG0001',
+    'xs:numeric(xs:date("2000-01-01"))', 'error FORG0001',
+    'string([1, 2] castable as xs:integer)', 'false',
+    'string([[5]] castable as xs:integer)', 'true']);
+  CheckEqualsStr('error FORG0001', Run('xs:numeric("+INF")', xppSaxon), '+INF in XPath 3.1');
+  CheckEqualsStr('false', Run('string("+INF" castable as xs:numeric)', xppSaxon), '+INF castable in XPath 3.1');
+end;
+
 { A cast to a choice type may give a number: after an error on an earlier
   sibling a later predicate of a pattern with one matches nothing, as in
   TestPatternNumericComponents (LandrixXmlTestXPathEval) }
@@ -2236,6 +2295,7 @@ begin
   RegisterTest('XPath40.Uris', TestUris40);
   RegisterTest('XPath40.Hash', TestHash40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
+  RegisterTest('XPath40.ScalarCasts', TestScalarCasts);
   RegisterTest('XPath40.PatternNumericCasts', TestPatternNumericCasts);
   RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);

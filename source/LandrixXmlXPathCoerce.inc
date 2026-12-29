@@ -390,9 +390,9 @@ begin
         Exit;
       end;
     end
-    else if (Part.AtomicType <> xikNone) and Castable(Item, Part.AtomicType, False) then
+    else if (Part.AtomicType <> xikNone) and Castable(Item, CastKind(Item, Part.AtomicType, True), False) then
     begin
-      Result := CastTo(Item, Part.AtomicType, False);
+      Result := CastTo(Item, CastKind(Item, Part.AtomicType, True), False);
       Exit;
     end;
   end;
@@ -424,7 +424,7 @@ begin
   else if T.AtomicType = xikQName then
     Result := CastToQName(S.Items[0], FExpr, False, False)
   else
-    Result := CastTo(S.Items[0], T.AtomicType, False);
+    Result := CastTo(S.Items[0], CastKind(S.Items[0], T.AtomicType, True), False);
 end;
 
 { S, a member of an array or a key or value of a map, cast to the sequence
@@ -458,12 +458,11 @@ end;
 { What XPath 4.0 has of its own for the node xakCast or xakCastable at
   Index with the operand S: the types that are not one atomic type, and
   "castable" of a value that cannot be atomized, which is false. False if
-  the rules of XPath 3.1 apply. }
-function TLandrixXmlXPathEvaluator.CastValue40(Index: Integer; const S: TLandrixXmlXPathSequence;
-  var Output: TLandrixXmlXPathSequence): Boolean;
+  the rules of XPath 3.1 apply; S may be atomized then. }
+function TLandrixXmlXPathEvaluator.CastValue40(Index: Integer; var S, Output: TLandrixXmlXPathSequence): Boolean;
 var
   T: TLandrixXmlXPathSequenceType;
-  A, Value: TLandrixXmlXPathSequence;
+  Value: TLandrixXmlXPathSequence;
   OnlyTest: Boolean;
   I: Integer;
 begin
@@ -480,21 +479,19 @@ begin
   end;
   T := FNodes[Index].SequenceType;
   try
-    { S may be the variable Output }
-    A := S;
     if not (T.Kind in [xtkArray, xtkMap]) then
-      A := Atomize(S);
+      S := Atomize(S);
     if not Result then
       Exit;
     Value := LandrixXmlXPathEmpty;
-    if A.Count > 1 then
+    if S.Count > 1 then
       Fail('XPTY0004', 'a sequence of several items cannot be cast')
-    else if (A.Count = 0) and not FNodes[Index].AllowEmpty then
+    else if (S.Count = 0) and not FNodes[Index].AllowEmpty then
       Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathSequenceTypeName(T))
-    else if (A.Count = 1) and (T.Kind in [xtkArray, xtkMap]) then
-      Value := CastToSequence40(A, T)
-    else if A.Count = 1 then
-      Value := SingleSeq(CastToChoice(A.Items[0], T, FNodes[FNodes[Index].Children[0]].Kind = xakString));
+    else if (S.Count = 1) and (T.Kind in [xtkArray, xtkMap]) then
+      Value := CastToSequence40(S, T)
+    else if S.Count = 1 then
+      Value := SingleSeq(CastToChoice(S.Items[0], T, FNodes[FNodes[Index].Children[0]].Kind = xakString));
     if OnlyTest then
       Value := BooleanSeq(True);
     Output := Value;
