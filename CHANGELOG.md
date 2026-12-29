@@ -28,9 +28,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   most parameter types of the draft: `concat(("a", "b"), 1)`,
   `string-length(1234)`, `remove($s, (2, 4))`, callbacks of `for-each`,
   `filter` and their like that take the position too.
+- XPath 4.0 (`xppXPath40` only): maps without the keyword
+  (`{ "a": 1, $more }`), `fn` for `function`, focus functions
+  (`fn { . + 1 }`), the context value may be any sequence in them;
+  `for member`, `for key ... value ...` and `at`, `for` and `let` in a row
+  without `return`, a `let` that takes a sequence, an array or a map apart
+  (`let $($a, $b) := $s`), `if (...) { ... }`, lookups with a string, a
+  decimal number, a variable or `.` as the key, and a call of a sequence
+  of functions.
 - `TLandrixXmlXPathTypeKind` has the values `xtkChoice` and `xtkEnum`, the
-  expression tree the node kind `xakCoerce`; both occur in the profile
-  `xppXPath40` only.
+  expression tree the node kinds `xakCoerce`, `xakForEach` and
+  `xakPipeline`; they occur in the profile `xppXPath40` only.
 
 ## Releases
 

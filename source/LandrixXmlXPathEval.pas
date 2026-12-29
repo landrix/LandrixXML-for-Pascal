@@ -738,6 +738,20 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInstanceTreat(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure CallFunctions(Index: Integer; const Functions: TLandrixXmlXPathSequence;
+      Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence;
+      var Output: TLandrixXmlXPathSequence);
+    procedure ApplyPartially(Index: Integer; const Callee: TLandrixXmlXPathSequence;
+      Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence;
+      var Output: TLandrixXmlXPathSequence);
+    procedure EvalForEach(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalPipeline(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    { without a context node: "/" and a step }
+    procedure ContextRoots(const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure ContextSteps(Index: Integer; const ContextItem: TLandrixXmlXPathSequence;
+      var Output: TLandrixXmlXPathSequence);
     procedure EvalCoerce(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalCast(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -840,6 +854,8 @@ type
     function Xp20: Boolean;
     { it was compiled in the profile xppXPath40 }
     function Xp40: Boolean;
+    { Code (XPTY0019 or XPTY0020), in XPath 4.0 XPTY0004 }
+    function NodeError(const Code: string): string;
     { the expression being evaluated was compiled in XPath 1.0
       compatibility mode }
     function Xp10: Boolean;
@@ -2658,7 +2674,7 @@ begin
         for I := 0 to Integer(High(Nodes[Index].Predicates)) do
           Inner(Nodes[Index].Predicates[I]);
       end;
-    xakSimpleMap:
+    xakSimpleMap, xakPipeline:
       begin
         { the operands after the first have the items as their focus }
         Deps := Dependencies(Nodes, Nodes[Index].Children[0], GlobalCount, FirstLocalSlot, Free, Rooted);
@@ -5056,6 +5072,13 @@ begin
   Result := (FExpr <> nil) and (FExpr.Profile = xppXPath40);
 end;
 
+function TLandrixXmlXPathEvaluator.NodeError(const Code: string): string;
+begin
+  Result := Code;
+  if Xp40 then
+    Result := 'XPTY0004';
+end;
+
 function TLandrixXmlXPathEvaluator.Xp10: Boolean;
 begin
   Result := (FExpr <> nil) and FExpr.XPath10Compatible;
@@ -6904,14 +6927,14 @@ begin
       Result := MayReturnContext(Nodes, Nodes[Index].Children[0]);
     { an inner simple map passes on the outer "." if each operand passes
       on its own }
-    xakSimpleMap:
+    xakSimpleMap, xakPipeline:
       begin
         Result := True;
         for J := 0 to Integer(High(Nodes[Index].Children)) do
           if not MayReturnContext(Nodes, Nodes[Index].Children[J]) then
             Result := False;
       end;
-    xakFor:
+    xakFor, xakForEach:
       Result := MayReturnContext(Nodes, Nodes[Index].Children[Integer(High(Nodes[Index].Children))]);
     xakLet:
       begin
@@ -7084,7 +7107,7 @@ begin
       Result := UsesOwnPosition(Nodes, Nodes[Index].Children[0], Size);
     Exit;
   end;
-  if Nodes[Index].Kind = xakSimpleMap then
+  if Nodes[Index].Kind in [xakSimpleMap, xakPipeline] then
   begin
     Result := UsesOwnPosition(Nodes, Nodes[Index].Children[0], Size);
     Exit;
@@ -8655,11 +8678,10 @@ begin
   if N^.RootStart then
   begin
     { an atomic context item is a type error, none at all a dynamic one }
-    if (Context < 0) and (ContextItem.Count > 0) then
-      Fail('XPTY0020', 'the context item for "/" is not a node');
-    if Context < 0 then
-      Fail('XPDY0002', 'the context item for "/" is absent');
-    Current := LandrixXmlXPathNodeItem(DocumentRootOf(Context));
+    if Context >= 0 then
+      Current := LandrixXmlXPathNodeItem(DocumentRootOf(Context))
+    else
+      ContextRoots(ContextItem, Current);
     First := 0;
   end
   else
@@ -8694,7 +8716,7 @@ begin
     for I := 0 to Current.Count - 1 do
     begin
       if Current.Items[I].Kind <> xikNode then
-        Fail('XPTY0019', 'the left side of "/" contains an atomic value');
+        Fail(NodeError('XPTY0019'), 'the left side of "/" contains an atomic value');
       if Covering and Covered(Axis, Current, I, LastEnd) then
         Continue;
       if FNodes[Step].Kind = xakStep then
@@ -8860,27 +8882,25 @@ begin
           NodeItemInto(Context, Output)
         else
         begin
-          Fail('XPDY0002', 'the context item is absent');
+          if ContextItem.Items = nil then
+            Fail('XPDY0002', 'the context item is absent');
           Output.Items := nil;
           Output.Count := 0;
         end;
       end;
     xakRoot:
       begin
-        if (Context < 0) and (ContextItem.Count > 0) then
-          Fail('XPTY0020', 'the context item for "/" is not a node');
-        if Context < 0 then
-          Fail('XPDY0002', 'the context item for "/" is absent');
-        NodeItemInto(DocumentRootOf(Context), Output);
+        if Context >= 0 then
+          NodeItemInto(DocumentRootOf(Context), Output)
+        else
+          ContextRoots(ContextItem, Output);
       end;
     xakStep:
       begin
-        { an atomic context item, or none at all }
-        if (Context < 0) and (ContextItem.Count > 0) then
-          Fail('XPTY0020', 'the context item for an axis step is not a node');
-        if Context < 0 then
-          Fail('XPDY0002', 'the context item for an axis step is absent');
-        StepInto(Index, Context, N^.Axis, Output);
+        if Context >= 0 then
+          StepInto(Index, Context, N^.Axis, Output)
+        else
+          ContextSteps(Index, ContextItem, Output);
       end;
     xakPath:
       PathInto(Index, Context, Position, Size, ContextItem, Output);
@@ -8892,6 +8912,10 @@ begin
       EvalForSomeEvery(Index, Context, Position, Size, ContextItem, Output);
     xakLet:
       EvalLet(Index, Context, Position, Size, ContextItem, Output);
+    xakForEach:
+      EvalForEach(Index, Context, Position, Size, ContextItem, Output);
+    xakPipeline:
+      EvalPipeline(Index, Context, Position, Size, ContextItem, Output);
     xakIf:
       EvalIf(Index, Context, Position, Size, ContextItem, Output);
     xakAnd, xakOr:
@@ -9172,7 +9196,8 @@ begin
     NodeItemInto(Context, Output)
   else
   begin
-    FailCall(Id, 'XPDY0002', ': the context item is absent');
+    if ContextItem.Items = nil then
+      FailCall(Id, 'XPDY0002', ': the context item is absent');
     Output.Items := nil;
     Output.Count := 0;
   end;
@@ -9245,7 +9270,12 @@ begin
         if ArgCount = 0 then
         begin
           CallContextSeq(Id, Context, ContextItem, A);
-          S := StringOf(A.Items[0]);
+          { a context value of several items or none (XPath 4.0) }
+          if A.Count > 1 then
+            FailCall(Id, 'XPTY0004', ': more than one item');
+          S := '';
+          if A.Count = 1 then
+            S := StringOf(A.Items[0]);
         end
         else
           S := CallStrArg(Index, 0, Context, Position, Size, ContextItem);
@@ -9444,7 +9474,8 @@ begin
   try
     { the typed variable of a for, some or every: converted in any case }
     if FNodes[Index].Op = 1 then
-      ReadLetBinding(FLocalBase + FNodes[Index].Slots[0] - FExpr.FirstLocalSlot);
+      for I := 0 to Last - 1 do
+        ReadLetBinding(FLocalBase + FNodes[Index].Slots[I] - FExpr.FirstLocalSlot);
     Output := Eval(FNodes[Index].Children[Last], Context, Position, Size, ContextItem);
   finally
     for I := 0 to Last - 1 do
@@ -9488,6 +9519,149 @@ begin
   { FLocals may have grown during the evaluation }
   FLocals[K] := Result;
   FLetBindings[K].ContextItem := LandrixXmlXPathEmpty;
+end;
+
+{ for member/key/value and "at" (XPath 4.0, section 4.13.1): one binding,
+  its variables written for each member, entry or item }
+procedure TLandrixXmlXPathEvaluator.EvalForEach(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Input, Collected: TLandrixXmlXPathSequence;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  I, J, Op, At, Last: Integer;
+  Number: Int64;
+
+  procedure Return;
+  begin
+    Inc(Number);
+    if At >= 0 then
+      WriteLocal(FNodes[Index].Slots[At], SingleSeq(IntegerItemOf(Number)));
+    AppendAll(Collected, Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem));
+  end;
+
+begin
+  Op := FNodes[Index].Op;
+  Last := Integer(High(FNodes[Index].Slots));
+  At := 1;
+  if Op = 4 then
+    At := 2;
+  if At > Last then
+    At := -1;
+  Number := 0;
+  Collected := LandrixXmlXPathEmpty;
+  Input := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  try
+    for I := 0 to Input.Count - 1 do
+      if Op = 0 then
+      begin
+        WriteLocal(FNodes[Index].Slots[0], SingleSeq(Input.Items[I]));
+        Return;
+      end
+      else if Op = 1 then
+      begin
+        if Input.Items[I].Kind <> xikArray then
+          Fail('XPTY0141', '"for member" needs arrays, not ' + KindName(Input.Items[I].Kind));
+        CheckContainer(Input.Items[I]);
+        ArrayMembersOf(ItemArray(Input.Items[I]), Values);
+        for J := 0 to Integer(Length(Values)) - 1 do
+        begin
+          WriteLocal(FNodes[Index].Slots[0], OwnSequence(Values[J]));
+          Return;
+        end;
+      end
+      else
+      begin
+        if Input.Items[I].Kind <> xikMap then
+          Fail('XPTY0141', '"for key" and "for value" need maps, not ' + KindName(Input.Items[I].Kind));
+        CheckContainer(Input.Items[I]);
+        ItemMap(Input.Items[I]).GetEntries(Keys, Values);
+        for J := 0 to Integer(Length(Values)) - 1 do
+        begin
+          if Op = 3 then
+            WriteLocal(FNodes[Index].Slots[0], OwnSequence(Values[J]))
+          else
+            WriteLocal(FNodes[Index].Slots[0], SingleSeq(Keys[J]));
+          if Op = 4 then
+            WriteLocal(FNodes[Index].Slots[1], OwnSequence(Values[J]));
+          Return;
+        end;
+      end;
+  finally
+    for J := 0 to Last do
+      WriteLocal(FNodes[Index].Slots[J], LandrixXmlXPathEmpty);
+  end;
+  Output := Collected;
+end;
+
+{ E1 -> E2, and the body of a focus function (XPath 4.0, sections 4.20
+  and 4.6.6.1): E2 with the value of E1 as its context value, position and
+  size 1. A single node is the context node as well; an empty value has
+  Count 0 and an array that is not nil (an absent one has nil). }
+procedure TLandrixXmlXPathEvaluator.EvalPipeline(Index: Integer; Context: Integer; Position, Size: Integer;
+  const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+var
+  Value: TLandrixXmlXPathSequence;
+  Node: Integer;
+begin
+  Value := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  Node := -1;
+  if Value.Count = 1 then
+  begin
+    if Value.Items[0].Kind = xikNode then
+      Node := Value.Items[0].Node;
+  end
+  else if Value.Count = 0 then
+  begin
+    Value.Items := nil;
+    SetLength(Value.Items, 1);
+    InitItem(Value.Items[0], xikNone);
+  end;
+  Output := Eval(FNodes[Index].Children[1], Node, 1, 1, Value);
+end;
+
+{ "/" without a context node: none is an error, a context value of
+  several nodes (XPath 4.0) gives the root of each }
+procedure TLandrixXmlXPathEvaluator.ContextRoots(const ContextItem: TLandrixXmlXPathSequence;
+  var Output: TLandrixXmlXPathSequence);
+var
+  Roots: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  if ContextItem.Items = nil then
+    Fail('XPDY0002', 'the context item for "/" is absent');
+  Roots := LandrixXmlXPathEmpty;
+  for I := 0 to ContextItem.Count - 1 do
+  begin
+    if ContextItem.Items[I].Kind <> xikNode then
+      Fail(NodeError('XPTY0020'), 'the context item for "/" is not a node');
+    AppendAll(Roots, LandrixXmlXPathNodeItem(DocumentRootOf(ContextItem.Items[I].Node)));
+  end;
+  if Roots.Count > 1 then
+    SortNodes(Roots);
+  Output := Roots;
+end;
+
+{ An axis step without a context node: as ContextRoots, the nodes the
+  step gives for each in document order }
+procedure TLandrixXmlXPathEvaluator.ContextSteps(Index: Integer; const ContextItem: TLandrixXmlXPathSequence;
+  var Output: TLandrixXmlXPathSequence);
+var
+  Found: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  if ContextItem.Items = nil then
+    Fail('XPDY0002', 'the context item for an axis step is absent');
+  Found := LandrixXmlXPathEmpty;
+  for I := 0 to ContextItem.Count - 1 do
+  begin
+    if ContextItem.Items[I].Kind <> xikNode then
+      Fail(NodeError('XPTY0020'), 'the context item for an axis step is not a node');
+    StepAppend(Index, ContextItem.Items[I].Node, FNodes[Index].Axis, Found);
+  end;
+  if ContextItem.Count > 1 then
+    SortNodes(Found);
+  Output := Found;
 end;
 
 procedure TLandrixXmlXPathEvaluator.EvalIf(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -10306,6 +10480,9 @@ begin
     { a copy: the item keeps no array another sequence may share }
     F.FocusItem.Count := ContextItem.Count;
     F.FocusItem.Items := Copy(ContextItem.Items, 0, ContextItem.Count);
+    { an empty context value, not an absent one (EvalPipeline) }
+    if (ContextItem.Count = 0) and (ContextItem.Items <> nil) then
+      SetLength(F.FocusItem.Items, 1);
   end
   else
   begin
@@ -10325,6 +10502,11 @@ var
   I: Integer;
 begin
   Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Xp40 and (Callee.Count <> 1) then
+  begin
+    CallFunctions(Index, Callee, Context, Position, Size, ContextItem, Output);
+    Exit;
+  end;
   if Callee.Count <> 1 then
     Fail('XPTY0004', 'a dynamic function call needs one function item, not ' + IntToStr(Callee.Count) + ' items');
   if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
@@ -10337,6 +10519,36 @@ begin
   for I := 0 to Integer(Length(Args)) - 1 do
     Args[I] := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
   Output := CallFunctionItem(Callee.Items[0], Args);
+end;
+
+{ F(args) in XPath 4.0 (section 4.6.2) for a sequence F of functions: the
+  results of each in turn, none for the empty sequence }
+procedure TLandrixXmlXPathEvaluator.CallFunctions(Index: Integer; const Functions: TLandrixXmlXPathSequence;
+  Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence;
+  var Output: TLandrixXmlXPathSequence);
+var
+  Collected: TLandrixXmlXPathSequence;
+  Args: array of TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Collected := LandrixXmlXPathEmpty;
+  Args := nil;
+  if Functions.Count > 0 then
+  begin
+    SetLength(Args, Length(FNodes[Index].Children) - 1);
+    for I := 0 to Integer(Length(Args)) - 1 do
+      Args[I] := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
+  end;
+  for I := 0 to Functions.Count - 1 do
+  begin
+    if not (Functions.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+      Fail('XPTY0004', 'a dynamic function call needs function items, not ' + KindName(Functions.Items[I].Kind));
+    if Integer(Length(Args)) <> ItemArity(Functions.Items[I]) then
+      Fail('XPTY0004', 'the function ' + ItemFunctionName(Functions.Items[I]) + ' is called with ' +
+        IntToStr(Length(Args)) + ' arguments');
+    AppendAll(Collected, CallFunctionItem(Functions.Items[I], Args));
+  end;
+  Output := Collected;
 end;
 
 { An inline function expression: a function item with the values of the
@@ -10399,7 +10611,38 @@ end;
 procedure TLandrixXmlXPathEvaluator.EvalPartialApply(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
-  Callee, V: TLandrixXmlXPathSequence;
+  Callee, Part, Collected: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  { for a static call the function: a reference that takes the focus
+    here, as lang#1 does (F&O 3.1 section 1.7.4), not the focus of a
+    later call. Saxon difference: partial-application-focus }
+  Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Callee.Count = 1 then
+  begin
+    ApplyPartially(Index, Callee, Context, Position, Size, ContextItem, Output);
+    Exit;
+  end;
+  if not Xp40 then
+    Fail('XPTY0004', 'a partial function application needs one function item, not ' + IntToStr(Callee.Count) +
+      ' items');
+  { XPath 4.0: one for each function }
+  Collected := LandrixXmlXPathEmpty;
+  Part := LandrixXmlXPathEmpty;
+  for I := 0 to Callee.Count - 1 do
+  begin
+    ApplyPartially(Index, SingleSeq(Callee.Items[I]), Context, Position, Size, ContextItem, Part);
+    AppendAll(Collected, Part);
+  end;
+  Output := Collected;
+end;
+
+{ The partial application Index of the one function item Callee }
+procedure TLandrixXmlXPathEvaluator.ApplyPartially(Index: Integer; const Callee: TLandrixXmlXPathSequence;
+  Context, Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence;
+  var Output: TLandrixXmlXPathSequence);
+var
+  V: TLandrixXmlXPathSequence;
   T, F: TFunctionValue;
   Sig: TFunctionSignature;
   Item: TLandrixXmlXPathItem;
@@ -10407,13 +10650,6 @@ var
   Owner, ContextOwner: IInterface;
   Name: string;
 begin
-  { for a static call the function: a reference that takes the focus
-    here, as lang#1 does (F&O 3.1 section 1.7.4), not the focus of a
-    later call. Saxon difference: partial-application-focus }
-  Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
-  if Callee.Count <> 1 then
-    Fail('XPTY0004', 'a partial function application needs one function item, not ' + IntToStr(Callee.Count) +
-      ' items');
   if not (Callee.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
     Fail('XPTY0004', 'a partial function application needs a function item, not ' +
       KindName(Callee.Items[0].Kind));

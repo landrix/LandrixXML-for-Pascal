@@ -4209,7 +4209,8 @@ var
       Result := LandrixXmlXPathNodeItem(Context)
     else
     begin
-      Fail('XPDY0002', Name + ': the context item is absent');
+      if ContextItem.Items = nil then
+        Fail('XPDY0002', Name + ': the context item is absent');
       Result := LandrixXmlXPathEmpty;
     end;
   end;

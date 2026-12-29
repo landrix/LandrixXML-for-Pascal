@@ -111,8 +111,8 @@ type
     xakContextItem,   { . }
     xakFunction,      { Op = function id (built-in) or -1 - user function index; Children = arguments }
     xakLet,           { let (XPath 3.0): as for, last = return; Slots;
-                        Op 1 = its binding is evaluated at once, used or
-                        not (the typed variable of a for, some or every) }
+                        Op 1 = its bindings are evaluated at once, used
+                        or not (typed variables of a for, some or every) }
     xakInstanceOf,    { Children = operand; SequenceType }
     xakTreat,         { Children = operand; SequenceType }
     xakSimpleMap,     { E1 ! E2 ! ... (XPath 3.0): Children = the operands }
@@ -143,6 +143,13 @@ type
                         argument that may be empty the expression to take in place of the empty sequence;
                         SequenceType; Text = what is converted, for messages; Op 1: the argument of a
                         built-in function (not converted in XPath 1.0 compatibility mode) }
+    ,
+    xakForEach,       { for with "member", "key", "value" or "at" (XPath 4.0), one binding: Children = the
+                        binding expression, the return expression; Op 0 = the items, 1 = the members of
+                        arrays, 2 = the keys, 3 = the values, 4 = the keys and values of maps; Slots = the
+                        variable (for 4 the two), then the one of "at" if there is one }
+    xakPipeline       { E1 -> E2 (XPath 4.0), also the body E2 of a focus function: Children = E1, E2; the
+                        whole value of E1 is the context value of E2 }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -1769,6 +1776,9 @@ type
     function ParseExprSingle: Integer;
     function ParseExprSingleCore: Integer;
     function ParseQuantified(Kind: TLandrixXmlXPathAstKind; const Keyword: TLandrixXmlUtf8): Integer;
+    function StartsForLet: Boolean;
+    function ReadVariable(out Name, Key: TLandrixXmlUtf8; out T: TLandrixXmlXPathSequenceType): Boolean;
+    procedure ParseDestructuring(Node: Integer);
     function AddLocal(Node: Integer; const Key: TLandrixXmlUtf8): Integer;
     function CoerceNode(Child: Integer; const T: TLandrixXmlXPathSequenceType; const What: TLandrixXmlUtf8): Integer;
     procedure CoerceArguments(Node: Integer);
@@ -2080,6 +2090,16 @@ var
       Error('unterminated braced URI literal', Start);
     Uri := CollapseSpace(Copy(FSource, UriStart, FPos - UriStart));
     Inc(FPos);
+    { a prefix without a meaning (XPath 4.0) }
+    if (FContext.Profile = xppXPath40) and (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
+    begin
+      LocalStart := FPos;
+      ReadName;
+      if (FPos < Length(FSource)) and (FSource[FPos] = ':') and IsNameStart(PeekChar(1)) then
+        Inc(FPos)
+      else
+        FPos := LocalStart;
+    end;
     LocalStart := FPos;
     if Wildcard and (FPos <= Length(FSource)) and (FSource[FPos] = '*') then
       Inc(FPos)
@@ -2191,6 +2211,14 @@ begin
       begin
         Inc(FPos);
         SkipSpace;
+        { a let that takes its value apart (XPath 4.0) }
+        if (FContext.Profile = xppXPath40) and (FPos <= Length(FSource)) and
+          (FSource[FPos] in ['(', '[', '{']) then
+        begin
+          FToken.Kind := tkSymbol;
+          FToken.Text := '$';
+          Exit;
+        end;
         if (FPos > Length(FSource)) or not IsNameStart(AnsiChar(FSource[FPos])) then
           Error('a variable name was expected', Start);
         Start := FPos;
@@ -2476,6 +2504,8 @@ begin
   Result := Seq;
 end;
 
+procedure InitSequenceType(out T: TLandrixXmlXPathSequenceType); forward;
+
 function TParser.ParseExprSingle: Integer;
 begin
   EnterNesting(FToken.Position);
@@ -2485,7 +2515,7 @@ end;
 
 function TParser.ParseExprSingleCore: Integer;
 begin
-  if (FToken.Kind = tkName) and NextIsSymbol('$') then
+  if (FToken.Kind = tkName) and (NextIsSymbol('$') or (FContext.Profile = xppXPath40) and StartsForLet) then
   begin
     if FToken.Text = 'for' then
     begin
@@ -2545,81 +2575,297 @@ begin
   AddChild(Result, Child);
 end;
 
-{ for/some/every $a in E (, $b in E)* return|satisfies E; let $a := E
-  (, $b := E)* return E. In XPath 4.0 "as" and a type may follow each
-  variable: the value of let is converted to it; "for $a as T in E" is
-  "for $i in E return let $a as T := $i", so each item is converted by
-  itself, and the bindings after it belong to an expression of their own
-  within that let. }
-function TParser.ParseQuantified(Kind: TLandrixXmlXPathAstKind; const Keyword: TLandrixXmlUtf8): Integer;
+{ True if the current token begins a for or let expression of XPath 4.0:
+  "for" may have "member", "key" or "value" before the variable }
+function TParser.StartsForLet: Boolean;
 var
-  SavedLocals, Node, Inner, Item: Integer;
-  Name, Uri, Local: TLandrixXmlUtf8;
-  T: TLandrixXmlXPathSequenceType;
-  Typed: Boolean;
+  Saved: Integer;
+  Token: TToken;
 begin
-  Result := NewNode(Kind, FToken.Position);
-  { the expression the bindings go to }
-  Node := Result;
-  SavedLocals := FLocalCount;
+  Result := (IsName('for') or IsName('let')) and NextIsSymbol('$');
+  if Result or not IsName('for') or
+    not (NextIsSymbol('member') or NextIsSymbol('key') or NextIsSymbol('value')) then
+    Exit;
+  Saved := FPos;
+  Token := FToken;
   Next;
+  Result := (IsName('member') or IsName('key') or IsName('value')) and NextIsSymbol('$');
+  FPos := Saved;
+  FToken := Token;
+end;
+
+{ $name, in XPath 4.0 with an optional "as T" (then True): Key as
+  AddLocal takes it }
+function TParser.ReadVariable(out Name, Key: TLandrixXmlUtf8; out T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  Uri, Local: TLandrixXmlUtf8;
+begin
+  if FToken.Kind <> tkVariable then
+    Error('a variable was expected', FToken.Position);
+  Name := FToken.Text;
+  ResolveName(Name, FToken.Position, ndNone, Uri, Local);
+  Key := Uri + #0 + Local;
+  Next;
+  Result := (FContext.Profile = xppXPath40) and IsName('as');
+  if Result then
+  begin
+    Next;
+    T := ParseSequenceType;
+  end
+  else
+    InitSequenceType(T);
+end;
+
+{ The binding $($a, $b) or $[$a, $b] of let, or one with braces (XPath
+  4.0, section 4.13.2) at the "$": the value is bound to a variable without a name,
+  then each variable to its part of it: an item (the last one to the
+  rest), a member of the array, the value of the key with its local name }
+procedure TParser.ParseDestructuring(Node: Integer);
+var
+  Names, Keys: array of TLandrixXmlUtf8;
+  Types: array of TLandrixXmlXPathSequenceType;
+  Typed: array of Boolean;
+  Open, Close: TLandrixXmlUtf8;
+  T: TLandrixXmlXPathSequenceType;
+  I, Count, Item, Part, Slot, Start: Integer;
+
+  procedure AddPosition(Value: Integer);
+  var
+    N: Integer;
+  begin
+    N := NewNode(xakInteger, Start);
+    FNodes[N].Decimal := LandrixXmlDecimalFromInt64(Value);
+    AddChild(Part, N);
+  end;
+
+begin
+  Start := FToken.Position;
+  Next;
+  Open := FToken.Text;
+  Close := ')';
+  if Open = '[' then
+    Close := ']'
+  else if Open = '{' then
+    Close := '}';
+  Next;
+  Names := nil;
+  Keys := nil;
+  Types := nil;
+  Typed := nil;
+  Count := 0;
   repeat
-    if FToken.Kind <> tkVariable then
-      Error('a variable was expected', FToken.Position);
-    Name := FToken.Text;
-    ResolveName(Name, FToken.Position, ndNone, Uri, Local);
-    Next;
-    Typed := (FContext.Profile = xppXPath40) and IsName('as');
-    if Typed then
+    if Count = Integer(Length(Names)) then
     begin
-      Next;
-      T := ParseSequenceType;
+      SetLength(Names, 2 * Count + 4);
+      SetLength(Keys, 2 * Count + 4);
+      SetLength(Types, 2 * Count + 4);
+      SetLength(Typed, 2 * Count + 4);
     end;
-    if Kind = xakLet then
-    begin
-      if not IsSymbol(':=') then
-        Error('":=" was expected', FToken.Position);
-    end
-    else if not IsName('in') then
-      Error('"in" was expected', FToken.Position);
-    Next;
-    { the binding expression does not see its own variable }
-    Item := ParseExprSingle;
-    if Typed and (Kind = xakLet) then
-      Item := CoerceNode(Item, T, 'the variable $' + Name);
-    AddChild(Node, Item);
-    { for/some/every evaluate their bindings recursively, one level each }
-    if (Kind <> xakLet) and (Length(FNodes[Node].Children) > MaxTreeDepth) then
-      raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'more than ' + IntToStr(MaxTreeDepth) +
-        ' bindings in one expression at offset ' + IntToStr(FNodes[Result].Position - 1), 0, 0);
-    if Typed and (Kind <> xakLet) then
-    begin
-      { a variable without a name for the item, a let for the named one }
-      Item := NewNode(xakVariable, FNodes[Item].Position);
-      FNodes[Item].Slot := AddLocal(Node, #0);
-      Inner := NewNode(xakLet, FNodes[Item].Position);
-      FNodes[Inner].Op := 1;
-      AddChild(Inner, CoerceNode(Item, T, 'the variable $' + Name));
-      AddChild(Node, Inner);
-      AddLocal(Inner, Uri + #0 + Local);
-      Node := Inner;
-      if IsSymbol(',') then
-      begin
-        Inner := NewNode(Kind, FToken.Position);
-        AddChild(Node, Inner);
-        Node := Inner;
-      end;
-    end
-    else
-      AddLocal(Node, Uri + #0 + Local);
+    Typed[Count] := ReadVariable(Names[Count], Keys[Count], Types[Count]);
+    Inc(Count);
     if not IsSymbol(',') then
       Break;
     Next;
   until False;
-  if not IsName(Keyword) then
-    Error('"' + LandrixXmlUtf8ToString(Keyword) + '" was expected', FToken.Position);
+  Expect(Close);
+  InitSequenceType(T);
+  T.Occurrence := xocMany;
+  if IsName('as') then
+  begin
+    Next;
+    T := ParseSequenceType;
+  end;
+  if not IsSymbol(':=') then
+    Error('":=" was expected', FToken.Position);
   Next;
-  AddChild(Node, ParseExprSingle);
+  Item := CoerceNode(ParseExprSingle, T, 'the value of let');
+  if Open <> '(' then
+  begin
+    { one array or map, whatever the type says }
+    InitSequenceType(T);
+    T.Kind := xtkArray;
+    if Open = '{' then
+      T.Kind := xtkMap;
+    Item := CoerceNode(Item, T, 'the value of let');
+  end;
+  AddChild(Node, Item);
+  Slot := AddLocal(Node, #0);
+  for I := 0 to Count - 1 do
+  begin
+    Item := NewNode(xakVariable, Start);
+    FNodes[Item].Slot := Slot;
+    if Open = '(' then
+    begin
+      Part := NewNode(xakFunction, Start);
+      FNodes[Part].Op := Ord(xfnSubsequence);
+      FNodes[Part].Text := 'subsequence';
+      AddChild(Part, Item);
+      AddPosition(I + 1);
+      if I < Count - 1 then
+        AddPosition(1);
+    end
+    else
+    begin
+      Part := NewNode(xakLookup, Start);
+      AddChild(Part, Item);
+      if Open = '[' then
+        AddPosition(I + 1)
+      else
+      begin
+        Item := NewNode(xakString, Start);
+        FNodes[Item].Text := Copy(Keys[I], Pos(TLandrixXmlUtf8(#0), Keys[I]) + 1, MaxInt);
+        AddChild(Part, Item);
+      end;
+    end;
+    if Typed[I] then
+      Part := CoerceNode(Part, Types[I], 'the variable $' + Names[I]);
+    AddChild(Node, Part);
+    AddLocal(Node, Keys[I]);
+  end;
+end;
+
+{ for/some/every $a in E (, $b in E)* return|satisfies E; let $a := E
+  (, $b := E)* return E. In XPath 4.0:
+  - "as" and a type may follow each variable: the value of let is
+    converted to it; "for $a as T in E" is "for $i in E return
+    let $a as T := $i", so each item is converted by itself;
+  - "for member $a", "for key $a value $b" and "at $p" (xakForEach);
+  - let takes a sequence, an array or a map apart;
+  - after the bindings another for or let may follow without "return".
+  The bindings after a typed one of a loop, and after an xakForEach,
+  belong to an expression of their own within it. }
+function TParser.ParseQuantified(Kind: TLandrixXmlXPathAstKind; const Keyword: TLandrixXmlUtf8): Integer;
+var
+  SavedLocals, Node, Inner, Item, Mode, Count, I: Integer;
+  Names, Keys: array[0..1] of TLandrixXmlUtf8;
+  Types: array[0..1] of TLandrixXmlXPathSequenceType;
+  Typed: array[0..1] of Boolean;
+  Slots: array[0..1] of Integer;
+  At, AtKey: TLandrixXmlUtf8;
+  AtType: TLandrixXmlXPathSequenceType;
+  Is40, HasAt, Nest: Boolean;
+begin
+  Result := NewNode(Kind, FToken.Position);
+  Is40 := FContext.Profile = xppXPath40;
+  { the expression the bindings go to; Nest: a further one needs its own }
+  Node := Result;
+  Nest := False;
+  SavedLocals := FLocalCount;
+  Next;
+  repeat
+    if Nest then
+    begin
+      Inner := NewNode(Kind, FToken.Position);
+      AddChild(Node, Inner);
+      Node := Inner;
+      Nest := False;
+    end;
+    if (Kind = xakLet) and IsSymbol('$') then
+      ParseDestructuring(Node)
+    else
+    begin
+      Mode := 0;
+      if Is40 and (Kind = xakFor) then
+      begin
+        if IsName('member') then
+          Mode := 1
+        else if IsName('key') then
+          Mode := 2
+        else if IsName('value') then
+          Mode := 3;
+        if Mode > 0 then
+          Next;
+      end;
+      Count := 1;
+      Typed[0] := ReadVariable(Names[0], Keys[0], Types[0]);
+      Typed[1] := False;
+      if (Mode = 2) and IsName('value') then
+      begin
+        Mode := 4;
+        Count := 2;
+        Next;
+        Typed[1] := ReadVariable(Names[1], Keys[1], Types[1]);
+        if Keys[1] = Keys[0] then
+          ErrorCode('XQST0089', 'the variable $' + LandrixXmlUtf8ToString(Names[1]) + ' is declared twice',
+            FToken.Position);
+      end;
+      HasAt := Is40 and (Kind = xakFor) and IsName('at');
+      if HasAt then
+      begin
+        Next;
+        if ReadVariable(At, AtKey, AtType) then
+          Error('the variable after "at" has no type', FToken.Position);
+        if (AtKey = Keys[0]) or (Count = 2) and (AtKey = Keys[1]) then
+          ErrorCode('XQST0089', 'the variable $' + LandrixXmlUtf8ToString(At) + ' is declared twice',
+            FToken.Position);
+      end;
+      if Kind = xakLet then
+      begin
+        if not IsSymbol(':=') then
+          Error('":=" was expected', FToken.Position);
+      end
+      else if not IsName('in') then
+        Error('"in" was expected', FToken.Position);
+      Next;
+      { the binding expression does not see its own variable }
+      Item := ParseExprSingle;
+      if Typed[0] and (Kind = xakLet) then
+        Item := CoerceNode(Item, Types[0], 'the variable $' + Names[0]);
+      if (Mode > 0) or HasAt then
+      begin
+        if Length(FNodes[Node].Children) > 0 then
+        begin
+          Inner := NewNode(xakForEach, FNodes[Node].Position);
+          AddChild(Node, Inner);
+          Node := Inner;
+        end;
+        FNodes[Node].Kind := xakForEach;
+        FNodes[Node].Op := Mode;
+        Nest := True;
+      end;
+      AddChild(Node, Item);
+      { for/some/every evaluate their bindings recursively, one level each }
+      if (Kind <> xakLet) and (Length(FNodes[Node].Children) > MaxTreeDepth) then
+        raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', 'more than ' + IntToStr(MaxTreeDepth) +
+          ' bindings in one expression at offset ' + IntToStr(FNodes[Result].Position - 1), 0, 0);
+      { a variable to convert has no name in a loop: a let has the named one }
+      for I := 0 to Count - 1 do
+        if Typed[I] and (Kind <> xakLet) then
+          Slots[I] := AddLocal(Node, #0)
+        else
+          Slots[I] := AddLocal(Node, Keys[I]);
+      if HasAt then
+        AddLocal(Node, AtKey);
+      if (Typed[0] or Typed[1]) and (Kind <> xakLet) then
+      begin
+        Inner := NewNode(xakLet, FNodes[Item].Position);
+        FNodes[Inner].Op := 1;
+        AddChild(Node, Inner);
+        for I := 0 to Count - 1 do
+          if Typed[I] then
+          begin
+            Item := NewNode(xakVariable, FNodes[Inner].Position);
+            FNodes[Item].Slot := Slots[I];
+            AddChild(Inner, CoerceNode(Item, Types[I], 'the variable $' + Names[I]));
+            AddLocal(Inner, Keys[I]);
+          end;
+        Node := Inner;
+        Nest := True;
+      end;
+    end;
+    if not IsSymbol(',') then
+      Break;
+    Next;
+  until False;
+  if Is40 and ((Kind = xakFor) or (Kind = xakLet)) and StartsForLet then
+    AddChild(Node, ParseExprSingle)
+  else
+  begin
+    if not IsName(Keyword) then
+      Error('"' + LandrixXmlUtf8ToString(Keyword) + '" was expected', FToken.Position);
+    Next;
+    AddChild(Node, ParseExprSingle);
+  end;
   FLocalCount := SavedLocals;
 end;
 
@@ -2630,6 +2876,18 @@ begin
   Expect('(');
   AddChild(Result, ParseExpr);
   Expect(')');
+  if IsSymbol('{') and (FContext.Profile = xppXPath40) then
+  begin
+    { if (C) and an expression in braces: without it () }
+    Next;
+    if IsSymbol('}') then
+      AddChild(Result, NewNode(xakEmpty, FToken.Position))
+    else
+      AddChild(Result, ParseExpr);
+    Expect('}');
+    AddChild(Result, NewNode(xakEmpty, FToken.Position));
+    Exit;
+  end;
   if not IsName('then') then
     Error('"then" was expected', FToken.Position);
   Next;
@@ -3156,7 +3414,8 @@ begin
       Expect('(');
       Expect(')');
     end
-    else if ((Name = 'function') or (Name = 'map') or (Name = 'array')) and (FContext.Profile <> xppXPath20) then
+    else if ((Name = 'function') or (Name = 'map') or (Name = 'array')) and (FContext.Profile <> xppXPath20) or
+      (Name = 'fn') and (FContext.Profile = xppXPath40) then
       ParseCompoundTest(T)
     else if (Name = 'enum') and (FContext.Profile = xppXPath40) then
       ParseEnum(T)
@@ -3255,9 +3514,12 @@ procedure TParser.ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
 var
   Parts: TTypeParts;
   Key: TLandrixXmlXPathSequenceType;
-  Position: Integer;
+  Position, I: Integer;
+  Names: array of TLandrixXmlUtf8;
+  Uri, Local: TLandrixXmlUtf8;
 begin
-  if FToken.Text = 'function' then
+  Names := nil;
+  if (FToken.Text = 'function') or (FToken.Text = 'fn') then
     T.Kind := xtkFunction
   else if FToken.Text = 'map' then
     T.Kind := xtkMap
@@ -3280,6 +3542,21 @@ begin
       begin
         if not IsSymbol(')') then
           repeat
+            { a parameter may have a name in XPath 4.0, without a meaning }
+            if (FContext.Profile = xppXPath40) and (FToken.Kind = tkVariable) then
+            begin
+              ResolveName(FToken.Text, FToken.Position, ndNone, Uri, Local);
+              for I := 0 to Integer(Length(Names)) - 1 do
+                if Names[I] = Uri + #0 + Local then
+                  ErrorCode('XQST0039', 'the parameter $' + LandrixXmlUtf8ToString(FToken.Text) +
+                    ' is declared twice', FToken.Position);
+              SetLength(Names, Length(Names) + 1);
+              Names[Integer(High(Names))] := Uri + #0 + Local;
+              Next;
+              if not IsName('as') then
+                Error('"as" and the type of the parameter were expected', FToken.Position);
+              Next;
+            end;
             Parts.Add(ParseSequenceType);
             if not IsSymbol(',') then
               Break;
@@ -3447,8 +3724,9 @@ end;
 
 { E => f(args), E => $f(args), E => (expr)(args) (XPath 3.1, only in the
   Saxon profile): a call with E as its first argument (a partial
-  application if the arguments have a placeholder); a chain from the
-  left. It binds tighter than cast and weaker than a sign: -1 => abs()
+  application if the arguments have a placeholder); in XPath 4.0 also an
+  inline function, a function reference or a constructor of a map or an
+  array as the function called; a chain from the left. It binds tighter than cast and weaker than a sign: -1 => abs()
   is abs(-1). }
 function TParser.ParseArrow: Integer;
 var
@@ -3461,11 +3739,14 @@ begin
     EnterNesting(Position);
     Next;
     { a wildcard (fn:*, *:abs, *) is no function name: a syntax error }
-    if (FToken.Kind = tkName) and not NameHasWildcard(FToken.Text) and NextIsSymbol('(') then
+    if (FToken.Kind = tkName) and not NameHasWildcard(FToken.Text) and NextIsSymbol('(') and
+      not ((FContext.Profile = xppXPath40) and (IsName('fn') or IsName('function'))) then
       Result := ParseFunctionCall(FToken.Text, FToken.Position, Result)
     else
     begin
-      if (FToken.Kind = tkVariable) or IsSymbol('(') then
+      if (FToken.Kind = tkVariable) or IsSymbol('(') or (FContext.Profile = xppXPath40) and
+        (StartsConstructor or IsSymbol('[') or IsSymbol('{') or (FToken.Kind = tkName) and
+        not NameHasWildcard(FToken.Text) and (NextIsSymbol('#') or NextIsSymbol('('))) then
         Callee := ParsePrimary
       else
       begin
@@ -3552,17 +3833,20 @@ begin
       { a square array constructor too (XPath 3.1; as Saxon, not the unary
         lookup "?") }
       Result := IsSymbol('@') or IsSymbol('.') or IsSymbol('..') or IsSymbol('(') or
-        (IsSymbol('[') and (FContext.Profile <> xppXPath20));
+        (IsSymbol('[') and (FContext.Profile <> xppXPath20)) or
+        (IsSymbol('{') and (FContext.Profile = xppXPath40));
   else
     Result := False;
   end;
 end;
 
 { True if the current token begins a map constructor (the name map and a left
-  brace) or a curly array constructor (array and a left brace) (XPath 3.1, Saxon profile) }
+  brace) or a curly array constructor (array and a left brace) (XPath 3.1, Saxon profile),
+  in XPath 4.0 also a focus function (fn or function and a left brace) }
 function TParser.StartsConstructor: Boolean;
 begin
-  Result := (FContext.Profile <> xppXPath20) and (IsName('map') or IsName('array')) and NextIsSymbol('{');
+  Result := (FContext.Profile <> xppXPath20) and (IsName('map') or IsName('array') or
+    (FContext.Profile = xppXPath40) and (IsName('fn') or IsName('function'))) and NextIsSymbol('{');
 end;
 
 function TParser.ParsePath: Integer;
@@ -3708,13 +3992,15 @@ end;
   second item of the first call's result; the predicates in a row form
   one filter. After an axis step (AxisStep; its predicates parsed
   already) Primary is the step: only a lookup may follow, as Saxon reads r?a (XPath 3.1
-  allows it after a primary expression only); then the rest. }
+  allows it after a primary expression only, and so does the profile
+  xppXPath40); then the rest. }
 function TParser.ParsePostfix(Primary: Integer; AxisStep: Boolean): Integer;
 var
   Step, Filter: Integer;
 begin
   Result := Primary;
-  if AxisStep and not (IsSymbol('?') and (FContext.Profile <> xppXPath20)) then
+  if AxisStep and (not (IsSymbol('?') and (FContext.Profile <> xppXPath20)) or
+    (FContext.Profile = xppXPath40)) then
     Exit;
   Filter := -1;
   while True do
@@ -3919,12 +4205,15 @@ begin
       begin
         if FToken.Text = 'map' then
           Result := ParseMapConstructor
+        else if (FToken.Text = 'fn') or (FToken.Text = 'function') then
+          Result := ParseInlineFunction
         else
           Result := ParseArrayConstructor;
       end
       else if (FContext.Profile <> xppXPath20) and NextIsSymbol('#') then
         Result := ParseFunctionRef
-      else if (FContext.Profile <> xppXPath20) and (FToken.Text = 'function') and NextIsSymbol('(') then
+      else if (FContext.Profile <> xppXPath20) and ((FToken.Text = 'function') or
+        (FToken.Text = 'fn') and (FContext.Profile = xppXPath40)) and NextIsSymbol('(') then
         Result := ParseInlineFunction
       else
       begin
@@ -3954,6 +4243,8 @@ begin
       end
       else if IsSymbol('[') and (FContext.Profile <> xppXPath20) then
         Result := ParseArrayConstructor
+      else if IsSymbol('{') and (FContext.Profile = xppXPath40) then
+        Result := ParseMapConstructor
       else if IsSymbol('?') and (FContext.Profile <> xppXPath20) then
         { the unary lookup ?K: a lookup on the context item }
         Result := ParseLookup(NewNode(xakContextItem, FToken.Position))
@@ -4024,6 +4315,9 @@ begin
     Expect(')');
     AddChild(Result, Key);
   end
+  else if (FContext.Profile = xppXPath40) and ((FToken.Kind in [tkString, tkDecimal, tkDouble, tkVariable]) or
+    IsSymbol('.')) then
+    AddChild(Result, ParsePrimary)
   else
     Error('a name, an integer, "(" or "*" was expected after the lookup operator "?"', Position);
 end;
@@ -4031,15 +4325,30 @@ end;
 { A map constructor (XPath 3.1, Saxon profile): map, then K : V, ... in
   braces; "map" the current token. Each key, then its value. }
 function TParser.ParseMapConstructor: Integer;
+var
+  Key, Maps: Integer;
 begin
   Result := NewNode(xakMapConstructor, FToken.Position);
-  Next;
+  { without the keyword in XPath 4.0 }
+  if IsName('map') then
+    Next;
   Expect('{');
   if not IsSymbol('}') then
     repeat
-      AddChild(Result, ParseExprSingle);
-      Expect(':');
-      AddChild(Result, ParseExprSingle);
+      Key := ParseExprSingle;
+      if (FContext.Profile = xppXPath40) and not IsSymbol(':') then
+      begin
+        Maps := NewNode(xakEmpty, FNodes[Key].Position);
+        FNodes[Maps].Op := 1;
+        AddChild(Result, Maps);
+        AddChild(Result, Key);
+      end
+      else
+      begin
+        AddChild(Result, Key);
+        Expect(':');
+        AddChild(Result, ParseExprSingle);
+      end;
       if not IsSymbol(',') then
         Break;
       Next;
@@ -4631,14 +4940,19 @@ end;
 function TParser.ParseInlineFunction: Integer;
 var
   Uri, Local, Key: TLandrixXmlUtf8;
-  SavedLocals, Slot, I, Body, Level: Integer;
+  SavedLocals, Slot, I, Body, Level, Pipe: Integer;
   T: TLandrixXmlXPathSequenceType;
+  Focus: Boolean;
 begin
   Result := NewNode(xakInlineFunction, FToken.Position);
   FNodes[Result].Op := FSlotCount;
   SavedLocals := FLocalCount;
   Next;
-  Expect('(');
+  { XPath 4.0: without parameters a focus function, whose one argument is
+    the context value of the body }
+  Focus := (FContext.Profile = xppXPath40) and IsSymbol('{');
+  if not Focus then
+    Expect('(');
   if FScopeCount = Length(FScopes) then
     SetLength(FScopes, 2 * FScopeCount + 4);
   FScopes[FScopeCount].Node := Result;
@@ -4647,7 +4961,16 @@ begin
   FScopes[FScopeCount].CaptureSlots := nil;
   Inc(FScopeCount);
   Level := FScopeCount;
-  if not IsSymbol(')') then
+  if Focus then
+  begin
+    AddLocal(Result, #0);
+    SetLength(FNodes[Result].ParamTypes, 1);
+    InitSequenceType(T);
+    T.Occurrence := xocMany;
+    T.Declared := False;
+    FNodes[Result].ParamTypes[0] := T;
+  end
+  else if not IsSymbol(')') then
     repeat
       if FToken.Kind <> tkVariable then
         Error('a parameter was expected', FToken.Position);
@@ -4688,7 +5011,8 @@ begin
         Break;
       Next;
     until False;
-  Expect(')');
+  if not Focus then
+    Expect(')');
   FNodes[Result].Arity := Integer(Length(FNodes[Result].Slots));
   if IsName('as') then
   begin
@@ -4712,6 +5036,15 @@ begin
   if not IsSymbol('}') then
     Error('"}" was expected', FToken.Position);
   Next;
+  if Focus then
+  begin
+    I := NewNode(xakVariable, FNodes[Body].Position);
+    FNodes[I].Slot := FNodes[Result].Slots[0];
+    Pipe := NewNode(xakPipeline, FNodes[Body].Position);
+    AddChild(Pipe, I);
+    AddChild(Pipe, Body);
+    Body := Pipe;
+  end;
   { the captured variables were added as children while the body was
     parsed: the body comes last }
   AddChild(Result, Body);

@@ -2758,7 +2758,19 @@ Differences from Xerces, also on purpose:
   per argument, `string-length` and `normalize-space` any atomic value,
   and the callbacks of `for-each`, `filter` and their like get the
   position as one more argument. The parameter types of a function type
-  have to be the same (not only wider) for `instance of`. Still missing
+  have to be the same (not only wider) for `instance of`. Maps need no
+  keyword (`{ "a": 1 }`; an entry without a key is a sequence of maps to
+  merge), `fn` stands for `function`, `fn { E }` is a function whose
+  argument, any sequence, is the context value of `E`; `for` iterates over
+  the members of arrays (`for member $m in`) and the entries of maps
+  (`for key $k value $v in`) and counts with `at $i`; `for` and `let`
+  follow each other without `return`; `let $($a, $b) :=`, `$[$a, $b]` and
+  `${$a, $b}` take a sequence, an array and a map apart; `if (C) { E }`
+  has no `else`; after `=>` an inline function or a constructor may
+  stand; the key of a lookup may be a string, a decimal number, a
+  variable or `.`; and `$f(1)` calls each function of the sequence `$f`. Paths that
+  start from a value that is no node are XPTY0004 there (XPTY0019 and
+  XPTY0020 before). Still missing
   (XPST0017): the forms and parameters whose rules are new, for example
   `round#3`, `map:get#3`, `path#2` and the options of `doc` or
   `parse-xml`; `year-from-dateTime` and the like still take `xs:dateTime`

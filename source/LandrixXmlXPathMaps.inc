@@ -3260,13 +3260,34 @@ procedure TLandrixXmlXPathEvaluator.EvalMapConstructor(Index: Integer; Context: 
 var
   B: TMapBuilder;
   K, V: TLandrixXmlXPathSequence;
-  I: Integer;
+  Keys: TLandrixXmlXPathItems;
+  Values: TArrayMembers;
+  I, J, E: Integer;
 begin
   B := TMapBuilder.Create(Self);
   try
     I := 0;
     while I + 1 < Integer(Length(FNodes[Index].Children)) do
     begin
+      if (FNodes[FNodes[Index].Children[I]].Kind = xakEmpty) and (FNodes[FNodes[Index].Children[I]].Op = 1) then
+      begin
+        { an expression without a key (XPath 4.0): maps, their entries }
+        V := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
+        for J := 0 to V.Count - 1 do
+        begin
+          if V.Items[J].Kind <> xikMap then
+            Fail('XPTY0004', 'an entry of a map constructor without a key must be a map, not ' +
+              KindName(V.Items[J].Kind));
+          CheckContainer(V.Items[J]);
+          ItemMap(V.Items[J]).GetEntries(Keys, Values);
+          for E := 0 to Integer(Length(Values)) - 1 do
+            if not B.Add(Keys[E], Values[E], False) then
+              Fail('XQDY0137', 'the key "' + LandrixXmlEscapeForMessage(StringOf(Keys[E]), 60) +
+                '" occurs twice in a map constructor');
+        end;
+        Inc(I, 2);
+        Continue;
+      end;
       K := Eval(FNodes[Index].Children[I], Context, Position, Size, ContextItem);
       { XPath 1.0 compatibility mode: the first item, then atomized (as a
         call of a map, CallContainer) }

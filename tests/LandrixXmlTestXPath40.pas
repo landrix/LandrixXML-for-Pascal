@@ -404,6 +404,117 @@ begin
     'remove, compatible, xs:double');
 end;
 
+{ Maps without "map", fn, focus functions and the context value }
+procedure TestShortForms;
+begin
+  CheckCases([
+    '{ "a": 1, "b": 2 }?b', '2',
+    'string(map:size({}))', '0',
+    'string-join(map:keys({ { "a": 1 }, "b": 2, ({ "c": 3 }, { "d": 4 }) }), " ")', 'a b c d',
+    'string(map:size({ (), if (/r/x) { { "x": 1 } } }))', '0',
+    '{ { "a": 1 }, "a": 2 }', 'error XQDY0137',
+    '{ 1 }', 'error XPTY0004',
+    '{ (): 1 }', 'error XPTY0004',
+    '{ "a": { "b": 3 } }?a?b', '3',
+    'fn($x) { $x + 1 }(2)', '3',
+    'fn($x as xs:integer) as xs:string { $x }(2)', 'error XPTY0004',
+    'fn($x) { 1 } instance of fn(*)', 'true',
+    'contains#2 instance of fn($a as xs:string?, $b as xs:string?) as xs:boolean', 'true',
+    'contains#2 instance of fn($a as xs:string?, $a as xs:string?) as xs:boolean', 'error XQST0039',
+    { the argument is the context value, position and size are 1 }
+    'fn { . + 1 }(2)', '3',
+    'function { string-join(., "-") }(("a", "b"))', 'a-b',
+    'fn { count(.) }(())', '0',
+    'fn { string() }(/r/a)', '1',
+    'fn { "[" || string() || "]" }(())', '[]',
+    'fn { string-length() }(())', '0',
+    'fn { "[" || normalize-space() || "]" }(())', '[]',
+    'fn { string-length() }(("abc", "d"))', 'error XPTY0004',
+    'fn { position() || "/" || last() }((7, 8, 9))', '1/1',
+    'string(fn { a + c }(/r))', '4',
+    'string-join(fn { ../name() }(/r/*), " ")', 'r',
+    'string(count(fn { /r }(/r/*)))', '1',
+    'string-join(fn { following-sibling::* }((/r/b, /r/a)), " ")', '20 3',
+    'fn { a }(())', '',
+    'fn { a }((/r, 1))', 'error XPTY0004',
+    'fn { a }(1)', 'error XPTY0004',
+    'fn { / }(1)', 'error XPTY0004',
+    'fn { 1 }()', 'error XPTY0004',
+    'string(empty(fn { }(1)))', 'true',
+    'string-join(let $y := 5 return for-each(1 to 3, fn { . * $y }), " ")', '5 10 15',
+    'string-join(sort(("bb", "a", "ccc"), (), fn { -string-length(.) }), " ")', 'ccc bb a',
+    'string(fn { fn { . + 1 }(. * 2) }(5))', '11',
+    'fn { string#0 }(())()', '',
+    { without a focus: absent, not empty }
+    'fn() { . }()', 'error XPDY0002',
+    { a call of several functions, or of none }
+    'string-join((upper-case#1, lower-case#1)("aB"), " ")', 'AB ab',
+    '()("a")', '',
+    'string-join((contains#2, starts-with#2)(?, "b") ! string(.("ab")), " ")', 'true false',
+    '(abs#1, 1)(2)', 'error XPTY0004',
+    { the arrow with a function that is no name or variable }
+    '(1, 2, 3) => fn { sum(.) }()', '6',
+    '4 => fn($x, $y) { $x + $y }(3)', '7',
+    '"b" => { "a": 1, "b": 2 }()', '2',
+    '"b" => map { "a": 1, "b": 2 }()', '2',
+    '2 => [5, 6]()', '6',
+    '"a" => upper-case#1()', 'A',
+    '"a" => *()', 'error XPST0003',
+    { lookups with any literal, a variable and "." }
+    '{ "a b": 1 }?"a b"', '1',
+    'let $k := "a" return { "a": 2 }?$k', '2',
+    '("a", "b") ! { "a": 3, "b": 4 }?. => string-join(" ")', '3 4',
+    'string-join(("a", "b") ! string({ "a": 3, "b": 4 }?.), " ")', '3 4',
+    '{ 1.5: "x" }?1.5', 'x',
+    { a prefix in a braced name has no meaning }
+    'let $Q{urn:v}p:x := 1 return $Q{urn:v}x', '1',
+    { if with braces }
+    'if (1 = 1) { "yes" }', 'yes',
+    'if (1 = 2) { "yes" }', '',
+    'if (1 = 2) { "yes" } else "no"', 'error XPST0003',
+    'string(empty(if (1 = 1) { }))', 'true']);
+end;
+
+{ The forms of for and let }
+procedure TestForLet;
+begin
+  CheckCases([
+    'string-join(for member $m in ([1, (2, 3)], [()]) return string(count($m)), " ")', '1 2 0',
+    'string-join(for member $m at $i in ([1, 2], [3]) return string($m * 10 + $i), " ")', '11 22 33',
+    'for member $m in 1 return $m', 'error XPTY0141',
+    'string-join(for key $k in { "a": 1, "b": 2 } return $k, " ")', 'a b',
+    'string-join(for value $v in { "a": (1, 2), "b": 3 } return string(count($v)), " ")', '2 1',
+    'string-join(for key $k value $v at $i in ({ "a": 1 }, { "a": 2 }) return $k || $v || $i, " ")', 'a11 a22',
+    'for key $k in [] return $k', 'error XPTY0141',
+    'for key $k value $k in {} return $k', 'error XQST0089',
+    'for $x at $x in 1 return $x', 'error XQST0089',
+    'string-join(for $x at $i in ("a", "b") return $x || $i, " ")', 'a1 b2',
+    'string-join(for $x at $i in ("a", "b"), $y in (1, 2) return $x || $i || $y, " ")', 'a11 a12 b21 b22',
+    'string-join(for $y in (1, 2), $x at $i in ("a", "b") return $x || $i || $y, " ")', 'a11 b21 a12 b22',
+    { types }
+    'string-join(for $x as xs:integer at $i in /r/* return string($x + $i), " ")', '2 22 6',
+    'string-join(for key $k as xs:string value $v as xs:integer in { "a": /r/a } return $k || ($v + 1), " ")', 'a2',
+    'for member $m as xs:integer in [(1, 2)] return 1', 'error XPTY0004',
+    { without return between them }
+    'string-join(for $x in (1, 2) for $y in (3, 4) return string($x * $y), " ")', '3 4 6 8',
+    'string-join(for $x in (1, 2) let $y := $x + 1 for member $m in [$y] return string($m), " ")', '2 3',
+    'let $a := 1 let $b := $a + 1 return $a + $b', '3',
+    { a name step is still one }
+    'string(count(for/let))', '0',
+    'string(count(/r/for))', '0',
+    { a value taken apart }
+    'let $($a, $b, $c) := (1, 2, 3, 4) return $a || $b || count($c)', '122',
+    'let $($a, $b) := 1 return $a || count($b)', '10',
+    'let $($a, $b as xs:integer) := (1, "x") return $b', 'error XPTY0004',
+    'let $($a, $b) as xs:string* := /r/* return ($a instance of xs:string) and count($b) = 2', 'true',
+    'let $[$a, $b] := [1, (2, 3)] return $a + count($b)', '3',
+    'let $[$a, $b] := [1] return $b', 'error FOAY0001',
+    'let $[$a] := 1 return $a', 'error XPTY0004',
+    'let ${$a, $b as xs:double} := { "a": 1, "b": 2 } return $b instance of xs:double', 'true',
+    'let ${$a, $z} := { "a": 1 }, $y := 5 return $a || count($z) || $y', '105',
+    'let $($_, $_, $x) := (1, 2, 3) return $x', '3']);
+end;
+
 { The other profiles have none of it }
 procedure TestOldProfiles;
 var
@@ -423,6 +534,17 @@ begin
     'a wider parameter type');
   CheckEqualsStr('error XPTY0004', Run('for-each(1, function($x, $p) { $p })', xppSaxon), 'a callback with a position');
   CheckEqualsStr('error XPTY0004', Run('string-length(1234)', xppSaxon), 'string-length of a number');
+  for P := xppXPath20 to xppSaxon do
+  begin
+    CheckEqualsStr('error XPST0003', Run('{ "a": 1 }', P), 'a map without "map"');
+    CheckEqualsStr('error XPST0003', Run('if (1 = 1) { 1 }', P), 'if with braces');
+    CheckEqualsStr('error XPST0003', Run('for $x at $i in 1 return $i', P), 'for with "at"');
+    CheckEqualsStr('error XPST0003', Run('for member $x in 1 return $x', P), 'for member');
+    CheckEqualsStr('error XPST0003', Run('for $x in 1 for $y in 2 return $y', P), 'for without return');
+  end;
+  CheckEqualsStr('error XPTY0020', Run('1 ! a', xppSaxon), 'a step from an atomic value');
+  CheckEqualsStr('error XPTY0019', Run('(1, 2)/a', xppSaxon), 'a path from an atomic value');
+  CheckEqualsStr('error XPTY0004', Run('()("a")', xppSaxon), 'a call of no function');
   CheckEqualsStr('error XPST0017', Run('xs:int#0', xppSaxon), 'xs:int#0');
   CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("xs:int"), 0)))', xppSaxon),
     'function-lookup of xs:int#0');
@@ -442,6 +564,8 @@ begin
   RegisterTest('XPath40.Coercion', TestCoercion);
   RegisterTest('XPath40.ChoiceEnum', TestChoiceEnum);
   RegisterTest('XPath40.ParameterTypes', TestParameterTypes);
+  RegisterTest('XPath40.ShortForms', TestShortForms);
+  RegisterTest('XPath40.ForLet', TestForLet);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;
 
