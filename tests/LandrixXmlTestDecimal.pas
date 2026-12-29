@@ -345,7 +345,7 @@ begin
   Check(V = -High(Int64), '-High(Int64) value');
   Check(LandrixXmlDecimalTryToInt64(Int('-4611686018427387905'), V), 'below -2^62');
   { compared as numbers: IntToStr(Int64) of Delphi 7 misbehaves in the x86
-    emulator of the ARM development machine }
+    emulator of Windows on ARM }
   Check(V = -4611686018427387905, 'below -2^62 value');
   Check(LandrixXmlDecimalTryToInt64(Int('-7'), V), '-7');
   CheckEqualsInt64(-7, V, '-7 value');

@@ -3578,8 +3578,7 @@ Tested, also with overflow and range checking enabled:
 
 - Delphi 6, Delphi 7, Delphi 13 (Win32 and Win64); Delphi 13 macOS ARM64
   compiles without warnings (not run)
-- Free Pascal 3.2.2 on Windows (i386, x86_64), Linux (aarch64; x86_64 in
-  CI)
+- Free Pascal 3.2.2 on Windows (i386, x86_64) and Linux (x86_64, aarch64)
 - Free Pascal 3.2.4 on Linux (aarch64) and macOS (aarch64)
 - Free Pascal 3.3.1 on Windows (aarch64) and Linux (aarch64)
 
@@ -3590,7 +3589,7 @@ Delphi 2007 and Delphi 2009 to 12 are expected to work but are not tested.
 ```powershell
 ./tools/build.ps1          # minimum set: FPC 3.2.2, Delphi 6, Delphi 13 Win32
 ./tools/build.ps1 dev      # development set: FPC 3.2.2 Win32/Win64/Linux, Delphi 6, Delphi 13 Win32/Win64
-./tools/build.ps1 all      # every toolchain incl. the Mac (SSH); the d6, d6-checked, d7 and fpc322-win32 runners run on a real x86 machine (maintainer setup)
+./tools/build.ps1 all      # every toolchain incl. macOS and Windows/Linux on ARM64 over SSH (maintainer setup)
 ```
 
 Or directly with Free Pascal:

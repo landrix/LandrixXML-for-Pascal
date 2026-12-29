@@ -49,8 +49,8 @@ the run (exit code 1), and so does a measurement without a stored time
 compared then. --update stores the times of this run (for a first run,
 after an intended change or a faster version; never to hide an
 unexplained slowdown). Run
-it on an otherwise idle machine: tools/x86-suites.ps1 bench runs it on
-the x86 machine.
+it on an otherwise idle machine: tools/x86-suites.ps1 bench builds the
+helpers and runs it.
 """
 
 import argparse

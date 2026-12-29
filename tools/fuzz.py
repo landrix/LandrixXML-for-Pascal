@@ -29,7 +29,7 @@ classification and positions.
 Usage:
   python tools/fuzz.py [--exe PATH] [--count N] [--seed N] [--local]
 Build the helper first, preferably with range and overflow checks, e.g.
-  ./tools/build.ps1 fpc331-winarm-checked -Program tests/LandrixXmlConformance.dpr -NoRun
+  ./tools/build.ps1 fpc322-win64-checked -Program tests/LandrixXmlConformance.dpr -NoRun
 Exit code: 0 if there is nothing unexplained.
 """
 
