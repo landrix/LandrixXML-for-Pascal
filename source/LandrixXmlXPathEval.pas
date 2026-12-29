@@ -409,6 +409,11 @@ type
       context they are parsed with; nil until the first one }
     FSignatures: TStringList;
     FSignatureContext: TLandrixXmlXPathStaticContext;
+    { the labeled record types of XPath 4.0 by their number (0 is none):
+      the local names, nil until needed, and the fields, each read when it
+      is needed }
+    FRecordNames: TLandrixXmlUtf8Array;
+    FRecordFields: array of TLandrixXmlXPathSequenceType;
     { AddDocument and AddTree: the URIs, trees and the first node number
       of each (the first FDocCount entries; the arrays grow by doubling);
       FDocNamed: added with AddDocument (fn:doc finds it) }
@@ -884,8 +889,9 @@ type
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure TakeGenerated(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
-    procedure ReadRecord40(const Item: TLandrixXmlXPathItem; const Names: array of string; Options: Boolean;
-      const Name: string; out Fields: TLandrixXmlXPathSequences);
+    procedure ReadRecord40(const Item: TLandrixXmlXPathItem; const Names: array of string; const Name: string;
+      out Fields: TLandrixXmlXPathSequences);
+    procedure RecordValues40(const Item: TLandrixXmlXPathItem; out Fields: TLandrixXmlXPathSequences);
     { DF: a TXPathDecimalFormat, whose unit the interface does not use }
     function Positions40(const Start, Length: TLandrixXmlXPathItem; HasLength: Boolean; Count: Integer;
       out First, Last: Integer): Boolean;
@@ -894,8 +900,6 @@ type
       const Option, Name: string): TLandrixXmlUtf8;
     function CallSort40(Id: TLandrixXmlXPathFunctionId; const Args: TLandrixXmlXPathSequences):
       TLandrixXmlXPathSequence;
-    function MakeRecord40(const Names: array of string; const Values: array of TLandrixXmlXPathSequence):
-      TLandrixXmlXPathItem;
     function CollationUri40(const Options: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function Regex40(const Pattern: TLandrixXmlUtf8; const FlagsArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function MatchingSegments40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): TLandrixXmlXPathSequence;
@@ -1086,6 +1090,16 @@ type
       const Name: string; AsCast: Boolean): TLandrixXmlXPathItem;
     function ChoiceMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
     function RecordMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    { the labeled record types and their records }
+    procedure ReadRecordTypes;
+    function RecordNumber(const LocalName: TLandrixXmlUtf8): Integer;
+    function RecordFields(Number: Integer): TLandrixXmlXPathSequenceType;
+    function LabeledType(Number: Integer): TLandrixXmlXPathSequenceType;
+    function MakeRecord40(Number: Integer; const Values: array of TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+    function RecordKeyType(Number: Integer): TLandrixXmlXPathSequenceType;
+    function RecordIsFunction(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    procedure EvalButWith(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function CastToChoice(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
       Literal: Boolean): TLandrixXmlXPathItem;
     function CastItem40(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType):
@@ -1716,7 +1730,9 @@ type
     { fkUser: the declared types of the definition when the reference was
       made; fkPartial: the target's parameter types of the placeholders
       and its result type; fkRandom: next () as map(xs:string, item()),
-      permute (item()*) as item()*, take (xs:integer) as xs:double* }
+      permute (item()*) as item()*; in XPath 4.0 next () as
+      fn:random-number-generator-record and also
+      take (xs:nonNegativeInteger) as xs:double* }
     Signature: TFunctionSignature;
     { fkCoerced and fkPartial: the function item coerced or applied;
       fkCoerced: the function type (its signature) }
@@ -4131,22 +4147,39 @@ begin
   end;
 end;
 
+{ The name of the field I (from 0) of the record type T, and its type }
+function RecordFieldName(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlUtf8;
+begin
+  Result := LandrixXmlXPathTypePart(T, 2 * I).LocalName;
+end;
+
+function RecordFieldType(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
+begin
+  Result := LandrixXmlXPathTypePart(T, 2 * I + 1);
+end;
+
 { The record type A within the item type B (not item(), a choice or an
   enumeration), XPath 4.0 sections 3.3.2.9 and 3.3.2.10: within another
   record type if both have the same fields and the type of each is within
   that of the other, within a map type if that has the keys (xs:string)
   and every field, within a function type as such a map type. record(*)
-  is as map(xs:string, item()*); no other record type is within it. }
+  is as map(xs:string, item()*), within it are the labeled types, each of
+  them within no other record type. }
 function RecordSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 var
   ValueType: TLandrixXmlXPathSequenceType;
   I, J, N, Tried: Integer;
 begin
+  if (B.Kind = xtkRecord) and ((A.Parts = nil) or (B.Parts = nil)) then
+  begin
+    { the library's labeled types are all in the namespace fn }
+    Result := (A.Parts = nil) and (B.Parts = nil) and ((B.LocalName = '') or (A.LocalName = B.LocalName));
+    Exit;
+  end;
   if B.Kind = xtkRecord then
   begin
-    Result := (A.Parts = nil) = (B.Parts = nil);
     N := LandrixXmlXPathTypePartCount(A) div 2;
-    Result := Result and (LandrixXmlXPathTypePartCount(B) = 2 * N);
+    Result := LandrixXmlXPathTypePartCount(B) = 2 * N;
     I := 0;
     while Result and (I < N) do
     begin
@@ -4696,6 +4729,8 @@ begin
   if Item.Kind <> xikFunction then
   begin
     Result := ContainerMatches(E, Item, T);
+    if not Result and (Item.Kind = xikMap) and (ItemMap(Item).FLabel <> 0) then
+      Result := E.RecordIsFunction(Item, T);
     Exit;
   end;
   F := ItemFunction(Item);
@@ -9351,6 +9386,8 @@ begin
       EvalLookup(Index, Context, Position, Size, ContextItem, Output);
     xakDemand:
       EvalDemand(Index, Context, Position, Size, ContextItem, Output);
+    xakButWith:
+      EvalButWith(Index, Context, Position, Size, ContextItem, Output);
   end;
 end;
 
@@ -11062,6 +11099,9 @@ begin
   begin
     Name := 'map(*)';
     Sig.Params[0].AtomicType := xikAnyAtomic;
+    { a record: a name of its fields }
+    if (ItemMap(Callee).FLabel <> 0) and E.Xp40 then
+      Sig.Params[0] := E.RecordKeyType(ItemMap(Callee).FLabel);
     Owner := ItemMap(Callee).Owner;
     ContextOwner := ItemMap(Callee).ContextOwner;
   end
@@ -11427,7 +11467,9 @@ begin
   F.FocusItem := LandrixXmlXPathEmpty;
   F.Signature.Params := nil;
   SetLength(F.Signature.Params, Arity);
-  if Arity = 0 then
+  if (Arity = 0) and E.Xp40 then
+    F.Signature.ResultType := E.LabeledType(E.RecordNumber('random-number-generator-record'))
+  else if Arity = 0 then
     F.Signature.ResultType := E.ParsedType('map(xs:string, item())')
   else
   begin
@@ -11438,7 +11480,8 @@ end;
 
 { The generator of state State (F&O 3.1 section 4.9.1): the map with
   "number" (two outputs), "permute" (a state seeded from four more) and
-  "next" (the state after them), in XPath 4.0 also "take" (State). The
+  "next" (the state after them), in XPath 4.0 a record that also has
+  "take" (State). The
   values are bound to no evaluator; a
   call of next or permute is a function of the state alone, so the same
   seed gives the same numbers and permutations everywhere. }
@@ -11471,6 +11514,8 @@ begin
     if E.Xp40 then
       B.Add(StringItem(xikString, 'take'), SingleSeq(Take), False);
     Result := B.Freeze;
+    if E.Xp40 then
+      ItemMap(Result).FLabel := Byte(E.RecordNumber('random-number-generator-record'));
   finally
     B.Free;
   end;

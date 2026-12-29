@@ -125,8 +125,6 @@ end;
 
 const
   { the fields of fn:uri-structure-record }
-  UriFields: array[0..13] of string = ('uri', 'scheme', 'absolute', 'hierarchical', 'authority', 'userinfo',
-    'host', 'port', 'path', 'query', 'fragment', 'path-segments', 'query-parameters', 'filepath');
   ufUri = 0;
   ufScheme = 1;
   ufAbsolute = 2;
@@ -326,7 +324,7 @@ begin
   Unc := False;
   if Options.Count > 0 then
   begin
-    ReadRecord40(Options.Items[0], ['!allow-deprecated-features', '!omit-default-ports', '!unc-path'], True, Name,
+    ReadRecord40(Options.Items[0], ['!allow-deprecated-features', '!omit-default-ports', '!unc-path'], Name,
       Given);
     Deprecated := OptionFlag40(Given[0], Name);
     OmitPorts := OptionFlag40(Given[1], Name);
@@ -443,7 +441,7 @@ begin
     Fields[ufFragment] := LandrixXmlXPathStringItem(Fragment);
   if FilePath <> '' then
     Fields[ufFilePath] := LandrixXmlXPathStringItem(DecodeFromUri40(FilePath, False));
-  Result := MakeRecord40(UriFields, Fields);
+  Result := MakeRecord40(RecordNumber('uri-structure-record'), Fields);
 end;
 
 { --- fn:build-uri ------------------------------------------------------------ }
@@ -465,14 +463,10 @@ begin
       BufChar(B, AnsiChar(S[I]));
 end;
 
-{ fn:build-uri of the map Parts. The draft has dropped the option unc-path,
+{ fn:build-uri of the uri-structure-record Parts. The draft has dropped the option unc-path,
   but its test suite still gives it: it is taken and has no effect. }
 function TLandrixXmlXPathEvaluator.BuildUri40(const Parts: TLandrixXmlXPathItem;
   const Options: TLandrixXmlXPathSequence; const Name: string): TLandrixXmlUtf8;
-const
-  Types: array[0..13] of string = ('xs:string?', 'xs:string?', 'xs:boolean?', 'xs:boolean?', 'xs:string?',
-    'xs:string?', 'xs:string?', 'xs:integer?', 'xs:string?', 'xs:string?', 'xs:string?', 'xs:string*',
-    'map(xs:string, xs:string*)?', 'xs:string?');
 var
   Given, Fields: TLandrixXmlXPathSequences;
   Keys: TLandrixXmlXPathItems;
@@ -504,15 +498,13 @@ begin
   OmitPorts := False;
   if Options.Count > 0 then
   begin
-    ReadRecord40(Options.Items[0], ['!allow-deprecated-features', '!omit-default-ports', '!unc-path'], True, Name,
+    ReadRecord40(Options.Items[0], ['!allow-deprecated-features', '!omit-default-ports', '!unc-path'], Name,
       Given);
     Deprecated := OptionFlag40(Given[0], Name);
     OmitPorts := OptionFlag40(Given[1], Name);
     OptionFlag40(Given[2], Name);
   end;
-  ReadRecord40(Parts, UriFields, False, Name, Fields);
-  for I := 0 to High(Types) do
-    Fields[I] := ConvertTo(Fields[I], ParsedType(Types[I]), Name + ', ' + UriFields[I], False);
+  RecordValues40(Parts, Fields);
   BufInit(B, MaxInt);
   Scheme := TextOf(ufScheme);
   Opaque := OpaqueScheme(Scheme) or Present(ufHierarchical) and not ItemBoolean(Fields[ufHierarchical].Items[0]);
@@ -596,7 +588,7 @@ var
 begin
   if Options.Count > 0 then
     { no key is allowed: a string never is U+0000 }
-    ReadRecord40(Options.Items[0], [#0], True, Name, Given);
+    ReadRecord40(Options.Items[0], [#0], Name, Given);
   A := 'MD5';
   if Algorithm.Count > 0 then
     A := MapCase(NormalizeSpace(Algorithm.Items[0].Text), True);

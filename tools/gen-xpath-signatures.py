@@ -37,7 +37,11 @@ are left out. The type of a parameter is given where it differs from that
 of the forms above. A function that only this catalog has gets one row
 among the forms too, of its longest form and in profile xppXPath40 only,
 with the types and properties of the draft; a call with fewer arguments
-completes them with the default expressions.
+completes them with the default expressions. The labeled record types of
+the draft (fn:dateTime-record and so on) are rows of a table of their own:
+the local name and the fields, written as a simple record type. The script
+fails on what the table cannot hold: a default, a fixed field, a type that
+extends another one or has a constraint; the draft has none of them.
 """
 
 import argparse
@@ -87,8 +91,7 @@ TYPES_40 = {
     ("fn", "unparsed-text-available", "options"): "(xs:string | map(*))?",
     ("fn", "collection", "source"): None, ("fn", "uri-collection", "source"): None,
 }
-RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml"), ("fn", "json-to-xml"), ("fn", "error"),
-              ("fn", "random-number-generator")}
+RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml"), ("fn", "json-to-xml"), ("fn", "error")}
 # The functions of XPath 3.1 that have a longer form in the draft, which the
 # library has; its row is for XPath 4.0 only
 LONGER_40 = [("fn", "round"), ("fn", "path"), ("map", "get"), ("array", "get"), ("fn", "doc"),
@@ -463,22 +466,50 @@ def read_catalog_40(root):
 
 
 def declared_type(element, name):
-    """The type in the attribute name of element, or map(*) for the record
-    type its attribute name-ref refers to: the library has no labeled record types."""
+    """The type in the attribute name of element, or the record type its
+    attribute name-ref refers to."""
     if element.get(name) is None and element.get(name + "-ref") is not None:
-        return "map(*)" + element.get(name + "-ref-occurs", "")
+        return "fn:" + element.get(name + "-ref") + element.get(name + "-ref-occurs", "")
     return element.get(name)
 
 
 def plain_type(text):
     """A sequence type of the draft as the library reads it: no names of the
-    parameters of function types, node() for xnode() (there are no others),
-    map(*) for a record type."""
+    parameters of function types, node() for xnode() (there are no others)."""
     if text is None:
         return None
-    text = re.sub(r"\bfn:[\w-]+-record\b", "map(*)", text)
     text = re.sub(r"\$[\w-]+ as ", "", " ".join(text.split()))
     return re.sub(r"\bfn\(", "function(", text).replace("xnode()", "node()")
+
+
+def record_types(root):
+    """[(local name, [(field, type)])] of the labeled record types, in the
+    order of the catalog."""
+    result = []
+    for r in root.iter(FOS + "record-type"):
+        name = r.get("id")
+        if not re.match(r"^[A-Za-z][\w-]*-record$", name):
+            fail("record type %r: unexpected name" % name)
+        fields = []
+        # diff and at mark what a draft has changed
+        if set(r.keys()) - {"id", "diff", "at"} or {c.tag for c in r} - {FOS + "summary", FOS + "field"}:
+            fail("record type %s: more than fields" % name)
+        for f in r.findall(FOS + "field"):
+            if set(f.keys()) - {"name", "type", "diff", "at"} or {c.tag for c in f} - {FOS + "meaning"} \
+                    or not re.match(r"^[a-z][a-z-]*$", f.get("name")):
+                fail("record type %s, field %s: more than a name and a type" % (name, f.get("name")))
+            fields.append((f.get("name"), plain_type(f.get("type"))))
+        if not fields or len({n for n, _ in fields}) != len(fields):
+            fail("record type %s: no fields, or two of one name" % name)
+        result.append((name, fields))
+    if not result or len({n for n, _ in result}) != len(result):
+        fail("no record types in the 4.0 catalog, or two of one name")
+    names = {"fn:" + n for n, _ in result}
+    for name, fields in result:
+        for ref in re.findall(r"\bfn:[\w-]+-record\b", " ".join(t for _, t in fields)):
+            if ref not in names:
+                fail("record type %s: unknown type %s" % (name, ref))
+    return result
 
 
 def takes_empty(text):
@@ -591,9 +622,10 @@ def main():
     args = ap.parse_args()
     functions = read_functions()
     forms, stray = read_catalog_forms(load_catalog(args.catalog, CACHE, CATALOG_URL, CATALOG_SHA256))
-    catalog_40 = read_catalog_40(load_catalog(args.catalog40, CACHE_40, CATALOG_40_URL, CATALOG_40_SHA256))
+    root_40 = load_catalog(args.catalog40, CACHE_40, CATALOG_40_URL, CATALOG_40_SHA256)
+    catalog_40 = read_catalog_40(root_40)
     rows = apply_overlay(functions, forms, stray, catalog_40)
-    text_40 = table_40(rows_40(functions, catalog_40, rows))
+    text_40 = table_40(rows_40(functions, catalog_40, rows), record_types(root_40))
 
     out = []
     out.append("{ LandrixXml - dependency-free XML library for Delphi and Free Pascal.")
@@ -671,7 +703,7 @@ def main():
         print("%s: %d functions" % (os.path.relpath(OUT_40, ROOT), len(functions)))
 
 
-def table_40(rows):
+def table_40(rows, records):
     out = []
     out.append("{ LandrixXml - dependency-free XML library for Delphi and Free Pascal.")
     out.append("")
@@ -692,7 +724,9 @@ def table_40(rows):
     out.append("  of the form of XPath 3.1, nothing to do), Empty the expression that")
     out.append("  stands for the empty sequence where the function does not take it;")
     out.append("  ResultType '' is that of the form. A variadic")
-    out.append("  function takes any number of its last parameter. Source: the function")
+    out.append("  function takes any number of its last parameter. RecordTypes40 are the")
+    out.append("  labeled record types in the namespace fn: the local name and the fields")
+    out.append("  as a simple record type. Source: the function")
     out.append("  catalog of XPath and XQuery Functions and Operators 4.0, draft of 16")
     out.append("  December 2026 (" + CATALOG_40_URL.replace("function-catalog.xml", ""))
     out.append("  function-catalog.xml), Copyright (c) 2000 W3C (MIT, ERCIM, Keio,")
@@ -719,6 +753,17 @@ def table_40(rows):
     out.append("  Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (")
     for n, text in enumerate(params):
         out.extend(wrap_row(text + ("," if n < len(params) - 1 else "")))
+    out.append("  );")
+    out.append("")
+    out.append("  RecordType40Count = %d;" % len(records))
+    out.append("  RecordTypes40: array[1..RecordType40Count] of TRecordType40Row = (")
+    for n, (name, fields) in enumerate(records):
+        out.append("    (LocalName: %s;" % literal(name))
+        pieces = [f + " as " + t + ("," if i < len(fields) - 1 else ")") for i, (f, t) in enumerate(fields)]
+        lines = [literal(("record(" if i == 0 else " ") + piece) for i, piece in enumerate(pieces)]
+        for i, line in enumerate(lines):
+            end = " +" if i < len(lines) - 1 else ")" + ("," if n < len(records) - 1 else "")
+            out.append(("      Fields: " if i == 0 else "        ") + line + end)
     out.append("  );")
     return "\r\n".join(out) + "\r\n"
 

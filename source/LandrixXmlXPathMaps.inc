@@ -82,6 +82,10 @@ type
     { its keys are compared as XPath 4.0 does (KeyForm): the rules of the
       evaluation that put the first entry in; changed copies keep them }
     FRules40: Boolean;
+    { a record of XPath 4.0: the number of its labeled record type
+      (LandrixXmlXPathRecordType), 0 for other maps. It has an entry for
+      each field, in the order of the type; a changed copy has no label }
+    FLabel: Byte;
     FOwner: IInterface;
     FContextOwner: IInterface;
     { the entries or members bound to FOwner, to FContextOwner }
@@ -113,6 +117,8 @@ type
       Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
     { a new map without Key (the same map if it has none) }
     function Remove(const Key: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+    { a map of the same entries without the label }
+    function WithoutLabel: TLandrixXmlXPathItem;
     { the keys and values in insertion order }
     procedure GetEntries(out Keys: TLandrixXmlXPathItems; out Values: TArrayMembers);
     { the values in insertion order, that of the entry First (nil for
@@ -1470,6 +1476,34 @@ begin
   CountBinding(Binding, -1, M.FOwnerCount, M.FContextCount);
   DropUnbound(M.FOwner, M.FContextOwner, M.FOwnerCount, M.FContextCount);
   Result := Item;
+end;
+
+function TMapValue.WithoutLabel: TLandrixXmlXPathItem;
+var
+  M: TMapValue;
+begin
+  M := TMapValue.Create;
+  Result := MapItemOf(M);
+  M.FCount := FCount;
+  { shared: entries are never changed in place }
+  M.FFlat := FFlat;
+  M.FRoot := FRoot;
+  M.FNextOrdinal := FNextOrdinal;
+  M.FFirstOrdinal := FFirstOrdinal;
+  M.FRules40 := FRules40;
+  M.FOwner := FOwner;
+  M.FContextOwner := FContextOwner;
+  M.FOwnerCount := FOwnerCount;
+  M.FContextCount := FContextCount;
+end;
+
+{ Item, a map, without the label of a record }
+function Unlabeled(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+begin
+  if ItemMap(Item).FLabel <> 0 then
+    Result := ItemMap(Item).WithoutLabel
+  else
+    Result := Item;
 end;
 
 { the entries in insertion order }
@@ -3219,6 +3253,17 @@ begin
   end;
 end;
 
+{ The call or lookup in XPath 4.0 of the record Map with the key Key, which
+  is no field of its type (section 4.15.1.3) }
+procedure FailNoField(Map: TMapValue; const Key: TLandrixXmlXPathItem);
+var
+  LocalName, Fields: string;
+begin
+  LandrixXmlXPathRecordType(Map.FLabel, LocalName, Fields);
+  Fail('XPTY0004', 'the key "' + LandrixXmlEscapeForMessage(AtomicString(Key), 60) + '" is no field of fn:' +
+    LocalName);
+end;
+
 { A map called with a key: the value of the key (the argument atomized,
   one atomic value, compared as op:same-key, an untypedAtomic as it
   is), the empty sequence if there is none. An array called with a
@@ -3250,7 +3295,11 @@ begin
   if Item.Kind = xikMap then
   begin
     if not ItemMap(Item).Get(A.Items[0], Result) then
-      Result := LandrixXmlXPathEmpty
+    begin
+      if (ItemMap(Item).FLabel <> 0) and Xp40 then
+        FailNoField(ItemMap(Item), A.Items[0]);
+      Result := LandrixXmlXPathEmpty;
+    end
     else
       Result := SharedSequence(Result);
     Exit;
@@ -3536,7 +3585,7 @@ begin
     CheckContainer(Options.Items[0]);
     { an option of another name is an error }
     if Xp40 then
-      ReadRecord40(Options.Items[0], ['!duplicates'], True, 'map:merge()', Fields);
+      ReadRecord40(Options.Items[0], ['!duplicates'], 'map:merge()', Fields);
     if ItemMap(Options.Items[0]).Get(StringItem(xikString, 'duplicates'), V) then
     begin
       { XPath 4.0: a function that combines two values }
@@ -3829,10 +3878,14 @@ begin
   end;
   case Id of
     xfnMapMerge:
-      if Length(Args) > 1 then
-        Result := SingleSeq(MergeMaps(Args[0], Args[1]))
-      else
-        Result := SingleSeq(MergeMaps(Args[0], LandrixXmlXPathEmpty));
+      begin
+        if Length(Args) > 1 then
+          Item := MergeMaps(Args[0], Args[1])
+        else
+          Item := MergeMaps(Args[0], LandrixXmlXPathEmpty);
+        { one of the maps as it is, if the others are empty }
+        Result := SingleSeq(Unlabeled(Item));
+      end;
     xfnMapSize:
       Result := SingleSeq(IntegerItemOf(M.Count));
     xfnMapKeys:
@@ -3866,7 +3919,7 @@ begin
           Next := ItemMap(Item).Remove(Args[1].Items[I]);
           Item := Next;
         end;
-        Result := SingleSeq(Item);
+        Result := SingleSeq(Unlabeled(Item));
       end;
   else
     { map:for-each: the coerced action on each entry in order }

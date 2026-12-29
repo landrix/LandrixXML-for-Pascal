@@ -824,16 +824,16 @@ const
     (Id: xfnCollationAvailable; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 582;
       ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
     (Id: xfnMatchingSegments; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 583;
-      ResultType: 'map(*)*'; Properties: []),
+      ResultType: 'fn:matching-segment-record*'; Properties: []),
     (Id: xfnParseInteger; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 586;
       ResultType: 'xs:integer?'; Properties: []),
     (Id: xfnDivideDecimals; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 588;
-      ResultType: 'map(*)'; Properties: []),
+      ResultType: 'fn:division-record'; Properties: []),
     (Id: xfnBuildDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 591;
       ResultType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
       Properties: []),
     (Id: xfnPartsOfDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 592;
-      ResultType: 'map(*)?'; Properties: []),
+      ResultType: 'fn:dateTime-record?'; Properties: []),
     (Id: xfnUnixDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 593;
       ResultType: 'xs:dateTimeStamp'; Properties: []),
     (Id: xfnDaysInMonth; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 594;
@@ -845,11 +845,11 @@ const
     (Id: xfnTypeOf; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 597;
       ResultType: 'xs:string'; Properties: []),
     (Id: xfnSchemaType; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 598;
-      ResultType: 'map(*)?'; Properties: [xfpContextDependent]),
+      ResultType: 'fn:schema-type-record?'; Properties: [xfpContextDependent]),
     (Id: xfnAtomicTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 599;
-      ResultType: 'map(*)'; Properties: []),
+      ResultType: 'fn:schema-type-record'; Properties: []),
     (Id: xfnNodeTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 600;
-      ResultType: 'map(*)'; Properties: []),
+      ResultType: 'fn:schema-type-record'; Properties: []),
     (Id: xfnParseQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 601;
       ResultType: 'xs:QName?'; Properties: [xfpContextDependent]),
     (Id: xfnExpandedQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 602;
@@ -859,7 +859,7 @@ const
     (Id: xfnInScopeNamespaces; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 605;
       ResultType: 'map((xs:NCName | enum('''')), xs:anyURI)'; Properties: []),
     (Id: xfnLocation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 606;
-      ResultType: 'map(*)?'; Properties: []),
+      ResultType: 'fn:location-record?'; Properties: []),
     (Id: xfnSystemProperties; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 607;
       ResultType: 'map(xs:QName, xs:anyAtomicType)'; Properties: []),
     (Id: xfnFunctionAnnotations; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 607;
@@ -875,13 +875,13 @@ const
     (Id: xfnDecodeFromUri; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 614;
       ResultType: 'xs:string'; Properties: []),
     (Id: xfnParseUri; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 615;
-      ResultType: 'map(*)?'; Properties: []),
+      ResultType: 'fn:uri-structure-record?'; Properties: []),
     (Id: xfnBuildUri; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 617;
       ResultType: 'xs:string'; Properties: []),
     (Id: xfnHash; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 619;
       ResultType: 'xs:hexBinary?'; Properties: []),
-    (Id: xfnRegex; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 622; ResultType: 'map(*)';
-      Properties: [])
+    (Id: xfnRegex; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 622;
+      ResultType: 'fn:compiled-regex-record'; Properties: [])
   );
 
   SignatureParamCount = 624;
@@ -1466,7 +1466,7 @@ const
     (Name: 'init'; SequenceType: 'item()'; ContextDefault: False),
     (Name: 'step'; SequenceType: 'function(item(), xs:integer) as item()?'; ContextDefault: False),
     (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
-    (Name: 'keys'; SequenceType: 'map(*)*'; ContextDefault: False),
+    (Name: 'keys'; SequenceType: 'fn:sort-key-record*'; ContextDefault: False),
     (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'comparators'; SequenceType: '(function(item(), item()) as xs:integer)+'; ContextDefault: False),
     (Name: 'value'; SequenceType: '(xs:string | xs:integer)'; ContextDefault: False),
@@ -1485,7 +1485,7 @@ const
     (Name: 'value'; SequenceType: 'xs:decimal'; ContextDefault: False),
     (Name: 'divisor'; SequenceType: 'xs:decimal'; ContextDefault: False),
     (Name: 'precision'; SequenceType: 'xs:integer?'; ContextDefault: False),
-    (Name: 'value'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'fn:dateTime-record?'; ContextDefault: False),
     (Name: 'value';
       SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
       ContextDefault: False),
@@ -1505,7 +1505,7 @@ const
     (Name: 'node'; SequenceType: 'node()?'; ContextDefault: True),
     (Name: 'function'; SequenceType: 'function(*)'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
-    (Name: 'keys'; SequenceType: 'map(*)*'; ContextDefault: False),
+    (Name: 'keys'; SequenceType: 'fn:array-sort-key-record*'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'comparators'; SequenceType: '(function(item()*, item()*) as xs:integer)+';
       ContextDefault: False),
@@ -1514,7 +1514,7 @@ const
     (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
-    (Name: 'parts'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'parts'; SequenceType: 'fn:uri-structure-record'; ContextDefault: False),
     (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
     (Name: 'value'; SequenceType: '(xs:string | xs:hexBinary | xs:base64Binary)?'; ContextDefault: False),
     (Name: 'algorithm'; SequenceType: 'xs:string?'; ContextDefault: False),

@@ -26,9 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`let $x as xs:double := 1`), choice types (`(xs:integer | xs:string)`)
   and enumerations (`enum("a", "b")`), also in `cast` and `castable`
   (which take array and map types too: `$a cast as array(xs:integer)`),
-  simple record types (`record(name as xs:string, size)`) as item types and
-  in `cast` and `castable`, but not the labeled ones of the draft
-  (`fn:dateTime-record`; `record(*)` matches no map), a
+  simple record types (`record(name as xs:string, size)`) and the labeled
+  ones of the draft (`fn:dateTime-record`, `record(*)`) as item types and
+  in `cast` and `castable`, a
   string without a prefix cast to `xs:QName` is in the default
   element/type namespace, `"+INF"` can be cast to `xs:numeric`, and
   most parameter types of the draft: `concat(("a", "b"), 1)`,
@@ -44,7 +44,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of functions.
 - XPath 4.0 (`xppXPath40` only): the operators `->`, `=!>`, `=?>`,
   `otherwise`, `is-not`, `precedes`, `follows`, `precedes-or-is`,
-  `follows-or-is`, `coerce as` and the signs U+00D7 and U+00F7 for `*` and
+  `follows-or-is`, `coerce as`, `but with` (a record with some fields
+  changed) and the signs U+00D7 and U+00F7 for `*` and
   `div`; the literals `0xff`, `0b1010`, `1_000` and `#xs:int`; string
   templates; the axes `following-or-self`, `following-sibling-or-self`,
   `preceding-or-self` and `preceding-sibling-or-self`; unions of node
@@ -107,9 +108,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   array indexed by the axes needs their entries.
 - `TLandrixXmlXPathTypeKind` has the values `xtkChoice`, `xtkEnum` and
   `xtkRecord` (`LandrixXmlXPathTypePart` gives the name of each field, as
-  an `xtkEnum`, and its type), the
-  expression tree the node kinds `xakCoerce`, `xakForEach`, `xakPipeline`
-  and `xakDemand`; they occur in the profile `xppXPath40` only.
+  an `xtkEnum`, and its type; a labeled record type has its name in
+  `NamespaceUri` and `LocalName` and no parts), the
+  expression tree the node kinds `xakCoerce`, `xakForEach`, `xakPipeline`,
+  `xakDemand` and `xakButWith`; they occur in the profile `xppXPath40` only.
 
 ### Fixed
 

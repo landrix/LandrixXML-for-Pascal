@@ -150,12 +150,12 @@ type
                         binding expression, the return expression; Op 0 = the items, 1 = the members of
                         arrays, 2 = the keys, 3 = the values, 4 = the keys and values of maps; Slots = the
                         variable (for 4 the two), then the one of "at" if there is one }
-    xakPipeline       { E1 -> E2 (XPath 4.0), also the body E2 of a focus function: Children = E1, E2; the
+    xakPipeline,      { E1 -> E2 (XPath 4.0), also the body E2 of a focus function: Children = E1, E2; the
                         whole value of E1 is the context value of E2 }
-    ,
-    xakDemand         { an expression that needs only the first items of fn:generate (XPath 4.0): Children =
+    xakDemand,        { an expression that needs only the first items of fn:generate (XPath 4.0): Children =
                         the expression; Slot = the node of that call; Op = how many of its items are needed
                         at least; Arity = how many items the value has if there are enough }
+    xakButWith        { E1 but with E2 (XPath 4.0): Children = the record, the map of the fields to change }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -219,7 +219,8 @@ type
     function(...), map(...) and array(...); of XPath 4.0 (profile
     xppXPath40) a choice of item types, (T | U), enum("V"), one
     string (an enumeration of several strings is a choice of these), and
-    record(...), a simple record type }
+    the record types: record(...), a simple one, the name of a labeled
+    one (fn:dateTime-record) and record(*), every labeled one }
   TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty, xtkFunction, xtkMap, xtkArray,
     xtkChoice, xtkEnum, xtkRecord);
 
@@ -228,7 +229,8 @@ type
     key and the value type, of an array the member type, of a choice the
     alternatives (never choices themselves), of a record two for each
     field, its name (as the xtkEnum of that string) and its type; so
-    record() has no parts, but Parts is not nil. Immutable once built and
+    record() has no parts, but Parts is not nil. The name of a labeled
+    record type has Parts nil, like record(*). Immutable once built and
     shared by the copies of a sequence type; read them with
     LandrixXmlXPathTypePartCount and LandrixXmlXPathTypePart. }
   ILandrixXmlXPathTypeParts = interface
@@ -253,7 +255,8 @@ type
     { the name of element(N), attribute(N) and processing-instruction(N),
       empty LocalName for any name; in XPath 4.0 LocalName "*" for any
       name in the namespace, NamespaceUri "*" for the name in any
-      namespace; xtkEnum: LocalName is the string }
+      namespace; xtkEnum: LocalName is the string; xtkRecord: the name of
+      a labeled record type, empty for record(*) and a simple one }
     NamespaceUri: TLandrixXmlUtf8;
     LocalName: TLandrixXmlUtf8;
     { element(N, T) and attribute(N, T): the local name of T in the xs
@@ -268,7 +271,8 @@ type
     { False: no "as", anything goes }
     Declared: Boolean;
     { xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord: the parts, nil
-      for function(*), map(*), array(*) and record(*) }
+      for function(*), map(*), array(*), record(*) and the name of a
+      labeled record type }
     Parts: ILandrixXmlXPathTypeParts;
   end;
 
@@ -764,8 +768,8 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
   other new signatures: for xppXPath40 FindSignature gives
   the parameter names of 4.0 and also finds the forms whose missing arguments
   have a default; the types are those of 4.0 too, but for the parameters
-  and results whose new types are not supported yet (records and options,
-  document-node(name): those of 3.1). }
+  and results whose new types are not supported yet (the options of
+  functions of 3.1, document-node(name): those of 3.1). }
 function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
@@ -775,6 +779,10 @@ function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Int
   the same twice in a process (the serials of expressions and of user
   function definitions). }
 function LandrixXmlXPathNextSerial: Int64;
+{ Undocumented, for the evaluator: the labeled record type Index (from 1;
+  False beyond the last) of XPath 4.0, its local name in the namespace fn
+  and its fields as a simple record type. }
+function LandrixXmlXPathRecordType(Index: Integer; out LocalName, Fields: string): Boolean;
 
 { Parses an XPath 2.0 SequenceType ("xs:decimal?", "element(a)*",
   "document-node(element(*, xs:untyped))", "empty-sequence()"); the
@@ -790,7 +798,8 @@ function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType):
 
 { The number of parts of a function, map, array, choice or record type
   (two for each field of a record; 0 for the wildcards function(*),
-  map(*), array(*) and record(*) and for the other kinds) and
+  map(*), array(*) and record(*), for the name of a labeled record type
+  and for the other kinds) and
   part I (0-based; see ILandrixXmlXPathTypeParts). }
 function LandrixXmlXPathTypePartCount(const T: TLandrixXmlXPathSequenceType): Integer;
 function LandrixXmlXPathTypePart(const T: TLandrixXmlXPathSequenceType; I: Integer): TLandrixXmlXPathSequenceType;
@@ -856,6 +865,11 @@ type
     Variadic: Boolean;
     { '' if it is that of the form }
     ResultType: string;
+  end;
+  { a labeled record type of XPath 4.0 }
+  TRecordType40Row = record
+    LocalName: string;
+    Fields: string;
   end;
 
 {$I LandrixXmlXPathSignatures.inc}
@@ -1498,6 +1512,34 @@ begin
   Result := xikNone;
 end;
 
+function LandrixXmlXPathRecordType(Index: Integer; out LocalName, Fields: string): Boolean;
+begin
+  LocalName := '';
+  Fields := '';
+  Result := (Index >= 1) and (Index <= RecordType40Count);
+  if Result then
+  begin
+    LocalName := RecordTypes40[Index].LocalName;
+    Fields := RecordTypes40[Index].Fields;
+  end;
+end;
+
+{ Whether XPath 4.0 has a labeled record type of this name }
+function IsRecordTypeName(const NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if NamespaceUri <> LandrixXmlXPathFunctionNamespace then
+    Exit;
+  I := 1;
+  while not Result and (I <= RecordType40Count) do
+  begin
+    Result := LandrixXmlStringToUtf8(RecordTypes40[I].LocalName) = LocalName;
+    Inc(I);
+  end;
+end;
+
 { --- ELandrixXmlXPathError --------------------------------------------- }
 
 function LandrixXmlXPathErrorCodeName(const NamespaceUri, LocalName: string): string;
@@ -1968,6 +2010,7 @@ type
     function ParseAdditive: Integer;
     function ParseMultiplicative: Integer;
     function ParseUnion: Integer;
+    function ParseButWith: Integer;
     function ParseIntersectExcept: Integer;
     function ParseInstanceOf: Integer;
     function ParseTreat: Integer;
@@ -3597,11 +3640,30 @@ var
   N: Integer;
 
 begin
-  Result := ParseInstanceOf;
+  Result := ParseButWith;
   while IsName('intersect') or IsName('except') do
   begin
     N := NewNode(xakIntersectExcept, FToken.Position);
     FNodes[N].Op := Ord(IsName('except'));
+    Next;
+    AddChild(N, Result);
+    AddChild(N, ParseButWith);
+    Result := N;
+  end;
+end;
+
+{ E but with E (XPath 4.0, section 4.15.4) }
+function TParser.ParseButWith: Integer;
+var
+  N: Integer;
+begin
+  Result := ParseInstanceOf;
+  while IsName('but') and (FContext.Profile = xppXPath40) do
+  begin
+    N := NewNode(xakButWith, FToken.Position);
+    Next;
+    if not IsName('with') then
+      Error('"with" was expected', FToken.Position);
     Next;
     AddChild(N, Result);
     AddChild(N, ParseInstanceOf);
@@ -3752,6 +3814,20 @@ begin
     (FContext.Profile <> xppXPath20) and NextIsSymbol('(') then
     Error('an atomic type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
+  if (FContext.Profile = xppXPath40) and IsRecordTypeName(Uri, Local) then
+  begin
+    T.Kind := xtkRecord;
+    T.NamespaceUri := Uri;
+    T.LocalName := Local;
+    FNodes[Node].SequenceType := T;
+    Next;
+    if IsSymbol('?') then
+    begin
+      FNodes[Node].AllowEmpty := True;
+      Next;
+    end;
+    Exit;
+  end;
   if Uri <> LandrixXmlXPathSchemaNamespace then
   begin
     { in XPath 4.0 the name of an item type may stand here }
@@ -3943,6 +4019,14 @@ begin
     if NameHasWildcard(Name) then
       Error('an atomic type name was expected', Position);
     ResolveName(Name, Position, ndElement, Uri, Local);
+    if (FContext.Profile = xppXPath40) and IsRecordTypeName(Uri, Local) then
+    begin
+      T.Kind := xtkRecord;
+      T.NamespaceUri := Uri;
+      T.LocalName := Local;
+      Next;
+      Exit;
+    end;
     if Uri <> LandrixXmlXPathSchemaNamespace then
       ErrorCode('XPST0051', 'unknown atomic type "' + LandrixXmlUtf8ToString(Name) + '"', Position);
     T.Kind := xtkAtomic;
@@ -6305,7 +6389,9 @@ begin
     xtkEnum:
       Result := 'enum(' + Quoted(T.LocalName) + ')';
     xtkRecord:
-      if T.Parts = nil then
+      if (T.Parts = nil) and (T.LocalName <> '') then
+        Result := NameText
+      else if T.Parts = nil then
         Result := 'record(*)'
       else
       begin

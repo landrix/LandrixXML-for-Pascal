@@ -788,10 +788,11 @@ begin
 end;
 
 const
-  { The operators of fn:op but "but with", which the parser does not have }
-  Operators40: array[0..35] of string = (',', 'and', 'or', '+', '-', '*', 'div', 'idiv', 'mod', '=', '<', '<=',
+  { The operators of fn:op }
+  Operators40: array[0..36] of string = (',', 'and', 'or', '+', '-', '*', 'div', 'idiv', 'mod', '=', '<', '<=',
     '>', '>=', '!=', 'eq', 'lt', 'le', 'gt', 'ge', 'ne', '<<', '>>', 'precedes', 'follows', 'precedes-or-is',
-    'follows-or-is', 'is', 'is-not', '||', '|', 'union', 'except', 'intersect', 'to', 'otherwise');
+    'follows-or-is', 'is', 'is-not', '||', '|', 'union', 'except', 'intersect', 'to', 'otherwise',
+    'but with');
 
 { The function item of the inline function Text, in a static context with
   the default collation html-ascii-case-insensitive (IgnoreCase) or that

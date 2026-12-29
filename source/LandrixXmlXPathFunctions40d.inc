@@ -109,7 +109,7 @@ var
   I: Integer;
   S, Quote: TLandrixXmlUtf8;
 begin
-  ReadRecord40(Params, Names, True, 'serialize()', Fields);
+  ReadRecord40(Params, Names, 'serialize()', Fields);
   for I := 0 to Strings - 1 do
     if Fields[I].Count > 0 then
     begin
@@ -473,11 +473,11 @@ begin
   if Options.Count = 0 then
     Exit;
   if Id = xfnParseXmlFragment then
-    ReadRecord40(Options.Items[0], Fragment, True, Name, Fields)
+    ReadRecord40(Options.Items[0], Fragment, Name, Fields)
   else if Id = xfnParseXml then
-    ReadRecord40(Options.Items[0], Parse, True, Name, Fields)
+    ReadRecord40(Options.Items[0], Parse, Name, Fields)
   else
-    ReadRecord40(Options.Items[0], Doc, True, Name, Fields);
+    ReadRecord40(Options.Items[0], Doc, Name, Fields);
   Strip := OptionText40(Fields[0], ['conditional', 'all', 'none'], 'strip-space', Name) = 'all';
   OptionFlag40(Fields[1], Name);
   if (Id = xfnDoc) or (Id = xfnDocAvailable) then
@@ -912,10 +912,10 @@ begin
   if (Second.Count = 1) and (Second.Items[0].Kind = xikMap) then
   begin
     if Id = xfnUnparsedTextLines then
-      ReadRecord40(Second.Items[0], ['encoding', '!fallback'], True, Name, Fields)
+      ReadRecord40(Second.Items[0], ['encoding', '!fallback'], Name, Fields)
     else
     begin
-      ReadRecord40(Second.Items[0], ['encoding', '!fallback', '!normalize-newlines'], True, Name, Fields);
+      ReadRecord40(Second.Items[0], ['encoding', '!fallback', '!normalize-newlines'], Name, Fields);
       Newlines := OptionFlag40(Fields[2], Name);
     end;
     Fallback := OptionFlag40(Fields[1], Name);

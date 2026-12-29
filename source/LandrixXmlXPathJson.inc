@@ -1313,12 +1313,12 @@ var
       Exit;
     CheckContainer(Options.Items[0]);
     if Xp40 and ToXml then
-      ReadRecord40(Options.Items[0], ['!liberal', '!duplicates', '!escape', 'fallback', '!validate'], True, Name,
+      ReadRecord40(Options.Items[0], ['!liberal', '!duplicates', '!escape', 'fallback', '!validate'], Name,
         Fields)
     else if Xp40 then
     begin
       ReadRecord40(Options.Items[0], ['!liberal', '!duplicates', '!escape', 'fallback', '!number-format', 'null'],
-        True, Name, Fields);
+        Name, Fields);
       Value := OptionText40(Fields[4], ['double', 'decimal', 'adaptive'], 'number-format', Name);
       if Value = 'decimal' then
         O.Numbers := jnDecimal
@@ -2089,7 +2089,7 @@ begin
     CheckContainer(Options.Items[0]);
     if Xp40 then
     begin
-      ReadRecord40(Options.Items[0], ['!indent', '!escape-solidus'], True, Name, Fields);
+      ReadRecord40(Options.Items[0], ['!indent', '!escape-solidus'], Name, Fields);
       if Fields[1].Count > 0 then
         Solidus := ItemBoolean(ConvertTo(Fields[1], OptionBooleanType, Name, False).Items[0]);
     end;

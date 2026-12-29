@@ -2772,10 +2772,20 @@ Differences from Xerces, also on purpose:
   other entry, in any order; a map converted to one gets the fields it does
   not have, empty, after its own entries (XPTY0004 if the type of the field
   does not take the empty sequence), an entry that is no field is XPTY0004,
-  while `cast as record(...)` leaves it out; there are no labeled record
-  types: `record(*)` matches no map, also not the result of a function that
-  gives a record in the draft, and the names of the draft's records
-  (`fn:dateTime-record`) are unknown (XPST0051); a string
+  while `cast as record(...)` leaves it out; the 17 labeled record types of
+  the draft (`fn:dateTime-record`, `fn:compiled-regex-record` and so on, with
+  the prefix or as `Q{uri}local`; there is no way to declare more): only a
+  map with that label is one, `record(*)` is any of them. The functions
+  that give a record in the draft make one (`parts-of-dateTime`,
+  `divide-decimals`, `parse-uri`, `schema-type` and its like, `regex`,
+  `matching-segments`, `random-number-generator`), a map gets the label by
+  the coercion rules or a cast, which put its entries into the order of the
+  type, and every function that makes a new map of a record drops it
+  (`map:put`, `map:remove`, `map:merge` also of one map). A record called
+  or looked up with a name that is no field of its type is XPTY0004
+  (`$r?hour`; `map:get` gives the empty sequence), and
+  `$r but with { "year": 2027 }` is the record with other values, converted
+  to its type; a string
   without a prefix cast to `xs:QName` is in the default element/type
   namespace, and `"+INF"` can be cast to `xs:numeric`; and most
   parameter types of the draft: `concat` and `remove` take several items
@@ -2839,8 +2849,7 @@ Differences from Xerces, also on purpose:
   `map:empty`, `entries`,
   `items`, `filter` and `build`; `math:e`, `cosh`, `sinh` and `tanh`
   (`replicate` stops with FOAR0002 at more than 10,000,000 items,
-  `pad-string` at as many characters). Where the draft has a record these
-  functions take and give a plain map. `generate` makes its items at once:
+  `pad-string` at as many characters). `generate` makes its items at once:
   only as many as needed when its call stands directly in `[N]`,
   `subsequence` or `slice` (these with integer literals, for `slice` places
   counted from the first item), `head`, `take-while` or
@@ -2851,10 +2860,9 @@ Differences from Xerces, also on purpose:
   the Unicode Collation Algorithm but the library has no such collation
   (`collation-available` says so) and does not check the types of the
   options (`{ 'numeric': 'yes' }` goes into the URI, as the test suite
-  expects; only an untyped value of a boolean option is converted), `regex` gives a plain map
-  (`pattern`, `flags` and the function items `matches`, `tokenize`,
-  `replace`, `analyze-string` and `matching-segments`), not the labeled
-  record `fn:compiled-regex-record` of the draft, `schema-type` knows the
+  expects; only an untyped value of a boolean option is converted), `regex` gives a record
+  of `pattern`, `flags` and the function items `matches`, `tokenize`,
+  `replace`, `analyze-string` and `matching-segments`, `schema-type` knows the
   built-in types, `message` writes nothing (as `trace`), `location` and
   `function-annotations` are always empty, and `system-properties` tells
   about the library only. `parse-uri` and `build-uri` work on the string
@@ -2952,9 +2960,8 @@ Differences from Xerces, also on purpose:
   duration times or divided by a number is rounded to the nearest
   nanosecond (`xppSaxon` cuts it off), also an `xs:duration`. A predicate may give several numbers
   (`$s[1 to 3]`, `$s[1, last()]`). Still missing: JNodes (a path from
-  a map or an array is XPTY0004); the labeled record types; as syntax errors (XPST0003) `jnode()`,
-  a node test in braces,
-  `but with` (also `op("but with")`, XPTY0004) and the node constructors;
+  a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
+  a node test in braces and the node constructors;
   and (XPST0017) the other new functions, for example `parse-csv`,
   `graphemes`, `civil-timezone`, `array:members` and
   `array:of-members`, and `collection` with options. Its test suite is that of the

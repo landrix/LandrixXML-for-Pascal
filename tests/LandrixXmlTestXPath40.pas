@@ -1953,18 +1953,24 @@ begin
   CheckEqualsStr('error FOTY0013', Run('string(map{} castable as xs:integer)', xppSaxon), 'a map in XPath 3.1');
 end;
 
+{ S, a type, is a result type within that of the function type B }
+procedure Within(const Expected, S, B: string);
+begin
+  CheckEqualsStr(Expected, Run('string(fn() as ' + S + ' { error() } instance of fn() as ' + B + ')', xppXPath40),
+    S + ' within ' + B);
+end;
+
+{ the value of Expr, a map, with its order and the types of its numbers }
+procedure Gives(const Expected, Expr: string);
+begin
+  CheckEqualsStr(Expected, Run('serialize(' + Expr + ', { "method": "adaptive" })', xppXPath40), Expr);
+end;
+
 { Simple record types: matching, subtypes, errors in the type }
 procedure TestRecordTypes;
 var
   Context: TLandrixXmlXPathStaticContext;
   T, P: TLandrixXmlXPathSequenceType;
-
-  { S, a type, is a result type within that of the function type B }
-  procedure Within(const Expected, S, B: string);
-  begin
-    CheckEqualsStr(Expected, Run('string(fn() as ' + S + ' { error() } instance of fn() as ' + B + ')', xppXPath40),
-      S + ' within ' + B);
-  end;
 
   procedure TypeName(const Expected, Text: string);
   begin
@@ -2007,7 +2013,7 @@ begin
       'k11, k12, k13, k14, k15, k16, k17, k18, k19, k20))', 'false',
     'string(({ "x": 1 } treat as record(x))?x)', '1',
     '({ "x": 1 } treat as record(y))?x', 'error XPDY0050',
-    { no map has a label }
+    { these maps have no label }
     'string({ "x": 3 } instance of record(*))', 'false',
     'string({} instance of record(*))', 'false',
     'string(() instance of record(*)?)', 'true',
@@ -2021,8 +2027,10 @@ begin
     '{} instance of record(1)', 'error XPST0003',
     '{} instance of record(x,)', 'error XPST0003',
     '{} instance of map(record(x), item())', 'error XPST0152',
-    '{} instance of fn:dateTime-record', 'error XPST0051',
-    '{} cast as fn:dateTime-record', 'error XPST0051',
+    '{} instance of fn:date-record', 'error XPST0051',
+    '{} instance of dateTime-record', 'error XPST0051',
+    '{} instance of xs:dateTime-record', 'error XPST0051',
+    '{} cast as fn:date-record', 'error XPST0051',
     '{} cast as xs:nope', 'error XQST0052']);
   CheckEqualsStr('error XPST0003', Run('map{} instance of record()', xppSaxon), 'a record type in XPath 3.1');
   CheckEqualsStr('error XPST0003', Run('map{} cast as record()', xppSaxon), 'a cast to a record in XPath 3.1');
@@ -2072,7 +2080,13 @@ begin
     T := LandrixXmlXPathParseSequenceType(U('record()'), Context);
     Check((T.Parts <> nil) and (LandrixXmlXPathTypePartCount(T) = 0), 'no fields');
     T := LandrixXmlXPathParseSequenceType(U('record(*)'), Context);
-    Check(T.Parts = nil, 'record(*)');
+    Check((T.Parts = nil) and (T.LocalName = ''), 'record(*)');
+    T := LandrixXmlXPathParseSequenceType(U('fn:dateTime-record?'), Context);
+    Check((T.Kind = xtkRecord) and (T.Parts = nil) and (T.LocalName = 'dateTime-record') and
+      (T.NamespaceUri = LandrixXmlXPathFunctionNamespace) and (T.Occurrence = xocOptional), 'a labeled record type');
+    CheckEquals(0, LandrixXmlXPathTypePartCount(T), 'its parts');
+    CheckEqualsStr('Q{http://www.w3.org/2005/xpath-functions}dateTime-record?', LandrixXmlXPathSequenceTypeName(T),
+      'its name');
   finally
     Context.Free;
   end;
@@ -2080,13 +2094,6 @@ end;
 
 { Values converted to simple record types: the coercion rules, casts }
 procedure TestRecordConversions;
-
-  { the value of Expr, a map, with its order and the types of its numbers }
-  procedure Gives(const Expected, Expr: string);
-  begin
-    CheckEqualsStr(Expected, Run('serialize(' + Expr + ', { "method": "adaptive" })', xppXPath40), Expr);
-  end;
-
 begin
   Gives('{"r":0.0e0,"i":1.0e0}', 'let $c as record(r as xs:double, i as xs:double) := { "r": 0, "i": 1 } return $c');
   { the entries keep their order, the missing fields follow in that of the type }
@@ -2139,6 +2146,286 @@ begin
     'string({ "x": "a" } castable as record(x as xs:integer))', 'false',
     'string({ "x": 1 } castable as record(*))', 'false',
     'string([1] castable as record(x))', 'false']);
+end;
+
+{ The records that the built-in functions give: each has its label and the
+  declared fields, in their order }
+procedure TestBuiltinRecords;
+const
+  Results: array[0..17] of string = (
+    'parse-uri("http://u@h:80/a/b?q=1#f")', 'uri-structure-record',
+    'schema-type(#xs:integer)', 'schema-type-record',
+    'schema-type(#xs:numeric)', 'schema-type-record',
+    'atomic-type-annotation(1)', 'schema-type-record',
+    'regex("(a)(?<n>b)?", "i")', 'compiled-regex-record',
+    'matching-segments("abca", "(a)(?<n>b)?")[1]', 'matching-segment-record',
+    'matching-segments("abca", "(a)(?<n>b)?")[1]?groups?n', 'captured-group-record',
+    'parts-of-dateTime(xs:date("2026-09-13"))', 'dateTime-record',
+    'random-number-generator(1)', 'random-number-generator-record');
+var
+  I, N, Seen: Integer;
+  LocalName, Fields, Names: string;
+begin
+  Seen := 0;
+  for I := 0 to High(Results) div 2 do
+  begin
+    N := 1;
+    while LandrixXmlXPathRecordType(N, LocalName, Fields) and (LocalName <> Results[2 * I + 1]) do
+      Inc(N);
+    CheckEqualsStr(Results[2 * I + 1], LocalName, 'a known type');
+    { the fields: a simple record type, which a record matches by its entries }
+    CheckEqualsStr('true true false', Run('let $r := ' + Results[2 * I] + ' return $r instance of fn:' + LocalName +
+      ' || " " || $r instance of ' + Fields + ' || " " || $r instance of fn:location-record', xppXPath40), Results[2 * I]);
+    { the coercion of its entries keeps them and gives the declared order }
+    Names := 'string-join(map:keys($r), " ")';
+    CheckEqualsStr('true', Run('string(let $r := ' + Results[2 * I] + ' let $s as fn:' + LocalName +
+      ' := map:merge($r) return ' + Names + ' eq string-join(map:keys($s), " "))', xppXPath40), Results[2 * I]);
+  end;
+  { every type of the table can be read, and names itself }
+  N := 1;
+  while LandrixXmlXPathRecordType(N, LocalName, Fields) do
+  begin
+    CheckEqualsStr('false', Run('string({} instance of ' + Fields + ')', xppXPath40), LocalName);
+    CheckEqualsStr('false', Run('string({} instance of fn:' + LocalName + ')', xppXPath40), LocalName);
+    Inc(N);
+    Inc(Seen);
+  end;
+  CheckEquals(17, Seen, 'the labeled record types');
+  CheckCases([
+    'string(divide-decimals(10, 3, 1) instance of fn:division-record)', 'true',
+    'string(random-number-generator(1)?next()?next() instance of fn:random-number-generator-record)', 'true',
+    'string(random-number-generator(1)?next instance of fn() as fn:random-number-generator-record)', 'true',
+    'string(schema-type(#xs:int)?base-type() instance of fn:schema-type-record)', 'true',
+    'string(schema-type(#xs:int)?base-type instance of fn() as fn:schema-type-record?)', 'true',
+    'string(schema-type(#xs:numeric)?members() instance of fn:schema-type-record+)', 'true',
+    'string(regex("b")?matching-segments("abc") instance of fn:matching-segment-record)', 'true',
+    'string(count(schema-type(#xs:int)?simple-content-type))', '0',
+    { the declared types }
+    'string(parts-of-dateTime#1 instance of fn((xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | ' +
+      'xs:gMonth | xs:gMonthDay | xs:gDay)?) as fn:dateTime-record?)', 'true',
+    'string(parts-of-dateTime#1 instance of fn((xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | ' +
+      'xs:gMonth | xs:gMonthDay | xs:gDay)?) as fn:division-record?)', 'false',
+    'string(sort-by(?, ?) instance of fn(item()*, fn:sort-key-record*) as item()*)', 'true',
+    'string(random-number-generator#0 instance of fn() as fn:random-number-generator-record)', 'true',
+    'string(parse-uri(?, ?) instance of fn(xs:string?, map(*)?) as record(*)?)', 'true',
+    { their names }
+    'type-of(parse-uri("a"))', 'Q{http://www.w3.org/2005/xpath-functions}uri-structure-record',
+    'type-of((divide-decimals(1, 1), {}))', '(Q{http://www.w3.org/2005/xpath-functions}division-record|map(*))+',
+    { a map as an argument, its entries converted }
+    'string(build-dateTime({ "day": 5, "month": 4.0 }))', '--04-05',
+    'build-uri({ "scheme": "http", "host": "h", "path": "/a" })', 'http://h/a',
+    'build-dateTime({ "years": 2026 })', 'error XPTY0004',
+    'build-uri({ "port": "80" })', 'error XPTY0004',
+    'string-join(sort-by((3, 1, 2), { "order": "descending" }) ! string(.))', '321',
+    'sort-by((3, 1), { "order": "down" })', 'error XPTY0004',
+    'sort-by((3, 1), { "keys": string#1 })', 'error XPTY0004']);
+  { without a label in XPath 3.1 }
+  CheckEqualsStr('3 0', Run('let $r := random-number-generator(1) return concat(map:size($r), " ", count($r?take))',
+    xppSaxon), 'a random number generator in XPath 3.1');
+  CheckEqualsStr('error XPST0051', Run('random-number-generator(1) instance of fn:random-number-generator-record',
+    xppSaxon), 'a labeled record type in XPath 3.1');
+end;
+
+{ Labeled record types: matching, subtypes, conversions, what keeps the
+  label and what loses it, records as functions }
+procedure TestLabeledRecords;
+const
+  R = 'let $r := divide-decimals(10, 3) return ';
+  Labeled = ' instance of record(*))';
+begin
+  CheckCases([
+    R + 'string($r' + Labeled, 'true',
+    R + 'string($r instance of fn:division-record)', 'true',
+    R + 'string($r instance of Q{http://www.w3.org/2005/xpath-functions}division-record)', 'true',
+    R + 'string($r instance of fn:dateTime-record)', 'false',
+    R + 'string($r instance of record(remainder, quotient))', 'true',
+    R + 'string($r instance of map(xs:string, xs:decimal))', 'true',
+    R + 'string(($r, $r) instance of (xs:string | fn:division-record)+)', 'true',
+    R + 'string([$r] instance of array(fn:division-record))', 'true',
+    'string({ "quotient": 3.0, "remainder": 1.0 } instance of fn:division-record)', 'false',
+    { what gives the same record keeps the label }
+    R + 'string(($r treat as map(*))' + Labeled, 'true',
+    R + 'string(($r treat as fn:division-record)?quotient)', '3',
+    R + 'string(($r coerce as map(*))' + Labeled, 'true',
+    R + 'string(($r cast as map(*))' + Labeled, 'true',
+    R + 'string(($r cast as record(*))?remainder)', '1',
+    R + 'string($r cast as fn:division-record' + Labeled, 'true',
+    R + 'string(([$r] cast as array(record(quotient, remainder)))?1' + Labeled, 'true',
+    R + 'string(({ "a": $r })?a' + Labeled, 'true',
+    { a map made of it has none }
+    R + 'string(($r cast as map(xs:string, xs:decimal))' + Labeled, 'false',
+    R + 'string(($r cast as record(quotient, remainder))' + Labeled, 'false',
+    R + 'string({ $r }' + Labeled, 'false',
+    R + 'string(map:merge($r)' + Labeled, 'false',
+    R + 'string(map:merge(($r, {}))' + Labeled, 'false',
+    R + 'string(map:merge(({}, $r))' + Labeled, 'false',
+    R + 'string(map:merge(($r, {}), { "duplicates": "use-last" })' + Labeled, 'false',
+    R + 'string(map:merge($r, { "duplicates": fn($a, $b) { $a } })' + Labeled, 'false',
+    R + 'string(map:put($r, "quotient", 1.0)' + Labeled, 'false',
+    R + 'string(map:remove($r, ())' + Labeled, 'false',
+    R + 'string(map:remove($r, "x")' + Labeled, 'false',
+    R + 'string(map:remove($r, "quotient")' + Labeled, 'false',
+    R + 'string(map:filter($r, fn($k, $v) { true() })' + Labeled, 'false',
+    R + 'string(map:entries($r)' + Labeled, 'false',
+    { and the record is unchanged }
+    R + 'string(map:size(map:remove($r, "quotient")) + map:size($r))', '3',
+    R + 'string(count($r cast as map(xs:string, xs:decimal)) || $r instance of record(*))', '1true',
+    R + 'string($r castable as record(quotient, remainder) || $r instance of record(*))', 'truetrue',
+    'string(map:merge(parse-uri("a?b=1")) => map:put("x", 1) => map:size())', '15',
+    { the entries are what counts elsewhere }
+    R + 'string(deep-equal($r, { "remainder": 1.0, "quotient": 3.0 }))', 'true',
+    R + 'serialize($r, { "method": "json" })', '{"quotient":3,"remainder":1}',
+    { a key that is no field: an error for a record only, not in map:get }
+    R + '$r("x")', 'error XPTY0004',
+    R + '$r(1)', 'error XPTY0004',
+    R + '$r?x', 'error XPTY0004',
+    R + '$r?(("quotient", "x"))', 'error XPTY0004',
+    R + 'let $k := "x" return $r?$k', 'error XPTY0004',
+    R + 'let ${ $x } := $r return count($x)', 'error XPTY0004',
+    R + 'string(let ${ $remainder } := $r return $remainder)', '1',
+    R + 'string(count(map:get($r, "x")))', '0',
+    R + 'string(map:contains($r, "x"))', 'false',
+    R + 'string(count(map:merge($r)?x))', '0',
+    R + 'string(count(($r cast as record(quotient, remainder))?x))', '0',
+    R + 'string($r?*  => sum())', '4',
+    R + 'string($r?(xs:untypedAtomic("quotient")))', '3',
+    { as a function }
+    R + 'string($r instance of fn(*))', 'true',
+    R + 'string($r instance of fn(xs:anyAtomicType) as item()*)', 'true',
+    R + 'string($r instance of fn(enum("quotient", "remainder")) as item()*)', 'true',
+    R + 'string($r instance of fn(enum("remainder", "quotient")) as item()*)', 'true',
+    R + 'string($r instance of fn(enum("quotient")) as item()*)', 'false',
+    R + 'string($r instance of fn(enum("quotient", "remainder", "x")) as item()*)', 'false',
+    R + 'string($r instance of fn(enum("quotient", "remainder")) as xs:decimal)', 'false',
+    'string({ "a": 1 } instance of fn(enum("a", "b")) as item()*)', 'false',
+    R + 'string($r(?) instance of fn(enum("quotient", "remainder")) as item()*)', 'true',
+    R + 'string($r(?)("remainder"))', '1',
+    R + '$r(?)("x")', 'error XPTY0004',
+    R + 'partial-apply($r, { 1: "x" })', 'error XPTY0004',
+    R + 'string-join(("quotient", "remainder") ! $r(.) ! string(.), " ")', '3 1',
+    { conversions }
+    '{ "quotient": 1.0 } coerce as fn:division-record', 'error XPTY0004',
+    '{ "quotient": 1, "remainder": 0, "x": 1 } coerce as fn:division-record', 'error XPTY0004',
+    '{ "quotient": "1", "remainder": 0 } coerce as fn:division-record', 'error XPTY0004',
+    '{ "year": 1 } coerce as record(*)', 'error XPTY0004',
+    '{ "year": 1 } cast as record(*)', 'error XPTY0004',
+    '1 cast as fn:division-record', 'error XPTY0004',
+    '() cast as fn:division-record', 'error XPTY0004',
+    'string(count(() cast as fn:division-record?))', '0',
+    'string({ "quotient": 1 } castable as fn:division-record)', 'false',
+    'string({ "quotient": 1, "remainder": "2", "x": 3 } castable as fn:division-record)', 'true',
+    '1 cast as (fn:division-record | xs:string)', 'error XPST0080',
+    '(fn($d as fn:dateTime-record) { $d?hour })({ "year": 1 })', 'error XPTY0004',
+    'string((fn($d as fn:dateTime-record) { map:size($d) })({ "year": 1 }))', '7',
+    'string((fn() as fn:division-record { { "quotient": 1, "remainder": 0 } })()' + Labeled, 'true',
+    { a record of one type is a map for another one }
+    R + '$r coerce as fn:dateTime-record', 'error XPTY0004',
+    R + 'string(map:size($r cast as fn:dateTime-record))', '7',
+    { a field whose type is the type itself }
+    'let $g as fn:random-number-generator-record := { "number": 1, "next": fn() { random-number-generator(2) }, ' +
+    '"permute": reverse#1, "take": fn($n) { 1e0 } } return string($g?next()?next() instance of ' +
+    'fn:random-number-generator-record)', 'true',
+    'let $g as fn:random-number-generator-record := { "number": 1, "next": fn() { {} }, "permute": reverse#1, ' +
+    '"take": fn($n) { 1e0 } } return $g?next()', 'error XPTY0004']);
+  { the order of the type, the missing fields too }
+  Gives('{"quotient":1,"remainder":2}', '{ "remainder": 2.0, "quotient": 1.0 } coerce as fn:division-record');
+  Gives('{"key":(),"collation":"c","order":"ascending"}',
+    '{ "order": "ascending", "collation": "c" } coerce as fn:sort-key-record');
+  Gives('{"year":2026,"month":9,"day":(),"hours":(),"minutes":(),"seconds":(),"timezone":()}',
+    '{ "month": "9", "x": 0, "year": "2026" } cast as fn:dateTime-record');
+  Within('true', 'fn:division-record', 'fn:division-record');
+  Within('false', 'fn:division-record', 'fn:dateTime-record');
+  Within('true', 'fn:division-record', 'record(*)');
+  Within('false', 'record(*)', 'fn:division-record');
+  Within('false', 'fn:division-record', 'record(quotient, remainder)');
+  Within('false', 'record(quotient as xs:decimal, remainder as xs:decimal)', 'fn:division-record');
+  Within('true', 'fn:division-record', 'map(xs:string, item()*)');
+  Within('true', 'fn:division-record', 'map(*)');
+  Within('false', 'fn:division-record', 'map(xs:string, xs:decimal)');
+  Within('false', 'map(*)', 'fn:division-record');
+  Within('true', 'fn:division-record', 'fn(*)');
+  Within('true', 'fn:division-record', '(xs:string | record(*))');
+  Within('false', 'fn:division-record', 'array(*)');
+end;
+
+{ A record of XPath 4.0 as the value of a variable of XPath 3.1: a map }
+procedure TestRecordInOldProfile;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  Made, Read: TLandrixXmlXPathExpression;
+  R: Integer;
+begin
+  Context := nil;
+  Evaluator := nil;
+  Made := nil;
+  Read := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<r/>'));
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Context.Profile := xppXPath40;
+    Made := TLandrixXmlXPathExpression.Create(U('divide-decimals(10, 3)'), Context);
+    R := Context.DeclareVariable('r');
+    Context.Profile := xppSaxon;
+    Read := TLandrixXmlXPathExpression.Create(U('concat($r?quotient, count($r?x), count($r("x")))'), Context);
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Evaluator.SetGlobalCount(Context.VariableCount);
+    Evaluator.BindValue(R, Evaluator.EvaluateSequence(Made, 0));
+    CheckEqualsStr('300', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Read, 0)), 'a record in XPath 3.1');
+  finally
+    Evaluator.Free;
+    Read.Free;
+    Made.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
+{ E1 but with E2 (section 4.15.4) }
+procedure TestButWith;
+const
+  D = 'let $d := parts-of-dateTime(xs:date("2026-09-13")) return ';
+begin
+  CheckCases([
+    D + 'string(($d but with { "year": 2027 }) => build-dateTime())', '2027-09-13',
+    D + 'string(($d but with { "year": 2027 }) instance of fn:dateTime-record)', 'true',
+    { from left to right; the record itself stays as it is }
+    D + 'string(build-dateTime($d but with { "year": 1, "day": 2 } but with { "year": 2027 }) || build-dateTime($d))',
+    '2027-09-022026-09-13',
+    D + 'string(($d but with {}) instance of record(*))', 'true',
+    D + 'string(map:size($d but with { "day": () }))', '7',
+    { the coercion rules }
+    D + 'string(($d but with { "year": 2027.0 })?year instance of xs:integer)', 'true',
+    D + 'string(($d but with { xs:untypedAtomic("year"): xs:untypedAtomic("3") })?year)', '3',
+    D + 'string(($d but with (parts-of-dateTime(xs:date("2027-01-01")) cast as map(*)))?day)', '1',
+    D + '$d but with { "year": "2027" }', 'error XPTY0004',
+    D + '$d but with { "years": 2027 }', 'error XPTY0004',
+    D + '$d but with { 1: 2027 }', 'error XPTY0004',
+    D + '$d but with ()', 'error XPTY0004',
+    D + '$d but with ({}, {})', 'error XPTY0004',
+    D + '$d but with 1', 'error XPTY0004',
+    D + '($d, $d) but with {}', 'error XPTY0004',
+    '() but with {}', 'error XPTY0004',
+    '{ "year": 1 } but with {}', 'error XPTY0004',
+    'divide-decimals(1, 1) but with { "quotient": () }', 'error XPTY0004',
+    { the precedence }
+    D + 'string(($d treat as record(*) but with { "year": 1 } treat as map(*))?year)', '1',
+    D + '$d but with { "year": 1 } instance of record(*)', 'error XPTY0004',
+    D + 'string((() otherwise $d but with { "year": 1 })?year)', '1',
+    D + 'string(count(($d but with { "year": 1 }, 2)))', '2',
+    { with the focus and in a loop }
+    D + 'string-join((1 to 3) ! ($d but with { "year": . })?year ! string(.))', '123',
+    D + 'string-join(for $y in 1 to 3 return string(($d but with { "year": $y })?year))', '123',
+    D + 'string-join(for $y in 1 to 3 return string(($d but with { "year": 2 * 2 })?year))', '444',
+    D + 'string(op("but with")($d, { "year": 1 })?year)', '1',
+    { names }
+    'string(count(/r/but))', '0',
+    D + '$d but { "year": 1 }', 'error XPST0003',
+    D + '$d but without { "year": 1 }', 'error XPST0003',
+    D + '$d but with', 'error XPST0003']);
+  CheckEqualsStr('error XPST0003', Run('map{} but with map{}', xppSaxon), 'but with in XPath 3.1');
 end;
 
 { A nested record type is a level of MaxDepth }
@@ -2634,6 +2921,10 @@ begin
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
   RegisterTest('XPath40.RecordTypes', TestRecordTypes);
   RegisterTest('XPath40.RecordConversions', TestRecordConversions);
+  RegisterTest('XPath40.BuiltinRecords', TestBuiltinRecords);
+  RegisterTest('XPath40.LabeledRecords', TestLabeledRecords);
+  RegisterTest('XPath40.RecordInOldProfile', TestRecordInOldProfile);
+  RegisterTest('XPath40.ButWith', TestButWith);
   RegisterTest('XPath40.RecordDepth', TestRecordDepth);
   RegisterTest('XPath40.ScalarCasts', TestScalarCasts);
   RegisterTest('XPath40.PatternNumericCasts', TestPatternNumericCasts);

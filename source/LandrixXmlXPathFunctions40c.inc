@@ -191,7 +191,7 @@ var
   Form: TLandrixXmlUtf8;
   I: Integer;
 begin
-  FE.ReadRecord40(Options, Names, True, Name, Fields);
+  FE.ReadRecord40(Options, Names, Name, Fields);
   for I := 0 to High(Names) do
   begin
     { the defaults: ordered, type-variety and typed-values }
@@ -1277,18 +1277,23 @@ begin
       Integer(Length(Text)))));
 end;
 
-{ fn:regex: the pattern, the flags and the functions that use them, each a
-  partial application of a function of XPath: its first argument, and
-  that of replace that is replaced with, are open }
+{ fn:regex: a compiled-regex-record of the pattern, the flags and the
+  functions that use them, each a partial application of a function of
+  XPath: its first argument, and that of replace that is replaced with, are
+  open }
 function TLandrixXmlXPathEvaluator.Regex40(const Pattern: TLandrixXmlUtf8;
   const FlagsArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 const
-  Names: array[0..4] of string = ('matches', 'tokenize', 'replace', 'analyze-string', 'matching-segments');
+  { the first field that is a function }
+  First = 2;
 var
-  I, Arity: Integer;
+  I, J, Number, Arity: Integer;
   Node: TLandrixXmlXPathAstNode;
-  Bound, Fields: TMapBuilder;
-  Item: TLandrixXmlXPathSequence;
+  Bound: TMapBuilder;
+  Fields: TLandrixXmlXPathSequences;
+  Types, T: TLandrixXmlXPathSequenceType;
+  F: TFunctionValue;
+  Name: TLandrixXmlUtf8;
   Flags: TLandrixXmlUtf8;
 begin
   Flags := '';
@@ -1296,29 +1301,36 @@ begin
     Flags := FlagsArg.Items[0].Text;
   { a wrong pattern or flag is an error now }
   Regex(Pattern, Flags);
-  Bound := nil;
-  Fields := TMapBuilder.Create(Self);
+  Number := RecordNumber('compiled-regex-record');
+  Types := RecordFields(Number);
+  Fields := nil;
+  SetLength(Fields, LandrixXmlXPathTypePartCount(Types) div 2);
+  Fields[0] := LandrixXmlXPathStringItem(Pattern);
+  Fields[1] := LandrixXmlXPathStringItem(Flags);
+  Bound := TMapBuilder.Create(Self);
   try
-    Bound := TMapBuilder.Create(Self);
-    Fields.Add(StringItem(xikString, 'pattern'), LandrixXmlXPathStringItem(Pattern), False);
-    Fields.Add(StringItem(xikString, 'flags'), LandrixXmlXPathStringItem(Flags), False);
-    for I := 0 to High(Names) do
+    for I := First to Integer(High(Fields)) do
     begin
-      Arity := 3 + Ord(Names[I] = 'replace');
-      if not FExpr.LookupFunction(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(Names[I]), 'fn', Arity,
-        Node) then
-        Fail('XPST0017', 'unknown function ' + Names[I] + '#' + IntToStr(Arity));
+      { a field has the name of the function, which also takes the pattern and
+        the flags }
+      Name := RecordFieldName(Types, I);
+      T := RecordFieldType(Types, I);
+      Arity := LandrixXmlXPathTypePartCount(T) + 1;
+      if not FExpr.LookupFunction(LandrixXmlXPathFunctionNamespace, Name, 'fn', Arity, Node) then
+        Fail('XPST0017', 'unknown function ' + LandrixXmlUtf8ToString(Name) + '#' + IntToStr(Arity));
       Bound.Add(IntegerItemOf(2), LandrixXmlXPathStringItem(Pattern), False);
       Bound.Add(IntegerItemOf(Arity), LandrixXmlXPathStringItem(Flags), False);
-      Item := PartialApply40(FunctionRefItem(Node, -1, 0, 0, LandrixXmlXPathEmpty), Bound.Freeze);
-      { one string, never the empty sequence }
-      ItemFunction(Item.Items[0]).Signature.Params[0] := ParsedType('xs:string');
-      Fields.Add(StringItem(xikString, LandrixXmlStringToUtf8(Names[I])), Item, False);
+      Fields[I] := PartialApply40(FunctionRefItem(Node, -1, 0, 0, LandrixXmlXPathEmpty), Bound.Freeze);
+      { its signature is that of the field: one string, never the empty
+        sequence }
+      F := ItemFunction(Fields[I].Items[0]);
+      for J := 0 to F.Arity - 1 do
+        F.Signature.Params[J] := LandrixXmlXPathTypePart(T, J);
+      F.Signature.ResultType := LandrixXmlXPathTypePart(T, F.Arity);
     end;
-    Result := SingleSeq(Fields.Freeze);
+    Result := SingleSeq(MakeRecord40(Number, Fields));
   finally
     Bound.Free;
-    Fields.Free;
   end;
 end;
 
@@ -1428,7 +1440,7 @@ var
   end;
 
 begin
-  ReadRecord40(Options, ['origin', '!lexical', 'namespaces', '!indexes'], True, Name, Fields);
+  ReadRecord40(Options, ['origin', '!lexical', 'namespaces', '!indexes'], Name, Fields);
   Origin := -1;
   if Fields[0].Count > 0 then
     Origin := ConvertTo(Fields[0], ParsedType('node()'), Name, False).Items[0].Node;
@@ -1507,7 +1519,7 @@ var
   Text: TLandrixXmlUtf8;
   I: Integer;
 begin
-  ReadRecord40(Item, Names, True, Name, Fields);
+  ReadRecord40(Item, Names, Name, Fields);
   if Fields[0].Count > 0 then
     Fail('FODF1280', Name + ': there is no decimal format of the name in the option format-name');
   for I := 1 to Integer(High(Fields)) do

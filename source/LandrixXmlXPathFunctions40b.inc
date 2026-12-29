@@ -6,19 +6,17 @@
 
   Part of LandrixXmlXPathEval: the second group of the built-in functions
   that XPath 4.0 adds (profile xppXPath40 only; F&O 4.0, draft of 16
-  December 2026), called by CallFunction40. The library has no record
-  types: where the draft has a record, a map with its fields is taken and
-  given. }
+  December 2026), called by CallFunction40. An argument of a labeled record
+  type is a record when it gets here; MakeRecord40 makes those given. }
 
 { --- records and options ------------------------------------------------------ }
 
-{ The values in the map Item of the entries with the keys Names, the empty
-  sequence for one that is not there; an entry whose name has a "!" before
-  it here must not be empty. Another key is an error, but in a map of
-  options (Options) an xs:QName in a namespace is ignored. Name: for
-  messages }
+{ The values in the map of options Item of the entries with the keys Names,
+  the empty sequence for one that is not there; an entry whose name has a
+  "!" before it here must not be empty. Another key is an error, but an
+  xs:QName in a namespace is ignored. Name: for messages }
 procedure TLandrixXmlXPathEvaluator.ReadRecord40(const Item: TLandrixXmlXPathItem; const Names: array of string;
-  Options: Boolean; const Name: string; out Fields: TLandrixXmlXPathSequences);
+  const Name: string; out Fields: TLandrixXmlXPathSequences);
 var
   Keys: TLandrixXmlXPathItems;
   Values: TArrayMembers;
@@ -46,10 +44,21 @@ begin
       if (Fields[K].Count = 0) and (Names[K][1] = '!') then
         Fail('XPTY0004', Name + ': the option ' + LandrixXmlUtf8ToString(Keys[I].Text) + ' has no value');
     end
-    else if not (Options and (Keys[I].Kind = xikQName) and (ItemQName(Keys[I]).NamespaceUri <> '')) then
+    else if ((Keys[I].Kind <> xikQName) or (ItemQName(Keys[I]).NamespaceUri = '')) then
       Fail('XPTY0004', Name + ': the map has an entry "' + LandrixXmlEscapeForMessage(StringOf(Keys[I]), 60) +
         '", which has no meaning here');
   end;
+end;
+
+{ The values of the fields of the record Item, an argument converted to its
+  type, in the order of that }
+procedure TLandrixXmlXPathEvaluator.RecordValues40(const Item: TLandrixXmlXPathItem;
+  out Fields: TLandrixXmlXPathSequences);
+var
+  Keys: TLandrixXmlXPathItems;
+begin
+  CheckContainer(Item);
+  ItemMap(Item).GetEntries(Keys, Fields);
 end;
 
 { The value of an option of an enumeration type: Allowed[0] is the default }
@@ -66,28 +75,6 @@ begin
     if LandrixXmlStringToUtf8(Allowed[I]) = Result then
       Exit;
   Fail('XPTY0004', Name + ': ' + Option + ' cannot be "' + LandrixXmlEscapeForMessage(Result, 60) + '"');
-end;
-
-{ the map with the string keys Names and their Values }
-function TLandrixXmlXPathEvaluator.MakeRecord40(const Names: array of string;
-  const Values: array of TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
-var
-  B: TMapBuilder;
-  I, Last: Integer;
-begin
-  { both have the same length; asking both keeps Free Pascal 3.2.2 with
-    checks from a wrong hint }
-  Last := Integer(High(Names));
-  if Integer(High(Values)) < Last then
-    Last := Integer(High(Values));
-  B := TMapBuilder.Create(Self);
-  try
-    for I := 0 to Last do
-      B.Add(StringItem(xikString, LandrixXmlStringToUtf8(Names[I])), Values[I], False);
-    Result := B.Freeze;
-  finally
-    B.Free;
-  end;
 end;
 
 { --- fn:generate ----------------------------------------------------------------- }
@@ -370,16 +357,14 @@ begin
       SetLength(Sorter.FDown, K);
       for K := 0 to Integer(High(Sorter.FKeys)) do
       begin
+        { a sort-key-record or array-sort-key-record: key, collation, order }
         Fields := nil;
         SetLength(Fields, 3);
         if Args[1].Count > 0 then
-          ReadRecord40(Args[1].Items[K], ['key', 'collation', 'order'], False, Name, Fields);
-        if OfArray then
-          Key := ConvertTo(Fields[0], ParsedType('(function(item()*) as xs:anyAtomicType*)?'), Name, False)
-        else
-          Key := ConvertTo(Fields[0], ParsedType('(function(item()) as xs:anyAtomicType*)?'), Name, False);
-        Folds := SortIgnoresCase(ConvertTo(Fields[1], ParsedType('xs:string?'), Name, False), Name);
-        Sorter.FDown[K] := OptionText40(Fields[2], ['ascending', 'descending'], 'order', Name) = 'descending';
+          RecordValues40(Args[1].Items[K], Fields);
+        Key := Fields[0];
+        Folds := SortIgnoresCase(Fields[1], Name);
+        Sorter.FDown[K] := (Fields[2].Count > 0) and (Fields[2].Items[0].Text = 'descending');
         SetLength(Sorter.FKeys[K], Count);
         for I := 0 to Count - 1 do
           Sorter.FKeys[K][I] := SortKey(Sorter.FValues[I], Key, Folds);
@@ -616,13 +601,13 @@ begin
     Result := StringItem(xikString, LandrixXmlStringToUtf8(Name));
 end;
 
-{ fn:matching-segments: for each match of Re in S a map with its text and
+{ fn:matching-segments: for each match of Re in S a record with its text and
   place and the groups that took part }
 function TLandrixXmlXPathEvaluator.MatchingSegments40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex):
   TLandrixXmlXPathSequence;
 var
   Text, Found: TLandrixXmlCodePoints;
-  M, G: Integer;
+  M, G, SegmentType, GroupType: Integer;
   Key: TLandrixXmlXPathItem;
   Name: TLandrixXmlXPathSequence;
   Groups: TMapBuilder;
@@ -641,6 +626,8 @@ begin
   Result := LandrixXmlXPathEmpty;
   { an empty string is searched too }
   Found := Re.Analyze(S, Text);
+  SegmentType := RecordNumber('matching-segment-record');
+  GroupType := RecordNumber('captured-group-record');
   Groups := TMapBuilder.Create(Self);
   try
     M := 0;
@@ -653,11 +640,12 @@ begin
           Name := LandrixXmlXPathEmpty;
           if Key.Kind = xikString then
             Name := SingleSeq(Key);
-          Groups.Add(Key, SingleSeq(MakeRecord40(['value', 'position', 'nr', 'name'],
+          { value, position, nr, name }
+          Groups.Add(Key, SingleSeq(MakeRecord40(GroupType,
             [Part(M + 2 * G), Place(M + 2 * G), SingleSeq(IntegerItemOf(G)), Name])), False);
         end;
-      LandrixXmlXPathAppend(Result, MakeRecord40(['substring', 'position', 'groups'],
-        [Part(M), Place(M), SingleSeq(Groups.Freeze)]));
+      { substring, position, groups }
+      LandrixXmlXPathAppend(Result, MakeRecord40(SegmentType, [Part(M), Place(M), SingleSeq(Groups.Freeze)]));
       Inc(M, 2 * (Re.GroupCount + 1));
     end;
   finally
@@ -689,7 +677,7 @@ begin
         Fields := nil;
         SetLength(Fields, 1);
         if Args[1].Count > 0 then
-          ReadRecord40(Args[1].Items[0], ['!side'], True, Name, Fields);
+          ReadRecord40(Args[1].Items[0], ['!side'], Name, Fields);
         Side := OptionText40(Fields[0], ['both', 'start', 'end'], 'side', Name);
         First := 1;
         Last := Integer(Length(S));
@@ -706,7 +694,7 @@ begin
         Fields := nil;
         SetLength(Fields, 2);
         if Args[2].Count > 0 then
-          ReadRecord40(Args[2].Items[0], ['!padding', '!side'], True, Name, Fields);
+          ReadRecord40(Args[2].Items[0], ['!padding', '!side'], Name, Fields);
         Side := OptionText40(Fields[1], ['end', 'start', 'both'], 'side', Name);
         Flags := ' ';
         if Fields[0].Count > 0 then
@@ -809,14 +797,14 @@ begin
   Result := IntegerItem(Parts[0]);
 end;
 
-{ fn:build-dateTime: the value of the type that the fields in the map Item
-  are those of }
+{ fn:build-dateTime: the value of the type that the fields of the record
+  Item are those of }
 function TLandrixXmlXPathEvaluator.BuildDateTime40(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
 const
-  Names: array[0..6] of string = ('year', 'month', 'day', 'hours', 'minutes', 'seconds', 'timezone');
+  Names: array[0..4] of string = ('year', 'month', 'day', 'hours', 'minutes');
   Lowest: array[0..4] of Integer = (-High(Integer), 1, 1, 0, 0);
   Highest: array[0..4] of Integer = (High(Integer), 12, 31, 23, 59);
-  { the fields of each type: bit N stands for Names[N] }
+  { the fields of each type: bit N stands for the field N }
   Kinds: array[0..7] of TLandrixXmlXPathItemKind = (xikDateTime, xikDate, xikGYear, xikGYearMonth, xikGMonth,
     xikGMonthDay, xikGDay, xikTime);
   Masks: array[0..7] of Integer = (63, 7, 1, 3, 2, 6, 4, 56);
@@ -827,21 +815,13 @@ var
   V: Int64;
   Zone: TLandrixXmlDecimal;
   I, Mask, Kind: Integer;
-  TypeName: string;
 begin
-  ReadRecord40(Item, Names, False, 'build-dateTime()', Fields);
+  { year, month, day, hours, minutes, seconds, timezone }
+  RecordValues40(Item, Fields);
   Mask := 0;
-  for I := 0 to 6 do
-  begin
-    TypeName := 'xs:integer?';
-    if I = 5 then
-      TypeName := 'xs:decimal?'
-    else if I = 6 then
-      TypeName := 'xs:dayTimeDuration?';
-    Fields[I] := ConvertTo(Fields[I], ParsedType(TypeName), 'build-dateTime(), ' + Names[I], False);
-    if (I < 6) and (Fields[I].Count > 0) then
+  for I := 0 to 5 do
+    if Fields[I].Count > 0 then
       Mask := Mask or (1 shl I);
-  end;
   Kind := High(Masks);
   while (Kind >= 0) and (Masks[Kind] <> Mask) do
     Dec(Kind);
@@ -942,7 +922,8 @@ begin
         else if V < -MaxPrecision then
           V := -MaxPrecision;
         Q := DivideRounded(A, B, Integer(V), xdrDown);
-        Result := SingleSeq(MakeRecord40(['quotient', 'remainder'], [SingleSeq(DecimalItem(Q)),
+        { quotient, remainder }
+        Result := SingleSeq(MakeRecord40(RecordNumber('division-record'), [SingleSeq(DecimalItem(Q)),
           SingleSeq(DecimalItem(LandrixXmlDecimalSubtract(A, LandrixXmlDecimalMultiply(Q, B))))]));
       end;
     xfnBuildDateTime:
@@ -965,8 +946,8 @@ begin
         if D.HasTimeZone then
           Parts[6] := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
             LandrixXmlDecimalFromInt64(Int64(D.TimeZone) * 60)));
-        Result := SingleSeq(MakeRecord40(['year', 'month', 'day', 'hours', 'minutes', 'seconds', 'timezone'],
-          Parts));
+        { year, month, day, hours, minutes, seconds, timezone }
+        Result := SingleSeq(MakeRecord40(RecordNumber('dateTime-record'), Parts));
       end;
     xfnUnixDateTime:
       begin
@@ -1015,6 +996,8 @@ begin
     begin
       if S.Items[I].Kind = xikFunction then
         Name := 'fn(*)'
+      else if (S.Items[I].Kind = xikMap) and (ItemMap(S.Items[I]).FLabel <> 0) then
+        Name := LandrixXmlXPathSequenceTypeName(LabeledType(ItemMap(S.Items[I]).FLabel))
       else if S.Items[I].Kind <> xikNode then
         { map(*) and array(*) too }
         Name := KindName(S.Items[I].Kind)
@@ -1068,7 +1051,7 @@ begin
   end;
 end;
 
-{ The expression of the map that fn:schema-type gives for the type
+{ The expression of the record that fn:schema-type gives for the type
   xs:LocalName; '' if the static context has no such type. These are the
   built-in types only: no schema can be imported }
 function SchemaTypeText(const LocalName: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -1087,10 +1070,11 @@ var
     Result := LandrixXmlStringToUtf8(Copy(LandrixXmlXPathAtomicTypeName(Kind), 4, MaxInt));
   end;
 
-  { an entry whose value is a function that gives the types Of }
-  function Types(const Key, Content: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  { an entry whose value is a function that gives the types Content, as
+    many as Occurrence says }
+  function Types(const Key, Content, Occurrence: TLandrixXmlUtf8): TLandrixXmlUtf8;
   begin
-    Result := ', "' + Key + '": function() { ' + Content + ' }';
+    Result := ', "' + Key + '": function() as fn:schema-type-record' + Occurrence + ' { ' + Content + ' }';
   end;
 
   function OneType(const Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -1162,23 +1146,24 @@ begin
       while BaseAtomicType(Primitive) <> xikAnyAtomic do
         Primitive := BaseAtomicType(Primitive);
     end;
-  Result := 'function() { map { "name": ' + Name(LocalName) + ', "is-simple": ';
+  { the coercion of the result makes the record and adds the other fields }
+  Result := 'function() as fn:schema-type-record { map { "name": ' + Name(LocalName) + ', "is-simple": ';
   if Variety = 'mixed' then
     Result := Result + 'false()'
   else
     Result := Result + 'true()';
   if Base = '' then
-    Result := Result + Types('base-type', '()')
+    Result := Result + Types('base-type', '()', '?')
   else
-    Result := Result + Types('base-type', OneType(Base));
+    Result := Result + Types('base-type', OneType(Base), '?');
   if Primitive <> xikNone then
-    Result := Result + Types('primitive-type', OneType(Local(Primitive)))
+    Result := Result + Types('primitive-type', OneType(Local(Primitive)), '')
   else if LocalName = 'NOTATION' then
-    Result := Result + Types('primitive-type', OneType(LocalName));
+    Result := Result + Types('primitive-type', OneType(LocalName), '');
   if Variety <> '' then
     Result := Result + ', "variety": "' + Variety + '"';
   if (Variety = 'union') or (Variety = 'list') then
-    Result := Result + Types('members', Members);
+    Result := Result + Types('members', Members, '*');
   if Matches <> '' then
     Result := Result + ', "matches": function($v as xs:anyAtomicType) as xs:boolean { ' + Matches + ' }';
   { none for the abstract types and those that need the namespaces }
@@ -1194,7 +1179,7 @@ var
   I: Integer;
   Text: TLandrixXmlUtf8;
 begin
-  { the maps made, each after the xs:string item of its name }
+  { the records made, each after the xs:string item of its name }
   I := 0;
   while I < FSchemaTypes.Count do
   begin

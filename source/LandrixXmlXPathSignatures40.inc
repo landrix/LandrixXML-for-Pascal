@@ -17,7 +17,9 @@
   of the form of XPath 3.1, nothing to do), Empty the expression that
   stands for the empty sequence where the function does not take it;
   ResultType '' is that of the form. A variadic
-  function takes any number of its last parameter. Source: the function
+  function takes any number of its last parameter. RecordTypes40 are the
+  labeled record types in the namespace fn: the local name and the fields
+  as a simple record type. Source: the function
   catalog of XPath and XQuery Functions and Operators 4.0, draft of 16
   December 2026 (https://qt4cg.org/2026-12-16/xpath-functions-40/
   function-catalog.xml), Copyright (c) 2000 W3C (MIT, ERCIM, Keio,
@@ -490,7 +492,8 @@ const
     { fn:xml-to-json }
     (Required: 1; Count: 2; FirstParam: 351; Variadic: False; ResultType: ''),
     { fn:random-number-generator }
-    (Required: 0; Count: 1; FirstParam: 353; Variadic: False; ResultType: ''),
+    (Required: 0; Count: 1; FirstParam: 353; Variadic: False;
+      ResultType: 'fn:random-number-generator-record'),
     { fn:apply }
     (Required: 2; Count: 2; FirstParam: 354; Variadic: False; ResultType: ''),
     { fn:default-language }
@@ -1272,4 +1275,106 @@ const
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'pattern'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'flags'; Default: '""'; Focus: False; SequenceType: ''; Empty: '')
+  );
+
+  RecordType40Count = 17;
+  RecordTypes40: array[1..RecordType40Count] of TRecordType40Row = (
+    (LocalName: 'uri-structure-record';
+      Fields: 'record(uri as xs:string?,' +
+        ' scheme as xs:string?,' +
+        ' absolute as xs:boolean?,' +
+        ' hierarchical as xs:boolean?,' +
+        ' authority as xs:string?,' +
+        ' userinfo as xs:string?,' +
+        ' host as xs:string?,' +
+        ' port as xs:integer?,' +
+        ' path as xs:string?,' +
+        ' query as xs:string?,' +
+        ' fragment as xs:string?,' +
+        ' path-segments as xs:string*,' +
+        ' query-parameters as map(xs:string, xs:string*)?,' +
+        ' filepath as xs:string?)'),
+    (LocalName: 'element-conversion-plan-record';
+      Fields: 'record(layout as enum(''empty'', ''empty-plus'', ''simple'', ''simple-plus'', ''list'', ''list-plus'', ''record'', ''sequence'', ''mixed'', ''xml'', ''error'', ''deep-skip''),' +
+        ' child as xs:string?,' +
+        ' type as enum(''integer'', ''decimal'', ''double'', ''boolean'', ''string'')?)'),
+    (LocalName: 'attribute-conversion-plan-record';
+      Fields: 'record(type as enum(''integer'', ''decimal'', ''double'', ''boolean'', ''string'', ''skip'')?)'),
+    (LocalName: 'error-details-record';
+      Fields: 'record(code as xs:QName,' +
+        ' description as xs:string?,' +
+        ' value as item()*,' +
+        ' module as xs:string?,' +
+        ' line-number as xs:integer?,' +
+        ' column-number as xs:integer?,' +
+        ' stack-trace as xs:string?,' +
+        ' additional as item()*)'),
+    (LocalName: 'location-record';
+      Fields: 'record(system-id as xs:anyURI?,' +
+        ' public-id as xs:string?,' +
+        ' line-number as xs:integer?,' +
+        ' column-number as xs:integer?)'),
+    (LocalName: 'schema-type-record';
+      Fields: 'record(name as xs:QName?,' +
+        ' is-simple as xs:boolean,' +
+        ' base-type as function() as fn:schema-type-record?,' +
+        ' primitive-type as (function() as fn:schema-type-record)?,' +
+        ' variety as enum("atomic", "list", "union", "empty", "simple", "element-only", "mixed")?,' +
+        ' members as (function() as fn:schema-type-record*)?,' +
+        ' simple-content-type as (function() as fn:schema-type-record)?,' +
+        ' matches as (function(xs:anyAtomicType) as xs:boolean)?,' +
+        ' constructor as (function(xs:anyAtomicType?) as xs:anyAtomicType*)?)'),
+    (LocalName: 'compiled-regex-record';
+      Fields: 'record(pattern as xs:string,' +
+        ' flags as xs:string,' +
+        ' matches as function(xs:string) as xs:boolean,' +
+        ' tokenize as function(xs:string) as xs:string*,' +
+        ' replace as function(xs:string, (xs:string | function(xs:untypedAtomic, map((xs:integer | xs:string), xs:untypedAtomic)) as item()?)?) as xs:string,' +
+        ' analyze-string as function(xs:string) as element(fn:analyze-string-result),' +
+        ' matching-segments as function(xs:string) as fn:matching-segment-record*)'),
+    (LocalName: 'matching-segment-record';
+      Fields: 'record(substring as xs:string,' +
+        ' position as xs:integer,' +
+        ' groups as map((xs:integer | xs:string), fn:captured-group-record))'),
+    (LocalName: 'captured-group-record';
+      Fields: 'record(value as xs:string,' +
+        ' position as xs:integer,' +
+        ' nr as xs:integer,' +
+        ' name as xs:string?)'),
+    (LocalName: 'load-xquery-module-record';
+      Fields: 'record(variables as map(xs:QName, item()*),' +
+        ' functions as map(xs:QName, map(xs:integer, function(*))))'),
+    (LocalName: 'dateTime-record';
+      Fields: 'record(year as xs:integer?,' +
+        ' month as xs:integer?,' +
+        ' day as xs:integer?,' +
+        ' hours as xs:integer?,' +
+        ' minutes as xs:integer?,' +
+        ' seconds as xs:decimal?,' +
+        ' timezone as xs:dayTimeDuration?)'),
+    (LocalName: 'parsed-csv-structure-record';
+      Fields: 'record(columns as xs:string*,' +
+        ' column-index as map(xs:string,xs:integer)?,' +
+        ' rows as array(xs:string)*,' +
+        ' get as function(xs:integer, (xs:integer | xs:string)) as xs:string)'),
+    (LocalName: 'random-number-generator-record';
+      Fields: 'record(number as xs:double,' +
+        ' next as function() as fn:random-number-generator-record,' +
+        ' permute as function(item()*) as item()*,' +
+        ' take as function(xs:nonNegativeInteger) as xs:double*)'),
+    (LocalName: 'division-record';
+      Fields: 'record(quotient as xs:decimal,' +
+        ' remainder as xs:decimal)'),
+    (LocalName: 'sort-key-record';
+      Fields: 'record(key as (function(item()) as xs:anyAtomicType*)?,' +
+        ' collation as xs:string?,' +
+        ' order as enum(''ascending'', ''descending'')?)'),
+    (LocalName: 'array-sort-key-record';
+      Fields: 'record(key as (function(item()*) as xs:anyAtomicType*)?,' +
+        ' collation as xs:string?,' +
+        ' order as enum(''ascending'', ''descending'')?)'),
+    (LocalName: 'validation-result-record';
+      Fields: 'record(is-valid as xs:boolean,' +
+        ' typed-node as node()?,' +
+        ' error-details as map(*)*)')
   );
