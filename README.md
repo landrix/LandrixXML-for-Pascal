@@ -2767,11 +2767,26 @@ Differences from Xerces, also on purpose:
   follow each other without `return`; `let $($a, $b) :=`, `$[$a, $b]` and
   `${$a, $b}` take a sequence, an array and a map apart; `if (C) { E }`
   has no `else`; after `=>` an inline function or a constructor may
-  stand; the key of a lookup may be a string, a decimal number, a
+  stand; the key of a lookup may be a string, a
+  number in any notation, a QName literal, a
   variable or `.`; and `$f(1)` calls each function of the sequence `$f`. Paths that
   start from a value that is no node are XPTY0004 there (XPTY0019 and
-  XPTY0020 before). Still missing
-  (XPST0017): the forms and parameters whose rules are new, for example
+  XPTY0020 before). New operators: `E1 -> E2` (`E2` with the value of `E1`
+  as its context value), `E =!> f()` (a call for each item),
+  `$map =?> name()` (a method call), `E1 otherwise E2`, `is-not`,
+  `precedes`, `follows`, `precedes-or-is`, `follows-or-is`, `coerce as`,
+  and U+00D7 and U+00F7 for `*` and `div`. New literals: `0xff`,
+  `0b1010`, `1_000_000`, `#xs:int` (an `xs:QName`), and string templates,
+  `` `a{$x}b` ``. Steps have the axes `following-or-self`,
+  `following-sibling-or-self`, `preceding-or-self` and
+  `preceding-sibling-or-self` and unions of node tests
+  (`child::(a|b|text())`, `element(a|b)`, `attribute(p:*)`,
+  `document-node(a)`), and `declare namespace p = "...";` and
+  `declare default element namespace "...";` (also `"##any"`) may stand
+  before the expression. Still missing: JNodes (a path from
+  a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
+  a node test in braces, record types, `cast as` an array or map type,
+  `but with` and the node constructors; and (XPST0017) the new functions and the forms and parameters whose rules are new, for example
   `round#3`, `map:get#3`, `path#2` and the options of `doc` or
   `parse-xml`; `year-from-dateTime` and the like still take `xs:dateTime`
   only, and `substring` and `subsequence` compute positions as

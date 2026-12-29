@@ -94,7 +94,8 @@ type
     xakArithmetic,    { Op = TLandrixXmlXPathArithmetic }
     xakUnion,
     xakIntersectExcept, { Op = 0 intersect, 1 except }
-    xakNodeCompare,   { Op = xpcEq for is, xpcLt for <<, xpcGt for >> }
+    xakNodeCompare,   { Op = xpcEq for is, xpcLt for <<, xpcGt for >>; in XPath 4.0 also xpcNe for is-not,
+                        xpcLe for precedes-or-is, xpcGe for follows-or-is }
     xakNegate,        { unary minus; unary plus is xakUnaryPlus }
     xakUnaryPlus,
     xakCast,          { Children = operand; AtomicType, AllowEmpty }
@@ -157,12 +158,14 @@ type
 
   TLandrixXmlXPathAxis = (xaxChild, xaxDescendant, xaxAttribute, xaxSelf, xaxDescendantOrSelf,
     xaxFollowingSibling, xaxParent, xaxAncestor, xaxPrecedingSibling, xaxPreceding,
-    xaxAncestorOrSelf, xaxFollowing, xaxNamespace);
+    xaxAncestorOrSelf, xaxFollowing, xaxNamespace,
+    { XPath 4.0 }
+    xaxFollowingOrSelf, xaxFollowingSiblingOrSelf, xaxPrecedingOrSelf, xaxPrecedingSiblingOrSelf);
 
   { node tests: any node; a kind; names (uri + local, uri:*, *:local, *);
     a kind test with a name or type (element(N), attribute(N, T),
     document-node(element(...)) and namespace-node(): the step's
-    SequenceType) }
+    SequenceType, of the kind xtkChoice for the unions of XPath 4.0) }
   TLandrixXmlXPathNodeTest = (xntAnyNode, xntText, xntComment, xntProcessingInstruction,
     xntDocumentNode, xntAnyElement, xntAnyAttribute, xntName, xntNamespaceWildcard, xntLocalWildcard,
     xntAnyName, xntKindTest);
@@ -235,8 +238,14 @@ type
     AtomicType: TLandrixXmlXPathItemKind;
     { xtkNode }
     KindTest: TLandrixXmlXPathKindTest;
+    { (a choice made by element(a|b), attribute(a|b) or document-node(a|b)
+      has the KindTest of its alternatives; a union (a|text()) after an
+      axis has xktAnyNode or xktNamespace if one of them is that, else
+      xktElement) }
     { the name of element(N), attribute(N) and processing-instruction(N),
-      empty LocalName for any name; xtkEnum: LocalName is the string }
+      empty LocalName for any name; in XPath 4.0 LocalName "*" for any
+      name in the namespace, NamespaceUri "*" for the name in any
+      namespace; xtkEnum: LocalName is the string }
     NamespaceUri: TLandrixXmlUtf8;
     LocalName: TLandrixXmlUtf8;
     { element(N, T) and attribute(N, T): the local name of T in the xs
@@ -1700,13 +1709,18 @@ end;
 { --- lexer ------------------------------------------------------------- }
 
 type
-  TTokenKind = (tkEnd, tkName, tkString, tkInteger, tkDecimal, tkDouble, tkVariable, tkSymbol);
+  TTokenKind = (tkEnd, tkName, tkString, tkInteger, tkDecimal, tkDouble, tkVariable, tkSymbol,
+    { #name (XPath 4.0): Text the name }
+    tkQName);
 
   TToken = record
     Kind: TTokenKind;
     { a name (also prefix:*, *:local and * as names), a symbol, the
       string value, the number text, a variable name without $ }
     Text: TLandrixXmlUtf8;
+    { the prefix written in an EQName (after the URI) (XPath 4.0), which
+      Text leaves out }
+    Prefix: TLandrixXmlUtf8;
     Position: Integer;
   end;
 
@@ -1763,6 +1777,8 @@ type
     procedure Next;
     procedure CheckName(const Name: TLandrixXmlUtf8; Position: Integer);
     function PeekChar(Offset: Integer): AnsiChar;
+    function OperatorAt(P: Integer): Boolean;
+    function NameAt(P: Integer; First: Boolean): Boolean;
     function IsSymbol(const S: TLandrixXmlUtf8): Boolean;
     function IsName(const S: TLandrixXmlUtf8): Boolean;
     procedure Expect(const S: TLandrixXmlUtf8);
@@ -1772,6 +1788,7 @@ type
     procedure AddPredicate(Parent, Child: Integer);
     procedure ResolveName(const QName: TLandrixXmlUtf8; Position: Integer; Mode: TNameDefault;
       out NamespaceUri, LocalName: TLandrixXmlUtf8);
+    procedure ParseProlog;
     function ParseExpr: Integer;
     function ParseExprSingle: Integer;
     function ParseExprSingleCore: Integer;
@@ -1787,6 +1804,7 @@ type
     function ParseAnd: Integer;
     function ParseComparison: Integer;
     function ParseStringConcat: Integer;
+    function ParseOtherwise(Left: Integer): Integer;
     function ParseRange: Integer;
     function ParseAdditive: Integer;
     function ParseMultiplicative: Integer;
@@ -1797,6 +1815,10 @@ type
     function ParseCastable: Integer;
     function ParseCast: Integer;
     function ParseArrow: Integer;
+    function ParsePipeline(Left: Integer): Integer;
+    function ParseMethodCall(Base: Integer): Integer;
+    function ParseTemplate: Integer;
+    function ParseQNameLiteral: Integer;
     function ParseUnary: Integer;
     function ParseSimpleMap: Integer;
     function ParsePath: Integer;
@@ -1804,6 +1826,8 @@ type
     function ParseRelativeSteps(Path: Integer): Integer;
     function ParseStep: Integer;
     function ParseNodeTest(Step: Integer): Boolean;
+    procedure ParseUnionTest(Step: Integer);
+    procedure ReadNameTest(Element: Boolean; var T: TLandrixXmlXPathSequenceType);
     function ParsePrimary: Integer;
     function ParsePostfix(Primary: Integer; AxisStep: Boolean): Integer;
     function ParseLookup(Base: Integer): Integer;
@@ -2011,6 +2035,90 @@ begin
     Result := #0;
 end;
 
+{ True if the multiplication sign (U+00D7) or the division sign (U+00F7)
+  stands at P, operators of XPath 4.0 }
+function TParser.OperatorAt(P: Integer): Boolean;
+begin
+  Result := (P < Length(FSource)) and (Ord(FSource[P]) = $C3) and (Ord(FSource[P + 1]) in [$97, $B7]) and
+    (FContext.Profile = xppXPath40);
+end;
+
+{ True if the byte at P can be part of a name (First: begin one) }
+function TParser.NameAt(P: Integer; First: Boolean): Boolean;
+begin
+  Result := (P <= Length(FSource)) and (IsNameStart(AnsiChar(FSource[P])) or
+    not First and IsNameChar(AnsiChar(FSource[P]))) and not OperatorAt(P);
+end;
+
+{ The hexadecimal (Base 16) or binary (Base 2) digits S as a decimal
+  number; '' if there are more than any integer here can have }
+function DecimalDigits(const S: TLandrixXmlUtf8; Base: Integer): TLandrixXmlUtf8;
+const
+  Limit = 1000000000;
+var
+  Parts: array of Int64;
+  Count, I, J, Digit: Integer;
+  Carry: Int64;
+  Text: string;
+begin
+  Parts := nil;
+  Count := 0;
+  I := 1;
+  while (I <= Length(S)) and (S[I] = '0') do
+    Inc(I);
+  if Length(S) - I >= 1000 then
+  begin
+    Result := '';
+    Exit;
+  end;
+  for I := I to Length(S) do
+  begin
+    Digit := Ord(S[I]) - Ord('0');
+    if Digit > 9 then
+      Digit := (Ord(S[I]) or $20) - Ord('a') + 10;
+    Carry := Digit;
+    for J := 0 to Count - 1 do
+    begin
+      Carry := Carry + Parts[J] * Base;
+      Parts[J] := Carry mod Limit;
+      Carry := Carry div Limit;
+    end;
+    if Carry > 0 then
+    begin
+      SetLength(Parts, Count + 1);
+      Parts[Count] := Carry;
+      Inc(Count);
+    end;
+  end;
+  if Count = 0 then
+  begin
+    Result := '0';
+    Exit;
+  end;
+  Text := IntToStr(Integer(Parts[Count - 1]));
+  for I := Count - 2 downto 0 do
+    Text := Text + Copy(IntToStr(Limit + Integer(Parts[I])), 2, 9);
+  Result := LandrixXmlStringToUtf8(Text);
+end;
+
+{ S without its underscores }
+function WithoutUnderscores(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I, N: Integer;
+begin
+  Result := S;
+  if not ContainsByte(S, '_') then
+    Exit;
+  N := 0;
+  for I := 1 to Length(S) do
+    if S[I] <> '_' then
+    begin
+      Inc(N);
+      Result[N] := S[I];
+    end;
+  SetLength(Result, N);
+end;
+
 procedure TParser.SkipSpace;
 var
   Depth: Integer;
@@ -2050,12 +2158,61 @@ var
   Start: Integer;
   Quote: AnsiChar;
   S: TLandrixXmlUtf8;
-  HasDot: Boolean;
 
   procedure ReadName;
   begin
-    while (FPos <= Length(FSource)) and IsNameChar(AnsiChar(FSource[FPos])) do
+    while NameAt(FPos, False) do
       Inc(FPos);
+  end;
+
+  { digits; in XPath 4.0 underscores may stand between them }
+  procedure ReadDigits;
+  begin
+    if (FPos > Length(FSource)) or not (FSource[FPos] in ['0'..'9']) then
+      Exit;
+    while (FPos <= Length(FSource)) and ((FSource[FPos] in ['0'..'9']) or
+      (FSource[FPos] = '_') and (FContext.Profile = xppXPath40)) do
+      Inc(FPos);
+    if FSource[FPos - 1] = '_' then
+      Error('a number must not end with "_"', Start);
+  end;
+
+  { the rest of a number from its exponent on }
+  procedure EndNumber;
+  begin
+    if (FPos <= Length(FSource)) and (FSource[FPos] in ['e', 'E']) then
+    begin
+      Inc(FPos);
+      if (FPos <= Length(FSource)) and (FSource[FPos] in ['+', '-']) then
+        Inc(FPos);
+      if (FPos > Length(FSource)) or not (FSource[FPos] in ['0'..'9']) then
+        Error('invalid number', Start);
+      ReadDigits;
+      FToken.Kind := tkDouble;
+    end;
+    if NameAt(FPos, True) then
+      Error('a number must not be followed by a name', Start);
+    FToken.Text := WithoutUnderscores(Copy(FSource, Start, FPos - Start));
+  end;
+
+  { 0x and hexadecimal, 0b and binary digits (XPath 4.0): the token has
+    the decimal number }
+  procedure ReadBasedInteger(Base: Integer);
+  var
+    First: Integer;
+  begin
+    Inc(FPos, 2);
+    First := FPos;
+    while (FPos <= Length(FSource)) and ((FSource[FPos] in ['0', '1', '_']) or
+      (Base = 16) and (FSource[FPos] in ['2'..'9', 'a'..'f', 'A'..'F'])) do
+      Inc(FPos);
+    if (FPos = First) or (FSource[First] = '_') or (FSource[FPos - 1] = '_') or NameAt(FPos, True) or
+      (FPos <= Length(FSource)) and (FSource[FPos] in ['0'..'9', '.']) then
+      Error('invalid number', Start);
+    FToken.Kind := tkInteger;
+    FToken.Text := DecimalDigits(WithoutUnderscores(Copy(FSource, First, FPos - First)), Base);
+    if FToken.Text = '' then
+      ErrorCode('FOAR0002', 'the numeric literal is out of range', Start);
   end;
 
   procedure Symbol(Len: Integer);
@@ -2090,20 +2247,27 @@ var
       Error('unterminated braced URI literal', Start);
     Uri := CollapseSpace(Copy(FSource, UriStart, FPos - UriStart));
     Inc(FPos);
-    { a prefix without a meaning (XPath 4.0) }
-    if (FContext.Profile = xppXPath40) and (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
+    FToken.Prefix := '';
+    { a prefix, with a meaning in a QName literal only (XPath 4.0) }
+    if (FContext.Profile = xppXPath40) and NameAt(FPos, True) then
     begin
       LocalStart := FPos;
       ReadName;
-      if (FPos < Length(FSource)) and (FSource[FPos] = ':') and IsNameStart(PeekChar(1)) then
-        Inc(FPos)
+      if (FPos < Length(FSource)) and (FSource[FPos] = ':') and NameAt(FPos + 1, True) then
+      begin
+        FToken.Prefix := Copy(FSource, LocalStart, FPos - LocalStart);
+        CheckName(FToken.Prefix, LocalStart);
+        if Uri = '' then
+          ErrorCode('XPST0154', 'a name in no namespace has no prefix', LocalStart);
+        Inc(FPos);
+      end
       else
         FPos := LocalStart;
     end;
     LocalStart := FPos;
     if Wildcard and (FPos <= Length(FSource)) and (FSource[FPos] = '*') then
       Inc(FPos)
-    else if (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
+    else if NameAt(FPos, True) then
     begin
       ReadName;
       CheckName(Copy(FSource, LocalStart, FPos - LocalStart), LocalStart);
@@ -2111,6 +2275,24 @@ var
     else
       Error('a local name was expected after the braced URI literal', FPos);
     FToken.Text := 'Q{' + Uri + '}' + Copy(FSource, LocalStart, FPos - LocalStart);
+  end;
+
+  { the name of a variable or of a QName literal at FPos }
+  procedure ReadVariableName;
+  begin
+    Start := FPos;
+    if IsBraced then
+      ReadEQName(False)
+    else
+    begin
+      ReadName;
+      if (FPos < Length(FSource)) and (FSource[FPos] = ':') and NameAt(FPos + 1, True) then
+      begin
+        Inc(FPos);
+        ReadName;
+      end;
+      FToken.Text := Copy(FSource, Start, FPos - Start);
+    end;
   end;
 
 begin
@@ -2151,57 +2333,30 @@ begin
         FToken.Text := S;
       end;
     '0'..'9':
+      if (FSource[FPos] = '0') and (FContext.Profile = xppXPath40) and (PeekChar(1) = 'x') then
+        ReadBasedInteger(16)
+      else if (FSource[FPos] = '0') and (FContext.Profile = xppXPath40) and (PeekChar(1) = 'b') then
+        ReadBasedInteger(2)
+      else
       begin
-        HasDot := False;
-        while (FPos <= Length(FSource)) and (FSource[FPos] in ['0'..'9']) do
-          Inc(FPos);
+        FToken.Kind := tkInteger;
+        ReadDigits;
         if (FPos <= Length(FSource)) and (FSource[FPos] = '.') and (PeekChar(1) <> '.') then
         begin
-          HasDot := True;
-          Inc(FPos);
-          while (FPos <= Length(FSource)) and (FSource[FPos] in ['0'..'9']) do
-            Inc(FPos);
-        end;
-        FToken.Kind := tkInteger;
-        if HasDot then
           FToken.Kind := tkDecimal;
-        if (FPos <= Length(FSource)) and (FSource[FPos] in ['e', 'E']) then
-        begin
           Inc(FPos);
-          if (FPos <= Length(FSource)) and (FSource[FPos] in ['+', '-']) then
-            Inc(FPos);
-          if (FPos > Length(FSource)) or not (FSource[FPos] in ['0'..'9']) then
-            Error('invalid number', Start);
-          while (FPos <= Length(FSource)) and (FSource[FPos] in ['0'..'9']) do
-            Inc(FPos);
-          FToken.Kind := tkDouble;
+          ReadDigits;
         end;
-        if (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
-          Error('a number must not be followed by a name', Start);
-        FToken.Text := Copy(FSource, Start, FPos - Start);
+        EndNumber;
       end;
     '.':
       if PeekChar(1) in ['0'..'9'] then
       begin
         { .5 }
         Inc(FPos);
-        while (FPos <= Length(FSource)) and (FSource[FPos] in ['0'..'9']) do
-          Inc(FPos);
         FToken.Kind := tkDecimal;
-        if (FPos <= Length(FSource)) and (FSource[FPos] in ['e', 'E']) then
-        begin
-          Inc(FPos);
-          if (FPos <= Length(FSource)) and (FSource[FPos] in ['+', '-']) then
-            Inc(FPos);
-          if (FPos > Length(FSource)) or not (FSource[FPos] in ['0'..'9']) then
-            Error('invalid number', Start);
-          while (FPos <= Length(FSource)) and (FSource[FPos] in ['0'..'9']) do
-            Inc(FPos);
-          FToken.Kind := tkDouble;
-        end;
-        if (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
-          Error('a number must not be followed by a name', Start);
-        FToken.Text := Copy(FSource, Start, FPos - Start);
+        ReadDigits;
+        EndNumber;
       end
       else if PeekChar(1) = '.' then
         Symbol(2)
@@ -2219,25 +2374,13 @@ begin
           FToken.Text := '$';
           Exit;
         end;
-        if (FPos > Length(FSource)) or not IsNameStart(AnsiChar(FSource[FPos])) then
+        if not NameAt(FPos, True) then
           Error('a variable name was expected', Start);
-        Start := FPos;
         FToken.Kind := tkVariable;
-        if IsBraced then
-          ReadEQName(False)
-        else
-        begin
-          ReadName;
-          if (FPos < Length(FSource)) and (FSource[FPos] = ':') and IsNameStart(PeekChar(1)) then
-          begin
-            Inc(FPos);
-            ReadName;
-          end;
-          FToken.Text := Copy(FSource, Start, FPos - Start);
-        end;
+        ReadVariableName;
       end;
     '*':
-      if (PeekChar(1) = ':') and IsNameStart(PeekChar(2)) then
+      if (PeekChar(1) = ':') and NameAt(FPos + 2, True) then
       begin
         { *:local }
         Inc(FPos, 2);
@@ -2283,10 +2426,26 @@ begin
       { the arrow operator (XPath 3.1) }
       if (PeekChar(1) = '>') and (FContext.Profile <> xppXPath20) then
         Symbol(2)
+      { the mapping arrow and the method call (XPath 4.0) }
+      else if (PeekChar(1) in ['!', '?']) and (PeekChar(2) = '>') and (FContext.Profile = xppXPath40) then
+        Symbol(3)
       else
         Symbol(1);
-    '(', ')', '[', ']', ',', '@', '+', '-', '?':
+    '-':
+      { the pipeline operator (XPath 4.0) }
+      if (PeekChar(1) = '>') and (FContext.Profile = xppXPath40) then
+        Symbol(2)
+      else
+        Symbol(1);
+    '(', ')', '[', ']', ',', '@', '+', '?':
       Symbol(1);
+    '`', ';':
+      { a string template (its content is read by ParseTemplate), the end
+        of a declaration (XPath 4.0) }
+      if FContext.Profile = xppXPath40 then
+        Symbol(1)
+      else
+        Error('unexpected character', Start);
     '{', '}':
       { the body of an inline function (XPath 3.0), map and array
         constructors (XPath 3.1) }
@@ -2295,8 +2454,15 @@ begin
       else
         Error('unexpected character', Start);
     '#':
+      { a QName literal (XPath 4.0) }
+      if (FContext.Profile = xppXPath40) and NameAt(FPos + 1, True) then
+      begin
+        Inc(FPos);
+        FToken.Kind := tkQName;
+        ReadVariableName;
+      end
       { a named function reference (XPath 3.0) }
-      if FContext.Profile <> xppXPath20 then
+      else if FContext.Profile <> xppXPath20 then
         Symbol(1)
       else
         Error('unexpected character', Start);
@@ -2306,12 +2472,12 @@ begin
       FToken.Kind := tkName;
       ReadEQName(True);
     end
-    else if IsNameStart(AnsiChar(FSource[FPos])) then
+    else if NameAt(FPos, True) then
     begin
       ReadName;
       if (FPos < Length(FSource)) and (FSource[FPos] = ':') then
       begin
-        if IsNameStart(PeekChar(1)) then
+        if NameAt(FPos + 1, True) then
         begin
           Inc(FPos);
           ReadName;
@@ -2322,10 +2488,12 @@ begin
       FToken.Kind := tkName;
       FToken.Text := Copy(FSource, Start, FPos - Start);
     end
+    else if OperatorAt(FPos) then
+      Symbol(2)
     else
       Error('unexpected character', Start);
   end;
-  if FToken.Kind in [tkName, tkVariable] then
+  if FToken.Kind in [tkName, tkVariable, tkQName] then
     CheckName(FToken.Text, Start);
 end;
 
@@ -2445,6 +2613,14 @@ end;
 { a QName resolved with the static context; without a prefix in no
   namespace, the function namespace (ndFunction) or the default
   element/type namespace (ndElement) }
+{ True if the default namespace for elements and types is "##any" (XPath
+  4.0): an unprefixed element name has any namespace, an unprefixed type
+  name that of xs }
+function AnyElementNamespace(Context: TLandrixXmlXPathStaticContext): Boolean;
+begin
+  Result := (Context.Profile = xppXPath40) and (Context.DefaultElementNamespace = '##any');
+end;
+
 procedure TParser.ResolveName(const QName: TLandrixXmlUtf8; Position: Integer; Mode: TNameDefault;
   out NamespaceUri, LocalName: TLandrixXmlUtf8);
 var
@@ -2465,10 +2641,93 @@ begin
   end
   else if Mode = ndFunction then
     NamespaceUri := LandrixXmlXPathFunctionNamespace
+  else if (Mode = ndElement) and AnyElementNamespace(FContext) then
+    NamespaceUri := LandrixXmlXPathSchemaNamespace
   else if Mode = ndElement then
     NamespaceUri := FContext.DefaultElementNamespace
   else
     NamespaceUri := '';
+end;
+
+{ The namespace declarations before the expression (XPath 4.0, section
+  4.1): they go to a static context of the parser's own }
+procedure TParser.ParseProlog;
+var
+  Own: TLandrixXmlXPathStaticContext;
+  Declared: TLandrixXmlUtf8Array;
+  Prefix, Uri: TLandrixXmlUtf8;
+  Position, I: Integer;
+  Default: Boolean;
+begin
+  Own := TLandrixXmlXPathStaticContext.Create;
+  Own.FProfile := FContext.FProfile;
+  Own.FXPath10Compatible := FContext.FXPath10Compatible;
+  Own.FUnknownCallCode := FContext.FUnknownCallCode;
+  Own.FDefaultElementNamespace := FContext.FDefaultElementNamespace;
+  Own.FBaseUri := FContext.FBaseUri;
+  Own.FDefaultCollation := FContext.FDefaultCollation;
+  Own.FPrefixes := Copy(FContext.FPrefixes, 0, Length(FContext.FPrefixes));
+  Own.FUris := Copy(FContext.FUris, 0, Length(FContext.FUris));
+  Own.FTreePrefixes := FContext.FTreePrefixes;
+  Own.FTreeUris := FContext.FTreeUris;
+  Own.FDeriveMissing := FContext.FDeriveMissing;
+  Own.FVariables := FContext.FVariables;
+  Own.FVariableCount := FContext.FVariableCount;
+  Own.FVariableTable := FContext.FVariableTable;
+  Own.FFunctions := FContext.FFunctions;
+  if FOwnContext then
+    FContext.Free;
+  FContext := Own;
+  FOwnContext := True;
+  Declared := nil;
+  Default := NextIsSymbol('default');
+  repeat
+    Next;
+    Prefix := '';
+    Position := FToken.Position;
+    if Default then
+    begin
+      Next;
+      if not IsName('element') then
+        Error('"element" was expected', FToken.Position);
+      Next;
+      if not IsName('namespace') then
+        Error('"namespace" was expected', FToken.Position);
+      Next;
+    end
+    else
+    begin
+      if not IsName('namespace') then
+        Error('"namespace" was expected', FToken.Position);
+      Next;
+      Position := FToken.Position;
+      if (FToken.Kind <> tkName) or not IsNCName(FToken.Text) then
+        Error('a namespace prefix was expected', Position);
+      Prefix := FToken.Text;
+      Next;
+      Expect('=');
+    end;
+    if FToken.Kind <> tkString then
+      Error('a namespace URI (a string literal) was expected', FToken.Position);
+    Uri := CollapseSpace(FToken.Text);
+    Next;
+    Expect(';');
+    if (Prefix = 'xml') or (Prefix = 'xmlns') or (Uri = 'http://www.w3.org/XML/1998/namespace') or
+      (Uri = 'http://www.w3.org/2000/xmlns/') then
+      ErrorCode('XQST0070', 'the prefixes xml and xmlns and their namespaces cannot be declared', Position);
+    if Default then
+      Own.FDefaultElementNamespace := Uri
+    else
+    begin
+      for I := 0 to Integer(Length(Declared)) - 1 do
+        if Declared[I] = Prefix then
+          ErrorCode('XQST0033', 'the prefix "' + LandrixXmlUtf8ToString(Prefix) + '" is declared twice', Position);
+      SetLength(Declared, Length(Declared) + 1);
+      Declared[Integer(High(Declared))] := Prefix;
+      Own.AddNamespace(Prefix, Uri);
+    end;
+    Default := False;
+  until not (IsName('declare') and NextIsSymbol('namespace'));
 end;
 
 function TParser.Parse: Integer;
@@ -2478,6 +2737,9 @@ begin
   Base := 0;
   FStackBase := PAnsiChar(@Base);
   Next;
+  if (FContext.Profile = xppXPath40) and IsName('declare') and
+    (NextIsSymbol('default') or NextIsSymbol('namespace')) then
+    ParseProlog;
   Result := ParseExpr;
   if FToken.Kind <> tkEnd then
     Error('unexpected "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
@@ -2935,6 +3197,8 @@ var
   Op: TLandrixXmlXPathCompare;
 begin
   Result := ParseStringConcat;
+  if IsName('otherwise') then
+    Result := ParseOtherwise(Result);
   Kind := xakGeneralCompare;
   if FToken.Kind = tkSymbol then
   begin
@@ -2983,6 +3247,22 @@ begin
       Kind := xakNodeCompare;
       Op := xpcEq;
     end
+    else if FContext.Profile = xppXPath40 then
+    begin
+      Kind := xakNodeCompare;
+      if FToken.Text = 'is-not' then
+        Op := xpcNe
+      else if FToken.Text = 'precedes' then
+        Op := xpcLt
+      else if FToken.Text = 'follows' then
+        Op := xpcGt
+      else if FToken.Text = 'precedes-or-is' then
+        Op := xpcLe
+      else if FToken.Text = 'follows-or-is' then
+        Op := xpcGe
+      else
+        Exit;
+    end
     else
       Exit;
   end
@@ -2992,9 +3272,52 @@ begin
   FNodes[N].Op := Ord(Op);
   Next;
   AddChild(N, Result);
-  AddChild(N, ParseStringConcat);
+  Result := ParseStringConcat;
+  if IsName('otherwise') then
+    Result := ParseOtherwise(Result);
+  AddChild(N, Result);
   Result := N;
 end;
+
+{ Left otherwise B otherwise ... (XPath 4.0, section 4.17), "otherwise"
+  the current token: let $v := Left return if (exists($v)) then $v else B,
+  $v a variable without a name }
+function TParser.ParseOtherwise(Left: Integer): Integer;
+var
+  Position, Saved, Slot, Choice, Test, V: Integer;
+
+  function Value: Integer;
+  begin
+    Result := NewNode(xakVariable, Position);
+    FNodes[Result].Slot := Slot;
+  end;
+
+begin
+  Result := Left;
+  while IsName('otherwise') and (FContext.Profile = xppXPath40) do
+  begin
+    Position := FToken.Position;
+    Next;
+    Left := Result;
+    Result := NewNode(xakLet, Position);
+    FNodes[Result].Op := 1;
+    AddChild(Result, Left);
+    Saved := FLocalCount;
+    Slot := AddLocal(Result, #0);
+    Choice := NewNode(xakIf, Position);
+    Test := NewNode(xakFunction, Position);
+    FNodes[Test].Op := Ord(xfnExists);
+    V := Value;
+    AddChild(Test, V);
+    AddChild(Choice, Test);
+    V := Value;
+    AddChild(Choice, V);
+    AddChild(Choice, ParseStringConcat);
+    AddChild(Result, Choice);
+    FLocalCount := Saved;
+  end;
+end;
+
 
 { a || b || c (XPath 3.0, not in xppXPath20) is concat(a, b, c) }
 function TParser.ParseStringConcat: Integer;
@@ -3051,12 +3374,18 @@ begin
   end;
 end;
 
-{ True and Op if the current token is *, div, idiv or mod. }
+{ True and Op if the current token is *, div, idiv or mod, or one of the
+  signs of XPath 4.0 for * and div (OperatorAt). }
 function MultiplicativeOp(const Token: TToken; out Op: TLandrixXmlXPathArithmetic): Boolean;
 begin
   Result := True;
   Op := xpaMultiply;
-  if Token.Kind <> tkName then
+  if (Token.Kind = tkSymbol) and (Length(Token.Text) = 2) and (Ord(Token.Text[1]) = $C3) then
+  begin
+    if Ord(Token.Text[2]) = $B7 then
+      Op := xpaDivide;
+  end
+  else if Token.Kind <> tkName then
     Result := False
   else if Token.Text = 'div' then
     Op := xpaDivide
@@ -3143,6 +3472,15 @@ var
   T: TLandrixXmlXPathSequenceType;
 begin
   Result := ParseCastable;
+  if IsName('coerce') and (FContext.Profile = xppXPath40) then
+  begin
+    Next;
+    if not IsName('as') then
+      Error('"as" was expected', FToken.Position);
+    Next;
+    T := ParseSequenceType;
+    Result := CoerceNode(Result, T, 'the value of "coerce as"');
+  end;
   if IsName('treat') then
   begin
     N := NewNode(xakTreat, FToken.Position);
@@ -3180,6 +3518,8 @@ var
   N: Integer;
 begin
   Result := ParseArrow;
+  if IsSymbol('->') then
+    Result := ParsePipeline(Result);
   if IsName('cast') then
   begin
     N := NewNode(xakCast, FToken.Position);
@@ -3601,7 +3941,8 @@ var
 begin
   Name := FToken.Text;
   Position := FToken.Position;
-  if Name = 'node' then
+  { xnode() of XPath 4.0 is node() as long as there are no JNodes }
+  if (Name = 'node') or (Name = 'xnode') and (FContext.Profile = xppXPath40) then
     T.KindTest := xktAnyNode
   else if Name = 'document-node' then
     T.KindTest := xktDocument
@@ -3645,7 +3986,13 @@ begin
         Expect(')');
       end
       else if IsName('schema-element') then
-        ParseSchemaTest;
+        ParseSchemaTest
+      else if (FContext.Profile = xppXPath40) and not IsSymbol(')') then
+      begin
+        { a name or a union of names: that of the element }
+        T.ElementTest := True;
+        ParseNameAndType(T, True);
+      end;
     xktElement:
       ParseNameAndType(T, True);
     xktAttribute:
@@ -3684,42 +4031,255 @@ begin
 end;
 
 { The arguments of element() and attribute(): nothing, a name or *, and
-  optionally a type name (with "?" for elements). }
+  optionally a type name (with "?" for elements). In XPath 4.0 instead of
+  the name a union a|b|... of names and wildcards: T is then a choice. }
 procedure TParser.ParseNameAndType(var T: TLandrixXmlXPathSequenceType; Element: Boolean);
 var
   Uri, Local: TLandrixXmlUtf8;
+  Names, Part: TLandrixXmlXPathSequenceType;
+  Parts, Result40: TTypeParts;
+  I: Integer;
 begin
   if IsSymbol(')') then
     Exit;
-  if FToken.Kind <> tkName then
-    Error('a name or "*" was expected', FToken.Position);
-  if FToken.Text <> '*' then
+  Parts := nil;
+  if FContext.Profile = xppXPath40 then
   begin
-    if NameHasWildcard(FToken.Text) then
+    ReadNameTest(Element, T);
+    if IsSymbol('|') then
+    begin
+      { the names of the union }
+      InitSequenceType(Names);
+      Parts := TTypeParts.Create;
+      Names.Parts := Parts;
+      Parts.Add(T);
+      while IsSymbol('|') do
+      begin
+        Next;
+        ReadNameTest(Element, T);
+        Parts.Add(T);
+      end;
+    end;
+  end
+  else
+  begin
+    if FToken.Kind <> tkName then
       Error('a name or "*" was expected', FToken.Position);
-    if Element then
-      ResolveName(FToken.Text, FToken.Position, ndElement, T.NamespaceUri, T.LocalName)
-    else
-      ResolveName(FToken.Text, FToken.Position, ndNone, T.NamespaceUri, T.LocalName);
-  end;
-  Next;
-  if not IsSymbol(',') then
-    Exit;
-  Next;
-  if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
-    Error('a type name was expected', FToken.Position);
-  ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
-  if (Uri <> LandrixXmlXPathSchemaNamespace) or not (KnownTypeName(Local) or
-    ((Local = 'numeric') or (Local = 'dateTimeStamp') or (Local = 'error')) and
-    (FContext.Profile <> xppXPath20)) then
-    ErrorCode('XPST0008', 'unknown type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
-  T.ContentType := Local;
-  Next;
-  if Element and IsSymbol('?') then
-  begin
-    T.Nilled := True;
+    if FToken.Text <> '*' then
+    begin
+      if NameHasWildcard(FToken.Text) then
+        Error('a name or "*" was expected', FToken.Position);
+      if Element then
+        ResolveName(FToken.Text, FToken.Position, ndElement, T.NamespaceUri, T.LocalName)
+      else
+        ResolveName(FToken.Text, FToken.Position, ndNone, T.NamespaceUri, T.LocalName);
+    end;
     Next;
   end;
+  if IsSymbol(',') then
+  begin
+    Next;
+    if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) then
+      Error('a type name was expected', FToken.Position);
+    ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
+    if (Uri <> LandrixXmlXPathSchemaNamespace) or not (KnownTypeName(Local) or
+      ((Local = 'numeric') or (Local = 'dateTimeStamp') or (Local = 'error')) and
+      (FContext.Profile <> xppXPath20)) then
+      ErrorCode('XPST0008', 'unknown type "' + LandrixXmlUtf8ToString(FToken.Text) + '"', FToken.Position);
+    T.ContentType := Local;
+    Next;
+    if Element and IsSymbol('?') then
+    begin
+      T.Nilled := True;
+      Next;
+    end;
+  end;
+  if Parts = nil then
+    Exit;
+  { each name with the kind and the type }
+  Result40 := TTypeParts.Create;
+  InitSequenceType(Part);
+  Part.Kind := xtkChoice;
+  Part.KindTest := T.KindTest;
+  Part.Parts := Result40;
+  for I := 0 to Parts.Count - 1 do
+  begin
+    T.NamespaceUri := LandrixXmlXPathTypePart(Names, I).NamespaceUri;
+    T.LocalName := LandrixXmlXPathTypePart(Names, I).LocalName;
+    Result40.Add(T);
+  end;
+  T := Part;
+end;
+
+{ Left -> E -> ... (XPath 4.0, section 4.20), "->" the current token }
+function TParser.ParsePipeline(Left: Integer): Integer;
+var
+  N: Integer;
+begin
+  Result := Left;
+  while IsSymbol('->') do
+  begin
+    N := NewNode(xakPipeline, FToken.Position);
+    Next;
+    AddChild(N, Result);
+    AddChild(N, ParseArrow);
+    Result := N;
+  end;
+end;
+
+{ Base =?> name(args) (XPath 4.0, section 4.15.5), "=?>" the current
+  token: for $m in (Base as maps) return $m?name($m, args), $m a variable
+  without a name }
+function TParser.ParseMethodCall(Base: Integer): Integer;
+var
+  T: TLandrixXmlXPathSequenceType;
+  Position, Saved, Slot, Call, Lookup, N: Integer;
+begin
+  Position := FToken.Position;
+  Result := NewNode(xakFor, Position);
+  InitSequenceType(T);
+  T.Kind := xtkMap;
+  T.Occurrence := xocMany;
+  AddChild(Result, CoerceNode(Base, T, 'the value before "=?>"'));
+  Saved := FLocalCount;
+  Slot := AddLocal(Result, #0);
+  Next;
+  if (FToken.Kind <> tkName) or not IsNCName(FToken.Text) then
+    Error('the name of a method was expected', FToken.Position);
+  Lookup := NewNode(xakLookup, Position);
+  N := NewNode(xakVariable, Position);
+  FNodes[N].Slot := Slot;
+  AddChild(Lookup, N);
+  N := NewNode(xakString, FToken.Position);
+  FNodes[N].Text := FToken.Text;
+  AddChild(Lookup, N);
+  Next;
+  Call := NewNode(xakDynamicCall, Position);
+  AddChild(Call, Lookup);
+  N := NewNode(xakVariable, Position);
+  FNodes[N].Slot := Slot;
+  AddChild(Call, N);
+  ParseArguments(Call);
+  if PartialApply(Call) then
+    Error('a method call takes no placeholder', Position);
+  AddChild(Result, Call);
+  FLocalCount := Saved;
+end;
+
+{ `...` (XPath 4.0, section 4.10.2), its first character the current token
+  and FPos after it: the fixed parts and the values of the expressions in
+  braces, each with a space between its items, in one string }
+function TParser.ParseTemplate: Integer;
+var
+  Parts: array of Integer;
+  Fixed: TLandrixXmlUtf8;
+  Start, First, N, E: Integer;
+  C: AnsiChar;
+
+  procedure Add(Node: Integer);
+  begin
+    SetLength(Parts, Length(Parts) + 1);
+    Parts[Integer(High(Parts))] := Node;
+  end;
+
+  procedure AddFixed;
+  var
+    K: Integer;
+  begin
+    if Fixed = '' then
+      Exit;
+    K := NewNode(xakString, Start);
+    FNodes[K].Text := Fixed;
+    Add(K);
+    Fixed := '';
+  end;
+
+begin
+  Parts := nil;
+  Fixed := '';
+  Start := FToken.Position;
+  if (FPos < Length(FSource)) and (FSource[FPos] = '`') and (PeekChar(1) = '[') then
+    Error('"``[" does not begin a string template', Start);
+  while True do
+  begin
+    First := FPos;
+    while (FPos <= Length(FSource)) and not (FSource[FPos] in ['{', '}', '`']) do
+      Inc(FPos);
+    Fixed := Fixed + Copy(FSource, First, FPos - First);
+    if FPos > Length(FSource) then
+      Error('unterminated string template', Start);
+    C := AnsiChar(FSource[FPos]);
+    if PeekChar(1) = C then
+    begin
+      Fixed := Fixed + Copy(FSource, FPos, 1);
+      Inc(FPos, 2);
+    end
+    else if C = '}' then
+      Error('"}" in a string template must be doubled', FPos)
+    else if C = '`' then
+    begin
+      Inc(FPos);
+      Break;
+    end
+    else
+    begin
+      AddFixed;
+      Inc(FPos);
+      Next;
+      if not IsSymbol('}') then
+      begin
+        E := ParseExpr;
+        { what follows the closing brace belongs to the template }
+        if not IsSymbol('}') then
+          Error('"}" was expected', FToken.Position);
+        N := NewNode(xakFunction, Start);
+        FNodes[N].Op := Ord(xfnStringJoin);
+        AddChild(N, E);
+        E := NewNode(xakString, Start);
+        FNodes[E].Text := ' ';
+        AddChild(N, E);
+        Add(N);
+      end;
+    end;
+  end;
+  AddFixed;
+  Next;
+  if Length(Parts) = 1 then
+    Result := Parts[0]
+  else if Length(Parts) = 0 then
+    Result := NewNode(xakString, Start)
+  else
+  begin
+    Result := NewNode(xakFunction, Start);
+    FNodes[Result].Op := Ord(xfnConcat);
+    for N := 0 to Integer(High(Parts)) do
+      AddChild(Result, Parts[N]);
+  end;
+end;
+
+{ #name (XPath 4.0, section 4.3.1.3) as the call fn:QName(URI, name) }
+function TParser.ParseQNameLiteral: Integer;
+var
+  Uri, Local, Name: TLandrixXmlUtf8;
+  N: Integer;
+begin
+  Name := FToken.Text;
+  ResolveName(Name, FToken.Position, ndNone, Uri, Local);
+  if (Length(Name) > 2) and (Name[1] = 'Q') and (Name[2] = '{') then
+  begin
+    Name := Local;
+    if FToken.Prefix <> '' then
+      Name := FToken.Prefix + ':' + Local;
+  end;
+  Result := NewNode(xakFunction, FToken.Position);
+  FNodes[Result].Op := Ord(xfnQName);
+  N := NewNode(xakString, FToken.Position);
+  FNodes[N].Text := Uri;
+  AddChild(Result, N);
+  N := NewNode(xakString, FToken.Position);
+  FNodes[N].Text := Name;
+  AddChild(Result, N);
+  Next;
 end;
 
 { E => f(args), E => $f(args), E => (expr)(args) (XPath 3.1, only in the
@@ -3727,16 +4287,27 @@ end;
   application if the arguments have a placeholder); in XPath 4.0 also an
   inline function, a function reference or a constructor of a map or an
   array as the function called; a chain from the left. It binds tighter than cast and weaker than a sign: -1 => abs()
-  is abs(-1). }
+  is abs(-1). In XPath 4.0 also E =!> f(args): for $i in E return
+  f($i, args), $i a variable without a name. }
 function TParser.ParseArrow: Integer;
 var
-  N, Callee, Position: Integer;
+  N, Callee, Position, Loop, Saved: Integer;
 begin
   Result := ParseUnary;
-  while IsSymbol('=>') do
+  while IsSymbol('=>') or IsSymbol('=!>') do
   begin
     Position := FToken.Position;
     EnterNesting(Position);
+    Loop := -1;
+    Saved := FLocalCount;
+    if IsSymbol('=!>') then
+    begin
+      Loop := NewNode(xakFor, Position);
+      AddChild(Loop, Result);
+      Callee := AddLocal(Loop, #0);
+      Result := NewNode(xakVariable, Position);
+      FNodes[Result].Slot := Callee;
+    end;
     Next;
     { a wildcard (fn:*, *:abs, *) is no function name: a syntax error }
     if (FToken.Kind = tkName) and not NameHasWildcard(FToken.Text) and NextIsSymbol('(') and
@@ -3762,6 +4333,12 @@ begin
       ParseArguments(N);
       PartialApply(N);
       Result := N;
+    end;
+    if Loop >= 0 then
+    begin
+      AddChild(Loop, Result);
+      Result := Loop;
+      FLocalCount := Saved;
     end;
     Dec(FNesting);
   end;
@@ -3827,14 +4404,14 @@ end;
 function TParser.StartsStep: Boolean;
 begin
   case FToken.Kind of
-    tkName, tkString, tkInteger, tkDecimal, tkDouble, tkVariable:
+    tkName, tkString, tkInteger, tkDecimal, tkDouble, tkVariable, tkQName:
       Result := True;
     tkSymbol:
       { a square array constructor too (XPath 3.1; as Saxon, not the unary
         lookup "?") }
       Result := IsSymbol('@') or IsSymbol('.') or IsSymbol('..') or IsSymbol('(') or
         (IsSymbol('[') and (FContext.Profile <> xppXPath20)) or
-        (IsSymbol('{') and (FContext.Profile = xppXPath40));
+        (IsSymbol('{') and (FContext.Profile = xppXPath40)) or IsSymbol('`');
   else
     Result := False;
   end;
@@ -3912,7 +4489,8 @@ end;
 const
   AxisNames: array[TLandrixXmlXPathAxis] of string = ('child', 'descendant', 'attribute', 'self',
     'descendant-or-self', 'following-sibling', 'parent', 'ancestor', 'preceding-sibling', 'preceding',
-    'ancestor-or-self', 'following', 'namespace');
+    'ancestor-or-self', 'following', 'namespace', 'following-or-self', 'following-sibling-or-self',
+    'preceding-or-self', 'preceding-sibling-or-self');
 
 function TParser.ParseStep: Integer;
 var
@@ -3946,7 +4524,8 @@ begin
     Step := NewNode(xakStep, FToken.Position);
     Found := False;
     for A := Low(TLandrixXmlXPathAxis) to High(TLandrixXmlXPathAxis) do
-      if FToken.Text = LandrixXmlStringToUtf8(AxisNames[A]) then
+      if (FToken.Text = LandrixXmlStringToUtf8(AxisNames[A])) and
+        ((A <= xaxNamespace) or (FContext.Profile = xppXPath40)) then
       begin
         FNodes[Step].Axis := A;
         Found := True;
@@ -4030,8 +4609,115 @@ begin
       Result := Step;
       Filter := -1;
     end
+    else if IsSymbol('=?>') then
+    begin
+      Result := ParseMethodCall(Result);
+      Filter := -1;
+    end
     else
       Break;
+end;
+
+{ A name or wildcard (XPath 4.0) at the current token as the name of the
+  test T of an element (Element) or an attribute }
+procedure TParser.ReadNameTest(Element: Boolean; var T: TLandrixXmlXPathSequenceType);
+var
+  Name, Uri, Local: TLandrixXmlUtf8;
+begin
+  if FToken.Kind <> tkName then
+    Error('a name or a wildcard was expected', FToken.Position);
+  Name := FToken.Text;
+  if SplitEQName(Name, Uri, Local) and (Local = '*') then
+  begin
+    T.NamespaceUri := Uri;
+    T.LocalName := '*';
+  end
+  else if Name = '*' then
+  begin
+    T.NamespaceUri := '';
+    T.LocalName := '';
+  end
+  else if Copy(Name, 1, 2) = '*:' then
+  begin
+    T.NamespaceUri := '*';
+    T.LocalName := Copy(Name, 3, MaxInt);
+  end
+  else if (Length(Name) > 2) and (Copy(Name, Length(Name) - 1, 2) = ':*') then
+  begin
+    ResolveName(Copy(Name, 1, Length(Name) - 1) + 'x', FToken.Position, ndNone, T.NamespaceUri, Local);
+    T.LocalName := '*';
+  end
+  else if Element and AnyElementNamespace(FContext) and not ContainsByte(Name, ':') and
+    not ContainsByte(Name, '{') then
+  begin
+    T.NamespaceUri := '*';
+    T.LocalName := Name;
+  end
+  else if Element then
+    ResolveName(Name, FToken.Position, ndElement, T.NamespaceUri, T.LocalName)
+  else
+    ResolveName(Name, FToken.Position, ndNone, T.NamespaceUri, T.LocalName);
+  Next;
+end;
+
+{ The union (a|text()|...) of XPath 4.0 (section 4.7.5.2) as the node test
+  of Step, "(" the current token: a choice of kind tests, the names those
+  of the principal node kind of the axis }
+procedure TParser.ParseUnionTest(Step: Integer);
+var
+  Parts: TTypeParts;
+  Choice, Part: TLandrixXmlXPathSequenceType;
+  Other: Integer;
+begin
+  InitSequenceType(Choice);
+  Choice.Kind := xtkChoice;
+  Choice.KindTest := xktElement;
+  Parts := TTypeParts.Create;
+  { from here the record owns it }
+  Choice.Parts := Parts;
+  repeat
+    Next;
+    InitSequenceType(Part);
+    Part.Kind := xtkNode;
+    if (FToken.Kind = tkName) and NextIsSymbol('(') then
+    begin
+      Other := NewNode(xakStep, FToken.Position);
+      if not ParseNodeTest(Other) then
+        Error('a node test was expected', FToken.Position);
+      case FNodes[Other].NodeTest of
+        xntAnyNode: Part.KindTest := xktAnyNode;
+        xntText: Part.KindTest := xktText;
+        xntComment: Part.KindTest := xktComment;
+        xntProcessingInstruction:
+          begin
+            Part.KindTest := xktProcessingInstruction;
+            Part.LocalName := FNodes[Other].LocalName;
+          end;
+        xntDocumentNode: Part.KindTest := xktDocument;
+        xntAnyElement: Part.KindTest := xktElement;
+        xntAnyAttribute: Part.KindTest := xktAttribute;
+      else
+        Part := FNodes[Other].SequenceType;
+      end;
+      Dec(FCount);
+    end
+    else
+    begin
+      if FNodes[Step].Axis = xaxAttribute then
+        Part.KindTest := xktAttribute
+      else if FNodes[Step].Axis = xaxNamespace then
+        Part.KindTest := xktNamespace
+      else
+        Part.KindTest := xktElement;
+      ReadNameTest(Part.KindTest = xktElement, Part);
+    end;
+    if (Part.KindTest = xktAnyNode) or (Part.KindTest = xktNamespace) and (Choice.KindTest <> xktAnyNode) then
+      Choice.KindTest := Part.KindTest;
+    AddAlternatives(Parts, Part);
+  until not IsSymbol('|');
+  Expect(')');
+  FNodes[Step].NodeTest := xntKindTest;
+  FNodes[Step].SequenceType := Choice;
 end;
 
 { A name test or kind test at the current token; False (nothing consumed)
@@ -4043,6 +4729,15 @@ var
   T: TLandrixXmlXPathSequenceType;
 begin
   Result := False;
+  { after an axis or "@" only }
+  if IsSymbol('(') and (FContext.Profile = xppXPath40) then
+  begin
+    ParseUnionTest(Step);
+    Result := True;
+    Exit;
+  end;
+  if IsSymbol('{') and (FContext.Profile = xppXPath40) then
+    Error('a node test in braces is not supported', FToken.Position);
   if FToken.Kind <> tkName then
     Exit;
   Name := FToken.Text;
@@ -4063,7 +4758,7 @@ begin
       ParseKindTest(T);
       FNodes[Step].SequenceType := T;
       FNodes[Step].NodeTest := xntKindTest;
-      if (T.LocalName = '') and (T.ContentType = '') and not T.ElementTest then
+      if (T.Kind = xtkNode) and (T.LocalName = '') and (T.ContentType = '') and not T.ElementTest then
         if T.KindTest = xktElement then
           FNodes[Step].NodeTest := xntAnyElement
         else if T.KindTest = xktAttribute then
@@ -4074,7 +4769,7 @@ begin
       Exit;
     end;
     { the other kind tests }
-    if Name = 'node' then
+    if (Name = 'node') or (Name = 'xnode') and (FContext.Profile = xppXPath40) then
       FNodes[Step].NodeTest := xntAnyNode
     else if Name = 'text' then
       FNodes[Step].NodeTest := xntText
@@ -4134,11 +4829,18 @@ begin
   else
   begin
     { the default element namespace on the axes of elements }
+    FNodes[Step].NodeTest := xntName;
     if FNodes[Step].Axis in [xaxAttribute, xaxNamespace] then
       ResolveName(Name, Position, ndNone, Uri, Local)
     else
+    begin
       ResolveName(Name, Position, ndElement, Uri, Local);
-    FNodes[Step].NodeTest := xntName;
+      if AnyElementNamespace(FContext) and not ContainsByte(Name, ':') then
+      begin
+        Uri := '';
+        FNodes[Step].NodeTest := xntLocalWildcard;
+      end;
+    end;
     FNodes[Step].NamespaceUri := Uri;
     FNodes[Step].LocalName := Local;
   end;
@@ -4188,6 +4890,8 @@ begin
         FNodes[Result].DoubleValue := LandrixXmlDoubleParse(FToken.Text);
         Next;
       end;
+    tkQName:
+      Result := ParseQNameLiteral;
     tkVariable:
       begin
         Result := NewNode(xakVariable, FToken.Position);
@@ -4245,6 +4949,8 @@ begin
         Result := ParseArrayConstructor
       else if IsSymbol('{') and (FContext.Profile = xppXPath40) then
         Result := ParseMapConstructor
+      else if IsSymbol('`') then
+        Result := ParseTemplate
       else if IsSymbol('?') and (FContext.Profile <> xppXPath20) then
         { the unary lookup ?K: a lookup on the context item }
         Result := ParseLookup(NewNode(xakContextItem, FToken.Position))
@@ -4272,10 +4978,10 @@ begin
   { a name is read as an NCName: a colon after it is no prefix but the
     colon of a map constructor (the key $m?a:1 is $m?a, then the value 1) }
   SkipSpace;
-  if (FPos <= Length(FSource)) and IsNameStart(AnsiChar(FSource[FPos])) then
+  if NameAt(FPos, True) then
   begin
     Start := FPos;
-    while (FPos <= Length(FSource)) and IsNameChar(AnsiChar(FSource[FPos])) do
+    while NameAt(FPos, False) do
       Inc(FPos);
     FToken.Kind := tkName;
     FToken.Position := Start;
@@ -4315,7 +5021,7 @@ begin
     Expect(')');
     AddChild(Result, Key);
   end
-  else if (FContext.Profile = xppXPath40) and ((FToken.Kind in [tkString, tkDecimal, tkDouble, tkVariable]) or
+  else if (FContext.Profile = xppXPath40) and ((FToken.Kind in [tkString, tkDecimal, tkDouble, tkVariable, tkQName]) or
     IsSymbol('.')) then
     AddChild(Result, ParsePrimary)
   else
@@ -4687,14 +5393,17 @@ begin
 end;
 
 { The names XPath 3.1 reserves (appendix A.3): unprefixed, they name no
-  function. }
-function IsReservedFunctionName(const Name: TLandrixXmlUtf8): Boolean;
+  function; in XPath 4.0 (appendix A.4) some more, but not
+  empty-sequence. }
+function IsReservedFunctionName(const Name: TLandrixXmlUtf8; Profile: TLandrixXmlXPathProfile): Boolean;
 begin
   Result := (Name = 'attribute') or (Name = 'comment') or (Name = 'document-node') or (Name = 'element') or
-    (Name = 'empty-sequence') or (Name = 'function') or (Name = 'if') or (Name = 'item') or (Name = 'map') or
+    (Name = 'empty-sequence') and (Profile <> xppXPath40) or (Name = 'function') or (Name = 'if') or (Name = 'item') or (Name = 'map') or
     (Name = 'namespace-node') or (Name = 'node') or (Name = 'processing-instruction') or
     (Name = 'schema-attribute') or (Name = 'schema-element') or (Name = 'switch') or (Name = 'text') or
-    (Name = 'typeswitch') or (Name = 'array');
+    (Name = 'typeswitch') or (Name = 'array') or
+    (Profile = xppXPath40) and ((Name = 'enum') or (Name = 'fn') or (Name = 'jnode') or (Name = 'record') or
+    (Name = 'type') or (Name = 'xnode'));
 end;
 
 { Node is the call of a function that is not known: XPST0017, or with
@@ -4739,8 +5448,9 @@ begin
     local variable keeps its own reference }
   Name := AName;
   { XPath 3.1 reserves more names (as Saxon, XPST0003 for map(1) too) }
-  if (Name = 'if') or (Name = 'typeswitch') or (Name = 'item') or (Name = 'empty-sequence') or
-    ((FContext.Profile <> xppXPath20) and IsReservedFunctionName(Name)) then
+  if (Name = 'if') or (Name = 'typeswitch') or (Name = 'item') or
+    (Name = 'empty-sequence') and (FContext.Profile = xppXPath20) or
+    (FContext.Profile <> xppXPath20) and IsReservedFunctionName(Name, FContext.Profile) then
     Error('unexpected "' + LandrixXmlUtf8ToString(Name) + '("', Position);
   ResolveName(Name, Position, ndFunction, Uri, Local);
   Result := NewNode(xakFunction, Position);
@@ -5089,12 +5799,13 @@ begin
   Position := FToken.Position;
   if NameHasWildcard(Name) then
     Error('a wildcard cannot be followed by "#"', Position);
-  if IsReservedFunctionName(Name) then
+  if IsReservedFunctionName(Name, FContext.Profile) then
     Error('unexpected "' + LandrixXmlUtf8ToString(Name) + '#"', Position);
   ResolveName(Name, Position, ndFunction, Uri, Local);
   Next;
   Expect('#');
-  if FToken.Kind <> tkInteger then
+  { digits only, not 0x or 0b (XPath 4.0) }
+  if (FToken.Kind <> tkInteger) or (Copy(FSource, FToken.Position, 2) = '0x') or (Copy(FSource, FToken.Position, 2) = '0b') then
     Error('an integer literal was expected after "#"', FToken.Position);
   Digits := FToken.Text;
   Arity := 0;
@@ -5180,7 +5891,9 @@ var
   begin
     if T.LocalName = '' then
       Result := '*'
-    else if T.NamespaceUri = '' then
+    else if T.NamespaceUri = '*' then
+      Result := '*:' + LandrixXmlUtf8ToString(T.LocalName)
+    else if (T.NamespaceUri = '') and (T.LocalName <> '*') then
       Result := LandrixXmlUtf8ToString(T.LocalName)
     else
       Result := 'Q{' + LandrixXmlUtf8ToString(T.NamespaceUri) + '}' + LandrixXmlUtf8ToString(T.LocalName);

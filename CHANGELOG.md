@@ -34,8 +34,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `for member`, `for key ... value ...` and `at`, `for` and `let` in a row
   without `return`, a `let` that takes a sequence, an array or a map apart
   (`let $($a, $b) := $s`), `if (...) { ... }`, lookups with a string, a
-  decimal number, a variable or `.` as the key, and a call of a sequence
+  number, a variable or `.` as the key, and a call of a sequence
   of functions.
+- XPath 4.0 (`xppXPath40` only): the operators `->`, `=!>`, `=?>`,
+  `otherwise`, `is-not`, `precedes`, `follows`, `precedes-or-is`,
+  `follows-or-is`, `coerce as` and the signs U+00D7 and U+00F7 for `*` and
+  `div`; the literals `0xff`, `0b1010`, `1_000` and `#xs:int`; string
+  templates; the axes `following-or-self`, `following-sibling-or-self`,
+  `preceding-or-self` and `preceding-sibling-or-self`; unions of node
+  tests and names (`child::(a|b)`, `element(a|b)`); namespace
+  declarations before the expression.
+- `TLandrixXmlXPathAxis` has four more values for these axes: code with an
+  array indexed by the axes needs their entries.
 - `TLandrixXmlXPathTypeKind` has the values `xtkChoice` and `xtkEnum`, the
   expression tree the node kinds `xakCoerce`, `xakForEach` and
   `xakPipeline`; they occur in the profile `xppXPath40` only.

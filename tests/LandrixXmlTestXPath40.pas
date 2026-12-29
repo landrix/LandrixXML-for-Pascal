@@ -515,6 +515,219 @@ begin
     'let $($_, $_, $x) := (1, 2, 3) return $x', '3']);
 end;
 
+{ The sign of XPath 4.0 for "*" (Last $97) or div (Last $B7) }
+function Sign(Last: Byte): string;
+var
+  S: TLandrixXmlUtf8;
+begin
+  S := '';
+  SetLength(S, 2);
+  S[1] := AnsiChar($C3);
+  S[2] := AnsiChar(Last);
+  Result := LandrixXmlUtf8ToString(S);
+end;
+
+procedure TestOperators;
+var
+  Times, Divided: string;
+begin
+  CheckCases([
+    { the pipeline: the whole value is the context value }
+    '(1, 2, 3) -> sum(.)', '6',
+    '"a b c" -> tokenize(.) -> count(.) -> concat("n=", .)', 'n=3',
+    '(1, 2) -> (position() || last())', '11',
+    'string(count(() -> (1, 2)))', '2',
+    '/r -> string(a + b)', '21',
+    '"5" -> . cast as xs:integer', '5',
+    { it binds tighter than the minus sign }
+    '3 - 1 -> string(.)', 'error XPTY0004',
+    { the mapping arrow: a call for each item }
+    'string-join((1, 2, 3) =!> string(), " ")', '1 2 3',
+    'string-join(("a", "b") =!> concat("x") => reverse(), " ")', 'bx ax',
+    'string-join((1, 4) =!> fn { . + 1 }() =!> string(), " ")', '2 5',
+    'string-join(let $f := upper-case#1 return ("a", "b") =!> $f(), " ")', 'A B',
+    'string-join(((1, 2) =!> (abs#1, fn($x) { $x * 10 })()) ! string(.), " ")', '1 10 2 20',
+    'string(count(() =!> string()))', '0',
+    'string-join(((1, 2) =!> concat(?, "x")) ! .("y"), " ")', '1yx 2yx',
+    { the method call }
+    '{ "x": 3, "f": fn($m, $n) { $m?x * $n } } =?> f(2)', '6',
+    'string-join(({ "x": 1, "f": fn { ?x } }, { "x": 2, "f": fn { ?x } }) =?> f() ! string(.), " ")', '1 2',
+    'let $l := { "f": fn($m, $i) { if ($i = 0) then 1 else $i * $m =?> f($i - 1) } } return $l =?> f(5)', '120',
+    '1 =?> f()', 'error XPTY0004',
+    '{ "f": 1 } =?> f()', 'error XPTY0004',
+    '{ "f": fn($m, $n) { 1 } } =?> f(?)', 'error XPST0003',
+    { otherwise }
+    '() otherwise 2', '2',
+    '1 otherwise error()', '1',
+    '() otherwise () otherwise 3', '3',
+    'string-join((/r/x otherwise /r/*) ! name(), "")', 'abc',
+    'string(3 = () otherwise 1 + 2)', 'true',
+    '"a" || () otherwise "b" || "c"', 'a',
+    'string((1 to 3) ! (.[. > 2] otherwise 0) => sum())', '3',
+    'let $x := 5 return () otherwise (fn { . + $x }(1))', '6',
+    { node comparisons }
+    '/r/a is-not /r/b', 'true',
+    '/r/a is-not /r/a', 'false',
+    '/r/a precedes /r/b', 'true',
+    '/r/a follows /r/b', 'false',
+    '/r/a precedes-or-is /r/a', 'true',
+    '/r/b precedes-or-is /r/a', 'false',
+    '/r/b follows-or-is /r/a', 'true',
+    '/r/a follows-or-is /r/b', 'false',
+    'string(empty(/r/a is-not /r/x))', 'true',
+    '1 is-not 2', 'error XPTY0004',
+    { coerce as }
+    '(/r/a coerce as xs:integer) + 1', '2',
+    '(1, 2) coerce as xs:double+ instance of xs:double+', 'true',
+    '"a" coerce as xs:integer', 'error XPTY0004']);
+  Times := Sign($97);
+  Divided := Sign($B7);
+  CheckCases([
+    '2 ' + Times + ' 3', '6',
+    '6' + Divided + '4', '1.5',
+    'let $a := 2 return $a' + Times + '$a' + Times + '3', '12',
+    '/r/b' + Divided + '/r/a', '20',
+    '{ "a": 2 } ! (?a' + Times + '?a)', '4',
+    Times, 'error XPST0003']);
+end;
+
+procedure TestLiterals;
+begin
+  CheckCases([
+    '0xff', '255',
+    '0xFFFF_FFFF', '4294967295',
+    '0x7FFF_FFFF_FFFF_FFFF', '9223372036854775807',
+    '0x0', '0',
+    '0xffff-0xfffe', '1',
+    '0b11-1', '2',
+    '0b1000_0001', '129',
+    '1_000_000', '1000000',
+    '1_0.2_5', '10.25',
+    '1_0.5e0_1 = 105', 'true',
+    '.2_5', '0.25',
+    '1_', 'error XPST0003',
+    '1._5', 'error XPST0003',
+    '0x', 'error XPST0003',
+    '0x_1', 'error XPST0003',
+    '0x1_', 'error XPST0003',
+    '0b12', 'error XPST0003',
+    '0xfg', 'error XPST0003',
+    '10div 3', 'error XPST0003',
+    'abs#0x1', 'error XPST0003',
+    { QName literals }
+    'local-name-from-QName(#xs:int)', 'int',
+    'namespace-uri-from-QName(#xs:int)', 'http://www.w3.org/2001/XMLSchema',
+    'string(#xs:int)', 'xs:int',
+    'namespace-uri-from-QName(#a)', '',
+    'string(#Q{urn:u}p:a)', 'p:a',
+    'namespace-uri-from-QName(#Q{urn:u}a)', 'urn:u',
+    'string(node-name(/r/a) = #a)', 'true',
+    '{ #a: 1, #xs:b: 2 }?#xs:b', '2',
+    '#Q{}p:a', 'error XPST0154',
+    '#nix:a', 'error XPST0081',
+    '# a', 'error XPST0003',
+    'error(#Q{http://www.w3.org/2005/xqt-errors}FOER0000)', 'error FOER0000',
+    { a function reference is still one }
+    'abs#1(-2)', '2']);
+end;
+
+procedure TestTemplates;
+begin
+  CheckCases([
+    '`abc`', 'abc',
+    'string-length(``)', '0',
+    '`a{1 + 1}b`', 'a2b',
+    '`{ (1, 2, 3) }`', '1 2 3',
+    '`[{()}{ }{(: nothing :)}]`', '[]',
+    '`{{x}} ``{ 1 }```', '{x} `1`',
+    '`He said: "it''s"`', 'He said: "it''s"',
+    '`{ /r/a }-{ /r/* }`', '1-1 20 3',
+    '`a{ `b{ "}" }` }c`', 'ab}c',
+    '`{ { "a": 5 }?a}`', '5',
+    '`(: no comment :)`', '(: no comment :)',
+    'let $x := 3 return `{$x}` || `{$x}`', '33',
+    '(`a` , `b`)[2]', 'b',
+    '`a', 'error XPST0003',
+    '`a}`', 'error XPST0003',
+    '`a{1`', 'error XPST0003',
+    '``[1]', 'error XPST0003',
+    '`{ {} }`', 'error FOTY0013']);
+end;
+
+procedure TestAxes;
+begin
+  CheckCases([
+    'string-join(/r/b/following-sibling-or-self::* ! name(), "")', 'bc',
+    'string-join(/r/b/preceding-sibling-or-self::* ! name(), "")', 'ab',
+    'string-join(/r/b/following-or-self::* ! name(), "")', 'bc',
+    'string-join(/r/b/preceding-or-self::node() ! name(), "|")', 'a||b',
+    { the nearest first in predicates, document order in the result }
+    '/r/c/preceding-sibling-or-self::*[1]/name()', 'c',
+    '/r/c/preceding-sibling-or-self::*[2]/name()', 'b',
+    '/r/c/preceding-or-self::*[last()]/name()', 'a',
+    '/r/a/following-or-self::*[1]/name()', 'a',
+    '/r/a/following-sibling-or-self::*[position() = 2]/name()', 'b',
+    'string-join(/r/*/following-sibling-or-self::* ! name(), "")', 'abc',
+    'string-join(/r/*/preceding-or-self::* ! name(), "")', 'abc',
+    { from an attribute and from the root }
+    'string(count(/r/@*/following-sibling-or-self::node()))', '1',
+    'string(count(/r/@*/preceding-sibling-or-self::node()))', '1',
+    'string-join(/r/@*/following-or-self::node() ! name(), " ")', 'xml:lang a  b  c ',
+    'string(count(//self::node()/preceding-or-self::r))', '1',
+    'string(count(/r/namespace::xml/following-or-self::node()[self::element()]))', '3',
+    'string(count(/r/namespace::xml/following-or-self::node()[1]))', '1',
+    '/r/namespace::xml/following-or-self::node()[2]/name()', 'a',
+    '/r/b/namespace::xml/preceding-or-self::node()[last()]/name()', 'a',
+    { unions of node tests }
+    'string-join(/r/child::(a|c) ! name(), "")', 'ac',
+    'string-join(/r/a/following-or-self::(b | text()) ! string(), " ")', '20 20 3',
+    'string(count(/r/@(xml:lang|x)))', '1',
+    'string(count(/r/@(*:lang)))', '1',
+    'string(count(/r/child::(xs:* | *:b)))', '1',
+    'string(count(/r/child::(comment() | processing-instruction(p))))', '0',
+    'string(count(/r/child::(node()|a)))', '3',
+    'string(count(/r/namespace::(xml|x)))', '1',
+    '/r/(a|c)[2]/name()', 'c',
+    '/r/child::(a', 'error XPST0003',
+    'string(count(/r/element(a|b)))', '2',
+    'string(count(/r/attribute(xml:*|x)))', '1',
+    '/r/a instance of element(b|a)', 'true',
+    '/r/c instance of element(b|a, xs:untyped)', 'false',
+    '/r/a instance of element(*:a)', 'true',
+    '/r/a instance of element(xs:*)', 'false',
+    '/r/a instance of element(Q{}*)', 'true',
+    '(/) instance of document-node(r)', 'true',
+    '(/) instance of document-node(a|b)', 'false',
+    '(/) instance of document-node(*)', 'true',
+    '(/) instance of document-node(element(a|r))', 'true',
+    '/r instance of xnode()', 'true',
+    'fn($x as element(a)) { 1 } instance of fn(element(a|b)) as item()*', 'false']);
+end;
+
+procedure TestProlog;
+begin
+  CheckCases([
+    'declare namespace p = "urn:p"; namespace-uri-from-QName(#p:a)', 'urn:p',
+    'declare namespace u = "urn:other"; namespace-uri-from-QName(#u:a)', 'urn:other',
+    'declare default element namespace "urn:p"; string(count(/r))', '0',
+    'declare default element namespace "##any"; string(count(/r/child::(a|b)))', '2',
+    'declare default element namespace "##any"; /r/a coerce as integer', '1',
+    'declare default element namespace "##any"; /r/a instance of element(Q{}a)', 'true',
+    'declare default element namespace "##any"; /r/a instance of element(Q{urn}a)', 'false',
+    'declare default element namespace ""; declare namespace p = "urn:p"; string(/r/a)', '1',
+    'declare namespace xs = ""; xs:int(1)', 'error XPST0081',
+    'declare namespace p = "urn:p"; xs:QName("p:a") => namespace-uri-from-QName()', 'urn:p',
+    'declare namespace p = "urn:p"; declare namespace p = "urn:q"; 1', 'error XQST0033',
+    'declare namespace xml = "urn:p"; 1', 'error XQST0070',
+    'declare namespace p = "http://www.w3.org/2000/xmlns/"; 1', 'error XQST0070',
+    'declare namespace p = "urn:p" 1', 'error XPST0003',
+    'declare namespace p = "urn:p"; declare default element namespace "urn:p"; 1', 'error XPST0003',
+    'declare namespace p = "urn:p"; u:f(1)', 'error XPST0017',
+    'string(count(declare))', '0',
+    'empty-sequence()', 'error XPST0017',
+    'enum()', 'error XPST0003']);
+end;
+
 { The other profiles have none of it }
 procedure TestOldProfiles;
 var
@@ -541,6 +754,21 @@ begin
     CheckEqualsStr('error XPST0003', Run('for $x at $i in 1 return $i', P), 'for with "at"');
     CheckEqualsStr('error XPST0003', Run('for member $x in 1 return $x', P), 'for member');
     CheckEqualsStr('error XPST0003', Run('for $x in 1 for $y in 2 return $y', P), 'for without return');
+    CheckEqualsStr('error XPST0003', Run('1 -> string(.)', P), 'the pipeline');
+    CheckEqualsStr('error XPST0003', Run('1 =!> string()', P), 'the mapping arrow');
+    CheckEqualsStr('error XPST0003', Run('() otherwise 1', P), 'otherwise');
+    CheckEqualsStr('error XPST0003', Run('/r/a is-not /r/b', P), 'is-not');
+    CheckEqualsStr('error XPST0003', Run('/r/a precedes /r/b', P), 'precedes');
+    CheckEqualsStr('error XPST0003', Run('1 coerce as xs:integer', P), 'coerce as');
+    CheckEqualsStr('error XPST0003', Run('2 ' + Sign($97) + ' 3', P), 'the multiplication sign');
+    CheckEqualsStr('error XPST0003', Run('0xff', P), 'a hexadecimal number');
+    CheckEqualsStr('error XPST0003', Run('1_000', P), 'underscores in a number');
+    CheckEqualsStr('error XPST0003', Run('string(#xs:int)', P), 'a QName literal');
+    CheckEqualsStr('error XPST0003', Run('`a`', P), 'a string template');
+    CheckEqualsStr('error XPST0003', Run('/r/a/following-or-self::*', P), 'the axis following-or-self');
+    CheckEqualsStr('error XPST0003', Run('/r/child::(a|b)', P), 'a union of node tests');
+    CheckEqualsStr('error XPST0003', Run('/r/element(a|b)', P), 'element() with two names');
+    CheckEqualsStr('error XPST0003', Run('declare namespace p = "urn:p"; 1', P), 'a declaration');
   end;
   CheckEqualsStr('error XPTY0020', Run('1 ! a', xppSaxon), 'a step from an atomic value');
   CheckEqualsStr('error XPTY0019', Run('(1, 2)/a', xppSaxon), 'a path from an atomic value');
@@ -566,6 +794,11 @@ begin
   RegisterTest('XPath40.ParameterTypes', TestParameterTypes);
   RegisterTest('XPath40.ShortForms', TestShortForms);
   RegisterTest('XPath40.ForLet', TestForLet);
+  RegisterTest('XPath40.Operators', TestOperators);
+  RegisterTest('XPath40.Literals', TestLiterals);
+  RegisterTest('XPath40.Templates', TestTemplates);
+  RegisterTest('XPath40.Axes', TestAxes);
+  RegisterTest('XPath40.Prolog', TestProlog);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;
 

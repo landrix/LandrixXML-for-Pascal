@@ -588,6 +588,8 @@ type
       evaluated, whose failed items FFailed lists (a later branch of a
       union must not match them) }
     FPattern: Boolean;
+    { AxisAppend leaves out the predicates (for NamespaceAppend) }
+    FBareStep: Boolean;
     FFinal: Boolean;
     FFailed: array of Integer;
     FFailedCount: Integer;
@@ -656,6 +658,7 @@ type
     function NodePlace(Node: Integer): Integer;
     procedure SortNodes(var S: TLandrixXmlXPathSequence);
     function NodeMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
+    function UnionMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
     function SequenceMatches(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType): Boolean;
     { the table of FMatchValues (ContainerMatches) }
     function MatchFound(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -3486,8 +3489,9 @@ end;
 function NameAndTypeMatch(Tree: TLandrixXmlXPathTree; I: Integer; const T: TLandrixXmlXPathSequenceType;
   Element: Boolean): Boolean;
 begin
-  Result := (T.LocalName = '') or ((Tree.LocalNameUtf8(I) = T.LocalName) and
-    (Tree.NamespaceUriUtf8(I) = T.NamespaceUri));
+  { "*" for the local name or the namespace: any (XPath 4.0) }
+  Result := (T.LocalName = '') or ((T.LocalName = '*') or (Tree.LocalNameUtf8(I) = T.LocalName)) and
+    ((T.NamespaceUri = '*') or (Tree.NamespaceUriUtf8(I) = T.NamespaceUri));
   if Result and (T.ContentType <> '') then
     if Element then
       Result := (T.ContentType = 'anyType') or (T.ContentType = 'untyped')
@@ -3496,16 +3500,39 @@ begin
         (T.ContentType = 'anyAtomicType') or (T.ContentType = 'untypedAtomic');
 end;
 
-{ True if the node matches the kind test of T (T.Kind = xtkNode). }
+{ NodeMatches for a choice }
+function TLandrixXmlXPathEvaluator.UnionMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  I := 0;
+  while not Result and (I < LandrixXmlXPathTypePartCount(T)) do
+  begin
+    Result := NodeMatches(Node, LandrixXmlXPathTypePart(T, I));
+    Inc(I);
+  end;
+end;
+
+{ True if the node matches the kind test of T (T.Kind = xtkNode), or one
+  of a choice of them (a union of node tests, XPath 4.0). }
 function TLandrixXmlXPathEvaluator.NodeMatches(Node: Integer; const T: TLandrixXmlXPathSequenceType): Boolean;
 var
   Tree: TLandrixXmlXPathTree;
   Base, I, Child, Elements: Integer;
   K: TLandrixXmlXPathNodeKind;
 begin
+  if T.Kind = xtkChoice then
+  begin
+    Result := UnionMatches(Node, T);
+    Exit;
+  end;
   if Node >= LandrixXmlXPathNamespaceBase then
   begin
-    Result := T.KindTest in [xktAnyNode, xktNamespace];
+    { the name of a namespace node is its prefix, in no namespace }
+    Result := (T.KindTest = xktAnyNode) or (T.KindTest = xktNamespace) and ((T.LocalName = '') or
+      ((T.LocalName = '*') or (NamespacePrefix(Node) = T.LocalName)) and
+      ((T.NamespaceUri = '') or (T.NamespaceUri = '*')));
     Exit;
   end;
   Tree := TreeOf(Node, Base);
@@ -3678,8 +3705,8 @@ function ElementSubtype(const A, B: TLandrixXmlXPathSequenceType; Element: Boole
 var
   TypeA, TypeB: TLandrixXmlUtf8;
 begin
-  Result := (B.LocalName = '') or (A.LocalName <> '') and (A.LocalName = B.LocalName) and
-    (A.NamespaceUri = B.NamespaceUri);
+  Result := (B.LocalName = '') or (A.LocalName <> '') and ((A.LocalName = B.LocalName) or (B.LocalName = '*')) and
+    ((A.NamespaceUri = B.NamespaceUri) or (B.NamespaceUri = '*'));
   if not Result then
     Exit;
   TypeB := B.ContentType;
@@ -8061,7 +8088,7 @@ var
   T: TLandrixXmlXPathTree;
   N: ^TLandrixXmlXPathAstNode;
   Base, I, Owner: Integer;
-  Out1: TLandrixXmlXPathSequence;
+  Out1, Others: TLandrixXmlXPathSequence;
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Uri: TLandrixXmlUtf8;
 begin
@@ -8091,7 +8118,7 @@ begin
   begin
     Owner := NamespaceParent(Node);
     case Axis of
-      xaxSelf:
+      xaxSelf, xaxFollowingOrSelf, xaxFollowingSiblingOrSelf, xaxPrecedingOrSelf, xaxPrecedingSiblingOrSelf:
         if NamespaceTest(Index) then
           AppendNode(Out1, Node);
       xaxDescendantOrSelf:
@@ -8128,14 +8155,46 @@ begin
         xaxAncestor: AxisAppend(Index, Owner, xaxAncestorOrSelf, Output);
         xaxPreceding: AxisAppend(Index, Owner, xaxPreceding, Output);
         xaxFollowing: AxisAppend(Index, Owner, xaxNamespace, Output);
+        xaxFollowingOrSelf, xaxPrecedingOrSelf:
+          begin
+            { with the node itself in one list, the nearest first, for the
+              predicates }
+            Others := LandrixXmlXPathEmpty;
+            FBareStep := True;
+            try
+              if Axis = xaxFollowingOrSelf then
+                AxisAppend(Index, Owner, xaxNamespace, Others)
+              else
+                AxisAppend(Index, Owner, xaxPreceding, Others);
+            finally
+              FBareStep := False;
+            end;
+            for I := 0 to Others.Count - 1 do
+              if Axis = xaxFollowingOrSelf then
+                AppendNode(Out1, Others.Items[I].Node)
+              else
+                AppendNode(Out1, Others.Items[Others.Count - 1 - I].Node);
+          end;
       end;
+  end;
+  { a union of node tests: until now its kinds only }
+  if (N^.NodeTest = xntKindTest) and (N^.SequenceType.Kind = xtkChoice) then
+  begin
+    Base := 0;
+    for I := 0 to Out1.Count - 1 do
+      if NodeMatches(Out1.Items[I].Node, N^.SequenceType) then
+      begin
+        Out1.Items[Base] := Out1.Items[I];
+        Inc(Base);
+      end;
+    Out1.Count := Base;
   end;
   if Out1.Count = 0 then
     Exit;
   if Length(N^.Predicates) > 0 then
     Out1 := ApplyPredicates(N^.Predicates, Out1, MaxInt);
-  { ancestor-or-self: nearest first until now }
-  if Axis = xaxAncestorOrSelf then
+  { nearest first until now }
+  if Axis in [xaxAncestorOrSelf, xaxPrecedingOrSelf] then
     SortNodes(Out1);
   if Output.Count = 0 then
     Output := Out1
@@ -8305,7 +8364,7 @@ begin
   T := TreeOf(Node, Base);
   Node := Node - Base;
   N := @FNodes[Index];
-  Direct := Length(N^.Predicates) = 0;
+  Direct := (Length(N^.Predicates) = 0) or FBareStep;
   Start := Output.Count;
   Reverse := False;
   AttributeAxis := Axis = xaxAttribute;
@@ -8315,7 +8374,7 @@ begin
   { not in a pattern's own evaluation, which tracks failed items }
   Limit := MaxInt;
   Last := False;
-  if not FPattern and (Length(N^.Predicates) > 0) then
+  if not FPattern and not Direct then
   begin
     Limit := PositionLimit(FNodes, N^.Predicates[0]);
     if Limit <= 0 then
@@ -8411,14 +8470,33 @@ begin
           I := T.Parent[I];
         end;
       end;
-    xaxFollowingSibling:
-      if T.Kind[Node] <> xnkAttribute then
+    xaxFollowingSibling, xaxFollowingSiblingOrSelf:
       begin
-        I := T.NextSibling[Node];
-        while (I >= 0) and not Done do
+        if Axis = xaxFollowingSiblingOrSelf then
+          Add(Node);
+        if T.Kind[Node] <> xnkAttribute then
         begin
-          Add(I);
-          I := T.NextSibling[I];
+          I := T.NextSibling[Node];
+          while (I >= 0) and not Done do
+          begin
+            Add(I);
+            I := T.NextSibling[I];
+          end;
+        end;
+      end;
+    xaxPrecedingSiblingOrSelf:
+      begin
+        { backwards from Node, nearest first }
+        Reverse := True;
+        Add(Node);
+        if (T.Kind[Node] <> xnkAttribute) and (T.Parent[Node] >= 0) then
+        begin
+          I := PrevSibling(Node, T.Parent[Node]);
+          while (I >= 0) and not Done do
+          begin
+            Add(I);
+            I := PrevSibling(I, T.Parent[Node]);
+          end;
         end;
       end;
     xaxPrecedingSibling:
@@ -8451,8 +8529,10 @@ begin
           TurnRound(Out1, 0);
         end;
       end;
-    xaxFollowing, xaxNamespace:
+    xaxFollowing, xaxNamespace, xaxFollowingOrSelf:
       begin
+        if Axis = xaxFollowingOrSelf then
+          Add(Node);
         { nodes after Node in document order, without its descendants and
           without attributes (an attribute's and a namespace node's
           parent's children follow it) }
@@ -8468,9 +8548,11 @@ begin
           Inc(E);
         end;
       end;
-    xaxPreceding:
+    xaxPreceding, xaxPrecedingOrSelf:
       begin
         Reverse := True;
+        if Axis = xaxPrecedingOrSelf then
+          Add(Node);
         { nodes before Node in document order, without its ancestors and without attributes }
         I := Node;
         if T.Kind[I] = xnkAttribute then
@@ -10212,6 +10294,9 @@ begin
     case TLandrixXmlXPathCompare(FNodes[Index].Op) of
       xpcLt: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) < 0);
       xpcGt: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) > 0);
+      xpcLe: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) <= 0);
+      xpcGe: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) >= 0);
+      xpcNe: Output := BooleanSeq(A.Items[0].Node <> B.Items[0].Node);
     else
       Output := BooleanSeq(A.Items[0].Node = B.Items[0].Node);
     end;
