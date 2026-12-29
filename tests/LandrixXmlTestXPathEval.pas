@@ -5803,7 +5803,7 @@ begin
       Old := Evaluate('.', Node);
       Check(Old.NamespaceParent(0, Local) = nil, 'without a parent: no tree');
       CheckEquals(-1, Local, 'without a parent: -1');
-      if P = xppSaxon then
+      if P <> xppXPath20 then
         CheckEqualsStr('Q{http://www.w3.org/2005/xpath-functions}root()', Text('path(.)', Node),
           'without a parent: the path');
       { code that does not know namespace nodes stops }

@@ -56,6 +56,7 @@ FORBIDDEN_PATTERNS = [
     (r"\bDefault\s*\(", "Default()"),
     (r"\bvar\s+\w+\s*(:\s*[\w.]+\s*)?:=", "inline variable declaration"),
     (r"\b(generic|specialize)\b", "generics"),
+    (r"((?<!:)=|<>)\s*xppSaxon\b", "comparison with xppSaxon (compare with xppXPath20, a later profile keeps the 3.1 rules)"),
     (r"\b[A-Za-z_]\w*\s*<\s*[A-Za-z_][\w.]*(\s*,\s*[A-Za-z_][\w.]*)*\s*>", "generics"),
 ]
 

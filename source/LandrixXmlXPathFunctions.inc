@@ -5014,7 +5014,7 @@ begin
     xfnDeepEqual:
       { the Saxon profile takes an empty collation as the default one (as
         Saxon, whose signature has xs:string? there) }
-      if (FExpr.Profile = xppSaxon) and (ArgCount > 2) and not Xp10 then
+      if (FExpr.Profile <> xppXPath20) and (ArgCount > 2) and not Xp10 then
       begin
         if OptAtom(2, Item) then
         begin
@@ -5025,7 +5025,7 @@ begin
       end
       { XPath 1.0 compatibility mode: a literal () is the default
         collation too (as Saxon); another empty sequence becomes '' }
-      else if not ((FExpr.Profile = xppSaxon) and (ArgCount > 2) and LiteralEmpty(2)) then
+      else if not ((FExpr.Profile <> xppXPath20) and (ArgCount > 2) and LiteralEmpty(2)) then
         CheckCollation(2);
     xfnDistinctValues, xfnMin, xfnMax:
       CheckCollation(1);
@@ -5490,7 +5490,7 @@ begin
         begin
           { the XPath 2.0 profile keeps to the specification: exactly one
             precision }
-          if (FExpr.Profile <> xppSaxon) and (Id = xfnRoundHalfToEven) and (ArgCount > 1) then
+          if (FExpr.Profile = xppXPath20) and (Id = xfnRoundHalfToEven) and (ArgCount > 1) then
             PrecisionArg(1);
           Exit;
         end;
@@ -6664,7 +6664,7 @@ begin
       { the parameter types of Saxon in its profile (an argument that
         Saxon takes and F&O does not is accepted there) }
       for P := 0 to Integer(Length(Sig.Params)) - 1 do
-        if Profile = xppSaxon then
+        if Profile <> xppXPath20 then
           Types.Params[P] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(
             SaxonSignatureType(Id, Count, P, Sig.Params[P].SequenceType)), FCheckContext)
         else
