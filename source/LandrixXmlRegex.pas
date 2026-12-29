@@ -10,9 +10,9 @@
   Matching works on Unicode code points with a Pike VM (a Thompson NFA
   simulation that keeps the priority of alternatives and greedy
   quantifiers), so one match takes time linear in the input for every
-  pattern without back-references: untrusted documents cannot trigger
-  catastrophic backtracking. Patterns with back-references (XPath modes)
-  run on a backtracking matcher over the same program instead, limited
+  pattern without back-references and lookahead: untrusted documents cannot
+  trigger catastrophic backtracking. Patterns with back-references (XPath
+  modes) or lookahead (xrmXPath40) run on a backtracking matcher over the same program instead, limited
   to BacktrackSteps steps per call of Matches, Replace or Tokenize
   (ELandrixXmlError with xecLimit beyond, never a silent mismatch). In
   both matchers an iteration of a loop that consumes nothing ends the
@@ -20,7 +20,8 @@
   empty group 1). Every character a back-reference compares counts
   as a step; a search that is quadratic in the input (such as
   <([a-z]+)>.*</\1> without a match) reaches the limit at a few thousand
-  characters. Its undo trail grows with the steps (a few hundred MB at
+  characters, and so does one with .* in a lookahead that is tried at
+  every place. Its undo trail grows with the steps (a few hundred MB at
   the limit) and is freed after the call.
   Replace and Tokenize search again after every match, so a pattern whose
   match attempts run to the end of the input can take quadratic time
@@ -54,7 +55,7 @@
   character or range also matches its case variants, those of Saxon
   (LandrixXmlCaseVariantsData.inc), added before negation and
   subtraction; \p, \P and the multi-character escapes are unchanged)
-  and, in xrmXPath only, q (every character literal; Replace then takes
+  and, in xrmXPath and xrmXPath40, q (every character literal; Replace then takes
   the replacement literally). XSD patterns match the whole string, take
   no flags, and ^ and $ are ordinary characters there.
   Back-references \N (XPath modes): a first digit 1-9, further digits
@@ -63,8 +64,8 @@
   inside a character class is invalid. A group that took part in no
   match matches the empty string; with the flag i characters compare
   case-blind.
-  Block escapes (\p or \P with Is and a block name; the XPath modes
-  ignore spaces, underscores, tabs and line ends after Is, as Saxon;
+  Block escapes (\p or \P with Is and a block name; xrmXPath and
+  xrmXPath20 ignore spaces, underscores, tabs and line ends after Is, as Saxon;
   xrmXsd also takes the plain block name with its spaces, as Xerces):
   the XPath modes know the blocks as Saxon (Unicode up to 6.0, old names
   such as IsGreek kept), xrmXsd those of the Java runtime's Xerces
@@ -73,9 +74,34 @@
   the pattern invalid. Invalid patterns and
   flags raise xecRegex.
 
+  The mode xrmXPath40 (XPath 4.0) is xrmXPath and more:
+  - the lookaheads (?=...) and (?!...) and the lookbehinds (?<=...) and
+    (?<!...), also written (*positive_lookahead:...),
+    (*negative_lookahead:...), (*positive_lookbehind:...) and
+    (*negative_lookbehind:...). A lookahead is decided by the first way
+    it matches: its groups are not tried again. A group in a positive one
+    captures, one in a negative one never does. A lookbehind consists of
+    alternatives of single-character items (characters, escapes, classes and
+    '.'), without groups, quantifiers, ^ and $
+  - named groups (?<name>...), numbered as the others, and \k<name>; at
+    most 1000 names (xecLimit). A back-reference to a group in a
+    lookahead matches only where that group ended or further on
+  - \b and \B, where a word (characters of \w) starts or ends, or not
+  - \# and the flag c: comments, from a # outside a class to the next one
+    or the end of the pattern
+  - \p and \P with Script= or Script_Extensions= and a script name or
+    alias of Unicode 15.0.0 (LandrixXmlScriptData.inc); the categories
+    are those of xrmXPath
+  - with the flag m, $ at the end of the string only if the last
+    character is not an LF
+  - with the flag i the case variants are the characters with the same
+    lower-case or upper-case form
+  - no quantifier after ^, $ and the other assertions, and no spaces or
+    underscores in a block name.
+
   A hyphen in a character class follows XML Schema 1.0 in the modes XSD
   (as Xerces) and XPath 2.0: a literal hyphen only at the start or end of
-  the class (or before a subtraction). In the mode xrmXPath it follows
+  the class (or before a subtraction). In xrmXPath and xrmXPath40 it follows
   XML Schema 1.1 and XPath 3.1, as Saxon: a hyphen after a range or a class escape, or
   before ']' or '-[', is a literal, but two unescaped hyphens in a row
   are only allowed before '['. In both modes a range cannot start or end
@@ -108,19 +134,27 @@ type
     xrmXPath,  { fn:matches and friends as Saxon (XPath 3.1): a match
                  anywhere, ^ and $ anchors, (?:...) groups, the
                  character classes of XML Schema 1.1 }
-    xrmXPath20 { XPath 2.0: as xrmXPath, but no (?:...) groups and the
+    xrmXPath20,{ XPath 2.0: as xrmXPath, but no (?:...) groups and the
                  character classes of XML Schema 1.0 }
+    xrmXPath40 { XPath 4.0 (a draft): as xrmXPath, with lookahead,
+                 lookbehind, named groups, word boundaries, comments and
+                 scripts. Matches and Analyze give what the functions of
+                 XPath 4.0 are defined on; Replace and Tokenize keep the
+                 rules of XPath 3.1 (no $<name>, no zero-length match) }
   );
 
   { Internal compiled forms, public only because Delphi 6 has no nested
     types. }
   TLandrixXmlRegexOp = (xroSet, xroSplit, xroJump, xroSave, xroStart, xroEnd, xroMatch,
-    xroBackRef);
+    xroBackRef, xroLineEnd, xroWord, xroBehind, xroLook, xroLookEnd, xroAfterGroup,
+    xroBlindRef);
   TLandrixXmlRegexInstr = record
     Op: TLandrixXmlRegexOp;
-    A: Integer; { set index, save slot, relative target or group }
+    A: Integer; { set index, save slot, relative target (of xroBehind
+                  and xroLook what follows the assertion) or group }
     B: Integer; { second relative target of xroSplit; 1 for a
-                  case-blind back-reference }
+                  case-blind back-reference (xroBlindRef is one with the case
+                  variants of xrmXPath40); 1 for a negated assertion }
   end;
   TLandrixXmlRegexCode = array of TLandrixXmlRegexInstr;
   { Sorted disjoint code point ranges: Lo0, Hi0, Lo1, Hi1, ... }
@@ -149,7 +183,9 @@ type
       being parsed }
     FGroupParent: array of Integer;
     FOpenGroup: Integer;
-    FHasBackRef: Boolean;
+    { back-references or lookaheads: the pattern needs the backtracking
+      matcher }
+    FBacktracks: Boolean;
     { the longest string the program decides: the smallest upper limit
       ParsePiece left out, MaxInt if none }
     FMaxText: Integer;
@@ -157,10 +193,20 @@ type
     { the number of loop bodies around each PC (for a loop head the depth
       of its loop), and where the marks of the Pike VM start for each PC
       (FLoopDepth[PC] + 1 of them, see AddThread; one for a set or match,
-      and for every PC of a pattern with back-references, which the Pike
-      VM does not run); one entry more at the end }
+      and for every PC of a pattern that FBacktracks, which the Pike VM
+      does not run); one entry more at the end }
     FLoopDepth: array of Integer;
     FMarkBase: array of Integer;
+    { xrmXPath40: the names of the groups ('' for none), whether a group is
+      written in a lookahead, the lookaheads around the place being
+      parsed, whether the atom parsed last is an assertion, and the set
+      of \w once it is needed (else -1) }
+    FGroupNames: array of string;
+    FNameCount: Integer;
+    FGroupInLook: array of Boolean;
+    FLookDepth: Integer;
+    FAssertion: Boolean;
+    FWordSet: Integer;
     procedure Error(const Msg: string);
     function CharSet(Lo, Hi: Integer): TLandrixXmlRegexSet;
     procedure Nest;
@@ -177,6 +223,16 @@ type
     function ParseEscape(out CodePoint: Integer): TLandrixXmlRegexSet;
     function ParseCategory(Negated: Boolean): TLandrixXmlRegexSet;
     function ParseBackReference: TLandrixXmlRegexCode;
+    function BackReference(Group: Integer): TLandrixXmlRegexCode;
+    function ParseGroupStart(out Name: string): Integer;
+    function ParseName: string;
+    function ParseBehind(Negated: Boolean): TLandrixXmlRegexCode;
+    function ParseWordOrName: TLandrixXmlRegexCode;
+  protected
+    { for the XPath evaluator: the name of Group (1 .. GroupCount) in
+      xrmXPath40, '' for none, and whether it is written in a lookahead }
+    function GroupName(Group: Integer): string;
+    function GroupInLookahead(Group: Integer): Boolean;
   public
     { Compiles Pattern with Flags (see LandrixXmlRegexFlagsValid; xecRegex
       for invalid flags). }
@@ -209,14 +265,16 @@ type
       if none (fn:analyze-string nests the groups by it) }
     function GroupParent(Group: Integer): Integer;
     { True if the pattern matches the empty string (fn:replace,
-      fn:tokenize and fn:analyze-string then raise FORX0003). }
+      fn:tokenize and fn:analyze-string then raise FORX0003, but not in
+      XPath 4.0). }
     property MatchesEmptyString: Boolean read FMatchesEmpty;
     property Mode: TLandrixXmlRegexMode read FMode;
     property Source: TLandrixXmlUtf8 read FSource;
   end;
 
 { True if Flags is valid for Mode: no flag in xrmXsd; s, m, i, x in
-  xrmXPath20; also q in xrmXPath. Letters may repeat. }
+  xrmXPath20; also q in xrmXPath, q and c in xrmXPath40. Letters may
+  repeat. }
 function LandrixXmlRegexFlagsValid(const Flags: TLandrixXmlUtf8; Mode: TLandrixXmlRegexMode): Boolean;
 
 implementation
@@ -225,6 +283,7 @@ implementation
 {$I LandrixXmlBlockData.inc}
 {$I LandrixXmlXsdClassData.inc}
 {$I LandrixXmlNameData4.inc}
+{$I LandrixXmlScriptData.inc}
 
 const
   MaxCodePoint = $10FFFF;
@@ -249,8 +308,10 @@ const
   MaxParseStack = 4 * 1024 * 1024;
 {$ENDIF}
   { Steps of the backtracking matcher per call of Matches, Replace or
-    Tokenize (patterns with back-references only). }
+    Tokenize (patterns with back-references or lookahead). }
   BacktrackSteps = 10000000;
+  { Limit of the named groups (each new name is compared with the others) }
+  MaxNames = 1000;
   Unbounded = -1;
 
   CharTab = 9;
@@ -623,6 +684,82 @@ begin
   SetNormalize(Result);
 end;
 
+const
+  { xrmXPath40: the characters with one lower-case or one upper-case form
+    that the table of case variants does not have; U+0130, which it has,
+    shares its forms with no other character }
+  MoreVariants: array[0..7] of Integer = ($DF, $1E9E, $390, $1FD3, $3B0, $1FE3, $FB05, $FB06);
+  CapitalIWithDot = $130;
+
+{ SetWithCaseVariants for xrmXPath40 }
+function SetWithCaseVariants40(Lo, Hi: Integer): TLandrixXmlRegexSet;
+var
+  I: Integer;
+begin
+  if (Lo <= CapitalIWithDot) and (Hi >= CapitalIWithDot) then
+  begin
+    Result := SetRange(CapitalIWithDot, CapitalIWithDot);
+    if Lo < CapitalIWithDot then
+      Result := SetUnion(Result, SetWithCaseVariants40(Lo, CapitalIWithDot - 1));
+    if Hi > CapitalIWithDot then
+      Result := SetUnion(Result, SetWithCaseVariants40(CapitalIWithDot + 1, Hi));
+    Exit;
+  end;
+  Result := SetWithCaseVariants(Lo, Hi);
+  if SetContains(Result, CapitalIWithDot) then
+    Result := SetSubtract(Result, SetRange(CapitalIWithDot, CapitalIWithDot));
+  for I := 0 to High(MoreVariants) do
+    if (MoreVariants[I] >= Lo) and (MoreVariants[I] <= Hi) then
+      { the other one of the pair }
+      Result := SetUnion(Result, SetRange(MoreVariants[I xor 1], MoreVariants[I xor 1]));
+end;
+
+{ The characters of the script Name (Extensions: by Script_Extensions);
+  False for an unknown name. }
+function FindScript(const Name: string; Extensions: Boolean; out S: TLandrixXmlRegexSet): Boolean;
+var
+  I, Index: Integer;
+  Less: TLandrixXmlRegexSet;
+
+  procedure Add(var T: TLandrixXmlRegexSet; First, Last: Integer);
+  begin
+    SetLength(T, Length(T) + 2);
+    T[Length(T) - 2] := First;
+    T[Length(T) - 1] := Last;
+  end;
+
+begin
+  S := nil;
+  Less := nil;
+  I := 0;
+  while (I <= High(ScriptNames)) and (ScriptNames[I] <> Name) do
+    Inc(I);
+  Result := I <= High(ScriptNames);
+  if not Result then
+    Exit;
+  Index := ScriptOfName[I];
+  if Index = ScriptUnknown then
+  begin
+    { what no script has }
+    for I := 0 to High(ScriptLo) do
+      Add(S, ScriptLo[I], ScriptHi[I]);
+    SetNormalize(S);
+    S := SetComplement(S);
+    Exit;
+  end;
+  for I := ScriptFirst[Index] to ScriptFirst[Index + 1] - 1 do
+    Add(S, ScriptLo[I], ScriptHi[I]);
+  if Extensions then
+  begin
+    for I := ScriptMoreFirst[Index] to ScriptMoreFirst[Index + 1] - 1 do
+      Add(S, ScriptMoreLo[I], ScriptMoreHi[I]);
+    for I := ScriptLessFirst[Index] to ScriptLessFirst[Index + 1] - 1 do
+      Add(Less, ScriptLessLo[I], ScriptLessHi[I]);
+  end;
+  SetNormalize(S);
+  S := SetSubtract(S, Less);
+end;
+
 { ---------------------------------------------------------------------- }
 { Code fragments (relative jumps, so they can be copied)                 }
 { ---------------------------------------------------------------------- }
@@ -737,7 +874,8 @@ type
   end;
   { Kind 0: a choice point (A = PC, B = position); 1: undo a capture
     (A = slot, B = old value); 2: undo a loop entry (A = PC, B = old
-    position). }
+    position); 3: the start of a lookahead (A = PC, B = position), above
+    a 4 with the entry of the one around it (A, -1 for none). }
   TBacktrackEntry = record
     Kind: Integer;
     A: Integer;
@@ -765,6 +903,8 @@ type
     TrailCount: Integer;
     BtCaptures: TLandrixXmlCodePoints;
     LoopPos: array of Integer;
+    { the entry (Kind 3) of the innermost lookahead being matched }
+    Look: Integer;
   end;
 
 procedure InitVm(R: TLandrixXmlRegex; out State: TVmState; WantCaptures: Boolean);
@@ -788,7 +928,8 @@ begin
   State.TrailCount := 0;
   State.BtCaptures := nil;
   State.LoopPos := nil;
-  if R.FHasBackRef then
+  State.Look := -1;
+  if R.FBacktracks then
   begin
     SetLength(State.BtCaptures, 2 * R.FGroupCount + 2);
     SetLength(State.LoopPos, Length(R.FCode));
@@ -805,6 +946,60 @@ begin
   State.Stack[State.StackCount].Captures := Captures;
   State.Stack[State.StackCount].Ctx := Ctx;
   Inc(State.StackCount);
+end;
+
+{ xrmXPath40: whether the assertion xroLineEnd, xroWord or xroBehind at PC
+  holds at Position. Not inlined into the matchers: they stay as they are
+  for the other patterns. }
+function AssertionHolds(R: TLandrixXmlRegex; PC: Integer; const Text: TLandrixXmlCodePoints;
+  Position: Integer): Boolean;
+var
+  I, N, Last: Integer;
+begin
+  case R.FCode[PC].Op of
+    xroLineEnd:
+      { with the flag m: before an LF, and at the end unless an LF is the
+        last character }
+      if Position = Length(Text) then
+        Result := (Position = 0) or (Text[Position - 1] <> CharLf)
+      else
+        Result := Text[Position] = CharLf;
+    xroWord:
+      begin
+        { \b: a character of \w on one side only }
+        Result := (Position > 0) and SetContains(R.FSets[R.FCode[PC].A], Text[Position - 1]);
+        if (Position < Length(Text)) and SetContains(R.FSets[R.FCode[PC].A], Text[Position]) then
+          Result := not Result;
+        if R.FCode[PC].B = 1 then
+          Result := not Result;
+      end;
+  else
+    { xroBehind: the alternatives follow, each as its sets and xroMatch }
+    Result := False;
+    Last := PC + R.FCode[PC].A;
+    I := PC + 1;
+    while not Result and (I < Last) do
+    begin
+      N := I;
+      while R.FCode[N].Op = xroSet do
+        Inc(N);
+      if N - I <= Position then
+      begin
+        Dec(Position, N - I);
+        Result := True;
+        while Result and (I < N) do
+        begin
+          Result := SetContains(R.FSets[R.FCode[I].A], Text[Position]);
+          Inc(Position);
+          Inc(I);
+        end;
+        Inc(Position, N - I);
+      end;
+      I := N + 1;
+    end;
+    if R.FCode[PC].B = 1 then
+      Result := not Result;
+  end;
 end;
 
 { Follows the jumps, splits, saves and assertions from PC and adds the
@@ -906,6 +1101,12 @@ begin
         { A = 1: multi-line, also before an LF }
         if (Position = Length(Text)) or ((Code[PC].A = 1) and (Text[Position] = CharLf)) then
           Push(State, PC + 1, Captures, Ctx);
+      xroLineEnd, xroWord:
+        if AssertionHolds(R, PC, Text, Position) then
+          Push(State, PC + 1, Captures, Ctx);
+      xroBehind:
+        if AssertionHolds(R, PC, Text, Position) then
+          Push(State, PC + Code[PC].A, Captures, Ctx);
     else
       { xroSet, xroMatch: wait for the next step }
       if List.Count = Length(List.Items) then
@@ -978,7 +1179,7 @@ begin
 end;
 
 { ---------------------------------------------------------------------- }
-{ Backtracking matcher (patterns with back-references)                   }
+{ Backtracking matcher (patterns with back-references or lookahead)      }
 { ---------------------------------------------------------------------- }
 
 { True if the input character C matches the character P of an earlier
@@ -1019,6 +1220,85 @@ begin
   Inc(State.TrailCount);
 end;
 
+{ xroBlindRef: whether the text of group Group, matched before, stands at
+  Position without regard to case, by the case variants of xrmXPath40;
+  Position is then behind it. }
+function BlindReference(var State: TVmState; Group: Integer; const Text: TLandrixXmlCodePoints;
+  var Position: Integer): Boolean;
+var
+  I, J, Start, Len, P, C: Integer;
+begin
+  Start := State.BtCaptures[2 * Group];
+  Len := State.BtCaptures[2 * Group + 1] - Start;
+  Result := True;
+  if (Start < 0) or (Len < 0) then
+    Exit;
+  Result := Position + Len <= Length(Text);
+  I := 0;
+  while Result and (I < Len) do
+  begin
+    P := Text[Start + I];
+    C := Text[Position + I];
+    if P <> C then
+    begin
+      Result := (P <> CapitalIWithDot) and (C <> CapitalIWithDot) and SameCaseBlind(P, C);
+      for J := 0 to High(MoreVariants) do
+        if (P = MoreVariants[J]) and (C = MoreVariants[J xor 1]) then
+          Result := True;
+    end;
+    Inc(I);
+  end;
+  Inc(State.Steps, I);
+  if Result then
+    Inc(Position, Len);
+end;
+
+{ xroLook: notes where the lookahead at PC started. }
+procedure EnterLook(var State: TVmState; PC, Position: Integer);
+begin
+  PushEntry(State, 4, State.Look, 0);
+  PushEntry(State, 3, PC, Position);
+  State.Look := State.TrailCount - 1;
+end;
+
+{ xroLookEnd: what the innermost lookahead looks for has matched. True for
+  a positive one: PC and Position are where the match goes on, its choice
+  points are gone (no other way to match it is tried) and its captures
+  stay. False for a negative one, after undoing what it did. }
+function LeaveLook(R: TLandrixXmlRegex; var State: TVmState; out PC, Position: Integer): Boolean;
+var
+  I, Start: Integer;
+begin
+  Start := State.Look;
+  PC := State.Trail[Start].A;
+  Position := State.Trail[Start].B;
+  State.Look := State.Trail[Start - 1].A;
+  Result := R.FCode[PC].B = 0;
+  Inc(State.Steps, State.TrailCount - Start);
+  if Result then
+  begin
+    { the loops need no undo: their heads note the position anew }
+    Inc(PC, R.FCode[PC].A);
+    I := Start + 1;
+    Dec(Start);
+    while I < State.TrailCount do
+    begin
+      if State.Trail[I].Kind = 1 then
+      begin
+        State.Trail[Start] := State.Trail[I];
+        Inc(Start);
+      end;
+      Inc(I);
+    end;
+    State.TrailCount := Start;
+    Exit;
+  end;
+  for I := State.TrailCount - 1 downto Start + 1 do
+    if State.Trail[I].Kind = 1 then
+      State.BtCaptures[State.Trail[I].A] := State.Trail[I].B;
+  State.TrailCount := Start - 1;
+end;
+
 { One attempt at Start, alternatives in priority order (the order the
   Pike VM keeps), so the result is the leftmost-first match. }
 function BacktrackAt(R: TLandrixXmlRegex; var State: TVmState; const Text: TLandrixXmlCodePoints;
@@ -1034,6 +1314,7 @@ begin
     State.BtCaptures[I] := -1;
   Inc(State.Steps, Length(State.BtCaptures));
   State.TrailCount := 0;
+  State.Look := -1;
   PC := 0;
   Position := Start;
   while True do
@@ -1124,6 +1405,35 @@ begin
           if Ok then
             Inc(PC);
         end;
+      xroLineEnd, xroWord:
+        begin
+          Ok := AssertionHolds(R, PC, Text, Position);
+          Inc(PC);
+        end;
+      xroBehind:
+        begin
+          Ok := AssertionHolds(R, PC, Text, Position);
+          { every character it may compare counts as a step }
+          Inc(State.Steps, R.FCode[PC].A);
+          Inc(PC, R.FCode[PC].A);
+        end;
+      xroLook:
+        begin
+          EnterLook(State, PC, Position);
+          Inc(PC);
+        end;
+      xroLookEnd:
+        Ok := LeaveLook(R, State, PC, Position);
+      xroAfterGroup:
+        begin
+          Ok := Position >= State.BtCaptures[2 * R.FCode[PC].A + 1];
+          Inc(PC);
+        end;
+      xroBlindRef:
+        begin
+          Ok := BlindReference(State, R.FCode[PC].A, Text, Position);
+          Inc(PC);
+        end;
     else
       { xroMatch }
       Result := True;
@@ -1135,10 +1445,23 @@ begin
       while (State.TrailCount > 0) and (State.Trail[State.TrailCount - 1].Kind <> 0) do
       begin
         Dec(State.TrailCount);
-        if State.Trail[State.TrailCount].Kind = 1 then
-          State.BtCaptures[State.Trail[State.TrailCount].A] := State.Trail[State.TrailCount].B
+        I := State.TrailCount;
+        case State.Trail[I].Kind of
+          1: State.BtCaptures[State.Trail[I].A] := State.Trail[I].B;
+          2: State.LoopPos[State.Trail[I].A] := State.Trail[I].B;
+          4: State.Look := State.Trail[I].A;
         else
-          State.LoopPos[State.Trail[State.TrailCount].A] := State.Trail[State.TrailCount].B;
+          { 3: nothing matches what the lookahead looks for; a negative one
+            holds: on behind it, as from a choice point }
+          G := State.Trail[I].A;
+          if R.FCode[G].B = 1 then
+          begin
+            State.Look := State.Trail[I - 1].A;
+            State.Trail[I - 1].Kind := 0;
+            State.Trail[I - 1].A := G + R.FCode[G].A;
+            State.Trail[I - 1].B := State.Trail[I].B;
+          end;
+        end;
       end;
       if State.TrailCount = 0 then
       begin
@@ -1162,7 +1485,7 @@ begin
   if Length(Text) > R.FMaxText then
     raise ELandrixXmlError.CreateCode(xecLimit, 'Regular expression quantifier too large for a string of ' +
       IntToStr(Length(Text)) + ' characters');
-  if not R.FHasBackRef then
+  if not R.FBacktracks then
   begin
     Result := RunVm(R, State, Text, StartPos, Search, Captures);
     Exit;
@@ -1191,20 +1514,23 @@ var
 begin
   Result := (Mode <> xrmXsd) or (Flags = '');
   for I := 1 to Length(Flags) do
-    if not ((Flags[I] in ['s', 'm', 'i', 'x']) or ((Flags[I] = 'q') and (Mode = xrmXPath))) then
+    if not ((Flags[I] in ['s', 'm', 'i', 'x']) or ((Flags[I] = 'q') and (Mode in [xrmXPath, xrmXPath40])) or
+      ((Flags[I] = 'c') and (Mode = xrmXPath40))) then
       Result := False;
 end;
 
 { Pattern without the white space (TAB, LF, CR, SPACE) outside character
   class expressions, for the flag x, as Saxon strips it before parsing:
-  also between a backslash and the character it escapes. }
-function StripWhiteSpace(const Pattern: TLandrixXmlCodePoints): TLandrixXmlCodePoints;
+  also between a backslash and the character it escapes. Comments (the
+  flag c, then Spaces says whether there is an x): also without what
+  stands between two "#", or a "#" and the end. }
+function StripPattern(const Pattern: TLandrixXmlCodePoints; Spaces, Comments: Boolean): TLandrixXmlCodePoints;
 var
   I, N, Depth: Integer;
 
   function IsSpace(C: Integer): Boolean;
   begin
-    Result := (C = CharTab) or (C = CharLf) or (C = CharCr) or (C = Ord(' '));
+    Result := Spaces and ((C = CharTab) or (C = CharLf) or (C = CharCr) or (C = Ord(' ')));
   end;
 
 begin
@@ -1217,6 +1543,14 @@ begin
   begin
     if (Depth = 0) and IsSpace(Pattern[I]) then
     begin
+      Inc(I);
+      Continue;
+    end;
+    if Comments and (Depth = 0) and (Pattern[I] = Ord('#')) then
+    begin
+      repeat
+        Inc(I);
+      until (I >= Length(Pattern)) or (Pattern[I] = Ord('#'));
       Inc(I);
       Continue;
     end;
@@ -1251,18 +1585,24 @@ var
   Captures: TLandrixXmlCodePoints;
   Count, I: Integer;
   Marks: Int64;
+  Spaces, Comments: Boolean;
   State: TVmState;
 begin
   inherited Create;
   FStackBase := @Body;
   FMaxText := MaxInt;
   FMode := Mode;
+  FWordSet := -1;
   FSource := Pattern;
   if not LandrixXmlRegexFlagsValid(Flags, Mode) then
     raise ELandrixXmlError.CreateCode(xecRegex, 'Invalid regular expression flags "' +
       LandrixXmlEscapeForMessage(Flags, 20) + '"');
+  Spaces := False;
+  Comments := False;
   for I := 1 to Length(Flags) do
     case Flags[I] of
+      'x': Spaces := True;
+      'c': Comments := True;
       's': FDotAll := True;
       'm': FMultiLine := True;
       'q': FLiteral := True;
@@ -1280,9 +1620,8 @@ begin
   end
   else
   begin
-    for I := 1 to Length(Flags) do
-      if Flags[I] = 'x' then
-        FPattern := StripWhiteSpace(FPattern);
+    if Spaces or Comments then
+      FPattern := StripPattern(FPattern, Spaces, Comments);
     FPos := 0;
     Body := ParseRegExp;
     if not AtEnd then
@@ -1326,7 +1665,7 @@ begin
   for I := 0 to Count - 1 do
   begin
     FMarkBase[I] := Integer(Marks);
-    if FHasBackRef or (FCode[I].Op in [xroSet, xroMatch]) then
+    if FBacktracks or (FCode[I].Op in [xroSet, xroMatch]) then
       Marks := Marks + 1
     else
       Marks := Marks + FLoopDepth[I] + 1;
@@ -1364,10 +1703,12 @@ end;
   difference: regex-class-case }
 function TLandrixXmlRegex.CharSet(Lo, Hi: Integer): TLandrixXmlRegexSet;
 begin
-  if FCaseless then
-    Result := SetWithCaseVariants(Lo, Hi)
+  if not FCaseless then
+    Result := SetRange(Lo, Hi)
+  else if FMode = xrmXPath40 then
+    Result := SetWithCaseVariants40(Lo, Hi)
   else
-    Result := SetRange(Lo, Hi);
+    Result := SetWithCaseVariants(Lo, Hi);
 end;
 
 function TLandrixXmlRegex.AtEnd: Boolean;
@@ -1548,7 +1889,15 @@ var
   Min, Max, Dummy1, Dummy2: Integer;
   Reluctant: Boolean;
 begin
+  FAssertion := False;
   Atom := ParseAtom;
+  if FAssertion then
+  begin
+    if ParseQuantity(Min, Max) then
+      Error('quantifier after an assertion');
+    Result := Atom;
+    Exit;
+  end;
   if not ParseQuantity(Min, Max) then
   begin
     Result := Atom;
@@ -1581,9 +1930,19 @@ begin
     Result := Repeated(Atom, Min, Max, Reluctant);
 end;
 
+const
+  { what a "(" starts (ParseGroupStart) }
+  GroupCapturing = 0;
+  GroupPlain = 1;
+  GroupAhead = 2;
+  GroupNotAhead = 3;
+  GroupBehind = 4;
+  GroupNotBehind = 5;
+
 function TLandrixXmlRegex.ParseAtom: TLandrixXmlRegexCode;
 var
-  C, Group, CodePoint, Count: Integer;
+  C, Group, CodePoint, Count, Kind: Integer;
+  Name: string;
   S: TLandrixXmlRegexSet;
 begin
   Result := nil;
@@ -1595,15 +1954,24 @@ begin
         Inc(FPos);
         Nest;
         Group := 0;
-        if Peek = Ord('?') then
+        Kind := GroupCapturing;
+        Name := '';
+        if (Peek = Ord('?')) or ((Peek = Ord('*')) and (FMode = xrmXPath40)) then
+          Kind := ParseGroupStart(Name);
+        if Kind = GroupPlain then
+          Result := ParseRegExp
+        else if Kind in [GroupBehind, GroupNotBehind] then
+          Result := ParseBehind(Kind = GroupNotBehind)
+        else if Kind <> GroupCapturing then
         begin
-          if (FMode = xrmXPath) and (PeekAt(1) = Ord(':')) then
-          begin
-            Inc(FPos, 2);
-            Result := ParseRegExp;
-          end
-          else
-            Error('"(?" is not allowed');
+          FBacktracks := True;
+          Inc(FLookDepth);
+          AppendInstr(Result, Count, xroLook, 0, Ord(Kind = GroupNotAhead));
+          AppendCode(Result, Count, ParseRegExp);
+          AppendInstr(Result, Count, xroLookEnd, 0, 0);
+          Result[0].A := Count;
+          SetLength(Result, Count);
+          Dec(FLookDepth);
         end
         else
         begin
@@ -1614,6 +1982,13 @@ begin
           SetLength(FGroupParent, Group + 1);
           FGroupParent[Group] := FOpenGroup;
           FOpenGroup := Group;
+          if FMode = xrmXPath40 then
+          begin
+            SetLength(FGroupNames, Group + 1);
+            FGroupNames[Group] := Name;
+            SetLength(FGroupInLook, Group + 1);
+            FGroupInLook[Group] := FLookDepth > 0;
+          end;
           AppendInstr(Result, Count, xroSave, 2 * Group, 0);
           AppendCode(Result, Count, ParseRegExp);
           FOpenGroup := FGroupParent[Group];
@@ -1625,6 +2000,7 @@ begin
         Inc(FPos);
         if Group > 0 then
           FGroupClosed[Group] := True;
+        FAssertion := (Kind <> GroupCapturing) and (Kind <> GroupPlain);
         Dec(FDepth);
       end;
     Ord('['):
@@ -1652,6 +2028,9 @@ begin
     Ord('\'):
       if (FMode <> xrmXsd) and (PeekAt(1) >= Ord('1')) and (PeekAt(1) <= Ord('9')) then
         Result := ParseBackReference
+      else if (FMode = xrmXPath40) and ((PeekAt(1) = Ord('b')) or (PeekAt(1) = Ord('B')) or
+        (PeekAt(1) = Ord('k'))) then
+        Result := ParseWordOrName
       else
       begin
         S := ParseEscape(CodePoint);
@@ -1667,11 +2046,16 @@ begin
     begin
       Inc(FPos);
       Result := Instr(xroStart, Ord(FMultiLine), 0);
+      FAssertion := FMode = xrmXPath40;
     end
     else if (FMode <> xrmXsd) and (C = Ord('$')) then
     begin
       Inc(FPos);
-      Result := Instr(xroEnd, Ord(FMultiLine), 0);
+      if FMultiLine and (FMode = xrmXPath40) then
+        Result := Instr(xroLineEnd, 0, 0)
+      else
+        Result := Instr(xroEnd, Ord(FMultiLine), 0);
+      FAssertion := FMode = xrmXPath40;
     end
     else
     begin
@@ -1679,6 +2063,149 @@ begin
       Result := Instr(xroSet, AddSet(CharSet(C, C)), 0);
     end;
   end;
+end;
+
+{ After "(", at a "?" or (xrmXPath40) "*": the kind of the group, FPos
+  behind what says so; Name of a named group. }
+function TLandrixXmlRegex.ParseGroupStart(out Name: string): Integer;
+const
+  Long: array[GroupAhead..GroupNotBehind] of string = ('*positive_lookahead:', '*negative_lookahead:',
+    '*positive_lookbehind:', '*negative_lookbehind:');
+  Short: array[GroupPlain..GroupNotBehind] of string = ('?:', '?=', '?!', '?<=', '?<!');
+var
+  I: Integer;
+
+  function Skip(const S: string): Boolean;
+  var
+    K: Integer;
+  begin
+    K := 1;
+    while (K <= Length(S)) and (PeekAt(K - 1) = Ord(S[K])) do
+      Inc(K);
+    Result := K > Length(S);
+    if Result then
+      Inc(FPos, Length(S));
+  end;
+
+begin
+  Name := '';
+  if FMode in [xrmXPath, xrmXPath40] then
+    if Skip(Short[GroupPlain]) then
+    begin
+      Result := GroupPlain;
+      Exit;
+    end;
+  if FMode = xrmXPath40 then
+  begin
+    for I := GroupAhead to GroupNotBehind do
+      if Skip(Short[I]) or Skip(Long[I]) then
+      begin
+        Result := I;
+        Exit;
+      end;
+    if Skip('?<') then
+    begin
+      Name := ParseName;
+      for I := 1 to FGroupCount do
+        if FGroupNames[I] = Name then
+          Error('two groups with the name ' + Name);
+      Inc(FNameCount);
+      if FNameCount > MaxNames then
+        RaiseTooLarge;
+      Result := GroupCapturing;
+      Exit;
+    end;
+  end;
+  if Peek = Ord('*') then
+    Error('"(*" is not allowed here')
+  else
+    Error('"(?" is not allowed');
+  Result := GroupPlain;
+end;
+
+{ A group name (an ASCII letter, then letters and digits) and the ">"
+  behind it. }
+function TLandrixXmlRegex.ParseName: string;
+var
+  C: Integer;
+begin
+  Result := '';
+  C := Peek;
+  while ((C >= Ord('A')) and (C <= Ord('Z'))) or ((C >= Ord('a')) and (C <= Ord('z'))) or
+    ((C >= Ord('0')) and (C <= Ord('9')) and (Result <> '')) do
+  begin
+    Result := Result + Char(C);
+    Inc(FPos);
+    C := Peek;
+  end;
+  if (Result = '') or (C <> Ord('>')) then
+    Error('a group name (letters and digits, a letter first) and ">" expected');
+  Inc(FPos);
+end;
+
+{ The alternatives of a lookbehind up to its ")", each a sequence of
+  single characters. }
+function TLandrixXmlRegex.ParseBehind(Negated: Boolean): TLandrixXmlRegexCode;
+var
+  Count, C: Integer;
+begin
+  Result := nil;
+  Count := 0;
+  AppendInstr(Result, Count, xroBehind, 0, Ord(Negated));
+  C := Peek;
+  while (C >= 0) and (C <> Ord(')')) do
+  begin
+    if C = Ord('|') then
+    begin
+      Inc(FPos);
+      AppendInstr(Result, Count, xroMatch, 0, 0);
+    end
+    else
+    begin
+      if C = Ord('\') then
+        case PeekAt(1) of
+          Ord('1')..Ord('9'), Ord('k'), Ord('b'), Ord('B'): C := -1;
+        end;
+      case C of
+        -1, Ord('('), Ord('?'), Ord('*'), Ord('+'), Ord('{'), Ord('^'), Ord('$'):
+          Error('a lookbehind may only contain single characters');
+      end;
+      AppendCode(Result, Count, ParseAtom);
+    end;
+    C := Peek;
+  end;
+  AppendInstr(Result, Count, xroMatch, 0, 0);
+  Result[0].A := Count;
+  SetLength(Result, Count);
+end;
+
+{ xrmXPath40: \b, \B or \k<name>. }
+function TLandrixXmlRegex.ParseWordOrName: TLandrixXmlRegexCode;
+var
+  C, Group: Integer;
+  Name: string;
+begin
+  C := PeekAt(1);
+  if C <> Ord('k') then
+  begin
+    Inc(FPos, 2);
+    if FWordSet < 0 then
+      FWordSet := AddSet(SetComplement(SetFromCategories(LandrixXmlCategoriesP + LandrixXmlCategoriesZ +
+        LandrixXmlCategoriesC)));
+    Result := Instr(xroWord, FWordSet, Ord(C = Ord('B')));
+    FAssertion := True;
+    Exit;
+  end;
+  if PeekAt(2) <> Ord('<') then
+    Error('"\k" must be followed by a group name in "<" and ">"');
+  Inc(FPos, 3);
+  Name := ParseName;
+  Group := FGroupCount;
+  while (Group > 0) and (FGroupNames[Group] <> Name) do
+    Dec(Group);
+  if Group = 0 then
+    Error('back-reference to the group ' + Name + ', which does not exist');
+  Result := BackReference(Group);
 end;
 
 { \N at FPos: the longest number not above the groups opened so far
@@ -1697,10 +2224,27 @@ begin
   end;
   if N > FGroupCount then
     Error('back-reference to group ' + IntToStr(N) + ', which does not exist');
-  if not FGroupClosed[N] then
-    Error('back-reference to group ' + IntToStr(N) + ' inside that group');
-  FHasBackRef := True;
-  Result := Instr(xroBackRef, N, Ord(FCaseless));
+  Result := BackReference(N);
+end;
+
+{ The code of a reference to Group, which must be closed already. }
+function TLandrixXmlRegex.BackReference(Group: Integer): TLandrixXmlRegexCode;
+var
+  Count: Integer;
+begin
+  if not FGroupClosed[Group] then
+    Error('back-reference to group ' + IntToStr(Group) + ' inside that group');
+  FBacktracks := True;
+  Result := nil;
+  Count := 0;
+  { a group in a lookahead may lie further on than the reference }
+  if (FMode = xrmXPath40) and FGroupInLook[Group] then
+    AppendInstr(Result, Count, xroAfterGroup, Group, 0);
+  if FCaseless and (FMode = xrmXPath40) then
+    AppendInstr(Result, Count, xroBlindRef, Group, 0)
+  else
+    AppendInstr(Result, Count, xroBackRef, Group, Ord(FCaseless));
+  SetLength(Result, Count);
 end;
 
 { An escape starting at '\'. CodePoint = the character for a single-character
@@ -1729,6 +2273,11 @@ begin
         CodePoint := C
       else
         Error('unknown escape "\$"');
+    Ord('#'):
+      if FMode = xrmXPath40 then
+        CodePoint := C
+      else
+        Error('unknown escape');
     Ord('s'), Ord('S'):
       begin
         S := nil;
@@ -1825,11 +2374,22 @@ begin
   if Name = 'Is' then
     Error('block name expected after \p{Is');
   Original := Name;
+  if (FMode = xrmXPath40) and (Pos('=', Name) > 0) then
+  begin
+    C := Pos('=', Name);
+    Name := Copy(Name, 1, C - 1);
+    if ((Name <> 'Script') and (Name <> 'Script_Extensions')) or
+      not FindScript(Copy(Original, C + 1, MaxInt), Name <> 'Script', Result) then
+      Error('unknown script or property ' + LandrixXmlEscapeForMessage(LandrixXmlStringToUtf8(Original), 60));
+    if Negated then
+      Result := SetComplement(Result);
+    Exit;
+  end;
   if Copy(Name, 1, 2) = 'Is' then
   begin
     { Saxon ignores spaces, underscores, tabs and line ends after "Is";
-      Xerces does not }
-    if FMode <> xrmXsd then
+      Xerces does not, and XPath 4.0 does not have it }
+    if FMode in [xrmXPath, xrmXPath20] then
       for C := Length(Name) downto 3 do
         if (Name[C] = ' ') or (Name[C] = '_') or (Name[C] = #9) or (Name[C] = #10) or (Name[C] = #13) then
           Delete(Name, C, 1);
@@ -1954,7 +2514,7 @@ begin
       { the end of the positive group is also before a subtraction "-[",
         as XML Schema 1.0 (F.1) says; xrmXsd keeps Xerces' reading, so
         "--[" is an error there (Xerces deviation: reF56) }
-      if (FMode <> xrmXPath) and (C = Ord('-')) and not First and (PeekAt(1) <> Ord(']')) and
+      if not (FMode in [xrmXPath, xrmXPath40]) and (C = Ord('-')) and not First and (PeekAt(1) <> Ord(']')) and
         not ((FMode = xrmXPath20) and (PeekAt(1) = Ord('-')) and (PeekAt(2) = Ord('['))) then
         Error('"-" must be escaped or stand at the start or end of a character class');
       Inc(FPos);
@@ -1964,7 +2524,7 @@ begin
     end;
     { XPath, as Saxon: an unescaped hyphen may only be followed by
       another one that starts a subtraction }
-    if (FMode = xrmXPath) and PlainHyphen and (Peek = Ord('-')) and (PeekAt(1) <> Ord('[')) then
+    if (FMode in [xrmXPath, xrmXPath40]) and PlainHyphen and (Peek = Ord('-')) and (PeekAt(1) <> Ord('[')) then
       Error('"-" cannot follow an unescaped "-"');
     { a following '-' starts a range unless ']' or '[' follows, or in
       the XPath modes "-[" (then it is a literal before a subtraction) }
@@ -2151,6 +2711,19 @@ begin
     Result := FGroupParent[Group]
   else
     Result := 0;
+end;
+
+function TLandrixXmlRegex.GroupName(Group: Integer): string;
+begin
+  if (Group >= 1) and (Group < Length(FGroupNames)) then
+    Result := FGroupNames[Group]
+  else
+    Result := '';
+end;
+
+function TLandrixXmlRegex.GroupInLookahead(Group: Integer): Boolean;
+begin
+  Result := (Group >= 1) and (Group < Length(FGroupInLook)) and FGroupInLook[Group];
 end;
 
 function TLandrixXmlRegex.Tokenize(const S: TLandrixXmlUtf8): TLandrixXmlUtf8Array;

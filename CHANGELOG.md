@@ -57,7 +57,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `xs:base64Binary` compare with each other. Typed values compare so in
   `min`, `max`, `sort`, `distinct-values`, `index-of`, `deep-equal` and
   the keys of maps; `compare` takes values of any type.
-- XPath 4.0 (`xppXPath40` only): 90 new functions, among them `slice`,
+- XPath 4.0 (`xppXPath40` only): 91 new functions, among them `slice`,
   `foot`, `trunk`, `items-at`, `replicate`, `characters`, `all-equal`,
   `duplicate-values`, `index-where`, `take-while`, `some`, `every`,
   `highest`, `lowest`, `partition`, `while-do`, `contains-subsequence`,
@@ -68,7 +68,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `build-dateTime`, `parts-of-dateTime`, `unix-dateTime`, `type-of`,
   `schema-type`, `parse-QName`, `in-scope-namespaces`, `unparsed-binary`,
   `generate-id` (outside of XSLT), `decode-from-uri`, `parse-uri`,
-  `build-uri` and `hash` (MD5, SHA-1, SHA-256, BLAKE3, CRC-32);
+  `build-uri`, `hash` (MD5, SHA-1, SHA-256, BLAKE3, CRC-32) and `regex`;
   the README has the full list.
 - XPath 4.0 (`xppXPath40` only): the new rules of functions that XPath 3.1
   has. `deep-equal` with a map of options and for function items; `round`
@@ -82,6 +82,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   durations times and
   divided by a number to the nearest nanosecond; predicates of several
   numbers (`$s[1 to 3]`).
+- XPath 4.0 (`xppXPath40` only): the new syntax of regular expressions:
+  lookahead and lookbehind, named groups (`(?<name>...)`, `\k<name>`,
+  `$<name>` in `replace`, the names in `analyze-string` and
+  `matching-segments`), `\b` and `\B`, comments (flag `c`), and scripts
+  (`\p{Script=Greek}`); a pattern with a lookahead runs with the step limit
+  of the back-references. `LandrixXmlRegex` has the mode `xrmXPath40` for
+  it: code with a `case` over `TLandrixXmlRegexMode`, or an array indexed by
+  it, needs a fourth entry.
 - XPath 4.0 (`xppXPath40` only): the parameters of Serialization 4.0 in
   `serialize` (`canonical`, `escape-solidus`, `json-lines`, `indent-unit`,
   `indent-attributes`, `line-ending`; not the csv method), NaN and infinity
@@ -92,7 +100,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   patterns of `format-integer`, the week in the month and military time zones.
 - New unit `LandrixXmlHash`, internal, used by `LandrixXmlXPathEval` for
   `fn:hash`.
-- `TLandrixXmlXPathFunctionId` has 90 more values, 335 in all: a `set of`
+- `TLandrixXmlXPathFunctionId` has 91 more values, 336 in all: a `set of`
   this type is no longer possible, and an array indexed by it needs their
   entries.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an

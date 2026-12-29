@@ -416,7 +416,9 @@ type
     { its array namespace }
     xfnArraySortBy, xfnArraySortWith,
     { of fn again: a node and a text resource; URIs and hashes }
-    xfnGenerateId, xfnUnparsedBinary, xfnDecodeFromUri, xfnParseUri, xfnBuildUri, xfnHash
+    xfnGenerateId, xfnUnparsedBinary, xfnDecodeFromUri, xfnParseUri, xfnBuildUri, xfnHash,
+    { regular expressions }
+    xfnRegex
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -1195,7 +1197,8 @@ const
     (Name: 'decode-from-uri'; Xs: False),
     (Name: 'parse-uri'; Xs: False),
     (Name: 'build-uri'; Xs: False),
-    (Name: 'hash'; Xs: False)
+    (Name: 'hash'; Xs: False),
+    (Name: 'regex'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }

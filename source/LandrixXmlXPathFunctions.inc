@@ -1288,6 +1288,11 @@ begin
       Language, Calendar, HasLanguage, HasCalendar, Xp40)));
 end;
 
+type
+  { XPath 4.0: the names of the groups and which of them are written in a
+    lookahead }
+  TRegexGroups = class(TLandrixXmlRegex);
+
 { fn:analyze-string: a new tree, owned by the evaluator, with the element
   fn:analyze-string-result; returns the element's node number. The groups
   of a match are nested by their positions, as Saxon does: at one
@@ -1295,7 +1300,7 @@ end;
   group before the groups written in it); a group that ends there is
   closed before a group starts that is not written in it, and a group
   that would reach beyond the open one is left out (a capture of an
-  earlier repetition). }
+  earlier repetition). XPath 4.0: the groups in lookaheads follow. }
 function TLandrixXmlXPathEvaluator.AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
 var
   Tree: TLandrixXmlXPathTree;
@@ -1355,6 +1360,13 @@ var
     end;
   end;
 
+  procedure Attributes(G: Integer);
+  begin
+    Tree.BuildAttribute('', '', 'nr', LandrixXmlStringToUtf8(IntToStr(G)));
+    if TRegexGroups(Re).GroupName(G) <> '' then
+      Tree.BuildAttribute('', '', 'name', LandrixXmlStringToUtf8(TRegexGroups(Re).GroupName(G)));
+  end;
+
   procedure OpenGroup(G: Integer);
   begin
     Done[G] := True;
@@ -1363,9 +1375,25 @@ var
       Exit;
     Flush(P);
     Element('group');
-    Tree.BuildAttribute('', '', 'nr', LandrixXmlStringToUtf8(IntToStr(G)));
+    Attributes(G);
     Stack[Depth] := G;
     Inc(Depth);
+  end;
+
+  { the groups in lookaheads that took part, in their order }
+  procedure LookaheadGroups;
+  var
+    G: Integer;
+  begin
+    for G := 1 to Re.GroupCount do
+      if TRegexGroups(Re).GroupInLookahead(G) and (Found[M + 2 * G] >= 0) then
+      begin
+        Element('lookahead-group');
+        Attributes(G);
+        Tree.BuildAttribute('', '', 'value', LandrixXmlCodePointsToUtf8(Text, Found[M + 2 * G], GroupEnd(G)));
+        Tree.BuildAttribute('', '', 'position', LandrixXmlStringToUtf8(IntToStr(Found[M + 2 * G] + 1)));
+        Tree.BuildEndElement;
+      end;
   end;
 
 begin
@@ -1398,7 +1426,7 @@ begin
       Run := Found[M];
       Depth := 0;
       for G := 1 to Re.GroupCount do
-        Done[G] := False;
+        Done[G] := TRegexGroups(Re).GroupInLookahead(G);
       { only the positions where a group starts or ends }
       P := Found[M];
       while True do
@@ -1440,6 +1468,7 @@ begin
         P := Next;
       end;
       Flush(Found[M + 1]);
+      LookaheadGroups;
       Tree.BuildEndElement;
       Last := Found[M + 1];
       Inc(M, Slots);

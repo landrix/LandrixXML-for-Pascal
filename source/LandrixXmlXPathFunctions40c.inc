@@ -1074,8 +1074,28 @@ end;
 
 { --- regular expressions --------------------------------------------------------- }
 
-{ Whether the replacement string S of fn:replace has no lone "\" or "$" }
-function ReplacementValid40(const S: TLandrixXmlUtf8): Boolean;
+{ The number of the group of Re whose name stands in S from I, a "<", to
+  the next ">"; I is then behind that. 0 if there is none. }
+function NamedGroup40(Re: TLandrixXmlRegex; const S: TLandrixXmlUtf8; var I: Integer): Integer;
+var
+  First: Integer;
+  Name: string;
+begin
+  First := I + 1;
+  while (I <= Length(S)) and (S[I] <> '>') do
+    Inc(I);
+  Name := LandrixXmlUtf8ToString(Copy(S, First, I - First));
+  Inc(I);
+  Result := Re.GroupCount;
+  if (I > Length(S) + 1) or (Name = '') then
+    Result := 0;
+  while (Result > 0) and (TRegexGroups(Re).GroupName(Result) <> Name) do
+    Dec(Result);
+end;
+
+{ Whether the replacement string S of fn:replace has no lone "\" or "$" and
+  only names of groups of Re }
+function ReplacementValid40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Boolean;
 var
   I: Integer;
 begin
@@ -1091,9 +1111,15 @@ begin
     end
     else if S[I] = '$' then
     begin
-      if (I = Length(S)) or not (S[I + 1] in ['0'..'9']) then
+      if (I = Length(S)) or not (S[I + 1] in ['0'..'9', '<']) then
         Exit;
       Inc(I);
+      if S[I] = '<' then
+      begin
+        if NamedGroup40(Re, S, I) = 0 then
+          Exit;
+        Continue;
+      end;
     end;
     Inc(I);
   end;
@@ -1110,6 +1136,7 @@ var
   Buffer: TLandrixXmlBuffer;
   M, Groups, Last: Integer;
   T: TLandrixXmlUtf8;
+  Keys: TLandrixXmlXPathItems;
 
   function Part(At: Integer): TLandrixXmlUtf8;
   begin
@@ -1129,7 +1156,7 @@ var
     try
       for G := 1 to Groups do
         if Found[M + 2 * G] >= 0 then
-          B.Add(IntegerItemOf(G), SingleSeq(StringItem(xikUntypedAtomic, Part(M + 2 * G))), False);
+          B.Add(Keys[G], SingleSeq(StringItem(xikUntypedAtomic, Part(M + 2 * G))), False);
       Map := B.Freeze;
     finally
       B.Free;
@@ -1158,9 +1185,13 @@ var
       end
       else if T[I] = '$' then
       begin
-        { the most digits that give the number of a group, or below 10 }
+        { a name, or the most digits that give the number of a group, or
+          below 10 }
         Inc(I);
         Group := 0;
+        if T[I] = '<' then
+          Group := NamedGroup40(Re, T, I)
+        else
         while (I <= Length(T)) and (T[I] in ['0'..'9']) do
         begin
           Digit := Ord(T[I]) - Ord('0');
@@ -1185,11 +1216,18 @@ begin
   if Replacement.Kind <> xikFunction then
   begin
     T := Replacement.Text;
-    if not Literal and not ReplacementValid40(T) then
+    if not Literal and not ReplacementValid40(T, Re) then
       Fail('FORX0004', 'replace(): the replacement string "' + LandrixXmlEscapeForMessage(T, 60) + '" is not valid');
   end;
   Text := nil;
   Groups := Re.GroupCount;
+  Keys := nil;
+  if Replacement.Kind = xikFunction then
+  begin
+    SetLength(Keys, Groups + 1);
+    for M := 1 to Groups do
+      Keys[M] := GroupKey40(Re, M);
+  end;
   Found := Re.Analyze(S, Text);
   Buffer := TLandrixXmlBuffer.Create;
   try
@@ -1237,6 +1275,51 @@ begin
   if (M < 0) or (Found[M] < Length(Text)) then
     LandrixXmlXPathAppend(Result, StringItem(xikString, LandrixXmlCodePointsToUtf8(Text, Last,
       Integer(Length(Text)))));
+end;
+
+{ fn:regex: the pattern, the flags and the functions that use them, each a
+  partial application of a function of XPath: its first argument, and
+  that of replace that is replaced with, are open }
+function TLandrixXmlXPathEvaluator.Regex40(const Pattern: TLandrixXmlUtf8;
+  const FlagsArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+const
+  Names: array[0..4] of string = ('matches', 'tokenize', 'replace', 'analyze-string', 'matching-segments');
+var
+  I, Arity: Integer;
+  Node: TLandrixXmlXPathAstNode;
+  Bound, Fields: TMapBuilder;
+  Item: TLandrixXmlXPathSequence;
+  Flags: TLandrixXmlUtf8;
+begin
+  Flags := '';
+  if FlagsArg.Count > 0 then
+    Flags := FlagsArg.Items[0].Text;
+  { a wrong pattern or flag is an error now }
+  Regex(Pattern, Flags);
+  Bound := nil;
+  Fields := TMapBuilder.Create(Self);
+  try
+    Bound := TMapBuilder.Create(Self);
+    Fields.Add(StringItem(xikString, 'pattern'), LandrixXmlXPathStringItem(Pattern), False);
+    Fields.Add(StringItem(xikString, 'flags'), LandrixXmlXPathStringItem(Flags), False);
+    for I := 0 to High(Names) do
+    begin
+      Arity := 3 + Ord(Names[I] = 'replace');
+      if not FExpr.LookupFunction(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(Names[I]), 'fn', Arity,
+        Node) then
+        Fail('XPST0017', 'unknown function ' + Names[I] + '#' + IntToStr(Arity));
+      Bound.Add(IntegerItemOf(2), LandrixXmlXPathStringItem(Pattern), False);
+      Bound.Add(IntegerItemOf(Arity), LandrixXmlXPathStringItem(Flags), False);
+      Item := PartialApply40(FunctionRefItem(Node, -1, 0, 0, LandrixXmlXPathEmpty), Bound.Freeze);
+      { one string, never the empty sequence }
+      ItemFunction(Item.Items[0]).Signature.Params[0] := ParsedType('xs:string');
+      Fields.Add(StringItem(xikString, LandrixXmlStringToUtf8(Names[I])), Item, False);
+    end;
+    Result := SingleSeq(Fields.Freeze);
+  finally
+    Bound.Free;
+    Fields.Free;
+  end;
 end;
 
 { --- fn:path -------------------------------------------------------------------- }

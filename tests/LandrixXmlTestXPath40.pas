@@ -2301,6 +2301,92 @@ end;
 
 { The functions after xfnXsENTITIES exist in xppXPath40 only: in static
   calls, as references and for function-lookup }
+{ The functions that use regular expressions with the constructs of
+  XPath 4.0, and fn:regex. }
+procedure TestRegex40;
+const
+  { the lookahead groups of a match behind its other content }
+  Outline = 'function($r) { string-join($r/*/(name() || "(" || string-join(node()/(name() || @nr || @name || ":" || .), ' +
+    '"|") || ")" || string-join(*[name() = "lookahead-group"]/(@nr || @name || "=" || @value || "@" || @position))), ' +
+    '" ") }';
+var
+  P: TLandrixXmlXPathProfile;
+begin
+  CheckCases([
+    'string(matches("ab", "a(?=b)"))', 'true',
+    'string(matches("ab", "a(?!b)"))', 'false',
+    'string(matches("abcabc", "(?<x>abc)\k<x>"))', 'true',
+    'string(matches("ab", "a#c#b", "c"))', 'true',
+    'matches("ab", "a(?=")', 'error FORX0002',
+    'matches("ab", "^*")', 'error FORX0002',
+    'matches("ab", "a", "C")', 'error FORX0001',
+    'matches("ab", string-join((1 to 1001) ! ("(?<n" || . || ">)")))', 'error FOER0000',
+    'matches(string-join((1 to 40) ! "a"), "^(?=(a+)+b)")', 'error FOER0000',
+    { replace }
+    'replace("abcd!", "[a-z](?=.*(.)$)", "$0$1")', 'a!b!c!d!!',
+    'replace("In the word", "\b", "|")', '|In| |the| |word|',
+    'replace("2026-06-25", "(?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})", "$<d>/$<m>/$<y>$1")', '25/06/20262026',
+    'replace("ab", "(?<x>a)|(?<y>b)", "[$<x>$<y>$2]")', '[a][bb]',
+    'replace("a", "(?<x>a)", "\$<x>$<x>\\$<x>")', '$<x>a\a',
+    'replace("a", "(?<x>a)", "$<x>", "q")', 'a',
+    'replace("(?<x>a)", "(?<x>a)", "$<x>", "q")', '$<x>',
+    'replace("a", "(?<x>a)", "$<y>")', 'error FORX0004',
+    'replace("a", "(?<x>a)", "$<x")', 'error FORX0004',
+    'replace("a", "(?<x>a)", "$<>")', 'error FORX0004',
+    'replace("a", "(a)", "$<1>")', 'error FORX0004',
+    'replace("b", "(?<x>a)", "$<y>")', 'error FORX0004',
+    'replace("42 plus 7", "(?<a>\d+) plus (?<b>\d+)", function($s, $g) { $g?a + $g?b })', '49',
+    'replace("ab", "(?<x>a)(b)(c)?", function($s, $g) { string-join(map:keys($g), ",") })', 'x,2',
+    { the keys are known before the first call, which uses the evaluator }
+    'replace("aa", "(?<x>a)", function($s, $g) { string(count((1 to 1100)[matches("x", "x" || .)])) || $g?x })', '0a0a',
+    { tokenize and matching-segments }
+    'string-join(tokenize("a,b,c", "(?<=,)"), "|")', 'a,|b,|c',
+    'string-join(tokenize("Do not eat", "\b"), "|")', 'Do| |not| |eat',
+    'string-join(matching-segments("ab1", "(?<l>[a-z]+)(?=(\d))") ! (map:keys(?groups), ?groups?*?nr, ' +
+      '?groups?*!count(?name), ?groups?*?value, ?groups?*?position, ?substring), " ")', 'l 2 1 2 1 0 ab 1 1 3 ab',
+    'string(matching-segments("a", "(?<l>a)")?groups?l?name instance of xs:string)', 'true',
+    { analyze-string }
+    Outline + '(analyze-string("Chapter 5", "(Chapter|Part)(?=\s+([0-9]+))"))',
+      'match(group1:Chapter|lookahead-group2:)2=5@9 non-match(: 5)',
+    Outline + '(analyze-string("we go", "\b(?=(?<w>\w+))"))',
+      'match(lookahead-group1w:)1w=we@1 non-match(:we ) match(lookahead-group1w:)1w=go@4 non-match(:go)',
+    Outline + '(analyze-string("ab", "(?<x>a)((?=(c)|(b)).)"))',
+      'match(group1x:a|group2:b|lookahead-group4:)4=b@2',
+    { a group in a lookahead does not take the place of another }
+    Outline + '(analyze-string("ab", "(?=(ab))(a)(b)"))', 'match(group2:a|group3:b|lookahead-group1:)1=ab@1',
+    'string(analyze-string("ab", "(?=(b|a))(?<n>a)")/*[1]/*[1]/@name)', 'n',
+    { regex }
+    'string-join(map:keys(regex("a")), " ")',
+      'pattern flags matches tokenize replace analyze-string matching-segments',
+    'regex("a", "i")?flags || regex("b", ())?flags || regex("c")?pattern', 'ic',
+    'string-join(("alpha", "beta")[regex("^a.*a$")?matches(.)])', 'alpha',
+    'regex("A", "i")?replace("banana", "o")', 'bonono',
+    'regex("a")?replace("banana", ())', 'bnn',
+    'regex("(?<n>[0-9]+)")?replace("Chapter 9", function($m, $g) { $g?n + 1 })', 'Chapter 10',
+    'string-join(regex(" ")?tokenize("a b c"), "|")', 'a|b|c',
+    'string(count(regex("a(?=(.))")?matching-segments("banana")))', '2',
+    'string(regex("a")?analyze-string("banana") => count())', '1',
+    'string-join(for-each(("ab", "c"), regex("b")?matches) ! string(.), " ")', 'true false',
+    'string(function-arity(regex("b")?replace))', '2',
+    'string(regex("b")?matches instance of function(xs:string) as xs:boolean)', 'true',
+    'string(regex("b")?matches instance of function(xs:string?) as xs:boolean)', 'false',
+    'regex("a")?matches(())', 'error XPTY0004',
+    'regex("a")?matches("a", "b")', 'error XPTY0004',
+    'regex("a")?replace((), "b")', 'error XPTY0004',
+    'regex(())', 'error XPTY0004',
+    'regex("(")', 'error FORX0002',
+    'regex("a", "z")', 'error FORX0001',
+    'regex(pattern := "a", flags := "q")?flags', 'q']);
+  { the older profiles }
+  for P := xppXPath20 to xppSaxon do
+  begin
+    CheckEqualsStr('error FORX0002', Run('matches("ab", "a(?=b)")', P), 'a lookahead');
+    CheckEqualsStr('error FORX0001', Run('matches("ab", "a", "c")', P), 'the flag c');
+    CheckEqualsStr('error FORX0004', Run('replace("ab", "(a)", "$<x>")', P), 'a name in replace');
+    CheckEqualsStr('true', Run('string(matches("ab", "^?a"))', P), 'a quantifier after ^');
+  end;
+end;
+
 procedure TestNewFunctionProfiles;
 var
   Id: TLandrixXmlXPathFunctionId;
@@ -2544,6 +2630,7 @@ begin
   RegisterTest('XPath40.GenerateId', TestGenerateId40);
   RegisterTest('XPath40.Uris', TestUris40);
   RegisterTest('XPath40.Hash', TestHash40);
+  RegisterTest('XPath40.Regex', TestRegex40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
   RegisterTest('XPath40.RecordTypes', TestRecordTypes);
   RegisterTest('XPath40.RecordConversions', TestRecordConversions);

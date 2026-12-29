@@ -815,9 +815,296 @@ begin
   end;
 end;
 
+{ The matches of Pattern in S in the mode of XPath 4.0: per match the
+  positions (from 0) of its start and end and of those of its groups, "-"
+  for a group that took no part; matches apart by ";". }
+function Found40(const Pattern, Flags, S: string): string;
+var
+  R: TLandrixXmlRegex;
+  Text, Found: TLandrixXmlCodePoints;
+  I: Integer;
+begin
+  Result := '';
+  Text := nil;
+  Found := nil;
+  R := nil;
+  try
+    try
+      R := TLandrixXmlRegex.Create(U(Pattern), xrmXPath40, U(Flags));
+      Found := R.Analyze(U(S), Text);
+      for I := 0 to Integer(Length(Found)) div 2 - 1 do
+      begin
+        if I > 0 then
+          if I mod (R.GroupCount + 1) = 0 then
+            Result := Result + '; '
+          else
+            Result := Result + ' ';
+        if Found[2 * I] < 0 then
+          Result := Result + '-'
+        else
+          Result := Result + IntToStr(Found[2 * I]) + ',' + IntToStr(Found[2 * I + 1]);
+      end;
+    except
+      on E: ELandrixXmlError do
+        if E.Code = xecRegex then
+          Result := 'invalid'
+        else if E.Code = xecLimit then
+          Result := 'limit'
+        else
+          Result := E.Message;
+    end;
+  finally
+    R.Free;
+  end;
+end;
+
+{ Pattern, flags, text and what Found40 gives }
+procedure CheckFound(const Cases: array of string);
+var
+  I: Integer;
+begin
+  I := 0;
+  while I < High(Cases) do
+  begin
+    CheckEqualsStr(Cases[I + 3], Found40(Cases[I], Cases[I + 1], Cases[I + 2]),
+      Cases[I] + ' (' + Cases[I + 1] + ') in "' + Cases[I + 2] + '"');
+    Inc(I, 4);
+  end;
+end;
+
+{ The syntax the draft of XPath 4.0 adds (section 6.1). }
+procedure TestXPath40Syntax;
+const
+  { only in XPath 4.0, and what is no longer allowed there }
+  New: array[0..12] of string = ('a(?=b)', 'a(?!b)', '(?<=a)b', '(?<!a)b', '(*positive_lookahead:a)',
+    '(*negative_lookahead:a)', '(*positive_lookbehind:a)', '(*negative_lookbehind:a)', '(?<n>a)', '\bab', '\Bb', '\#',
+    '\p{Script=Latin}');
+  Old: array[0..4] of string = ('^*a', 'b$?', '(^)*a|^{2}', '\p{IsBasic_Latin}', '\p{IsBasic Latin}');
+  Invalid: array[0..41] of string = ('(?=a)*', '(?!a)+', '(?<=a)?', '(?<!a){2}', '\b*', '\B?', '^??', '(?=a', '(?=a))',
+    '(?a)', '(?', '(?<=', '(*', '(*a)', '(*positive_lookahead)', '(* positive_lookahead:a)', '(*Positive_lookahead:a)',
+    '(?<>a)', '(?<1a>a)', '(?<a-b>a)', '(?<a_b>a)', '(?<a', '(?<a>x)(?<a>y)', '\k<a>', '(?<a>x)\k<b>', '(?<a>x)\ka',
+    '(?<a>x\k<a>)', '(?<a>x)\k<a', '(?<a>x)[\k<a>]', '[\b]', '[\B]', '(?<=(a))', '(?<=a*)', '(?<=a{2})', '(?<=^a)',
+    '(?<=a$)', '(?<=\bb)', '(a)(?<=\1)', '(?<n>a)(?<=\k<n>)', '(?<=(?=a))', '\p{Script=latin}', '\p{script=Latin}');
+var
+  I: Integer;
+begin
+  for I := 0 to High(New) do
+  begin
+    CheckError(New[I], xrmXPath, xecRegex, New[I] + ' in XPath 3.1');
+    CheckError(New[I], xrmXPath20, xecRegex, New[I] + ' in XPath 2.0');
+    CheckError(New[I], xrmXsd, xecRegex, New[I] + ' in XSD');
+    FlagMatches(New[I], '', 'ab', xrmXPath40);
+  end;
+  for I := 0 to High(Old) do
+  begin
+    CheckError(Old[I], xrmXPath40, xecRegex, Old[I] + ' in XPath 4.0');
+    FlagMatches(Old[I], '', 'ab', xrmXPath);
+  end;
+  for I := 0 to High(Invalid) do
+    CheckError(Invalid[I], xrmXPath40, xecRegex, Invalid[I]);
+  { a parenthesis is no assertion, and what follows an old construct stays }
+  CheckFound(['(?:^)*a', '', 'aa', '0,1; 1,2',
+    '(\b)?a', '', 'aa', '0,1 0,0; 1,2 -',
+    '(?:a|b){2}?c', '', 'abc', '0,3',
+    '[a-c-[b]-]', '', 'a', 'invalid',
+    '[\w-.]+', '', 'a-b.c', '0,5',
+    '[\#a]+\#', '', 'a##', '0,3']);
+  { lookahead: nothing is consumed, the first way to match decides }
+  CheckFound(['a(?=b)', '', 'acab', '2,3',
+    'a(?!b)', '', 'abac', '2,3',
+    'a(*positive_lookahead:b)', '', 'acab', '2,3',
+    'a(*negative_lookahead:b)', '', 'abac', '2,3',
+    '(?=)a(?!)', '', 'a', '',
+    'a*(?=x)', '', 'aaax', '0,3; 3,3',
+    '(?=(a|ab))(?:\1c|abd)', '', 'abc', '',
+    '(?=(a|ab))abc', '', 'abc', '0,3 0,1',
+    '(?=(a+))a*b\1', '', 'baaabac', '3,6 3,4',
+    '(?!(a)b)a(c)', '', 'abac', '2,4 - 3,4',
+    '(?=(?!(a)b)(a))a', '', 'abac', '2,3 - 2,3',
+    '(?!(?!(a)b))a', '', 'abac', '0,1 -',
+    '(?:(?=(a)|(b))[ab])+', '', 'abc', '0,2 0,1 1,2',
+    '(?:(?=(a))a|(?=(b))b)*?c', '', 'abc', '0,3 0,1 1,2',
+    '(?=(a)b)ac|ab', '', 'ab', '0,2 -',
+    '(?=(?=(a))(ab))a', '', 'ab', '0,1 0,1 0,2']);
+  { a reference to a group in a lookahead matches behind it only }
+  CheckFound(['(?=a*(b))a\1', '', 'ab', '',
+    '(?=a*(b))ab\1', '', 'abb', '0,3 1,2',
+    '(?=(?<x>a))a\k<x>', '', 'aa', '0,2 0,1',
+    '(?=(a)|b)[ab]\1', '', 'bxaa', '0,1 -; 2,4 2,3',
+    '(?=(a)\1)a', '', 'baa', '1,2 1,2']);
+  { lookbehind }
+  CheckFound(['(?<=a)b', '', 'babb', '2,3',
+    '(?<!a)b', '', 'babb', '0,1; 3,4',
+    '(*positive_lookbehind:a)b', '', 'babb', '2,3',
+    '(*negative_lookbehind:a)b', '', 'babb', '0,1; 3,4',
+    '(?<=ab|c|)x', '', 'x', '0,1',
+    '(?<=ab|c)x', '', 'xaxabxcx', '5,6; 7,8',
+    '(?<!ab|c)x', '', 'xaxabxcx', '0,1; 2,3',
+    '(?<=[^a-c].\s)x', '', 'da xaa x', '3,4',
+    '(?<=,)', '', 'a,b,', '2,2; 4,4',
+    '(?<=A)b', 'i', 'ab', '1,2',
+    '(?=b)(?<=a)b', '', 'bab', '2,3',
+    '(?=.(?<=a)(b))', '', 'cbab', '2,2 3,4']);
+  { word boundaries: "_" is no character of \w, "+" is }
+  CheckFound(['\b', '', 'ab c', '0,0; 2,2; 3,3; 4,4',
+    '\B', '', 'ab c', '1,1',
+    '\b', '', '', '',
+    '\B', '', '', '0,0',
+    '\B', '', ' ', '0,0; 1,1',
+    '\b.', '', 'a_+-', '0,1; 1,2; 2,3; 3,4',
+    '(a)\b\1?', '', 'aa a', '1,2 1,2; 3,4 3,4']);
+  { named groups keep their numbers }
+  CheckFound(['(?<y>\d+)-(\d+)-(?<D2>\d+)\2', '', '1-2-32', '0,6 0,1 2,3 4,5',
+    '(?<q>[xy]).*\k<q>', '', 'axbyxc', '1,5 1,2',
+    '(?<q>[xy]).*\k<q>', 'i', 'axbyXc', '1,5 1,2']);
+  { $ with the flag m: no line after a final newline }
+  CheckFound(['$', 'm', 'a'#10'b', '1,1; 3,3',
+    '$', 'm', 'a'#10, '1,1',
+    '\n$', 'm', 'a'#10, '',
+    '$', 'm', '', '0,0',
+    '^$', 'm', 'a'#10, '',
+    '$', '', 'a'#10, '2,2']);
+end;
+
+{ The flag c and the scripts and case variants of XPath 4.0. }
+procedure TestXPath40Flags;
+var
+  R: TLandrixXmlRegex;
+
+  { whether Pattern (flag i) matches the UTF-8 characters A and then B }
+  function Folds(const Pattern: TLandrixXmlUtf8; const A, B: array of Byte): Boolean;
+  var
+    F: TLandrixXmlRegex;
+  begin
+    F := TLandrixXmlRegex.Create(U('^') + Pattern + U('$'), xrmXPath40, U('i'));
+    try
+      Result := F.Matches(Utf8Bytes(A) + Utf8Bytes(B));
+    finally
+      F.Free;
+    end;
+  end;
+
+  { whether the character C is in the class of the category escape Name }
+  function Has(const Name: string; const C: array of Byte): Boolean;
+  begin
+    FreeAndNil(R);
+    R := TLandrixXmlRegex.Create(U('^' + Name + '$'), xrmXPath40);
+    Result := R.Matches(Utf8Bytes(C));
+  end;
+
+begin
+  CheckFlagError('c', xrmXPath, 'c in XPath 3.1');
+  CheckFlagError('c', xrmXPath20, 'c in XPath 2.0');
+  Check(LandrixXmlRegexFlagsValid(U('smixqcc'), xrmXPath40), 'the flags of XPath 4.0');
+  CheckFlagError('C', xrmXPath40, 'an upper-case letter');
+  CheckFound(['(a#one#)(b#two#)', 'c', 'ab', '0,2 0,1 1,2',
+    'a#to the end (', 'c', 'ab', '0,1',
+    'a\#b#(#', 'c', 'a#b', '0,3',
+    'a[#b]#[#c', 'c', 'a#c', '0,3',
+    'a#\#b', 'c', 'ab', '0,2',
+    'a # b # c', 'cx', 'ac', '0,2',
+    'a#b#c', '', 'a#b#c', '0,5',
+    'a#b#', 'cq', 'ab a#b#', '3,7']);
+  Check(FlagMatches('a#', '', 'a#', xrmXPath), 'a # in XPath 3.1');
+  R := nil;
+  try
+    { U+1F00 is Greek, but in the block Greek Extended; U+3001 is Common
+      with script extensions; U+0342 is Inherited, with the extension Greek;
+      U+0378 is unassigned }
+    Check(Has('\p{Script=Greek}', [$E1, $BC, $80]), 'Greek');
+    Check(Has('\p{Script=Grek}', [$E1, $BC, $80]), 'the alias Grek');
+    Check(not Has('\P{Script=Grek}', [$E1, $BC, $80]), 'not Greek');
+    Check(not Has('\p{IsGreek}', [$E1, $BC, $80]), 'the block');
+    Check(Has('\p{Script_Extensions=Hani}', [$E3, $80, $81]), 'the extension Han');
+    Check(not Has('\p{Script=Hani}', [$E3, $80, $81]), 'the script Han');
+    Check(Has('\p{Script=Common}', [$E3, $80, $81]), 'Common');
+    Check(not Has('\p{Script_Extensions=Common}', [$E3, $80, $81]), 'no longer Common');
+    Check(Has('[\P{Script_Extensions=Zyyy}]', [$E3, $80, $81]), 'negated, in a class');
+    Check(Has('\p{Script=Inherited}', [$CD, $82]), 'Inherited');
+    Check(Has('\p{Script_Extensions=Grek}', [$CD, $82]), 'the extension Greek');
+    Check(not Has('\p{Script=Grek}', [$CD, $82]), 'not the script Greek');
+    Check(Has('\p{Script=Unknown}', [$CD, $B8]), 'an unassigned character');
+    Check(Has('\p{Script_Extensions=Zzzz}', [$CD, $B8]), 'also by the extensions');
+    Check(not Has('\p{Script=Zzzz}', [Ord('a')]), 'a is assigned');
+    Check(Has('\P{Script=Katakana_Or_Hiragana}', [Ord('a')]), 'a script without characters');
+  finally
+    R.Free;
+  end;
+  { the characters with one lower-case or upper-case form: U+1E9E and
+    U+00DF, U+FB05 and U+FB06, U+212A and k; not U+0130 and i }
+  Check(Folds(U('(.)\1'), [$C3, $9F], [$E1, $BA, $9E]), 'the sharp s in a reference');
+  Check(Folds(Utf8Bytes([$C3, $9F, Ord('+')]), [$C3, $9F], [$E1, $BA, $9E]), 'the sharp s');
+  Check(Folds(U('(.)\1'), [$EF, $AC, $85], [$EF, $AC, $86]), 'the ligatures st');
+  Check(Folds(U('k+'), [$E2, $84, $AA], [Ord('K')]), 'the kelvin sign');
+  Check(not Folds(U('i+'), [$C4, $B0], [Ord('i')]), 'the I with a dot');
+  Check(not Folds(U('(.)\1'), [$C4, $B0], [Ord('i')]), 'the I with a dot in a reference');
+  Check(not Folds(U('[a-z]+'), [$C4, $B0], [Ord('i')]), 'the I with a dot in a range');
+end;
+
+{ The limits hold for the new constructs: an answer or xecLimit, on the
+  default stack of the main thread. }
+procedure TestXPath40Limits;
+var
+  S: string;
+  I: Integer;
+  Started: TDateTime;
+
+  function Repeat40(const Part: string; Count: Integer): string;
+  var
+    K: Integer;
+  begin
+    Result := '';
+    for K := 1 to Count do
+      Result := Result + Part;
+  end;
+
+begin
+  Started := Now;
+  { exponential, in a lookahead and around one }
+  CheckEqualsStr('limit', Found40('^(?=(a+)+b)', '', StringOfChar('a', 40)), 'nested quantifiers in a lookahead');
+  CheckEqualsStr('limit', Found40('^(?:(?=a)a+)+b', '', StringOfChar('a', 40)), 'nested quantifiers around one');
+  CheckEqualsStr('limit', Found40('^(?!(a|a)*b)', '', StringOfChar('a', 40)), 'in a negative lookahead');
+  { quadratic: an answer for a short text }
+  CheckEqualsStr('', Found40('(?=.*x)', '', StringOfChar('a', 1000)), 'a search to the end from every place');
+  CheckEqualsStr('limit', Found40('(?=.*x)', '', StringOfChar('a', 20000)), 'the same in a long text');
+  { linear: a long text needs few steps }
+  CheckEqualsStr('100000,100001', Found40('a(?=b)', '', StringOfChar('a', 100001) + 'b'), 'a long text');
+  CheckEqualsStr('0,200000 0,100000', Found40('^(?=(a+)b)(?:a|b)*$', '',
+    StringOfChar('a', 100000) + StringOfChar('b', 100000)), 'a long lookahead');
+  { no lookahead: linear for every text, as ever }
+  CheckEqualsStr('', Found40('(?:(?<=a)a+\b)+c', '', StringOfChar('a', 100000)), 'without a lookahead');
+  { empty iterations end }
+  CheckFound(['(?:(?=a))*a', '', 'a', '0,1',
+    '(?:(?!b)|(?=a))+', '', 'a', '0,0; 1,1',
+    '(?=(a*)*)b', '', 'b', '0,1 0,0',
+    '(?:\b|(?<=a))*', '', 'a', '0,0; 1,1']);
+  { nesting: 50 levels everywhere, more only as the stack of the parser
+    allows, as for other groups }
+  S := Repeat40('(?=', 50) + 'a' + StringOfChar(')', 50);
+  CheckEqualsStr('0,1', Found40(S + 'a', '', 'ab'), '50 lookaheads in each other');
+  S := Repeat40('(?!', 50) + 'a' + StringOfChar(')', 50);
+  CheckEqualsStr('0,1', Found40(S + 'a', '', 'ab'), '50 negative ones');
+  S := Repeat40('(?=', 1001) + 'a' + StringOfChar(')', 1001);
+  CheckError(S, xrmXPath40, xecLimit, '1001 lookaheads in each other');
+  { the size of the program }
+  CheckError('(?:(?=a)a){30000}', xrmXPath40, xecLimit, 'many copies of a lookahead');
+  CheckError('(?:(?<=' + StringOfChar('a', 200) + ')a){1000}', xrmXPath40, xecLimit, 'many copies of a lookbehind');
+  CheckEqualsStr('0,3; 3,3; 4,4', Found40('(?:(?=a)a){0,15000}', '', 'aaab'), '15,000 lookaheads');
+  { names }
+  S := '';
+  for I := 1 to 1000 do
+    S := S + '(?<n' + IntToStr(I) + '>)';
+  FlagMatches(S, '', 'a', xrmXPath40);
+  CheckError(S + '(?<n0>)', xrmXPath40, xecLimit, 'more than 1000 names');
+  Check(Now - Started < 60 / (24 * 3600), 'the limits end a search in time');
+end;
+
 procedure Register;
 begin
   RegisterTest('Regex.GeneratedData', TestGeneratedData);
+  RegisterTest('Regex.XPath40Syntax', TestXPath40Syntax);
+  RegisterTest('Regex.XPath40Flags', TestXPath40Flags);
+  RegisterTest('Regex.XPath40Limits', TestXPath40Limits);
   RegisterTest('Regex.XsdDialect', TestXsdDialect);
   RegisterTest('Regex.XPath20Dialect', TestXPath20Dialect);
   RegisterTest('Regex.Blocks', TestBlocks);

@@ -69,7 +69,7 @@ Schematron and XSLT 3.0.
 | `LandrixXmlConvert` | `xs:*` value conversion |
 | `LandrixXmlDecimal` | exact `xs:decimal`/`xs:integer` arithmetic with Saxon-compatible division (first of the optional validation units; the units above do not use it) |
 | `LandrixXmlDouble` | `xs:double` and `xs:float` in software (IEEE 754 bit pattern, Saxon-compatible string value), optional validation unit |
-| `LandrixXmlRegex` | XSD and XPath regular expressions, linear-time matching (an XPath pattern with a back-reference is matched by backtracking, with a step limit), optional validation unit |
+| `LandrixXmlRegex` | XSD and XPath regular expressions, linear-time matching (an XPath pattern with a back-reference or, in XPath 4.0, a lookahead is matched by backtracking, with a step limit), optional validation unit |
 | `LandrixXmlUnicode` | Unicode 6.2.0 general categories, code point strings, optional validation unit |
 | `LandrixXmlNormalize` | Unicode normalization NFC, NFD, NFKC, NFKD and the exact check whether a text is normalized (Unicode 15.0.0), optional validation unit |
 | `LandrixXmlXsdTypes` | XML Schema simple types and facets, optional validation unit |
@@ -2416,6 +2416,15 @@ without such a comment and on a comment without an entry.
   class subtractions), so a pattern compiled at run
   time deep in a recursion still fits into the rest of the stack;
   `xecLimit`, FOER0000 in XPath.
+- **Regular expressions with a back-reference or a lookahead** (the
+  latter in `xppXPath40` only) may take 10,000,000 steps per call
+  (`xecLimit`, FOER0000 beyond); a search for a match of any other one
+  takes time linear in the text. The steps are
+  enough for a text of a million characters with `a(?=b)`, but only for
+  about 2,000 characters if the lookahead reads to the end of the text
+  from every place, as `(?=.*x)`; `^(?=.*x)` is tried once and has no such
+  problem. Nested quantifiers such as `(?=(a+)+b)` can reach the limit
+  with a few dozen characters.
 - **xs:decimal arithmetic** (XPath, XSLT, Schematron) refuses a
   multiplication, division, `idiv` or `mod` whose operands have more than
   about 400,000,000 as the product of their digit counts
@@ -2824,7 +2833,7 @@ Differences from Xerces, also on purpose:
   `schema-type`, `atomic-type-annotation`, `node-type-annotation`,
   `parse-QName`, `expanded-QName`, `message`, `in-scope-namespaces`,
   `location`, `system-properties`, `function-annotations`,
-  `decode-from-uri`, `parse-uri`, `build-uri` and `hash`;
+  `decode-from-uri`, `parse-uri`, `build-uri`, `hash` and `regex`;
   `array:empty`, `foot`, `trunk`, `slice`, `build`,
   `items`, `split`, `index-where`, `index-of`, `sort-by` and `sort-with`;
   `map:empty`, `entries`,
@@ -2842,8 +2851,10 @@ Differences from Xerces, also on purpose:
   the Unicode Collation Algorithm but the library has no such collation
   (`collation-available` says so) and does not check the types of the
   options (`{ 'numeric': 'yes' }` goes into the URI, as the test suite
-  expects; only an untyped value of a boolean option is converted), `matching-segments` has no named groups (nor do regular
-  expressions have lookahead or the flag `c`), `schema-type` knows the
+  expects; only an untyped value of a boolean option is converted), `regex` gives a plain map
+  (`pattern`, `flags` and the function items `matches`, `tokenize`,
+  `replace`, `analyze-string` and `matching-segments`), not the labeled
+  record `fn:compiled-regex-record` of the draft, `schema-type` knows the
   built-in types, `message` writes nothing (as `trace`), `location` and
   `function-annotations` are always empty, and `system-properties` tells
   about the library only. `parse-uri` and `build-uri` work on the string
@@ -2859,6 +2870,24 @@ Differences from Xerces, also on purpose:
   options is XPTY0004, but for an `xs:QName` with a namespace). For an
   empty first argument `parse-uri` and `hash` give the empty sequence and
   `decode-from-uri` a zero-length string.
+  Regular expressions have the syntax of the draft: lookahead `(?=...)`
+  and `(?!...)`, lookbehind `(?<=...)` and `(?<!...)` (alternatives of
+  one or more single-character items such as `ab` or `[a-z]\d`, without
+  groups and quantifiers), their long forms
+  such as `(*positive_lookahead:...)`, named groups `(?<name>...)` (at
+  most 1000) with `\k<name>`, the word boundaries `\b` and `\B`, `\#`,
+  comments (`#...#`, flag `c`) and `\p{Script=Greek}` and
+  `\p{Script_Extensions=Grek}` (Unicode 15.0; the categories such as
+  `\p{Lu}` stay those of Unicode 6.2 and the blocks those of Unicode 6.0,
+  as in `xppSaxon`). `replace` takes `$<name>`, its function and
+  `matching-segments` have the named groups under their names, and
+  `analyze-string` gives them the attribute `name` and writes a group in a
+  lookahead as a `lookahead-group`. With the flag `m`, `$` does not match
+  behind a final newline; with the flag `i`, characters are variants of
+  each other if their lower-case or their upper-case forms are equal (so
+  U+0130 no longer matches `i`); a quantifier after `^` or `$` and a
+  space or underscore in a block name are errors (FORX0002). XSLT has none
+  of this.
   Functions of XPath 3.1 with new rules:
   `deep-equal` takes a map of options (`ordered` for the order of the
   top-level items, `collation`,

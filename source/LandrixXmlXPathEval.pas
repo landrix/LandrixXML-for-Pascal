@@ -897,6 +897,7 @@ type
     function MakeRecord40(const Names: array of string; const Values: array of TLandrixXmlXPathSequence):
       TLandrixXmlXPathItem;
     function CollationUri40(const Options: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function Regex40(const Pattern: TLandrixXmlUtf8; const FlagsArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function MatchingSegments40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): TLandrixXmlXPathSequence;
     function CallStringFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
@@ -959,6 +960,7 @@ type
     function EvaluateFocus(Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
+    function RegexOf(const Pattern, Flags: TLandrixXmlUtf8; Mode: TLandrixXmlRegexMode): TLandrixXmlRegex;
     function AnalyzeString(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): Integer;
     function ParseXml(const S: TLandrixXmlUtf8; Fragment: Boolean): Integer;
     function KeepTree(Tree: TLandrixXmlXPathTree): Integer;
@@ -5665,30 +5667,37 @@ end;
 
 function TLandrixXmlXPathEvaluator.Regex(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
 begin
-  Result := CompiledRegex(Pattern, Flags, Xp20);
+  if Xp40 then
+    Result := RegexOf(Pattern, Flags, xrmXPath40)
+  else
+    Result := CompiledRegex(Pattern, Flags, Xp20);
+end;
+
+function TLandrixXmlXPathEvaluator.CompiledRegex(const Pattern, Flags: TLandrixXmlUtf8;
+  AsXPath20: Boolean): TLandrixXmlRegex;
+begin
+  { the dialect of the profile: XML Schema 1.0 character classes in XPath 2.0 }
+  if AsXPath20 then
+    Result := RegexOf(Pattern, Flags, xrmXPath20)
+  else
+    Result := RegexOf(Pattern, Flags, xrmXPath);
 end;
 
 const
   { compiled regular expressions kept per evaluator (a power of two) }
   RegexCacheSize = 1024;
 
-function TLandrixXmlXPathEvaluator.CompiledRegex(const Pattern, Flags: TLandrixXmlUtf8;
-  AsXPath20: Boolean): TLandrixXmlRegex;
+function TLandrixXmlXPathEvaluator.RegexOf(const Pattern, Flags: TLandrixXmlUtf8;
+  Mode: TLandrixXmlRegexMode): TLandrixXmlRegex;
 var
   Key: TLandrixXmlUtf8;
   I, Mask, Slot: Integer;
   Hash: Cardinal;
-  Mode: TLandrixXmlRegexMode;
 begin
-  { the dialect of the profile: XML Schema 1.0 character classes in XPath 2.0 }
-  if AsXPath20 then
-  begin
-    Mode := xrmXPath20;
-    Key := '2' + Flags + #0 + Pattern;
-  end
+  case Mode of
+    xrmXPath20: Key := '2' + Flags + #0 + Pattern;
+    xrmXPath40: Key := '4' + Flags + #0 + Pattern;
   else
-  begin
-    Mode := xrmXPath;
     Key := '3' + Flags + #0 + Pattern;
   end;
   Hash := LandrixXmlHashFinish(LandrixXmlHashBytes(PAnsiChar(Key), Length(Key), LandrixXmlHashSalt));
@@ -9448,7 +9457,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnHash:
+    xfnIdentity .. xfnRegex:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;

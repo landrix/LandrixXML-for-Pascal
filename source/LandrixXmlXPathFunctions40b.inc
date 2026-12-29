@@ -604,6 +604,18 @@ begin
   end;
 end;
 
+{ The key of group G of Re in a map of groups: its name, or its number }
+function GroupKey40(Re: TLandrixXmlRegex; G: Integer): TLandrixXmlXPathItem;
+var
+  Name: string;
+begin
+  Name := TRegexGroups(Re).GroupName(G);
+  if Name = '' then
+    Result := IntegerItemOf(G)
+  else
+    Result := StringItem(xikString, LandrixXmlStringToUtf8(Name));
+end;
+
 { fn:matching-segments: for each match of Re in S a map with its text and
   place and the groups that took part }
 function TLandrixXmlXPathEvaluator.MatchingSegments40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex):
@@ -611,6 +623,8 @@ function TLandrixXmlXPathEvaluator.MatchingSegments40(const S: TLandrixXmlUtf8; 
 var
   Text, Found: TLandrixXmlCodePoints;
   M, G: Integer;
+  Key: TLandrixXmlXPathItem;
+  Name: TLandrixXmlXPathSequence;
   Groups: TMapBuilder;
 
   function Part(At: Integer): TLandrixXmlXPathSequence;
@@ -634,8 +648,14 @@ begin
     begin
       for G := 1 to Re.GroupCount do
         if Found[M + 2 * G] >= 0 then
-          Groups.Add(IntegerItemOf(G), SingleSeq(MakeRecord40(['value', 'position', 'nr', 'name'],
-            [Part(M + 2 * G), Place(M + 2 * G), SingleSeq(IntegerItemOf(G)), LandrixXmlXPathEmpty])), False);
+        begin
+          Key := GroupKey40(Re, G);
+          Name := LandrixXmlXPathEmpty;
+          if Key.Kind = xikString then
+            Name := SingleSeq(Key);
+          Groups.Add(Key, SingleSeq(MakeRecord40(['value', 'position', 'nr', 'name'],
+            [Part(M + 2 * G), Place(M + 2 * G), SingleSeq(IntegerItemOf(G)), Name])), False);
+        end;
       LandrixXmlXPathAppend(Result, MakeRecord40(['substring', 'position', 'groups'],
         [Part(M), Place(M), SingleSeq(Groups.Freeze)]));
       Inc(M, 2 * (Re.GroupCount + 1));
