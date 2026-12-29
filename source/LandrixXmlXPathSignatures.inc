@@ -21,7 +21,7 @@
   catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }
 
 const
-  SignatureCount = 382;
+  SignatureCount = 412;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -790,10 +790,71 @@ const
     (Id: xfnArrayIndexWhere; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 545;
       ResultType: 'xs:integer*'; Properties: [xfpHigherOrder]),
     (Id: xfnArrayIndexOf; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 547;
-      ResultType: 'xs:integer*'; Properties: [xfpContextDependent])
+      ResultType: 'xs:integer*'; Properties: [xfpContextDependent]),
+    (Id: xfnGenerate; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 550;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnSortBy; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 552;
+      ResultType: 'item()*'; Properties: [xfpContextDependent]),
+    (Id: xfnSortWith; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 554;
+      ResultType: 'item()*'; Properties: [xfpHigherOrder]),
+    (Id: xfnChar; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 556;
+      ResultType: 'xs:string'; Properties: []),
+    (Id: xfnTrimSpace; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 557;
+      ResultType: 'xs:string'; Properties: []),
+    (Id: xfnPadString; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 559;
+      ResultType: 'xs:string'; Properties: []),
+    (Id: xfnCollation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 562;
+      ResultType: 'xs:string'; Properties: [xfpContextDependent]),
+    (Id: xfnCollationAvailable; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 563;
+      ResultType: 'xs:boolean'; Properties: [xfpContextDependent]),
+    (Id: xfnMatchingSegments; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 564;
+      ResultType: 'map(*)*'; Properties: []),
+    (Id: xfnParseInteger; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 567;
+      ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnDivideDecimals; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 569;
+      ResultType: 'map(*)'; Properties: []),
+    (Id: xfnBuildDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 572;
+      ResultType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      Properties: []),
+    (Id: xfnPartsOfDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 573;
+      ResultType: 'map(*)?'; Properties: []),
+    (Id: xfnUnixDateTime; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 574;
+      ResultType: 'xs:dateTimeStamp'; Properties: []),
+    (Id: xfnDaysInMonth; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 575;
+      ResultType: 'xs:integer?'; Properties: []),
+    (Id: xfnSeconds; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 576;
+      ResultType: 'xs:dayTimeDuration?'; Properties: []),
+    (Id: xfnDurationToSeconds; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 577;
+      ResultType: 'xs:decimal?'; Properties: []),
+    (Id: xfnTypeOf; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 578;
+      ResultType: 'xs:string'; Properties: []),
+    (Id: xfnSchemaType; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 579;
+      ResultType: 'map(*)?'; Properties: [xfpContextDependent]),
+    (Id: xfnAtomicTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 580;
+      ResultType: 'map(*)'; Properties: []),
+    (Id: xfnNodeTypeAnnotation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 581;
+      ResultType: 'map(*)'; Properties: []),
+    (Id: xfnParseQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 582;
+      ResultType: 'xs:QName?'; Properties: [xfpContextDependent]),
+    (Id: xfnExpandedQName; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 583;
+      ResultType: 'xs:string?'; Properties: []),
+    (Id: xfnMessage; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 584;
+      ResultType: 'empty-sequence()'; Properties: [xfpNondeterministic]),
+    (Id: xfnInScopeNamespaces; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 586;
+      ResultType: 'map((xs:NCName | enum('''')), xs:anyURI)'; Properties: []),
+    (Id: xfnLocation; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 587;
+      ResultType: 'map(*)?'; Properties: []),
+    (Id: xfnSystemProperties; Profiles: [xppXPath40]; Arity: 0; Variadic: False; FirstParam: 588;
+      ResultType: 'map(xs:QName, xs:anyAtomicType)'; Properties: []),
+    (Id: xfnFunctionAnnotations; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 588;
+      ResultType: 'map(xs:QName, xs:anyAtomicType*)*'; Properties: [xfpHigherOrder]),
+    (Id: xfnArraySortBy; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 589;
+      ResultType: 'array(*)'; Properties: [xfpContextDependent]),
+    (Id: xfnArraySortWith; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 591;
+      ResultType: 'array(*)'; Properties: [xfpHigherOrder])
   );
 
-  SignatureParamCount = 550;
+  SignatureParamCount = 593;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1350,7 +1411,52 @@ const
     (Name: 'predicate'; SequenceType: 'function(item()*, xs:integer) as xs:boolean?'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'target'; SequenceType: 'item()*'; ContextDefault: False),
-    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False)
+    (Name: 'collation'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'init'; SequenceType: 'item()'; ContextDefault: False),
+    (Name: 'step'; SequenceType: 'function(item(), xs:integer) as item()?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'keys'; SequenceType: 'map(*)*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'comparators'; SequenceType: '(function(item(), item()) as xs:integer)+'; ContextDefault: False),
+    (Name: 'value'; SequenceType: '(xs:string | xs:integer)'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:anyAtomicType?'; ContextDefault: False),
+    (Name: 'length'; SequenceType: 'xs:integer'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)'; ContextDefault: False),
+    (Name: 'collation'; SequenceType: 'xs:string'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'pattern'; SequenceType: 'xs:string'; ContextDefault: False),
+    (Name: 'flags'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'radix'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:decimal'; ContextDefault: False),
+    (Name: 'divisor'; SequenceType: 'xs:decimal'; ContextDefault: False),
+    (Name: 'precision'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'value';
+      SequenceType: '(xs:dateTime | xs:date | xs:time | xs:gYear | xs:gYearMonth | xs:gMonth | xs:gMonthDay | xs:gDay)?';
+      ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:integer?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: '(xs:dateTime | xs:date | xs:gYearMonth)?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:decimal?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:dayTimeDuration?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'name'; SequenceType: 'xs:QName'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:anyAtomicType'; ContextDefault: False),
+    (Name: 'node'; SequenceType: '(element() | attribute())'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:QName?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'label'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'element'; SequenceType: 'element()'; ContextDefault: False),
+    (Name: 'node'; SequenceType: 'node()?'; ContextDefault: True),
+    (Name: 'function'; SequenceType: 'function(*)'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'keys'; SequenceType: 'map(*)*'; ContextDefault: False),
+    (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
+    (Name: 'comparators'; SequenceType: '(function(item()*, item()*) as xs:integer)+'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1368,5 +1474,7 @@ const
     298, 300, 302, 304, 306, 308, 310, 312, 313, 314, 315, 316, 318, 320, 321, 323, 324, 325, 326,
     327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345,
     346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364,
-    365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381
+    365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383,
+    384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402,
+    403, 404, 405, 406, 407, 408, 409, 410, 411
   );

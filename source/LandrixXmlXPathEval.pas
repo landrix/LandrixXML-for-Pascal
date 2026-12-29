@@ -614,8 +614,16 @@ type
       MaxCachedArity + arity: the reference and the object }
     FCallRefs: array of IInterface;
     FCallCodes: array of TLandrixXmlXPathCode;
-    { the function items of fn:op made so far (OperatorFunction40) }
+    { the function items of fn:op made so far (OperatorFunction40), and the
+      maps of fn:schema-type (SchemaType40) }
     FOperators: TLandrixXmlXPathSequence;
+    FSchemaTypes: TLandrixXmlXPathSequence;
+    { the call of fn:generate at node FDemandNode (-1: none) of
+      FDemandCode, evaluated next, is to stop after FDemandLimit items;
+      FDemandCut: it did, there may be more (EvalStart) }
+    FDemandCode: TLandrixXmlXPathCode;
+    FDemandNode, FDemandLimit: Integer;
+    FDemandCut: Boolean;
     procedure SetImplicitTimeZone(Value: Integer);
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     function GetCurrentDateTime: TLandrixXmlXsdDateTime;
@@ -847,6 +855,7 @@ type
     function CallCallbackFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     function PartialApply40(const Callee, Bound: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+    function CompiledFunction40(const Text: TLandrixXmlUtf8; IgnoreCase: Boolean): TLandrixXmlXPathItem;
     function OperatorFunction40(const Symbol: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
     function SiblingsOf(Node: Integer): TLandrixXmlXPathSequence;
     function ReachableNodes(const Start, Step: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -856,6 +865,40 @@ type
     function CallArrayMembers40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     function CallArrayFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    { the second group (LandrixXmlXPathFunctions40b.inc) }
+    procedure EvalDemand(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalGenerated(Generate, Limit, Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure EvalStart(Generate, Limit, Enough, Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure GenerateItems(Index, Limit: Integer; const Predicate: TLandrixXmlXPathSequence; Context: Integer;
+      Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure CallGenerate(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure TakeGenerated(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    procedure ReadRecord40(const Item: TLandrixXmlXPathItem; const Names: array of string; Options: Boolean;
+      const Name: string; out Fields: TLandrixXmlXPathSequences);
+    function OptionText40(const Field: TLandrixXmlXPathSequence; const Allowed: array of string;
+      const Option, Name: string): TLandrixXmlUtf8;
+    function CallSort40(Id: TLandrixXmlXPathFunctionId; const Args: TLandrixXmlXPathSequences):
+      TLandrixXmlXPathSequence;
+    function MakeRecord40(const Names: array of string; const Values: array of TLandrixXmlXPathSequence):
+      TLandrixXmlXPathItem;
+    function CollationUri40(const Options: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function MatchingSegments40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex): TLandrixXmlXPathSequence;
+    function CallStringFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function BuildDateTime40(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+    function CallDateFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function TypeOf40(const S: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+    function SchemaType40(const LocalName: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+    function SystemProperties40: TLandrixXmlXPathItem;
+    function InScopeNamespaces40(Node: Integer): TLandrixXmlXPathItem;
+    function CallTypeFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
@@ -2639,6 +2682,7 @@ begin
   FLoopBody := -1;
   FIdentity := TInterfacedObject.Create;
   FContextIdentity := TInterfacedObject.Create;
+  FDemandNode := -1;
 end;
 
 destructor TLandrixXmlXPathEvaluator.Destroy;
@@ -2693,7 +2737,7 @@ function CallsBack40(Id: TLandrixXmlXPathFunctionId): Boolean;
 begin
   case Id of
     xfnIndexWhere .. xfnContainsSubsequence, xfnTransitiveClosure, xfnMapFilter, xfnMapBuild, xfnArrayBuild,
-    xfnArrayIndexWhere: Result := True;
+    xfnArrayIndexWhere, xfnGenerate .. xfnSortWith, xfnArraySortBy .. xfnArraySortWith: Result := True;
   else
     Result := False;
   end;
@@ -7050,7 +7094,7 @@ begin
       Result := True;
     { a function item may have taken the focus; a map or array may hold
       it }
-    xakDynamicCall, xakLookup:
+    xakDynamicCall, xakLookup, xakDemand:
       Result := True;
   else
     { comparisons, arithmetic, literals, steps, paths, casts, function
@@ -9092,6 +9136,8 @@ begin
       EvalArrayConstructor(Index, Context, Position, Size, ContextItem, Output);
     xakLookup:
       EvalLookup(Index, Context, Position, Size, ContextItem, Output);
+    xakDemand:
+      EvalDemand(Index, Context, Position, Size, ContextItem, Output);
   end;
 end;
 
@@ -9198,7 +9244,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnArrayIndexOf:
+    xfnIdentity .. xfnArraySortWith:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -10991,7 +11037,8 @@ begin
   end;
 end;
 
-{ Whether the form Id#Arity has a collation argument }
+{ Whether the form Id#Arity has a collation argument (or sort keys with
+  one) }
 function CollationArgument(Id: TLandrixXmlXPathFunctionId; Arity: Integer): Boolean;
 begin
   case Id of
@@ -11001,16 +11048,18 @@ begin
     xfnSubstringBeforeLast, xfnSubstringAfterLast, xfnArrayIndexOf:
       Result := Arity >= 3;
     xfnDistinctValues, xfnMin, xfnMax, xfnSort, xfnArraySort, xfnCollationKey, xfnAllEqual, xfnAllDifferent,
-    xfnDuplicateValues, xfnHighest, xfnLowest:
+    xfnDuplicateValues, xfnHighest, xfnLowest, xfnSortBy, xfnArraySortBy:
       Result := Arity >= 2;
+    xfnCollationAvailable:
+      Result := True;
   else
     Result := False;
   end;
 end;
 
 { The trampoline of a built-in function item: the code of the call
-  name($1, ..., $N), kept per evaluator (xs:QName#1 resolves a prefix
-  with the namespaces of the expression that refers to it, and
+  name($1, ..., $N), kept per evaluator (xs:QName#1 and parse-QName#1
+  resolve a prefix with the namespaces of the expression that refers to it, and
   function-lookup#2 finds the user functions of its static context: not
   kept). A built-in that uses the static base URI gets the one of the
   expression that refers to it: the trampoline kept for the function has
@@ -11025,7 +11074,7 @@ var
 begin
   { the static context of the reference: its namespaces, its functions
     (function-lookup), its base URI }
-  if (Id = xfnXsQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) then
+  if (Id = xfnXsQName) or (Id = xfnParseQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) then
   begin
     Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, FExpr.IgnoreCase, Ref);
     Exit;
@@ -11375,6 +11424,8 @@ end;
 {$I LandrixXmlXPathFunctions.inc}
 
 {$I LandrixXmlXPathFunctions40.inc}
+
+{$I LandrixXmlXPathFunctions40b.inc}
 
 {$I LandrixXmlXPathCoerce.inc}
 

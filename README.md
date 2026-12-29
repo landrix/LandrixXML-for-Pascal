@@ -2800,16 +2800,44 @@ Differences from Xerces, also on purpose:
   `do-until`, `starts-with-subsequence`, `ends-with-subsequence`,
   `contains-subsequence`, `partial-apply`, `op`,
   `distinct-ordered-nodes`, `siblings`, `transitive-closure`,
-  `substring-before-last`, `substring-after-last` and
-  `index-of-substring`; `array:empty`, `foot`, `trunk`, `slice`, `build`,
-  `items`, `split`, `index-where` and `index-of`; `map:empty`, `entries`,
+  `substring-before-last`, `substring-after-last`,
+  `index-of-substring`, `generate`, `sort-by`, `sort-with`, `char`,
+  `trim-space`, `pad-string`, `collation`, `collation-available`,
+  `matching-segments`, `parse-integer`, `divide-decimals`,
+  `build-dateTime`, `parts-of-dateTime`, `unix-dateTime`,
+  `days-in-month`, `seconds`, `duration-to-seconds`, `type-of`,
+  `schema-type`, `atomic-type-annotation`, `node-type-annotation`,
+  `parse-QName`, `expanded-QName`, `message`, `in-scope-namespaces`,
+  `location`, `system-properties` and `function-annotations`;
+  `array:empty`, `foot`, `trunk`, `slice`, `build`,
+  `items`, `split`, `index-where`, `index-of`, `sort-by` and `sort-with`;
+  `map:empty`, `entries`,
   `items`, `filter` and `build`; `math:e`, `cosh`, `sinh` and `tanh`
-  (`replicate` stops with FOAR0002 at more than 10,000,000 items). Still missing: JNodes (a path from
+  (`replicate` stops with FOAR0002 at more than 10,000,000 items,
+  `pad-string` at as many characters). Where the draft has a record these
+  functions take and give a plain map. `generate` makes its items at once:
+  only as many as needed when its call stands directly in `[N]`,
+  `subsequence` or `slice` (these with integer literals, for `slice` places
+  counted from the first item), `head`, `take-while` or
+  `starts-with-subsequence` (with a lookup in between,
+  `generate(...)?name`, at most some more), otherwise all of them, with
+  FOAR0002 at more than 1,000,000. `char` gives the characters of XML 1.0
+  only (`char(1)` and `char('\b')` are FOCH0001), `collation` makes URIs of
+  the Unicode Collation Algorithm but the library has no such collation
+  (`collation-available` says so) and does not check the types of the
+  options (`{ 'numeric': 'yes' }` goes into the URI, as the test suite
+  expects; only an untyped value of a boolean option is converted), `matching-segments` has no named groups (nor do regular
+  expressions have lookahead or the flag `c`), `schema-type` knows the
+  built-in types, `message` writes nothing (as `trace`), `location` and
+  `function-annotations` are always empty, and `system-properties` tells
+  about the library only. Still missing: JNodes (a path from
   a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
   a node test in braces, record types, `cast as` an array or map type,
   `but with` (also `op("but with")`, XPTY0004) and the node constructors;
-  and (XPST0017) the other new functions, for example `sort-by`, `char`,
-  `array:members` and `array:of-members`, and the forms and parameters
+  a predicate that gives several numbers (`[1 to 3]`, FORG0006);
+  and (XPST0017) the other new functions, for example `parse-csv`,
+  `parse-uri`, `graphemes`, `civil-timezone`, `array:members` and
+  `array:of-members`, and the forms and parameters
   whose rules are new, for example
   `round#3`, `map:get#3`, `path#2` and the options of `doc` or
   `parse-xml`; `year-from-dateTime` and the like still take `xs:dateTime`

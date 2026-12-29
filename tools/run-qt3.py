@@ -132,7 +132,7 @@ QT4_CATALOG_SHA256 = "10f2b84e557d7fa409141d91f7588cb30d2b8ee0e487209ed6eda985bb
 QT4_SUITE_DIR = os.path.join(ROOT, "tests", "data", "qt4-suite")
 SUITE_NAME = "QT3"
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "7"
+HARNESS_VERSION = "8"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
@@ -832,6 +832,9 @@ def atomic_equal(x, y, deep=False):
     if tx == ty == "xs:QName" and x[1] is not None and y[1] is not None:
         # eq on QNames compares namespace URI and local name, not the prefix
         return x[1] == y[1]
+    # an xs:dateTimeStamp is an xs:dateTime (inside maps and arrays:
+    # LEXICAL_ONLY)
+    tx, ty = ("xs:dateTime" if t == "xs:dateTimeStamp" else t for t in (tx, ty))
     if tx == ty and tx in ("xs:date", "xs:dateTime", "xs:time"):
         kx, ky = temporal_key(tx, vx), temporal_key(ty, vy)
         if kx is None or ky is None:
@@ -1697,6 +1700,11 @@ def self_test():
         ("<assert-eq>x</assert-eq>", {"R": [("xs:QName", "Q{u}a", "p:a")],
                                        "V1": [("xs:QName", "Q{v}a", "p:a")]}, "fail"),
         ("<assert-string-value>p:a</assert-string-value>", {"R": [("xs:QName", "Q{u}a", "p:a")]}, "pass"),
+        # an xs:dateTimeStamp is an xs:dateTime
+        ("<assert-eq>x</assert-eq>", {"R": items(("xs:dateTimeStamp", "2000-01-01T00:00:00Z")),
+                                       "V1": items(("xs:dateTime", "2000-01-01T01:00:00+01:00"))}, "pass"),
+        ("<assert-eq>x</assert-eq>", {"R": items(("xs:dateTimeStamp", "2000-01-01T00:00:00Z")),
+                                       "V1": items(("xs:date", "2000-01-01Z"))}, "fail"),
         ("<assert-true/>", {"R": items(i1)}, "fail"),
         ("<assert-true/>", {"R": items(b_true, b_true)}, "fail"),
         # function items: a type of their own, no string value, no eq

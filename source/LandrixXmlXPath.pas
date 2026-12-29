@@ -151,6 +151,10 @@ type
                         variable (for 4 the two), then the one of "at" if there is one }
     xakPipeline       { E1 -> E2 (XPath 4.0), also the body E2 of a focus function: Children = E1, E2; the
                         whole value of E1 is the context value of E2 }
+    ,
+    xakDemand         { an expression that needs only the first items of fn:generate (XPath 4.0): Children =
+                        the expression; Slot = the node of that call; Op = how many of its items are needed
+                        at least; Arity = how many items the value has if there are enough }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -397,7 +401,15 @@ type
     xfnMapEmpty, xfnMapEntries, xfnMapItems, xfnMapFilter, xfnMapBuild,
     { their array namespace }
     xfnArrayEmpty, xfnArrayFoot, xfnArrayTrunk, xfnArraySlice, xfnArrayBuild, xfnArrayItems, xfnArraySplit,
-    xfnArrayIndexWhere, xfnArrayIndexOf
+    xfnArrayIndexWhere, xfnArrayIndexOf,
+    { the second group: sequences, strings, numbers, dates, types and names }
+    xfnGenerate, xfnSortBy, xfnSortWith, xfnChar, xfnTrimSpace, xfnPadString, xfnCollation,
+    xfnCollationAvailable, xfnMatchingSegments, xfnParseInteger, xfnDivideDecimals, xfnBuildDateTime,
+    xfnPartsOfDateTime, xfnUnixDateTime, xfnDaysInMonth, xfnSeconds, xfnDurationToSeconds, xfnTypeOf,
+    xfnSchemaType, xfnAtomicTypeAnnotation, xfnNodeTypeAnnotation, xfnParseQName, xfnExpandedQName, xfnMessage,
+    xfnInScopeNamespaces, xfnLocation, xfnSystemProperties, xfnFunctionAnnotations,
+    { its array namespace }
+    xfnArraySortBy, xfnArraySortWith
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -435,7 +447,8 @@ type
     catalog's Greek theta of math:sin, cos and tan is "theta"), its
     declared type as XPath 3.1 writes it ("xs:string?", "function(item())
     as xs:anyAtomicType*"; read it in profile xppSaxon, also for a form of
-    xppXPath20), and whether the form with one parameter less (in the
+    xppXPath20; a form of xppXPath40 alone is written as XPath 4.0 writes
+    it, "(xs:string | xs:integer)": read it in that profile), and whether the form with one parameter less (in the
     same profiles) takes the context item in its place. }
   TLandrixXmlXPathSignatureParam = record
     Name: string;
@@ -1137,7 +1150,37 @@ const
     (Name: 'items'; Xs: False),
     (Name: 'split'; Xs: False),
     (Name: 'index-where'; Xs: False),
-    (Name: 'index-of'; Xs: False)
+    (Name: 'index-of'; Xs: False),
+    (Name: 'generate'; Xs: False),
+    (Name: 'sort-by'; Xs: False),
+    (Name: 'sort-with'; Xs: False),
+    (Name: 'char'; Xs: False),
+    (Name: 'trim-space'; Xs: False),
+    (Name: 'pad-string'; Xs: False),
+    (Name: 'collation'; Xs: False),
+    (Name: 'collation-available'; Xs: False),
+    (Name: 'matching-segments'; Xs: False),
+    (Name: 'parse-integer'; Xs: False),
+    (Name: 'divide-decimals'; Xs: False),
+    (Name: 'build-dateTime'; Xs: False),
+    (Name: 'parts-of-dateTime'; Xs: False),
+    (Name: 'unix-dateTime'; Xs: False),
+    (Name: 'days-in-month'; Xs: False),
+    (Name: 'seconds'; Xs: False),
+    (Name: 'duration-to-seconds'; Xs: False),
+    (Name: 'type-of'; Xs: False),
+    (Name: 'schema-type'; Xs: False),
+    (Name: 'atomic-type-annotation'; Xs: False),
+    (Name: 'node-type-annotation'; Xs: False),
+    (Name: 'parse-QName'; Xs: False),
+    (Name: 'expanded-QName'; Xs: False),
+    (Name: 'message'; Xs: False),
+    (Name: 'in-scope-namespaces'; Xs: False),
+    (Name: 'location'; Xs: False),
+    (Name: 'system-properties'; Xs: False),
+    (Name: 'function-annotations'; Xs: False),
+    (Name: 'sort-by'; Xs: False),
+    (Name: 'sort-with'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -1184,7 +1227,8 @@ begin
   case Id of
     xfnMathPi .. xfnMathAtan2, xfnMathE .. xfnMathTanh: Result := 'math';
     xfnMapMerge .. xfnMapForEach, xfnMapEmpty .. xfnMapBuild: Result := 'map';
-    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf: Result := 'array';
+    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf, xfnArraySortBy .. xfnArraySortWith:
+      Result := 'array';
   else
     Result := '';
   end;
@@ -1220,7 +1264,8 @@ begin
   case Id of
     xfnMathPi .. xfnMathAtan2, xfnMathE .. xfnMathTanh: Result := MathNamespace;
     xfnMapMerge .. xfnMapForEach, xfnMapEmpty .. xfnMapBuild: Result := MapNamespace;
-    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf: Result := ArrayNamespace;
+    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf, xfnArraySortBy .. xfnArraySortWith:
+      Result := ArrayNamespace;
   else
     Result := LandrixXmlXPathFunctionNamespace;
   end;
@@ -1933,6 +1978,9 @@ type
     procedure ParseArguments(Node: Integer);
     procedure ParseStaticArguments(Node: Integer; out Keywords: TKeywords);
     function PartialApply(Node: Integer): Boolean;
+    function GenerateBelow(Node: Integer): Integer;
+    function DemandNode(Node, Generate: Integer; const Last, Count: Int64): Integer;
+    function NoteDemand(Node: Integer): Integer;
     function AllOpen(Node: Integer): Boolean;
     function ParseDefault(const Text: string; Position: Integer): Integer;
     function CompleteArguments(Node: Integer; const Uri, Local: TLandrixXmlUtf8; const Keywords: TKeywords): Integer;
@@ -4692,6 +4740,13 @@ begin
       Next;
       AddPredicate(Filter, ParseExpr);
       Expect(']');
+      if FContext.Profile = xppXPath40 then
+      begin
+        Result := NoteDemand(Filter);
+        { more predicates filter the items it gives }
+        if Result <> Filter then
+          Filter := -1;
+      end;
     end
     else if IsSymbol('(') and (FContext.Profile <> xppXPath20) then
     begin
@@ -5524,6 +5579,125 @@ begin
   AddChild(Node, Arg);
 end;
 
+{ The call of fn:generate whose items Node is made of: Node itself or what
+  lookups are applied to; -1 if there is none }
+function TParser.GenerateBelow(Node: Integer): Integer;
+begin
+  while FNodes[Node].Kind = xakLookup do
+    Node := FNodes[Node].Children[0];
+  Result := -1;
+  if (FNodes[Node].Kind = xakFunction) and (FNodes[Node].Op = Ord(xfnGenerate)) then
+    Result := Node;
+end;
+
+{ Node in an xakDemand: the items up to the position Last of what the call
+  Generate gives are enough for the Count items of its value }
+function TParser.DemandNode(Node, Generate: Integer; const Last, Count: Int64): Integer;
+begin
+  Result := Node;
+  if (Generate < 0) or (Last > MaxInt) then
+    Exit;
+  Result := NewNode(xakDemand, FNodes[Node].Position);
+  AddChild(Result, Node);
+  FNodes[Result].Slot := Generate;
+  { none at all: the first item is made nevertheless }
+  FNodes[Result].Op := 1;
+  if (Last < 1) or (Count < 1) then
+    Exit;
+  FNodes[Result].Op := Integer(Last);
+  FNodes[Result].Arity := Integer(Count);
+end;
+
+{ The sequence of fn:generate may have no end (F&O 4.0: a processor is
+  expected to stop at least in simple cases). These are the filters [N]
+  and [M to N] (a predicate cannot give several numbers yet, only one, as
+  [2 to 2]), with integer literals, fn:head, fn:subsequence and fn:slice
+  with literals, fn:take-while and fn:starts-with-subsequence: Node, just
+  made, or an xakDemand in its place; for the last two functions the Slot
+  of Node is the call of fn:generate. }
+function TParser.NoteDemand(Node: Integer): Integer;
+
+  { an integer literal, also one converted to the type of a parameter }
+  function Literal(N: Integer; out V: Int64): Boolean;
+  var
+    Negative: Boolean;
+  begin
+    V := 0;
+    if FNodes[N].Kind = xakCoerce then
+      N := FNodes[N].Children[0];
+    Negative := FNodes[N].Kind = xakNegate;
+    if Negative then
+      N := FNodes[N].Children[0];
+    Result := (FNodes[N].Kind = xakInteger) and LandrixXmlDecimalTryToInt64(FNodes[N].Decimal, V) and
+      (V > -MaxInt) and (V < MaxInt);
+    if Negative then
+      V := -V;
+  end;
+
+  { the same for fn:slice, whose value for the empty sequence is 0 }
+  function Bound(N: Integer; out V: Int64): Boolean;
+  begin
+    Result := Literal(N, V) or (FNodes[N].Kind = xakEmpty) or
+      (FNodes[N].Kind = xakCoerce) and (FNodes[FNodes[N].Children[0]].Kind = xakEmpty);
+  end;
+
+var
+  P: Integer;
+  First, Last, Step, Count: Int64;
+begin
+  Result := Node;
+  if FNodes[Node].Kind = xakFilter then
+  begin
+    if Length(FNodes[Node].Predicates) <> 1 then
+      Exit;
+    P := FNodes[Node].Predicates[0];
+    if Literal(P, Last) then
+      Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), Last, 1)
+    else if (FNodes[P].Kind = xakRange) and Literal(FNodes[P].Children[0], First) and
+      Literal(FNodes[P].Children[1], Last) and (First >= 1) then
+      Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), Last, Last - First + 1);
+    Exit;
+  end;
+  if (FNodes[Node].Op = Ord(xfnTakeWhile)) or (FNodes[Node].Op = Ord(xfnStartsWithSubsequence)) then
+    FNodes[Node].Slot := GenerateBelow(FNodes[Node].Children[0])
+  else if FNodes[Node].Op = Ord(xfnHead) then
+    Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), 1, 1)
+  else if (FNodes[Node].Op = Ord(xfnSubsequence)) and (Length(FNodes[Node].Children) = 3) and
+    Literal(FNodes[Node].Children[1], First) and Literal(FNodes[Node].Children[2], Last) then
+  begin
+    Last := First + Last - 1;
+    if First < 1 then
+      First := 1;
+    Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), Last, Last - First + 1);
+  end
+  else if (FNodes[Node].Op = Ord(xfnSlice)) and (Length(FNodes[Node].Children) = 4) and
+    Bound(FNodes[Node].Children[1], First) and Bound(FNodes[Node].Children[2], Last) and
+    Bound(FNodes[Node].Children[3], Step) then
+  begin
+    { 0 is the default: the first item for the lower end, and for the
+      upper one the last item, which needs them all }
+    if (First = 0) and (Step >= 0) then
+      First := 1;
+    if (Last = 0) and (Step < 0) then
+      Last := 1;
+    if (First < 1) or (Last < 1) then
+      Exit;
+    if (Step = 0) and (First > Last) then
+      Step := -1
+    else if Step = 0 then
+      Step := 1;
+    Count := 0;
+    if (First = Last) or ((First < Last) = (Step > 0)) then
+      Count := (Last - First) div Step + 1;
+    { the last item needed: that of the last step, or the first one of a
+      slice backwards }
+    Last := First;
+    if (Count > 0) and (Step > 0) then
+      Last := First + (Count - 1) * Step;
+    Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), Last, Count);
+  end;
+end;
+
 { A static call: FirstArg (if not -1) is the left operand of "=>", the
   first argument. With a placeholder: a partial application of a
   reference to the function of the arity of the call. }
@@ -5615,6 +5789,8 @@ begin
         FNodes[Result].AtomicType := LandrixXmlXPathAtomicTypeByName(Local);
       if Id = xfnFunctionLookup then
         FUsesLookup := True;
+      if FContext.Profile = xppXPath40 then
+        Result := NoteDemand(Result);
       Break;
     end;
   if not Found then
@@ -5631,6 +5807,18 @@ const
     { constants here: the default language, no environment variables,
       the default collation of the expression }
     xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables, xfnCollationKey];
+
+{ StaticContextFunctions for those that XPath 4.0 adds: their ordinals are
+  beyond the range of a set }
+function StaticContextFunction40(Id: TLandrixXmlXPathFunctionId): Boolean;
+begin
+  case Id of
+    xfnSubstringBeforeLast, xfnSubstringAfterLast, xfnCollation, xfnCollationAvailable, xfnParseQName,
+    xfnSchemaType: Result := True;
+  else
+    Result := False;
+  end;
+end;
 
 { The reference to the built-in function Uri:Local#Arity of Profile:
   Op, AtomicType, Text (the prefix function-name gives it) and
@@ -5667,7 +5855,7 @@ begin
       if (xfpFocusDependent in Signatures[Row].Properties) or DefaultsTakeFocus(Id, Row, Arity) then
         Node.FunctionFlags := [xffFocus]
       else if (xfpContextDependent in Signatures[Row].Properties) and not (Id in StaticContextFunctions) and
-        (Id <> xfnCurrent) and (Id <> xfnSubstringBeforeLast) and (Id <> xfnSubstringAfterLast) then
+        (Id <> xfnCurrent) and not StaticContextFunction40(Id) then
         Node.FunctionFlags := [xffVolatile];
       Break;
     end;

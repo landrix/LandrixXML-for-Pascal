@@ -69,7 +69,8 @@ CATALOG_40_SHA256 = "14848f941150c8180e4fb629d44115792a0b668763b5bc386a34f576038
 # whether the value depends on the focus of the call
 DEFAULTS_40 = {
     ".": True, "fn:string(.)": True,
-    "()": False, "{}": False, "map{}": False, '""': False, '"NFC"': False, "0": False, "'half-to-ceiling'": False,
+    "()": False, "{}": False, "map{}": False, '""': False, '"NFC"': False, "0": False, "10": False,
+    "'half-to-ceiling'": False,
     "fn:default-collation()": False, "fn:implicit-timezone()": False, "fn:data#1": False,
     "fn:boolean#1": False, "fn:identity#1": False, "fn:deep-equal#2": False,
 }
@@ -436,19 +437,29 @@ def read_catalog_40(root):
         if any(d is None for _, d in protos[0][required:]):
             fail("%s:%s: a required parameter after an optional one" % key)
         proto = max(f.findall(FOS + "signatures/" + FOS + "proto"), key=lambda p: len(p.findall(FOS + "arg")))
-        types = {a.get("name"): (a.get("type"), a.get("default") if a.get("note") == "default-on-empty" else None)
+        types = {a.get("name"): (declared_type(a, "type"), a.get("default") if a.get("note") == "default-on-empty" else None)
                  for a in proto.findall(FOS + "arg")}
         own = [x.text.strip() for p in f.findall(FOS + "properties") if p.get("arity") in (None, str(len(params)))
                for x in p.findall(FOS + "property")]
-        result[key] = (params, required, "variadic" in properties, types, proto.get("return-type"), own)
+        result[key] = (params, required, "variadic" in properties, types, declared_type(proto, "return-type"), own)
     return result
+
+
+def declared_type(element, name):
+    """The type in the attribute name of element, or map(*) for the record
+    type its attribute name-ref refers to: the library has no record types."""
+    if element.get(name) is None and element.get(name + "-ref") is not None:
+        return "map(*)" + element.get(name + "-ref-occurs", "")
+    return element.get(name)
 
 
 def plain_type(text):
     """A sequence type of the draft as the library reads it: no names of the
-    parameters of function types, node() for xnode() (there are no others)."""
+    parameters of function types, node() for xnode() (there are no others),
+    map(*) for a record type."""
     if text is None:
         return None
+    text = re.sub(r"\bfn:[\w-]+-record\b", "map(*)", text)
     text = re.sub(r"\$[\w-]+ as ", "", " ".join(text.split()))
     return re.sub(r"\bfn\(", "function(", text).replace("xnode()", "node()")
 

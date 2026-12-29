@@ -793,14 +793,44 @@ const
     '>', '>=', '!=', 'eq', 'lt', 'le', 'gt', 'ge', 'ne', '<<', '>>', 'precedes', 'follows', 'precedes-or-is',
     'follows-or-is', 'is', 'is-not', '||', '|', 'union', 'except', 'intersect', 'to', 'otherwise');
 
+{ The function item of the inline function Text, in a static context with
+  the default collation html-ascii-case-insensitive (IgnoreCase) or that
+  of the code points }
+function TLandrixXmlXPathEvaluator.CompiledFunction40(const Text: TLandrixXmlUtf8; IgnoreCase: Boolean):
+  TLandrixXmlXPathItem;
+var
+  Context: TLandrixXmlXPathStaticContext;
+  X: TLandrixXmlXPathExpression;
+  F: TFunctionValue;
+begin
+  X := nil;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  try
+    Context.Profile := xppXPath40;
+    if IgnoreCase then
+      Context.DefaultCollation := LandrixXmlXPathHtmlAsciiCollation;
+    X := TLandrixXmlXPathExpression.Create(Text, Context);
+    F := TFunctionValue.Create;
+    InitItem(Result, xikFunction);
+    Result.Payload := F;
+    F.Kind := fkInline;
+    F.Code := X.Code;
+    F.CodeRef := X.Code;
+    F.Node := X.Root;
+    F.Arity := X.Code.Nodes[X.Root].Arity;
+    F.FocusNode := -1;
+    F.FocusItem := LandrixXmlXPathEmpty;
+  finally
+    X.Free;
+    Context.Free;
+  end;
+end;
+
 { fn:op: the item of an inline function that applies the operator Symbol to its
   two arguments, compiled once per evaluator and default collation }
 function TLandrixXmlXPathEvaluator.OperatorFunction40(const Symbol: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
 var
   K: Integer;
-  Context: TLandrixXmlXPathStaticContext;
-  X: TLandrixXmlXPathExpression;
-  F: TFunctionValue;
 begin
   K := Integer(High(Operators40));
   while (K >= 0) and (LandrixXmlStringToUtf8(Operators40[K]) <> Symbol) do
@@ -815,30 +845,8 @@ begin
     FOperators.Count := 2 * Length(Operators40);
   end;
   if FOperators.Items[K].Payload = nil then
-  begin
-    X := nil;
-    Context := TLandrixXmlXPathStaticContext.Create;
-    try
-      Context.Profile := xppXPath40;
-      if FExpr.IgnoreCase then
-        Context.DefaultCollation := LandrixXmlXPathHtmlAsciiCollation;
-      X := TLandrixXmlXPathExpression.Create('function($x as item()*, $y as item()*) as item()* { $x ' + Symbol +
-        ' $y }', Context);
-      F := TFunctionValue.Create;
-      InitItem(FOperators.Items[K], xikFunction);
-      FOperators.Items[K].Payload := F;
-      F.Kind := fkInline;
-      F.Arity := 2;
-      F.Code := X.Code;
-      F.CodeRef := X.Code;
-      F.Node := X.Root;
-      F.FocusNode := -1;
-      F.FocusItem := LandrixXmlXPathEmpty;
-    finally
-      X.Free;
-      Context.Free;
-    end;
-  end;
+    FOperators.Items[K] := CompiledFunction40('function($x as item()*, $y as item()*) as item()* { $x ' + Symbol +
+      ' $y }', FExpr.IgnoreCase);
   Result := SingleSeq(FOperators.Items[K]);
 end;
 
@@ -1175,10 +1183,27 @@ var
   I: Integer;
 begin
   Id := TLandrixXmlXPathFunctionId(FNodes[Index].Op);
+  { these evaluate the call of fn:generate as far as it is needed }
+  if Id = xfnGenerate then
+  begin
+    CallGenerate(Index, Context, Position, Size, ContextItem, Output);
+    Exit;
+  end;
+  if (Id = xfnTakeWhile) and (FNodes[Index].Slot >= 0) then
+  begin
+    TakeGenerated(Index, Context, Position, Size, ContextItem, Output);
+    Exit;
+  end;
   Args := nil;
   SetLength(Args, Length(FNodes[Index].Children));
-  for I := 0 to Integer(Length(Args)) - 1 do
+  { fn:starts-with-subsequence of what fn:generate gives: the first
+    argument last, no more of it than the other sequence has items (at
+    least one item) }
+  for I := Ord((Id = xfnStartsWithSubsequence) and (FNodes[Index].Slot >= 0)) to Integer(Length(Args)) - 1 do
     CallSigArg(Index, I, Context, Position, Size, ContextItem, Args[I]);
+  if (Id = xfnStartsWithSubsequence) and (FNodes[Index].Slot >= 0) then
+    EvalStart(FNodes[Index].Slot, Args[1].Count + Ord(Args[1].Count = 0), Args[1].Count, FNodes[Index].Children[0],
+      Context, Position, Size, ContextItem, Args[0]);
   case Id of
     xfnIdentity .. xfnInsertSeparator:
       Output := CallSequenceFunction40(Id, Args);
@@ -1208,6 +1233,14 @@ begin
       Output := SingleSeq(BuildMap(Args));
     xfnArrayEmpty .. xfnArrayIndexOf:
       Output := CallArrayFunction40(Id, Args);
+    xfnSortBy, xfnSortWith, xfnArraySortBy, xfnArraySortWith:
+      Output := CallSort40(Id, Args);
+    xfnChar .. xfnMatchingSegments:
+      Output := CallStringFunction40(Id, Args);
+    xfnParseInteger .. xfnDurationToSeconds:
+      Output := CallDateFunction40(Id, Args);
+    xfnTypeOf .. xfnFunctionAnnotations:
+      Output := CallTypeFunction40(Id, Args);
   else
     Output := CallValueFunction40(Id, Args);
   end;

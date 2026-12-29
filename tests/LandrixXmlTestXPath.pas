@@ -663,10 +663,14 @@ begin
   finally
     Lines.Free;
   end;
-  { every declared type is a sequence type of the Saxon profile }
+  { every declared type is a sequence type of the Saxon profile, or of XPath
+    4.0 for a function that only this has }
   for I := 0 to LandrixXmlXPathSignatureCount - 1 do
   begin
     Sig := LandrixXmlXPathSignatureAt(I);
+    Context.Profile := xppSaxon;
+    if Sig.Id > xfnXsENTITIES then
+      Context.Profile := xppXPath40;
     CheckEquals(Sig.Arity, Integer(Length(Sig.Params)), 'parameters of signature ' + IntToStr(I));
     for J := 0 to Integer(Length(Sig.Params)) - 1 do
     begin
@@ -676,6 +680,7 @@ begin
     if Sig.ResultType <> 'none' then
       LandrixXmlXPathParseSequenceType(U(Sig.ResultType), Context);
   end;
+  Context.Profile := xppSaxon;
   try
     LandrixXmlXPathSignatureAt(LandrixXmlXPathSignatureCount);
     FailNotRaised('a signature after the last');

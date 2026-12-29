@@ -1147,6 +1147,254 @@ begin
     'array:index-of(["a"], "a", "urn:none")', 'error FOCH0002']);
 end;
 
+{ fn:generate: as many items as are asked for, or up to an empty result }
+procedure TestGenerate;
+begin
+  CheckCases([
+    'string-join(generate(1, fn { if (. < 40) { . * 3 } }) ! string(), " ")', '1 3 9 27 81',
+    'string-join(generate("a", fn($x, $p) { if ($p < 3) { $x || $p } }), " ")', 'a a1 a12',
+    'generate((), fn { . })', 'error XPTY0004',
+    { without an end }
+    'string(generate(1, fn { . * 2 })[11])', '1024',
+    'string(head(generate(7, fn { . })))', '7',
+    'string-join(subsequence(generate(1, fn { . + 1 }), 3, 3) ! string(), " ")', '3 4 5',
+    'string-join(take-while(generate(1, fn { . * 2 }), fn { . < 100 }) ! string(), " ")', '1 2 4 8 16 32 64',
+    'string-join(take-while(generate(1, fn { . + 1 }), fn($x, $p) { $p < 40 })[last()] ! string(), " ")', '39',
+    'string-join(generate([1, 1], fn { [?2, ?1 + ?2] })?1[10] ! string(), " ")', '55',
+    'string((generate([1, 1], fn { [?2, ?1 + ?2] })?1)[10])', '55',
+    { no more than are asked for, also one inside another }
+    'string(generate(5, fn { if (. = 0) then error() else . - 1 })[6])', '0',
+    'string(generate(5, fn { if (. = 0) then error() else . - 1 })[7])', 'error FOER0000',
+    'string(generate(head(generate(3, fn { . })), fn { generate(., fn { . + 1 })[2] })[4])', '6',
+    'string-join(take-while(generate([1, 2], fn { array:tail(.) }), fn { array:size(.) gt 0 }) ! string(array:size(.)), ' +
+      '" ")', '2 1',
+    'string-join(subsequence(generate(1, fn { . + 1 }), 0, 3) ! string(), " ")', '1 2',
+    'string(count((subsequence(generate(1, fn { . + 1 }), 1, 0), generate(1, fn { . + 1 })[0])))', '0',
+    'string(count(slice(generate(1, fn { . + 1 }), end := 20)))', '20',
+    'string-join(slice(generate(1, fn { . + 1 }), 3, 5) ! string(), " ")', '3 4 5',
+    'string-join(slice(generate(1, fn { . + 1 }), 1, 6, 2) ! string(), " ")', '1 3 5',
+    'string-join(slice(generate(1, fn { . + 1 }), 5, 3) ! string(), " ")', '5 4 3',
+    'string-join(slice(generate(1, fn { . + 1 }), 5, 1, -3) ! string(), " ")', '5 2',
+    'string(count(slice(generate(1, fn { . + 1 }), 5, 3, 1)))', '0',
+    'string-join(slice(generate(1, fn { if (. < 7) { . + 1 } }), end := 3, step := -1) ! string(), " ")', '7 6 5 4 3',
+    'string-join(slice(generate(1, fn { if (. < 7) { . + 1 } }), start := 5) ! string(), " ")', '5 6 7',
+    'string-join(slice(generate(1, fn { if (. < 7) { . + 1 } }), -2, 3) ! string(), " ")', '6 5 4 3',
+    'string-join(slice(generate(1, fn { . + 1 }), start := 3, step := -1) ! string(), " ")', '3 2 1',
+    'string-join(slice(generate([1, 2], fn { array:tail(.) }), 1, 4, 2) ! string(array:size(.)), " ")', '2 0',
+    'string-join(slice(generate([1], fn { [?1 + 1] })?1, 2, 6, 2) ! string(), " ")', '2 4 6',
+    'string-join(subsequence(generate(1, fn { . + 1 }), -1, 4) ! string(), " ")', '1 2',
+    'string(starts-with-subsequence(generate(1, fn { . + 1 }), (1, 2)))', 'true',
+    'string(starts-with-subsequence(generate(1, fn { . + 1 }), (1, 3)))', 'false',
+    'string(starts-with-subsequence(generate(1, fn { . + 1 }), ()))', 'true',
+    'string(starts-with-subsequence(generate(1, fn { if (. < 2) { . + 1 } }), (1, 2, 3)))', 'false',
+    { in an inline function with variables of its own }
+    'let $a := 5 return string((fn($x) { let $y := 2 return generate($x, fn { . + $y })[3] })($a))', '9',
+    'string((1 to 3) ! generate(., fn { . + 10 })[2] => string-join(" "))', '11 12 13',
+    'string(count(generate(1, fn { . })))', 'error FOAR0002',
+    'generate((1, 2), fn { . })', 'error XPTY0004']);
+end;
+
+{ sort-by and sort-with, also for arrays }
+procedure TestSorting40;
+const
+  NoCase = '"http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"';
+begin
+  CheckCases([
+    'string-join(sort-by((3, 1, 2), ()) ! string(), " ")', '1 2 3',
+    'string-join(sort-by((3, 1, 2), { "order": "descending" }) ! string(), " ")', '3 2 1',
+    'string-join(sort-by((-3, 1, 2), { "key": abs#1 }) ! string(), " ")', '1 2 -3',
+    'string(count(sort-by((), { "key": abs#1 })))', '0',
+    { the second key decides, equal ones keep their order }
+    'string-join(sort-by(("bb", "a", "cc", "B", "aa", "b"), ({ "key": string-length#1, "order": "descending" }, ' +
+      '{ "collation": ' + NoCase + ' })), " ")', 'aa bb cc a B b',
+    'string-join(sort-by(("b1", "a1", "b2", "a2"), { "key": fn { substring(., 1, 1) }, "order": "descending" }), " ")',
+    'b1 b2 a1 a2',
+    'string-join(sort-by((1, 2, 3), { "key": fn { if (. = 2) then () else . } }) ! string(), " ")', '2 1 3',
+    'string-join(sort-by(/r/*, { "key": fn { string-length(.) }, "order": "descending" }), " ")', '20 1 3',
+    'sort-by((1, 2), { "order": "up" })', 'error XPTY0004',
+    'sort-by((1, 2), { "keys": abs#1 })', 'error XPTY0004',
+    'sort-by((1, 2), { "collation": "urn:none" })', 'error FOCH0002',
+    'sort-by((1, "a"), ())', 'error XPTY0004',
+    'string-join(sort-with((3, 1, 2), fn($a, $b) { $b - $a }) ! string(), " ")', '3 2 1',
+    'string-join(sort-with(("b2", "a1", "a2", "b1"), (fn($a, $b) { compare(substring($a, 1, 1), substring($b, 1, 1)) },' +
+      ' fn($a, $b) { compare($b, $a) })), " ")', 'a2 a1 b2 b1',
+    { a function that contradicts itself ends too }
+    'string(count(sort-with(1 to 100, fn($a, $b) { 1 })))', '100',
+    'sort-with((1, 2), ())', 'error XPTY0004',
+    'sort-with((1, 2), fn($a, $b) { "x" })', 'error XPTY0004',
+    { 0 .. 999 in another order }
+    'string(count(sort-by((1 to 1000) ! (. * 7919 mod 1000), ())[. = position() - 1]))', '1000',
+    'string-join(array:sort-by([3, 1, 2], ())?* ! string(), " ")', '1 2 3',
+    'string-join(array:items(array:sort-by([(1, 2, 3), 4, (), (5, 6)], { "key": count#1 })) ! string(), " ")',
+    '4 5 6 1 2 3',
+    'string(array:size(array:sort-by([(1, 2), ()], { "key": count#1 })))', '2',
+    'string(array:size(array:sort-by([], ())))', '0',
+    'string-join(array:sort-with([3, (), (1, 2)], fn($a, $b) { count($a) - count($b) })?* ! string(), " ")', '3 1 2',
+    'array:sort-by([1, 2], { "order": () , "x": 1 })', 'error XPTY0004']);
+end;
+
+{ char, trim-space, pad-string, collation, collation-available and
+  matching-segments }
+procedure TestStrings40;
+begin
+  CheckCases([
+    'char("amp") || char("lt") || char(65) || char(0x42)', '&<AB',
+    'string-join(("nbsp", "aacute", "AMP", "Aacute", "zwnj", "zwj", "NotEqualTilde", "\n", "\r", "\t") ! ' +
+      '(string-to-codepoints(char(.)) ! string()), " ")', '160 225 38 193 8204 8205 8770 824 10 13 9',
+    'string(string-to-codepoints(char(0x1F600)))', '128512',
+    'char("no such name")', 'error FOCH0001',
+    'char("")', 'error FOCH0001',
+    'char("am")', 'error FOCH0001',
+    'char("zzzz")', 'error FOCH0001',
+    'char(0)', 'error FOCH0001',
+    'char(0xD800)', 'error FOCH0001',
+    'char(99999999999999999999)', 'error FOCH0001',
+    'char(())', 'error XPTY0004',
+    '"[" || trim-space("  a  b" || char("\n")) || "]"', '[a  b]',
+    '"[" || trim-space("  a ", { "side": "start" }) || "]"', '[a ]',
+    '"[" || trim-space("  a ", { "side": "end" }) || "]"', '[  a]',
+    '"[" || trim-space(()) || trim-space("   ") || "]"', '[]',
+    'string(string-length(trim-space(char("nbsp"))))', '1',
+    'trim-space("a", { "side": "left" })', 'error XPTY0004',
+    '"[" || pad-string("ab", 5) || "]"', '[ab   ]',
+    'pad-string("7", 3, { "side": "start", "padding": "0" })', '007',
+    'pad-string("ab", 7, { "side": "both", "padding": "xyz" })', 'xyabxyz',
+    'pad-string("abc", 2) || pad-string((), 2, { "padding": "-" }) || pad-string("a", -1)', 'abc--a',
+    'pad-string("a", 3, { "padding": "" })', 'error FORG0001',
+    'pad-string("a", 3, { "padding": () })', 'error XPTY0004',
+    'trim-space("a", { "side": () })', 'error XPTY0004',
+    'pad-string("a", 10000001)', 'error FOAR0002',
+    'collation({ "lang": "de", "numeric": true() })', 'http://www.w3.org/2013/collation/UCA?lang=de;numeric=yes',
+    'collation({ "strength": () })', 'http://www.w3.org/2013/collation/UCA',
+    'collation({ "numeric": xs:untypedAtomic("1") })', 'http://www.w3.org/2013/collation/UCA?numeric=yes',
+    'collation({ "numeric": "yes" })', 'http://www.w3.org/2013/collation/UCA?numeric=yes',
+    'collation({ 1: "x" })', 'error XPTY0004',
+    'string-join(("codepoint", "html-ascii-case-insensitive", "none") ! ' +
+      'string(collation-available("http://www.w3.org/2005/xpath-functions/collation/" || .)), " ")', 'true true false',
+    { the library has none of the Unicode Collation Algorithm }
+    'string(collation-available(collation({ "lang": "de" })))', 'false',
+    'string-join(matching-segments("A1,C15", "([A-Z])([0-9]+)") ! (?substring, ?position, ?groups?1?value, ' +
+      '?groups?2?position) ! string(), " ")', 'A1 1 A 2 C15 4 C 5',
+    { only the groups that took part }
+    'string-join(matching-segments("ab", "(a)|(b)") ! (map:keys(?groups), ?groups?*?nr) ! string(), " ")', '1 1 2 2',
+    'string(count(matching-segments("abc", "x")))', '0',
+    'string-join(matching-segments((), "b?") ! (?substring, ?position, map:size(?groups)) ! string(), "/")', '/1/0',
+    'string-join(matching-segments("aAb", "a", "i") ! string(?position), " ")', '1 2',
+    'matching-segments("a", "(")', 'error FORX0002',
+    'matching-segments("a", "a", "?")', 'error FORX0001']);
+end;
+
+{ parse-integer, divide-decimals and the functions on dates, times and
+  durations }
+procedure TestDates40;
+const
+  AllFields = '?("year", "month", "day", "hours", "minutes", "seconds", "timezone")';
+begin
+  CheckCases([
+    'string(parse-integer("-12_345 "))', '-12345',
+    'string-join((parse-integer("ff", 16), parse-integer("+0101", 2), parse-integer("Zz", 36)) ! string(), " ")',
+    '255 5 1295',
+    'string(parse-integer("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", 16))', '340282366920938463463374607431768211455',
+    'string(parse-integer("123456789012345678901234567890"))', '123456789012345678901234567890',
+    'string(count(parse-integer(())))', '0',
+    'parse-integer("12", 2)', 'error FORG0012',
+    'parse-integer("")', 'error FORG0012',
+    'parse-integer("1.5")', 'error FORG0012',
+    'parse-integer("1", 37)', 'error FORG0011',
+    'string-join(divide-decimals(10, 3)?(''quotient'', ''remainder'') ! string(), " ")', '3 1',
+    'string-join(divide-decimals(-10, 3, 2)?(''quotient'', ''remainder'') ! string(), " ")', '-3.33 -0.01',
+    'string-join(divide-decimals(1234, 1, -2)?(''quotient'', ''remainder'') ! string(), " ")', '1200 34',
+    'divide-decimals(1, 0)', 'error FOAR0001',
+    'string(build-dateTime({ "year": 2026, "month": 2, "day": 28 }))', '2026-02-28',
+    'string(build-dateTime({ "year": 2026, "month": 2, "day": 28, "hours": 7, "minutes": 5, "seconds": 1.5, ' +
+      '"timezone": xs:dayTimeDuration("PT1H") }))', '2026-02-28T07:05:01.5+01:00',
+    'string(build-dateTime({ "year": 2026, "month": 2, "day": 28, "hours": 7, "minutes": 5, "seconds": 0, ' +
+      '"timezone": xs:dayTimeDuration("PT0S") }) instance of xs:dateTimeStamp)', 'true',
+    'string-join((build-dateTime({ "year": 2026 }), build-dateTime({ "year": 2026, "month": 2 }), ' +
+      'build-dateTime({ "month": 2 }), build-dateTime({ "month": 2, "day": 29 }), build-dateTime({ "day": 9 }), ' +
+      'build-dateTime({ "hours": 1, "minutes": 2, "seconds": 3 })) ! string(), " ")',
+    '2026 2026-02 --02 --02-29 ---09 01:02:03',
+    'string(count(build-dateTime(())))', '0',
+    'build-dateTime({ "year": 2026, "day": 1 })', 'error FODT0005',
+    'build-dateTime({})', 'error FODT0005',
+    'build-dateTime({ "year": 2026, "month": 2, "day": 29 })', 'error FORG0001',
+    'build-dateTime({ "hours": 24, "minutes": 0, "seconds": 0 })', 'error FORG0001',
+    'build-dateTime({ "year": 2026, "timezone": xs:dayTimeDuration("PT15H") })', 'error FODT0003',
+    'build-dateTime({ "years": 2026 })', 'error XPTY0004',
+    'string-join(parts-of-dateTime(xs:dateTime("2026-02-28T07:05:01.5-01:00"))' + AllFields + ' ! string(), " ")',
+    '2026 2 28 7 5 1.5 -PT1H',
+    'string-join(parts-of-dateTime(xs:gMonthDay("--02-29Z"))' + AllFields + ' ! string(), " ")', '2 29 PT0S',
+    'string(map:size(parts-of-dateTime(xs:time("01:02:03"))))', '7',
+    'string(deep-equal(build-dateTime(parts-of-dateTime(xs:date("2026-01-31+02:00"))), xs:date("2026-01-31+02:00")))',
+    'true',
+    'string(count(parts-of-dateTime(())))', '0',
+    'parts-of-dateTime("2026-01-01")', 'error XPTY0004',
+    'string(unix-dateTime())', '1970-01-01T00:00:00Z',
+    'string(unix-dateTime(-1))', '1969-12-31T23:59:59.999Z',
+    'string(unix-dateTime(1767225600000))', '2026-01-01T00:00:00Z',
+    'string(unix-dateTime(1) instance of xs:dateTimeStamp)', 'true',
+    'string-join((days-in-month(xs:date("2024-02-01")), days-in-month(xs:gYearMonth("1900-02")), ' +
+      'days-in-month(xs:dateTime("2026-04-01T00:00:00"))) ! string(), " ")', '29 28 30',
+    'string(count(days-in-month(())))', '0',
+    'days-in-month(xs:gYear("2026"))', 'error XPTY0004',
+    'string(seconds(90.5))', 'PT1M30.5S',
+    'string(seconds(-86400))', '-P1D',
+    'string(seconds(3.14159265358979))', 'PT3.141592654S',
+    'string(seconds(-3.14159265358979))', '-PT3.141592654S',
+    'string(count(seconds(())))', '0',
+    'string(duration-to-seconds(xs:dayTimeDuration("P1DT0.5S")))', '86400.5',
+    'string(count(duration-to-seconds(())))', '0',
+    'duration-to-seconds(xs:yearMonthDuration("P1M"))', 'error XPTY0004']);
+end;
+
+{ The functions on types and names, and those that tell about the
+  environment }
+procedure TestTypes40;
+begin
+  CheckCases([
+    'type-of(())', 'empty-sequence()',
+    'type-of(1)', 'xs:integer',
+    'type-of((1, 2))', 'xs:integer+',
+    'type-of((1, "a", 2.5, 3))', '(xs:integer|xs:string|xs:decimal)+',
+    'type-of((/, /r, /r/@*, /r/a/text()))', '(document-node()|element()|attribute()|text())+',
+    'type-of(({}, [], abs#1))', '(map(*)|array(*)|fn(*))+',
+    'string(schema-type(xs:QName("xs:integer"))?name)', 'xs:integer',
+    'string(schema-type(xs:QName("xs:integer"))?base-type()?name)', 'xs:decimal',
+    'string(schema-type(xs:QName("xs:unsignedByte"))?primitive-type()?name)', 'xs:decimal',
+    'schema-type(xs:QName("xs:int"))?variety', 'atomic',
+    'string-join(schema-type(xs:QName("xs:int"))?matches ! (.(5), .(xs:int(5)), .("a")) ! string(), " ")',
+    'false true false',
+    'string(schema-type(xs:QName("xs:int"))?constructor("5") instance of xs:int)', 'true',
+    'string(count(schema-type(xs:QName("xs:QName"))?constructor))', '0',
+    'string-join(schema-type(xs:QName("xs:numeric"))?members()?name ! string(), " ")', 'xs:double xs:float xs:decimal',
+    'string(schema-type(xs:QName("xs:NMTOKENS"))?members()?name)', 'xs:NMTOKEN',
+    'string(schema-type(xs:QName("xs:anyType"))?is-simple)', 'false',
+    'string(count((schema-type(xs:QName("xs:none")), schema-type(xs:QName("integer")))))', '0',
+    'string(atomic-type-annotation(xs:short(1))?name)', 'xs:short',
+    'atomic-type-annotation(())', 'error XPTY0004',
+    'string-join((/r, /r/@*) ! string(node-type-annotation(.)?name), " ")', 'xs:untyped xs:untypedAtomic',
+    'node-type-annotation(/r/a/text())', 'error XPTY0004',
+    { names }
+    'expanded-QName(parse-QName("xs:int"))', 'Q{http://www.w3.org/2001/XMLSchema}int',
+    'expanded-QName(parse-QName(" Q{urn:a}b "))', 'Q{urn:a}b',
+    'expanded-QName(parse-QName("Q{}b")) || expanded-QName(parse-QName("c"))', 'Q{}bQ{}c',
+    'expanded-QName(parse-QName#1("u:x"))', 'Q{urn:u}x',
+    'string(count((parse-QName(()), expanded-QName(()))))', '0',
+    'parse-QName("none:x")', 'error FONS0004',
+    'parse-QName("a b")', 'error FOCA0002',
+    'parse-QName("Q{urn:a")', 'error FOCA0002',
+    { the environment }
+    'string(count((message("not shown"), message((1, 2), "label"), location(/r))))', '0',
+    'message(error())', 'error FOER0000',
+    'string-join(in-scope-namespaces(/r) ! (map:keys(.), ?*) ! string(), " ")', 'xml http://www.w3.org/XML/1998/namespace',
+    'in-scope-namespaces(/)', 'error XPTY0004',
+    'string(system-properties()(#xpath-version))', '4',
+    'system-properties()(#product-name)', 'LandrixXML',
+    'string-join(distinct-values(map:items(system-properties())[. instance of xs:boolean]) ! string(), " ")', 'false',
+    'string(count(function-annotations(abs#1)))', '0',
+    'function-annotations(1)', 'error XPTY0004']);
+end;
+
 { The functions after xfnXsENTITIES exist in xppXPath40 only: in static
   calls, as references and for function-lookup }
 procedure TestNewFunctionProfiles;
@@ -1200,6 +1448,16 @@ begin
     CheckEqualsStr('error XPST0017', Run('substring-before-last("a", "b", "c")', P), 'substring-before-last');
     CheckEqualsStr('error XPST0017', Run('map:empty(1)', P), 'map:empty');
     CheckEqualsStr('error XPST0017', Run('array:foot(1)', P), 'array:foot');
+    CheckEqualsStr('error XPST0017', Run('sort-by(1, ())', P), 'sort-by');
+    CheckEqualsStr('error XPST0017', Run('array:sort-by(1, ())', P), 'array:sort-by');
+    CheckEqualsStr('error XPST0017', Run('char(65)', P), 'char');
+    CheckEqualsStr('error XPST0017', Run('parse-integer("1")', P), 'parse-integer');
+    CheckEqualsStr('error XPST0017', Run('unix-dateTime(1)', P), 'unix-dateTime');
+    CheckEqualsStr('error XPST0017', Run('type-of(1)', P), 'type-of');
+    CheckEqualsStr('error XPST0017', Run('parse-QName("a")', P), 'parse-QName');
+    CheckEqualsStr('error XPST0017', Run('message(1)', P), 'message');
+    CheckEqualsStr('error XPST0017', Run('system-properties()', P), 'system-properties');
+    CheckEqualsStr('error XPST0017', Run('generate(1, 2)', P), 'generate');
   end;
   CheckEqualsStr('error XPST0017', Run('Q{http://www.w3.org/2005/xpath-functions/math}e()', xppSaxon), 'math:e');
   CheckEqualsStr('error XPST0017', Run('op#1', xppSaxon), 'op#1');
@@ -1342,6 +1600,11 @@ begin
   RegisterTest('XPath40.NewCallbacks', TestNewCallbacks);
   RegisterTest('XPath40.NewFunctionsNodes', TestNewFunctionsNodes);
   RegisterTest('XPath40.NewMapsArrays', TestNewMapsArrays);
+  RegisterTest('XPath40.Generate', TestGenerate);
+  RegisterTest('XPath40.Sorting', TestSorting40);
+  RegisterTest('XPath40.Strings', TestStrings40);
+  RegisterTest('XPath40.Dates', TestDates40);
+  RegisterTest('XPath40.Types', TestTypes40);
   RegisterTest('XPath40.NewFunctionProfiles', TestNewFunctionProfiles);
   RegisterTest('XPath40.OldProfiles', TestOldProfiles);
 end;

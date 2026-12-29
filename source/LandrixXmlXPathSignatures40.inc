@@ -25,7 +25,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 299;
+  Signature40Count = 329;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -624,10 +624,70 @@ const
     { array:index-where }
     (Required: 2; Count: 2; FirstParam: 467; Variadic: False; ResultType: ''),
     { array:index-of }
-    (Required: 2; Count: 3; FirstParam: 469; Variadic: False; ResultType: '')
+    (Required: 2; Count: 3; FirstParam: 469; Variadic: False; ResultType: ''),
+    { fn:generate }
+    (Required: 2; Count: 2; FirstParam: 472; Variadic: False; ResultType: ''),
+    { fn:sort-by }
+    (Required: 2; Count: 2; FirstParam: 474; Variadic: False; ResultType: ''),
+    { fn:sort-with }
+    (Required: 2; Count: 2; FirstParam: 476; Variadic: False; ResultType: ''),
+    { fn:char }
+    (Required: 1; Count: 1; FirstParam: 478; Variadic: False; ResultType: ''),
+    { fn:trim-space }
+    (Required: 0; Count: 2; FirstParam: 479; Variadic: False; ResultType: ''),
+    { fn:pad-string }
+    (Required: 2; Count: 3; FirstParam: 481; Variadic: False; ResultType: ''),
+    { fn:collation }
+    (Required: 1; Count: 1; FirstParam: 484; Variadic: False; ResultType: ''),
+    { fn:collation-available }
+    (Required: 1; Count: 1; FirstParam: 485; Variadic: False; ResultType: ''),
+    { fn:matching-segments }
+    (Required: 2; Count: 3; FirstParam: 486; Variadic: False; ResultType: ''),
+    { fn:parse-integer }
+    (Required: 1; Count: 2; FirstParam: 489; Variadic: False; ResultType: ''),
+    { fn:divide-decimals }
+    (Required: 2; Count: 3; FirstParam: 491; Variadic: False; ResultType: ''),
+    { fn:build-dateTime }
+    (Required: 1; Count: 1; FirstParam: 494; Variadic: False; ResultType: ''),
+    { fn:parts-of-dateTime }
+    (Required: 1; Count: 1; FirstParam: 495; Variadic: False; ResultType: ''),
+    { fn:unix-dateTime }
+    (Required: 0; Count: 1; FirstParam: 496; Variadic: False; ResultType: ''),
+    { fn:days-in-month }
+    (Required: 1; Count: 1; FirstParam: 497; Variadic: False; ResultType: ''),
+    { fn:seconds }
+    (Required: 1; Count: 1; FirstParam: 498; Variadic: False; ResultType: ''),
+    { fn:duration-to-seconds }
+    (Required: 1; Count: 1; FirstParam: 499; Variadic: False; ResultType: ''),
+    { fn:type-of }
+    (Required: 1; Count: 1; FirstParam: 500; Variadic: False; ResultType: ''),
+    { fn:schema-type }
+    (Required: 1; Count: 1; FirstParam: 501; Variadic: False; ResultType: ''),
+    { fn:atomic-type-annotation }
+    (Required: 1; Count: 1; FirstParam: 502; Variadic: False; ResultType: ''),
+    { fn:node-type-annotation }
+    (Required: 1; Count: 1; FirstParam: 503; Variadic: False; ResultType: ''),
+    { fn:parse-QName }
+    (Required: 1; Count: 1; FirstParam: 504; Variadic: False; ResultType: ''),
+    { fn:expanded-QName }
+    (Required: 1; Count: 1; FirstParam: 505; Variadic: False; ResultType: ''),
+    { fn:message }
+    (Required: 1; Count: 2; FirstParam: 506; Variadic: False; ResultType: ''),
+    { fn:in-scope-namespaces }
+    (Required: 1; Count: 1; FirstParam: 508; Variadic: False; ResultType: ''),
+    { fn:location }
+    (Required: 0; Count: 1; FirstParam: 509; Variadic: False; ResultType: ''),
+    { fn:system-properties }
+    (Required: 0; Count: 0; FirstParam: 510; Variadic: False; ResultType: ''),
+    { fn:function-annotations }
+    (Required: 1; Count: 1; FirstParam: 510; Variadic: False; ResultType: ''),
+    { array:sort-by }
+    (Required: 2; Count: 2; FirstParam: 511; Variadic: False; ResultType: ''),
+    { array:sort-with }
+    (Required: 2; Count: 2; FirstParam: 513; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 472;
+  Signature40ParamCount = 515;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1123,5 +1183,48 @@ const
     (Name: 'predicate'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'target'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'init'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'step'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'keys'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'comparators'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: 'fn:string(.)'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'length'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'collation'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'pattern'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'flags'; Default: '""'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'radix'; Default: '10'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'divisor'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'precision'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: '0'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'name'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'label'; Default: '()'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'element'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'function'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'keys'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'comparators'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
   );
