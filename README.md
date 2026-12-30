@@ -2120,16 +2120,36 @@ templates:
 - `xsl:next-match` and `xsl:apply-imports` pass the parameters of the
   current template rule on, unless their version is below 4.0.
 
-The elements and attributes
-XSLT 4.0 adds are not there yet: a new instruction (`xsl:array`,
-`xsl:record`, `xsl:switch`) or declaration raises an error with the code
-`xecUnsupported`, `xsl:note` at the top level and the new children of
-other elements are XTSE0010, a new attribute is XTSE0090. The functions XSLT provides itself
-in place of the built-in ones (`format-number()`, `doc()`,
-`unparsed-text()`, `format-date()` and the like) take no keyword
-arguments, and `format-number()` no map of options. The shadow attributes
-that name a library package (`_name`, `_package-version`) are evaluated
-by the rules of 3.0 when it is added to `TLandrixXmlXsltPackageLibrary`.
+And the functions:
+
+- An `xsl:param` of `xsl:function` with `required="no"` is optional; its
+  default (`select`, content, else the empty sequence) is evaluated with
+  the focus of the caller. The function has every number of arguments that
+  leaves out optional parameters at the end, also as `f:x#1` and for
+  `function-lookup`. Two functions of one name must not overlap in that
+  (XTSE0770), and one with a higher import precedence replaces another
+  one as a whole (XTSE0769).
+- Keyword arguments (`f:x(1, c := 3)`) for the functions of the
+  stylesheet and for those of XSLT.
+- A private function needs no namespace: `<xsl:function name="round">` is
+  called as `round(...)`, before the function of XPath with that name.
+- `format-number()` takes a map of options, and an `xs:QName` names a key
+  (also in a pattern), an accumulator, a system property, the option
+  `format-name` or whatever `function-available()` and the like ask for.
+
+An element calls a named template with its name (section 10.1.3) if
+`[xsl:]extension-element-prefixes` names its namespace: `<log:message
+text="..."/>`. Its attributes are the parameters; one whose type is one
+atomic item is an attribute value template, every other one an XPath
+expression. It has no content but `xsl:fallback`.
+
+The other elements and attributes XSLT 4.0 adds are not there yet: a new
+instruction (`xsl:array`, `xsl:record`, `xsl:switch`) or declaration raises
+an error with the code `xecUnsupported`, `xsl:note` at the top level and
+the new children of other elements are XTSE0010, a new attribute is
+XTSE0090. The shadow attributes that name a library package (`_name`,
+`_package-version`) are evaluated by the rules of 3.0 when it is added to
+`TLandrixXmlXsltPackageLibrary`.
 
 ### XSLT: the specification, not Saxon
 

@@ -65,6 +65,8 @@ type
     ExponentMinus: TLandrixXmlUtf8;
     { the defaults of XSLT 3.0 }
     constructor Create;
+    { the characters and strings of Source }
+    procedure Assign(Source: TXPathDecimalFormat);
     function PropertyIndex(const Name: TLandrixXmlUtf8): Integer;
     { XPath 4.0: sets the property Name from an option of format-number();
       False if the value is not valid for it }
@@ -2015,6 +2017,30 @@ begin
   ExponentMinus := '-';
   for I := 0 to 10 do
     Precedences[I] := -1;
+end;
+
+procedure TXPathDecimalFormat.Assign(Source: TXPathDecimalFormat);
+var
+  I: Integer;
+begin
+  DecimalSeparator := Source.DecimalSeparator;
+  GroupingSeparator := Source.GroupingSeparator;
+  Infinity := Source.Infinity;
+  MinusSign := Source.MinusSign;
+  NaN := Source.NaN;
+  Percent := Source.Percent;
+  PerMille := Source.PerMille;
+  ZeroDigit := Source.ZeroDigit;
+  Digit := Source.Digit;
+  PatternSeparator := Source.PatternSeparator;
+  ExponentSeparator := Source.ExponentSeparator;
+  ExponentMinus := Source.ExponentMinus;
+  HasRenditions := Source.HasRenditions;
+  for I := 0 to 10 do
+  begin
+    Rendered[I] := Source.Rendered[I];
+    Renditions[I] := Source.Renditions[I];
+  end;
 end;
 
 function TXPathDecimalFormat.PropertyIndex(const Name: TLandrixXmlUtf8): Integer;

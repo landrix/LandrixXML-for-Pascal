@@ -285,6 +285,14 @@ type
     { tunnel="yes": passed on to the templates the called one invokes }
     Tunnel: Boolean;
     Select: TLandrixXmlXPathExpression;
+    { an attribute of an element that calls a named template (XSLT 4.0
+      10.1.3) for a parameter with an atomic type: its value as an
+      xs:untypedAtomic, with AvtBoolean one of yes, true, 1, no, false
+      and 0, AvtQName the cast to xs:QName with the namespaces of the
+      element (nil for another type); nil for the others }
+    Avt: TXsltAvt;
+    AvtBoolean: Boolean;
+    AvtQName: TLandrixXmlXPathExpression;
     Body: TObjectList;
     HasAs: Boolean;
     AsType: TLandrixXmlXPathSequenceType;
@@ -515,6 +523,23 @@ type
     Cache: Boolean;
     { a stylesheet function: its index in FC.UserFunctions }
     FunctionIndex: Integer;
+    { XSLT 4.0 10.3: optional parameters. MainFunction: this is a form of
+      that function without parameters and body of its own (nil for all
+      others): with FormArity arguments, the rest by their defaults
+      (DefaultParam -1), or without arguments the default of the
+      parameter DefaultParam (for a call by keywords that leaves it out);
+      FormFocus: a default it evaluates is an expression or a sequence
+      constructor, which may depend on the focus of the caller.
+      The function itself: the names of its parameters and the index of
+      the form that gives the default of each (-1: required), and the
+      frame size of the defaults }
+    MainFunction: TXsltTemplate;
+    FormArity: Integer;
+    DefaultParam: Integer;
+    FormFocus: Boolean;
+    ParamNames: TLandrixXmlUtf8Array;
+    ParamDefaults: array of Integer;
+    DefaultFrameSize: Integer;
     { xsl:context-item (XSLT 3.0): its use (ContextOptional, also without
       one; ContextRequired: XTTE3090 if the context item is absent;
       ContextAbsent: the body and parameters run with an absent focus),
@@ -775,6 +800,11 @@ type
     FunctionFlags: array of TLandrixXmlXPathFunctionFlags;
     { the module a function belongs to (-1: all), and the modules' URIs }
     FunctionModules: array of Integer;
+    { their parameters, for keyword arguments (nil without Xslt40), and
+      the function whose visibility a form of a stylesheet function has
+      (TXsltTemplate.MainFunction; else its own index) }
+    FunctionParams: array of TLandrixXmlXPathUserParams;
+    FunctionMain: array of Integer;
     ModuleUris: TLandrixXmlUtf8Array;
     { the stylesheet functions (xsl:function, a TXsltTemplate each, owned
       by Templates): function UserFunctionBase + I is UserFunctions[I] }
@@ -1516,6 +1546,18 @@ begin
   end;
 end;
 
+{ the namespace URI and the local name of an expanded name (XsltClarkOf) }
+procedure SplitClark(const Clark: TLandrixXmlUtf8; out Uri, Local: TLandrixXmlUtf8);
+var
+  I: Integer;
+begin
+  I := 0;
+  if Copy(Clark, 1, 1) = '{' then
+    I := Pos8('}', Clark);
+  Uri := Copy(Clark, 2, I - 2);
+  Local := Copy(Clark, I + 1, Length(Clark) - I);
+end;
+
 { --- the compiled form ------------------------------------------------------ }
 
 function TXsltAvt.IsLiteral: Boolean;
@@ -1825,7 +1867,7 @@ begin
   for I := 0 to Integer(Length(Root.FunctionNames)) - 1 do
     if (Root.FunctionNames[I] = Local) and (Root.FunctionUris[I] = Uri) and
       ((Arity < 0) or (Root.FunctionArities[I] = Arity)) and (I <> XfnGlobal) and
-      ((Length(FunctionVisible) = 0) or FunctionVisible[I]) then
+      ((Length(FunctionVisible) = 0) or FunctionVisible[Root.FunctionMain[I]]) then
     begin
       Result := I;
       Exit;
@@ -1991,6 +2033,9 @@ type
     InOverride: TDecl;
     { a template rule in an enclosing mode (XSLT 4.0 6.8.5): the xsl:mode }
     InMode: TDecl;
+    { a stylesheet function another one of a higher import precedence
+      replaces (XSLT 4.0 10.3.4.1; without Xslt40 found by its key) }
+    Eclipsed: Boolean;
   end;
 
   { an output property set by xsl:output (Key: the Clark name of the
@@ -2500,6 +2545,9 @@ type
     function CompileInstr(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     function CompileLiteral(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     function CompileExtension(M: TModule; E: Integer; Scope: TScope; CheckOthers: Boolean): TXsltInstr;
+    function CompileTemplateCall(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
+    function ParamType(D: TDecl; T: TXsltTemplate; const Name: TLandrixXmlUtf8;
+      out AsType: TLandrixXmlXPathSequenceType): Boolean;
     function YesNoAttr(M: TModule; E: Integer; const Local: TLandrixXmlUtf8): Boolean;
     procedure CompileWithParams(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     function CompileResultDocument(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
@@ -2530,6 +2578,11 @@ type
     procedure CompileDecimalFormat(D: TDecl);
     procedure CheckDecimalFormat(F: TXPathDecimalFormat; const Name: TLandrixXmlUtf8);
     procedure CollectFunctions;
+    function OptionalParam(M: TModule; E: Integer): Boolean;
+    function MinimumArity(M: TModule; E: Integer): Integer;
+    procedure EclipseFunctions;
+    procedure AddFunctionForms(T: TXsltTemplate; M: TModule; E: Integer);
+    procedure AddInitialFunction(const Clark: TLandrixXmlUtf8; T: TXsltTemplate);
     procedure CompileFunction(T: TXsltTemplate; D: TDecl);
     procedure AddRules(D: TDecl; T: TXsltTemplate; const Match: TLandrixXmlUtf8; const Modes: TLandrixXmlUtf8;
       HasModes: Boolean);
@@ -3663,8 +3716,8 @@ end;
 { whether the element E of the stylesheet is in an extension namespace:
   one extension-element-prefixes of E or an ancestor names (on an XSLT
   element without, on another with the XSLT namespace); #default is no
-  namespace, as in Saxon }
-function IsExtension(M: TModule; E: Integer): Boolean;
+  namespace, as in Saxon, in XSLT 4.0 the default one }
+function IsExtension(M: TModule; E: Integer; Xslt40: Boolean): Boolean;
 var
   N, K, J, Start: Integer;
   Uri, V, W, U: TLandrixXmlUtf8;
@@ -3694,7 +3747,10 @@ begin
               if W = '' then
                 Continue;
               if W = '#default' then
-                U := ''
+              begin
+                if not Xslt40 or not M.Tree.LookupNamespace(N, '', U) then
+                  U := '';
+              end
               else if not M.Tree.LookupNamespace(N, W, U) then
                 Continue;
               if U = Uri then
@@ -3806,7 +3862,7 @@ begin
   if Xsl then
     Inherit := (M.Tree.LocalNameUtf8(E) = 'copy') or (M.Tree.LocalNameUtf8(E) = 'element')
   else
-    Inherit := not Data and not IsExtension(M, E);
+    Inherit := not Data and not IsExtension(M, E, FXslt40);
   for I := E + 1 to E + M.Tree.AttributeCount[E] do
   begin
     if Xsl then
@@ -3840,7 +3896,7 @@ begin
     end
     else if M.Tree.NamespaceUriUtf8(I) <> XsltNamespace then
       Continue
-    else if not Data and not IsStandardAttribute(M.Tree.LocalNameUtf8(I), True) and not IsExtension(M, E) then
+    else if not Data and not IsStandardAttribute(M.Tree.LocalNameUtf8(I), True) and not IsExtension(M, E, FXslt40) then
     begin
       { forwards compatible processing: ignored, also its value (as for an
         XSLT element) }
@@ -4089,6 +4145,40 @@ begin
   FUseWhenFalse := TLandrixXmlXPathExpression.Create('false()', nil);
 end;
 
+{ XSLT 4.0: the parameters of the form with Arity parameters of the XSLT
+  function Name, for keyword arguments; nil for one that XPath has too
+  (the parser knows those) }
+function XsltFunctionParams(const Name: string; Arity: Integer): TLandrixXmlXPathUserParams;
+const
+  Names: array[0..14] of string = ('key,key-name,key-value,top', 'document,uri-sequence,options',
+    'regex-group,group', 'copy-of,input', 'snapshot,input', 'current-merge-group,source',
+    'system-property,name', 'function-available,name,arity', 'element-available,name', 'type-available,name',
+    'stream-available,uri', 'unparsed-entity-uri,entity-name,doc', 'unparsed-entity-public-id,entity-name,doc',
+    'accumulator-before,name', 'accumulator-after,name');
+var
+  I, K, P: Integer;
+  S: string;
+begin
+  Result := nil;
+  if Arity = 0 then
+    Exit;
+  for I := Low(Names) to High(Names) do
+    if Copy(Names[I], 1, Length(Name) + 1) = Name + ',' then
+    begin
+      S := Copy(Names[I], Length(Name) + 2, MaxInt) + ',';
+      SetLength(Result, Arity);
+      for K := 0 to Arity - 1 do
+      begin
+        P := Pos(',', S);
+        Result[K].NamespaceUri := '';
+        Result[K].LocalName := LandrixXmlStringToUtf8(Copy(S, 1, P - 1));
+        Result[K].DefaultFunction := -1;
+        S := Copy(S, P + 1, MaxInt);
+      end;
+      Exit;
+    end;
+end;
+
 { The value of the static expression Text on element E (XSLT 3.0 9.7:
   use-when, the select of a static variable, a shadow attribute):
   evaluated with the namespaces of E, no context item, the static
@@ -4108,6 +4198,16 @@ var
   I, N: Integer;
   Expr: TLandrixXmlXPathExpression;
   Focus: TLandrixXmlXPathFocus;
+
+  procedure Declare(const Name: string; Arity: Integer);
+  var
+    K: Integer;
+  begin
+    K := Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(Name), Arity);
+    if FXslt40 then
+      Ctx.SetFunctionParams(K, XsltFunctionParams(Name, Arity));
+  end;
+
 begin
   Result := LandrixXmlXPathEmpty;
   Names := nil;
@@ -4138,11 +4238,11 @@ begin
     for I := 0 to N - 1 do
       Ctx.DeclareVariable(Names[I]);
     { in the order of the definitions (their tags) }
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'system-property', 1);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'function-available', 1);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'function-available', 2);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'element-available', 1);
-    Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'type-available', 1);
+    Declare('system-property', 1);
+    Declare('function-available', 1);
+    Declare('function-available', 2);
+    Declare('element-available', 1);
+    Declare('type-available', 1);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'available-system-properties', 0);
     Ctx.SetFunctionFlags(Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 0), [xffFocus]);
     Ctx.DeclareFunction(LandrixXmlXPathFunctionNamespace, 'generate-id', 1);
@@ -5763,7 +5863,7 @@ begin
     begin
       D := TDecl(FDecls[I]);
       M := D.Module;
-      if D.Simplified or (M.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace) then
+      if D.Simplified or D.Eclipsed or (M.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace) then
         Continue;
       Elem := XsltElementOf(M.Tree.LocalNameUtf8(D.Element), FXslt40);
       P := nil;
@@ -5817,6 +5917,9 @@ begin
     for I := 0 to Integer(Comps.Count) - 1 do
     begin
       P := TPackageComponent(Comps[I]);
+      if (P.Kind = 'F') and (P.Uri = '') and (P.Visibility <> 'private') then
+        Fail(P.Decl.Module, P.Decl.Element, 'XTSE0740', 'a stylesheet function that is not private needs a name ' +
+          'in a namespace');
       if (P.Explicit <> '') and (P.Declared <> '') and not ExposedAllowed(P.Declared, P.Explicit) then
         Fail(P.ExplicitBy.Module, P.ExplicitBy.Element, 'XTSE3010', 'xsl:expose makes ' +
           LandrixXmlUtf8ToString(XsltClarkOf(P.Uri, P.Local)) + ' ' + LandrixXmlUtf8ToString(P.Explicit) +
@@ -5857,8 +5960,7 @@ begin
           Tpl := TXsltTemplate(FUserFunctions[J]);
           if (Tpl.Name = XsltClarkOf(P.Uri, P.Local)) and (Integer(Tpl.Params.Count) = P.Arity) and
             (Tpl.Precedence = P.Decl.Precedence) then
-            FC.InitialFunctions.AddObject(LandrixXmlUtf8ToKey(Tpl.Name + '#' +
-              LandrixXmlStringToUtf8(IntToStr(P.Arity))), Tpl);
+            AddInitialFunction(Tpl.Name, Tpl);
         end;
       end;
     if not FPackage then
@@ -5964,7 +6066,7 @@ begin
     Uri := XsltInternalNamespace;
     Name := '#global';
   end
-  else if I = Original then
+  else if FAll.FunctionMain[I] = Original then
   begin
     Uri := XsltNamespace;
     Name := 'original';
@@ -5977,14 +6079,14 @@ begin
   else if ((I = XfnExslNodeSet) or (I = XfnMsxslNodeSet)) and OwnFunction(FAll, I) then
     { the stylesheet has a function of this name }
     Hidden := True
-  else if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[I] then
+  else if (Length(FC.FunctionVisible) > 0) and not FC.FunctionVisible[FAll.FunctionMain[I]] then
   begin
-    if (I < Length(FLookupOnly)) and FLookupOnly[I] then
+    if (I < Length(FLookupOnly)) and FLookupOnly[FAll.FunctionMain[I]] then
       Flags := Flags + [xffLookupOnly]
     else
       Hidden := True;
   end
-  else if (I < Length(FNoLookup)) and FNoLookup[I] then
+  else if (I < Length(FNoLookup)) and FNoLookup[FAll.FunctionMain[I]] then
     Flags := Flags + [xffNoLookup];
   if Hidden then
   begin
@@ -6126,6 +6228,8 @@ begin
       FunctionDecl(I, Base, Original, Uri, Local, Flags);
       K := Result.DeclareFunction(Uri, Local, FAll.FunctionArities[I]);
       Result.SetFunctionFlags(K, Flags);
+      if FAll.FunctionParams[I] <> nil then
+        Result.SetFunctionParams(K, FAll.FunctionParams[I]);
     end;
   except
     Result.Free;
@@ -6483,8 +6587,14 @@ begin
         begin
           if IsXsl(M, C, '') then
             I := CompileInstr(M, C, Scope)
-          else if IsExtension(M, C) then
-            I := CompileExtension(M, C, Scope, True)
+          else if IsExtension(M, C, FXslt40) then
+          begin
+            I := nil;
+            if FXslt40 then
+              I := CompileTemplateCall(M, C, Scope);
+            if I = nil then
+              I := CompileExtension(M, C, Scope, True);
+          end
           else
             I := CompileLiteral(M, C, Scope);
           if I <> nil then
@@ -6666,6 +6776,122 @@ begin
         Result.HasFallback := True;
         CompileBody(M, C, Scope, Result.Body, -1);
       end;
+      C := M.Tree.NextSibling[C];
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ whether the parameter Name (no tunnel parameter) of a named template
+  has a type, and the type: of the declaration D, which may not be
+  compiled yet, or of the template T of a used package if D is nil }
+function TCompiler.ParamType(D: TDecl; T: TXsltTemplate; const Name: TLandrixXmlUtf8;
+  out AsType: TLandrixXmlXPathSequenceType): Boolean;
+var
+  C, I: Integer;
+  P: TXsltInstr;
+  V: TLandrixXmlUtf8;
+  Scope: TScope;
+begin
+  Result := False;
+  if D = nil then
+  begin
+    for I := 0 to Integer(T.Params.Count) - 1 do
+    begin
+      P := TXsltInstr(T.Params[I]);
+      if (P.VarName = Name) and not P.Tunnel and P.HasAs then
+      begin
+        AsType := P.AsType;
+        Result := True;
+        Exit;
+      end;
+    end;
+    Exit;
+  end;
+  C := D.Module.Tree.FirstChild(D.Element);
+  while C >= 0 do
+  begin
+    if IsXsl(D.Module, C, 'param') and Attr(D.Module, C, 'name', V) and (DeclName(D.Module, C, Trim8(V)) = Name) then
+    begin
+      Scope := TScope.Create;
+      try
+        Result := ParseType(D.Module, C, Scope, AsType);
+      finally
+        Scope.Free;
+      end;
+      Exit;
+    end;
+    C := D.Module.Tree.NextSibling[C];
+  end;
+end;
+
+{ XSLT 4.0 10.1.3: an extension instruction with the name of a named
+  template of the package (or one it accepted) calls the template, its
+  attributes are the parameters. What the value of an attribute is
+  depends on the type of the parameter: one atomic item without an
+  occurrence indicator makes it an attribute value template, every other
+  type (and none) an XPath expression. nil if there is no such template.
+  Finish resolves the name and checks the parameters as for
+  xsl:call-template. }
+function TCompiler.CompileTemplateCall(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
+var
+  Name, Uri: TLandrixXmlUtf8;
+  D: TDecl;
+  T: TXsltTemplate;
+  A, C: Integer;
+  P: TXsltWithParam;
+  AsType: TLandrixXmlXPathSequenceType;
+begin
+  Result := nil;
+  if M.Tree.NamespaceUriUtf8(E) = '' then
+    Exit;
+  Name := XsltClarkOf(M.Tree.NamespaceUriUtf8(E), M.Tree.LocalNameUtf8(E));
+  T := nil;
+  D := OwnDecl('T' + Name);
+  if D = nil then
+  begin
+    { the accepted one, not an override of it (FindTemplate): that belongs
+      to a package compiled later; its parameters have the same types }
+    if not FAcceptedTemplates.Find(LandrixXmlUtf8ToKey(Name), C) then
+      Exit;
+    T := TXsltTemplate(FAcceptedTemplates.Objects[C]);
+  end;
+  Result := NewInstr(xskCallTemplate, M, E);
+  try
+    Result.VarName := Name;
+    for A := E + 1 to E + M.Tree.AttributeCount[E] do
+    begin
+      Uri := M.Tree.NamespaceUriUtf8(A);
+      { the standard attributes; xml:space and xml:base keep their meaning }
+      if (Uri = XsltNamespace) or (Uri = 'http://www.w3.org/XML/1998/namespace') then
+        Continue;
+      P := TXsltWithParam.Create;
+      Result.Params.Add(P);
+      P.BaseUri := StaticBase(M, E);
+      P.Name := XsltClarkOf(Uri, M.Tree.LocalNameUtf8(A));
+      if ParamType(D, T, P.Name, AsType) and (AsType.Occurrence = xocOne) and
+        LandrixXmlXPathTypeIsAtomic(AsType) then
+      begin
+        P.Avt := CompileAvt(M, E, M.Tree.ValueUtf8(A), Scope);
+        P.AvtBoolean := (AsType.Kind = xtkAtomic) and (AsType.AtomicType = xikBoolean);
+        if (AsType.Kind = xtkAtomic) and (AsType.AtomicType = xikQName) then
+          P.AvtQName := Compile(M, E, 'Q{http://www.w3.org/2001/XMLSchema}QName(.)', nil);
+        if P.AvtBoolean and P.Avt.IsLiteral and not XsltIsYesNo(Trim8(M.Tree.ValueUtf8(A))) then
+          Fail(M, E, 'XTSE0020', LandrixXmlUtf8ToString(M.Tree.NameUtf8(A)) + '="' +
+            LandrixXmlUtf8ToString(M.Tree.ValueUtf8(A)) + '" is neither yes nor no');
+      end
+      else
+        P.Select := Compile(M, E, M.Tree.ValueUtf8(A), Scope);
+    end;
+    { no content but xsl:fallback, for a processor without the call }
+    C := M.Tree.FirstChild(E);
+    while C >= 0 do
+    begin
+      if ((M.Tree.Kind[C] = xnkElement) and not IsXsl(M, C, 'fallback')) or
+        ((M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '')) then
+        Fail(M, C, 'XTSE0010', 'an element that calls a named template has no content');
       C := M.Tree.NextSibling[C];
     end;
   except
@@ -9417,6 +9643,14 @@ end;
   anywhere. A number, a string, another function or the parent axis
   as a step is XTSE0340 (error-0340b, "name/1223"). }
 function TCompiler.IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
+
+  { the constants XPath 4.0 adds to the literals (Constant): a QName
+    literal, true() and false() }
+  function IsConstant40(const A: TLandrixXmlXPathAstNode): Boolean;
+  begin
+    Result := (A.Kind = xakFunction) and
+      ((A.Op = Ord(xfnQName)) or (A.Op = Ord(xfnTrue)) or (A.Op = Ord(xfnFalse)));
+  end;
 var
   N: TLandrixXmlXPathAstNode;
   J, K: Integer;
@@ -9481,7 +9715,8 @@ begin
           Exit;
         { the arguments: literals and variables ("id(@id)" is no pattern) }
         for J := 0 to Integer(Length(N.Children)) - 1 do
-          if not (X.Nodes[N.Children[J]].Kind in [xakString, xakInteger, xakDecimal, xakDouble, xakVariable]) then
+          if not (X.Nodes[N.Children[J]].Kind in [xakString, xakInteger, xakDecimal, xakDouble, xakVariable]) and
+            not (FXslt40 and IsConstant40(X.Nodes[N.Children[J]])) then
             Exit;
         if N.Op >= 0 then
           Result := (N.Op = Ord(xfnId)) or (N.Op = Ord(xfnElementWithId)) or (N.Op = Ord(xfnRoot)) or
@@ -9953,6 +10188,13 @@ var
   S, Prefix: TLandrixXmlUtf8;
   A, B, I: Integer;
 begin
+  { XSLT 4.0: also an xs:QName }
+  if (Arg.Count = 1) and (Arg.Items[0].Kind = xikQName) and (Evaluator.CallerExpression <> nil) and
+    (Evaluator.CallerExpression.Profile = xppXPath40) then
+  begin
+    LandrixXmlXPathQNameParts(Arg.Items[0], Uri, Local);
+    Exit;
+  end;
   S := Evaluator.ItemString(Evaluator.ConvertSequence(Arg, LandrixXmlXPathParseSequenceType('xs:string', nil),
     FunctionName).Items[0]);
   A := 1;
@@ -10027,6 +10269,10 @@ var
   Count: TLandrixXmlUtf8;
 begin
   Result := -1;
+  { XSLT 4.0: the empty sequence for any arity }
+  if (Arg.Count = 0) and (Evaluator.CallerExpression <> nil) and
+    (Evaluator.CallerExpression.Profile = xppXPath40) then
+    Exit;
   Count := Evaluator.ItemString(Evaluator.ConvertSequence(Arg, LandrixXmlXPathParseSequenceType('xs:integer', nil),
     'function-available()').Items[0]);
   if (Count = '') or (Count[1] <> '-') then
@@ -10876,7 +11122,7 @@ var
   D: TDecl;
   M: TModule;
   T: TXsltTemplate;
-  Name, Uri, Key: TLandrixXmlUtf8;
+  Name, Uri, Key, V: TLandrixXmlUtf8;
   Keys: TXsltStringList;
   DupTemplates, DupDecls: TList;
 begin
@@ -10885,17 +11131,20 @@ begin
   DupDecls := TList.Create;
   try
     Keys.CaseSensitive := True;
+    if FXslt40 then
+      EclipseFunctions;
     for I := 0 to Integer(FDecls.Count) - 1 do
     begin
       D := TDecl(FDecls[I]);
       M := D.Module;
-      if not IsXsl(M, D.Element, 'function') then
+      if D.Eclipsed or not IsXsl(M, D.Element, 'function') then
         Continue;
       Name := QNameToClark(M, D.Element, Trim8(ReqAttr(M, D.Element, 'name')), False);
       Uri := '';
       if Copy(Name, 1, 1) = '{' then
         Uri := Copy(Name, 2, Pos8('}', Name) - 2);
-      if Uri = '' then
+      { XSLT 4.0: a private one needs none }
+      if (Uri = '') and not (FXslt40 and (not Attr(M, D.Element, 'visibility', V) or (Trim8(V) = 'private'))) then
         Fail(M, D.Element, 'XTSE0740', 'a stylesheet function needs a name in a namespace');
       if ReservedNamespace(Uri) then
         Fail(M, D.Element, 'XTSE0080', 'a stylesheet function in a reserved namespace');
@@ -10937,6 +11186,8 @@ begin
       T.FunctionIndex := Integer(FAll.UserFunctions.Add(T));
       FUserFunctions.Add(T);
       FFunctionDecls.Add(D);
+      if FXslt40 then
+        AddFunctionForms(T, M, D.Element);
       Keys.AddObject(LandrixXmlUtf8ToKey(Key), T);
     end;
     for I := 0 to Integer(DupTemplates.Count) - 1 do
@@ -10950,15 +11201,188 @@ begin
   end;
 end;
 
+{ whether the parameter E of an xsl:function is optional (XSLT 4.0
+  10.3.1) }
+function TCompiler.OptionalParam(M: TModule; E: Integer): Boolean;
+var
+  V: TLandrixXmlUtf8;
+begin
+  Result := FXslt40 and Attr(M, E, 'required', V) and not YesNoAttr(M, E, 'required');
+end;
+
+{ the smallest number of arguments the xsl:function E takes }
+function TCompiler.MinimumArity(M: TModule; E: Integer): Integer;
+var
+  C: Integer;
+begin
+  Result := FunctionArity(M, E);
+  C := M.Tree.FirstChild(E);
+  while C >= 0 do
+  begin
+    if IsXsl(M, C, 'param') and OptionalParam(M, C) then
+      Dec(Result);
+    C := M.Tree.NextSibling[C];
+  end;
+end;
+
+{ XSLT 4.0 10.3.4.1: marks each xsl:function whose arity range is within
+  that of one of its name with a higher import precedence as eclipsed.
+  XTSE0770 for overlapping ranges with the same precedence (unless both
+  are eclipsed), XTSE0769 if the one with the higher precedence, not
+  eclipsed itself, takes a part of the range only. }
+procedure TCompiler.EclipseFunctions;
+type
+  TRange = record
+    Decl: TDecl;
+    Name: TLandrixXmlUtf8;
+    Min: Integer;
+    Max: Integer;
+  end;
+var
+  Ranges: array of TRange;
+  I, J, N: Integer;
+  D: TDecl;
+
+  function Within(const A, B: TRange): Boolean;
+  begin
+    Result := (A.Min >= B.Min) and (A.Max <= B.Max);
+  end;
+
+begin
+  Ranges := nil;
+  N := 0;
+  for I := 0 to Integer(FDecls.Count) - 1 do
+  begin
+    D := TDecl(FDecls[I]);
+    if not IsXsl(D.Module, D.Element, 'function') then
+      Continue;
+    if N = Length(Ranges) then
+      SetLength(Ranges, 2 * N + 16);
+    Ranges[N].Decl := D;
+    Ranges[N].Name := QNameToClark(D.Module, D.Element, Trim8(ReqAttr(D.Module, D.Element, 'name')), False);
+    Ranges[N].Max := FunctionArity(D.Module, D.Element);
+    Ranges[N].Min := MinimumArity(D.Module, D.Element);
+    Inc(N);
+  end;
+  for I := 0 to N - 1 do
+    for J := 0 to N - 1 do
+      if (Ranges[J].Name = Ranges[I].Name) and (Ranges[J].Decl.Precedence > Ranges[I].Decl.Precedence) and
+        Within(Ranges[I], Ranges[J]) then
+        Ranges[I].Decl.Eclipsed := True;
+  for I := 0 to N - 1 do
+    for J := 0 to N - 1 do
+      if (I <> J) and (Ranges[J].Name = Ranges[I].Name) and (Ranges[J].Min <= Ranges[I].Max) and
+        (Ranges[I].Min <= Ranges[J].Max) then
+      begin
+        D := Ranges[J].Decl;
+        if (J > I) and (D.Precedence = Ranges[I].Decl.Precedence) and
+          not (D.Eclipsed and Ranges[I].Decl.Eclipsed) then
+          Fail(D.Module, D.Element, 'XTSE0770', 'two functions ' + LandrixXmlUtf8ToString(Ranges[J].Name) +
+            ' with overlapping numbers of arguments and the same precedence');
+        if (D.Precedence > Ranges[I].Decl.Precedence) and not D.Eclipsed and not Within(Ranges[I], Ranges[J]) then
+          Fail(D.Module, D.Element, 'XTSE0769', 'the function ' + LandrixXmlUtf8ToString(Ranges[J].Name) +
+            ' replaces one of a lower import precedence for a part of its numbers of arguments only');
+      end;
+end;
+
+{ The names of the parameters of the function T, and its forms: one for
+  each number of arguments that leaves out optional parameters at the
+  end, one for the default of each optional parameter (see
+  TXsltTemplate.MainFunction) }
+procedure TCompiler.AddFunctionForms(T: TXsltTemplate; M: TModule; E: Integer);
+var
+  Params: array of Integer;
+  C, I, Last: Integer;
+  V: TLandrixXmlUtf8;
+
+  function AddForm(Arity, Default: Integer): Integer;
+  var
+    F: TXsltTemplate;
+    J: Integer;
+    V: TLandrixXmlUtf8;
+  begin
+    F := TXsltTemplate.Create;
+    AddTemplate(F);
+    F.Name := T.Name;
+    F.Module := T.Module;
+    F.Line := T.Line;
+    F.Column := T.Column;
+    F.Precedence := T.Precedence;
+    F.MainFunction := T;
+    F.FormArity := Arity;
+    F.DefaultParam := Default;
+    for J := 0 to Integer(Length(Params)) - 1 do
+      if (J = Default) or (Default < 0) and (J >= Arity) then
+        if Attr(M, Params[J], 'select', V) or HasContent(M, Params[J]) then
+          F.FormFocus := True;
+    F.FunctionIndex := Integer(FAll.UserFunctions.Add(F));
+    Result := F.FunctionIndex;
+  end;
+
+begin
+  Params := nil;
+  SetLength(Params, T.Params.Count);
+  SetLength(T.ParamNames, T.Params.Count);
+  SetLength(T.ParamDefaults, T.Params.Count);
+  Last := 0;
+  I := 0;
+  C := M.Tree.FirstChild(E);
+  while (C >= 0) and (I < Length(Params)) do
+  begin
+    if IsXsl(M, C, 'param') then
+    begin
+      Params[I] := C;
+      Inc(I);
+      if not OptionalParam(M, C) then
+      begin
+        if Attr(M, C, 'select', V) or HasContent(M, C) then
+          Fail(M, C, 'XTSE0760', 'a required parameter of a function has no default value');
+        Last := I;
+      end;
+    end;
+    C := M.Tree.NextSibling[C];
+  end;
+  for I := 0 to Integer(Length(Params)) - 1 do
+  begin
+    T.ParamNames[I] := QNameToClark(M, Params[I], Trim8(ReqAttr(M, Params[I], 'name')), False);
+    T.ParamDefaults[I] := -1;
+    if OptionalParam(M, Params[I]) then
+      T.ParamDefaults[I] := AddForm(0, I);
+  end;
+  for I := Last to Integer(Length(Params)) - 1 do
+    AddForm(I, -1);
+end;
+
+{ the public function T, named Clark in this package, as a possible
+  initial function, with each number of arguments it takes }
+procedure TCompiler.AddInitialFunction(const Clark: TLandrixXmlUtf8; T: TXsltTemplate);
+var
+  I: Integer;
+  F: TXsltTemplate;
+begin
+  FC.InitialFunctions.AddObject(LandrixXmlUtf8ToKey(Clark + '#' +
+    LandrixXmlStringToUtf8(IntToStr(Integer(T.Params.Count)))), T);
+  for I := 0 to Integer(FAll.UserFunctions.Count) - 1 do
+  begin
+    F := TXsltTemplate(FAll.UserFunctions[I]);
+    if (F.MainFunction = T) and (F.DefaultParam < 0) then
+      FC.InitialFunctions.AddObject(LandrixXmlUtf8ToKey(Clark + '#' +
+        LandrixXmlStringToUtf8(IntToStr(F.FormArity))), F);
+  end;
+end;
+
 { The parameters and body of a stylesheet function (no focus inside; a
-  parameter has neither select nor content: XTSE0760). }
+  parameter has neither select nor content: XTSE0760; in XSLT 4.0 an
+  optional one may, evaluated with the focus of the caller and without the
+  other parameters in scope). }
 procedure TCompiler.CompileFunction(T: TXsltTemplate; D: TDecl);
 var
   M: TModule;
   E, C, I: Integer;
   V: TLandrixXmlUtf8;
-  Scope: TScope;
+  Scope, ParamScope: TScope;
   P: TXsltInstr;
+  Optional: Boolean;
 begin
   M := D.Module;
   E := D.Element;
@@ -10992,16 +11416,36 @@ begin
       if IsXsl(M, C, 'param') then
       begin
         { XSLT 3.0 10.3: required="yes" is allowed }
-        if Attr(M, C, 'required', V) and not YesNoAttr(M, C, 'required') then
+        Optional := OptionalParam(M, C);
+        if not Optional and Attr(M, C, 'required', V) and not YesNoAttr(M, C, 'required') then
           Fail(M, C, 'XTSE0020', 'the parameters of a function are required');
-        P := CompileVariable(M, C, Scope, True);
+        if Optional then
+        begin
+          ParamScope := TScope.Create;
+          try
+            ParamScope.NextSlot := FAll.GlobalCount;
+            ParamScope.MaxSlot := FAll.GlobalCount;
+            P := CompileVariable(M, C, ParamScope, True);
+            if ParamScope.MaxSlot > T.DefaultFrameSize then
+              T.DefaultFrameSize := ParamScope.MaxSlot;
+          finally
+            ParamScope.Free;
+          end;
+          P.Slot := Scope.NextSlot;
+          Inc(Scope.NextSlot);
+          if Scope.NextSlot > Scope.MaxSlot then
+            Scope.MaxSlot := Scope.NextSlot;
+          Scope.Add(Trim8(ReqAttr(M, C, 'name')), P.VarName, P.Slot);
+        end
+        else
+          P := CompileVariable(M, C, Scope, True);
         { tunnel="no" is accepted, as Saxon does }
         if P.Tunnel then
         begin
           P.Free;
           Fail(M, C, 'XTSE0020', 'a parameter of a function cannot be a tunnel parameter');
         end;
-        if (P.Select <> nil) or (P.Body.Count > 0) then
+        if not Optional and ((P.Select <> nil) or (P.Body.Count > 0)) then
         begin
           P.Free;
           Fail(M, C, 'XTSE0760', 'a parameter of a function has no default value');
@@ -11893,7 +12337,7 @@ begin
       'with xsl:version');
   { an extension instruction is no literal result element (Saxon:
     XPST0010) }
-  if IsExtension(M, E) then
+  if IsExtension(M, E, FXslt40) then
     Fail(M, E, 'XTSE0150', 'the document element of a simplified stylesheet module is an extension instruction');
   { the document element is not subject to use-when: XTSE0150 whatever
     its value (Saxon accepts true() and reports XPST0010 for false().
@@ -12426,7 +12870,6 @@ end;
 procedure TCompiler.AddModuleFunctions;
 var
   N, I, J, K, F, E, Blocks: Integer;
-  T: TXsltTemplate;
   M: TModule;
   B: TLandrixXmlUtf8;
   All: TList;
@@ -12440,7 +12883,54 @@ var
     FAll.FunctionArities[F] := Arity;
     FAll.FunctionFlags[F] := Flags;
     FAll.FunctionModules[F] := Module;
+    FAll.FunctionMain[F] := F;
+    FAll.FunctionParams[F] := nil;
+    if FXslt40 and (F < FAll.UserFunctionBase) then
+      FAll.FunctionParams[F] := XsltFunctionParams(LandrixXmlUtf8ToString(Name), Arity);
     Inc(F);
+  end;
+
+  { the function K of FAll.UserFunctions, as the next one of the table }
+  procedure AddUser(K: Integer);
+  var
+    T: TXsltTemplate;
+    Params: TLandrixXmlXPathUserParams;
+    I, Arity, Index: Integer;
+    Flags: TLandrixXmlXPathFunctionFlags;
+    Uri, Name: TLandrixXmlUtf8;
+  begin
+    T := TXsltTemplate(FAll.UserFunctions[K]);
+    Index := F;
+    SplitClark(T.Name, Uri, Name);
+    Arity := Integer(T.Params.Count);
+    Flags := [];
+    if T.MainFunction <> nil then
+    begin
+      Arity := T.FormArity;
+      if T.FormFocus then
+        Flags := [xffFocus];
+      { the default of a parameter: called by its index }
+      if T.DefaultParam >= 0 then
+      begin
+        Uri := XsltInternalNamespace;
+        Name := '#d' + LandrixXmlStringToUtf8(IntToStr(Index));
+      end;
+    end;
+    Add(Uri, Name, Arity, Flags, -1);
+    if (T.MainFunction <> nil) and (T.DefaultParam < 0) then
+      FAll.FunctionMain[Index] := FAll.UserFunctionBase + T.MainFunction.FunctionIndex;
+    if Length(T.ParamNames) = 0 then
+      Exit;
+    Params := nil;
+    SetLength(Params, Length(T.ParamNames));
+    for I := 0 to Integer(Length(Params)) - 1 do
+    begin
+      SplitClark(T.ParamNames[I], Params[I].NamespaceUri, Params[I].LocalName);
+      Params[I].DefaultFunction := -1;
+      if T.ParamDefaults[I] >= 0 then
+        Params[I].DefaultFunction := FAll.UserFunctionBase + T.ParamDefaults[I];
+    end;
+    FAll.FunctionParams[Index] := Params;
   end;
 
 begin
@@ -12496,6 +12986,9 @@ begin
     SetLength(FAll.FunctionArities, N);
     SetLength(FAll.FunctionFlags, N);
     SetLength(FAll.FunctionModules, N);
+    SetLength(FAll.FunctionParams, N);
+    SetLength(FAll.FunctionMain, N);
+    FAll.UserFunctionBase := N - Integer(FAll.UserFunctions.Count);
     F := 0;
     Add(XsltInternalNamespace, 'global', 1, [], -1);
     for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
@@ -12529,13 +13022,8 @@ begin
         Add(LandrixXmlXPathFunctionNamespace, LandrixXmlStringToUtf8(XsltModuleFunctions[I].Name),
           XsltModuleFunctions[I].Arity, XsltModuleFunctions[I].Flags, K);
     { the stylesheet functions, in every module }
-    FAll.UserFunctionBase := F;
     for K := 0 to Integer(FAll.UserFunctions.Count) - 1 do
-    begin
-      T := TXsltTemplate(FAll.UserFunctions[K]);
-      I := Pos8('}', T.Name);
-      Add(Copy(T.Name, 2, I - 2), Copy(T.Name, I + 1, Length(T.Name) - I), Integer(T.Params.Count), [], -1);
-    end;
+      AddUser(K);
   finally
     All.Free;
   end;
@@ -13758,6 +14246,26 @@ var
   Cands: TList;
   Tok, ExplTok: TExposeToken;
   Target: TObject;
+
+  { adds the names of the function F for the smaller numbers of arguments
+    it takes; False if the package has one of them already }
+  function AddForms(const F: TLandrixXmlUtf8; Decl: TDecl): Boolean;
+  var
+    N: Integer;
+    S: string;
+  begin
+    Result := True;
+    if Decl = nil then
+      Exit;
+    for N := MinimumArity(Decl.Module, Decl.Element) to FunctionArity(Decl.Module, Decl.Element) - 1 do
+    begin
+      S := LandrixXmlUtf8ToKey('F' + F + '#' + LandrixXmlStringToUtf8(IntToStr(N)));
+      if Names.IndexOf(S) >= 0 then
+        Result := False;
+      Names.Add(S);
+    end;
+  end;
+
 begin
   Vis := nil;
   Names := TXsltStringList.Create;
@@ -13776,7 +14284,7 @@ begin
     begin
       D := TDecl(FDecls[I]);
       M := D.Module;
-      if D.Simplified or (M.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace) then
+      if D.Simplified or D.Eclipsed or (M.Tree.NamespaceUriUtf8(D.Element) <> XsltNamespace) then
         Continue;
       Elem := XsltElementOf(M.Tree.LocalNameUtf8(D.Element), FXslt40);
       Key := '';
@@ -13787,8 +14295,11 @@ begin
       else if Elem = xelAttributeSet then
         Key := 'A' + QNameToClark(M, D.Element, ReqAttr(M, D.Element, 'name'), False)
       else if Elem = xelFunction then
-        Key := 'F' + QNameToClark(M, D.Element, Trim8(ReqAttr(M, D.Element, 'name')), False) + '#' +
-          LandrixXmlStringToUtf8(IntToStr(FunctionArity(M, D.Element)));
+      begin
+        Clark := QNameToClark(M, D.Element, Trim8(ReqAttr(M, D.Element, 'name')), False);
+        Key := 'F' + Clark + '#' + LandrixXmlStringToUtf8(IntToStr(FunctionArity(M, D.Element)));
+        AddForms(Clark, D);
+      end;
       if Key <> '' then
         Names.Add(LandrixXmlUtf8ToKey(Key));
     end;
@@ -13846,7 +14357,10 @@ begin
         { a mode too (XSLT 3.0 3.5.4): two used packages that give a mode
           of one name are XTSE3050; Saxon applies the mode of the first
           xsl:use-package (Saxon difference: package-mode-clash) }
-        if Names.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0 then
+        D := X.Decl;
+        if D = nil then
+          D := X.OrigDecl;
+        if (Names.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0) or (X.Kind = 'F') and not AddForms(Clark, D) then
           Fail(UseDecl.Module, UseDecl.Element, 'XTSE3050', 'the package ' +
             LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]) + ' gives a component ' +
             LandrixXmlUtf8ToString(Clark) + ' the package has already');
@@ -13884,8 +14398,7 @@ begin
           if A >= 0 then
             FC.FunctionVisible[FAll.UserFunctionBase + A] := True;
           if (FPart = nil) and ((Vis[J] = 'public') or (Vis[J] = 'final')) then
-            FC.InitialFunctions.AddObject(LandrixXmlUtf8ToKey(Clark + '#' +
-              LandrixXmlStringToUtf8(IntToStr(X.Arity))), Target);
+            AddInitialFunction(Clark, TXsltTemplate(Target));
         end
         else if (X.Kind = 'V') or (X.Kind = 'P') then
           FGlobalAccepted[TXsltGlobal(Target).Slot] := True
@@ -13997,7 +14510,7 @@ end;
   fields of the direct overrides. }
 procedure TCompiler.ApplyOverrides;
 var
-  I, A, B, J: Integer;
+  I, A, B, J, K: Integer;
   O, Last: TOverride;
   Direct, Abstract: Boolean;
   Key, V: TLandrixXmlUtf8;
@@ -14064,8 +14577,35 @@ begin
       if (Orig = nil) or (J < 0) then
         Continue;
       T := TXsltTemplate(P.FUserFunctions[J]);
+      { before the calls in this package are compiled }
+      if Direct then
+        for J := 0 to Integer(Length(T.ParamDefaults)) - 1 do
+          if (T.ParamDefaults[J] < 0) <> (Orig.ParamDefaults[J] < 0) then
+            Fail(O.Decl.Module, O.Decl.Element, 'XTSE3070', 'the override of ' + LandrixXmlUtf8ToString(O.Clark) +
+              ' must have the same optional parameters');
       A := FAll.UserFunctionBase + Integer(FAll.UserFunctions.IndexOf(Orig));
       B := FAll.UserFunctionBase + Integer(FAll.UserFunctions.IndexOf(T));
+      { keyword arguments: the names of the function replaced (XSLT 4.0
+        3.4.5.3), also for an override that is replaced in turn }
+      for J := 0 to Integer(Length(FAll.FunctionParams[A])) - 1 do
+      begin
+        FAll.FunctionParams[B][J].NamespaceUri := FAll.FunctionParams[A][J].NamespaceUri;
+        FAll.FunctionParams[B][J].LocalName := FAll.FunctionParams[A][J].LocalName;
+      end;
+      if Direct and (Last <> O) then
+      begin
+        K := Integer(TCompiler(O.Provider).FFunctionDecls.IndexOf(O.Decl));
+        if K >= 0 then
+        begin
+          K := FAll.UserFunctionBase +
+            Integer(FAll.UserFunctions.IndexOf(TCompiler(O.Provider).FUserFunctions[K]));
+          for J := 0 to Integer(Length(FAll.FunctionParams[A])) - 1 do
+          begin
+            FAll.FunctionParams[K][J].NamespaceUri := FAll.FunctionParams[A][J].NamespaceUri;
+            FAll.FunctionParams[K][J].LocalName := FAll.FunctionParams[A][J].LocalName;
+          end;
+        end;
+      end;
       FC.FunctionVisible[A] := False;
       FLookupOnly[A] := not Abstract;
       FC.FunctionVisible[B] := True;
@@ -14227,7 +14767,8 @@ end;
 
 { XTSE3070 (XSLT 3.0 3.5.3.3): the declaration of the override O is not
   compatible with that of the component it replaces. Functions: the
-  same argument and result types, the same new-each-time; named
+  same argument and result types (the same parameters optional:
+  ApplyOverrides), the same new-each-time; named
   templates: the same result type, each non-tunnel parameter of the
   replaced one a non-tunnel parameter of the override of the same type
   and required, a tunnel parameter of it a tunnel parameter of the same
@@ -14401,6 +14942,14 @@ var
   Nodes: TLandrixXmlXPathAstNodes;
   I, Index, Slot, K: Integer;
   V, Prefix: TLandrixXmlUtf8;
+
+  { a call of the function or a reference to it, with any number of
+    arguments }
+  function IsOriginal(Op: Integer): Boolean;
+  begin
+    Result := (Op < 0) and (-1 - Op < Integer(Length(FAll.FunctionMain))) and (FAll.FunctionMain[-1 - Op] = Index);
+  end;
+
 begin
   Nodes := nil;
   Index := MaxInt;
@@ -14424,7 +14973,7 @@ begin
       Prefix := Copy(V, 1, K - 1);
     { the nodes are the expression's own (not copied by NodeArray) }
     for I := 0 to X.NodeCount - 1 do
-      if (Nodes[I].Kind = xakFunctionRef) and (Nodes[I].Op = -1 - Index) then
+      if (Nodes[I].Kind = xakFunctionRef) and IsOriginal(Nodes[I].Op) then
       begin
         Nodes[I].NamespaceUri := FAll.FunctionUris[Index];
         Nodes[I].LocalName := FAll.FunctionNames[Index];
@@ -14433,7 +14982,7 @@ begin
     Exit;
   end;
   for I := 0 to X.NodeCount - 1 do
-    if (((Nodes[I].Kind = xakFunction) or (Nodes[I].Kind = xakFunctionRef)) and (Nodes[I].Op = -1 - Index)) or
+    if (((Nodes[I].Kind = xakFunction) or (Nodes[I].Kind = xakFunctionRef)) and IsOriginal(Nodes[I].Op)) or
       ((Nodes[I].Kind = xakVariable) and (Nodes[I].Slot = Slot)) then
       Fail(M, E, 'XTSE3075', 'xsl:original refers to an abstract component');
 end;

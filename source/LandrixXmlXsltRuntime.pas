@@ -916,6 +916,8 @@ type
     function NumberMatches(Instr: TXsltInstr; Count: Boolean; Node, Model: Integer): Boolean;
     procedure DoNumber(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
     procedure Located(Instr: TXsltInstr; E: ELandrixXmlXPathError);
+    function AttributeParam(Instr: TXsltInstr; P: TXsltWithParam;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function Supplied(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TSuppliedArray;
     function Tunnelled(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TSuppliedArray;
     procedure ApplyTemplates(Instr: TXsltInstr; const Nodes: TLandrixXmlXPathSequence; Mode: TXsltMode;
@@ -935,6 +937,10 @@ type
     procedure DoNextMatch(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     function CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function CallForm(F: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    function DefaultArgument(T: TXsltTemplate; Index: Integer;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function MemoKey(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence; out Key: string): Boolean;
     procedure FunctionArgument(P: TXsltInstr; var V: TLandrixXmlXPathSequence);
     procedure FunctionResult(T: TXsltTemplate; var V: TLandrixXmlXPathSequence);
@@ -3243,7 +3249,29 @@ const
     'function(xs:string?) as item()?',
     'function(xs:string?, map(*)) as item()?');
 
+type
+  TXsltSignature40 = record
+    Tag: Integer;
+    Text: string;
+  end;
+
+const
+  { the signatures of XSLT 4.0 that differ }
+  XsltSignatures40: array[0..10] of TXsltSignature40 = (
+    (Tag: XfnKey2; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*) as node()*'),
+    (Tag: XfnKey3; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*, node()) as node()*'),
+    (Tag: XfnFormatNumber3; Text: 'function(xs:numeric?, xs:string, (xs:string | map(*))?) as xs:string'),
+    (Tag: XfnSystemProperty; Text: 'function((xs:string | xs:QName)) as xs:string'),
+    (Tag: XfnFunctionAvailable1; Text: 'function((xs:string | xs:QName)) as xs:boolean'),
+    (Tag: XfnFunctionAvailable2; Text: 'function((xs:string | xs:QName), xs:integer?) as xs:boolean'),
+    (Tag: XfnElementAvailable; Text: 'function((xs:string | xs:QName)) as xs:boolean'),
+    (Tag: XfnTypeAvailable; Text: 'function((xs:string | xs:QName)) as xs:boolean'),
+    (Tag: XfnAccumulatorBefore; Text: 'function((xs:string | xs:QName)) as item()*'),
+    (Tag: XfnAccumulatorAfter; Text: 'function((xs:string | xs:QName)) as item()*'),
+    (Tag: XfnCurrentMergeGroup1; Text: 'function(xs:string?) as item()*'));
+
 var
+  XsltSignatureTypes40: array[Low(XsltSignatures40)..High(XsltSignatures40)] of TLandrixXmlXPathSequenceType;
   { the two tables parsed once, when the unit is initialized (read only
     afterwards, so the transformations of several threads share them);
     the fixed functions first, Declared False for '' }
@@ -3272,6 +3300,10 @@ begin
       else
         Types[I] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text), Ctx);
     end;
+    Ctx.Profile := xppXPath40;
+    for I := Low(XsltSignatures40) to High(XsltSignatures40) do
+      XsltSignatureTypes40[I] := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(XsltSignatures40[I].Text),
+        Ctx);
   finally
     Ctx.Free;
   end;
@@ -3292,8 +3324,14 @@ begin
   if Tag >= FC.UserFunctionBase then
   begin
     T := TXsltTemplate(FC.UserFunctions[Tag - FC.UserFunctionBase]);
-    SetLength(Def.ParamTypes, T.Params.Count);
-    for I := 0 to Integer(T.Params.Count) - 1 do
+    N := Integer(T.Params.Count);
+    if T.MainFunction <> nil then
+    begin
+      N := T.FormArity;
+      T := T.MainFunction;
+    end;
+    SetLength(Def.ParamTypes, N);
+    for I := 0 to N - 1 do
     begin
       P := TXsltInstr(T.Params[I]);
       if P.HasAs then
@@ -3309,6 +3347,10 @@ begin
     F := XsltSignatureTypes[XfnFixedCount + (Tag - XfnFixedCount) mod XfnPerModule]
   else
     F := XsltSignatureTypes[Tag];
+  if FC.Xslt40 then
+    for I := Low(XsltSignatures40) to High(XsltSignatures40) do
+      if XsltSignatures40[I].Tag = Tag then
+        F := XsltSignatureTypes40[I];
   if not F.Declared then
     Exit;
   N := LandrixXmlXPathTypePartCount(F) - 1;
@@ -4189,7 +4231,7 @@ function TRun.HostCompatible(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrix
 var
   A: array of TLandrixXmlXPathSequence;
   I: Integer;
-  T: TXsltTemplate;
+  F, T: TXsltTemplate;
   P: TXsltInstr;
 begin
   A := nil;
@@ -4198,14 +4240,20 @@ begin
     A[I] := Args[I];
   if Def.Tag >= FC.UserFunctionBase then
   begin
-    T := TXsltTemplate(FC.UserFunctions[Def.Tag - FC.UserFunctionBase]);
+    F := TXsltTemplate(FC.UserFunctions[Def.Tag - FC.UserFunctionBase]);
+    T := F;
+    if F.MainFunction <> nil then
+      T := F.MainFunction;
     for I := 0 to Integer(T.Params.Count) - 1 do
     begin
       P := TXsltInstr(T.Params[I]);
       if (I <= High(A)) and P.HasAs then
         A[I] := FEvaluator.CompatibleArgument(A[I], P.AsType);
     end;
-    Result := CallFunction(T, A);
+    if F <> T then
+      Result := CallForm(F, A, Focus)
+    else
+      Result := CallFunction(T, A);
     Exit;
   end;
   if Def.Tag >= XfnFixedCount then
@@ -4408,7 +4456,7 @@ begin
       Result := MergeGroup(Evaluator, False, LandrixXmlXPathEmpty);
     XfnCurrentMergeGroup1:
       if High(Args) >= 0 then
-        Result := MergeGroup(Evaluator, True, Args[0]);
+        Result := MergeGroup(Evaluator, Args[0].Count > 0, Args[0]);
     XfnCurrentMergeKey:
       begin
         { as the current merge group (see MergeGroup) }
@@ -4521,6 +4569,7 @@ function TRun.Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFu
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   Local: Integer;
+  T: TXsltTemplate;
 begin
   Result := LandrixXmlXPathEmpty;
   { every host function, also what nests without a function or template
@@ -4545,7 +4594,11 @@ begin
   FArgumentsConverted := False;
   if Def.Tag >= FC.UserFunctionBase then
   begin
-    Result := CallFunction(TXsltTemplate(FC.UserFunctions[Def.Tag - FC.UserFunctionBase]), Args);
+    T := TXsltTemplate(FC.UserFunctions[Def.Tag - FC.UserFunctionBase]);
+    if T.MainFunction = nil then
+      Result := CallFunction(T, Args)
+    else
+      Result := CallForm(T, Args, Focus);
     Exit;
   end;
   if Def.Tag >= XfnFixedCount then
@@ -4977,6 +5030,7 @@ function TRun.Availability(Evaluator: TLandrixXmlXPathEvaluator; Kind: Integer;
 var
   Uri, Local: TLandrixXmlUtf8;
   Found, AllowEvaluate: Boolean;
+  Arity: Integer;
 begin
   AllowEvaluate := FSettings.AllowEvaluate or XsltStaticCaller(Evaluator);
   if Kind = XfnSystemProperty then
@@ -4995,9 +5049,10 @@ begin
     XsltNameArgument(Evaluator, NameArg, 'XTDE1400', 'function-available()', LandrixXmlXPathFunctionNamespace,
       Uri, Local);
     if Kind = XfnFunctionAvailable2 then
-      Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, XsltArityArgument(Evaluator, ArityArg))
+      Arity := XsltArityArgument(Evaluator, ArityArg)
     else
-      Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, -1);
+      Arity := -1;
+    Found := XsltFunctionAvailable(Evaluator, CallerPart(Evaluator), Uri, Local, Arity);
   end;
   if Found then
     Result := Evaluator.EvaluateInFocus(FTrue, NoFocus)
@@ -5894,6 +5949,38 @@ begin
   end;
 end;
 
+{ the value of an attribute that is a parameter with an atomic type
+  (TXsltWithParam.Avt): an xs:untypedAtomic, which the called template
+  casts }
+function TRun.AttributeParam(Instr: TXsltInstr; P: TXsltWithParam;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  It: TLandrixXmlXPathItem;
+  V: TLandrixXmlUtf8;
+begin
+  V := EvalAvt(Instr, P.Avt, Focus);
+  if P.AvtBoolean then
+  begin
+    V := Trim8(V);
+    if not XsltIsYesNo(V) then
+      Fail(Instr, 'XTDE0030', LandrixXmlUtf8ToString(P.Name) + '="' + LandrixXmlUtf8ToString(V) +
+        '" is neither yes nor no');
+    if V = 'yes' then
+      V := 'true'
+    else if V = 'no' then
+      V := 'false';
+  end;
+  It.Kind := xikUntypedAtomic;
+  It.Node := -1;
+  It.Bits := 0;
+  It.Text := V;
+  It.Payload := nil;
+  Result := LandrixXmlXPathEmpty;
+  LandrixXmlXPathAppend(Result, It);
+  if P.AvtQName <> nil then
+    Result := Eval(Instr, P.AvtQName, ItemFocus(It, 1, 1));
+end;
+
 function TRun.Supplied(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TSuppliedArray;
 var
   I, N: Integer;
@@ -5908,7 +5995,10 @@ begin
       Continue;
     SetLength(Result, N + 1);
     Result[N].Name := P.Name;
-    Result[N].Value := VariableValue(Instr, P.BaseUri, P.Select, P.Body, P.HasAs, P.AsType, P.Name, Focus, Mode);
+    if P.Avt <> nil then
+      Result[N].Value := AttributeParam(Instr, P, Focus)
+    else
+      Result[N].Value := VariableValue(Instr, P.BaseUri, P.Select, P.Body, P.HasAs, P.AsType, P.Name, Focus, Mode);
     Inc(N);
   end;
 end;
@@ -6325,6 +6415,87 @@ begin
     FRegexActive := SavedRegexActive;
     FRule := SavedRule;
     FTemporary := SavedTemporary;
+    FInFunction := SavedInFunction;
+    FOutputUri := SavedOutputUri;
+    FTunnel := SavedTunnel;
+    Dec(FTemplateDepth);
+  end;
+end;
+
+{ XSLT 4.0 10.3.2: a form of a stylesheet function (TXsltTemplate
+  .MainFunction): the function with the defaults of the parameters left
+  out, or the default of a parameter; Focus is that of the caller }
+function TRun.CallForm(F: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  All: TSequenceArray;
+  I: Integer;
+begin
+  if F.DefaultParam >= 0 then
+  begin
+    Result := DefaultArgument(F.MainFunction, F.DefaultParam, Focus);
+    Exit;
+  end;
+  All := nil;
+  SetLength(All, F.MainFunction.Params.Count);
+  for I := 0 to Integer(Length(All)) - 1 do
+    if I <= High(Args) then
+      All[I] := Args[I]
+    else
+      All[I] := DefaultArgument(F.MainFunction, I, Focus);
+  Result := CallFunction(F.MainFunction, All);
+end;
+
+{ the default value of the optional parameter Index of the function T,
+  evaluated as a global variable is, but with the focus of the caller; the
+  empty sequence if it has neither select nor content }
+function TRun.DefaultArgument(T: TXsltTemplate; Index: Integer;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  P: TXsltInstr;
+  SavedNode: Integer;
+  SavedCurrent: TLandrixXmlXPathSequence;
+  SavedGroupActive, SavedRegexActive, SavedInFunction, SavedMerge: Boolean;
+  SavedRule: TXsltRule;
+  SavedTunnel: TSuppliedArray;
+  SavedOutputUri: TLandrixXmlUtf8;
+begin
+  Result := LandrixXmlXPathEmpty;
+  P := TXsltInstr(T.Params[Index]);
+  SavedTunnel := nil;
+  if (P.Select = nil) and (P.Body.Count = 0) then
+    Exit;
+  if FTemplateDepth >= FSettings.MaxTemplateDepth then
+    raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'templates and functions nested deeper than ' +
+      IntToStr(FSettings.MaxTemplateDepth), P.Module, P.Line, P.Column);
+  Inc(FTemplateDepth);
+  SavedNode := FEvaluator.CurrentNode;
+  SavedCurrent := FCurrent;
+  SavedGroupActive := FGroupActive;
+  FGroupActive := False;
+  SavedMerge := FMergeActive;
+  FMergeActive := False;
+  SavedRegexActive := FRegexActive;
+  FRegexActive := False;
+  SavedRule := FRule;
+  FRule := nil;
+  SavedInFunction := FInFunction;
+  FInFunction := False;
+  SavedOutputUri := FOutputUri;
+  FOutputUri := '';
+  SavedTunnel := FTunnel;
+  FTunnel := nil;
+  FEvaluator.PushFrame(T.DefaultFrameSize);
+  try
+    Result := VariableValue(P, P.BaseUri, P.Select, P.Body, P.HasAs, P.AsType, P.VarName, Focus, BodyMode(P.Body));
+  finally
+    FEvaluator.PopFrame;
+    FEvaluator.CurrentNode := SavedNode;
+    FCurrent := SavedCurrent;
+    FGroupActive := SavedGroupActive;
+    FMergeActive := SavedMerge;
+    FRegexActive := SavedRegexActive;
+    FRule := SavedRule;
     FInFunction := SavedInFunction;
     FOutputUri := SavedOutputUri;
     FTunnel := SavedTunnel;
@@ -9243,10 +9414,12 @@ begin
     begin
       Flags := Ev.FunctionFlags[I];
       if (I >= FC.UserFunctionBase) and (Ev.FunctionUris[I] <> XsltInternalNamespace) and
-        not ((I < Length(Part.EvaluateFunctions)) and Part.EvaluateFunctions[I]) then
+        not ((I < Length(Part.EvaluateFunctions)) and Part.EvaluateFunctions[FC.FunctionMain[I]]) then
         Flags := Flags + [xffLookupOnly];
       K := Result.DeclareFunction(Ev.FunctionUris[I], Ev.FunctionNames[I], FC.FunctionArities[I]);
       Result.SetFunctionFlags(K, Flags);
+      if FC.FunctionParams[I] <> nil then
+        Result.SetFunctionParams(K, FC.FunctionParams[I]);
     end;
   except
     Result.Free;
@@ -10464,7 +10637,7 @@ begin
     Result := LandrixXmlXPathStringItem(Text);
 end;
 
-{ format-number(value, picture[, name]): the value as a function argument
+{ format-number(value, picture[, name or options]): the value as a function argument
   of type xs:numeric? (an untyped value or node as xs:double, the empty
   sequence as NaN), the decimal format by name (FODF1280) }
 function TRun.FormatNumber(const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -10474,15 +10647,26 @@ var
   S: TLandrixXmlXPathSequence;
   Scale: Integer;
   Scaled: Boolean;
-  DecFormat: TXPathDecimalFormat;
+  DecFormat, Own: TXPathDecimalFormat;
+  Options: TLandrixXmlXPathSequence;
 begin
+  Options := LandrixXmlXPathEmpty;
+  Own := nil;
   Picture := FEvaluator.ItemString(FEvaluator.ConvertSequence(Args[1], FStringType, 'format-number()').Items[0]);
   { the name xs:string?: the empty sequence is the unnamed format, an
     empty name is no name (FODF1280; both as Saxon) }
   Name := '';
   if High(Args) >= 2 then
   begin
-    S := FEvaluator.ConvertSequence(Args[2], FOptionalStringType, 'format-number()');
+    S := Args[2];
+    { XSLT 4.0: a map with options, an xs:QName }
+    if FC.Xslt40 and (S.Count = 1) and (S.Items[0].Kind = xikMap) then
+    begin
+      Options := S;
+      S := FEvaluator.NumberFormat40(Options.Items[0], nil, 'format-number()');
+    end;
+    if not FC.Xslt40 or (S.Count <> 1) or (S.Items[0].Kind <> xikQName) then
+      S := FEvaluator.ConvertSequence(S, FOptionalStringType, 'format-number()');
     if S.Count > 0 then
     begin
       { a QName, its prefix bound by the calling expression, or an EQName }
@@ -10516,23 +10700,34 @@ begin
       raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'format-number(): the value must be a number');
     end;
   end;
-  { a double in a picture with percent or per mille: multiplied as a double
-    (Saxon: 0.545 is 55%) }
-  Scaled := False;
-  if (Args[0].Count > 0) and (It.Kind = xikDouble) then
-  begin
-    Scale := XPathPictureScale(Picture, DecFormat,
-      (Value <> '') and (Value[1] = '-'));
-    if Scale > 1 then
+  try
+    if Options.Count > 0 then
     begin
-      if Scale = 100 then
-        Value := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FTimes100Expr, ItemFocus(It, 1, 1)).Items[0])
-      else
-        Value := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FTimes1000Expr, ItemFocus(It, 1, 1)).Items[0]);
-      Scaled := True;
+      Own := TXPathDecimalFormat.Create;
+      Own.Assign(DecFormat);
+      DecFormat := Own;
+      FEvaluator.NumberFormat40(Options.Items[0], Own, 'format-number()');
     end;
+    { a double in a picture with percent or per mille: multiplied as a
+      double (Saxon: 0.545 is 55%) }
+    Scaled := False;
+    if (Args[0].Count > 0) and (It.Kind = xikDouble) then
+    begin
+      Scale := XPathPictureScale(Picture, DecFormat,
+        (Value <> '') and (Value[1] = '-'));
+      if Scale > 1 then
+      begin
+        if Scale = 100 then
+          Value := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FTimes100Expr, ItemFocus(It, 1, 1)).Items[0])
+        else
+          Value := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FTimes1000Expr, ItemFocus(It, 1, 1)).Items[0]);
+        Scaled := True;
+      end;
+    end;
+    Result := LandrixXmlXPathStringItem(XPathFormatNumber(Value, Picture, DecFormat, Scaled));
+  finally
+    Own.Free;
   end;
-  Result := LandrixXmlXPathStringItem(XPathFormatNumber(Value, Picture, DecFormat, Scaled));
 end;
 
 { 's' and the string value of It, for Folds as html-ascii-case-insensitive
@@ -12323,7 +12518,10 @@ begin
   SetLength(Args, N);
   for I := 0 to N - 1 do
     Args[I] := SuppliedSequence(FSettings.FunctionArgs[I], NoFocus);
-  Items := CallFunction(T, Args);
+  if T.MainFunction = nil then
+    Items := CallFunction(T, Args)
+  else
+    Items := CallForm(T, Args, NoFocus);
   for I := 0 to Integer(Items.Count) - 1 do
     R.Item(Items.Items[I], False);
 end;

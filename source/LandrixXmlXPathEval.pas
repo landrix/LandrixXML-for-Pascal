@@ -895,10 +895,8 @@ type
     procedure ReadRecord40(const Item: TLandrixXmlXPathItem; const Names: array of string; const Name: string;
       out Fields: TLandrixXmlXPathSequences);
     procedure RecordValues40(const Item: TLandrixXmlXPathItem; out Fields: TLandrixXmlXPathSequences);
-    { DF: a TXPathDecimalFormat, whose unit the interface does not use }
     function Positions40(const Start, Length: TLandrixXmlXPathItem; HasLength: Boolean; Count: Integer;
       out First, Last: Integer): Boolean;
-    procedure NumberFormat40(const Item: TLandrixXmlXPathItem; DF: TObject; const Name: string);
     function OptionText40(const Field: TLandrixXmlXPathSequence; const Allowed: array of string;
       const Option, Name: string): TLandrixXmlUtf8;
     function CallSort40(Id: TLandrixXmlXPathFunctionId; const Args: TLandrixXmlXPathSequences):
@@ -1218,6 +1216,12 @@ type
       outside every expression (nil: those of XPath 2.0); for the XSLT
       units, not part of the documented API; not owned }
     property HostExpression: TLandrixXmlXPathExpression read FHostExpression write FHostExpression;
+    { sets the options of format-number() of XPath 4.0 in the map Item in
+      DF, a TXPathDecimalFormat (whose unit the interface does not use;
+      nil: only checked), and returns the option format-name; for the XSLT
+      units, not part of the documented API }
+    function NumberFormat40(const Item: TLandrixXmlXPathItem; DF: TObject; const Name: string):
+      TLandrixXmlXPathSequence;
     { the conversion of a function argument to T in XPath 1.0
       compatibility mode before ConvertSequence (the first item for a
       single-item type, fn:number for xs:double, the string value for
@@ -1538,6 +1542,10 @@ const
   { the numbers from here on are those of namespace nodes, not of nodes in
     trees (for the XSLT units; see TLandrixXmlXPathEvaluator.IsNamespaceNode) }
   LandrixXmlXPathNamespaceBase = $40000000;
+
+{ the namespace URI and the local name of Item, an xs:QName; for the XSLT
+  units, not part of the documented API }
+procedure LandrixXmlXPathQNameParts(const Item: TLandrixXmlXPathItem; out NamespaceUri, LocalName: TLandrixXmlUtf8);
 
 implementation
 
@@ -2167,6 +2175,12 @@ end;
 function ItemQName(const Item: TLandrixXmlXPathItem): TQNameValue;
 begin
   Result := TQNameValue(Item.Payload.Instance);
+end;
+
+procedure LandrixXmlXPathQNameParts(const Item: TLandrixXmlXPathItem; out NamespaceUri, LocalName: TLandrixXmlUtf8);
+begin
+  NamespaceUri := ItemQName(Item).NamespaceUri;
+  LocalName := ItemQName(Item).LocalName;
 end;
 
 { An xs:float: D rounded to the nearest binary32 value, kept as a double. }

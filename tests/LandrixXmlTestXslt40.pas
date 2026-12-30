@@ -234,8 +234,267 @@ begin
   CheckEqualsStr('<r><n p="0" q="3"/></r>', Run(' version="3.0"'), 'version 3.0');
 end;
 
+{ Functions (10.3): optional parameters, keyword arguments, names in no
+  namespace }
+procedure TestFunctions;
+const
+  Fn = '<xsl:function name="f:add" xmlns:f="urn:f"><xsl:param name="a"/><xsl:param name="b" required="no" ' +
+    'select="count(//b)"/><xsl:param name="c" required="no"><xsl:value-of select="$g"/></xsl:param>' +
+    '<xsl:sequence select="$a || `-` || $b || `-` || $c"/></xsl:function><xsl:variable name="g" select="`G`"/>';
+
+  function Call(const Expression: string; const Functions: string = Fn): string;
+  begin
+    Result := Run40(AsText + Functions + '<xsl:template match="/"><xsl:value-of select="' + Expression +
+      '" xmlns:f="urn:f"/></xsl:template>', '<a><b/><b/></a>');
+  end;
+
+begin
+  CheckEqualsStr('1-2-G', Call('f:add(1)'), 'two defaults');
+  CheckEqualsStr('1-5-G', Call('f:add(1, 5)'), 'one default');
+  CheckEqualsStr('1-2-3', Call('f:add(1, 2, 3)'), 'none');
+  CheckEqualsStr('1-2-7', Call('f:add(1, c := 7)'), 'a parameter left out before a keyword argument');
+  CheckEqualsStr('1-4-G', Call('f:add(b := 4, a := 1)'), 'keywords in another order');
+  CheckEqualsStr('1-2-G', Call('f:add#1(1)'), 'a named reference');
+  CheckEqualsStr('1-2-9', Call('f:add(1, c := ?)(9)'), 'a partial application');
+  CheckEqualsStr('1-2-G', Call('function-lookup(#f:add, 1)(1)'), 'function-lookup');
+  CheckEqualsStr('false true true false', Call('(0, 1, 3, 4) ! function-available(`f:add`, .)'), 'function-available');
+  CheckEqualsStr('error XPST0017', Call('f:add()'), 'too few arguments');
+  CheckEqualsStr('error XPST0017', Call('f:add(b := 1)'), 'a required parameter without a value');
+  CheckEqualsStr('error XPST0017', Call('f:add(1, d := 1)'), 'no such parameter');
+  CheckEqualsStr('error XPST0017', Call('f:add(1, a := 1)'), 'given twice');
+  { the defaults have the focus of the caller, but no other parameter }
+  CheckEqualsStr('1 2 3', Call('(1 to 3) ! f:me()', '<xsl:function name="f:me" xmlns:f="urn:f">' +
+    '<xsl:param name="i" required="no" select="."/><xsl:sequence select="$i"/></xsl:function>'), 'the focus');
+  CheckEqualsStr('error XPST0008', Call('f:me(1)', '<xsl:function name="f:me" xmlns:f="urn:f">' +
+    '<xsl:param name="i"/><xsl:param name="j" required="no" select="$i"/></xsl:function>'), 'another parameter');
+  CheckEqualsStr('error XTSE0760', Call('f:me(1)', '<xsl:function name="f:me" xmlns:f="urn:f">' +
+    '<xsl:param name="i" select="1"/></xsl:function>'), 'the default of a required parameter');
+  { one before a required parameter: a keyword argument is needed }
+  CheckEqualsStr('D1', Call('f:me(j := 1)', '<xsl:function name="f:me" xmlns:f="urn:f">' +
+    '<xsl:param name="i" required="no" select="`D`"/><xsl:param name="j"/><xsl:sequence select="$i || $j"/>' +
+    '</xsl:function>'), 'an optional parameter first');
+  CheckEqualsStr('error XTSE0770', Call('1', Fn + '<xsl:function name="f:add" xmlns:f="urn:f"><xsl:param name="a"/>' +
+    '</xsl:function>'), 'overlapping numbers of arguments');
+  { no namespace }
+  CheckEqualsStr('3 1', Call('count(1, 2), count((1))', '<xsl:function name="count"><xsl:param name="a"/>' +
+    '<xsl:param name="b"/><xsl:sequence select="$a + $b"/></xsl:function>'), 'no namespace');
+  CheckEqualsStr('error XTSE0740', Call('1', '<xsl:function name="count" visibility="public"/>'), 'public');
+  CheckEqualsStr('false true', Call('function-available(`count`, 2), function-available(#count, 2)',
+    '<xsl:function name="count"><xsl:param name="a"/><xsl:param name="b"/></xsl:function>'), 'function-available');
+  CheckEqualsStr('yes', Call('1', '<xsl:template match="/" priority="9" use-when="function-available(' +
+    'arity := 2, name := `contains`) and system-property(name := #xsl:version) = `4.0`">yes</xsl:template>'),
+    'keywords in a static expression');
+  CheckEqualsStr('error XTSE0740', RunSheet('<xsl:function name="count"/>', '<a/>', '3.0', False), 'in XSLT 3.0');
+  CheckEqualsStr('error XTSE0020', RunSheet('<xsl:function name="f:x" xmlns:f="urn:f"><xsl:param name="a" ' +
+    'required="no"/></xsl:function>', '<a/>', '3.0', False), 'optional in XSLT 3.0');
+end;
+
+{ The XSLT functions: keyword arguments, xs:QName names, the options of
+  format-number }
+procedure TestXsltFunctions;
+
+  function Value(const Expression: string): string;
+  begin
+    Result := Run40(AsText + '<xsl:decimal-format name="de" decimal-separator="," grouping-separator="."/>' +
+      '<xsl:key name="k" match="b" use="@i"/><xsl:template match="/"><xsl:value-of select="' + Expression +
+      '"/></xsl:template>', '<a><b i="1"/><b i="2">x</b></a>');
+  end;
+
+begin
+  CheckEqualsStr('x', Value('key(key-value := `2`, key-name := `k`)'), 'keywords of key');
+  CheckEqualsStr('x', Value('key(#k, `2`)'), 'an xs:QName');
+  CheckEqualsStr('[x]', Run40(AsText + '<xsl:key name="k" match="b" use="@i"/><xsl:template match="key(#k, `2`)">' +
+    '[<xsl:value-of select="."/>]</xsl:template>', '<a><b i="1"/><b i="2">x</b></a>'), 'an xs:QName in a pattern');
+  CheckEqualsStr('error XPST0017', Value('key(`k`, value := `2`)'), 'no such parameter');
+  CheckEqualsStr('1.234,50', Value('format-number(1234.5, `#.##0,00`, `de`)'), 'a name');
+  CheckEqualsStr('1.234,50', Value('format-number(1234.5, `#.##0,00`, { `format-name`: #de })'), 'an xs:QName');
+  CheckEqualsStr('1.234,50', Value('format-number(1234.5, options := { `format-name`: `de` }, picture := `#.##0,00`)'),
+    'the option format-name');
+  CheckEqualsStr('1''234,50', Value('format-number(1234.5, `#_##0,00`, { `format-name`: `de`, ' +
+    '`grouping-separator`: `_:''` })'), 'an option over the format');
+  CheckEqualsStr('1.234,50', Value('format-number(1234.5, `#.##0,00`, { `format-name`: `de` })'), 'not changed');
+  CheckEqualsStr('error FODF1280', Value('format-number(1, `0`, { `format-name`: `fr` })'), 'no such format');
+  CheckEqualsStr('error FOTY0013', RunSheet(AsText + '<xsl:template match="/"><xsl:value-of ' +
+    'select="format-number(1, ''0'', map{})"/></xsl:template>', '<a/>', '3.0', False), 'in XSLT 3.0');
+end;
+
+{ The text a package gives for the initial template / with the library
+  packages Used and Middle ('' for none), or 'error CODE' }
+function RunPackages(const Used, Middle, Main: string): string;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  Transformer: TLandrixXmlXsltTransformer;
+  Packages: TLandrixXmlXsltPackageLibrary;
+  Tree: TLandrixXmlXPathTree;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Packages := TLandrixXmlXsltPackageLibrary.Create;
+  Tree := TLandrixXmlXPathTree.Create;
+  Transformer := nil;
+  try
+    try
+      Tree.LoadFromUtf8(U('<a><b/><b/></a>'));
+      Packages.AddUtf8(U(Used), U('urn:test:used'));
+      if Middle <> '' then
+        Packages.AddUtf8(U(Middle), U('urn:test:middle'));
+      Sheet.Xslt40 := True;
+      Sheet.Packages := Packages;
+      Sheet.LoadFromUtf8(U(Main), U('urn:test:main'));
+      Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
+      Result := LandrixXmlUtf8ToString(Transformer.TransformToUtf8(Tree));
+    except
+      on E: ELandrixXmlXsltError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  finally
+    Transformer.Free;
+    Sheet.Free;
+    Packages.Free;
+    Tree.Free;
+  end;
+end;
+
+{ An optional parameter of a function of a library package (3.4): every
+  number of arguments is there or replaced }
+procedure TestPackageFunctions;
+const
+  Head = '<xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:f="urn:f" version="4.0" ' +
+    'package-version="1" name="';
+  Used = Head + 'urn:used"><xsl:function name="f:x" visibility="public"><xsl:param name="a"/><xsl:param name="b" ' +
+    'required="no" select="count(//b)"/><xsl:sequence select="`x` || $a || $b"/></xsl:function>' +
+    '<xsl:function name="f:twice" visibility="public"><xsl:sequence select="f:x(1), f:x(1, b := 5)"/>' +
+    '</xsl:function></xsl:package>';
+
+  function Run(const Override, Expression: string): string;
+  begin
+    Result := RunPackages(Used, '', Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:used">' + Override +
+      '</xsl:use-package><xsl:mode/><xsl:template match="/"><xsl:value-of select="' + Expression +
+      '"/></xsl:template></xsl:package>');
+  end;
+
+const
+  Renamed = '<xsl:override><xsl:function name="f:x" visibility="public"><xsl:param name="c"/><xsl:param name="d" ' +
+    'required="no"/><xsl:sequence select="`y` || $c || $d"/></xsl:function></xsl:override>';
+  Override = '<xsl:override><xsl:function name="f:x" visibility="public"><xsl:param name="a"/><xsl:param name="b"%s/>' +
+    '<xsl:sequence select="`y` || $a || $b"/></xsl:function></xsl:override>';
+begin
+  CheckEqualsStr('x12 x13 x24', Run('', 'f:x(1), f:x(1, 3), f:x(b := 4, a := 2)'), 'accepted');
+  CheckEqualsStr('error XPST0017', Run('<xsl:accept component="function" names="f:x#2" visibility="hidden"/>',
+    'f:x(1)'), 'hidden');
+  { a function of the package within the range of an accepted one }
+  CheckEqualsStr('error XTSE3050', Run('</xsl:use-package><xsl:function name="f:x"><xsl:param name="c"/>' +
+    '</xsl:function><xsl:use-package name="urn:used"><xsl:accept component="*" names="*" visibility="hidden"/>',
+    'f:twice()'), 'overlapping numbers of arguments');
+  { the parameter names are those of the function replaced }
+  CheckEqualsStr('y12', Run(Renamed, 'f:x(b := 2, a := 1)'), 'keywords of an override');
+  CheckEqualsStr('error XPST0017', Run(Renamed, 'f:x(d := 2, c := 1)'), 'the names of the override');
+  CheckEqualsStr('f:x x1D', Run('<xsl:override><xsl:function name="f:x" visibility="public"><xsl:param name="a"/>' +
+    '<xsl:param name="b" required="no"/><xsl:sequence select="string(function-name(xsl:original#1)), ' +
+    'xsl:original($a, `D`)"/></xsl:function></xsl:override>', 'f:x(1)'), 'xsl:original with fewer arguments');
+  { the calls in the used package too, there without a focus }
+  CheckEqualsStr('y1D y12 y1D y15', Run(Format(Override, [' required="no" select="`D`"']), 'f:x(1), f:x(1, 2), ' +
+    'f:twice()'), 'an override');
+  CheckEqualsStr('error XTSE3070', Run(Format(Override, ['']), 'f:x(1, 2)'), 'required in the override');
+end;
+
+{ An element with the name of a named template calls it (10.1.3) }
+procedure TestTemplateCall;
+const
+  Ext = '<xsl:template name="e:t" xmlns:e="urn:e">';
+
+  function Typed(const Value, AsType: string): string;
+  begin
+    Result := Run40(AsText + Ext + '<xsl:param name="p" as="' + AsType + '"/><xsl:value-of select="$p" ' +
+      'separator=","/></xsl:template><xsl:template match="/"><e:t xmlns:e="urn:e" xsl:extension-element-prefixes="e" ' +
+      'p="' + Value + '"/></xsl:template>', '<a><b/><b/></a>');
+  end;
+
+begin
+  { an attribute value template for one atomic item }
+  CheckEqualsStr('n2', Typed('n{count(//b)}', 'xs:string'), 'xs:string');
+  CheckEqualsStr('12', Typed('1{count(//b)}', 'xs:integer'), 'xs:integer');
+  CheckEqualsStr('u', Typed('u', 'enum(''u'', ''v'')'), 'an enumeration');
+  CheckEqualsStr('error XTTE0590', Typed('x', 'xs:integer'), 'not an integer');
+  CheckEqualsStr('e:q', Typed('e:{`q`}', 'xs:QName'), 'xs:QName');
+  CheckEqualsStr('2026-12-30', Typed('2026-12-30', '(xs:date | xs:time)'), 'a choice of atomic types');
+  CheckEqualsStr('true', Typed(' y{`es`} ', 'xs:boolean'), 'xs:boolean');
+  CheckEqualsStr('false', Typed('0', 'xs:boolean'), 'xs:boolean 0');
+  CheckEqualsStr('error XTSE0020', Typed('maybe', 'xs:boolean'), 'no boolean');
+  CheckEqualsStr('error XTDE0030', Typed('{`maybe`}', 'xs:boolean'), 'no boolean at run time');
+  { an expression for every other type }
+  CheckEqualsStr('2', Typed('count(//b)', 'xs:integer?'), 'an occurrence indicator');
+  CheckEqualsStr('1,2', Typed('1 to 2', 'xs:integer*'), 'a sequence');
+  CheckEqualsStr('2', Typed('count(//b)', 'item()'), 'item()');
+end;
+
+{ The parameters, content and names of these calls }
+procedure TestTemplateCallRules;
+
+  function Call(const Element, Content: string): string;
+  begin
+    Result := Run40(AsText + '<xsl:template name="e:t" xmlns:e="urn:e">' + Content + '</xsl:template>' +
+      '<xsl:template match="/"><xsl:apply-templates select="a"><xsl:with-param name="t" select="`T`" tunnel="yes"/>' +
+      '</xsl:apply-templates></xsl:template><xsl:template match="a" xmlns:e="urn:e" ' +
+      '>' + Element + '</xsl:template>', '<a><b/><b/></a>');
+  end;
+
+const
+  P = '<xsl:param name="p" select="`D`"/><xsl:value-of select="name(), $p"/>';
+  X = ' xsl:extension-element-prefixes="e"';
+begin
+  CheckEqualsStr('a D', Call('<e:t' + X + '/>', P), 'the default, the focus');
+  CheckEqualsStr('a 2', Call('<e:t' + X + ' p="count(b)"/>', P), 'an expression without a type');
+  CheckEqualsStr('error XTSE0680', Call('<e:t' + X + ' q="1"/>', P), 'no such parameter');
+  CheckEqualsStr('error XTSE0690', Call('<e:t' + X + '/>', '<xsl:param name="p" required="yes"/>'), 'required');
+  CheckEqualsStr('T', Call('<e:t' + X + '/>', '<xsl:param name="t" tunnel="yes"/><xsl:value-of select="$t"/>'),
+    'a tunnel parameter passes through');
+  CheckEqualsStr('error XTSE0680', Call('<e:t' + X + ' t="1"/>', '<xsl:param name="t" tunnel="yes"/>'),
+    'a tunnel parameter is not set');
+  CheckEqualsStr('a D', Call('<e:t' + X + '><xsl:fallback>F</xsl:fallback></e:t>', P), 'xsl:fallback');
+  CheckEqualsStr('error XTSE0010', Call('<e:t' + X + '><b/></e:t>', P), 'content');
+  CheckEqualsStr('F', Call('<e:u' + X + '><xsl:fallback>F</xsl:fallback></e:u>', P), 'another name');
+  CheckEqualsStr('', Call('<e:t/>', P), 'no extension namespace');
+  CheckEqualsStr('a D', Call('<t xmlns="urn:e" xsl:extension-element-prefixes="#default"/>', P), 'the default namespace');
+  CheckEqualsStr('F', RunSheet(AsText + '<xsl:template name="e:t" xmlns:e="urn:e"/><xsl:template match="/">' +
+    '<e:t xmlns:e="urn:e"' + X + '><xsl:fallback>F</xsl:fallback></e:t></xsl:template>', '<a/>', '3.0', False),
+    'in XSLT 3.0');
+end;
+
+{ A template of a library package called by its name, also where a third
+  package overrides it }
+procedure TestPackageTemplateCall;
+const
+  Head = '<xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:e="urn:e" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" extension-element-prefixes="e" version="4.0" ' +
+    'package-version="1" name="';
+  Used = Head + 'urn:used"><xsl:template name="e:t" visibility="public"><xsl:param name="p" as="xs:string"/>' +
+    '[<xsl:value-of select="$p"/>]</xsl:template></xsl:package>';
+  Middle = Head + 'urn:middle"><xsl:use-package name="urn:used"><xsl:accept component="template" names="e:t" ' +
+    'visibility="public"/></xsl:use-package><xsl:template name="e:m" visibility="public"><e:t p="m"/>' +
+    '</xsl:template></xsl:package>';
+
+  function Main(const Override, Name: string): string;
+  begin
+    Result := Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:middle">' + Override + '</xsl:use-package>' +
+      '<xsl:mode/><xsl:template match="/">' + Name + '</xsl:template></xsl:package>';
+  end;
+
+const
+  Override = '<xsl:override><xsl:template name="e:t"><xsl:param name="p" as="xs:string"/>(<xsl:value-of ' +
+    'select="$p"/>)</xsl:template></xsl:override>';
+begin
+  CheckEqualsStr('[m][x]', RunPackages(Used, Middle, Main('', '<e:m/><e:t p="x"/>')), 'accepted');
+  CheckEqualsStr('(m)(x)', RunPackages(Used, Middle, Main(Override, '<e:m/><e:t p="x"/>')), 'overridden');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.PackageTemplateCall', TestPackageTemplateCall);
+  RegisterTest('Xslt40.TemplateCall', TestTemplateCall);
+  RegisterTest('Xslt40.TemplateCallRules', TestTemplateCallRules);
+  RegisterTest('Xslt40.PackageFunctions', TestPackageFunctions);
+  RegisterTest('Xslt40.Functions', TestFunctions);
+  RegisterTest('Xslt40.XsltFunctions', TestXsltFunctions);
   RegisterTest('Xslt40.Priority', TestPriority);
   RegisterTest('Xslt40.EnclosingMode', TestEnclosingMode);
   RegisterTest('Xslt40.PassParams', TestPassParams);

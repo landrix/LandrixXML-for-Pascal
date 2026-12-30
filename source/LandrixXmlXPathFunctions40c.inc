@@ -1512,10 +1512,11 @@ end;
 
 { --- fn:format-number: the options ------------------------------------------ }
 
-{ The options of format-number() in Item set in the decimal format DF. The
-  static context has the unnamed format only }
-procedure TLandrixXmlXPathEvaluator.NumberFormat40(const Item: TLandrixXmlXPathItem; DF: TObject;
-  const Name: string);
+{ The options of format-number() in Item set in the decimal format DF (nil:
+  none), the result the name of the format they are for (empty: the
+  unnamed one) }
+function TLandrixXmlXPathEvaluator.NumberFormat40(const Item: TLandrixXmlXPathItem; DF: TObject;
+  const Name: string): TLandrixXmlXPathSequence;
 const
   Names: array[0..11] of string = ('format-name', '!decimal-separator', '!grouping-separator',
     '!exponent-separator', '!infinity', '!minus-sign', '!NaN', '!percent', '!per-mille', '!zero-digit',
@@ -1526,8 +1527,9 @@ var
   I: Integer;
 begin
   ReadRecord40(Item, Names, Name, Fields);
-  if Fields[0].Count > 0 then
-    Fail('FODF1280', Name + ': there is no decimal format of the name in the option format-name');
+  Result := Fields[0];
+  if DF = nil then
+    Exit;
   for I := 1 to Integer(High(Fields)) do
     if Fields[I].Count > 0 then
     begin

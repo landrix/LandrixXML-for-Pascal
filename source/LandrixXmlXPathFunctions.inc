@@ -1239,7 +1239,9 @@ begin
     DF := TXPathDecimalFormat.Create;
     try
       if HasOptions then
-        NumberFormat40(Options.Items[0], DF, Name);
+        if NumberFormat40(Options.Items[0], DF, Name).Count > 0 then
+          { the static context has the unnamed format only }
+          Fail('FODF1280', Name + ': there is no decimal format of the name in the option format-name');
       { a double in a picture with percent or per mille: multiplied as a
         double (Saxon: 0.545 is 55%) }
       Scaled := False;

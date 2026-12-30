@@ -427,13 +427,25 @@ type
     xfnParseCsv, xfnCsvDoc, xfnCsvToXml
   );
 
+  { A parameter of a user function, for keyword arguments (XPath 4.0,
+    see TLandrixXmlXPathStaticContext.SetFunctionParams): its name;
+    DefaultFunction: the index of the declared function without parameters
+    whose value is the default, -1 for a required parameter. }
+  TLandrixXmlXPathUserParam = record
+    NamespaceUri: TLandrixXmlUtf8;
+    LocalName: TLandrixXmlUtf8;
+    DefaultFunction: Integer;
+  end;
+  TLandrixXmlXPathUserParams = array of TLandrixXmlXPathUserParam;
+
   { A user function (Schematron rule sets declare them): name, parameter
-    count; the caller keeps the rest. }
+    count, the parameters if they are known; the caller keeps the rest. }
   TLandrixXmlXPathUserFunction = record
     NamespaceUri: TLandrixXmlUtf8;
     LocalName: TLandrixXmlUtf8;
     Arity: Integer;
     Flags: TLandrixXmlXPathFunctionFlags;
+    Params: TLandrixXmlXPathUserParams;
   end;
   TLandrixXmlXPathUserFunctions = array of TLandrixXmlXPathUserFunction;
 
@@ -545,6 +557,14 @@ type
       TLandrixXmlXPathFunctionFlag); expressions compiled before keep the
       flags they were compiled with }
     procedure SetFunctionFlags(Index: Integer; Flags: TLandrixXmlXPathFunctionFlags);
+    { the parameters of the declared function Index, as many as its arity
+      (for the XSLT units, not part of the documented API) }
+    procedure SetFunctionParams(Index: Integer; const Params: TLandrixXmlXPathUserParams);
+    { the declared function a static call with Count arguments, by
+      position or by keyword, is for: one whose parameters are known and
+      with Count in its arity range, else one of the arity Count; -1 if
+      there is none }
+    function FindDeclaration(const NamespaceUri, LocalName: TLandrixXmlUtf8; Count: Integer): Integer;
     property VariableCount: Integer read GetVariableCount;
     property FunctionCount: Integer read GetFunctionCount;
     { xppXPath20 unless set; every expression keeps the profile it was
@@ -1872,6 +1892,40 @@ begin
   FFunctions[Index].Flags := Flags;
 end;
 
+procedure TLandrixXmlXPathStaticContext.SetFunctionParams(Index: Integer; const Params: TLandrixXmlXPathUserParams);
+begin
+  if (Index < 0) or (Index >= Length(FFunctions)) or (Length(Params) <> FFunctions[Index].Arity) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetFunctionParams: function ' + IntToStr(Index) +
+      ' does not have ' + IntToStr(Length(Params)) + ' parameters');
+  FFunctions[Index].Params := Params;
+end;
+
+function TLandrixXmlXPathStaticContext.FindDeclaration(const NamespaceUri, LocalName: TLandrixXmlUtf8;
+  Count: Integer): Integer;
+var
+  I, J, Required: Integer;
+begin
+  Result := -1;
+  for I := 0 to Integer(Length(FFunctions)) - 1 do
+    if (FFunctions[I].LocalName = LocalName) and (FFunctions[I].NamespaceUri = NamespaceUri) and
+      (FFunctions[I].Arity >= Count) and not (xffLookupOnly in FFunctions[I].Flags) then
+    begin
+      if (Result < 0) and (FFunctions[I].Arity = Count) then
+        Result := I;
+      if FFunctions[I].Params = nil then
+        Continue;
+      Required := 0;
+      for J := 0 to Integer(Length(FFunctions[I].Params)) - 1 do
+        if FFunctions[I].Params[J].DefaultFunction < 0 then
+          Inc(Required);
+      if Count >= Required then
+      begin
+        Result := I;
+        Exit;
+      end;
+    end;
+end;
+
 function TLandrixXmlXPathStaticContext.FindFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8;
   Arity: Integer): Integer;
 var
@@ -2054,6 +2108,8 @@ type
     function AllOpen(Node: Integer): Boolean;
     function ParseDefault(const Text: string; Position: Integer): Integer;
     function CompleteArguments(Node: Integer; const Uri, Local: TLandrixXmlUtf8; const Keywords: TKeywords): Integer;
+    function DeclaredArguments(Node, User: Integer; const Keywords: TKeywords): Integer;
+    procedure ResolveUnprefixed(const Name, Local: TLandrixXmlUtf8; Count: Integer; var Uri: TLandrixXmlUtf8);
     function ParseFunctionRef: Integer;
     function FunctionRefNode(const Name, Uri, Local: TLandrixXmlUtf8; Arity, Position: Integer): Integer;
     function ParseInlineFunction: Integer;
@@ -5566,26 +5622,35 @@ end;
   function, with the default expression in place of each argument left out
   up to the form of the function that is implemented. Returns the arity
   of the call: that form, or the number of arguments as written if they
-  are left as they are (a user function; no such function or form, which
-  the caller reports; placeholders for all the parameters given). }
+  are left as they are (a user function without keywords; no such function
+  or form, which the caller reports; placeholders for all the parameters
+  given). }
 function TParser.CompleteArguments(Node: Integer; const Uri, Local: TLandrixXmlUtf8;
   const Keywords: TKeywords): Integer;
 var
   Id: TLandrixXmlXPathFunctionId;
   Places, Children: array of Integer;
-  I, J, K, Count, Index, Positional, Row, First, Required, Position: Integer;
+  I, J, K, Count, Index, Positional, Row, First, Required, Position, User: Integer;
   Name: string;
 begin
   Count := Integer(Length(FNodes[Node].Children));
   Result := Count;
-  if FContext.FindFunction(Uri, Local, Count) >= 0 then
+  User := FContext.FindDeclaration(Uri, Local, Count);
+  if User >= 0 then
   begin
-    if Keywords <> nil then
-      ErrorCode('XPST0017', 'keyword arguments are for built-in functions: the parameters of ' +
-        LandrixXmlUtf8ToString(Local) + '#' + IntToStr(Count) + ' have no names here', Keywords[0].Position);
-    Exit;
-  end;
-  if FContext.HidesFunction(Uri, Local, Count) or not FindBuiltin(Uri, Local, xppXPath40, Id) then
+    if Keywords = nil then
+      Exit;
+    if FContext.FFunctions[User].Params <> nil then
+    begin
+      Result := DeclaredArguments(Node, User, Keywords);
+      Exit;
+    end;
+    { else the host's own form of a built-in function: its parameters }
+    if not FindBuiltin(Uri, Local, xppXPath40, Id) then
+      ErrorCode('XPST0017', 'no keyword arguments here: the parameters of ' + LandrixXmlUtf8ToString(Local) + '#' +
+        IntToStr(Count) + ' have no names', Keywords[0].Position);
+  end
+  else if FContext.HidesFunction(Uri, Local, Count) or not FindBuiltin(Uri, Local, xppXPath40, Id) then
     Exit;
   if (Keywords = nil) and (FindRow(Id, Count, xppXPath40) >= 0) then
     Exit;
@@ -5656,9 +5721,77 @@ begin
   Result := K;
   if (FNodes[Node].Kind = xakPartialApply) and (K = Count) and AllOpen(Node) then
     Exit;
+  if FContext.FindFunction(Uri, Local, K) >= 0 then
+    Exit;
   for I := K to Signatures[Row].Arity - 1 do
     AddChild(Node, ParseDefault(Signature40Params[Param40(Id, I)].Default, Position));
   Result := Integer(Length(FNodes[Node].Children));
+end;
+
+{ CompleteArguments for the declared function User whose parameters are
+  known: returns the number of arguments up to the last one given (the
+  function has a form of that arity), a call of the function of the
+  default in place of each one left out before it }
+function TParser.DeclaredArguments(Node, User: Integer; const Keywords: TKeywords): Integer;
+var
+  Places: array of Integer;
+  Params: TLandrixXmlXPathUserParams;
+  I, J, Index, Positional, Position: Integer;
+  Name: string;
+begin
+  Position := FNodes[Node].Position;
+  Name := LandrixXmlUtf8ToString(FContext.FFunctions[User].LocalName) + '()';
+  Params := FContext.FFunctions[User].Params;
+  Positional := Integer(Length(FNodes[Node].Children)) - Integer(Length(Keywords));
+  Places := nil;
+  SetLength(Places, Length(Params));
+  for I := 0 to Integer(Length(Places)) - 1 do
+    if I < Positional then
+      Places[I] := FNodes[Node].Children[I]
+    else
+      Places[I] := -1;
+  Result := Positional;
+  for J := 0 to Integer(Length(Keywords)) - 1 do
+  begin
+    Index := -1;
+    for I := 0 to Integer(Length(Params)) - 1 do
+      if (Params[I].LocalName = Keywords[J].Local) and (Params[I].NamespaceUri = Keywords[J].Uri) then
+        Index := I;
+    if Index < 0 then
+      ErrorCode('XPST0017', Name + ' has no parameter "' + LandrixXmlUtf8ToString(Keywords[J].Local) + '"',
+        Keywords[J].Position);
+    if Places[Index] >= 0 then
+      ErrorCode('XPST0017', 'the parameter "' + LandrixXmlUtf8ToString(Keywords[J].Local) + '" of ' + Name +
+        ' is given twice', Keywords[J].Position);
+    Places[Index] := FNodes[Node].Children[Positional + J];
+    if Result <= Index then
+      Result := Index + 1;
+  end;
+  for I := 0 to Integer(Length(Params)) - 1 do
+    if (Places[I] < 0) and (Params[I].DefaultFunction < 0) then
+      ErrorCode('XPST0017', 'the parameter "' + LandrixXmlUtf8ToString(Params[I].LocalName) + '" of ' + Name +
+        ' is required', Position);
+  FNodes[Node].Children := nil;
+  for I := 0 to Result - 1 do
+  begin
+    if Places[I] < 0 then
+    begin
+      Places[I] := NewNode(xakFunction, Position);
+      FNodes[Places[I]].Op := -1 - Params[I].DefaultFunction;
+      FNodes[Places[I]].FunctionFlags := FContext.FFunctions[Params[I].DefaultFunction].Flags;
+    end;
+    AddChild(Node, Places[I]);
+  end;
+end;
+
+{ XPath 4.0: a function name without a prefix (Uri: the namespace of the
+  built-in functions) is first that of a function in no namespace, if
+  one is declared that takes Count arguments }
+procedure TParser.ResolveUnprefixed(const Name, Local: TLandrixXmlUtf8; Count: Integer; var Uri: TLandrixXmlUtf8);
+begin
+  if (FContext.Profile = xppXPath40) and (Name = Local) and (Uri <> '') and
+    (FContext.FindDeclaration('', Local, Count) >= 0) then
+    Uri := '';
 end;
 
 { Whether the literal Node is of the type Text of a parameter, so that
@@ -5900,7 +6033,10 @@ begin
   Args := Integer(Length(FNodes[Result].Children));
   Partial := PartialApply(Result);
   if FContext.Profile = xppXPath40 then
+  begin
+    ResolveUnprefixed(Name, Local, Args, Uri);
     Args := CompleteArguments(Result, Uri, Local, Keywords);
+  end;
   { XPath 4.0 (section 4.6.4): with a placeholder for every parameter, in
     their order, it is the reference to the function, which has a name;
     in place of the nodes made since Result (the placeholders) }
@@ -6267,6 +6403,7 @@ begin
   if Big then
     ErrorCode('FOAR0002', 'the arity of ' + LandrixXmlUtf8ToString(Name) + '#' +
       LandrixXmlUtf8ToString(Digits) + ' is too large', Position);
+  ResolveUnprefixed(Name, Local, Arity, Uri);
   Result := FunctionRefNode(Name, Uri, Local, Arity, Position);
 end;
 
