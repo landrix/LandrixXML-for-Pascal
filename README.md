@@ -790,9 +790,9 @@ These expressions are valid in both, but may give another result:
   parameter in order (`substring(?, ?)`) is the function itself and keeps
   its name, and so is a dynamic partial application of a named or inline
   function (`$f(?)`).
-- The coercion rules hold for arguments, function results and typed
+- The coercion rules hold for arguments, function results, typed
   variables (`let $x as xs:integer := /a/b`, also in `for`, `some` and
-  `every`): numbers convert between `xs:decimal`, `xs:float` and
+  `every`) and the operands of `to` (`1 to ceiling($n div 50)`): numbers convert between `xs:decimal`, `xs:float` and
   `xs:double`, `xs:string` and `xs:anyURI` and the two binary types into
   each other, a value to a derived type it is one of (`3.0` to
   `xs:integer`), arrays and maps member by member, and a function may have

@@ -744,6 +744,7 @@ type
     function LoopOperand(Index, Which: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence): Boolean;
     function RangeOperand(Index, Context: Integer): Integer;
+    procedure CoerceBounds(var A, B: TLandrixXmlXPathSequence);
     procedure EvalRangeCompare(Index, Side: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalGeneralCompare(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -10427,6 +10428,23 @@ begin
   end;
 end;
 
+{ The operands of "to" in XPath 4.0, converted to xs:integer? by the
+  coercion rules: the xs:decimal 3.0 (such as ceiling() gives) is 3 }
+procedure TLandrixXmlXPathEvaluator.CoerceBounds(var A, B: TLandrixXmlXPathSequence);
+
+  procedure Bound(var S: TLandrixXmlXPathSequence);
+  begin
+    if (S.Count = 1) and (BasicKind(S.Items[0].Kind) = xikDecimal) then
+      S := ConvertTo(S, ParsedType('xs:integer?'), '"to"', False);
+  end;
+
+begin
+  if not Xp40 then
+    Exit;
+  Bound(A);
+  Bound(B);
+end;
+
 { "X = (A to B)", the range in the operand Side: integers are compared
   with the bounds, so a long range (the characters of XML) costs
   nothing. Any other operand is compared with the integers of the range. }
@@ -10441,6 +10459,7 @@ var
   begin
     Lo := Atomize(Eval(FNodes[N].Children[0], Context, Position, Size, ContextItem));
     Hi := Atomize(Eval(FNodes[N].Children[1], Context, Position, Size, ContextItem));
+    CoerceBounds(Lo, Hi);
   end;
 
 begin
@@ -10599,7 +10618,10 @@ begin
             Xp20, FImplicitTimeZone));
       end;
     xakRange:
-      Output := RangeOf(A, B, Xp20);
+      begin
+        CoerceBounds(A, B);
+        Output := RangeOf(A, B, Xp20);
+      end;
   else
     if (A.Count = 0) or (B.Count = 0) then
       Output := LandrixXmlXPathEmpty

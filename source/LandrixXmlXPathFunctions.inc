@@ -6956,6 +6956,9 @@ begin
         begin
           if Acc.Kind = xikUntypedAtomic then
             Acc := CastTo(Acc, xikDayTimeDuration, Xp20);
+          { XPath 4.0 (coercion rules): an xs:duration without months }
+          if Xp40 and (Acc.Kind = xikDuration) and (ItemMonths(Acc) = 0) then
+            Acc := CastTo(Acc, xikDayTimeDuration, False);
           if Acc.Kind <> xikDayTimeDuration then
             Fail('XPTY0004', Name + ': the time zone must be an xs:dayTimeDuration');
           { whole minutes from -PT14H to PT14H }

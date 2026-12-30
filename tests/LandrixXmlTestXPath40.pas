@@ -1602,6 +1602,23 @@ begin
     'xml-to-json(json-to-xml("1"), { "solidus": false() })', 'error XPTY0004']);
 end;
 
+{ the operands of "to" are converted to xs:integer }
+procedure TestRangeBounds40;
+begin
+  CheckCases([
+    'string-join(1 to ceiling(101 div 50), " ")', '1 2 3',
+    'string-join(2.0 to 3.0, " ")', '2 3',
+    'string(3 = (1 to ceiling(101 div 50)))', 'true',
+    'string(4 = 1 to 3.0)', 'false',
+    'string-join((5 to 9)[position() = 1 to ceiling(1.5)], " ")', '5 6',
+    '1 to 3.5', 'error XPTY0004',
+    '3 = 1 to 3.5', 'error XPTY0004',
+    'string(count(1 to ()))', '0',
+    'string(adjust-time-to-timezone(xs:time("12:00:00Z"), xs:duration("PT2H")))', '14:00:00+02:00',
+    'adjust-time-to-timezone(xs:time("12:00:00Z"), xs:duration("P1M"))', 'error XPTY0004']);
+  CheckEqualsStr('error XPTY0004', Run('1 to 3.0', xppSaxon), 'to with an xs:decimal in XPath 3.1');
+end;
+
 { fn:serialize with the parameters of Serialization 4.0 }
 procedure TestSerialize40;
 const
@@ -2934,6 +2951,7 @@ begin
   RegisterTest('XPath40.ChangedFunctions', TestChangedFunctions40);
   RegisterTest('XPath40.ChangedValues', TestChangedValues40);
   RegisterTest('XPath40.JsonOptions', TestJsonOptions40);
+  RegisterTest('XPath40.RangeBounds', TestRangeBounds40);
   RegisterTest('XPath40.Serialize', TestSerialize40);
   RegisterTest('XPath40.ParseXmlOptions', TestParseXmlOptions40);
   RegisterTest('XPath40.Resources', TestResources40);

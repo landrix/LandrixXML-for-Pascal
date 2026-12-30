@@ -21,8 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constructors without an argument take the context item,
   `format-date#3`, `replace#2`, `concat#0` and the like exist, also as
   named references and for `function-lookup`.
-- XPath 4.0 (`xppXPath40` only): the coercion rules for arguments and
-  results, variables with a type in `let`, `for`, `some` and `every`
+- XPath 4.0 (`xppXPath40` only): the coercion rules for arguments,
+  results and the operands of `to`, variables with a type in `let`, `for`, `some` and `every`
   (`let $x as xs:double := 1`), choice types (`(xs:integer | xs:string)`)
   and enumerations (`enum("a", "b")`), also in `cast` and `castable`
   (which take array and map types too: `$a cast as array(xs:integer)`),
