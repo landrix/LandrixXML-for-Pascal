@@ -2084,6 +2084,140 @@ begin
     'map-to-element(fold-left(1 to 1000, { "a": "x" }, fn($m, $i) { { "a": $m } }))', 'error FOER0000']);
 end;
 
+{ The node constructors }
+procedure TestNodeConstructors;
+
+  procedure Xml(const Expected, Expr: string);
+  begin
+    CheckEqualsStr(Expected, Run('serialize(' + Expr + ')', xppXPath40), Expr);
+  end;
+
+begin
+  Xml('<a/>', 'element #a {}');
+  Xml('<a x="1 2">3 4<b/>5<!--c--><?t d?></a>',
+    'element #a { attribute #x { 1, 2 }, 3, 4, element { "b" } {}, text { 5 }, comment { "c" }, ' +
+    'processing-instruction #t { "  d" } }');
+  Xml('<a>1 2 3</a>', 'element { "a" } { [1, [2, 3]] }');
+  Xml('<a>x</a>', 'element #a { document { "x" } }');
+  Xml('<a/>', 'document { element #a { "" } }');
+  { copies: the nodes have another identity and another parent }
+  Xml('<n><b>1</b><b>1</b></n>', 'parse-xml("<a><b>1</b></a>")/a/element #n { b, b }');
+  Xml('<n x="1"/>', 'parse-xml("<a x=''1''/>")/a/element #n { @x }');
+  { namespaces }
+  Xml('<a xmlns="urn:a"><b xmlns=""/></a>', 'element #Q{urn:a}a { element #b {} }');
+  Xml('<p:a xmlns:p="urn:a"/>', 'element { "Q{urn:a}p:a" } {}');
+  Xml('<fn:a xmlns:fn="http://www.w3.org/2005/xpath-functions"/>', 'element { "fn:a" } {}');
+  Xml('<a xmlns:p="urn:p" p:x="1"/>', 'element #a { namespace #p { "urn:p" }, attribute #Q{urn:p}p:x { 1 } }');
+  Xml('<a xmlns:ns0="urn:p" ns0:x="1"/>', 'element #a { attribute #Q{urn:p}x { 1 } }');
+  CheckEqualsStr('<a xmlns="urn:d"/>', Run('declare default element namespace "urn:d"; serialize(element #a {})',
+    xppXPath40), 'the default namespace');
+  { a copy inherits the default namespace, but not a name without one }
+  Xml('<a xmlns="urn:a"><p:b xmlns:p="urn:p"><c xmlns=""/></p:b></a>',
+    'element #Q{urn:a}a { element #Q{urn:p}p:b { element #c {} } }');
+  CheckEqualsStr('urn:a', Run('namespace-uri-for-prefix("", (element #Q{urn:a}a { element #Q{urn:p}p:b {} })/*)',
+    xppXPath40), 'inherited');
+  { a namespace in scope at the copied element is declared with it }
+  Xml('<n><b xmlns:p="urn:p">p:x</b></n>', 'element #n { parse-xml("<a xmlns:p=''urn:p''><b>p:x</b></a>")//b }');
+  CheckCases([
+    'string(count(text { () }))', '0',
+    'string(count(text { "" }))', '1',
+    'string(count(text { [] }))', '0',
+    'string(element #a {} is element #a {})', 'false',
+    'string(count(for $i in 1 to 3 return element #a {}) = count((1 to 3) ! element #a {}))', 'true',
+    'string(let $e := element #a {} return $e is $e)', 'true',
+    'string(count(distinct-ordered-nodes((1 to 3) ! element #a {})))', '3',
+    'string(empty(element #a {}/..))', 'true',
+    'string(element #a { element #b { 1 } }/b + 1)', '2',
+    'string(attribute { "x" } { 1 to 3 })', '1 2 3',
+    'string(node-name(attribute #xml:id { " i " }))', 'xml:id',
+    'string(attribute #xml:id { " i " })', 'i',
+    'name(processing-instruction { xs:anyURI("t") } {})', 't',
+    'name(namespace { xs:anyURI("p") } { "urn:p" })', 'p',
+    'string(namespace { "" } { "urn:p" })', 'urn:p',
+    'name(namespace { () } { "urn:p" })', '',
+    { a step of these names stays a step }
+    'string(count(parse-xml("<element><text/></element>")/element/text))', '1',
+    'string(count(parse-xml("<a>x</a>")/a/text()))', '1',
+    { the names }
+    'element { "a b" } {}', 'error XQDY0074',
+    'element { "none:a" } {}', 'error XQDY0074',
+    'element { 1 } {}', 'error XPTY0004',
+    'element { "a", "b" } {}', 'error XPTY0004',
+    'element { "Q{http://www.w3.org/2000/xmlns/}xmlns:a" } {}', 'error XQDY0096',
+    'attribute { "xmlns" } {}', 'error XQDY0044',
+    'processing-instruction { "XML" } {}', 'error XQDY0064',
+    'processing-instruction { "a b" } {}', 'error XPTY0004',
+    'processing-instruction #a:b {}', 'error XPST0003',
+    'text #a {}', 'error XPST0003',
+    { a bare name is not allowed in 4.0 }
+    'element a {}', 'error XPST0003',
+    'element # a {}', 'error XPST0003',
+    { the content }
+    'element #a { "x", attribute #b {} }', 'error XQTY0024',
+    'element #a { attribute #b {}, attribute #b {} }', 'error XQDY0025',
+    'document { attribute #b {} }', 'error XPTY0004',
+    'element #a { { "b": 1 } }', 'error XQTY0105',
+    'element #a { namespace { "" } { "urn:a" } }', 'error XQDY0102',
+    'element #a { namespace #p { "urn:a" }, namespace #p { "urn:b" } }', 'error XQDY0102',
+    'namespace #xmlns { "urn:a" }', 'error XQDY0101',
+    'namespace #p { "" }', 'error XQDY0101',
+    'namespace #p { "urn:a", "urn:b" }', 'error XPTY0004',
+    'comment { "a--b" }', 'error XQDY0072',
+    'comment { "a-" }', 'error XQDY0072',
+    'processing-instruction #a { "?>" }', 'error XQDY0026']);
+  CheckEqualsStr('error XPST0003', Run('string(element { "a" } {})', xppSaxon), 'xppSaxon');
+end;
+
+{ fn:update for XML trees }
+procedure TestUpdateNodes;
+const
+  Source = 'parse-xml("<o c=''EUR''><i n=''1''>a</i><i n=''2''>b</i><!--r--><?t d?></o>")';
+
+  procedure Update(const Expected, Select, Actions: string);
+  begin
+    CheckEqualsStr(Expected, Run('serialize(update(' + Source + ', fn { ' + Select + ' }, { ' + Actions + ' }))',
+      xppXPath40), Select + ' ' + Actions);
+  end;
+
+begin
+  Update('<o c="EUR"><i n="2">b</i><!--r--><?t d?></o>', '//i[1]', '"delete": ()');
+  Update('<o c="EUR"><i>a</i><i>b</i><!--r--><?t d?></o>', '//i/@n', '"delete": ()');
+  Update('<o c="EUR"><x/><x/><!--r--><?t d?></o>', '//i', '"replace": element #x {}');
+  Update('<o c="EUR"><i n="1">A</i><i n="2">B</i><!--r--><?t d?></o>', '//i',
+    '"replace-value": fn { upper-case(.) }');
+  Update('<o c="USD"><i n="1">a</i><i n="2">b</i><!--r--><?t d?></o>', '/o/@c', '"replace-value": "USD"');
+  Update('<o c="EUR"><i n="1">a</i><i n="2">b</i><!--x--><?t x?></o>', '/o/comment(), /o/processing-instruction()',
+    '"replace-value": "x"');
+  Update('<o c="EUR"><p:j xmlns:p="urn:p" n="1">a</p:j><i n="2">b</i><!--r--><?t d?></o>', '//i[1]',
+    '"rename": #Q{urn:p}p:j');
+  { the children keep their namespaces: they do not inherit the new one }
+  CheckEqualsStr('<g xmlns="urn:g"><p:l xmlns="" xmlns:p="urn:p"/></g>',
+    Run('serialize(update(parse-xml("<a><p:l xmlns:p=''urn:p''/></a>"), fn { /a }, { "rename": #Q{urn:g}g }))',
+    xppXPath40), 'rename, the namespaces of the children');
+  Update('<o c="EUR"><i n="1">a</i><x/><i n="2">b</i><y/><!--r--><?t d?></o>', '//i[2]',
+    '"insert-before": element #x {}, "insert-after": element #y {}');
+  Update('<o c="EUR" d="1"><i n="1">a</i><i n="2">b</i><!--r--><?t d?></o>', '/o/@c',
+    '"insert-after": attribute #d { 1 }');
+  { nested: an inner node is changed first, the function of the outer one gets the result }
+  Update('<o c="EUR">[A]<i n="2">b</i><!--r--><?t d?></o>', '//i[1], //i[1]/text()',
+    '"replace": fn($n) { if ($n instance of element()) then text { `[{$n}]` } else text { upper-case($n) } }');
+  Update('<o c="EUR"><i n="1">a</i><i n="2">b</i><!--r--><?t d?></o>', '()', '"delete": ()');
+  CheckCases([
+    'string(let $d := ' + Source + ' return update($d, fn { //i }, { "delete": () }) is $d)', 'false',
+    { the tree given stays as it is }
+    'string(let $d := ' + Source + ', $u := update($d, fn { //i }, { "delete": () }) ' +
+      'return count($d//i) - count($u//i))', '2',
+    'update(' + Source + ', fn { . }, { "delete": () })', 'error FOUP0003',
+    'update(' + Source + '/o, fn { .. }, { "delete": () })', 'error FOUP0003',
+    'update(' + Source + ', fn { //i }, {})', 'error FOUP0004',
+    'update(' + Source + ', fn { //i }, { "delete": (), "replace": () })', 'error FOUP0004',
+    'update(' + Source + ', fn { //i/@n }, { "replace": element #x {} })', 'error FOUP0004',
+    'update(' + Source + ', fn { //text() }, { "rename": #x })', 'error FOUP0004',
+    'update(' + Source + ', fn { /o/@c }, { "insert-after": attribute #c {} })', 'error FOUP0004',
+    'update(' + Source + ', fn { //i }, { "rename": "x" })', 'error XPTY0004',
+    'update({ "a": 1 }, fn { ?a }, { "delete": () })', 'error XPTY0004']);
+end;
+
 { fn:parse-csv, fn:csv-to-xml and fn:csv-doc, and the method csv of
   fn:serialize. "|" in a text is a line feed. }
 procedure TestCsv40;
@@ -3254,6 +3388,8 @@ begin
   RegisterTest('XPath40.Csv', TestCsv40);
   RegisterTest('XPath40.ElementToMap', TestElementToMap);
   RegisterTest('XPath40.MapToElement', TestMapToElement);
+  RegisterTest('XPath40.NodeConstructors', TestNodeConstructors);
+  RegisterTest('XPath40.UpdateNodes', TestUpdateNodes);
   RegisterTest('XPath40.Regex', TestRegex40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
   RegisterTest('XPath40.RecordTypes', TestRecordTypes);

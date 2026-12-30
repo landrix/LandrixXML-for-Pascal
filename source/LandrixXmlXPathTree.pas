@@ -304,6 +304,8 @@ type
     procedure BuildProcessingInstruction(const Target, Value: TLandrixXmlUtf8);
     procedure BuildEndElement;
     procedure EndBuild;
+    { frees the space kept for more nodes: for many small trees }
+    procedure TrimSpace;
     { computes what LocationPathUtf8, PathUtf8 and LocationPathLength need,
       so that threads that share the tree may call them }
     procedure PreparePaths;
@@ -906,6 +908,35 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'XPath tree: no node was added');
   FBuilding := False;
   Finish;
+end;
+
+procedure TLandrixXmlXPathTree.TrimSpace;
+begin
+  if FBuilding or (FCount = Length(FKinds)) then
+    Exit;
+  { new arrays, so that the space of the old ones is given back }
+  FKinds := Copy(FKinds, 0, FCount);
+  FParents := Copy(FParents, 0, FCount);
+  FNexts := Copy(FNexts, 0, FCount);
+  FEnds := Copy(FEnds, 0, FCount);
+  FAttrCounts := Copy(FAttrCounts, 0, FCount);
+  FNameIds := Copy(FNameIds, 0, FCount);
+  FValues := Copy(FValues, 0, FCount);
+  FLines := Copy(FLines, 0, FCount);
+  FColumns := Copy(FColumns, 0, FCount);
+  FDomNodes := Copy(FDomNodes, 0, FCount);
+  FDomAttrs := Copy(FDomAttrs, 0, FCount);
+  FDeclFirsts := Copy(FDeclFirsts, 0, FCount);
+  FDeclOwners := Copy(FDeclOwners, 0, FDeclCount);
+  FDeclPrefixes := Copy(FDeclPrefixes, 0, FDeclCount);
+  FDeclUris := Copy(FDeclUris, 0, FDeclCount);
+  FNameKeys := Copy(FNameKeys, 0, FNameCount);
+  FNameLocals := Copy(FNameLocals, 0, FNameCount);
+  FNameUris := Copy(FNameUris, 0, FNameCount);
+  FNamePrefixes := Copy(FNamePrefixes, 0, FNameCount);
+  FNameExpanded := Copy(FNameExpanded, 0, FNameCount);
+  FExpandedKeys := Copy(FExpandedKeys, 0, FExpandedCount);
+  FUris := Copy(FUris, 0, FUriCount);
 end;
 
 procedure TLandrixXmlXPathTree.LoadFromReader(Reader: TLandrixXmlReader);

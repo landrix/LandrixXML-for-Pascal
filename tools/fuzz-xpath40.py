@@ -441,6 +441,13 @@ ARGUMENTS = {
     "fn:sort-by": ["(3, 1, 2), { 'order': 'descending' }", "//a, { 'key': string#1 }",
                    "('b', 'A', 1), ({ 'key': fn { . instance of xs:integer } }, { 'key': string#1 })"],
     "array:sort-by": ["[3, 1, (2, 1)], { 'order': 'descending' }", "[(), 'a'], { 'key': count#1 }"],
+    "fn:update": [
+        "/, fn { //%s }, { %s }" % (n, a)
+        for n in ("a", "b[1]", "@*", "text()", "(a | b)", "node()")
+        for a in ("'delete': ()", "'replace': element #x { 1 }", "'replace-value': fn { count(.//node()) }",
+                  "'rename': #p:x", "'rename': #Q{urn:u}p:x", "'insert-before': (//b)[1]",
+                  "'insert-after': fn { . }, 'delete': ()", "'replace': fn { ., . }",
+                  "'insert-after': attribute { 'z' || count(*) } {}, 'replace-value': 'v'")],
     "fn:zero-or-one": ["()", "//b", "(1, 2)"],
     "xs:date": ["'2024-02-29'", "'-0001-12-31Z'", "'2023-02-29'", "xs:dateTime('2024-02-29T12:00:00Z')"],
     "xs:gYear": ["'2024'", "'-0044Z'", "xs:dateTime('2024-02-29T12:00:00Z')"],
@@ -667,6 +674,13 @@ class Gen40(base.Gen):
         if kind in ("num", "int"):
             return self.pick(["(%s \u00d7 0x1F)" % a, "(%s + 1_000)" % a, "(%s \u00f7 0b101)" % a,
                               "abs(value := %s)" % a])
+        if kind == "nodes" and self.r.random() < 0.5:
+            content = self.gen(self.pick(["nodes", "seq", "str", "array"]), d)
+            return self.pick([
+                "element #x { %s }", "element { 'y' } { (%s)[. instance of attribute()], . }", "document { %s }",
+                "text { %s }", "comment { %s }", "processing-instruction #t { %s }", "attribute #Q{urn:p}p:z { %s }",
+                "namespace #q { string((%s)[1]) }", "element { string((%s)[1]) } {}",
+                "element #Q{urn:a}x { attribute #n { 1 }, %s }"]) % content
         if kind == "nodes":
             return "(%s)/%s" % (a, self.pick(["(a | b)", "following-sibling-or-self::*", "preceding-or-self::node()",
                                              "child::(a|text())", "@(n|s)"]))

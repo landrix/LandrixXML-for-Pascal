@@ -5269,7 +5269,7 @@ var
   S1, S2: TLandrixXmlXPathSequence;
   Sig: TLandrixXmlXPathSignature;
   P: TLandrixXmlXPathProfile;
-  Counts: array[0..8] of Integer;
+  Counts: array[0..9] of Integer;
   I, J, K: Integer;
   Text: string;
   Compiled: Boolean;
@@ -5366,11 +5366,11 @@ begin
     { the calls the parser marks are exactly the nondeterministic forms of
       the signature table: fn:error (no value to keep), analyze-string,
       parse-xml, parse-xml-fragment, json-to-xml, message (empty),
-      unparsed-binary, csv-to-xml, map-to-element }
+      unparsed-binary, csv-to-xml, map-to-element, update }
     SigContext.AddNamespace(U('math'), U('http://www.w3.org/2005/xpath-functions/math'));
     SigContext.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
     SigContext.AddNamespace(U('array'), U('http://www.w3.org/2005/xpath-functions/array'));
-    for I := 0 to 8 do
+    for I := 0 to 9 do
       Counts[I] := 0;
     for I := 0 to LandrixXmlXPathSignatureCount - 1 do
     begin
@@ -5386,6 +5386,7 @@ begin
           xfnUnparsedBinary: Inc(Counts[6]);
           xfnCsvToXml: Inc(Counts[7]);
           xfnElementFromMap: Inc(Counts[8]);
+          xfnUpdate: Inc(Counts[9]);
         else
           Fail('another nondeterministic function: ' + LandrixXmlXPathFunctionName(Sig.Id));
         end;
@@ -5424,7 +5425,7 @@ begin
             Check(not (xfpNondeterministic in Sig.Properties), Text + ' compiles');
         end;
     end;
-    for I := 0 to 8 do
+    for I := 0 to 9 do
       Check(Counts[I] > 0, 'nondeterministic forms ' + IntToStr(I));
     { a reference is no call: it makes no node }
     SigContext.Profile := xppSaxon;

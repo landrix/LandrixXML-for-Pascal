@@ -27,7 +27,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 342;
+  Signature40Count = 343;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -713,10 +713,12 @@ const
     { fn:element-to-map }
     (Required: 1; Count: 2; FirstParam: 534; Variadic: False; ResultType: ''),
     { fn:map-to-element }
-    (Required: 1; Count: 2; FirstParam: 536; Variadic: False; ResultType: '')
+    (Required: 1; Count: 2; FirstParam: 536; Variadic: False; ResultType: ''),
+    { fn:update }
+    (Required: 3; Count: 3; FirstParam: 538; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 538;
+  Signature40ParamCount = 541;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1297,7 +1299,10 @@ const
     (Name: 'element'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'map'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'select'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'actions'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
   );
 
   RecordType40Count = 17;

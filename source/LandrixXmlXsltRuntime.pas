@@ -10575,6 +10575,13 @@ begin
         TCompiler.NewContext) }
       Result.AddNamespace('#ns:' + Prefixes[I], Uris[I]);
     end;
+    { the namespace of an element that an XPath 4.0 constructor makes: the
+      instruction gives none (XSLT 4.0 10.5.1) }
+    if FC.Xslt40 then
+      if Ev.NamespaceContext <> nil then
+        Result.AddNamespace('', DefaultNamespace)
+      else
+        Result.AddNamespace('', '');
     if not Trusted then
       Result.AddNamespace(LandrixXmlXPathSandbox, 'yes');
     if Instr.Part <> nil then

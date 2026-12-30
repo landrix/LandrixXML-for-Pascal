@@ -156,6 +156,11 @@ type
                         the expression; Slot = the node of that call; Op = how many of its items are needed
                         at least; Arity = how many items the value has if there are enough }
     xakButWith        { E1 but with E2 (XPath 4.0): Children = the record, the map of the fields to change }
+    ,
+    xakConstructor    { a node constructor (XPath 4.0): Op = the ordinal of the TLandrixXmlXPathNodeKind or
+                        LandrixXmlXPathNamespaceConstructor; Children = the name expression (not for a document,
+                        a text or a comment), then the content expression if there is one; NamespaceUri = the
+                        namespace of an element whose name is a string without a prefix }
   );
 
   TLandrixXmlXPathCompare = (xpcEq, xpcNe, xpcLt, xpcLe, xpcGt, xpcGe);
@@ -210,6 +215,8 @@ const
   { The kinds of the items that are neither nodes nor atomic values: the
     function items, maps and arrays among them. }
   LandrixXmlXPathFunctionItemKinds = [xikFunction, xikMap, xikArray];
+  { Op of an xakConstructor for a namespace node }
+  LandrixXmlXPathNamespaceConstructor = 6;
 
 type
   { Sequence types: the declared type of a variable, parameter or function
@@ -428,7 +435,9 @@ type
     { CSV }
     xfnParseCsv, xfnCsvDoc, xfnCsvToXml,
     { elements as maps }
-    xfnElementToMapPlan, xfnElementToMap, xfnElementFromMap
+    xfnElementToMapPlan, xfnElementToMap, xfnElementFromMap,
+    { a changed copy of a tree }
+    xfnUpdate
   );
 
   { A parameter of a user function, for keyword arguments (XPath 4.0,
@@ -1294,7 +1303,8 @@ const
     (Name: 'csv-to-xml'; Xs: False),
     (Name: 'element-to-map-plan'; Xs: False),
     (Name: 'element-to-map'; Xs: False),
-    (Name: 'map-to-element'; Xs: False)
+    (Name: 'map-to-element'; Xs: False),
+    (Name: 'update'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -2196,7 +2206,8 @@ type
     function ParsePipeline(Left: Integer): Integer;
     function ParseMethodCall(Base: Integer): Integer;
     function ParseTemplate: Integer;
-    function ParseQNameLiteral: Integer;
+    function ConstructedNamespace: TLandrixXmlUtf8;
+    function ParseQNameLiteral(Element: Boolean = False): Integer;
     function ParseUnary: Integer;
     function ParseSimpleMap: Integer;
     function ParsePath: Integer;
@@ -2212,6 +2223,8 @@ type
     function ParseMapConstructor: Integer;
     function ParseArrayConstructor: Integer;
     function StartsConstructor: Boolean;
+    function StartsNodeConstructor: Boolean;
+    function ParseNodeConstructor: Integer;
     function ParseFunctionCall(const AName: TLandrixXmlUtf8; Position: Integer; FirstArg: Integer = -1): Integer;
     procedure UnknownCall(Node: Integer; const What: TLandrixXmlUtf8; Position: Integer);
     function ParseArgument: Integer;
@@ -4814,14 +4827,26 @@ begin
   end;
 end;
 
-{ #name (XPath 4.0, section 4.3.1.3) as the call fn:QName(URI, name) }
-function TParser.ParseQNameLiteral: Integer;
+{ The namespace of a constructed element without a prefix: that bound to
+  the empty prefix, where the host says so (XSLT), or the default
+  namespace for elements }
+function TParser.ConstructedNamespace: TLandrixXmlUtf8;
+begin
+  if not FContext.LookupNamespace('', Result) and not AnyElementNamespace(FContext) then
+    Result := FContext.DefaultElementNamespace;
+end;
+
+{ #name (XPath 4.0, section 4.3.1.3) as the call fn:QName(URI, name);
+  Element: the name of a constructed element }
+function TParser.ParseQNameLiteral(Element: Boolean): Integer;
 var
   Uri, Local, Name: TLandrixXmlUtf8;
   N: Integer;
 begin
   Name := FToken.Text;
   ResolveName(Name, FToken.Position, ndNone, Uri, Local);
+  if Element and (Name = Local) then
+    Uri := ConstructedNamespace;
   if (Length(Name) > 2) and (Name[1] = 'Q') and (Name[2] = '{') then
   begin
     Name := Local;
@@ -4983,6 +5008,87 @@ begin
     (FContext.Profile = xppXPath40) and (IsName('fn') or IsName('function'))) and NextIsSymbol('{');
 end;
 
+{ True if the current token begins a node constructor (XPath 4.0): the kind
+  of the node and a left brace or, for one with a name, a QName literal }
+function TParser.StartsNodeConstructor: Boolean;
+var
+  Saved: Integer;
+begin
+  Result := (FContext.Profile = xppXPath40) and (FToken.Kind = tkName) and (IsName('element') or
+    IsName('attribute') or IsName('text') or IsName('document') or IsName('comment') or
+    IsName('processing-instruction') or IsName('namespace'));
+  if not Result or NextIsSymbol('{') then
+    Exit;
+  Result := NextIsSymbol('#') and not (IsName('text') or IsName('document') or IsName('comment'));
+  if not Result then
+    Exit;
+  Saved := FPos;
+  SkipSpace;
+  { no white space after "#" (section 4.3.1.3) }
+  Result := NameAt(FPos + 1, True);
+  FPos := Saved;
+end;
+
+{ A node constructor (section 4.13.2) }
+function TParser.ParseNodeConstructor: Integer;
+var
+  Named: Boolean;
+  N: Integer;
+
+  { an expression in braces, not added to Result if there is none }
+  procedure Enclosed(Required: Boolean);
+  begin
+    Expect('{');
+    if Required or not IsSymbol('}') then
+      AddChild(Result, ParseExpr);
+    Expect('}');
+  end;
+
+begin
+  Result := NewNode(xakConstructor, FToken.Position);
+  Named := True;
+  if IsName('element') then
+  begin
+    FNodes[Result].Op := Ord(xnkElement);
+    FNodes[Result].NamespaceUri := ConstructedNamespace;
+  end
+  else if IsName('attribute') then
+    FNodes[Result].Op := Ord(xnkAttribute)
+  else if IsName('processing-instruction') then
+    FNodes[Result].Op := Ord(xnkProcessingInstruction)
+  else if IsName('namespace') then
+    FNodes[Result].Op := LandrixXmlXPathNamespaceConstructor
+  else
+  begin
+    Named := False;
+    if IsName('document') then
+      FNodes[Result].Op := Ord(xnkDocument)
+    else if IsName('text') then
+      FNodes[Result].Op := Ord(xnkText)
+    else
+      FNodes[Result].Op := Ord(xnkComment);
+  end;
+  Next;
+  if Named then
+    if FToken.Kind <> tkQName then
+      Enclosed(True)
+    else if FNodes[Result].Op in [Ord(xnkElement), Ord(xnkAttribute)] then
+    begin
+      N := ParseQNameLiteral(FNodes[Result].Op = Ord(xnkElement));
+      AddChild(Result, N);
+    end
+    else
+    begin
+      if not IsNCName(FToken.Text) then
+        Error('a name without a namespace was expected', FToken.Position);
+      N := NewNode(xakString, FToken.Position);
+      FNodes[N].Text := FToken.Text;
+      AddChild(Result, N);
+      Next;
+    end;
+  Enclosed(False);
+end;
+
 function TParser.ParsePath: Integer;
 var
   Path, First: Integer;
@@ -5102,7 +5208,7 @@ begin
     expression (a named function reference name#N and the constructors of
     maps and curly arrays too) }
   if (FToken.Kind = tkName) and not ((FContext.Profile <> xppXPath20) and NextIsSymbol('#')) and
-    not StartsConstructor then
+    not StartsConstructor and not StartsNodeConstructor then
   begin
     Step := NewNode(xakStep, FToken.Position);
     FNodes[Step].Axis := xaxChild;
@@ -5478,6 +5584,8 @@ begin
         else
           Result := ParseArrayConstructor;
       end
+      else if StartsNodeConstructor then
+        Result := ParseNodeConstructor
       else if (FContext.Profile <> xppXPath20) and NextIsSymbol('#') then
         Result := ParseFunctionRef
       else if (FContext.Profile <> xppXPath20) and ((FToken.Text = 'function') or
@@ -6309,7 +6417,7 @@ function StaticContextFunction40(Id: TLandrixXmlXPathFunctionId): Boolean;
 begin
   case Id of
     xfnSubstringBeforeLast, xfnSubstringAfterLast, xfnCollation, xfnCollationAvailable, xfnParseQName,
-    xfnSchemaType, xfnCsvToXml, xfnElementFromMap: Result := True;
+    xfnSchemaType, xfnCsvToXml, xfnElementFromMap, xfnUpdate: Result := True;
   else
     Result := False;
   end;

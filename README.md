@@ -688,8 +688,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-29,017 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (95.0 %). What is not
+29,290 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (95.8 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -706,9 +706,10 @@ named here behaves as in `xppSaxon`.
 | Paths | the axes `following-or-self`, `following-sibling-or-self`, `preceding-or-self` and `preceding-sibling-or-self`; `child::(a\|b\|text())`, `element(a\|b)`, `attribute(p:*)`, `document-node(a)`; predicates with several numbers, `$s[1 to 3]` |
 | Types | `(xs:integer \| xs:string)`, `enum("a", "b")`, `record(name as xs:string, size)`, `$x coerce as xs:double`; all of them, array and map types too, in `cast` and `castable`: `$a cast as array(xs:integer)`; `$r but with { "year": 2027 }` |
 | Namespaces | `declare namespace p = "...";` and `declare default element namespace "...";` (also `"##any"`) before the expression |
+| Node constructors | `element #item { attribute #id { 1 }, "text" }`, `element { $name } {}`, `document { ... }`, `text { ... }`, `comment { ... }`, `processing-instruction #t { ... }`, `namespace #p { "urn:p" }` |
 | Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
 
-New functions (97):
+New functions (98):
 
 - **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
   `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
@@ -735,6 +736,7 @@ New functions (97):
 - **Elements as maps:** `element-to-map-plan`, `element-to-map`,
   `map-to-element` (nodes are untyped here, so the rules for elements
   validated by a schema never apply)
+- **Changed copies of a tree:** `update`
 - **Arrays:** `array:empty`, `array:foot`, `array:trunk`, `array:slice`,
   `array:build`, `array:items`, `array:split`, `array:index-where`,
   `array:index-of`, `array:sort-by`, `array:sort-with`
@@ -744,10 +746,9 @@ New functions (97):
 ### What is missing
 
 - JNodes: a path from a map or an array is XPTY0004, `jnode()` is
-  XPST0003.
-- Node constructors and a node test in braces (XPST0003).
-- As XPST0017 the other new functions, for example `update`,
-  `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
+  XPST0003, and `update` of a map or an array is XPTY0004.
+- A node test in braces (XPST0003).
+- As XPST0017 the other new functions, for example `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
   `array:members` and `array:of-members`, and
   `collection` with options.
 - Labeled record types of the caller's own (a stylesheet can declare them,
@@ -916,6 +917,34 @@ and `decode-from-uri` a zero-length string.
   empty string. `regex` gives a record of `pattern`, `flags` and the
   function items `matches`, `tokenize`, `replace`, `analyze-string` and
   `matching-segments`.
+
+### Constructed and changed trees
+
+- A constructor makes a new, untyped node each time it is evaluated; what
+  its content selects is copied. The name follows `#` or stands in braces:
+  a bare name (`element a {}`) is a syntax error. The evaluator keeps the
+  nodes until it is freed, also those an action of `update` is called with.
+- An element whose name has no prefix is in the namespace the empty prefix
+  is bound to (`Context.AddNamespace('', Uri)`), without such a binding in
+  the default namespace for elements. In a stylesheet that is the
+  namespace of `xmlns`, or none, and never `xpath-default-namespace`; in
+  the expression of `xsl:evaluate` only `namespace-context` gives one.
+- The name of a processing instruction and the prefix of a namespace node
+  are converted to `xs:NCName` as an argument is: the string `" t "`, with
+  white space, is XPTY0004.
+- `update($tree, $select, $actions)` gives a copy of the tree in which the
+  attributes and descendants that the function `$select` finds are
+  changed; the tree itself stays as it is. The actions: `delete`,
+  `replace`, `replace-value`, `rename`, `insert-before`, `insert-after`.
+  A function as the action gets the node with the changes inside it. If
+  `xml:base` itself is changed, the base URI of the nodes inside changes
+  with it (the draft keeps it).
+
+```
+update(/, fn { //Price[. = 0] }, { "delete": () })
+update(/, fn { //Price }, { "replace-value": fn { . * 1.19 } })
+update(/, fn { //Item[last()] }, { "insert-after": element #Item { "new" } })
+```
 
 ### Formatting
 
@@ -3299,7 +3328,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
   experimental: see [XPath 4.0](#xpath-40-experimental). Its test suite is
   that of the [QT4 community group](https://github.com/qt4cg/qt4tests),
-  with a baseline too (29,017 of 30,559 applicable cases pass).
+  with a baseline too (29,290 of 30,559 applicable cases pass).
   `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text

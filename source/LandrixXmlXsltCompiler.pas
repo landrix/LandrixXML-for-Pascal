@@ -1032,6 +1032,10 @@ function XsltIsYesNo(const V: TLandrixXmlUtf8): Boolean;
   around them). 0: Starts has them; 1: the value has another form; 2: an
   integer beyond 32 bits. }
 function XsltParseStartAt(const Value: TLandrixXmlUtf8; out Starts: TLandrixXmlXPathIntArray): Integer;
+{ Binds the empty prefix to the default namespace of the stylesheet element
+  ('#ns:'), or to none: the namespace of an element that an XPath 4.0
+  constructor makes, not xpath-default-namespace }
+procedure BindEmptyPrefix(Context: TLandrixXmlXPathStaticContext);
 { the value of system-property() for a name; supports-dynamic-evaluation
   is AllowEvaluate (see XsltElementAvailable) }
 function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8; AllowEvaluate, Xslt40: Boolean): TLandrixXmlUtf8;
@@ -4553,6 +4557,8 @@ begin
           Ctx.AddNamespace(Prefixes[I], Uri);
         Ctx.AddNamespace('#ns:' + Prefixes[I], Uri);
       end;
+    if FXslt40 then
+      BindEmptyPrefix(Ctx);
     { the static variables in force, named by their expanded names (see
       NewContext), in slots 0, 1, ... }
     N := Integer(FStaticInForce.Count);
@@ -6673,6 +6679,8 @@ begin
           context adds) }
         Result.AddNamespace('#ns:' + Prefixes[I], Uri);
       end;
+    if FXslt40 then
+      BindEmptyPrefix(Result);
     if FInternalCall then
       Result.AddNamespace('xsl-internal-f', XsltInternalNamespace);
     { the select of a static variable, evaluated again by every run
@@ -11067,6 +11075,15 @@ begin
     (Uri = '')) then
     raise ELandrixXmlXPathError.CreateXPath(Code, FunctionName + ': ' + LandrixXmlUtf8ToString(S) +
       ' is no QName with a bound prefix');
+end;
+
+procedure BindEmptyPrefix(Context: TLandrixXmlXPathStaticContext);
+var
+  Uri: TLandrixXmlUtf8;
+begin
+  if not Context.LookupNamespace('#ns:', Uri) then
+    Uri := '';
+  Context.AddNamespace('', Uri);
 end;
 
 function XsltSystemProperty(const Uri, Local: TLandrixXmlUtf8; AllowEvaluate, Xslt40: Boolean): TLandrixXmlUtf8;

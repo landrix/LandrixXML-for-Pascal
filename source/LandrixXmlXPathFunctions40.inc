@@ -1254,6 +1254,8 @@ begin
       Output := CallCsvFunction40(Id, Args);
     xfnElementToMapPlan .. xfnElementFromMap:
       Output := CallElementMapFunction40(Id, Args);
+    xfnUpdate:
+      Output := CallUpdate40(Args);
   else
     Output := CallValueFunction40(Id, Args);
   end;

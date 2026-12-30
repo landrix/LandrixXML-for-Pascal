@@ -1003,6 +1003,11 @@ type
     { LandrixXmlXPathFunctions40g.inc }
     function CallElementMapFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    { LandrixXmlXPathFunctions40h.inc }
+    function JoinedText40(const S: TLandrixXmlXPathSequence): TLandrixXmlUtf8;
+    procedure EvalConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
+      const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
+    function CallUpdate40(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -3077,6 +3082,9 @@ begin
       Deps := Deps + Dependencies(Nodes, Nodes[Index].Children[I], GlobalCount, FirstLocalSlot, Free, Rooted);
     for I := 0 to Integer(High(Nodes[Index].Predicates)) do
       Inner(Nodes[Index].Predicates[I]);
+    { a new node each time }
+    if Nodes[Index].Kind = xakConstructor then
+      Include(Deps, xdVolatile);
     { a user function the caller implements may read more; a built-in
       call is xffVolatile if it is nondeterministic (the parser marks it) }
     if Nodes[Index].Kind = xakFunction then
@@ -7550,7 +7558,7 @@ begin
     xakGeneralCompare, xakValueCompare, xakAnd, xakOr, xakString, xakCastable, xakUnion, xakSome, xakEvery,
     xakStep, xakEmpty, xakRoot, xakContextItem, xakIntersectExcept, xakNodeCompare, xakInstanceOf,
     { a map raises FOTY0013 when atomized (arrays: below) }
-    xakFunctionRef, xakInlineFunction, xakPartialApply, xakMapConstructor:
+    xakFunctionRef, xakInlineFunction, xakPartialApply, xakMapConstructor, xakConstructor:
       Result := False;
     xakTreat:
       Result := MayBeNumeric(Nodes, Nodes[Index].Children[0]);
@@ -9595,6 +9603,8 @@ begin
       EvalDemand(Index, Context, Position, Size, ContextItem, Output);
     xakButWith:
       EvalButWith(Index, Context, Position, Size, ContextItem, Output);
+    xakConstructor:
+      EvalConstructor(Index, Context, Position, Size, ContextItem, Output);
   end;
 end;
 
@@ -9701,7 +9711,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnElementFromMap:
+    xfnIdentity .. xfnUpdate:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -11958,6 +11968,8 @@ end;
 {$I LandrixXmlXPathFunctions40f.inc}
 
 {$I LandrixXmlXPathFunctions40g.inc}
+
+{$I LandrixXmlXPathFunctions40h.inc}
 
 function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
 begin

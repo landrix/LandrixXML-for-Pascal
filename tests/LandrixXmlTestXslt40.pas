@@ -1449,6 +1449,37 @@ end;
 
 { The parameters of Serialization 4.0 as output properties, and the default
   method (26.1) }
+{ An element an XPath constructor makes without a prefix is in the default
+  namespace of the stylesheet, not in xpath-default-namespace }
+procedure TestNodeConstructors;
+
+  { the element that xsl:evaluate with the attribute Attribute makes }
+  function Evaluated(const Attribute: string): string;
+  begin
+    Result := RunResources(Prolog + '4.0"><xsl:output omit-xml-declaration="yes"/><xsl:template match="/">' +
+      '<xsl:evaluate ' + Attribute + ' xpath="&quot;element #n {}&quot;"/></xsl:template></xsl:stylesheet>', '<a/>',
+      [''], ['']);
+  end;
+
+const
+  Open = '<xsl:template match="/" xpath-default-namespace="urn:x"><xsl:copy-of ';
+  Close = '/></xsl:template>';
+begin
+  CheckEqualsStr('<n/>', Run40('<xsl:output omit-xml-declaration="yes"/>' + Open + 'select="element #n {}"' + Close,
+    '<a/>'), 'no default namespace');
+  CheckEqualsStr('<n xmlns="urn:d"><m/></n>', Run40('<xsl:output omit-xml-declaration="yes"/>' + Open +
+    'xmlns="urn:d" select="element #n { element { `m` } {} }"' + Close, '<a/>'), 'xmlns');
+  CheckEqualsStr('<n/>', Evaluated('xpath-default-namespace="urn:x"'),
+    'xsl:evaluate');
+  CheckEqualsStr('<n/>', Evaluated('xmlns="urn:d"'),
+    'xsl:evaluate, xmlns');
+  CheckEqualsStr('<n xmlns="urn:c"/>', Evaluated('namespace-context="parse-xml(''&lt;c xmlns=&quot;urn:c&quot;/>'')/*"'),
+    'xsl:evaluate, namespace-context');
+  CheckEqualsStr('<a><b>2</b></a>', Run40('<xsl:output omit-xml-declaration="yes"/><xsl:template match="/">' +
+    '<xsl:sequence select="update(., fn { //b }, { `replace-value`: fn { . + 1 } })"/></xsl:template>',
+    '<a><b>1</b></a>'), 'update');
+end;
+
 procedure TestOutput;
 
   { the result of Content with the attributes Attributes of xsl:output;
@@ -1625,6 +1656,7 @@ begin
   RegisterTest('Xslt40.Priority', TestPriority);
   RegisterTest('Xslt40.EnclosingMode', TestEnclosingMode);
   RegisterTest('Xslt40.PassParams', TestPassParams);
+  RegisterTest('Xslt40.NodeConstructors', TestNodeConstructors);
   RegisterTest('Xslt40.Switch', TestSwitch);
   RegisterTest('Xslt40.Types', TestTypes);
   RegisterTest('Xslt40.StringTemplate', TestStringTemplate);
