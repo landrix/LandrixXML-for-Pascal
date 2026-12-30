@@ -14,7 +14,8 @@ Reported as failures:
     difference is one of the documented deviations (DOCTYPE present,
     encodings outside the supported set, UTF-16 without BOM, version number
     and BOM/declaration checks expat does not make, XML 1.0 fifth-edition
-    name characters, nesting depth limit).
+    name characters, bytes windows-1252 does not define, nesting depth
+    limit).
 
 Seeds: the W3C suite documents without DOCTYPE that expat accepts
 (tests/data/xmlconf-suite, downloaded by run-xmlconf.py) and the committed
@@ -284,6 +285,8 @@ DECL_STRUCTURE_RE = re.compile(
     + r"""(?:"[A-Za-z][A-Za-z0-9._-]*"|'[A-Za-z][A-Za-z0-9._-]*'))?"""
     + "(?:" + S_RE + "+standalone" + EQ_RE + r"""(?:"(?:yes|no)"|'(?:yes|no)'))?"""
     + S_RE + "*$")
+# the five bytes windows-1252 leaves undefined, as "?"
+CP1252_DEFINED = bytes(63 if b in (0x81, 0x8D, 0x8F, 0x90, 0x9D) else b for b in range(256))
 ENCODING_RE = re.compile(r"""encoding\s*=\s*["']([^"']*)["']""")
 
 
@@ -323,6 +326,10 @@ def deviation(data, code):
             if family and not enc.replace("_", "").replace("-", "").startswith(
                     family.replace("-", "")):
                 return "BOM contradicts the declaration"
+            if not code and enc.endswith("1252") and expat_ok(data.translate(CP1252_DEFINED))[0]:
+                # we read the bytes windows-1252 does not define as C1
+                # controls (LandrixXmlEncoding), expat rejects them
+                return "undefined byte in windows-1252"
     return None
 
 
