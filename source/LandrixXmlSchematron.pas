@@ -140,6 +140,7 @@ type
     FDocuments: TObjectList;
     procedure Clear;
     procedure Load(Document: TLandrixXmlDocument);
+    procedure LoadCompiled(Doc: TLandrixXmlDocument);
     function Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext;
       const Where: string): TLandrixXmlXPathExpression;
     function GetPatternCount: Integer;
@@ -154,12 +155,24 @@ type
       not have at that place is xecSchema (namespace declarations,
       comments and processing instructions are allowed). }
     procedure LoadFromFile(const FileName: string);
+    { a rule file as LoadFromFile reads it, not a Schematron source (see
+      LoadFromSchematronUtf8) }
     procedure LoadFromUtf8(const S: TLandrixXmlUtf8);
     { a rule file already parsed (the document is only read) }
     procedure LoadFromDocument(Document: TLandrixXmlDocument);
     { an ISO Schematron file, compiled with TLandrixXmlSchematronCompiler
       (no overrides); raises its errors too }
     procedure LoadFromSchematronFile(const FileName: string);
+    { the text of an ISO Schematron schema that is one document, compiled
+      without touching the disk; Name, without a folder, stands in
+      Source and in messages.
+      With an sch:include or document('file') use
+      TLandrixXmlSchematronCompiler (AddUtf8, CompileUtf8) and
+      LoadFromDocument. }
+    procedure LoadFromSchematronUtf8(const Text: TLandrixXmlUtf8; const Name: string = 'schema.sch');
+    { the same with the bytes from the stream's position to its end, in the
+      encoding their byte order mark or XML declaration names }
+    procedure LoadFromSchematronStream(Stream: TStream; const Name: string = 'schema.sch');
     property Title: TLandrixXmlUtf8 read FTitle;
     { the file the rules were compiled from and its SHA-256 }
     property Source: TLandrixXmlUtf8 read FSource;
@@ -243,6 +256,13 @@ type
     { set while validating: the pattern and the event results belong to }
     FCurrentPattern: Integer;
     FCurrentEvent: Integer;
+    { the validations and SVRL outputs running (the rules cannot be changed
+      then) }
+    FBusy: Integer;
+    procedure SetRules(Value: TLandrixXmlSchematronRules);
+    procedure NeedRules;
+    function RunTree(Tree: TLandrixXmlXPathTree): Boolean;
+    procedure WriteSvrl(Writer: TLandrixXmlWriter);
     procedure AddEvent(Fired: Boolean; Pattern, Rule: Integer);
     procedure ClearResults;
     procedure SetImplicitTimeZone(Value: Integer);
@@ -254,8 +274,10 @@ type
       Check: TLandrixXmlSchematronCheck; Pattern: TLandrixXmlSchematronPattern; Rule: TLandrixXmlSchematronRule;
       Node: Integer; const Message: TLandrixXmlUtf8; const Code: string);
   public
-    { The rules are not owned. }
-    constructor Create(Rules: TLandrixXmlSchematronRules);
+    { Without rules: assign Rules before validating. }
+    constructor Create; overload;
+    { The rules are not owned, see Rules; nil raises xecInvalidArgument. }
+    constructor Create(Rules: TLandrixXmlSchematronRules); overload;
     destructor Destroy; override;
     { True if there is no failed assert or successful report that counts
       as an error (every flag except warning and information) and no
@@ -288,7 +310,13 @@ type
       stops with Truncated. }
     property RecordFiredRules: Boolean read FRecordFiredRules write FRecordFiredRules;
     property FiredRules: TStringList read FFiredRules;
-    property Rules: TLandrixXmlSchematronRules read FRules;
+    { The rules to validate with, not owned: they must live until others (or
+      nil) are assigned or the last validation is done and its SVRL written.
+      An assignment clears the results of the last validation and keeps the
+      settings; during a validation it raises xecInvalidOperation, and so
+      does validating without rules. Assign them also when a new object may
+      have the address of a freed one. }
+    property Rules: TLandrixXmlSchematronRules read FRules write SetRules;
     { The last validation as SVRL (see the unit comment); UTF-8, indented. }
     procedure SaveSvrlToStream(Stream: TStream);
     procedure SaveSvrlToFile(const FileName: string);
@@ -706,19 +734,49 @@ end;
 procedure TLandrixXmlSchematronRules.LoadFromSchematronFile(const FileName: string);
 var
   Compiler: TLandrixXmlSchematronCompiler;
-  Doc: TLandrixXmlDocument;
 begin
   Clear;
   Compiler := TLandrixXmlSchematronCompiler.Create;
   try
-    Doc := Compiler.CompileFile(FileName);
-    try
-      Load(Doc);
-    finally
-      Doc.Free;
-    end;
+    LoadCompiled(Compiler.CompileFile(FileName));
   finally
     Compiler.Free;
+  end;
+end;
+
+procedure TLandrixXmlSchematronRules.LoadFromSchematronUtf8(const Text: TLandrixXmlUtf8; const Name: string);
+var
+  Compiler: TLandrixXmlSchematronCompiler;
+begin
+  Clear;
+  Compiler := TLandrixXmlSchematronCompiler.Create;
+  try
+    LoadCompiled(Compiler.CompileUtf8(Text, Name));
+  finally
+    Compiler.Free;
+  end;
+end;
+
+procedure TLandrixXmlSchematronRules.LoadFromSchematronStream(Stream: TStream; const Name: string);
+var
+  Compiler: TLandrixXmlSchematronCompiler;
+begin
+  Clear;
+  Compiler := TLandrixXmlSchematronCompiler.Create;
+  try
+    LoadCompiled(Compiler.CompileStream(Stream, Name));
+  finally
+    Compiler.Free;
+  end;
+end;
+
+{ loads the rule file Doc and frees it }
+procedure TLandrixXmlSchematronRules.LoadCompiled(Doc: TLandrixXmlDocument);
+begin
+  try
+    Load(Doc);
+  finally
+    Doc.Free;
   end;
 end;
 
@@ -1111,6 +1169,9 @@ var
 begin
   Clear;
   Root := Document.Root;
+  if (Root <> nil) and (Root.NamespaceUriUtf8 = 'http://purl.oclc.org/dsdl/schematron') then
+    SchemaError('this is Schematron source, not a rule file; load it with LoadFromSchematronFile, ' +
+      'LoadFromSchematronUtf8 or LoadFromSchematronStream');
   if not IsRules(Root, 'rules') then
     SchemaError('not a rule file (root element rules in ' + LandrixXmlSchematronRulesNamespace + ' expected)');
   { 2: with embedded documents }
@@ -1435,10 +1496,15 @@ end;
 
 constructor TLandrixXmlSchematronValidator.Create(Rules: TLandrixXmlSchematronRules);
 begin
-  inherited Create;
+  Create;
   if Rules = nil then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'A Schematron validator needs rules');
   FRules := Rules;
+end;
+
+constructor TLandrixXmlSchematronValidator.Create;
+begin
+  inherited Create;
   FResults := TObjectList.Create(True);
   FFiredRules := TStringList.Create;
   FMaxResults := 1000;
@@ -1449,6 +1515,22 @@ begin
   FResults.Free;
   FFiredRules.Free;
   inherited Destroy;
+end;
+
+procedure TLandrixXmlSchematronValidator.SetRules(Value: TLandrixXmlSchematronRules);
+begin
+  if FBusy > 0 then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation,
+      'The Schematron rules cannot be changed during a validation');
+  { also if Value is FRules: a new object may have the address of a freed one }
+  ClearResults;
+  FRules := Value;
+end;
+
+procedure TLandrixXmlSchematronValidator.NeedRules;
+begin
+  if FRules = nil then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'The Schematron validator has no rules');
 end;
 
 function TLandrixXmlSchematronValidator.GetResultCount: Integer;
@@ -1566,6 +1648,20 @@ begin
 end;
 
 function TLandrixXmlSchematronValidator.ValidateTree(Tree: TLandrixXmlXPathTree): Boolean;
+begin
+  { the results of an earlier validation go first, also on an error }
+  ClearResults;
+  NeedRules;
+  Inc(FBusy);
+  try
+    Result := RunTree(Tree);
+  finally
+    Dec(FBusy);
+  end;
+end;
+
+{ the validation itself, after ClearResults }
+function TLandrixXmlSchematronValidator.RunTree(Tree: TLandrixXmlXPathTree): Boolean;
 var
   E: TLandrixXmlXPathEvaluator;
   P, R, K, I, J, Node, RuleIndex, Link, LinkCount: Integer;
@@ -1655,8 +1751,6 @@ var
   end;
 
 begin
-  { the results of an earlier validation go first, also on an error }
-  ClearResults;
   if (Tree.Count = 0) or (Tree.Kind[0] <> xnkDocument) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'Schematron: the tree has no document node');
   FCurrentPattern := -1;
@@ -1842,6 +1936,19 @@ begin
 end;
 
 procedure TLandrixXmlSchematronValidator.SaveSvrlToWriter(Writer: TLandrixXmlWriter);
+begin
+  if Writer = nil then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SaveSvrlToWriter needs a writer');
+  NeedRules;
+  Inc(FBusy);
+  try
+    WriteSvrl(Writer);
+  finally
+    Dec(FBusy);
+  end;
+end;
+
+procedure TLandrixXmlSchematronValidator.WriteSvrl(Writer: TLandrixXmlWriter);
 const
   Svrl = 'http://purl.oclc.org/dsdl/svrl';
 var
@@ -1891,8 +1998,6 @@ var
   end;
 
 begin
-  if Writer = nil then
-    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SaveSvrlToWriter needs a writer');
   W := Writer;
   { declared here also when the caller's writer has svrl in scope }
   W.StartElement('svrl:schematron-output');
@@ -1971,13 +2076,16 @@ procedure TLandrixXmlSchematronValidator.SaveSvrlToStream(Stream: TStream);
 var
   W: TLandrixXmlWriter;
 begin
+  NeedRules;
   W := TLandrixXmlWriter.Create(Stream);
+  Inc(FBusy);
   try
     W.Indent := True;
     W.StartDocument;
     SaveSvrlToWriter(W);
     W.EndDocument;
   finally
+    Dec(FBusy);
     W.Free;
   end;
 end;
@@ -1986,6 +2094,8 @@ procedure TLandrixXmlSchematronValidator.SaveSvrlToFile(const FileName: string);
 var
   Stream: TFileStream;
 begin
+  { no file if there is nothing to write }
+  NeedRules;
   Stream := TFileStream.Create(FileName, fmCreate);
   try
     SaveSvrlToStream(Stream);
@@ -2000,6 +2110,7 @@ var
 begin
   { a document that does not load leaves no results of the one before }
   ClearResults;
+  NeedRules;
   Tree := TLandrixXmlXPathTree.Create;
   try
     Tree.LoadFromFile(FileName);
@@ -2015,6 +2126,7 @@ var
   Tree: TLandrixXmlXPathTree;
 begin
   ClearResults;
+  NeedRules;
   Tree := TLandrixXmlXPathTree.Create;
   try
     Tree.LoadFromDocument(Document);

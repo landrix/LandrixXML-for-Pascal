@@ -9,7 +9,8 @@
   the Xerces validator of the Java runtime,
   tools/gen-xsdvalidator-testdata.py) validated with the reader
   (positions compared) and with the DOM, plus load errors, unsupported
-  constructs, paths and the error limit. }
+  constructs, paths, the error limit, schemas from memory and changing
+  the schema of a validator. }
 
 unit LandrixXmlTestXsdValidator;
 
@@ -33,6 +34,7 @@ uses
   Contnrs,
   LandrixXmlBase,
   LandrixXmlReader,
+  LandrixXmlMemoryFiles,
   LandrixXmlDom,
   LandrixXmlXsdTypes,
   LandrixXmlXsdSchema,
@@ -1365,6 +1367,352 @@ begin
   end;
 end;
 
+const
+  XsdHead = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"';
+
+{ The document Text checked with a schema set; True if it is valid. }
+function ValidIn(S: TLandrixXmlXsdSchemaSet; const Text: string): Boolean;
+var
+  V: TLandrixXmlXsdValidator;
+  Reader: TLandrixXmlReader;
+begin
+  Reader := TLandrixXmlReader.Create;
+  V := TLandrixXmlXsdValidator.Create(S);
+  try
+    Reader.LoadFromUtf8(U(Text));
+    Result := V.ValidateReader(Reader);
+  finally
+    V.Free;
+    Reader.Free;
+  end;
+end;
+
+type
+  { Every read fails. }
+  TBrokenStream = class(TMemoryStream)
+  public
+    function Read(var Buffer; Count: Longint): Longint; override;
+  end;
+
+  { Looks for what is not found by its file name in store/. }
+  TRedirectResolver = class(TLandrixXmlXsdResolver)
+  public
+    Base: string;
+    function Resolve(const BaseFile: string; const Location, NamespaceUri: TLandrixXmlUtf8;
+      IsImport: Boolean): string; override;
+  end;
+
+function TBrokenStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  FillChar(Buffer, Count, 0);
+  Result := -1;
+end;
+
+function TRedirectResolver.Resolve(const BaseFile: string; const Location, NamespaceUri: TLandrixXmlUtf8;
+  IsImport: Boolean): string;
+begin
+  Base := BaseFile;
+  Result := inherited Resolve(BaseFile, Location, NamespaceUri, IsImport);
+  if Result = '' then
+    Result := 'store/' + LandrixXmlUtf8ToString(Copy(Location, Length(Location) - 4, 5));
+end;
+
+{ Schemas from memory: names and relative locations, the catalog, a
+  document as text and as bytes, the entry document included again. }
+procedure TestMemory;
+var
+  R: TLandrixXmlXsdResolver;
+  S: TLandrixXmlXsdSchemaSet;
+  Stream: TMemoryStream;
+  Broken: TBrokenStream;
+  Redirect: TRedirectResolver;
+  Bytes: TLandrixXmlUtf8;
+  Raised: Boolean;
+begin
+  S := LandrixXmlXsdLoadSchemaFromUtf8(U(XsdHead + '><xs:element name="n" type="xs:int"/></xs:schema>'));
+  try
+    CheckEqualsStr('schema.xsd', S.EntryFile, 'the default name');
+    CheckEqualsStr('schema.xsd', Trim(S.Files.Text), 'the files');
+    Check(ValidIn(S, '<n>1</n>') and not ValidIn(S, '<n>x</n>'), 'one document');
+  finally
+    S.Free;
+  end;
+
+  R := TLandrixXmlXsdResolver.Create;
+  Stream := TMemoryStream.Create;
+  S := nil;
+  try
+    R.AddUtf8('ubl\common\.\types.xsd', U(XsdHead + '><xs:include schemaLocation="../maindoc/main.xsd"/>' +
+      '<xs:include schemaLocation="more%20types.xsd"/>' +
+      '<xs:simpleType name="t"><xs:restriction base="xs:int"/></xs:simpleType></xs:schema>'));
+    { text is UTF-8 whatever the declaration says }
+    R.AddUtf8('ubl/common/more types.xsd', U('<?xml version="1.0" encoding="ISO-8859-1"?>' + XsdHead +
+      '><xs:simpleType name="m"><xs:restriction base="xs:string"><xs:enumeration value="') +
+      Utf8Bytes([$C3, $BC]) + U('"/></xs:restriction></xs:simpleType></xs:schema>'));
+    { bytes: as declared, from the position of the stream }
+    Bytes := U('skipped<?xml version="1.0" encoding="ISO-8859-1"?>' + XsdHead +
+      ' targetNamespace="urn:o"><xs:simpleType name="o"><xs:restriction base="xs:string">' +
+      '<xs:enumeration value="') + Utf8Bytes([$FC]) + U('"/></xs:restriction></xs:simpleType></xs:schema>');
+    Stream.WriteBuffer(Bytes[1], Length(Bytes));
+    Stream.Position := 7;
+    R.AddStream('other.xsd', Stream);
+    R.AddNamespace(U('urn:o'), 'other.xsd');
+    S := LandrixXmlXsdLoadSchemaFromUtf8(U(XsdHead + ' xmlns:o="urn:o">' +
+      '<xs:include schemaLocation="../common/types.xsd"/><xs:import namespace="urn:o"/>' +
+      '<xs:element name="r"><xs:complexType><xs:attribute name="t" type="t"/><xs:attribute name="m" type="m"/>' +
+      '<xs:attribute name="o" type="o:o"/></xs:complexType></xs:element></xs:schema>'), 'ubl/maindoc/main.xsd', R);
+    CheckEqualsStr('ubl/maindoc/main.xsd|ubl/common/types.xsd|ubl/common/more types.xsd|other.xsd|',
+      StringReplace(StringReplace(S.Files.Text, #13#10, '|', [rfReplaceAll]), #10, '|', [rfReplaceAll]), 'the files');
+    CheckEquals(0, S.Warnings.Count, 'no warning: ' + S.Warnings.Text);
+    Check(ValidIn(S, '<r t="1" m="&#xFC;" o="&#xFC;"/>'), 'valid');
+    Check(not ValidIn(S, '<r t="x"/>') and not ValidIn(S, '<r m="u"/>') and not ValidIn(S, '<r o="u"/>'), 'invalid');
+    { by its name, without adding anything }
+    S.Free;
+    S := nil;
+    S := LandrixXmlXsdLoadSchema('ubl/maindoc/../maindoc/main.xsd', R);
+    CheckEqualsStr('ubl/maindoc/main.xsd', S.EntryFile, 'loaded by its name');
+    S.Free;
+    S := nil;
+    { a stream is copied and stays the caller's; the same name replaces }
+    Bytes := U(XsdHead + '><xs:element name="z"/></xs:schema>');
+    Stream.Clear;
+    Stream.WriteBuffer(Bytes[1], Length(Bytes));
+    Stream.Position := 0;
+    S := LandrixXmlXsdLoadSchemaFromStream(Stream, 'ubl/maindoc/main.xsd', R);
+    Check((S.FindElement('', 'z') <> nil) and (S.FindElement('', 'r') = nil), 'replaced');
+    S.Free;
+    S := nil;
+    Stream.Position := 0;
+    S := LandrixXmlXsdLoadSchemaFromStream(Stream);
+    Check(S.FindElement('', 'z') <> nil, 'a stream without a resolver');
+    S.Free;
+    S := nil;
+    { a missing entry document, an empty name, no stream }
+    Raised := False;
+    try
+      LandrixXmlXsdLoadSchema('ubl/none.xsd', R).Free;
+    except
+      on ELandrixXmlXsdSchemaError do
+        Raised := True;
+    end;
+    Check(Raised, 'an entry document that does not exist');
+    Raised := False;
+    try
+      R.AddUtf8('./', U('<a/>'));
+    except
+      on E: ELandrixXmlError do
+        Raised := E.Code = xecInvalidArgument;
+    end;
+    Check(Raised, 'an empty name');
+    Raised := False;
+    try
+      R.AddStream('a', nil);
+    except
+      on E: ELandrixXmlError do
+        Raised := E.Code = xecInvalidArgument;
+    end;
+    Check(Raised, 'no stream');
+    { a read error is not the end; the document of before stays }
+    Broken := TBrokenStream.Create;
+    try
+      Raised := False;
+      try
+        R.AddStream('ubl/maindoc/main.xsd', Broken);
+      except
+        on E: ELandrixXmlError do
+          Raised := E.Code = xecGeneral;
+      end;
+    finally
+      Broken.Free;
+    end;
+    Check(Raised, 'a read error');
+    S := LandrixXmlXsdLoadSchema('ubl/maindoc/main.xsd', R);
+    Check(S.FindElement('', 'z') <> nil, 'the document before the read error');
+    S.Free;
+    S := nil;
+    { an override of Resolve for a document from memory }
+    Redirect := TRedirectResolver.Create;
+    try
+      Redirect.AddUtf8('store/t.xsd', U(XsdHead + '><xs:element name="t"/></xs:schema>'));
+      S := LandrixXmlXsdLoadSchemaFromUtf8(U(XsdHead + '><xs:include schemaLocation="http://x/t.xsd"/></xs:schema>'),
+        'main.xsd', Redirect);
+      Check(S.FindElement('', 't') <> nil, 'the override names a document in memory');
+      CheckEqualsStr('main.xsd', Redirect.Base, 'the base it gets');
+    finally
+      Redirect.Free;
+    end;
+  finally
+    S.Free;
+    Stream.Free;
+    R.Free;
+  end;
+end;
+
+{ A document from memory finds files only through the catalog; errors and
+  warnings name the document in memory; a file finds a document in memory
+  under its own path. }
+procedure TestMemoryAndFiles;
+var
+  Dir, FileName, Main: string;
+  R: TLandrixXmlXsdResolver;
+  S: TLandrixXmlXsdSchemaSet;
+begin
+  FileName := TempSchema('<xs:element name="disk"/>');
+  Dir := ExtractFilePath(FileName);
+  Main := XsdHead + '>' + #10 + '<xs:include schemaLocation="' + ExtractFileName(FileName) + '"/></xs:schema>';
+  R := TLandrixXmlXsdResolver.Create;
+  S := nil;
+  try
+    { the name is in the folder of the file, which is there }
+    S := LandrixXmlXsdLoadSchemaFromUtf8(U(Main), Dir + 'main.xsd', R);
+    CheckEquals(1, S.Files.Count, 'the file next to it is not read');
+    CheckEquals(1, S.Warnings.Count, 'one warning');
+    Check(Pos('main.xsd:2)', S.Warnings[0]) > 0, 'the warning names the document: ' + S.Warnings[0]);
+    S.Free;
+    S := nil;
+    { the catalog names it }
+    R.AddLocation(U(ExtractFileName(FileName)), FileName);
+    S := LandrixXmlXsdLoadSchemaFromUtf8(U(Main), 'main.xsd', R);
+    Check(S.FindElement('', 'disk') <> nil, 'the file of the catalog');
+    S.Free;
+    S := nil;
+    { a document in memory takes the place of the file }
+    R.AddUtf8(FileName, U(XsdHead + '><xs:element name="memory"/></xs:schema>'));
+    S := LandrixXmlXsdLoadSchema(FileName, R);
+    Check((S.FindElement('', 'memory') <> nil) and (S.FindElement('', 'disk') = nil), 'memory first');
+    S.Free;
+    S := nil;
+    { an include in a file, without the catalog }
+    R.Free;
+    R := nil;
+    R := TLandrixXmlXsdResolver.Create;
+    R.AddUtf8(FileName, U(XsdHead + '><xs:element name="memory"/></xs:schema>'));
+    WriteTestFile(FileName + '.main.xsd', Main);
+    S := LandrixXmlXsdLoadSchema(FileName + '.main.xsd', R);
+    Check((S.FindElement('', 'memory') <> nil) and (S.FindElement('', 'disk') = nil), 'memory first in a file');
+    S.Free;
+    S := nil;
+    try
+      S := LandrixXmlXsdLoadSchemaFromUtf8(U(XsdHead + '>' + #10 + '<xs:element nam="a"/></xs:schema>'), 'x/bad.xsd');
+      FailNotRaised('a schema error');
+    except
+      on E: ELandrixXmlXsdSchemaError do
+      begin
+        CheckEqualsStr('x/bad.xsd', E.SchemaFile, 'the document of the error');
+        CheckEquals(2, E.Line, 'its line');
+      end;
+    end;
+    try
+      S := LandrixXmlXsdLoadSchemaFromUtf8(U('<a>'), 'x/bad.xsd');
+      FailNotRaised('a syntax error');
+    except
+      on E: ELandrixXmlError do
+        Check(Pos('x/bad.xsd', E.Message) > 0, 'a syntax error: ' + E.Message);
+    end;
+  finally
+    S.Free;
+    R.Free;
+    DeleteFile(FileName);
+    DeleteFile(FileName + '.main.xsd');
+  end;
+end;
+
+{ How names of documents in memory are written and combined. }
+procedure TestMemoryNames;
+
+  procedure Expect(const Base, Path, Name: string);
+  begin
+    CheckEqualsStr(Name, LandrixXmlMemoryFileCombine(Base, Path), Base + ' and ' + Path);
+  end;
+
+begin
+  Expect('a.xsd', 'b.xsd', 'b.xsd');
+  Expect('x/a.xsd', 'b.xsd', 'x/b.xsd');
+  Expect('x\y\a.xsd', '..\b.xsd', 'x/b.xsd');
+  Expect('x/a.xsd', '../../../b.xsd', '../../b.xsd');
+  Expect('../x/a.xsd', '../b.xsd', '../b.xsd');
+  Expect('/x/a.xsd', '../../b.xsd', '/b.xsd');
+  Expect('/x/a.xsd', '/b//c/./d.xsd', '/b/c/d.xsd');
+  Expect('C:\x\a.xsd', '../b.xsd', 'C:/b.xsd');
+  Expect('x/a.xsd', 'D:/b.xsd', 'D:/b.xsd');
+  Expect('\\server\share\a.xsd', 'b.xsd', '//server/share/b.xsd');
+  Expect('x/a.xsd', '..', '');
+end;
+
+{ The schema of a validator can be assigned later and changed. }
+procedure TestSchemaProperty;
+var
+  V: TLandrixXmlXsdValidator;
+  A: TLandrixXmlXsdSchemaSet;
+  Reader: TLandrixXmlReader;
+  Doc: TLandrixXmlDocument;
+  I: Integer;
+  Name: string;
+
+  procedure CheckNoSchema(const Msg: string);
+  begin
+    try
+      V.ValidateFile('no-such-file.xml');
+      FailNotRaised(Msg);
+    except
+      on E: ELandrixXmlError do
+        CheckEquals(Ord(xecInvalidOperation), Ord(E.Code), Msg + ', ValidateFile: ' + E.Message);
+    end;
+    try
+      V.ValidateReader(Reader);
+      FailNotRaised(Msg);
+    except
+      on E: ELandrixXmlError do
+        CheckEquals(Ord(xecInvalidOperation), Ord(E.Code), Msg + ', ValidateReader: ' + E.Message);
+    end;
+    try
+      V.ValidateDocument(Doc);
+      FailNotRaised(Msg);
+    except
+      on E: ELandrixXmlError do
+        CheckEquals(Ord(xecInvalidOperation), Ord(E.Code), Msg + ', ValidateDocument: ' + E.Message);
+    end;
+    CheckEquals(0, V.ErrorCount, Msg + ': no errors');
+  end;
+
+begin
+  Reader := TLandrixXmlReader.Create;
+  Doc := TLandrixXmlDocument.Create;
+  V := TLandrixXmlXsdValidator.Create;
+  A := nil;
+  try
+    V.MaxErrors := 5;
+    CheckNoSchema('without a schema');
+    { a new schema each time, often at the address of the one before }
+    for I := 1 to 20 do
+    begin
+      Name := 'e' + IntToStr(I);
+      A.Free;
+      A := nil;
+      A := LandrixXmlXsdLoadSchemaFromUtf8(U(XsdHead + '><xs:element name="r"><xs:complexType><xs:sequence>' +
+        '<xs:element name="' + Name + '" type="xs:int" maxOccurs="2"/></xs:sequence></xs:complexType>' +
+        '</xs:element></xs:schema>'));
+      V.Schema := A;
+      CheckEquals(0, V.ErrorCount, Name + ': the errors are gone');
+      Reader.LoadFromUtf8(U('<r><' + Name + '>1</' + Name + '><' + Name + '>2</' + Name + '></r>'));
+      Check(V.ValidateReader(Reader), Name + ': valid');
+      Doc.LoadFromUtf8(U('<r><' + Name + '>x</' + Name + '><e0/></r>'));
+      Check(not V.ValidateDocument(Doc) and (V.ErrorCount > 0), Name + ': invalid');
+    end;
+    { the same schema again clears too }
+    V.Schema := A;
+    CheckEquals(0, V.ErrorCount, 'the same schema again');
+    CheckEquals(5, V.MaxErrors, 'a setting is kept');
+    V.Schema := nil;
+    CheckNoSchema('the schema taken away');
+  finally
+    V.Free;
+    A.Free;
+    Doc.Free;
+    Reader.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XsdValidator.Basics', TestBasics);
@@ -1393,6 +1741,10 @@ begin
   {$ENDIF}
   RegisterTest('XsdValidator.Api', TestApi);
   RegisterTest('XsdValidator.ReaderEdges', TestReaderEdges);
+  RegisterTest('XsdValidator.Memory', TestMemory);
+  RegisterTest('XsdValidator.MemoryAndFiles', TestMemoryAndFiles);
+  RegisterTest('XsdValidator.MemoryNames', TestMemoryNames);
+  RegisterTest('XsdValidator.SchemaProperty', TestSchemaProperty);
 end;
 
 end.

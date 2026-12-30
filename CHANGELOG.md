@@ -113,12 +113,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   expression tree the node kinds `xakCoerce`, `xakForEach`, `xakPipeline`,
   `xakDemand` and `xakButWith`; they occur in the profile `xppXPath40` only.
 
+- XML Schema from memory: `TLandrixXmlXsdResolver.AddUtf8` and
+  `AddStream` hold schema documents under names like file paths,
+  `LandrixXmlXsdLoadSchemaFromUtf8` and
+  `LandrixXmlXsdLoadSchemaFromStream` load a schema from text or a stream.
+  A document from memory finds its includes and imports only in memory or
+  through the catalog, never on the disk by itself (issue 2).
+- Schematron from memory:
+  `TLandrixXmlSchematronRules.LoadFromSchematronUtf8` and
+  `LoadFromSchematronStream`; `TLandrixXmlSchematronCompiler.AddUtf8`,
+  `AddStream`, `CompileUtf8` and `CompileStream` for a schema with
+  includes or `document()` (issue 2). The error of `LoadFromUtf8` for a
+  Schematron source names them.
+- `TLandrixXmlXsdValidator` and `TLandrixXmlSchematronValidator` can be
+  created without a schema or rules, and `Schema` and `Rules` can be
+  assigned, also between validations: the errors and results are cleared,
+  the settings kept. Validating without one raises `xecInvalidOperation`
+  (issue 2).
+
 ### Fixed
 
 - Free Pascal 3.3.1 on x86_64 (Linux; it computes `Double` values in
   extended precision by default): `LandrixXmlParseDouble` could return the
   neighbouring value, wrong in the last bit (`64.6843154590428`). The
   units switch `{$EXCESSPRECISION OFF}` now.
+- The error for a Schematron file or an included one that is not
+  well-formed names the file.
 
 ## Releases
 

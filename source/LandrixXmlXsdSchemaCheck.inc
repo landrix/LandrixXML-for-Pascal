@@ -752,9 +752,9 @@ procedure TLoader.CheckSchemaDocument(const FileName: string; Root: TLandrixXmlN
 var
   Ids: TLandrixXmlXsdNameMap;
 begin
-  if FCheckedFiles.IndexOf(FileIdentity(FileName)) >= 0 then
+  if FCheckedFiles.IndexOf(LandrixXmlFileIdentity(FileName)) >= 0 then
     Exit;
-  FCheckedFiles.Add(FileIdentity(FileName));
+  FCheckedFiles.Add(LandrixXmlFileIdentity(FileName));
   CheckSchemaText(FileName, Root);
   Ids := TLandrixXmlXsdNameMap.Create;
   try

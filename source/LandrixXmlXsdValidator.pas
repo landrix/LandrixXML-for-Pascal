@@ -199,6 +199,12 @@ type
     FMapStack: TObjectList;
     FIdcLine: Integer;
     FIdcColumn: Integer;
+    { the validations running (the schema cannot be changed then) }
+    FBusy: Integer;
+    procedure SetSchema(Value: TLandrixXmlXsdSchemaSet);
+    procedure NeedSchema;
+    function RunReader(Reader: TLandrixXmlReader): Boolean;
+    function RunDocument(Document: TLandrixXmlDocument): Boolean;
     function GetErrorCount: Integer;
     function GetError(Index: Integer): TLandrixXmlXsdValidationError;
     procedure Reset;
@@ -245,8 +251,10 @@ type
     procedure IdentityStart(Line, Column: Integer);
     procedure IdentityEnd(Line, Column: Integer);
   public
-    { The schema is not owned; it must live as long as the validator. }
-    constructor Create(Schema: TLandrixXmlXsdSchemaSet);
+    { Without a schema: assign Schema before validating. }
+    constructor Create; overload;
+    { The schema is not owned, see Schema; nil raises xecInvalidArgument. }
+    constructor Create(Schema: TLandrixXmlXsdSchemaSet); overload;
     destructor Destroy; override;
     { Reads and validates the file; malformed XML raises ELandrixXmlError
       as when reading. True if there is no error. }
@@ -274,7 +282,13 @@ type
       with long element names chooses its length). }
     property MaxErrors: Integer read FMaxErrors write FMaxErrors;
     property Truncated: Boolean read FTruncated;
-    property Schema: TLandrixXmlXsdSchemaSet read FSchema;
+    { The schema to validate with, not owned: it must live until another one
+      (or nil) is assigned or the last validation is done. An assignment
+      clears the errors of the last validation and keeps MaxErrors; during
+      a validation it raises xecInvalidOperation, and so does validating
+      without a schema. Assign it also when a new schema set may have the
+      address of a freed one. }
+    property Schema: TLandrixXmlXsdSchemaSet read FSchema write SetSchema;
   end;
 
 implementation
@@ -1382,10 +1396,15 @@ end;
 
 constructor TLandrixXmlXsdValidator.Create(Schema: TLandrixXmlXsdSchemaSet);
 begin
-  inherited Create;
+  Create;
   if Schema = nil then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'A validator needs a schema');
   FSchema := Schema;
+end;
+
+constructor TLandrixXmlXsdValidator.Create;
+begin
+  inherited Create;
   FErrors := TObjectList.Create(True);
   FStates := TObjectList.Create(True);
   FIds := TLandrixXmlXsdNameMap.Create;
@@ -1423,6 +1442,27 @@ begin
   FValueContext.Free;
   FAnyUriListType.Free;
   inherited Destroy;
+end;
+
+procedure TLandrixXmlXsdValidator.SetSchema(Value: TLandrixXmlXsdSchemaSet);
+begin
+  if FBusy > 0 then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'The schema cannot be changed during a validation');
+  { also if Value is FSchema: a new set may have the address of a freed one,
+    and what is kept between validations refers to the model of the old }
+  Reset;
+  FStates.Clear;
+  FFrames := nil;
+  FExpected.Clear;
+  FAttrValues := nil;
+  FAttrValid := nil;
+  FSchema := Value;
+end;
+
+procedure TLandrixXmlXsdValidator.NeedSchema;
+begin
+  if FSchema = nil then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'The validator has no schema');
 end;
 
 function TLandrixXmlXsdValidator.GetErrorCount: Integer;
@@ -2613,6 +2653,7 @@ var
 begin
   { a file that cannot be loaded leaves no errors of the last document }
   Reset;
+  NeedSchema;
   Reader := TLandrixXmlReader.Create;
   try
     Reader.LoadFromFile(FileName);
@@ -2623,11 +2664,35 @@ begin
 end;
 
 function TLandrixXmlXsdValidator.ValidateReader(Reader: TLandrixXmlReader): Boolean;
+begin
+  Reset;
+  NeedSchema;
+  Inc(FBusy);
+  try
+    Result := RunReader(Reader);
+  finally
+    Dec(FBusy);
+  end;
+end;
+
+function TLandrixXmlXsdValidator.ValidateDocument(Document: TLandrixXmlDocument): Boolean;
+begin
+  Reset;
+  NeedSchema;
+  Inc(FBusy);
+  try
+    Result := RunDocument(Document);
+  finally
+    Dec(FBusy);
+  end;
+end;
+
+{ the validation itself, after Reset }
+function TLandrixXmlXsdValidator.RunReader(Reader: TLandrixXmlReader): Boolean;
 var
   I, EndLine, EndColumn: Integer;
   LocalName, AttrLocalName: TLandrixXmlUtf8;
 begin
-  Reset;
   EndLine := 0;
   EndColumn := 0;
   TValueContext(FValueContext).Reader := Reader;
@@ -2694,13 +2759,12 @@ begin
   Result := (FErrors.Count = 0) and not FTruncated;
 end;
 
-function TLandrixXmlXsdValidator.ValidateDocument(Document: TLandrixXmlDocument): Boolean;
+function TLandrixXmlXsdValidator.RunDocument(Document: TLandrixXmlDocument): Boolean;
 var
   Node, Next: TLandrixXmlNode;
   I: Integer;
   Root: TLandrixXmlNode;
 begin
-  Reset;
   TValueContext(FValueContext).Reader := nil;
   Node := Document.FirstChild;
   while Node <> nil do

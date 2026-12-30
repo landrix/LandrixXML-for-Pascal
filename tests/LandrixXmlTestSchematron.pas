@@ -1819,6 +1819,231 @@ begin
   end;
 end;
 
+{ Schematron from memory: with an include and a document() the same rule
+  file as from the files; names in a document from memory are looked up
+  only there. }
+procedure TestMemory;
+const
+  Sch = '<schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xslt2">';
+var
+  Compiler: TLandrixXmlSchematronCompiler;
+  Rules: TLandrixXmlSchematronRules;
+  FromFiles, FromMemory: TLandrixXmlDocument;
+  Folder: string;
+  Stream: TMemoryStream;
+  Bytes: TLandrixXmlUtf8;
+
+  procedure ExpectError(const Text, Name, Where: string);
+  begin
+    try
+      Compiler.CompileUtf8(U(Text), Name).Free;
+      FailNotRaised(Where);
+    except
+      on E: ELandrixXmlError do
+      begin
+        CheckEquals(Ord(xecSchema), Ord(E.Code), E.Message);
+        Check(Pos(Where, E.Message) > 0, Where + ' in ' + E.Message);
+      end;
+    end;
+  end;
+
+begin
+  Folder := DataPath('compiler' + PathDelim);
+  Compiler := TLandrixXmlSchematronCompiler.Create;
+  Rules := TLandrixXmlSchematronRules.Create;
+  Stream := TMemoryStream.Create;
+  FromFiles := nil;
+  FromMemory := nil;
+  try
+    FromFiles := Compiler.CompileFile(Folder + 'codes.sch');
+    Compiler.AddUtf8('rules\parts\codes-pattern.sch', FileBytes(Folder + 'parts' + PathDelim + 'codes-pattern.sch'));
+    Stream.LoadFromFile(Folder + 'parts' + PathDelim + 'codes.xml');
+    Stream.Position := 0;
+    Compiler.AddStream('rules/parts/codes.xml', Stream);
+    FromMemory := Compiler.CompileUtf8(FileBytes(Folder + 'codes.sch'), 'rules/codes.sch');
+    CheckEqualsStr(Dump(FromFiles.Root), Dump(FromMemory.Root), 'the same rule file');
+    FromMemory.Free;
+    FromMemory := nil;
+    Stream.LoadFromFile(Folder + 'codes.sch');
+    Stream.Position := 0;
+    FromMemory := Compiler.CompileStream(Stream, 'rules/codes.sch');
+    CheckEqualsStr(Dump(FromFiles.Root), Dump(FromMemory.Root), 'the same from a stream');
+    { the files are there, but not asked for }
+    ExpectError(Sch + #10 + '<include href="parts/codes-pattern.sch"/></schema>', Folder + 'mem.sch', 'mem.sch:2');
+    ExpectError(Sch + '<pattern><rule context="/">' + #10 + '<assert test="document(''doc.xml'')">m</assert>' +
+      '</rule></pattern></schema>', Folder + 'mem.sch', 'mem.sch:2');
+    ExpectError(Sch + #10 + '<include href="mem.sch"/></schema>', 'x/mem.sch', 'circular');
+
+    { malformed XML in an included document: which one, code and line }
+    Compiler.AddUtf8('x/bad.sch', U('<a>' + #10 + '</b>'));
+    try
+      Compiler.CompileUtf8(U(Sch + '<include href="bad.sch"/></schema>'), 'x/main.sch').Free;
+      FailNotRaised('malformed XML');
+    except
+      on E: ELandrixXmlError do
+      begin
+        CheckEquals(Ord(xecSyntax), Ord(E.Code), E.Message);
+        CheckEquals(2, E.Line, 'the line: ' + E.Message);
+        Check(Pos('bad.sch', E.Message) > 0, 'the document: ' + E.Message);
+      end;
+    end;
+    { a document() declared as ISO-8859-1: text is UTF-8 all the same, bytes
+      are refused }
+    Bytes := U('<?xml version="1.0" encoding="ISO-8859-1"?><c/>');
+    Compiler.AddUtf8('x/c.xml', Bytes);
+    Compiler.CompileUtf8(U(Sch + '<pattern><rule context="/"><assert test="document(''c.xml'')">m</assert>' +
+      '</rule></pattern></schema>'), 'x/main.sch').Free;
+    Stream.Clear;
+    Stream.WriteBuffer(Bytes[1], Length(Bytes));
+    Stream.Position := 0;
+    Compiler.AddStream('x/c.xml', Stream);
+    try
+      Compiler.CompileFile('x/main.sch').Free;
+      FailNotRaised('a document() that is not UTF-8');
+    except
+      on E: ELandrixXmlError do
+        CheckEquals(Ord(xecUnsupported), Ord(E.Code), E.Message);
+    end;
+
+    Rules.LoadFromSchematronUtf8(U(Sch + '<title>T</title><pattern><rule context="/a"><assert id="B" test="b">' +
+      'no b</assert></rule></pattern></schema>'));
+    CheckEqualsUtf8(U('schema.sch'), Rules.Source, 'the default name');
+    CheckEqualsUtf8(U('T'), Rules.Title, 'the title');
+    { bytes in the declared encoding }
+    Bytes := U('<?xml version="1.0" encoding="ISO-8859-1"?>' + Sch + '<title>') + Utf8Bytes([$FC]) +
+      U('</title></schema>');
+    Stream.Clear;
+    Stream.WriteBuffer(Bytes[1], Length(Bytes));
+    Stream.Position := 0;
+    Rules.LoadFromSchematronStream(Stream, 'x/s.sch');
+    CheckEqualsUtf8(Utf8Bytes([$C3, $BC]), Rules.Title, 'the title from bytes');
+    CheckEqualsUtf8(U('s.sch'), Rules.Source, 'the name without its folder');
+    { a Schematron source is no rule file; the message says what to call }
+    try
+      Rules.LoadFromUtf8(U(Sch + '</schema>'));
+      FailNotRaised('a Schematron source');
+    except
+      on E: ELandrixXmlError do
+      begin
+        CheckEquals(Ord(xecSchema), Ord(E.Code), E.Message);
+        Check(Pos('LoadFromSchematronUtf8', E.Message) > 0, E.Message);
+      end;
+    end;
+  finally
+    FromMemory.Free;
+    FromFiles.Free;
+    Stream.Free;
+    Rules.Free;
+    Compiler.Free;
+  end;
+end;
+
+type
+  { Assigns the rules of the validator that writes into it. }
+  TAssigningStream = class(TStream)
+  public
+    Validator: TLandrixXmlSchematronValidator;
+    Refused: Boolean;
+    Target: TMemoryStream;
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Seek(Offset: Longint; Origin: Word): Longint; override;
+    function Write(const Buffer; Count: Longint): Longint; override;
+  end;
+
+function TAssigningStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  Result := Target.Read(Buffer, Count);
+end;
+
+function TAssigningStream.Seek(Offset: Longint; Origin: Word): Longint;
+begin
+  Result := Target.Seek(Offset, Origin);
+end;
+
+function TAssigningStream.Write(const Buffer; Count: Longint): Longint;
+begin
+  try
+    Validator.Rules := nil;
+  except
+    on E: ELandrixXmlError do
+      Refused := E.Code = xecInvalidOperation;
+  end;
+  Result := Target.Write(Buffer, Count);
+end;
+
+{ The rules of a validator can be assigned later and changed. }
+procedure TestRulesProperty;
+var
+  V: TLandrixXmlSchematronValidator;
+  A, B: TLandrixXmlSchematronRules;
+  Doc: TLandrixXmlDocument;
+  Stream: TAssigningStream;
+
+  procedure CheckNoRules(const Msg: string);
+  var
+    Step: Integer;
+  begin
+    for Step := 1 to 4 do
+      try
+        case Step of
+          1: V.ValidateFile('no-such-file.xml');
+          2: V.ValidateDocument(Doc);
+          3: V.ValidateTree(nil);
+        else
+          V.SaveSvrlToStream(Stream);
+        end;
+        FailNotRaised(Msg + ', step ' + IntToStr(Step));
+      except
+        on E: ELandrixXmlError do
+          CheckEquals(Ord(xecInvalidOperation), Ord(E.Code), Msg + ', step ' + IntToStr(Step) + ': ' + E.Message);
+      end;
+    CheckEquals(0, V.ResultCount, Msg + ': no results');
+    CheckEquals(0, Integer(Stream.Target.Size), Msg + ': nothing written');
+  end;
+
+begin
+  Doc := TLandrixXmlDocument.Create;
+  Stream := TAssigningStream.Create;
+  Stream.Target := TMemoryStream.Create;
+  V := TLandrixXmlSchematronValidator.Create;
+  A := nil;
+  B := nil;
+  try
+    Doc.LoadFromUtf8(U('<r/>'));
+    Stream.Validator := V;
+    V.RecordFiredRules := True;
+    CheckNoRules('without rules');
+    A := SmallRules('<pattern><rule context="/r"><assert id="A" test="a"/></rule></pattern>' +
+      '<pattern><rule context="/r"><assert id="A2" test="a"/></rule></pattern>');
+    B := SmallRules('<pattern><rule context="/r"><assert id="B" test="b"/></rule></pattern>');
+    V.Rules := A;
+    Check(not V.ValidateDocument(Doc), 'A');
+    CheckEquals(2, V.ResultCount, 'the results of A');
+    V.SaveSvrlToStream(Stream);
+    Check(Stream.Refused and (V.Rules = A), 'no other rules while the SVRL is written');
+    V.Rules := B;
+    CheckEquals(0, V.ResultCount, 'the results are gone');
+    CheckEquals(0, V.FiredRules.Count, 'the fired rules are gone');
+    Check(Pos('fired-rule', LandrixXmlUtf8ToString(SvrlOf(V))) = 0, 'the SVRL has no rule of before');
+    Check(not V.ValidateDocument(Doc) and (V.ResultCount = 1), 'B');
+    CheckEqualsUtf8(U('B'), V.Results[0].Id, 'the result of B');
+    Check(V.RecordFiredRules and (V.FiredRules.Count = 1), 'a setting is kept');
+    { the same object again clears too }
+    V.Rules := B;
+    CheckEquals(0, V.ResultCount, 'the same rules again');
+    V.Rules := nil;
+    Stream.Target.Clear;
+    CheckNoRules('the rules taken away');
+  finally
+    V.Free;
+    B.Free;
+    A.Free;
+    Stream.Target.Free;
+    Stream.Free;
+    Doc.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('Schematron.EN16931Ubl', TestEn16931Ubl);
@@ -1850,6 +2075,8 @@ begin
   RegisterTest('Schematron.ResultBytes', TestResultBytes);
   RegisterTest('Schematron.NodeIdentity', TestNodeIdentity);
   RegisterTest('Schematron.OwnErrorCode', TestOwnErrorCode);
+  RegisterTest('Schematron.Memory', TestMemory);
+  RegisterTest('Schematron.RulesProperty', TestRulesProperty);
 end;
 
 end.

@@ -60,12 +60,14 @@ uses
   Classes,
   Contnrs,
   LandrixXmlBase,
+  LandrixXmlMemoryFiles,
   LandrixXmlDom;
 
 type
   TLandrixXmlSchematronCompiler = class
   private
     FUrl: TLandrixXmlUtf8;
+    FMemory: TLandrixXmlMemoryFiles;
     FOverrideIds: TLandrixXmlUtf8Array;
     FOverrideTests: TLandrixXmlUtf8Array;
     FOverrideOriginals: TLandrixXmlUtf8Array;
@@ -95,7 +97,13 @@ type
     function Where(Node: TLandrixXmlNode): string;
     procedure Fail(Node: TLandrixXmlNode; const Msg: string);
     procedure Unsupported(Node: TLandrixXmlNode; const Msg: string);
-    function LoadDocument(const FileName: string; const Bytes: TLandrixXmlUtf8): TLandrixXmlDocument;
+    function Located(const FileName: string): string;
+    function BaseFile(Node: TLandrixXmlNode): string;
+    function InMemory(Node: TLandrixXmlNode): Boolean;
+    function Target(Node: TLandrixXmlNode; const Href: string): string;
+    function Content(const FileName: string; out IsUtf8: Boolean): TLandrixXmlUtf8;
+    function LoadDocument(const FileName: string; const Bytes: TLandrixXmlUtf8;
+      IsUtf8: Boolean): TLandrixXmlDocument;
     procedure CheckAttributes(Node: TLandrixXmlNode);
     function Include(Node: TLandrixXmlNode): TLandrixXmlNode;
     procedure Walk(Node: TLandrixXmlNode);
@@ -118,11 +126,32 @@ type
       source does not keep a stale replacement. }
     procedure AddOverride(const Id, Test, ExpectedOriginal: TLandrixXmlUtf8);
     procedure ClearOverrides;
-    { The rule file of the Schematron file FileName; the caller frees it.
+    { A document in memory for sch:include and document('file'). Name is
+      written like a file path, such as 'common/codes.xml' ("\" is the same
+      as "/"; "." and ".." are resolved in the text alone, the current
+      directory does not matter; case is ignored on Windows and macOS). A
+      document of the same name is replaced, and a file of that name is not
+      read (what a file includes is looked up by its full path). The names
+      in a document from memory are relative to its name and found only
+      among the documents in memory, never on the disk. Text is UTF-8
+      whatever its XML declaration says (a string: LandrixXmlStringToUtf8). }
+    procedure AddUtf8(const Name: string; const Text: TLandrixXmlUtf8);
+    { The same with the bytes from the stream's position to its end, in the
+      encoding their byte order mark or XML declaration names (a document()
+      must be UTF-8). They are copied; the stream stays the caller's. }
+    procedure AddStream(const Name: string; Stream: TStream);
+    { The rule file of the Schematron file FileName (a document in memory of
+      that name, else the file); the caller frees it.
       Raises ELandrixXmlError: xecSchema for invalid Schematron (and the
       reader's errors for malformed XML), xecUnsupported for constructs
       outside the supported subset; the message names file and line. }
     function CompileFile(const FileName: string): TLandrixXmlDocument;
+    { The rule file of the Schematron schema Text, without touching the
+      disk; Text is added to the documents in memory under Name (see
+      AddUtf8). }
+    function CompileUtf8(const Text: TLandrixXmlUtf8; const Name: string = 'schema.sch'): TLandrixXmlDocument;
+    { The same with a stream (see AddStream). }
+    function CompileStream(Stream: TStream; const Name: string = 'schema.sch'): TLandrixXmlDocument;
     { written to the rule file as url (where the rule set comes from) }
     property Url: TLandrixXmlUtf8 read FUrl write FUrl;
   end;
@@ -557,7 +586,7 @@ begin
   Result := -1;
 end;
 
-procedure AddUtf8(var List: TLandrixXmlUtf8Array; const S: TLandrixXmlUtf8);
+procedure AppendUtf8(var List: TLandrixXmlUtf8Array; const S: TLandrixXmlUtf8);
 var
   N: Integer;
 begin
@@ -588,11 +617,23 @@ begin
   end;
 end;
 
+{ the name without its folder, also of a document in memory }
+function NameOnly(const FileName: string): string;
+var
+  I: Integer;
+begin
+  I := Length(FileName);
+  while (I > 0) and (FileName[I] <> '/') do
+    Dec(I);
+  Result := ExtractFileName(Copy(FileName, I + 1, MaxInt));
+end;
+
 { --- TLandrixXmlSchematronCompiler ------------------------------------------ }
 
 constructor TLandrixXmlSchematronCompiler.Create;
 begin
   inherited Create;
+  FMemory := TLandrixXmlMemoryFiles.Create;
   FDocuments := TObjectList.Create(True);
   FDocumentFiles := TStringList.Create;
   FIncluding := TStringList.Create;
@@ -616,7 +657,18 @@ begin
   FIncluding.Free;
   FDocumentFiles.Free;
   FDocuments.Free;
+  FMemory.Free;
   inherited Destroy;
+end;
+
+procedure TLandrixXmlSchematronCompiler.AddUtf8(const Name: string; const Text: TLandrixXmlUtf8);
+begin
+  FMemory.Add(Name, Text, True);
+end;
+
+procedure TLandrixXmlSchematronCompiler.AddStream(const Name: string; Stream: TStream);
+begin
+  FMemory.AddStream(Name, Stream);
 end;
 
 procedure TLandrixXmlSchematronCompiler.AddOverride(const Id, Test, ExpectedOriginal: TLandrixXmlUtf8);
@@ -628,9 +680,9 @@ begin
   for I := 0 to Integer(Length(FOverrideIds)) - 1 do
     if FOverrideIds[I] = Id then
       raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'Schematron override: ' + S8(Id) + ' is given twice');
-  AddUtf8(FOverrideIds, Id);
-  AddUtf8(FOverrideTests, Test);
-  AddUtf8(FOverrideOriginals, ExpectedOriginal);
+  AppendUtf8(FOverrideIds, Id);
+  AppendUtf8(FOverrideTests, Test);
+  AppendUtf8(FOverrideOriginals, ExpectedOriginal);
 end;
 
 procedure TLandrixXmlSchematronCompiler.ClearOverrides;
@@ -665,7 +717,7 @@ begin
   Result := '?';
   for I := 0 to Integer(FDocuments.Count) - 1 do
     if Node.Document = FDocuments[I] then
-      Result := ExtractFileName(FDocumentFiles[I]);
+      Result := NameOnly(FDocumentFiles[I]);
   Result := Result + ':' + IntToStr(Node.Line);
 end;
 
@@ -681,10 +733,76 @@ begin
   raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron: ' + Where(Node) + ': ' + Msg);
 end;
 
+{ the document in memory of this name, else the full path of the file }
+function TLandrixXmlSchematronCompiler.Located(const FileName: string): string;
+var
+  Memory: TLandrixXmlMemoryFile;
+begin
+  Result := FileName;
+  Memory := FMemory.Find(Result);
+  if Memory = nil then
+  begin
+    Result := ExpandFileName(FileName);
+    Memory := FMemory.Find(Result);
+  end;
+  if Memory <> nil then
+    Result := Memory.Name;
+end;
+
+{ the document Node stands in }
+function TLandrixXmlSchematronCompiler.BaseFile(Node: TLandrixXmlNode): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to Integer(FDocuments.Count) - 1 do
+    if Node.Document = FDocuments[I] then
+      Result := FDocumentFiles[I];
+end;
+
+function TLandrixXmlSchematronCompiler.InMemory(Node: TLandrixXmlNode): Boolean;
+begin
+  Result := FMemory.Find(BaseFile(Node)) <> nil;
+end;
+
+{ What Href (not empty) in the document of Node names: a file or a document
+  in memory, for a document from memory only the latter (it may not exist). }
+function TLandrixXmlSchematronCompiler.Target(Node: TLandrixXmlNode; const Href: string): string;
+var
+  Base, H: string;
+begin
+  Base := BaseFile(Node);
+  if InMemory(Node) then
+  begin
+    Result := LandrixXmlMemoryFileCombine(Base, Href);
+    Exit;
+  end;
+  H := StringReplace(Href, '/', PathDelim, [rfReplaceAll]);
+  { a rooted name (/x, \x, C:x) as it is, a relative one from the file it
+    stands in; a drive letter only on Windows }
+  if (H[1] <> PathDelim) {$IFDEF MSWINDOWS}and (Copy(H, 2, 1) <> ':'){$ENDIF} then
+    H := ExtractFilePath(Base) + H;
+  Result := Located(ExpandFileName(H));
+end;
+
+{ the bytes of what Located or Target named; IsUtf8: they are UTF-8 text
+  whatever the declaration says }
+function TLandrixXmlSchematronCompiler.Content(const FileName: string; out IsUtf8: Boolean): TLandrixXmlUtf8;
+var
+  Memory: TLandrixXmlMemoryFile;
+begin
+  Memory := FMemory.Find(FileName);
+  IsUtf8 := (Memory <> nil) and Memory.IsUtf8;
+  if Memory <> nil then
+    Result := Memory.Bytes
+  else
+    Result := FileBytes(FileName);
+end;
+
 { Bytes is the content of FileName, read once (the hash of the main schema
   is taken from the same bytes) }
-function TLandrixXmlSchematronCompiler.LoadDocument(const FileName: string;
-  const Bytes: TLandrixXmlUtf8): TLandrixXmlDocument;
+function TLandrixXmlSchematronCompiler.LoadDocument(const FileName: string; const Bytes: TLandrixXmlUtf8;
+  IsUtf8: Boolean): TLandrixXmlDocument;
 begin
   Result := TLandrixXmlDocument.Create;
   FDocuments.Add(Result);
@@ -692,10 +810,19 @@ begin
   Result.KeepComments := False;
   Result.KeepProcessingInstructions := False;
   Result.WhitespaceMode := xwmPreserve;
-  if Bytes = '' then
-    Result.LoadFromUtf8('')
-  else
-    Result.LoadFromBuffer(Bytes[1], Length(Bytes));
+  try
+    if IsUtf8 or (Bytes = '') then
+      Result.LoadFromUtf8(Bytes)
+    else
+      Result.LoadFromBuffer(Bytes[1], Length(Bytes));
+  except
+    { which of the documents it is; code and position stay }
+    on E: ELandrixXmlError do
+    begin
+      E.Message := 'Schematron: ' + NameOnly(FileName) + ': ' + E.Message;
+      raise;
+    end;
+  end;
   CheckAttributes(Result.Root);
 end;
 
@@ -1046,11 +1173,12 @@ begin
   SetLength(Result, N);
 end;
 
-{ The file document(Href) names, relative to the file Node stands in. }
+{ The document that document(Href) names, relative to the one Node stands in. }
 procedure TLandrixXmlSchematronCompiler.AddDocumentFile(Node: TLandrixXmlNode; const Href: TLandrixXmlUtf8);
 var
-  H, Base, Path: string;
+  H, Path: string;
   I, N: Integer;
+  IsUtf8: Boolean;
   Bytes: TLandrixXmlUtf8;
   Decl: string;
   Check: TLandrixXmlXPathTree;
@@ -1058,16 +1186,7 @@ begin
   H := S8(Href);
   if (H = '') or (Pos('#', H) > 0) or (Pos(':/', H) > 2) then
     Unsupported(Node, 'document(''' + H + ''') needs a plain relative file name');
-  Base := '';
-  for I := 0 to Integer(FDocuments.Count) - 1 do
-    if Node.Document = FDocuments[I] then
-      Base := ExtractFilePath(FDocumentFiles[I]);
-  H := StringReplace(H, '/', PathDelim, [rfReplaceAll]);
-  { a drive letter only on Windows }
-  if (H[1] = PathDelim) {$IFDEF MSWINDOWS}or ((Length(H) >= 2) and (H[2] = ':')){$ENDIF} then
-    Path := ExpandFileName(H)
-  else
-    Path := ExpandFileName(Base + H);
+  Path := Target(Node, H);
   for I := 0 to Integer(Length(FDocHrefs)) - 1 do
   begin
     if (FDocHrefs[I] = Href) and SameFileName(FDocPaths[I], Path) then
@@ -1077,9 +1196,9 @@ begin
     if SameFileName(FDocPaths[I], Path) then
       Unsupported(Node, 'two names for the document ' + Path);
   end;
-  if not FileExists(Path) then
+  if (FMemory.Find(Path) = nil) and (InMemory(Node) or not FileExists(Path)) then
     Fail(Node, 'the document ' + Path + ' does not exist');
-  Bytes := FileBytes(Path);
+  Bytes := Content(Path, IsUtf8);
   N := Integer(Length(FDocHrefs));
   SetLength(FDocHrefs, N + 1);
   SetLength(FDocTexts, N + 1);
@@ -1095,7 +1214,7 @@ begin
   if (Length(Bytes) >= 3) and (Bytes[1] = #$EF) and (Bytes[2] = #$BB) and (Bytes[3] = #$BF) then
     Delete(Bytes, 1, 3);
   Decl := DeclaredEncoding(Bytes);
-  if (Decl <> '') and (Decl <> 'utf-8') then
+  if not IsUtf8 and (Decl <> '') and (Decl <> 'utf-8') then
     Unsupported(Node, 'the document ' + Path + ' is not UTF-8');
   FDocTexts[N] := WithLineFeeds(Bytes);
   { no DTD: the reader of the rules does not read entity declarations }
@@ -1117,28 +1236,23 @@ end;
 { The root element of the file an sch:include names. }
 function TLandrixXmlSchematronCompiler.Include(Node: TLandrixXmlNode): TLandrixXmlNode;
 var
-  Href, Base, Path: string;
+  Href, Path: string;
   I: Integer;
+  Bytes: TLandrixXmlUtf8;
+  IsUtf8: Boolean;
 begin
   Href := S8(Attr(Node, 'href'));
   if (Href = '') or (Pos('#', Href) > 0) then
     Unsupported(Node, 'sch:include needs a plain href');
-  Base := '';
-  for I := 0 to Integer(FDocuments.Count) - 1 do
-    if Node.Document = FDocuments[I] then
-      Base := ExtractFilePath(FDocumentFiles[I]);
-  Href := StringReplace(Href, '/', PathDelim, [rfReplaceAll]);
-  { a rooted href (/x, \x, C:x) as it is, a relative one from the including file }
-  { a drive letter only on Windows }
-  if (Href[1] = PathDelim) {$IFDEF MSWINDOWS}or ((Length(Href) >= 2) and (Href[2] = ':')){$ENDIF} then
-    Path := ExpandFileName(Href)
-  else
-    Path := ExpandFileName(Base + Href);
+  Path := Target(Node, Href);
   for I := 0 to Integer(FIncluding.Count) - 1 do
     if SameFileName(FIncluding[I], Path) then
       Fail(Node, 'sch:include of ' + Href + ' is circular');
+  if InMemory(Node) and (FMemory.Find(Path) = nil) then
+    Fail(Node, 'sch:include: there is no document ' + Path + ' in memory');
   FIncluding.Add(Path);
-  Result := LoadDocument(Path, FileBytes(Path)).Root;
+  Bytes := Content(Path, IsUtf8);
+  Result := LoadDocument(Path, Bytes, IsUtf8).Root;
 end;
 
 procedure TLandrixXmlSchematronCompiler.Walk(Node: TLandrixXmlNode);
@@ -1209,8 +1323,8 @@ begin
         Fail(Node, 'the prefix ' + S8(Prefix) + ' is bound to two namespaces');
       Exit;
     end;
-  AddUtf8(FNsPrefixes, Prefix);
-  AddUtf8(FNsUris, Uri);
+  AppendUtf8(FNsPrefixes, Prefix);
+  AppendUtf8(FNsUris, Uri);
 end;
 
 procedure TLandrixXmlSchematronCompiler.AddGlobal(Node: TLandrixXmlNode);
@@ -1314,8 +1428,8 @@ var
         for I := 0 to Integer(Length(R.LetNames)) - 1 do
           if R.LetNames[I] = Name then
             Fail(C, 'rule variable $' + S8(Name) + ' is defined twice');
-        AddUtf8(R.LetNames, Name);
-        AddUtf8(R.LetValues, LandrixXmlSchematronCollapse(Attr(C, 'value')));
+        AppendUtf8(R.LetNames, Name);
+        AppendUtf8(R.LetValues, LandrixXmlSchematronCollapse(Attr(C, 'value')));
       end
       else if (L = 'assert') or (L = 'report') then
         R.Checks.Add(CompileCheck(C))
@@ -1506,7 +1620,7 @@ var
     VName := Attr(V, 'name');
     if IndexOfUtf8(F.Names, VName) >= 0 then
       Fail(V, 'variable $' + S8(VName) + ' is defined twice in ' + S8(F.Name));
-    AddUtf8(F.Names, VName);
+    AppendUtf8(F.Names, VName);
     Child := V.FirstChildElement;
     if HasAttr(V, 'select') then
     begin
@@ -1653,10 +1767,10 @@ begin
       Name := Attr(C, 'name');
       if IndexOfUtf8(F.Names, Name) >= 0 then
         Fail(C, 'parameter $' + S8(Name) + ' is defined twice');
-      AddUtf8(F.Names, Name);
+      AppendUtf8(F.Names, Name);
       MakeVisible(Name);
-      AddUtf8(F.ParamNames, Name);
-      AddUtf8(F.ParamTypes, Attr(C, 'as'));
+      AppendUtf8(F.ParamNames, Name);
+      AppendUtf8(F.ParamTypes, Attr(C, 'as'));
       C := C.NextSiblingElement;
     end;
     { no parameter after other instructions }
@@ -1721,7 +1835,7 @@ var
     if IsSch(Node, 'active') then
     begin
       if HasAttr(Node, 'pattern') then
-        AddUtf8(Active, Attr(Node, 'pattern'));
+        AppendUtf8(Active, Attr(Node, 'pattern'));
     end
     else if IsSch(Node, 'let') then
       Unsupported(Node, 'a let in the default phase is not supported')
@@ -1893,7 +2007,7 @@ begin
       Root.SetAttributeUtf8('format', '2')
     else
       Root.SetAttributeUtf8('format', '1');
-    Root.SetAttributeUtf8('source', U(ExtractFileName(FileName)));
+    Root.SetAttributeUtf8('source', U(NameOnly(FileName)));
     Root.SetAttributeUtf8('sha256', U(Sha256));
     Title := '';
     T := Main.FirstChildElement;
@@ -2012,17 +2126,18 @@ var
   Main: TLandrixXmlNode;
   Bytes: TLandrixXmlUtf8;
   Sha: string;
+  IsUtf8: Boolean;
 begin
   Reset;
   try
-    Path := ExpandFileName(FileName);
-    Bytes := FileBytes(Path);
+    Path := Located(FileName);
+    Bytes := Content(Path, IsUtf8);
     if Bytes = '' then
       Sha := LandrixXmlSha256Hex(Pointer(nil)^, 0)
     else
       Sha := LandrixXmlSha256Hex(Bytes[1], Length(Bytes));
     FIncluding.Add(Path);
-    Main := LoadDocument(Path, Bytes).Root;
+    Main := LoadDocument(Path, Bytes, IsUtf8).Root;
     if not IsSch(Main, 'schema') then
       Fail(nil, 'not a Schematron schema: ' + FileName);
     QueryBinding := S8(Attr(Main, 'queryBinding'));
@@ -2039,6 +2154,19 @@ begin
   finally
     Reset;
   end;
+end;
+
+function TLandrixXmlSchematronCompiler.CompileUtf8(const Text: TLandrixXmlUtf8;
+  const Name: string): TLandrixXmlDocument;
+begin
+  AddUtf8(Name, Text);
+  Result := CompileFile(Name);
+end;
+
+function TLandrixXmlSchematronCompiler.CompileStream(Stream: TStream; const Name: string): TLandrixXmlDocument;
+begin
+  AddStream(Name, Stream);
+  Result := CompileFile(Name);
 end;
 
 end.

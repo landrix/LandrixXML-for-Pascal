@@ -76,6 +76,7 @@ Schematron and XSLT 3.0.
 | `LandrixXmlXsdContent` | XML Schema content models (sequence, choice, occurrence bounds, wildcards), optional validation unit |
 | `LandrixXmlXsdSchema` | loaded XML Schema components, optional validation unit |
 | `LandrixXmlXsdSchemaLoader` | loads XML Schema documents (include, import, redefine), optional validation unit |
+| `LandrixXmlMemoryFiles` | the documents in memory of the schema loader and the Schematron compiler, internal |
 | `LandrixXmlXsdValidator` | validates documents (reader or DOM) against a loaded schema, optional validation unit |
 | `LandrixXmlXPathTree` | read-only document tree for XPath (from reader or DOM), optional validation unit |
 | `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppSaxon`: XPath 3.1), optional validation unit |
@@ -353,6 +354,38 @@ position; a schema document that is not well-formed raises the reader's
 `ELandrixXmlError` is the base class of all of them. A loaded schema set is read-only and can be
 shared by validators in several threads.
 
+Schemas can also come from memory (a database, a resource):
+
+```pascal
+Resolver.AddUtf8('common/types.xsd', TypesXsd);   { or AddStream }
+Schema := LandrixXmlXsdLoadSchemaFromUtf8(MainXsd, 'main/order.xsd', Resolver);
+Validator.Schema := Schema;                       { TLandrixXmlXsdValidator.Create without a schema }
+```
+
+`Resolver` is a `TLandrixXmlXsdResolver`; a schema that is one document
+needs none, and `LandrixXmlXsdLoadSchemaFromStream` reads a stream. The
+names are written like file paths, so `../common/types.xsd` in
+`main/order.xsd` is the document above. (To replace a document that a
+file on the disk includes, add it under its full path.) A document from memory finds its
+includes and imports only among the documents in memory, never on the
+disk by itself; only the catalog (`AddNamespace`, `AddLocation`) or an
+override of `Resolve` can name a file for it. As with files, a document
+that is not found is skipped: look at `Schema.Warnings` (an import
+without `schemaLocation` is skipped without a warning). The text
+passed to `AddUtf8` and `...FromUtf8` is UTF-8 whatever its XML
+declaration says (`LandrixXmlStringToUtf8` converts a `string`); a stream
+is read as its byte order mark or declaration says.
+`LandrixXmlXsdLoadSchemaFromUtf8` adds its document to the resolver. For
+several threads with one resolver, add all documents first and load them by
+name with `LandrixXmlXsdLoadSchema('main/order.xsd', Resolver)`, which
+only reads it.
+
+One validator can be used for several schemas: `Schema` can be assigned
+between validations. That clears the errors and keeps the settings; the
+schema set is not owned and must live until another one is assigned or
+the last validation is done. Load a schema once and keep it, rather than
+once per document.
+
 ### Validating with Schematron
 
 ```pascal
@@ -407,7 +440,27 @@ source line where the rule or check around it records one), it is
 never skipped; only namespace declarations,
 comments and processing instructions are allowed besides. A loaded
 `TLandrixXmlSchematronRules` is read-only and can be shared by validators
-in several threads; each validator belongs to one thread.
+in several threads; each validator belongs to one thread. Loading it
+again while another thread validates with it is not safe: load a new
+object instead.
+
+`LoadFromSchematronUtf8` and `LoadFromSchematronStream` compile a
+Schematron source from memory (`LoadFromUtf8` takes a compiled rule file).
+If it has an `sch:include` or a `document('file')`, add those documents to
+a compiler, under names as for schemas above. A Schematron document from
+memory finds others only in memory (there is no catalog); one that is not
+found raises `xecSchema`. The bytes of a `document('file')` added with
+`AddStream` must be UTF-8, as those of a file:
+
+```pascal
+Compiler.AddUtf8('rules/codes.xml', Codes);       { TLandrixXmlSchematronCompiler }
+RuleFile := Compiler.CompileUtf8(Source, 'rules/invoice.sch');
+Rules.LoadFromDocument(RuleFile);                 { RuleFile is a TLandrixXmlDocument: free it }
+Validator.Rules := Rules;                         { TLandrixXmlSchematronValidator.Create without rules }
+```
+
+`Rules` of a validator can be assigned between validations as `Schema`
+above; write the SVRL of the last validation before.
 
 Two differences from SchXslt, which none of the e-invoice rule sets
 notices: in the assertions of a rule, `position()` and `last()` are 1

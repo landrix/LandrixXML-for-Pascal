@@ -353,6 +353,51 @@ begin
   end;
 end;
 
+{ --- schema and rules from memory, one validator for several schemas ------ }
+
+procedure ValidateFromMemory;
+const
+  XsHead = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">';
+  MainXsd = XsHead + '<xs:include schemaLocation="../common/types.xsd"/>' +
+    '<xs:element name="Qty" type="Quantity"/></xs:schema>';
+  TypesXsd = XsHead + '<xs:simpleType name="Quantity"><xs:restriction base="xs:int">' +
+    '<xs:minInclusive value="1"/></xs:restriction></xs:simpleType></xs:schema>';
+var
+  Resolver: TLandrixXmlXsdResolver;
+  Schema: TLandrixXmlXsdSchemaSet;
+  Validator: TLandrixXmlXsdValidator;
+  Rules: TLandrixXmlSchematronRules;
+  RuleValidator: TLandrixXmlSchematronValidator;
+  Doc: TLandrixXmlDocument;
+begin
+  Resolver := TLandrixXmlXsdResolver.Create;
+  Validator := TLandrixXmlXsdValidator.Create;            { the schema comes later }
+  Rules := TLandrixXmlSchematronRules.Create;
+  RuleValidator := TLandrixXmlSchematronValidator.Create; { the rules too }
+  Doc := TLandrixXmlDocument.Create;
+  Schema := nil;
+  try
+    Doc.LoadFromString('<Qty>0</Qty>');
+    { the texts may come from a database or a resource }
+    Resolver.AddUtf8('common/types.xsd', LandrixXmlStringToUtf8(TypesXsd));
+    Schema := LandrixXmlXsdLoadSchemaFromUtf8(LandrixXmlStringToUtf8(MainXsd), 'main/qty.xsd', Resolver);
+    Expect(Schema.Warnings.Count = 0, 'every include found');
+    Validator.Schema := Schema;                           { not owned }
+    Expect(not Validator.ValidateDocument(Doc), 'schema from memory');
+
+    Rules.LoadFromSchematronUtf8(LandrixXmlStringToUtf8(InvoiceSchematron));
+    RuleValidator.Rules := Rules;                         { not owned }
+    Expect(RuleValidator.ValidateDocument(Doc), 'rules from memory (none applies)');
+  finally
+    Doc.Free;
+    RuleValidator.Free;
+    Rules.Free;
+    Validator.Free;
+    Schema.Free;
+    Resolver.Free;
+  end;
+end;
+
 { --- querying with XPath ------------------------------------------------- }
 
 procedure QueryOrder;
@@ -534,6 +579,7 @@ begin
   Expect(Pos('<Qty>12.500</Qty>', LandrixXmlUtf8ToString(Xml)) > 0, 'built document');
   ValidateInvoice(WriteInvoice);
   ValidateOrder;
+  ValidateFromMemory;
   QueryOrder;
   TransformOrder;
   SumOrder;

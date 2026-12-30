@@ -16,7 +16,9 @@
   No URI scheme is fetched (no network access through http: and the
   like) and there is no search by file name; an absolute or UNC file
   path named by a schema is read as a file (a resolver of its own can
-  limit that for schemas from elsewhere). An include,
+  limit that for schemas from elsewhere). A resolver can hold schema
+  documents in memory; those look for their own includes only there and in
+  the catalog, never on the disk. An include,
   import or redefine whose document cannot be found is skipped (XML
   Schema 1.0 4.2.1; Xerces warns) and listed in the schema set's
   Warnings (an import only if it has a schemaLocation: one without, that
@@ -72,6 +74,7 @@ uses
   Classes,
   Contnrs,
   LandrixXmlBase,
+  LandrixXmlMemoryFiles,
   LandrixXmlDom,
   LandrixXmlXsdTypes,
   LandrixXmlXsdContent,
@@ -93,8 +96,14 @@ type
     property SchemaFile: string read FSchemaFile;
   end;
 
+  { Finds the schema documents: an explicit catalog, documents in memory and
+    files. Loading only reads the resolver (but for
+    LandrixXmlXsdLoadSchemaFromUtf8 and LandrixXmlXsdLoadSchemaFromStream,
+    which add their document), so several threads can load with one that is
+    complete. }
   TLandrixXmlXsdResolver = class
   private
+    FMemory: TLandrixXmlMemoryFiles;
     FNamespaces: TLandrixXmlUtf8Array;
     FNamespaceFiles: TStringList;
     FLocations: TLandrixXmlUtf8Array;
@@ -102,22 +111,54 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    { An import of NamespaceUri reads FileName, whatever its location. }
+    { A schema document in memory. Name is written like a file path, such as
+      'common/types.xsd' ("\" is the same as "/"; "." and ".." are resolved
+      in the text alone, the current directory does not matter; case is
+      ignored on Windows and macOS). A document of the same name is
+      replaced, and a file of that name is not read (what a file includes is
+      looked up by its full path, or by the name the catalog gives). An
+      include, import or redefine in a document from memory is resolved relative to its name
+      and only among the documents in memory; a file is read for it only if
+      the catalog (AddNamespace, AddLocation) or an override of Resolve names
+      one. Text is UTF-8 whatever its XML declaration says (a string:
+      LandrixXmlStringToUtf8). }
+    procedure AddUtf8(const Name: string; const Text: TLandrixXmlUtf8);
+    { The same with the bytes from the stream's position to its end, in the
+      encoding their byte order mark or XML declaration names. They are
+      copied; the stream stays the caller's. }
+    procedure AddStream(const Name: string; Stream: TStream);
+    { An import of NamespaceUri reads FileName (a file or the name of a
+      document in memory), whatever its location. }
     procedure AddNamespace(const NamespaceUri: TLandrixXmlUtf8; const FileName: string);
     { A schemaLocation written exactly as Location reads FileName. }
     procedure AddLocation(const Location: TLandrixXmlUtf8; const FileName: string);
-    { The file to read, or '' if there is none. BaseFile is the including
-      schema document; NamespaceUri the namespace of an import (IsImport).
-      The default: the catalog, then Location (percent-decoded) relative
-      to BaseFile if that file exists; locations with a URI scheme such as
-      http: give ''. }
+    { The file or the document in memory to read, or '' if there is none.
+      BaseFile is the including schema document; NamespaceUri the namespace
+      of an import (IsImport). The default: the catalog, then Location
+      (percent-decoded) relative to BaseFile if there is such a document in
+      memory or, for a BaseFile that is a file, such a file; locations with
+      a URI scheme such as http: give ''. }
     function Resolve(const BaseFile: string; const Location, NamespaceUri: TLandrixXmlUtf8;
       IsImport: Boolean): string; virtual;
   end;
 
-{ Loads the schema whose entry document is FileName. Resolver may be nil
+{ Loads the schema whose entry document is FileName: a document in the
+  memory of Resolver with that name, else the file. Resolver may be nil
   (the default resolution). The caller owns the result. }
 function LandrixXmlXsdLoadSchema(const FileName: string;
+  Resolver: TLandrixXmlXsdResolver = nil): TLandrixXmlXsdSchemaSet;
+
+{ Loads the schema whose entry document is Text, without touching the disk
+  (see TLandrixXmlXsdResolver.AddUtf8). Name is its place among the
+  documents in memory, to which its includes are relative, and its name in
+  Files, EntryFile and messages. If a resolver is given, Text is added to it
+  under Name. An include or import that is not found is skipped and listed
+  in the Warnings of the result (but for an import without schemaLocation,
+  which is skipped silently). The caller owns the result. }
+function LandrixXmlXsdLoadSchemaFromUtf8(const Text: TLandrixXmlUtf8; const Name: string = 'schema.xsd';
+  Resolver: TLandrixXmlXsdResolver = nil): TLandrixXmlXsdSchemaSet;
+{ The same with a stream (see TLandrixXmlXsdResolver.AddStream). }
+function LandrixXmlXsdLoadSchemaFromStream(Stream: TStream; const Name: string = 'schema.xsd';
   Resolver: TLandrixXmlXsdResolver = nil): TLandrixXmlXsdSchemaSet;
 
 implementation
@@ -186,6 +227,7 @@ end;
 constructor TLandrixXmlXsdResolver.Create;
 begin
   inherited Create;
+  FMemory := TLandrixXmlMemoryFiles.Create;
   FNamespaceFiles := TStringList.Create;
   FLocationFiles := TStringList.Create;
 end;
@@ -194,7 +236,18 @@ destructor TLandrixXmlXsdResolver.Destroy;
 begin
   FNamespaceFiles.Free;
   FLocationFiles.Free;
+  FMemory.Free;
   inherited Destroy;
+end;
+
+procedure TLandrixXmlXsdResolver.AddUtf8(const Name: string; const Text: TLandrixXmlUtf8);
+begin
+  FMemory.Add(Name, Text, True);
+end;
+
+procedure TLandrixXmlXsdResolver.AddStream(const Name: string; Stream: TStream);
+begin
+  FMemory.AddStream(Name, Stream);
 end;
 
 procedure TLandrixXmlXsdResolver.AddNamespace(const NamespaceUri: TLandrixXmlUtf8; const FileName: string);
@@ -274,6 +327,7 @@ function TLandrixXmlXsdResolver.Resolve(const BaseFile: string;
 var
   I: Integer;
   Path: string;
+  Base, Found: TLandrixXmlMemoryFile;
 begin
   Result := '';
   if IsImport then
@@ -292,6 +346,15 @@ begin
   if (Location = '') or HasScheme(Location) then
     Exit;
   Path := LandrixXmlUtf8ToString(PercentDecoded(Location));
+  Base := FMemory.Find(BaseFile);
+  if Base <> nil then
+  begin
+    { a document from memory never looks on the disk by itself }
+    Found := FMemory.Find(LandrixXmlMemoryFileCombine(Base.Name, Path));
+    if Found <> nil then
+      Result := Found.Name;
+    Exit;
+  end;
   for I := 1 to Length(Path) do
     if (Path[I] = '/') or (Path[I] = '\') then
       Path[I] := PathDelim;
@@ -300,7 +363,10 @@ begin
     Path := ExpandFileName(Path)
   else
     Path := ExpandFileName(ExtractFilePath(BaseFile) + Path);
-  if FileExists(Path) then
+  Found := FMemory.Find(Path);
+  if Found <> nil then
+    Result := Found.Name
+  else if FileExists(Path) then
     Result := Path;
 end;
 
@@ -478,6 +544,7 @@ type
     FDrainNamed: Integer;
     procedure Fail(Doc: TSchemaDoc; Node: TLandrixXmlNode; const Msg: string);
     procedure Unsupported(Doc: TSchemaDoc; Node: TLandrixXmlNode; const What: string);
+    function Existing(const FileName: string): string;
     function LoadDom(const FileName: string): TLandrixXmlDocument;
     procedure Skip(Doc: TSchemaDoc; Node: TLandrixXmlNode; const Kind: string;
       const NamespaceUri, Location: TLandrixXmlUtf8; Warn: Boolean);
@@ -860,31 +927,19 @@ begin
   raise ELandrixXmlError.CreateCode(xecUnsupported, 'XML Schema: not supported: ' + What + ' in ' + Where);
 end;
 
-{ the identity of a schema document's file: case-insensitive where the
-  file system usually is (ASCII case folding) }
-function FileIdentity(const FileName: string): string;
-begin
-  {$IFDEF MSWINDOWS}
-  Result := LowerCase(FileName);
-  {$ELSE}
-  {$IFDEF DARWIN}
-  Result := LowerCase(FileName);
-  {$ELSE}
-  {$IFDEF MACOS}
-  Result := LowerCase(FileName);
-  {$ELSE}
-  Result := FileName;
-  {$ENDIF}
-  {$ENDIF}
-  {$ENDIF}
-end;
-
-{ the file a resolver returned, or '' when it does not exist (a catalog
-  entry may name a missing file) }
-function ExistingFile(const FileName: string): string;
+{ the document in memory or the file a resolver returned, or '' when there
+  is none (a catalog entry may name a missing file) }
+function TLoader.Existing(const FileName: string): string;
+var
+  Memory: TLandrixXmlMemoryFile;
 begin
   Result := FileName;
-  if (Result <> '') and not FileExists(Result) then
+  if Result = '' then
+    Exit;
+  Memory := FResolver.FMemory.Find(FileName);
+  if Memory <> nil then
+    Result := Memory.Name
+  else if not FileExists(Result) then
     Result := '';
 end;
 
@@ -941,8 +996,9 @@ end;
 function TLoader.LoadDom(const FileName: string): TLandrixXmlDocument;
 var
   I: Integer;
+  Memory: TLandrixXmlMemoryFile;
 begin
-  I := FDomFiles.IndexOf(FileIdentity(FileName));
+  I := FDomFiles.IndexOf(LandrixXmlFileIdentity(FileName));
   if I >= 0 then
   begin
     Result := TLandrixXmlDocument(FDomFiles.Objects[I]);
@@ -950,7 +1006,13 @@ begin
   end;
   Result := TLandrixXmlDocument.Create;
   try
-    Result.LoadFromFile(FileName);
+    Memory := FResolver.FMemory.Find(FileName);
+    if Memory = nil then
+      Result.LoadFromFile(FileName)
+    else if Memory.IsUtf8 or (Memory.Bytes = '') then
+      Result.LoadFromUtf8(Memory.Bytes)
+    else
+      Result.LoadFromBuffer(PAnsiChar(Memory.Bytes)^, Length(Memory.Bytes));
   except
     on E: ELandrixXmlError do
     begin
@@ -963,7 +1025,7 @@ begin
       raise;
     end;
   end;
-  FDomFiles.AddObject(FileIdentity(FileName), Result);
+  FDomFiles.AddObject(LandrixXmlFileIdentity(FileName), Result);
 end;
 
 {$I LandrixXmlXsdSchemaCheck.inc}
@@ -973,9 +1035,15 @@ var
   Path: string;
 begin
   FSet := TLandrixXmlXsdSchemaSet.Create;
-  Path := ExpandFileName(FileName);
-  if not FileExists(Path) then
-    raise ELandrixXmlXsdSchemaError.CreateSchema('', 'XML Schema document not found: ' + FileName, Path, 0, 0);
+  if FResolver.FMemory.Find(FileName) <> nil then
+    Path := Existing(FileName)
+  else
+  begin
+    Path := ExpandFileName(FileName);
+    if Existing(Path) = '' then
+      raise ELandrixXmlXsdSchemaError.CreateSchema('', 'XML Schema document not found: ' + FileName, Path, 0, 0);
+    Path := Existing(Path);
+  end;
   FSet.EntryFile := Path;
   LoadDocument(Path, nil, False, '', nil);
   ResolveAll;
@@ -1039,7 +1107,7 @@ begin
       Fail(Including, Node, 'the included document ' + FileName + ' has another target namespace');
     Effective := Including.TargetNamespace;
   end;
-  Key := Effective + #9 + LandrixXmlStringToUtf8(FileIdentity(FileName));
+  Key := Effective + #9 + LandrixXmlStringToUtf8(LandrixXmlFileIdentity(FileName));
   Result := TSchemaDoc(FDocMap.Find('', Key));
   if Result <> nil then
     Exit;
@@ -1047,12 +1115,12 @@ begin
   FDocs.Add(Result);
   FDocMap.Add('', Key, Result);
   { one entry per file (a chameleon included into two namespaces is one
-    file); compared by FileIdentity, as TStringList.IndexOf ignores case
+    file); compared by LandrixXmlFileIdentity, as TStringList.IndexOf ignores case
     also where the file system does not }
   Found := False;
-  Identity := FileIdentity(FileName);
+  Identity := LandrixXmlFileIdentity(FileName);
   for I := 0 to FSet.Files.Count - 1 do
-    if FileIdentity(FSet.Files[I]) = Identity then
+    if LandrixXmlFileIdentity(FSet.Files[I]) = Identity then
     begin
       Found := True;
       Break;
@@ -1080,7 +1148,7 @@ begin
       CheckDirective(Result, Child);
       if not AttrTrimmed(Child, 'schemaLocation', Location) then
         Fail(Result, Child, 'include without schemaLocation');
-      Target := ExistingFile(FResolver.Resolve(Result.FileName, Location, '', False));
+      Target := Existing(FResolver.Resolve(Result.FileName, Location, '', False));
       if Target = '' then
         Skip(Result, Child, 'include', Result.TargetNamespace, Location, True)
       else
@@ -1119,7 +1187,7 @@ begin
         that a chameleon include brought into another namespace) }
       if not Again and not HasNamespaceDocument(Ns) then
       begin
-        Target := ExistingFile(FResolver.Resolve(Result.FileName, Location, Ns, True));
+        Target := Existing(FResolver.Resolve(Result.FileName, Location, Ns, True));
         if Target = '' then
           Skip(Result, Child, 'import', Ns, Location, HasLocation)
         else
@@ -1130,7 +1198,7 @@ begin
     begin
       if not AttrTrimmed(Child, 'schemaLocation', Location) then
         Fail(Result, Child, 'redefine without schemaLocation');
-      Target := ExistingFile(FResolver.Resolve(Result.FileName, Location, '', False));
+      Target := Existing(FResolver.Resolve(Result.FileName, Location, '', False));
       if Target <> '' then
       begin
         Redefined := LoadDocument(Target, Result, False, '', Child);
@@ -5784,6 +5852,44 @@ begin
     Result := Loader.Load(FileName);
   finally
     Loader.Free;
+    Own.Free;
+  end;
+end;
+
+function LandrixXmlXsdLoadSchemaFromUtf8(const Text: TLandrixXmlUtf8; const Name: string;
+  Resolver: TLandrixXmlXsdResolver): TLandrixXmlXsdSchemaSet;
+var
+  Own: TLandrixXmlXsdResolver;
+begin
+  Own := nil;
+  if Resolver = nil then
+  begin
+    Own := TLandrixXmlXsdResolver.Create;
+    Resolver := Own;
+  end;
+  try
+    Resolver.AddUtf8(Name, Text);
+    Result := LandrixXmlXsdLoadSchema(Name, Resolver);
+  finally
+    Own.Free;
+  end;
+end;
+
+function LandrixXmlXsdLoadSchemaFromStream(Stream: TStream; const Name: string;
+  Resolver: TLandrixXmlXsdResolver): TLandrixXmlXsdSchemaSet;
+var
+  Own: TLandrixXmlXsdResolver;
+begin
+  Own := nil;
+  if Resolver = nil then
+  begin
+    Own := TLandrixXmlXsdResolver.Create;
+    Resolver := Own;
+  end;
+  try
+    Resolver.AddStream(Name, Stream);
+    Result := LandrixXmlXsdLoadSchema(Name, Resolver);
+  finally
     Own.Free;
   end;
 end;
