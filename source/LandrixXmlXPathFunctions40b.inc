@@ -601,6 +601,54 @@ begin
     Result := StringItem(xikString, LandrixXmlStringToUtf8(Name));
 end;
 
+{ the names of the groups of Re from group 0 on, '' for one without a
+  name; nil if none has one }
+function LandrixXmlXPathGroupNames(Re: TLandrixXmlRegex): TLandrixXmlUtf8Array;
+var
+  G: Integer;
+  Any: Boolean;
+begin
+  Result := nil;
+  Any := False;
+  SetLength(Result, Re.GroupCount + 1);
+  Result[0] := '';
+  for G := 1 to Re.GroupCount do
+  begin
+    Result[G] := LandrixXmlStringToUtf8(TRegexGroups(Re).GroupName(G));
+    if Result[G] <> '' then
+      Any := True;
+  end;
+  if not Any then
+    Result := nil;
+end;
+
+function TLandrixXmlXPathEvaluator.CapturedGroup40(const Value: TLandrixXmlUtf8; Position, Number: Integer;
+  const Name: TLandrixXmlUtf8): TLandrixXmlXPathItem;
+var
+  Names: TLandrixXmlXPathSequence;
+begin
+  Names := LandrixXmlXPathEmpty;
+  if Name <> '' then
+    Names := LandrixXmlXPathStringItem(Name);
+  Result := MakeRecord40(RecordNumber('captured-group-record'), [LandrixXmlXPathStringItem(Value),
+    SingleSeq(IntegerItemOf(Position)), SingleSeq(IntegerItemOf(Number)), Names]);
+end;
+
+procedure TLandrixXmlXPathEvaluator.RegexRecord40(const S: TLandrixXmlXPathSequence;
+  out Pattern, Flags: TLandrixXmlUtf8);
+var
+  Fields: TLandrixXmlXPathSequences;
+begin
+  if (S.Count <> 1) or (S.Items[0].Kind <> xikMap) then
+    Fail('XPTY0004', 'compiled-regex must give one fn:compiled-regex-record');
+  Fields := nil;
+  SetLength(Fields, 7);
+  ReadRecord40(S.Items[0], ['pattern', 'flags', 'matches', 'tokenize', 'replace', 'analyze-string',
+    'matching-segments'], 'compiled-regex', Fields);
+  Pattern := StringOf(ConvertTo(Fields[0], OptionStringType, 'compiled-regex', False).Items[0]);
+  Flags := StringOf(ConvertTo(Fields[1], OptionStringType, 'compiled-regex', False).Items[0]);
+end;
+
 { fn:matching-segments: for each match of Re in S a record with its text and
   place and the groups that took part }
 function TLandrixXmlXPathEvaluator.MatchingSegments40(const S: TLandrixXmlUtf8; Re: TLandrixXmlRegex):

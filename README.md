@@ -2146,6 +2146,17 @@ And the functions:
   (also in a pattern), an accumulator, a system property, the option
   `format-name` or whatever `function-available()` and the like ask for.
 
+- `apply-templates()`, the function for `xsl:apply-templates`, with the
+  options `params`, `tunnel-params` and `mode`; `map-for-key()`;
+  `character-map()`.
+- `regex-groups()`, and `regex-group()` with the name of a group
+  (`(?<year>[0-9]+)`); `xsl:analyze-string` takes the regular expressions
+  of XPath 4.0, or a compiled one from `regex()` in `compiled-regex`.
+- `xsl:sort` and `xsl:merge-key` take keys of several values, compared
+  item by item, and values of every type as `fn:compare` does (an
+  `xs:duration` too); `current-merge-key-array()` gives an array with a
+  member for each `xsl:merge-key`.
+
 An element calls a named template with its name (section 10.1.3) if
 `[xsl:]extension-element-prefixes` names its namespace: `<log:message
 text="..."/>`. Its attributes are the parameters; one whose type is one

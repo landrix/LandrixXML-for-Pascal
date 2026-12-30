@@ -1205,16 +1205,28 @@ type
       first item if it is no array, else the first atomized value of the
       first array that has one (each array atomized as a whole: FOTY0013
       for a map or function item among its members); the arrays share
-      one memo, so an array met again is not read again }
+      one memo, so an array met again is not read again;
+      Total: as fn:compare of XPath 4.0 orders them, any type }
     function FirstValue(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function NumberOf(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
-    function SortCompare(const A, B: TLandrixXmlXPathItem; CaseOrder: Integer): Integer;
+    function SortCompare(const A, B: TLandrixXmlXPathItem; CaseOrder: Integer;
+      Total: Boolean = False): Integer;
     { the compiled regular expression of fn:matches (owned by the
       evaluator; FORX0001, FORX0002 and FOER0000 as there), in the dialect
       of XPath 2.0 (AsXPath20) or of the Saxon profile; for the XSLT
       units, not part of the documented API yet); valid until the next
       call (the cache starts over when it is full) }
     function CompiledRegex(const Pattern, Flags: TLandrixXmlUtf8; AsXPath20: Boolean): TLandrixXmlRegex;
+    { for xsl:analyze-string of XSLT 4.0, not part of the documented API:
+      the same in the dialect of XPath 4.0; the names of its groups (''
+      without a name; empty if none has one), from group 0 on; an
+      fn:captured-group-record of these values }
+    function CompiledRegex40(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
+    function CapturedGroup40(const Value: TLandrixXmlUtf8; Position, Number: Integer;
+      const Name: TLandrixXmlUtf8): TLandrixXmlXPathItem;
+    { S as one fn:compiled-regex-record (XPTY0004 otherwise): its pattern
+      and flags }
+    procedure RegexRecord40(const S: TLandrixXmlXPathSequence; out Pattern, Flags: TLandrixXmlUtf8);
     function ConvertSequence(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
       const Name: string): TLandrixXmlXPathSequence;
     { the expression whose profile gives the rules of ConvertSequence
@@ -1515,6 +1527,9 @@ function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
 { An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+{ For xsl:analyze-string of XSLT 4.0, not part of the documented API: see
+  TLandrixXmlXPathEvaluator.CompiledRegex40. }
+function LandrixXmlXPathGroupNames(Re: TLandrixXmlRegex): TLandrixXmlUtf8Array;
 { For the XSLT units (the XSLT 3.0 json and adaptive output methods), not
   part of the documented API: the sequence Values (items of Evaluator)
   serialized as fn:serialize does it with the output properties Props (a
@@ -5778,6 +5793,11 @@ begin
     Result := RegexOf(Pattern, Flags, xrmXPath);
 end;
 
+function TLandrixXmlXPathEvaluator.CompiledRegex40(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
+begin
+  Result := RegexOf(Pattern, Flags, xrmXPath40);
+end;
+
 const
   { compiled regular expressions kept per evaluator (a power of two) }
   RegexCacheSize = 1024;
@@ -5942,7 +5962,8 @@ begin
   end;
 end;
 
-function TLandrixXmlXPathEvaluator.SortCompare(const A, B: TLandrixXmlXPathItem; CaseOrder: Integer): Integer;
+function TLandrixXmlXPathEvaluator.SortCompare(const A, B: TLandrixXmlXPathItem; CaseOrder: Integer;
+  Total: Boolean): Integer;
 var
   NanA, NanB: Boolean;
   X, Y: TLandrixXmlCodePoints;
@@ -5952,6 +5973,11 @@ var
 begin
   X := nil;
   Y := nil;
+  if Total and ((CaseOrder = 0) or not IsStringLike(A.Kind) or not IsStringLike(B.Kind)) then
+  begin
+    Result := CompareTotal40(A, B, FImplicitTimeZone);
+    Exit;
+  end;
   NanA := (A.Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(A));
   NanB := (B.Kind in [xikDouble, xikFloat]) and LandrixXmlDoubleIsNaN(ItemDouble(B));
   if NanA or NanB then

@@ -674,11 +674,145 @@ begin
   CheckEqualsStr('<r>4</r>', Found(Times, 'xs:time(`11:00:00+01:00`)'), 'a time zone');
   CheckEqualsStr('<r>(1 1 2)(1)</r>', Run40('<xsl:template match="/"><r>' +
     '<xsl:for-each-group select="xs:date(`2026-01-02Z`), ' +
-    'xs:date(`2026-01-02+00:00`), xs:date(`2026-01-02`), xs:date(`2026-01-02+01:00`)" group-by="."><xsl:text>(</xsl:text><xsl:value-of ' +
+    'xs:date(`2026-01-02+00:00`), xs:date(`2026-01-02`), xs:date(`2026-01-02+01:00`)" ' +
+    'group-by="."><xsl:text>(</xsl:text>' +
+    '<xsl:value-of ' +
     'select="current-group() ! (if (timezone-from-date(.) instance of empty-sequence()) then 2 else 1)"/>' +
-    '<xsl:text>)</xsl:text></xsl:for-each-group></r></xsl:template>', '<a/>'), 'groups of dates: the implicit time zone');
+    '<xsl:text>)</xsl:text></xsl:for-each-group></r></xsl:template>', '<a/>'),
+    'groups of dates: the implicit time zone');
   CheckEqualsStr('<r>1</r>', Run40('<xsl:template match="/"><r><xsl:for-each-group select="xs:hexBinary(`ff`), ' +
     'xs:base64Binary(`/w==`)" group-by=".">1</xsl:for-each-group></r></xsl:template>', '<a/>'), 'binary values');
+end;
+
+procedure TestSortKeys;
+
+  function Sorted(const Items, Sort: string): string;
+  begin
+    Result := Run40('<xsl:template match="/"><r><xsl:for-each select="' + Items + '"><xsl:sort ' + Sort +
+      '/><xsl:value-of select="string-join(.?*, `,`)"/>;</xsl:for-each></r></xsl:template>', '<a/>');
+  end;
+
+begin
+  CheckEqualsStr('<r>;1;1,2;1,2,3;1,2,4;2;</r>', Sorted('[2], [1, 2, 4], [1, 2], [], [1], [1, 2, 3]', 'select="?*"'),
+    'item by item, the shorter one first');
+  CheckEqualsStr('<r>2;1,2,4;1,2;1;;</r>', Sorted('[2], [1, 2, 4], [1, 2], [], [1]', 'select="?*" order="descending"'),
+    'descending');
+  CheckEqualsStr('<r>a,B;A,c;b;</r>', Sorted('[`b`], [`A`, `c`], [`a`, `B`]', 'select="?*" ' +
+    'collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"'), 'with a collation');
+  CheckEqualsStr('<r>1,9;1,10;</r>', Sorted('[`1`, `10`], [`1`, `9`]', 'select="?*" data-type="number"'), 'as numbers');
+  CheckEqualsStr('<r>P1D;P1M;P2M;</r>', Sorted('[xs:duration(`P2M`)], [xs:duration(`P1D`)], [xs:duration(`P1M`)]',
+    'select="?*"'), 'xs:duration has an order');
+  CheckEqualsStr('error XTDE1030', Sorted('[1, 2], [1, `a`]', 'select="?*"'), 'no order');
+  CheckEqualsStr('<r>[1|2,3] 2;[2|] 1;[2|4] 1;</r>', Run40('<xsl:template match="/"><r><xsl:merge><xsl:merge-source ' +
+    'select="[1, (2, 3)], [2, 4]"><xsl:merge-key select="?1"/><xsl:merge-key select="?2"/></xsl:merge-source>' +
+    '<xsl:merge-source select="[1, (2, 3)], [2, ()]"><xsl:merge-key select="?1"/><xsl:merge-key select="?2"/>' +
+    '</xsl:merge-source><xsl:merge-action>[<xsl:value-of select="string-join(for $i in 1 to array:size(' +
+    'current-merge-key-array()) return string-join(current-merge-key-array()($i), `,`), `|`)"/>] <xsl:value-of ' +
+    'select="count(current-merge-group())"/>;</xsl:merge-action></xsl:merge></r></xsl:template>', '<a/>'),
+    'composite merge keys, current-merge-key-array()');
+  CheckEqualsStr('error XTDE3510', Run40('<xsl:template match="/"><xsl:sequence select="current-merge-key-array()"/>' +
+    '</xsl:template>', '<a/>'), 'no current merge key');
+end;
+
+procedure TestRegexGroups;
+
+  function Match(const Attributes, Select: string): string;
+  begin
+    Result := Run40('<xsl:template match="/"><r><xsl:analyze-string select="`on 2026-12-30`" ' + Attributes +
+      '><xsl:matching-substring><xsl:value-of select="' + Select + '"/></xsl:matching-substring>' +
+      '</xsl:analyze-string></r></xsl:template>', '<a/>');
+  end;
+
+const
+  Date = 'regex="(?&lt;y&gt;[0-9]+)-([0-9]+)(x)?"';
+begin
+  CheckEqualsStr('<r>2026 12 2026-12</r>', Match(Date, 'regex-group(`y`), regex-group(2), regex-group(0)'),
+    'a name and a number');
+  CheckEqualsStr('<r>||</r>', Match(Date, 'string-join((regex-group(1), regex-group(`z`), regex-group(3)), `|`)'),
+    'a named group has no number');
+  CheckEqualsStr('<r>0 y 2</r>', Match(Date, 'map:keys(regex-groups())'), 'the groups that took part');
+  CheckEqualsStr('<r>12 9 2</r>', Match(Date, 'regex-groups()?2 ! (?value, ?position, ?nr)'), 'a record');
+  CheckEqualsStr('<r>0</r>', Run40('<xsl:template match="/"><r><xsl:value-of select="map:size(regex-groups())"/></r>' +
+    '</xsl:template>', '<a/>'), 'outside');
+  CheckEqualsStr('<r>ON</r>', Match('compiled-regex="regex(`O(N)`, `i`)"', 'upper-case(.)'), 'compiled-regex');
+  CheckEqualsStr('error XTSE1132', Match('compiled-regex="regex(`O(N)`)" flags="i"', '.'), 'with flags');
+  CheckEqualsStr('error XTSE1132', Match('', '.'), 'no regex');
+  CheckEqualsStr('error XPTY0004', Match('compiled-regex="`a`"', '.'), 'not a record');
+end;
+
+{ apply-templates(), map-for-key() and character-map() }
+procedure TestNewFunctions;
+const
+  Rules = '<xsl:mode name="m"/><xsl:mode name="p" visibility="private"/>' +
+    '<xsl:mode name="n" on-no-match="shallow-copy"/>' +
+    '<xsl:template match="b"><xsl:param name="x" select="0"/><xsl:param name="t" select="0" tunnel="yes"/>' +
+    '<xsl:sequence select="number(.) + $x + $t"/></xsl:template>' +
+    '<xsl:template match="b" mode="m"><xsl:sequence select="-number(.)"/></xsl:template>';
+  Source = '<a><b k="x">1</b><b k="y">2</b><b k="x">3</b></a>';
+
+  function Value(const Expr: string): string;
+  begin
+    Result := Run40(Rules + '<xsl:key name="k" match="b" use="@k"/><xsl:key name="c" match="b" composite="yes" ' +
+      'use="@k, 1"/><xsl:character-map name="e" use-character-maps="f">' +
+      '<xsl:output-character character="b" string="2"/>' +
+      '</xsl:character-map><xsl:character-map name="f"><xsl:output-character character="a" string="1"/>' +
+      '</xsl:character-map><xsl:template match="/"><r><xsl:value-of select="' + Expr + '"/></r></xsl:template>', Source);
+  end;
+
+begin
+  CheckEqualsStr('<r>1 2 3</r>', Value('apply-templates(//b)'), 'apply-templates()');
+  CheckEqualsStr('<r>6</r>', Value('sum(apply-templates(//b) ! xs:integer(.))'), 'items, not text');
+  CheckEqualsStr('<r>12</r>', Value('apply-templates(//b[2], { `params`: { #x: 10 } })'), 'params');
+  CheckEqualsStr('<r>22</r>', Value('apply-templates(//b[2], { `tunnel-params`: { #t: 20 } })'), 'tunnel-params');
+  CheckEqualsStr('<r>-2</r>', Value('apply-templates(//b[2], { `mode`: #m })'), 'mode');
+  CheckEqualsStr('<r>2</r>', Value('apply-templates(//b[2], { `mode`: `#current` })'), '#current');
+  CheckEqualsStr('error XTDE0565', Value('apply-templates(//b[2], { `mode`: #p })'), 'a private mode');
+  CheckEqualsStr('error XTDE0565', Value('apply-templates(//b[2], { `mode`: #q })'), 'no such mode');
+  CheckEqualsStr('<r>1 2 3 a</r>', Value('apply-templates(//b), current()/*/name()'), 'current() after the call');
+  CheckEqualsStr('<r>1 2 3 3 2 1 -1 -2 -3</r>', Run40(Rules + '<xsl:template match="/"><r>' +
+    '<xsl:apply-templates select="*" ' +
+    'mode="m"/></r></xsl:template><xsl:template match="a" mode="m"><xsl:variable name="s" as="item()*">' +
+    '<xsl:perform-sort select="b"><xsl:sort select="apply-templates(., { `mode`: `#current` })"/></xsl:perform-sort>' +
+    '</xsl:variable><xsl:variable name="q" as="item()*"><xsl:perform-sort select="b"><xsl:sort>' +
+    '<xsl:sequence select="apply-templates(., { `mode`: `#current` })"/></xsl:sort></xsl:perform-sort>' +
+    '</xsl:variable><xsl:value-of select="$q, $s, apply-templates(b, { `mode`: `#current` })"/></xsl:template>', Source),
+    '#current is the unnamed mode in the body of xsl:sort');
+  CheckEqualsStr('error XTDE0565', RunText('<xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'version="4.0" default-mode="s"><xsl:expose component="mode" names="s" visibility="private"/>' +
+    '<xsl:mode name="s"/><xsl:template match="/"><xsl:sequence select="apply-templates(a, { `mode`: #s })"/>' +
+    '</xsl:template></xsl:package>', Source, True), 'a mode xsl:expose makes private');
+  CheckEqualsStr('error XTDE1480', Run40('<xsl:template match="/"><xsl:value-of select="apply-templates(a)"/>' +
+    '</xsl:template><xsl:template match="a"><xsl:result-document href="x.xml"/></xsl:template>', Source),
+    'not the final output');
+  CheckEqualsStr('<r>true</r>', Value('apply-templates(//b[2], { `mode`: #n }) instance of element(b)'), 'a node');
+  CheckEqualsStr('<r>x 4 y 2</r>', Value('map:for-each(map-for-key(`k`), fn($k, $v) { $k, sum($v) })'), 'map-for-key()');
+  CheckEqualsStr('<r>1</r>', Value('map:size(map-for-key(#k, //b[2]))'), 'inside a node');
+  CheckEqualsStr('error XTDE1262', Value('map-for-key(`c`)'), 'a composite key');
+  CheckEqualsStr('error XTDE1260', Value('map-for-key(`z`)'), 'no such key');
+  CheckEqualsStr('<r>1 2</r>', Value('character-map(#e) ! (?a, ?b)'), 'character-map()');
+  CheckEqualsStr('<r>0</r>', Value('count(character-map(#z))'), 'no such character map');
+  CheckEqualsStr('error XPST0017', RunText('<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" ' +
+    'version="3.0"><xsl:template match="/"><xsl:value-of select="map-for-key(1)"/></xsl:template></xsl:stylesheet>',
+    '<a/>', False), 'not in XSLT 3.0');
+end;
+
+{ apply-templates() with a mode accepted from a used package }
+procedure TestAcceptedMode;
+
+  function Run(const Visibility: string): string;
+  const
+    Head = '<xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="4.0" package-version="1" name="';
+  begin
+    Result := RunPackages(Head + 'urn:used"><xsl:mode name="m" visibility="public"/><xsl:template match="/" mode="m">' +
+      '<xsl:sequence select="count(//b)"/></xsl:template></xsl:package>', '', Head + 'urn:main">' + AsText +
+      '<xsl:use-package name="urn:used"><xsl:accept component="mode" names="m" visibility="' + Visibility +
+      '"/></xsl:use-package><xsl:mode/><xsl:template match="/"><xsl:value-of select="apply-templates(., ' +
+      '{ `mode`: #m })"/></xsl:template></xsl:package>');
+  end;
+
+begin
+  CheckEqualsStr('2', Run('public'), 'accepted as public');
+  CheckEqualsStr('error XTDE0565', Run('private'), 'accepted as private');
 end;
 
 procedure TestModeTypes;
@@ -739,6 +873,10 @@ procedure Register;
 begin
   RegisterTest('Xslt40.Groups', TestGroups);
   RegisterTest('Xslt40.Keys', TestKeys);
+  RegisterTest('Xslt40.SortKeys', TestSortKeys);
+  RegisterTest('Xslt40.RegexGroups', TestRegexGroups);
+  RegisterTest('Xslt40.NewFunctions', TestNewFunctions);
+  RegisterTest('Xslt40.AcceptedMode', TestAcceptedMode);
   RegisterTest('Xslt40.ModeTypes', TestModeTypes);
   RegisterTest('Xslt40.FixedNamespaces', TestFixedNamespaces);
   RegisterTest('Xslt40.Conditions', TestConditions);

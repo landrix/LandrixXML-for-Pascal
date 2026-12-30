@@ -541,6 +541,9 @@ type
     RegexText, RegexGroups: TLandrixXmlCodePoints;
     MergeInstr: TXsltInstr;
     MergeGroups: TSequenceArray;
+    MergeKeyEnds: TSortOrder;
+    RegexNames: TLandrixXmlUtf8Array;
+    Mode: TXsltMode;
     OutputUri: TLandrixXmlUtf8;
     function Instance: TObject;
   end;
@@ -627,6 +630,8 @@ type
     FMergeInstr: TXsltInstr;
     FMergeGroups: TSequenceArray;
     FMergeKey: TLandrixXmlXPathSequence;
+    { XSLT 4.0: where the value of each merge key ends in FMergeKey }
+    FMergeKeyEnds: TSortOrder;
     FMergeActive: Boolean;
     FMergeLazyDepth: Integer;
     FMergeDepth: Integer;
@@ -636,6 +641,11 @@ type
     FRegexText: TLandrixXmlCodePoints;
     FRegexGroups: TLandrixXmlCodePoints;
     FRegexActive: Boolean;
+    { XSLT 4.0: the names of the groups (LandrixXmlXPathGroupNames) }
+    FRegexNames: TLandrixXmlUtf8Array;
+    { the current mode, for mode "#current" of apply-templates(): nil for
+      the unnamed one }
+    FCurrentMode: TXsltMode;
     { a function item that kept its context is being called }
     FContextKept: Boolean;
     { the current template rule (xsl:next-match, xsl:apply-imports); nil
@@ -828,6 +838,13 @@ type
       const Name: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     procedure DoAnalyzeString(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
+    function ItemClark(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    function MergeKeyArray: TLandrixXmlXPathSequence;
+    function ApplyTemplatesFunction(const Select, Options: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function MapForKey(const NameArg, TopArg: TLandrixXmlXPathSequence;
+      const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    function RegexGroupMap(Cleared: Boolean): TLandrixXmlXPathSequence;
+    function CharacterMapFunction(const NameArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function RegexGroup(const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     function FocusMatches(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
@@ -1024,6 +1041,25 @@ type
     function TakeRaw: TLandrixXmlXPathResult;
     property Evaluator: TLandrixXmlXPathEvaluator read FEvaluator;
   end;
+
+function CharacterText(CodePoint: Cardinal): TLandrixXmlUtf8;
+var
+  One: TLandrixXmlCodePoints;
+begin
+  One := nil;
+  SetLength(One, 1);
+  One[0] := Integer(CodePoint);
+  Result := LandrixXmlCodePointsToUtf8(One, 0, 1);
+end;
+
+function IntegerItem(Value: Integer): TLandrixXmlXPathItem;
+begin
+  Result.Kind := xikInteger;
+  Result.Node := -1;
+  Result.Text := '';
+  Result.Payload := nil;
+  Result.Bits := Value;
+end;
 
 function NoFocus: TLandrixXmlXPathFocus;
 begin
@@ -3101,8 +3137,15 @@ type
       strings then, FTexts with a case-order the strings themselves }
     FCollators: array of TLandrixXmlCollator;
     FTexts: array of TSortKeyValues;
+    { XSLT 4.0: the values of a key after the first one, and their FTexts
+      (nil: no item has more than one) }
+    FMore, FMoreTexts: array of TSequenceArray;
     FTemp: TSortOrder;
     procedure Settings(const Focus: TLandrixXmlXPathFocus);
+    procedure Prepare(K: Integer; var It: TLandrixXmlXPathItem; out Text: TLandrixXmlUtf8);
+    function CompareItems(J: Integer; const A, B: TLandrixXmlXPathItem;
+      const TextA, TextB: TLandrixXmlUtf8): Integer;
+    function CompareMore(J, A, B: Integer): Integer;
   public
     { the items in their order: as they came (SetCount), then as Sort
       leaves them }
@@ -3111,6 +3154,8 @@ type
       ones as xs:string (the values of all its keys in one sequence) }
     KeepRaw: Boolean;
     Raw: TSequenceArray;
+    { and where the values of each key end in Raw }
+    RawEnds: array of TSortOrder;
     { what key values that cannot be compared raise, and where (nil: at
       the key) }
     ErrorCode: string;
@@ -3135,6 +3180,8 @@ type
       into the items kept here) }
     Sequence: TLandrixXmlXPathSequence;
     HasSequence: Boolean;
+    { XSLT 4.0: the first value, xs:untypedAtomic as xs:string }
+    Sample: TLandrixXmlXPathItem;
     { the last key() call that found the value }
     FoundBy: Int64;
     procedure Add(Node: Integer);
@@ -3331,7 +3378,9 @@ const
     'function(xs:string) as item()*',
     'function() as xs:anyAtomicType*',
     'function(item()*) as item()*',
-    'function(item()*) as item()*');
+    'function(item()*) as item()*',
+    { those of XSLT 4.0: XsltSignatures40 }
+    '', '', '', '', '', '', '');
   { the same for the functions of each module (doc, document and the
     others resolve against its base URI) }
   XsltModuleSignatures: array[0..XfnPerModule - 1] of string = (
@@ -3356,7 +3405,7 @@ type
 
 const
   { the signatures of XSLT 4.0 that differ }
-  XsltSignatures40: array[0..10] of TXsltSignature40 = (
+  XsltSignatures40: array[0..18] of TXsltSignature40 = (
     (Tag: XfnKey2; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*) as node()*'),
     (Tag: XfnKey3; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*, node()) as node()*'),
     (Tag: XfnFormatNumber3; Text: 'function(xs:numeric?, xs:string, (xs:string | map(*))?) as xs:string'),
@@ -3367,7 +3416,16 @@ const
     (Tag: XfnTypeAvailable; Text: 'function((xs:string | xs:QName)) as xs:boolean'),
     (Tag: XfnAccumulatorBefore; Text: 'function((xs:string | xs:QName)) as item()*'),
     (Tag: XfnAccumulatorAfter; Text: 'function((xs:string | xs:QName)) as item()*'),
-    (Tag: XfnCurrentMergeGroup1; Text: 'function(xs:string?) as item()*'));
+    (Tag: XfnCurrentMergeGroup1; Text: 'function(xs:string?) as item()*'),
+    (Tag: XfnRegexGroup; Text: 'function((xs:integer | xs:string)) as xs:string'),
+    (Tag: XfnApplyTemplates1; Text: 'function(item()*) as item()*'),
+    (Tag: XfnApplyTemplates2; Text: 'function(item()*, map(*)?) as item()*'),
+    (Tag: XfnMapForKey1; Text: 'function((xs:string | xs:QName)) as map(xs:anyAtomicType, node()*)'),
+    (Tag: XfnMapForKey2; Text: 'function((xs:string | xs:QName), (document-node() | element())?) as ' +
+      'map(xs:anyAtomicType, node()*)'),
+    (Tag: XfnRegexGroups; Text: 'function() as map((xs:integer | xs:string), fn:captured-group-record)'),
+    (Tag: XfnCharacterMap; Text: 'function(xs:QName) as map(xs:string, xs:string)?'),
+    (Tag: XfnCurrentMergeKeyArray; Text: 'function() as array(xs:anyAtomicType*)'));
 
 var
   XsltSignatureTypes40: array[Low(XsltSignatures40)..High(XsltSignatures40)] of TLandrixXmlXPathSequenceType;
@@ -4485,7 +4543,7 @@ begin
   Result := nil;
   if (Def.Tag < 0) or (Def.Tag >= XfnFixedCount) or not (Def.Tag in [XfnCurrent, XfnCurrentGroup,
     XfnCurrentGroupingKey, XfnCurrentOutputUri, XfnRegexGroup, XfnCurrentMergeGroup0, XfnCurrentMergeGroup1,
-    XfnCurrentMergeKey]) then
+    XfnCurrentMergeKey, XfnApplyTemplates1, XfnApplyTemplates2, XfnRegexGroups, XfnCurrentMergeKeyArray]) then
     Exit;
   C := TXsltContext.Create;
   Result := C;
@@ -4503,6 +4561,9 @@ begin
   C.MergeInstr := FMergeInstr;
   C.MergeGroups := FMergeGroups;
   C.MergeKey := FMergeKey;
+  C.MergeKeyEnds := FMergeKeyEnds;
+  C.RegexNames := FRegexNames;
+  C.Mode := FCurrentMode;
   if FEvaluator.LazyDepth = FOutputLazyDepth then
     C.OutputUri := FOutputUri;
 end;
@@ -4534,6 +4595,9 @@ var
     FMergeInstr := C.MergeInstr;
     FMergeGroups := C.MergeGroups;
     FMergeKey := C.MergeKey;
+    FMergeKeyEnds := C.MergeKeyEnds;
+    FRegexNames := C.RegexNames;
+    FCurrentMode := C.Mode;
     FOutputUri := C.OutputUri;
   end;
 
@@ -4561,6 +4625,9 @@ begin
   Saved.MergeInstr := FMergeInstr;
   Saved.MergeGroups := FMergeGroups;
   Saved.MergeKey := FMergeKey;
+  Saved.MergeKeyEnds := FMergeKeyEnds;
+  Saved.RegexNames := FRegexNames;
+  Saved.Mode := FCurrentMode;
   Saved.OutputUri := FOutputUri;
   SavedKept := FContextKept;
   FContextKept := True;
@@ -4587,6 +4654,7 @@ end;
 function TRun.FixedFunction(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
   const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
+  SavedMode: TXsltMode;
   G: TXsltGlobal;
   Slot, SavedNode: Integer;
   Arg, SavedCurrent: TLandrixXmlXPathSequence;
@@ -4680,6 +4748,25 @@ begin
           raise ELandrixXmlXPathError.CreateXPath('XTDE3510', 'there is no current merge key');
         Result := FMergeKey;
       end;
+    XfnCurrentMergeKeyArray:
+      begin
+        if not FMergeActive or (FTemplateDepth <> FMergeDepth) or (Evaluator.LazyDepth <> FMergeLazyDepth) or
+          ContextCleared(Evaluator) then
+          raise ELandrixXmlXPathError.CreateXPath('XTDE3510', 'there is no current merge key');
+        Result := MergeKeyArray;
+      end;
+    XfnApplyTemplates1:
+      Result := ApplyTemplatesFunction(Args[0], LandrixXmlXPathEmpty);
+    XfnApplyTemplates2:
+      Result := ApplyTemplatesFunction(Args[0], Args[1]);
+    XfnMapForKey1:
+      Result := MapForKey(Args[0], LandrixXmlXPathEmpty, Focus);
+    XfnMapForKey2:
+      Result := MapForKey(Args[0], Args[1], Focus);
+    XfnRegexGroups:
+      Result := RegexGroupMap(ContextCleared(Evaluator));
+    XfnCharacterMap:
+      Result := CharacterMapFunction(Args[0]);
     XfnTypeAvailable:
       if High(Args) >= 0 then
       begin
@@ -4700,7 +4787,8 @@ begin
         groups, so the empty string }
       if ContextCleared(Evaluator) then
       begin
-        FEvaluator.ConvertSequence(Args[0], FIntegerType, 'regex-group()');
+        if not FC.Xslt40 then
+          FEvaluator.ConvertSequence(Args[0], FIntegerType, 'regex-group()');
         Result := LandrixXmlXPathStringItem('');
       end
       else
@@ -4747,6 +4835,8 @@ begin
         { nor the captured substrings of the instruction that needs it }
         SavedRegex := FRegexActive;
         FRegexActive := False;
+        SavedMode := FCurrentMode;
+        FCurrentMode := nil;
         SavedInFunction := FInFunction;
         FInFunction := False;
         SavedOutputUri := FOutputUri;
@@ -4766,6 +4856,7 @@ begin
           FEvaluator.CurrentNode := SavedNode;
           FCurrent := SavedCurrent;
           FRegexActive := SavedRegex;
+          FCurrentMode := SavedMode;
           FInFunction := SavedInFunction;
           FOutputUri := SavedOutputUri;
           FRule := SavedRule;
@@ -6557,6 +6648,7 @@ var
   SavedGroupActive, SavedRegexActive, SavedTemporary, SavedInFunction, SavedMerge, Memo: Boolean;
   SavedRule: TXsltRule;
   SavedTunnel: TSuppliedArray;
+  SavedMode: TXsltMode;
   Key: string;
   SavedOutputUri: TLandrixXmlUtf8;
 begin
@@ -6588,6 +6680,8 @@ begin
   FOutputUri := '';
   SavedTunnel := FTunnel;
   FTunnel := nil;
+  SavedMode := FCurrentMode;
+  FCurrentMode := nil;
   Start := Integer(FTrees.Count);
   FEvaluator.PushFrame(T.FrameSize);
   Converted := nil;
@@ -6642,6 +6736,7 @@ begin
     FInFunction := SavedInFunction;
     FOutputUri := SavedOutputUri;
     FTunnel := SavedTunnel;
+    FCurrentMode := SavedMode;
     Dec(FTemplateDepth);
   end;
 end;
@@ -6676,6 +6771,7 @@ end;
 function TRun.DefaultArgument(T: TXsltTemplate; Index: Integer;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
+  SavedMode: TXsltMode;
   P: TXsltInstr;
   SavedNode: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
@@ -6701,6 +6797,8 @@ begin
   FMergeActive := False;
   SavedRegexActive := FRegexActive;
   FRegexActive := False;
+  SavedMode := FCurrentMode;
+  FCurrentMode := nil;
   SavedRule := FRule;
   FRule := nil;
   SavedInFunction := FInFunction;
@@ -6719,6 +6817,7 @@ begin
     FGroupActive := SavedGroupActive;
     FMergeActive := SavedMerge;
     FRegexActive := SavedRegexActive;
+    FCurrentMode := SavedMode;
     FRule := SavedRule;
     FInFunction := SavedInFunction;
     FOutputUri := SavedOutputUri;
@@ -7221,10 +7320,13 @@ var
   F: TLandrixXmlXPathFocus;
   T: TLandrixXmlXPathTree;
   SavedParams: TSuppliedArray;
+  SavedMode: TXsltMode;
 begin
   Rule := nil;
   SavedRule := FRule;
   SavedParams := FRuleParams;
+  SavedMode := FCurrentMode;
+  FCurrentMode := Mode;
   try
     for I := 0 to Integer(Nodes.Count) - 1 do
     begin
@@ -7256,6 +7358,7 @@ begin
     end;
   finally
     FRule := SavedRule;
+    FCurrentMode := SavedMode;
     FRuleParams := SavedParams;
   end;
 end;
@@ -8042,6 +8145,36 @@ begin
     SetLength(Raw, N);
     for I := 0 to N - 1 do
       Raw[I] := LandrixXmlXPathEmpty;
+    if FRun.FC.Xslt40 then
+    begin
+      SetLength(RawEnds, N);
+      for I := 0 to N - 1 do
+        SetLength(RawEnds[I], FKeyCount);
+    end;
+  end;
+end;
+
+{ one value of the key K as it is compared: converted by data-type,
+  xs:untypedAtomic as xs:string, a string folded or as its collation key
+  (Text: the string itself, see FTexts) }
+procedure TSortKeys.Prepare(K: Integer; var It: TLandrixXmlXPathItem; out Text: TLandrixXmlUtf8);
+const
+  Strings = [xikString, xikAnyUri, xikNormalizedString .. xikENTITY];
+begin
+  Text := '';
+  if FDataType[K] = 2 then
+    It := FRun.FEvaluator.NumberOf(It)
+  else
+  begin
+    if (FDataType[K] = 1) or (It.Kind = xikUntypedAtomic) then
+      It := LandrixXmlXPathStringItem(FRun.FEvaluator.ItemString(It)).Items[0];
+    if FFolds[K] and (It.Kind in Strings) then
+      It := LandrixXmlXPathStringItem(LandrixXmlXPathFoldCase(FRun.FEvaluator.ItemString(It))).Items[0];
+  end;
+  if (FCollators[K] <> nil) and (It.Kind in Strings) then
+  begin
+    Text := FRun.FEvaluator.ItemString(It);
+    It := LandrixXmlXPathStringItem(FCollators[K].Key(Text)).Items[0];
   end;
 end;
 
@@ -8050,10 +8183,12 @@ end;
   evaluated with the focus F. }
 procedure TSortKeys.Evaluate(I: Integer; List: TObjectList; const F: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
+  SavedMode: TXsltMode;
   K, J: Integer;
   Key: TXsltSortKey;
   V: TLandrixXmlXPathSequence;
   S: TLandrixXmlUtf8;
+  It: TLandrixXmlXPathItem;
 begin
   for K := 0 to FKeyCount - 1 do
   begin
@@ -8061,12 +8196,20 @@ begin
     if Key.Select <> nil then
       V := FRun.Eval(Key.Where, Key.Select, F)
     else
-      V := FRun.TemporarySequence(Key.Body, F, Mode);
+    begin
+      SavedMode := FRun.FCurrentMode;
+      FRun.FCurrentMode := Mode;
+      try
+        V := FRun.TemporarySequence(Key.Body, F, Mode);
+      finally
+        FRun.FCurrentMode := SavedMode;
+      end;
+    end;
     V := FRun.FEvaluator.DataOf(V);
     { backwards compatible mode: the first value }
     if (V.Count > 1) and Key.Where.Backwards then
       V := FirstOf(V);
-    if V.Count > 1 then
+    if (V.Count > 1) and not FRun.FC.Xslt40 then
     begin
       if Key.MergeKey then
         FRun.Fail(Key.Where, 'XTTE1020', 'a merge key is more than one value');
@@ -8076,48 +8219,100 @@ begin
       casting of xs:untypedAtomic to xs:string (XSLT 3.0 15.6.2), whatever
       data-type says. Saxon difference: merge-key-string }
     if KeepRaw then
+    begin
       for J := 0 to Integer(V.Count) - 1 do
         if V.Items[J].Kind = xikUntypedAtomic then
           LandrixXmlXPathAppend(Raw[I],
             LandrixXmlXPathStringItem(FRun.FEvaluator.ItemString(V.Items[J])).Items[0])
         else
           LandrixXmlXPathAppend(Raw[I], V.Items[J]);
-    if FDataType[K] = 2 then
-    begin
-      { number(): NaN for none }
-      if V.Count = 0 then
-        V := LandrixXmlXPathStringItem('');
-      FKeys[K][I] := FRun.FEvaluator.NumberOf(V.Items[0]);
-      FEmpty[K][I] := False;
-    end
-    else if (V.Count = 0) and (FDataType[K] = 1) then
-    begin
-      { string(): the empty string for none }
-      FKeys[K][I] := LandrixXmlXPathStringItem('').Items[0];
-      FEmpty[K][I] := False;
-    end
-    else if V.Count = 0 then
-      FEmpty[K][I] := True
-    else
-    begin
-      FEmpty[K][I] := False;
-      if (FDataType[K] = 1) or (V.Items[0].Kind = xikUntypedAtomic) then
-        FKeys[K][I] := LandrixXmlXPathStringItem(FRun.FEvaluator.ItemString(V.Items[0])).Items[0]
-      else
-        FKeys[K][I] := V.Items[0];
-      if FFolds[K] and (FKeys[K][I].Kind in [xikString, xikAnyUri, xikNormalizedString .. xikENTITY]) then
-        FKeys[K][I] := LandrixXmlXPathStringItem(LandrixXmlXPathFoldCase(
-          FRun.FEvaluator.ItemString(FKeys[K][I]))).Items[0];
+      if RawEnds <> nil then
+        RawEnds[I][K] := Raw[I].Count;
     end;
-    if (FCollators[K] <> nil) and not FEmpty[K][I] and
-      (FKeys[K][I].Kind in [xikString, xikAnyUri, xikNormalizedString .. xikENTITY]) then
+    if (V.Count = 0) and (FDataType[K] <> 0) then
+      { number(): NaN for none; string(): the empty string }
+      V := LandrixXmlXPathStringItem('');
+    FEmpty[K][I] := V.Count = 0;
+    if FEmpty[K][I] then
+      Continue;
+    FKeys[K][I] := V.Items[0];
+    Prepare(K, FKeys[K][I], S);
+    if FTexts[K] <> nil then
+      FTexts[K][I] := S;
+    if V.Count > 1 then
     begin
-      S := FRun.FEvaluator.ItemString(FKeys[K][I]);
-      if FTexts[K] <> nil then
-        FTexts[K][I] := S;
-      FKeys[K][I] := LandrixXmlXPathStringItem(FCollators[K].Key(S)).Items[0];
+      { XSLT 4.0 13.1.2: compared value by value }
+      if FMore = nil then
+      begin
+        SetLength(FMore, FKeyCount);
+        SetLength(FMoreTexts, FKeyCount);
+      end;
+      if FMore[K] = nil then
+      begin
+        SetLength(FMore[K], Length(FEmpty[K]));
+        SetLength(FMoreTexts[K], Length(FEmpty[K]));
+      end;
+      for J := 1 to Integer(V.Count) - 1 do
+      begin
+        It := V.Items[J];
+        Prepare(K, It, S);
+        LandrixXmlXPathAppend(FMore[K][I], It);
+        LandrixXmlXPathAppend(FMoreTexts[K][I], LandrixXmlXPathStringItem(S).Items[0]);
+      end;
     end;
   end;
+end;
+
+{ two values of the key J, as Prepare leaves them }
+function TSortKeys.CompareItems(J: Integer; const A, B: TLandrixXmlXPathItem;
+  const TextA, TextB: TLandrixXmlUtf8): Integer;
+var
+  Instr: TXsltInstr;
+begin
+  Result := 0;
+  if (FCollators[J] <> nil) and (A.Kind = xikString) and (B.Kind = xikString) then
+  begin
+    Result := LandrixXmlCompareCollationKeys(A.Text, B.Text);
+    if (Result = 0) and (FTexts[J] <> nil) then
+      Result := FCollators[J].CompareCase(TextA, TextB);
+  end
+  else
+    try
+      Result := FRun.FEvaluator.SortCompare(A, B, FCaseOrder[J], FRun.FC.Xslt40);
+    except
+      on E: ELandrixXmlXPathError do
+      begin
+        Instr := Where;
+        if Instr = nil then
+          Instr := TXsltSortKey(FList[J]).Where;
+        if (E.XPathCode = 'XPTY0004') and (ErrorCode = 'XTTE2230') then
+          FRun.Fail(Instr, ErrorCode, 'merge keys that cannot be compared: ' +
+            System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
+        else if E.XPathCode = 'XPTY0004' then
+          FRun.Fail(Instr, ErrorCode, 'sort keys that cannot be compared: ' +
+            System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
+        else
+          FRun.Located(Instr, E);
+      end;
+    end;
+end;
+
+{ the values of the key J after the first ones, which are equal: the
+  sequence that ends first is less }
+function TSortKeys.CompareMore(J, A, B: Integer): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  I := 0;
+  while (Result = 0) and (I < FMore[J][A].Count) and (I < FMore[J][B].Count) do
+  begin
+    Result := CompareItems(J, FMore[J][A].Items[I], FMore[J][B].Items[I], FMoreTexts[J][A].Items[I].Text,
+      FMoreTexts[J][B].Items[I].Text);
+    Inc(I);
+  end;
+  if Result = 0 then
+    Result := FMore[J][A].Count - FMore[J][B].Count;
 end;
 
 { the items A and B by their keys: below zero, zero (all keys equal) or
@@ -8125,7 +8320,6 @@ end;
 function TSortKeys.Compare(A, B: Integer): Integer;
 var
   J: Integer;
-  Instr: TXsltInstr;
 begin
   Result := 0;
   for J := 0 to FKeyCount - 1 do
@@ -8136,31 +8330,15 @@ begin
       Result := -1
     else if FEmpty[J][B] then
       Result := 1
-    else if (FCollators[J] <> nil) and (FKeys[J][A].Kind = xikString) and (FKeys[J][B].Kind = xikString) then
-    begin
-      Result := LandrixXmlCompareCollationKeys(FKeys[J][A].Text, FKeys[J][B].Text);
-      if (Result = 0) and (FTexts[J] <> nil) then
-        Result := FCollators[J].CompareCase(FTexts[J][A], FTexts[J][B]);
-    end
     else
-      try
-        Result := FRun.FEvaluator.SortCompare(FKeys[J][A], FKeys[J][B], FCaseOrder[J]);
-      except
-        on E: ELandrixXmlXPathError do
-        begin
-          Instr := Where;
-          if Instr = nil then
-            Instr := TXsltSortKey(FList[J]).Where;
-          if (E.XPathCode = 'XPTY0004') and (ErrorCode = 'XTTE2230') then
-            FRun.Fail(Instr, ErrorCode, 'merge keys that cannot be compared: ' +
-              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
-          else if E.XPathCode = 'XPTY0004' then
-            FRun.Fail(Instr, ErrorCode, 'sort keys that cannot be compared: ' +
-              System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt))
-          else
-            FRun.Located(Instr, E);
-        end;
-      end;
+    begin
+      if FTexts[J] <> nil then
+        Result := CompareItems(J, FKeys[J][A], FKeys[J][B], FTexts[J][A], FTexts[J][B])
+      else
+        Result := CompareItems(J, FKeys[J][A], FKeys[J][B], '', '');
+      if (Result = 0) and (FMore <> nil) and (FMore[J] <> nil) then
+        Result := CompareMore(J, A, B);
+    end;
     if FDescending[J] then
       Result := -Result;
     if Result <> 0 then
@@ -8382,7 +8560,7 @@ var
   Items, Anchors, Uris, SavedKey: TLandrixXmlXPathSequence;
   { the merge source of each item; the first item of each input
     sequence and of each group (one more: the number of items) }
-  SourceOf, Starts, GroupStarts: TSortOrder;
+  SourceOf, Starts, GroupStarts, SavedEnds: TSortOrder;
   { per input sequence: sort-before-merge }
   Sorts: array of Boolean;
   Groups, SavedGroups: TSequenceArray;
@@ -8493,6 +8671,7 @@ begin
   SavedInstr := FMergeInstr;
   SavedGroups := FMergeGroups;
   SavedKey := FMergeKey;
+  SavedEnds := FMergeKeyEnds;
   SavedActive := FMergeActive;
   SavedLazy := FMergeLazyDepth;
   SavedDepth := FMergeDepth;
@@ -8609,6 +8788,8 @@ begin
         FMergeInstr := Instr;
         FMergeGroups := Groups;
         FMergeKey := Keys.Raw[First];
+        if FC.Xslt40 then
+          FMergeKeyEnds := Keys.RawEnds[First];
         FMergeActive := True;
         FMergeLazyDepth := FEvaluator.LazyDepth;
         FMergeDepth := FTemplateDepth;
@@ -8618,6 +8799,7 @@ begin
       FMergeInstr := SavedInstr;
       FMergeGroups := SavedGroups;
       FMergeKey := SavedKey;
+      FMergeKeyEnds := SavedEnds;
       FMergeActive := SavedActive;
       FMergeLazyDepth := SavedLazy;
       FMergeDepth := SavedDepth;
@@ -8675,6 +8857,7 @@ var
   Text, Found, Groups: TLandrixXmlCodePoints;
   Slots, Count, Position, I, J, Last, SavedLazy: Integer;
   SavedText, SavedGroups: TLandrixXmlCodePoints;
+  Names, SavedNames: TLandrixXmlUtf8Array;
   SavedActive: Boolean;
   Msg: string;
 
@@ -8705,8 +8888,18 @@ begin
   S := '';
   if V.Count = 1 then
     S := FEvaluator.ItemString(V.Items[0]);
-  Pattern := EvalAvt(Instr, Instr.RegexAvt, Focus);
   Flags := '';
+  if Instr.RegexAvt <> nil then
+    Pattern := EvalAvt(Instr, Instr.RegexAvt, Focus)
+  else
+    try
+      FEvaluator.RegexRecord40(Eval(Instr, Instr.Test, Focus), Pattern, Flags);
+    except
+      on E: ELandrixXmlXsltError do
+        raise;
+      on E: ELandrixXmlXPathError do
+        Located(Instr, E);
+    end;
   if Instr.FlagsAvt <> nil then
     Flags := EvalAvt(Instr, Instr.FlagsAvt, Focus);
   { a computed regex or flags that are invalid: XTDE1140 and XTDE1145 as
@@ -8714,7 +8907,10 @@ begin
     computed-attribute-codes }
   Regex := nil;
   try
-    Regex := FEvaluator.CompiledRegex(Pattern, Flags, False);
+    if FC.Xslt40 then
+      Regex := FEvaluator.CompiledRegex40(Pattern, Flags)
+    else
+      Regex := FEvaluator.CompiledRegex(Pattern, Flags, False);
   except
     on E: ELandrixXmlXPathError do
     begin
@@ -8729,6 +8925,9 @@ begin
 
   Found := Regex.Analyze(S, Text);
   Slots := 2 * (Regex.GroupCount + 1);
+  Names := nil;
+  if FC.Xslt40 then
+    Names := LandrixXmlXPathGroupNames(Regex);
   { the number of pieces: the matches and the substrings before, between
     and after them that are not empty }
   Count := 0;
@@ -8746,10 +8945,12 @@ begin
     Inc(Count);
   SavedText := FRegexText;
   SavedGroups := FRegexGroups;
+  SavedNames := FRegexNames;
   SavedActive := FRegexActive;
   SavedLazy := FRegexLazyDepth;
   try
     FRegexText := Text;
+    FRegexNames := Names;
     SetLength(Groups, Slots);
     Position := 0;
     Last := 0;
@@ -8774,6 +8975,7 @@ begin
   finally
     FRegexText := SavedText;
     FRegexGroups := SavedGroups;
+    FRegexNames := SavedNames;
     FRegexActive := SavedActive;
     FRegexLazyDepth := SavedLazy;
   end;
@@ -8829,8 +9031,19 @@ function TRun.RegexGroup(const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathS
 var
   V: TLandrixXmlXPathSequence;
   N: Int64;
+  G: Integer;
 begin
   Result := LandrixXmlXPathStringItem('');
+  if FC.Xslt40 and (Arg.Count = 1) and (Arg.Items[0].Kind = xikString) then
+  begin
+    { the name of a group }
+    if FRegexActive and (FEvaluator.LazyDepth = FRegexLazyDepth) and (Arg.Items[0].Text <> '') then
+      for G := 1 to Integer(High(FRegexNames)) do
+        if (FRegexNames[G] = Arg.Items[0].Text) and (FRegexGroups[2 * G] >= 0) then
+          Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(FRegexText, FRegexGroups[2 * G],
+            FRegexGroups[2 * G + 1]));
+    Exit;
+  end;
   V := FEvaluator.ConvertSequence(Arg, FIntegerType, 'regex-group()');
   if not FRegexActive or (FEvaluator.LazyDepth <> FRegexLazyDepth) or (V.Count = 0) then
     Exit;
@@ -8839,8 +9052,288 @@ begin
   if (V.Items[0].Payload <> nil) or (N < 0) or (N >= Length(FRegexGroups) div 2) or
     (FRegexGroups[2 * N] < 0) or (FRegexGroups[2 * N + 1] < 0) then
     Exit;
+  { a named group has no number (XSLT 4.0 17.2.2) }
+  if (FRegexNames <> nil) and (FRegexNames[N] <> '') then
+    Exit;
   Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(FRegexText, FRegexGroups[2 * N],
     FRegexGroups[2 * N + 1]));
+end;
+
+{ the Clark name of an xs:QName }
+function TRun.ItemClark(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+begin
+  Result := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr, ItemFocus(It, 1, 1)).Items[0]);
+  if Copy(Result, 1, 2) = '{}' then
+    Delete(Result, 1, 2);
+end;
+
+{ regex-groups() (XSLT 4.0 17.2.1): the group number, or its name if it has
+  one, -> an fn:captured-group-record, for the groups that took part }
+function TRun.RegexGroupMap(Cleared: Boolean): TLandrixXmlXPathSequence;
+var
+  Keys: TLandrixXmlXPathItems;
+  Values: TSequenceArray;
+  G, N: Integer;
+  Name: TLandrixXmlUtf8;
+begin
+  Keys := nil;
+  Values := nil;
+  N := 0;
+  if FRegexActive and not Cleared and (FEvaluator.LazyDepth = FRegexLazyDepth) then
+    for G := 0 to Integer(Length(FRegexGroups)) div 2 - 1 do
+      if FRegexGroups[2 * G] >= 0 then
+      begin
+        Name := '';
+        if FRegexNames <> nil then
+          Name := FRegexNames[G];
+        SetLength(Keys, N + 1);
+        SetLength(Values, N + 1);
+        if Name <> '' then
+          Keys[N] := LandrixXmlXPathStringItem(Name).Items[0]
+        else
+          Keys[N] := IntegerItem(G);
+        Values[N] := LandrixXmlXPathEmpty;
+        LandrixXmlXPathAppend(Values[N], FEvaluator.CapturedGroup40(LandrixXmlCodePointsToUtf8(FRegexText,
+          FRegexGroups[2 * G], FRegexGroups[2 * G + 1]), FRegexGroups[2 * G] + 1, G, Name));
+        Inc(N);
+      end;
+  Result := LandrixXmlXPathEmpty;
+  LandrixXmlXPathAppend(Result, LandrixXmlXPathMakeMap(Keys, Values, FEvaluator));
+end;
+
+{ character-map(name) (XSLT 4.0 26.1.7.1) }
+function TRun.CharacterMapFunction(const NameArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Maps: TXsltStringList;
+  Props: TXPathOutputProperties;
+  Keys: TLandrixXmlXPathItems;
+  Values: TSequenceArray;
+  I: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  Keys := nil;
+  Values := nil;
+  Maps := CallerPart(FEvaluator).CharacterMaps;
+  I := Maps.IndexOf(LandrixXmlUtf8ToKey(ItemClark(NameArg.Items[0])));
+  if I < 0 then
+    Exit;
+  Props := TXPathOutputProperties(Maps.Objects[I]);
+  SetLength(Keys, Length(Props.MapChars));
+  SetLength(Values, Length(Props.MapChars));
+  for I := 0 to Integer(Length(Keys)) - 1 do
+  begin
+    Keys[I] := LandrixXmlXPathStringItem(CharacterText(Props.MapChars[I])).Items[0];
+    Values[I] := LandrixXmlXPathStringItem(Props.MapStrings[I]);
+  end;
+  LandrixXmlXPathAppend(Result, LandrixXmlXPathMakeMap(Keys, Values, FEvaluator));
+end;
+
+{ the current merge key as an array (XSLT 4.0 15.5.2), a member for each
+  xsl:merge-key }
+function TRun.MergeKeyArray: TLandrixXmlXPathSequence;
+var
+  Members: TSequenceArray;
+  I, K: Integer;
+begin
+  Members := nil;
+  SetLength(Members, Length(FMergeKeyEnds));
+  K := 0;
+  for I := 0 to Integer(Length(Members)) - 1 do
+  begin
+    Members[I] := LandrixXmlXPathEmpty;
+    while K < FMergeKeyEnds[I] do
+    begin
+      LandrixXmlXPathAppend(Members[I], FMergeKey.Items[K]);
+      Inc(K);
+    end;
+  end;
+  Result := LandrixXmlXPathEmpty;
+  LandrixXmlXPathAppend(Result, LandrixXmlXPathMakeArray(Members, FEvaluator));
+end;
+
+{ apply-templates(select, options) (XSLT 4.0 6.6.4.1): what the instruction
+  gives with these params, tunnel-params and mode }
+function TRun.ApplyTemplatesFunction(const Select, Options: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  Mode: TXsltMode;
+  Part: TXsltCompiled;
+  Keys: TLandrixXmlXPathItems;
+  Values: TLandrixXmlXPathSequences;
+  Params, Tunnel, Saved: TSuppliedArray;
+  SavedCurrent: TLandrixXmlXPathSequence;
+  SavedNode: Integer;
+  SavedTemporary: Boolean;
+  S: TSequenceReceiver;
+  I, At: Integer;
+  Text: TLandrixXmlUtf8;
+
+  procedure Bad(const Why: string);
+  begin
+    raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'apply-templates(): ' + Why);
+  end;
+
+  { adds the entries of the map in V to Into, replacing those of the same
+    name }
+  procedure AddParams(const V: TLandrixXmlXPathSequence; var Into: TSuppliedArray; const Name: string);
+  var
+    Names: TLandrixXmlXPathItems;
+    Given: TLandrixXmlXPathSequences;
+    K, J, At: Integer;
+    Clark: TLandrixXmlUtf8;
+  begin
+    if (V.Count <> 1) or (V.Items[0].Kind <> xikMap) then
+      Bad(Name + ' is a map');
+    LandrixXmlXPathMapEntries(FEvaluator, V.Items[0], Names, Given);
+    for K := 0 to Integer(Length(Names)) - 1 do
+    begin
+      if Names[K].Kind <> xikQName then
+        Bad('the keys of ' + Name + ' are xs:QName values');
+      Clark := ItemClark(Names[K]);
+      At := Integer(Length(Into));
+      for J := 0 to Integer(Length(Into)) - 1 do
+        if Into[J].Name = Clark then
+          At := J;
+      if At = Length(Into) then
+        SetLength(Into, At + 1);
+      Into[At].Name := Clark;
+      Into[At].Value := Given[K];
+    end;
+  end;
+
+begin
+  Part := CallerPart(FEvaluator);
+  Mode := Part.FindMode('');
+  Params := nil;
+  Tunnel := Copy(FTunnel, 0, Length(FTunnel));
+  if Options.Count > 0 then
+  begin
+    LandrixXmlXPathMapEntries(FEvaluator, Options.Items[0], Keys, Values);
+    for I := 0 to Integer(Length(Keys)) - 1 do
+    begin
+      { an option in a namespace is ignored }
+      if Keys[I].Kind = xikQName then
+        Continue;
+      Text := FEvaluator.ItemString(Keys[I]);
+      if Text = 'params' then
+        AddParams(Values[I], Params, 'params')
+      else if Text = 'tunnel-params' then
+        AddParams(Values[I], Tunnel, 'tunnel-params')
+      else if Text <> 'mode' then
+        Bad('there is no option "' + LandrixXmlUtf8ToString(Text) + '"')
+      else if Values[I].Count <> 1 then
+        Bad('mode is one value')
+      else if Values[I].Items[0].Kind = xikQName then
+      begin
+        Text := ItemClark(Values[I].Items[0]);
+        Mode := Part.FindMode(Text);
+        { a mode of the stylesheet or package itself is declared and, in an
+          xsl:package, public or final; any other is accepted from a used
+          package as public or final }
+        if (Mode <> nil) and Part.Modes.Find(LandrixXmlUtf8ToKey(Text), At) then
+        begin
+          if not Mode.IsDeclared or Mode.IsPrivate or (Part.IsPackage and not Mode.IsPublic) then
+            Mode := nil;
+        end
+        else if not Part.InitialModes.Find(LandrixXmlUtf8ToKey(Text), At) then
+          Mode := nil;
+        if Mode = nil then
+          raise ELandrixXmlXPathError.CreateXPath('XTDE0565', 'apply-templates(): the mode ' +
+            LandrixXmlUtf8ToString(Text) + ' is not declared or private');
+      end
+      else
+      begin
+        Text := FEvaluator.ItemString(Values[I].Items[0]);
+        if Text = '#current' then
+        begin
+          if FCurrentMode <> nil then
+            Mode := FCurrentMode;
+        end
+        else if Text <> '#unnamed' then
+          Bad('mode is an xs:QName, "#current" or "#unnamed"');
+      end;
+    end;
+  end;
+  Saved := FTunnel;
+  FTunnel := Tunnel;
+  { the rest of the calling expression still needs its current(); the
+    result goes to the expression, not to the final output }
+  SavedNode := FEvaluator.CurrentNode;
+  SavedCurrent := FCurrent;
+  SavedTemporary := FTemporary;
+  FTemporary := True;
+  S := TSequenceReceiver.Create(Self);
+  try
+    ApplyTemplates(nil, Select, Mode, Params, S);
+    Result := S.Items;
+  finally
+    S.Free;
+    FTunnel := Saved;
+    FEvaluator.CurrentNode := SavedNode;
+    FCurrent := SavedCurrent;
+    FTemporary := SavedTemporary;
+  end;
+end;
+
+{ map-for-key(name, top) (XSLT 4.0 20.2.3): the values of the key with their
+  nodes in the document of the context node or inside top }
+function TRun.MapForKey(const NameArg, TopArg: TLandrixXmlXPathSequence;
+  const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  Uri, Local: TLandrixXmlUtf8;
+  K: TXsltKey;
+  Index: TKeyIndex;
+  Top: TLandrixXmlXPathSequence;
+  Keys: TLandrixXmlXPathItems;
+  Values: TSequenceArray;
+  Nodes: TLandrixXmlXPathSequence;
+  I, N, B, Root: Integer;
+  T: TLandrixXmlXPathTree;
+begin
+  XsltNameArgument(FEvaluator, NameArg, 'XTDE1260', 'map-for-key()', '', Uri, Local);
+  K := CallerPart(FEvaluator).FindKey(XsltClarkOf(Uri, Local));
+  if K = nil then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE1260', 'map-for-key(): there is no key ' +
+      LandrixXmlUtf8ToString(XsltClarkOf(Uri, Local)));
+  if K.Composite or K.IgnoreCase then
+    raise ELandrixXmlXPathError.CreateXPath('XTDE1262', 'map-for-key(): the key is composite or has a collation');
+  { key() finds the document and builds the index }
+  Top := TopArg;
+  if Top.Count = 0 then
+  begin
+    if Focus.Node < 0 then
+      raise ELandrixXmlXPathError.CreateXPath('XTDE1270', 'map-for-key(): the context item is no node');
+    KeyFunction([NameArg, LandrixXmlXPathStringItem('')], Focus);
+    Top := LandrixXmlXPathNodeItem(Focus.Node);
+  end
+  else
+    KeyFunction([NameArg, LandrixXmlXPathStringItem(''), Top], Focus);
+  Root := TreeNode(Top.Items[0].Node);
+  T := FEvaluator.TreeOfNode(Root, B);
+  Root := Root - B;
+  while T.Parent[Root] >= 0 do
+    Root := T.Parent[Root];
+  Root := Root + B;
+  if TopArg.Count = 0 then
+    Top := LandrixXmlXPathNodeItem(Root);
+  Index := TKeyIndex(KeyIndex(K, Root));
+  Keys := nil;
+  Values := nil;
+  SetLength(Keys, Index.Map.Count);
+  SetLength(Values, Index.Map.Count);
+  N := 0;
+  for I := 0 to Integer(Index.Map.Count) - 1 do
+  begin
+    Keys[N] := TKeyNodes(Index.Map.Objects[I]).Sample;
+    Nodes := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(Nodes, Keys[N]);
+    Values[N] := KeyFunction([NameArg, Nodes, Top], Focus);
+    if Values[N].Count > 0 then
+      Inc(N);
+  end;
+  SetLength(Keys, N);
+  SetLength(Values, N);
+  Result := LandrixXmlXPathEmpty;
+  LandrixXmlXPathAppend(Result, LandrixXmlXPathMakeMap(Keys, Values, FEvaluator));
 end;
 
 procedure TRun.DoForEach(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
@@ -11328,6 +11821,7 @@ end;
   pattern that may match them). }
 function TRun.KeyIndex(K: TXsltKey; Root: Integer): TObject;
 var
+  SavedMode: TXsltMode;
   Index: TKeyIndex;
   T: TLandrixXmlXPathTree;
   { the node looked at }
@@ -11356,6 +11850,11 @@ var
     begin
       Nodes := TKeyNodes.Create;
       Index.Map.AddObject(Value, Nodes);
+      if FC.Xslt40 and not K.Composite then
+        if Strings or (V.Items[J].Kind = xikUntypedAtomic) then
+          Nodes.Sample := LandrixXmlXPathStringItem(FEvaluator.ItemString(V.Items[J])).Items[0]
+        else
+          Nodes.Sample := V.Items[J];
     end;
     Nodes.Add(Node);
   end;
@@ -11392,6 +11891,8 @@ begin
   { the use expressions see no captured substrings of xsl:analyze-string }
   SavedRegex := FRegexActive;
   FRegexActive := False;
+  SavedMode := FCurrentMode;
+  FCurrentMode := nil;
   { nor a current template rule: xsl:next-match in the body of xsl:key is
     XTDE0560 (Saxon runs it. Saxon difference: key-rule) }
   SavedRule := FRule;
@@ -11505,6 +12006,7 @@ begin
     FEvaluator.CurrentNode := SavedNode;
     FCurrent := SavedCurrent;
     FRegexActive := SavedRegex;
+    FCurrentMode := SavedMode;
     FRule := SavedRule;
     FGroupActive := SavedGroupActive;
     FMergeActive := SavedMerge;
@@ -11514,6 +12016,7 @@ begin
   FEvaluator.CurrentNode := SavedNode;
   FCurrent := SavedCurrent;
   FRegexActive := SavedRegex;
+  FCurrentMode := SavedMode;
   FRule := SavedRule;
   FGroupActive := SavedGroupActive;
   FMergeActive := SavedMerge;
@@ -11856,6 +12359,7 @@ end;
   tree. }
 function TRun.AccumulatorValues(A: TXsltAccumulator; Root: Integer): TObject;
 var
+  SavedMode: TXsltMode;
   AT: TAccumulatorTree;
   V: TAccumulatorValues;
   T: TLandrixXmlXPathTree;
@@ -11968,6 +12472,8 @@ begin
     current group or merge group and no tunnel parameters in the rules }
   SavedRegex := FRegexActive;
   FRegexActive := False;
+  SavedMode := FCurrentMode;
+  FCurrentMode := nil;
   SavedRule := FRule;
   FRule := nil;
   SavedGroupActive := FGroupActive;
@@ -12071,6 +12577,7 @@ begin
     FEvaluator.CurrentNode := SavedNode;
     FCurrent := SavedCurrent;
     FRegexActive := SavedRegex;
+    FCurrentMode := SavedMode;
     FRule := SavedRule;
     FGroupActive := SavedGroupActive;
     FMergeActive := SavedMerge;
@@ -12404,7 +12911,6 @@ var
   procedure MergeGroups;
   var
     A, B, X, Y, Z, Clock: Integer;
-    Number: TLandrixXmlXPathItem;
     { the positions of the items of each group in the population, when the
       group changed, and when it was compared with all after it }
     Places: array of TSortOrder;
@@ -12487,14 +12993,9 @@ var
       A := 0;
     end;
     { the grouping key: the positions in the population }
-    Number := LandrixXmlXPathStringItem('').Items[0];
-    Number.Kind := xikInteger;
     for X := 0 to Count - 1 do
       for Z := 0 to Integer(Length(Places[X])) - 1 do
-      begin
-        Number.Bits := Int64(Places[X][Z]) + 1;
-        LandrixXmlXPathAppend(GroupKeys[X], Number);
-      end;
+        LandrixXmlXPathAppend(GroupKeys[X], IntegerItem(Places[X][Z] + 1));
   end;
 
 begin

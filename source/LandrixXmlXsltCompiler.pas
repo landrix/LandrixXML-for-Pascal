@@ -113,7 +113,17 @@ const
     Saxon difference: exsl-node-set-several) }
   XfnExslNodeSet = 38;
   XfnMsxslNodeSet = 39;
-  XfnFixedCount = 40;
+  { XSLT 4.0 only (see XsltFixedFunctionUri): apply-templates#1/#2,
+    map-for-key#1/#2, regex-groups#0, character-map#1,
+    current-merge-key-array#0 }
+  XfnApplyTemplates1 = 40;
+  XfnApplyTemplates2 = 41;
+  XfnMapForKey1 = 42;
+  XfnMapForKey2 = 43;
+  XfnRegexGroups = 44;
+  XfnCharacterMap = 45;
+  XfnCurrentMergeKeyArray = 46;
+  XfnFixedCount = 47;
   { then per static base URI (each module's URI, then those xml:base
     gives elements of the modules): doc#1, doc-available#1, document#1,
     document#2, unparsed-text#1/#2, unparsed-text-available#1/#2,
@@ -612,6 +622,8 @@ type
       declared-modes="no" a mode a template rule names that neither its
       xsl:mode nor an xsl:expose makes private }
     Eligible: Boolean;
+    { public or final in its package (xsl:package) }
+    IsPublic: Boolean;
     { while compiling: an xsl:mode declares the mode, and the visibility
       attribute of the declaration in force ('' none) }
     IsDeclared: Boolean;
@@ -866,6 +878,9 @@ type
     { the principal module is an xsl:package (XSLT 3.0 3.5): an initial
       mode must be eligible (TXsltMode.Eligible) }
     IsPackage: Boolean;
+    { XSLT 4.0: the character maps for character-map(), Clark name ->
+      TXPathOutputProperties (owned) with the composed mappings }
+    CharacterMaps: TXsltStringList;
     { Library packages (xsl:use-package): the compiled stylesheet is the
       top-level package and holds what all packages share (Globals,
       Templates, Rules, Expressions, the function table, ImportLow); each
@@ -1209,7 +1224,14 @@ const
     (Name: 'current-merge-group'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
     (Name: 'current-merge-key'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
     (Name: 'node-set'; Arity: 1; Flags: []; UseWhen: True),
-    (Name: 'node-set'; Arity: 1; Flags: []; UseWhen: True));
+    (Name: 'node-set'; Arity: 1; Flags: []; UseWhen: True),
+    (Name: 'apply-templates'; Arity: 1; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'apply-templates'; Arity: 2; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'map-for-key'; Arity: 1; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'map-for-key'; Arity: 2; Flags: [xffFocus]; UseWhen: False),
+    (Name: 'regex-groups'; Arity: 0; Flags: [xffVolatile]; UseWhen: False),
+    (Name: 'character-map'; Arity: 1; Flags: []; UseWhen: False),
+    (Name: 'current-merge-key-array'; Arity: 0; Flags: [xffVolatile]; UseWhen: False));
   { the XSLT functions of the part per static base URI, by index (XfnDoc
     ...) }
   XsltModuleFunctions: array[0..XfnPerModule - 1] of TXsltFunctionInfo = (
@@ -1230,9 +1252,13 @@ const
     (Name: 'json-doc'; Arity: 2; Flags: [xffVolatile]; UseWhen: True));
 
 { the namespace of the fixed function I }
-function XsltFixedFunctionUri(I: Integer): TLandrixXmlUtf8;
+{ the namespace of the fixed function I; those of XSLT 4.0 have an internal
+  one without it }
+function XsltFixedFunctionUri(I: Integer; Xslt40: Boolean): TLandrixXmlUtf8;
 begin
-  if I = XfnExslNodeSet then
+  if (I >= XfnApplyTemplates1) and not Xslt40 then
+    Result := XsltInternalNamespace
+  else if I = XfnExslNodeSet then
     Result := ExslCommonNamespace
   else if I = XfnMsxslNodeSet then
     Result := MsxslNamespace
@@ -1480,7 +1506,8 @@ type
 
 const
   { the attributes XSLT 4.0 adds to the elements of XSLT 3.0 }
-  XsltAttributes40: array[0..15] of TXsltAttributes40 = (
+  XsltAttributes40: array[0..16] of TXsltAttributes40 = (
+    (Element: xelAnalyzeString; Attributes: 'compiled-regex '),
     (Element: xelApplyTemplates; Attributes: 'separator '),
     (Element: xelForEach; Attributes: 'separator '),
     (Element: xelForEachGroup; Attributes: 'split-when merge-when '),
@@ -1756,6 +1783,8 @@ begin
   DecimalFormats := TXsltStringList.Create;
   DecimalFormats.CaseSensitive := True;
   DecimalFormats.AddObject('', TXPathDecimalFormat.Create);
+  CharacterMaps := TXsltStringList.Create;
+  CharacterMaps.CaseSensitive := True;
   Root := Self;
   Parts := TObjectList.Create;
   PartIndex := -1;
@@ -1793,6 +1822,9 @@ begin
   for I := 0 to Integer(DecimalFormats.Count) - 1 do
     DecimalFormats.Objects[I].Free;
   DecimalFormats.Free;
+  for I := 0 to Integer(CharacterMaps.Count) - 1 do
+    CharacterMaps.Objects[I].Free;
+  CharacterMaps.Free;
   Parts.Free;
   inherited Destroy;
 end;
@@ -4247,11 +4279,12 @@ end;
   (the parser knows those) }
 function XsltFunctionParams(const Name: string; Arity: Integer): TLandrixXmlXPathUserParams;
 const
-  Names: array[0..14] of string = ('key,key-name,key-value,top', 'document,uri-sequence,options',
+  Names: array[0..17] of string = ('key,key-name,key-value,top', 'document,uri-sequence,options',
     'regex-group,group', 'copy-of,input', 'snapshot,input', 'current-merge-group,source',
     'system-property,name', 'function-available,name,arity', 'element-available,name', 'type-available,name',
     'stream-available,uri', 'unparsed-entity-uri,entity-name,doc', 'unparsed-entity-public-id,entity-name,doc',
-    'accumulator-before,name', 'accumulator-after,name');
+    'accumulator-before,name', 'accumulator-after,name', 'apply-templates,select,options',
+    'map-for-key,key-name,top', 'character-map,name');
 var
   I, K, P: Integer;
   S: string;
@@ -6250,6 +6283,7 @@ begin
       P := TPackageComponent(Comps[I]);
       if P.Kind <> 'M' then
         Continue;
+      P.Mode.IsPublic := (P.Visibility = 'public') or (P.Visibility = 'final');
       if P.Mode.IsDeclared and ((P.Visibility = 'public') or (P.Visibility = 'final')) then
         P.Mode.Eligible := True
       else if not FDeclaredModes and (FRuleModes.IndexOf(LandrixXmlUtf8ToKey(P.Mode.Name)) >= 0) and
@@ -7811,20 +7845,34 @@ var
   C: Integer;
   HasMatching, HasNonMatching, HasFallbacks: Boolean;
   R: TLandrixXmlRegex;
+  Mode: TLandrixXmlRegexMode;
 begin
   Instr.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
-  Instr.RegexAvt := CompileAvt(M, E, ReqAttr(M, E, 'regex'), Scope);
+  if FXslt40 and Attr(M, E, 'compiled-regex', V) then
+  begin
+    { instead of regex and flags: an fn:compiled-regex-record }
+    Instr.Test := Compile(M, E, V, Scope);
+    if Attr(M, E, 'regex', V) or Attr(M, E, 'flags', V) then
+      Fail(M, E, 'XTSE1132', 'xsl:analyze-string has compiled-regex or regex and flags, not both');
+  end
+  else if FXslt40 and not Attr(M, E, 'regex', V) then
+    Fail(M, E, 'XTSE1132', 'xsl:analyze-string needs regex or compiled-regex')
+  else
+    Instr.RegexAvt := CompileAvt(M, E, ReqAttr(M, E, 'regex'), Scope);
   if Attr(M, E, 'flags', V) then
     Instr.FlagsAvt := CompileAvt(M, E, V, Scope);
   Flags := '';
-  if AvtLiteral(Instr.RegexAvt, Pattern) and ((Instr.FlagsAvt = nil) or AvtLiteral(Instr.FlagsAvt, Flags)) then
+  Mode := xrmXPath;
+  if FXslt40 then
+    Mode := xrmXPath40;
+  if (Instr.RegexAvt <> nil) and AvtLiteral(Instr.RegexAvt, Pattern) and ((Instr.FlagsAvt = nil) or AvtLiteral(Instr.FlagsAvt, Flags)) then
   begin
-    if not LandrixXmlRegexFlagsValid(Flags, xrmXPath) then
+    if not LandrixXmlRegexFlagsValid(Flags, Mode) then
       Fail(M, E, 'XTDE1145', 'invalid regular expression flags "' + LandrixXmlUtf8ToString(Flags) + '"');
     R := nil;
     try
       try
-        R := TLandrixXmlRegex.Create(Pattern, xrmXPath, Flags);
+        R := TLandrixXmlRegex.Create(Pattern, Mode, Flags);
       except
         on X: ELandrixXmlError do
           if X.Code = xecRegex then
@@ -8292,7 +8340,7 @@ begin
     if (I >= XfnCurrent) and (I < XfnFixedCount) then
       LookupOnly := not ((I >= XfnFormatDateTime2) and (I <= XfnFormatTime5) or (I = XfnGenerateId0) or
         (I = XfnGenerateId1) or (I = XfnFormatNumber2) or (I = XfnFormatNumber3) or
-        (I >= XfnCopyOf0) and (I <= XfnSnapshot1) or (I >= XfnExslNodeSet))
+        (I >= XfnCopyOf0) and (I <= XfnSnapshot1) or (I = XfnExslNodeSet) or (I = XfnMsxslNodeSet))
     else if (I >= XfnFixedCount) and (I < FAll.UserFunctionBase) and (FAll.FunctionModules[I] = FAll.EvaluateBlock) then
     begin
       K := (I - XfnFixedCount) mod XfnPerModule;
@@ -10232,7 +10280,7 @@ begin
   { nor a current merge group (XSLT 3.0 15.6) }
   if CallsFunction(Branch, 'current-merge-group') then
     Fail(M, E, 'XTSE3470', 'current-merge-group() in a pattern');
-  if CallsFunction(Branch, 'current-merge-key') then
+  if CallsFunction(Branch, 'current-merge-key') or CallsFunction(Branch, 'current-merge-key-array') then
     Fail(M, E, 'XTSE3500', 'current-merge-key() in a pattern');
   B := Branch;
   if StripSpace(B) = 'document-node()' then
@@ -10764,7 +10812,7 @@ begin
       Named := False;
       Listed := False;
       for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
-        if XsltFixedFunctionUri(I) = Uri then
+        if XsltFixedFunctionUri(I, FC.Xslt40) = Uri then
           Check(XsltFixedFunctions[I]);
       if Uri = LandrixXmlXPathFunctionNamespace then
         for I := Low(XsltModuleFunctions) to High(XsltModuleFunctions) do
@@ -12524,6 +12572,7 @@ var
   R: TMapRef;
   Map: TCharMap;
   Path, Done: TStringList;
+  Props: TXPathOutputProperties;
 
   procedure Check(Map: TCharMap; const Name: TLandrixXmlUtf8);
   var
@@ -12580,6 +12629,14 @@ begin
         ComposeMap(Map, R.Props);
     end;
   end;
+  { XSLT 4.0: for character-map() }
+  if FXslt40 then
+    for I := 0 to Integer(FCharMaps.Count) - 1 do
+    begin
+      Props := TXPathOutputProperties.Create;
+      FC.CharacterMaps.AddObject(FCharMaps[I], Props);
+      ComposeMap(TCharMap(FCharMaps.Objects[I]), Props);
+    end;
 end;
 
 { xsl:namespace-alias: #default for the default namespace (none: no
@@ -13455,7 +13512,7 @@ begin
     F := 0;
     Add(XsltInternalNamespace, 'global', 1, [], -1);
     for I := Low(XsltFixedFunctions) to High(XsltFixedFunctions) do
-      Add(XsltFixedFunctionUri(I), LandrixXmlStringToUtf8(XsltFixedFunctions[I].Name),
+      Add(XsltFixedFunctionUri(I, FXslt40), LandrixXmlStringToUtf8(XsltFixedFunctions[I].Name),
         XsltFixedFunctions[I].Arity, XsltFixedFunctions[I].Flags, -1);
     SetLength(FAll.ModuleUris, Blocks);
     SetLength(FAll.ModuleParts, Blocks);
