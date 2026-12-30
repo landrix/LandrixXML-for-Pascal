@@ -426,7 +426,9 @@ type
     { regular expressions }
     xfnRegex,
     { CSV }
-    xfnParseCsv, xfnCsvDoc, xfnCsvToXml
+    xfnParseCsv, xfnCsvDoc, xfnCsvToXml,
+    { elements as maps }
+    xfnElementToMapPlan, xfnElementToMap, xfnElementFromMap
   );
 
   { A parameter of a user function, for keyword arguments (XPath 4.0,
@@ -1289,7 +1291,10 @@ const
     (Name: 'regex'; Xs: False),
     (Name: 'parse-csv'; Xs: False),
     (Name: 'csv-doc'; Xs: False),
-    (Name: 'csv-to-xml'; Xs: False)
+    (Name: 'csv-to-xml'; Xs: False),
+    (Name: 'element-to-map-plan'; Xs: False),
+    (Name: 'element-to-map'; Xs: False),
+    (Name: 'map-to-element'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -6304,7 +6309,7 @@ function StaticContextFunction40(Id: TLandrixXmlXPathFunctionId): Boolean;
 begin
   case Id of
     xfnSubstringBeforeLast, xfnSubstringAfterLast, xfnCollation, xfnCollationAvailable, xfnParseQName,
-    xfnSchemaType, xfnCsvToXml: Result := True;
+    xfnSchemaType, xfnCsvToXml, xfnElementFromMap: Result := True;
   else
     Result := False;
   end;

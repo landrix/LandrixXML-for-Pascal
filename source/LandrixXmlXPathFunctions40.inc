@@ -1252,6 +1252,8 @@ begin
       Output := Regex40(Args[0].Items[0].Text, Args[1]);
     xfnParseCsv .. xfnCsvToXml:
       Output := CallCsvFunction40(Id, Args);
+    xfnElementToMapPlan .. xfnElementFromMap:
+      Output := CallElementMapFunction40(Id, Args);
   else
     Output := CallValueFunction40(Id, Args);
   end;

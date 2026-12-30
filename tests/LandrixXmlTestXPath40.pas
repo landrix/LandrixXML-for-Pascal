@@ -1934,6 +1934,156 @@ begin
     'build-uri(parse-uri("https://u@h:1/a%2Fb/?c=%26&d=1+2#e"))', 'https://u@h:1/a%2Fb/?c=%26&d=1%202#e']);
 end;
 
+{ fn:element-to-map-plan and fn:element-to-map; ` in an expression is a
+  quotation mark inside a string }
+procedure TestElementToMap;
+
+  function Json(const Expr: string): string;
+  begin
+    Result := Run(StringReplace('serialize(' + Expr + ', { "method": "json" })', '`', '""', [rfReplaceAll]),
+      xppXPath40);
+  end;
+
+  procedure Map(const Expected, Xml, Options: string);
+  begin
+    CheckEqualsStr(Expected, Json('element-to-map(parse-xml("' + Xml + '"), ' + Options + ')'), Xml + ' ' + Options);
+  end;
+
+  procedure Plan(const Expected, Xml: string);
+  begin
+    CheckEqualsStr(Expected, Json('element-to-map-plan(("' + Xml + '") ! parse-xml(.))'), 'plan ' + Xml);
+  end;
+
+begin
+  { a layout for each kind of content }
+  Map('{"a":""}', '<a/>', '{}');
+  Map('{"a":{"@x":1,"@y":"b"}}', '<a x=`1` y=`b`/>', '()');
+  Map('{"a":"x"}', '<a>x</a>', '{}');
+  Map('{"a":{"@x":true,"#content":1.5}}', '<a x=`true`>1.5</a>', '{}');
+  Map('{"a":[1,2]}', '<a><b>1</b> <b>2</b></a>', '{}');
+  Map('{"a":{"@x":1,"b":[1,2]}}', '<a x=`1`><b>1</b><b>2</b></a>', '{}');
+  Map('{"a":{"b":"","c":{"d":"x"}}}', '<a><b/><c><d>x</d></c></a>', '{}');
+  Map('{"a":[{"@x":1},{"b":1},{"c":2},{"b":3}]}', '<a x=`1`><b>1</b><c>2</c><b>3</b></a>', '{}');
+  Map('{"p":["a ",{"i":"b"}," ",{"#comment":"c"},{"#processing-instruction":{"#target":"t","#data":"d"}}]}',
+    '<p>a <i>b</i> <!--c--><?t d?></p>', '{}');
+  { values that look like numbers }
+  Map('{"a":["007",-1,"1.5.2","1e999","NaN",""]}',
+    '<a><b>007</b><b>-1</b><b>1.5.2</b><b>1e999</b><b>NaN</b><b/></a>', '{}');
+  Map('{"a":123456789012345678901234567890}', '<a>123456789012345678901234567890</a>', '{}');
+  { names }
+  Map('{"Q{urn:a}a":{"@Q{urn:p}y":1,"@xml:lang":"de","b":"","Q{}c":""}}',
+    '<a xmlns=`urn:a` xmlns:p=`urn:p` p:y=`1` xml:lang=`de`><b/><c xmlns=``/></a>', '{}');
+  Map('{"p:a":{"@p:y":1,"b":""}}', '<p:a xmlns:p=`urn:p` p:y=`1`><b/></p:a>', '{ "name-format": "lexical" }');
+  Map('{"a":{"@y":1,"b":""}}', '<p:a xmlns:p=`urn:p` p:y=`1`><b/></p:a>', '{ "name-format": "local" }');
+  Map('{"a":{"b":["x","y"]}}', '<a xmlns:p=`urn:p`><b>x</b><p:b>y</p:b></a>', '{ "name-format": "local" }');
+  Map('{"a b":{"":1}}', '<a_x0020_b><_x_>1</_x_></a_x0020_b>', '{ "escape-names": true() }');
+  { the marker is @ where an attribute and a child have the same name }
+  Map('{"a":{"x":1,"b":{"@c":2,"c":3}}}', '<a x=`1`><b c=`2`><c>3</c></b></a>', '{ "attribute-marker": "" }');
+  Map('{"a":{"v":1,"#v":2}}', '<a v=`1`>2</a>', '{ "attribute-marker": "", "content-key": "v" }');
+  { plans }
+  Plan('{"a":{"layout":"list","child":"b"},"b":{"layout":"simple-plus","type":"integer"},' +
+    '"@x":{"type":"string"}}', '<a><b x=`y`>1</b><b>2</b></a>');
+  Plan('{"a":{"layout":"record"},"b":{"layout":"simple","type":"decimal"}}',
+    '<a><b>1</b></a>", "<a><b>2.5</b></a>');
+  Plan('{"a":{"layout":"mixed"}}',
+    '<a xmlns:x=`http://www.w3.org/2001/XMLSchema-instance` x:nil=`true`/>');
+  Map('{"a":["1","2"]}', '<a><b>1</b><b>2</b></a>', '{ "plan": { "b": { "layout": "simple", "type": "string" } } }');
+  Map('{"a":{"@x":1}}', '<a x=`1`> </a>', '{ "plan": { "a": { "layout": "list-plus", "child": "b" } } }');
+  Map('{"a":{"b":1}}', '<a x=`1`><b>1</b><c/></a>',
+    '{ "plan": { "@x": { "type": "skip" }, "c": { "layout": "deep-skip" } } }');
+  Map('{"a":{"b":"<b>1<i\/><\/b>","c":["t",{"i":[]}]}}', '<a><b>1<i/></b><c>t<i/></c></a>',
+    '{ "plan": { "b": { "layout": "xml" }, "a": { "layout": "record" }, "*": { "layout": "mixed" } } }');
+  { a name in no namespace has no braces in a plan }
+  Map('{"a":{"b":1}}', '<a><b>1</b></a>', '{ "plan": { "Q{}b": { "layout": "deep-skip" } } }');
+  Map('{"a":["x",{"b":[]}]}', '<a>x<b/></a>', '{ "plan": { "a": { "layout": "simple" }, "*": { "layout": "mixed" } } }');
+  Map('{"a":"x"}', '<a>x</a>', '{ "liberal": true(), "plan": { "a": { "layout": "simple", "type": "integer" } } }');
+  CheckCases([
+    'string(count(element-to-map(())))', '0',
+    'string(map:size(element-to-map-plan(())))', '0',
+    'element-to-map(parse-xml("<a>x<b/></a>"), { "plan": { "a": { "layout": "simple" } } })', 'error FOJS0008',
+    'element-to-map(parse-xml("<a>x</a>"), { "plan": { "a": { "layout": "list", "child": "b" } } })', 'error FOJS0008',
+    'element-to-map(parse-xml("<a><b/></a>"), { "plan": { "b": { "layout": "error" }, "a": { "layout": "record" } } })',
+      'error FOJS0008',
+    'element-to-map(parse-xml("<a>x</a>"), { "plan": { "a": { "layout": "simple", "type": "integer" } } })',
+      'error FOJS0010',
+    'element-to-map(parse-xml("<a/>"), { "plan": { "b": { "layout": "list" } } })', 'error XPTY0004',
+    'element-to-map(parse-xml("<a/>"), { "plan": { "b": { "layout": "none" } } })', 'error XPTY0004',
+    'element-to-map(parse-xml("<a/>"), { "plan": { "b": { "layout": "list", "child": { "layout": "simple" } } } })',
+      'error XPTY0004',
+    'element-to-map(parse-xml("<a/>"), { "other": 1 })', 'error XPTY0004',
+    'element-to-map(parse-xml-fragment("<a/><b/>"))', 'error XPTY0004',
+    'element-to-map-plan(1)', 'error XPTY0004',
+    'string(element-to-map-plan(parse-xml("<a x=""1""/>"))?a instance of fn:element-conversion-plan-record)', 'true',
+    'string(element-to-map(parse-xml("<a>1</a>"))?a instance of xs:integer)', 'true',
+    'string(element-to-map(parse-xml("<a>x</a>"))?a instance of xs:untypedAtomic)', 'true']);
+end;
+
+{ fn:map-to-element }
+procedure TestMapToElement;
+
+  procedure Element(const Expected, Map, Options: string);
+  begin
+    CheckEqualsStr(Expected, Run('serialize(map-to-element(' + Map + ', ' + Options + '))', xppXPath40),
+      Map + ' ' + Options);
+  end;
+
+  { there and back }
+  procedure Same(const Xml, Options: string);
+  begin
+    CheckEqualsStr('true', Run('let $e := parse-xml("' + StringReplace(Xml, '`', '""', [rfReplaceAll]) +
+      '")/*, $o := ' + Options + ' return string(deep-equal(map-to-element(element-to-map($e, $o), $o), $e))',
+      xppXPath40), Xml + ' ' + Options);
+  end;
+
+begin
+  Element('<a>x</a>', '{ "a": "x" }', '{}');
+  Element('<a/>', '{ "a": () }', '()');
+  Element('<a x="1" y="&lt;">true</a>', '{ "a": { "#content": true(), "@x": 1, "@y": "<" } }', '{}');
+  Element('<a><b>1</b><b>2</b><c><d/></c></a>', '{ "a": { "b": [1, 2], "c": { "d": "" } } }', '{}');
+  Element('<a x="1">s<b/><!--c--><?t d?></a>', '{ "a": [{ "@x": 1 }, "s", { "b": () }, { "#comment": "c" }, ' +
+    '{ "#processing-instruction": { "#target": "t", "#data": " d" } }] }', '{}');
+  { an array with a comment is one element, not several }
+  Element('<a><b><!--c--></b></a>', '{ "a": { "b": [{ "#comment": "c" }] } }', '{}');
+  Element('<a><b>1</b><b>2</b></a>', '{ "a": [1, 2] }',
+    '{ "plan": { "a": { "layout": "list", "child": "b" } } }');
+  Element('<r><a>1</a><b><c>2</c></b></r>', '{ "r": parse-json("{""a"":1,""b"":{""c"":2}}") }', '{}');
+  { namespaces: each declared once, xmlns="" where it is needed }
+  Element('<a xmlns="urn:a"><b/><c xmlns=""><d xmlns="urn:a"/></c></a>',
+    '{ "Q{urn:a}a": { "b": "", "Q{}c": { "Q{urn:a}d": "" } } }', '{}');
+  Element('<a xmlns:ns0="urn:p" ns0:x="1"><b ns0:x="2" xml:lang="de"/></a>',
+    '{ "a": { "@Q{urn:p}x": 1, "b": { "@Q{urn:p}x": 2, "@xml:lang": "de" } } }', '{}');
+  Element('<fn:a xmlns:fn="http://www.w3.org/2005/xpath-functions" fn:x="1"/>', '{ "fn:a": { "@fn:x": 1 } }', '{}');
+  Element('<a xmlns="urn:a"><b xmlns=""><i/></b></a>', '{ "Q{urn:a}a": { "b": "<b><i/></b>" } }',
+    '{ "plan": { "Q{urn:a}b": { "layout": "xml" } } }');
+  Element('<a xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>', '{ "a": #fn:null }', '{}');
+  Element('<a_x0020_b _x0031_="x"/>', '{ "a b": { "@1": "x" } }', '{ "escape-names": true() }');
+  Element('<sales><_x0032_025>42</_x0032_025></sales>', '{ "sales": { 2025: 42 } }', '{ "escape-names": true() }');
+  { a character XML does not have becomes U+FFFD }
+  CheckEqualsStr('65533', Run('string(string-to-codepoints(map-to-element({ "a": "' + #1 + '" })))', xppXPath40),
+    'U+0001');
+  Same('<a x=`1`><b>2</b><b>3</b></a>', '{}');
+  Same('<p xmlns=`urn:a` xmlns:p=`urn:p` p:x=`1`>a<p:b>b</p:b><!--c--><?t d?><c xmlns=``/></p>', '{}');
+  Same('<a v=`1`>t</a>', '{ "attribute-marker": "", "content-key": "v" }');
+  Same('<a_x0020_b c_x003A_d=`1`/>', '{ "escape-names": true() }');
+  CheckCases([
+    'string(count(map-to-element(())))', '0',
+    'string(map-to-element({ "a": 1 }) is map-to-element({ "a": 1 }))', 'false',
+    'string(map-to-element#1({ "a": 1 }))', '1',
+    'string(empty(map-to-element({ "a": 1 })/..))', 'true',
+    'map-to-element({ "a": 1, "b": 2 })', 'error FOJS0009',
+    'map-to-element({ "a b": 1 })', 'error FOJS0009',
+    'map-to-element({ 1: 1 })', 'error FOJS0009',
+    'map-to-element({ "none:a": 1 })', 'error FOJS0009',
+    'map-to-element({ "a": (1, 2) })', 'error FOJS0009',
+    'map-to-element({ "a": ["x", "y"] })', 'error FOJS0009',
+    'map-to-element({ "a": { "@x": 1, "@Q{}x": 2 } })', 'error FOJS0009',
+    'map-to-element({ "a": { "@xmlns": 1 } })', 'error FOJS0009',
+    'map-to-element({ "a": [{ "#comment": "a--b" }] })', 'error FOJS0009',
+    'map-to-element({ "a": "<b>" }, { "plan": { "a": { "layout": "xml" } } })', 'error FOJS0009',
+    'map-to-element({ "a": "x" }, { "plan": { "a": { "layout": "list" } } })', 'error XPTY0004',
+    'map-to-element(fold-left(1 to 1000, { "a": "x" }, fn($m, $i) { { "a": $m } }))', 'error FOER0000']);
+end;
+
 { fn:parse-csv, fn:csv-to-xml and fn:csv-doc, and the method csv of
   fn:serialize. "|" in a text is a line feed. }
 procedure TestCsv40;
@@ -3102,6 +3252,8 @@ begin
   RegisterTest('XPath40.Uris', TestUris40);
   RegisterTest('XPath40.Hash', TestHash40);
   RegisterTest('XPath40.Csv', TestCsv40);
+  RegisterTest('XPath40.ElementToMap', TestElementToMap);
+  RegisterTest('XPath40.MapToElement', TestMapToElement);
   RegisterTest('XPath40.Regex', TestRegex40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
   RegisterTest('XPath40.RecordTypes', TestRecordTypes);

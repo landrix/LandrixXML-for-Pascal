@@ -21,7 +21,7 @@
   catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }
 
 const
-  SignatureCount = 430;
+  SignatureCount = 433;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -887,10 +887,17 @@ const
     (Id: xfnCsvDoc; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 626;
       ResultType: 'fn:parsed-csv-structure-record?'; Properties: [xfpContextDependent]),
     (Id: xfnCsvToXml; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 628;
-      ResultType: 'document-node(fn:csv)?'; Properties: [xfpNondeterministic, xfpContextDependent])
+      ResultType: 'document-node(fn:csv)?'; Properties: [xfpNondeterministic, xfpContextDependent]),
+    (Id: xfnElementToMapPlan; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 630;
+      ResultType: 'map( xs:string, ( fn:element-conversion-plan-record | fn:attribute-conversion-plan-record ) )';
+      Properties: []),
+    (Id: xfnElementToMap; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 631;
+      ResultType: 'map(xs:string, item()?)?'; Properties: []),
+    (Id: xfnElementFromMap; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 633;
+      ResultType: 'element()?'; Properties: [xfpNondeterministic, xfpContextDependent])
   );
 
-  SignatureParamCount = 630;
+  SignatureParamCount = 635;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1532,6 +1539,11 @@ const
     (Name: 'source'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
     (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'input'; SequenceType: '(document-node() | element())*'; ContextDefault: False),
+    (Name: 'element'; SequenceType: '(document-node(*) | element())?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'map'; SequenceType: 'map(*)?'; ContextDefault: False),
     (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False)
   );
 
@@ -1552,5 +1564,6 @@ const
     354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372,
     373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
     392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410,
-    411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429
+    411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429,
+    430, 431, 432
   );

@@ -1000,6 +1000,9 @@ type
     function CallCsvFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     function SerializeCsv40(const Values: TLandrixXmlXPathSequence; AProps: TObject): TLandrixXmlUtf8;
+    { LandrixXmlXPathFunctions40g.inc }
+    function CallElementMapFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -9698,7 +9701,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnCsvToXml:
+    xfnIdentity .. xfnElementFromMap:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -11540,7 +11543,8 @@ begin
   { the static context of the reference: its namespaces, its functions
     (function-lookup), its base URI, that it is not trusted, for a document
     of an XSLT host also its package (which strips white space) }
-  if (Id = xfnXsQName) or (Id = xfnParseQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) or
+  if (Id = xfnXsQName) or (Id = xfnParseQName) or (Id = xfnElementFromMap) or (Id = xfnFunctionLookup) or
+    (Arity >= MaxCachedArity) or
     Assigned(FOnHostDocument) and ((Id = xfnDoc) or (Id = xfnDocAvailable)) or Sandboxed then
   begin
     Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, FExpr.IgnoreCase, Ref);
@@ -11952,6 +11956,8 @@ end;
 {$I LandrixXmlXPathCoerce.inc}
 
 {$I LandrixXmlXPathFunctions40f.inc}
+
+{$I LandrixXmlXPathFunctions40g.inc}
 
 function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
 begin

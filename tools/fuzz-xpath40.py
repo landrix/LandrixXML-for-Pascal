@@ -538,7 +538,10 @@ OPTIONS = ["{}", "{ 'method': 'json', 'indent': true() }", "{ 'method': 'adaptiv
            "{ 'debug': true() }", "{ 'collation': 'x' }", "{ 'whitespace': 'normalize' }", "{ 'a': 1 }",
            "{ 'header': true(), 'trim-whitespace': true() }", "{ 'separator': ';', 'select-columns': (2, 0, 1) }",
            "{ 'comment-marker': '#', 'trim-rows': true(), 'header': ('a', '', 'b') }",
-           "{ 'method': 'csv', 'csv-header': true() }"]
+           "{ 'method': 'csv', 'csv-header': true() }",
+           "{ 'name-format': 'lexical', 'escape-names': true(), 'attribute-marker': '' }",
+           "{ 'plan': { 'a': { 'layout': 'list', 'child': 'b' }, '*': { 'layout': 'mixed' } } }",
+           "{ 'plan': { 'a': { 'layout': 'xml' }, '@b': { 'type': 'string' } }, 'liberal': true() }"]
 
 
 class Gen40(base.Gen):

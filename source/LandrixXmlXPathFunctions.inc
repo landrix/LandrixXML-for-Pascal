@@ -1645,12 +1645,12 @@ end;
 { Copies the nodes First to Last of Source into Target (being built):
   siblings in document order, each with its whole subtree (an element's
   attributes are copied with it). InScope: an element at the top gets
-  every namespace in scope (but xml), not only its own declarations; a
-  declaration below the top that its parent has in scope already is left
+  every namespace in scope (but xml), not only its own declarations, and
+  with Undeclare xmlns="" too; a declaration below the top that its parent has in scope already is left
   out (as Saxon writes a copy). Iterative; Ends holds the last node of
   each open element. }
 procedure CopyNodes(Source: TLandrixXmlXPathTree; First, Last: Integer; Target: TLandrixXmlXPathTree;
-  InScope: Boolean);
+  InScope: Boolean; Undeclare: Boolean = False);
 var
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Ends: array of Integer;
@@ -1685,6 +1685,8 @@ begin
           Target.BuildStartElement(Source.NamespaceUriUtf8(I), Source.PrefixUtf8(I), Source.LocalNameUtf8(I));
           if InScope and (Depth = 0) then
           begin
+            if Undeclare then
+              Target.BuildNamespace('', '');
             Source.InScopeNamespacesUtf8(I, Prefixes, Uris);
             for K := 0 to Integer(Length(Prefixes)) - 1 do
               if (Prefixes[K] <> 'xml') and (Uris[K] <> '') then

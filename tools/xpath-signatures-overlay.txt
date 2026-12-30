@@ -144,6 +144,9 @@ props	array:sort#3	context-dependent;higher-order
 # format-number#2 uses the unnamed decimal format of the static context
 props	fn:distinct-values#2	nondeterministic-wrt-ordering;context-dependent
 props	fn:format-number#2	context-dependent
+# a new node for each call, prefixes of the static context (the catalog
+# does not say so)
+props	fn:map-to-element#2	nondeterministic;context-dependent
 
 # not a catalog error: random-number-generator() and an empty seed take
 # current-dateTime() as the seed here, and a seed without a time zone

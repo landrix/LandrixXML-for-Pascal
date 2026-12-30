@@ -688,8 +688,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-28,588 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (93.6 %). What is not
+29,017 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (95.0 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -708,7 +708,7 @@ named here behaves as in `xppSaxon`.
 | Namespaces | `declare namespace p = "...";` and `declare default element namespace "...";` (also `"##any"`) before the expression |
 | Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
 
-New functions (94):
+New functions (97):
 
 - **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
   `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
@@ -732,6 +732,9 @@ New functions (94):
   `build-uri`, `decode-from-uri`, `unparsed-binary`, `message`,
   `system-properties`, `function-annotations`
 - **CSV:** `parse-csv`, `csv-doc`, `csv-to-xml`
+- **Elements as maps:** `element-to-map-plan`, `element-to-map`,
+  `map-to-element` (nodes are untyped here, so the rules for elements
+  validated by a schema never apply)
 - **Arrays:** `array:empty`, `array:foot`, `array:trunk`, `array:slice`,
   `array:build`, `array:items`, `array:split`, `array:index-where`,
   `array:index-of`, `array:sort-by`, `array:sort-with`
@@ -744,8 +747,8 @@ New functions (94):
   XPST0003.
 - Node constructors and a node test in braces (XPST0003).
 - As XPST0017 the other new functions, for example `update`,
-  `element-to-map`, `parse-html`, `invisible-xml`, `graphemes`,
-  `civil-timezone`, `array:members` and `array:of-members`, and
+  `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
+  `array:members` and `array:of-members`, and
   `collection` with options.
 - Labeled record types of the caller's own (a stylesheet can declare them,
   see [XSLT 4.0](#xslt-40-experimental)).
@@ -3296,7 +3299,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
   experimental: see [XPath 4.0](#xpath-40-experimental). Its test suite is
   that of the [QT4 community group](https://github.com/qt4cg/qt4tests),
-  with a baseline too (28,588 of 30,559 applicable cases pass).
+  with a baseline too (29,017 of 30,559 applicable cases pass).
   `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
