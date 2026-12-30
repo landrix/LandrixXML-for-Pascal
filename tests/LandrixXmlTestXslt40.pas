@@ -38,10 +38,9 @@ begin
   Result := LandrixXmlStringToUtf8(S);
 end;
 
-{ The result of the stylesheet with these declarations on Source, as UTF-8
-  without an XML declaration, or 'error CODE'; 'unsupported' for
-  xecUnsupported. }
-function RunSheet(const Declarations, Source, Version: string; Xslt40: Boolean): string;
+{ The result of the stylesheet Text on Source, as UTF-8 without an XML
+  declaration, or 'error CODE'; 'unsupported' for xecUnsupported. }
+function RunText(const Text, Source: string; Xslt40: Boolean): string;
 var
   Sheet: TLandrixXmlXsltStylesheet;
   Transformer: TLandrixXmlXsltTransformer;
@@ -54,7 +53,7 @@ begin
     try
       Tree.LoadFromUtf8(U(Source));
       Sheet.Xslt40 := Xslt40;
-      Sheet.LoadFromUtf8(U(Prolog + Version + '">' + Declarations + '</xsl:stylesheet>'), U('urn:test:sheet'));
+      Sheet.LoadFromUtf8(U(Text), U('urn:test:sheet'));
       Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
       Transformer.SetOutputProperty(U('omit-xml-declaration'), U('yes'));
       Result := LandrixXmlUtf8ToString(Transformer.TransformToUtf8(Tree));
@@ -70,6 +69,12 @@ begin
     Sheet.Free;
     Tree.Free;
   end;
+end;
+
+{ RunText for a stylesheet with these declarations }
+function RunSheet(const Declarations, Source, Version: string; Xslt40: Boolean): string;
+begin
+  Result := RunText(Prolog + Version + '">' + Declarations + '</xsl:stylesheet>', Source, Xslt40);
 end;
 
 function Run40(const Declarations, Source: string): string;
@@ -589,8 +594,153 @@ begin
     '<xsl:note/><xsl:param name="p"/><xsl:value-of select="$p"/></xsl:template>', '<a/>'), 'xsl:note elsewhere');
 end;
 
+procedure TestGroups;
+
+  function Groups(const Select, Attributes: string): string;
+  begin
+    Result := Run40('<xsl:template match="/"><r><xsl:for-each-group select="' + Select + '" ' + Attributes +
+      '>(<xsl:value-of select="current-group()"/>)</xsl:for-each-group></r></xsl:template>', '<a/>');
+  end;
+
+  function Kept(const Body: string): string;
+  begin
+    Result := Run40('<xsl:template match="/">' + Body + '</xsl:template>', '<a><b>1</b><b>2</b></a>');
+  end;
+
+const
+  Distinct = 'merge-when="not($group-a = $group-b)"';
+begin
+  CheckEqualsStr('<r>(1 2 3)(4 5 6)(7)</r>', Groups('1 to 7', 'split-when="count($group) = 3"'), 'split-when');
+  CheckEqualsStr('<r>(1 2)(5 6 7)(10)</r>', Groups('1, 2, 5, 6, 7, 10', 'split-when="$next ne foot($group) + 1"'),
+    'split-when with $next');
+  CheckEqualsStr('<r>(1)(2 3)(4)</r>', Groups('1 to 4', 'split-when=". = 2 or position() = last()"'),
+    'the focus of split-when');
+  CheckEqualsStr('<r/>', Groups('()', 'split-when="true()"'), 'split-when, nothing');
+  CheckEqualsStr('<r>(4 1 5 9)(1 4)(1)</r>', Groups('4, 1, 5, 1, 9, 4, 1', Distinct), 'merge-when');
+  CheckEqualsStr('<r>(1 3 2)(7 8)(20)</r>', Groups('1, 7, 3, 20, 8, 2',
+    'merge-when="some $a in $group-a, $b in $group-b satisfies abs($a - $b) le 1"'),
+    'merge-when, transitive, in population order');
+  CheckEqualsStr('<r>(1 2 3)(4)</r>', Groups('1 to 4', 'merge-when="position() = 1 and last() gt 2"'),
+    'the position and the number of the groups');
+  CheckEqualsStr('error XPDY0002', Groups('1 to 4', 'merge-when=". = 1"'), 'no context item');
+  CheckEqualsStr('error XTSE1080', Groups('1', 'merge-when="1" split-when="1"'), 'both');
+  CheckEqualsStr('error XTSE1090', Groups('1', 'split-when="1" composite="yes"'), 'composite');
+  CheckEqualsStr('error XTSE1090', Groups('1', 'group-starting-with="b" composite="no"'), 'composite="no"');
+  CheckEqualsStr('error XPST0008', Groups('1', 'split-when="$group-a"'), 'the variables of the other one');
+  CheckEqualsStr('<r>1 2 3 5;4 6;7;</r>', Kept('<r><xsl:for-each-group select="4, 1, 5, 1, 9, 4, 1" ' + Distinct +
+    '><xsl:value-of select="current-grouping-key()"/>;</xsl:for-each-group></r>'), 'the keys: positions');
+  CheckEqualsStr('error XTDE1071', Kept('<xsl:for-each-group select="1" split-when="1"><xsl:value-of ' +
+    'select="current-grouping-key()"/></xsl:for-each-group>'), 'no key with split-when');
+  CheckEqualsStr('<r>(0.1)(0.1)</r>', Groups('0.1, xs:double(`0.1`)', 'group-by="."'), 'numbers by their exact value');
+  CheckEqualsStr('<r>(1 1)</r>', Groups('1, xs:double(`1`)', 'group-by="."'), 'equal numbers');
+
+  { what a function item keeps }
+  CheckEqualsStr('<r>1 3 0</r>', Kept('<r><xsl:for-each-group select="1 to 3" group-by=". mod 2"><xsl:if ' +
+    'test="position() = 1"><xsl:variable name="g" select="current-group#0"/><xsl:variable name="k" ' +
+    'select="function-lookup(#current-grouping-key, 0)"/><xsl:for-each-group select="5 to 6" group-by="0">' +
+    '<xsl:value-of select="$g(), current-grouping-key()"/></xsl:for-each-group><xsl:if test="$k() ne 1">x</xsl:if>' +
+    '</xsl:if></xsl:for-each-group></r>'), 'current-group#0');
+  CheckEqualsStr('<r>2</r>', Kept('<r><xsl:variable name="c" as="function(*)"><xsl:for-each select="//b[2]">' +
+    '<xsl:sequence select="current#0"/></xsl:for-each></xsl:variable><xsl:value-of select="$c()"/></r>'), 'current#0');
+  CheckEqualsStr('<r>2 2</r>', Kept('<r><xsl:variable name="c" as="function(*)"><xsl:for-each select="//b[2]">' +
+    '<xsl:sequence select="current#0"/></xsl:for-each></xsl:variable><xsl:value-of select="' +
+    'for-each(1 to 2, fn($x) { $c() })"/></r>'), 'current#0 called in an inline function');
+  CheckEqualsStr('<r>b</r>', Kept('<r><xsl:variable name="g" as="function(*)"><xsl:analyze-string select="`abc`" ' +
+    'regex="a(b)c"><xsl:matching-substring select="regex-group#1"/></xsl:analyze-string></xsl:variable>' +
+    '<xsl:value-of select="$g(1)"/></r>'), 'regex-group#1');
+  CheckEqualsStr('error XTDE1061', Kept('<xsl:for-each-group select="1" group-by="."><xsl:value-of ' +
+    'select="fn(){current-group()}()"/></xsl:for-each-group>'), 'an inline function keeps nothing');
+end;
+
+{ key() compares by atomic-equal }
+procedure TestKeys;
+
+  function Found(const Use, Value: string; const More: string = ''): string;
+  begin
+    Result := Run40('<xsl:key name="k" match="b" use="' + Use + '" ' + More + '/><xsl:template match="/"><r>' +
+      '<xsl:value-of select="key(`k`, ' + Value + ')/@n"/></r></xsl:template>',
+      '<a><b n="1">NaN</b><b n="2">7</b><b n="3">10:00:00</b><b n="4">10:00:00Z</b></a>');
+  end;
+
+const
+  Times = 'if (. castable as xs:time) then xs:time(.) else ()';
+begin
+  CheckEqualsStr('<r>2</r>', Found('number(.)', '7'), 'a number');
+  CheckEqualsStr('<r>1 3 4</r>', Found('number(.)', 'xs:double(`NaN`)'), 'NaN');
+  CheckEqualsStr('<r>1 3 4</r>', Found('number(.), 1', '(number(`x`), 1)', 'composite="yes"'), 'NaN in a composite key');
+  CheckEqualsStr('<r/>', Found('number(.)', 'xs:untypedAtomic(`7`)'), 'an untyped value is a string');
+  CheckEqualsStr('<r/>', Found('number(.)', 'xs:untypedAtomic(`x`)'), 'and not cast');
+  CheckEqualsStr('<r>3</r>', Found(Times, 'xs:time(`10:00:00`)'), 'no time zone');
+  CheckEqualsStr('<r>4</r>', Found(Times, 'xs:time(`11:00:00+01:00`)'), 'a time zone');
+  CheckEqualsStr('<r>(1 1 2)(1)</r>', Run40('<xsl:template match="/"><r>' +
+    '<xsl:for-each-group select="xs:date(`2026-01-02Z`), ' +
+    'xs:date(`2026-01-02+00:00`), xs:date(`2026-01-02`), xs:date(`2026-01-02+01:00`)" group-by="."><xsl:text>(</xsl:text><xsl:value-of ' +
+    'select="current-group() ! (if (timezone-from-date(.) instance of empty-sequence()) then 2 else 1)"/>' +
+    '<xsl:text>)</xsl:text></xsl:for-each-group></r></xsl:template>', '<a/>'), 'groups of dates: the implicit time zone');
+  CheckEqualsStr('<r>1</r>', Run40('<xsl:template match="/"><r><xsl:for-each-group select="xs:hexBinary(`ff`), ' +
+    'xs:base64Binary(`/w==`)" group-by=".">1</xsl:for-each-group></r></xsl:template>', '<a/>'), 'binary values');
+end;
+
+procedure TestModeTypes;
+
+  function Mode(const Attributes, Rules, Source: string): string;
+  begin
+    Result := Run40('<xsl:mode name="m" ' + Attributes + '/>' + Rules + '<xsl:template match="/"><r><xsl:variable ' +
+      'name="v" as="item()*"><xsl:apply-templates select="a/node()" mode="m"/></xsl:variable><xsl:value-of ' +
+      'select="$v ! (if (. instance of xs:integer) then . + 1 else `node`)"/></r></xsl:template>', Source);
+  end;
+
+begin
+  CheckEqualsStr('<r>8</r>', Mode('as="xs:integer"', '<xsl:template match="b" mode="m"><xsl:value-of select="."/>' +
+    '</xsl:template>', '<a><b>7</b></a>'), 'a rule without a type has that of the mode');
+  CheckEqualsStr('<r>8</r>', Mode('as="xs:integer"', '', '<a>7</a>'), 'the built-in rule too');
+  CheckEqualsStr('error XTTE0505', Mode('as="xs:integer"', '', '<a>x</a>'), 'not castable');
+  CheckEqualsStr('error XTTE0505', Mode('as="xs:integer"', '', '<a><!--x--><b/></a>'), 'not of the type');
+  CheckEqualsStr('error XTSE4040', Mode('as="xs:integer"', '<xsl:template match="b" mode="m" as="item()">1' +
+    '</xsl:template>', '<a/>'), 'the type of a rule is a subtype');
+  CheckEqualsStr('error XTSE4040', Mode('as="xs:integer"', '<xsl:template match="b" mode="#all" as="xs:decimal">1' +
+    '</xsl:template>', '<a/>'), 'mode="#all"');
+  CheckEqualsStr('<r>4</r>', Mode('as="xs:decimal"', '<xsl:template match="b" mode="m" as="xs:integer">3' +
+    '</xsl:template>', '<a><b/></a>'), 'xs:integer for xs:decimal');
+  CheckEqualsStr('<r>8</r>', Mode('as="xs:integer"/><xsl:mode name="m" xmlns:s="http://www.w3.org/2001/XMLSchema" ' +
+    'as="s:integer"', '', '<a>7</a>'), 'one type with two prefixes');
+  CheckEqualsStr('error XTSE0545', Mode('as="xs:integer"/><xsl:mode name="m" as="xs:int"', '', '<a>7</a>'), 'two types');
+  CheckEqualsStr('<p:a xmlns:p="p"><b/></p:a>', Run40('<xsl:mode on-no-match="shallow-copy" copy-namespaces="no"/>',
+    '<p:a xmlns:p="p" xmlns:q="q"><b/></p:a>'), 'copy-namespaces="no", shallow-copy');
+  CheckEqualsStr('<p:a xmlns:p="p"><b/></p:a>', Run40('<xsl:mode on-no-match="deep-copy" copy-namespaces="no"/>',
+    '<p:a xmlns:p="p" xmlns:q="q"><b/></p:a>'), 'deep-copy');
+  CheckEqualsStr('<a xmlns:q="q"/>', Run40('<xsl:mode on-no-match="deep-copy"/>', '<a xmlns:q="q"/>'), 'the default');
+end;
+
+procedure TestFixedNamespaces;
+
+  function Fixed(const Value, Body: string): string;
+  begin
+    Result := RunText('<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:p="other" ' +
+      'version="4.0" fixed-namespaces="' + Value + '" exclude-result-prefixes="p">' + Body + '</xsl:stylesheet>',
+      '<a xmlns="urn:x"><b xmlns="other">1</b></a>', True);
+  end;
+
+  function Value(const Fixeds, Expr: string): string;
+  begin
+    Result := Fixed(Fixeds, '<xsl:template match="/"><r><xsl:value-of select="' + Expr + '"/></r></xsl:template>');
+  end;
+
+begin
+  CheckEqualsStr('<r>3</r>', Value('xs math p=urn:x', 'count(p:a) + xs:integer(math:sqrt(4))'), 'named and reserved');
+  CheckEqualsStr('error XPST0081', Value('xs', 'count(p:a)'), 'the declared prefixes do not count');
+  CheckEqualsStr('<r>1</r>', Value('#standard', 'map:size({ 1: 2 })'), '#standard');
+  CheckEqualsStr('<r>1</r>', Value('p=other p=urn:x', 'count(p:a)'), 'the last one wins');
+  CheckEqualsStr('error XTSE0122', Value('nonsense', '1'), 'no reserved prefix');
+  CheckEqualsStr('error XTSE0122', Value('xmlns=urn:x', '1'), 'xmlns');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.Groups', TestGroups);
+  RegisterTest('Xslt40.Keys', TestKeys);
+  RegisterTest('Xslt40.ModeTypes', TestModeTypes);
+  RegisterTest('Xslt40.FixedNamespaces', TestFixedNamespaces);
   RegisterTest('Xslt40.Conditions', TestConditions);
   RegisterTest('Xslt40.Instructions', TestInstructions);
   RegisterTest('Xslt40.PackageTemplateCall', TestPackageTemplateCall);

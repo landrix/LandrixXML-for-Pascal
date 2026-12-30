@@ -722,6 +722,13 @@ begin
   end;
 end;
 
+function TLandrixXmlXPathEvaluator.ExactNumberKey(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+var
+  KeyClass: AnsiChar;
+begin
+  KeyForm(Item, True, KeyClass, Result);
+end;
+
 threadvar
   { the bits cleared from the hash of every key in this thread: none,
     except while LandrixXmlXPathContainerSelfCheck makes keys collide in

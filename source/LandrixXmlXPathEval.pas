@@ -205,6 +205,9 @@ type
     afterwards. }
   TLandrixXmlXPathHostFunction = function(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
     const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence of object;
+  { what a function item of a volatile host function keeps of the dynamic
+    context of the host (HostContext when it is called), nil for nothing }
+  TLandrixXmlXPathHostCapture = function(Def: TLandrixXmlXPathFunctionDef): ILandrixXmlXPathValue of object;
 
   TLandrixXmlXPathSlotState = (xssUnbound, xssValue, xssLazy, xssEvaluating, xssError);
 
@@ -618,6 +621,8 @@ type
     FContextIdentity: IInterface;
     { the host function is called through a function item (CallHost) }
     FDynamicHostCall: Boolean;
+    FOnHostCapture: TLandrixXmlXPathHostCapture;
+    FHostContext: ILandrixXmlXPathValue;
     { the body of an inline function is being evaluated (up to a user or
       host function it calls); a host function called from there }
     FInlineBody: Boolean;
@@ -1375,6 +1380,15 @@ type
       has no current item, group, grouping key or captured substrings
       there }
     property InlineHostCall: Boolean read FInlineHostCall;
+    { for the XSLT units, not part of the documented API: what function
+      items of host functions keep of the host's context (not asked for in
+      the body of an inline function), and in a dynamic call what the item
+      called has kept }
+    property OnHostCapture: TLandrixXmlXPathHostCapture read FOnHostCapture write FOnHostCapture;
+    property HostContext: ILandrixXmlXPathValue read FHostContext write FHostContext;
+    { the text two numbers share exactly if they are equal in XPath 4.0,
+      by their exact values; for the XSLT units }
+    function ExactNumberKey(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     property Tree: TLandrixXmlXPathTree read FTree;
     { the maximum nesting of calls of user and inline functions (default
       500). A built-in function that calls a function item (for-each,
@@ -1435,6 +1449,9 @@ function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; o
 { Whether each of the two sequence types is a subtype of the other (XSLT
   3.0 3.5.3.3: identical types); for the XSLT units, not part of the
   documented API yet. }
+function LandrixXmlXPathTypeWithin(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+{ whether A is a subtype of B; for the XSLT units, not part of the
+  documented API }
 function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 { The name the fn:function-lookup call at node Index of Expr looks up, if
   its first argument is a literal (xs:QName('...') or QName('...', '...')
@@ -1781,6 +1798,8 @@ type
     { fkUser: the reference was flagged xffVolatile (a call is a
       volatile event, see FVolatileEvents) }
     Volatile: Boolean;
+    { fkUser: see TLandrixXmlXPathHostCapture }
+    HostContext: ILandrixXmlXPathValue;
     FocusNode: Integer;
     FocusPosition: Integer;
     FocusSize: Integer;
@@ -4310,6 +4329,11 @@ begin
     Result := False
   else
     Result := ItemTypeSubtype(A, B);
+end;
+
+function LandrixXmlXPathTypeWithin(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := SequenceSubtype(A, B);
 end;
 
 function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType): Boolean;
@@ -6956,7 +6980,8 @@ begin
   Result := SharedSequence(Result);
 end;
 
-{ EvaluateInFocus without the copy: the focus checked }
+{ EvaluateInFocus without the copy: the focus checked. In XPath 4.0 there
+  may be a position without an item (merge-when of XSLT 4.0). }
 function TLandrixXmlXPathEvaluator.EvaluateFocus(Expr: TLandrixXmlXPathExpression;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
@@ -6978,7 +7003,8 @@ begin
   if (Focus.Item.Count > 1) or (Focus.Node >= 0) and (Focus.Item.Count > 0) or
     (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind = xikNode) or
     Has and ((Focus.Position < 1) or (Focus.Position > Focus.Size)) or
-    not Has and ((Focus.Position <> 0) or (Focus.Size <> 0)) or (Focus.Node >= NodeLimit) then
+    not Has and ((Focus.Position <> 0) or (Focus.Size <> 0)) and ((Expr.Profile <> xppXPath40) or
+    (Focus.Position < 1) or (Focus.Position > Focus.Size)) or (Focus.Node >= NodeLimit) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'EvaluateInFocus: not a valid focus');
   { the context item copied: the caller may change it afterwards, while
     a map or array made from "." shares its items }
@@ -10950,6 +10976,8 @@ begin
     F.Owner := FIdentity;
     { a host function gets the focus of the reference }
     F.HasFocus := Assigned(Def.Host);
+    if F.HasFocus and F.Volatile and Assigned(FOnHostCapture) and not FInlineBody then
+      F.HostContext := FOnHostCapture(Def);
   end
   else
   begin
@@ -11733,6 +11761,7 @@ begin
     end;
     { the host sees the expression of the reference as the caller's }
     EnterExpression(F.Code, SavedExpr, SavedBase);
+    FHostContext := F.HostContext;
     try
       Result := CallHost(Def, Args, F.FocusNode, F.FocusPosition, F.FocusSize, F.FocusItem, True);
     finally

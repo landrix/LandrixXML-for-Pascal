@@ -2133,6 +2133,15 @@ And the functions:
   stylesheet and for those of XSLT.
 - A private function needs no namespace: `<xsl:function name="round">` is
   called as `round(...)`, before the function of XPath with that name.
+- A function item of `current`, `current-group`, `current-grouping-key`,
+  `current-merge-group`, `current-merge-key`, `regex-group` or
+  `current-output-uri` (`current-group#0`) keeps the value of the place
+  where it was made. In the body of an inline function there is still none.
+- `key()` and `xsl:for-each-group` compare numbers by their exact value
+  (`0.1` and `xs:double('0.1')` are two keys), and an `xs:hexBinary` is
+  equal to the `xs:base64Binary` of the same bytes. For `key()` NaN is equal
+  to NaN, a date or time with a time zone to none without one, and an
+  untyped value is a string, not cast to the type of the keys as in 3.0.
 - `format-number()` takes a map of options, and an `xs:QName` names a key
   (also in a pattern), an accumulator, a system property, the option
   `format-name` or whatever `function-available()` and the like ask for.
@@ -2160,13 +2169,22 @@ New instructions and attributes:
 - A variable or parameter without `as` whose content has an `xsl:select`,
   `xsl:map` or `xsl:map-entry` child has the value of the content, not a
   document node.
+- `split-when` and `merge-when` of `xsl:for-each-group`.
+- `as` of `xsl:mode`: the type of what the rules of the mode return, also of
+  the built-in ones (XTTE0505), and the `as` of a rule must be a subtype of
+  it (XTSE4040). `copy-namespaces` of `xsl:mode` for `on-no-match`
+  `shallow-copy` and `deep-copy`.
+- `fixed-namespaces` of the outermost element: the prefixes of all
+  expressions, patterns, names and types of the module, whatever its
+  elements declare. A URI in it is read through the resolver, as
+  `xsl:include` is. `main-module` is accepted and has no effect.
 
 The other elements and attributes XSLT 4.0 adds are not there yet: a new
 instruction (`xsl:array`, `xsl:record`) or declaration raises
 an error with the code `xecUnsupported`, the new children of other
-elements are XTSE0010, a new attribute is XTSE0090. The shadow attributes that name a library package (`_name`,
-`_package-version`) are evaluated by the rules of 3.0 when it is added to
-`TLandrixXmlXsltPackageLibrary`.
+elements are XTSE0010, a new attribute is XTSE0090. The shadow attributes
+that name a library package (`_name`, `_package-version`) are evaluated by
+the rules of 3.0 when it is added to `TLandrixXmlXsltPackageLibrary`.
 
 ### XSLT: the specification, not Saxon
 

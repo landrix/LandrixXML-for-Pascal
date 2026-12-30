@@ -531,6 +531,20 @@ type
     destructor Destroy; override;
   end;
 
+  { XSLT 4.0: the parts of the dynamic context XSLT adds that a function
+    item keeps (see the fields of TRun) }
+  TXsltContext = class(TInterfacedObject, ILandrixXmlXPathValue)
+  public
+    CurrentNode: Integer;
+    Current, Group, GroupKey, MergeKey: TLandrixXmlXPathSequence;
+    InFunction, GroupActive, GroupHasKey, RegexActive, MergeActive: Boolean;
+    RegexText, RegexGroups: TLandrixXmlCodePoints;
+    MergeInstr: TXsltInstr;
+    MergeGroups: TSequenceArray;
+    OutputUri: TLandrixXmlUtf8;
+    function Instance: TObject;
+  end;
+
   TRun = class
   private
     FC: TXsltCompiled;
@@ -622,6 +636,8 @@ type
     FRegexText: TLandrixXmlCodePoints;
     FRegexGroups: TLandrixXmlCodePoints;
     FRegexActive: Boolean;
+    { a function item that kept its context is being called }
+    FContextKept: Boolean;
     { the current template rule (xsl:next-match, xsl:apply-imports); nil
       where there is none (XTDE0560): in xsl:for-each,
       xsl:for-each-group, xsl:analyze-string, xsl:iterate, xsl:merge,
@@ -642,6 +658,7 @@ type
     { XSLT 4.0: the conversions of the run by the rules of XPath 4.0 }
     FRules40: TLandrixXmlXPathExpression;
     { xs:float(.), made by the first xs:float grouping key }
+    FBase64Expr: TLandrixXmlXPathExpression;
     FFloatExpr: TLandrixXmlXPathExpression;
     { key(): the cast of an untyped value to a type, made on first use }
     FKeyCastExprs: array[TLandrixXmlXPathItemKind] of TLandrixXmlXPathExpression;
@@ -764,6 +781,7 @@ type
     function StringKey(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
     function FloatKey(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function AtomKey(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
+    function KeyAtom(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
     function ExactNumber(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function CompositeKey(const Values: TLandrixXmlXPathSequence; Exact, Folds: Boolean;
       out HasNaN: Boolean): TLandrixXmlUtf8;
@@ -824,6 +842,10 @@ type
     function Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
     function DocFunction(Kind, Module: Integer; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function Host(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+      const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+    function ContextCleared(Evaluator: TLandrixXmlXPathEvaluator): Boolean;
+    function Capture(Def: TLandrixXmlXPathFunctionDef): ILandrixXmlXPathValue;
+    function HostInContext(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     function FixedFunction(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
       const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
@@ -935,6 +957,8 @@ type
       const Separator: TLandrixXmlUtf8 = '');
     procedure CheckStack(Local: Pointer; const Module: TLandrixXmlUtf8; Line, Column: Integer);
     procedure CheckCopy(Local: Pointer; Depth: Integer);
+    procedure RunRule(Instr: TXsltInstr; Rule: TXsltRule; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+      const Params: TSuppliedArray; R: TReceiver);
     procedure Invoke(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
     procedure InvokeIn(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -3485,6 +3509,8 @@ begin
     FSource := FStripped;
   end;
   FEvaluator := TLandrixXmlXPathEvaluator.Create(FSource);
+  if FC.Xslt40 then
+    FEvaluator.OnHostCapture := Capture;
   FTrue := TLandrixXmlXPathExpression.Create('true()', nil);
   FAnyUriExpr := TLandrixXmlXPathExpression.Create('xs:anyURI(.)', nil);
   FNumberExpr := TLandrixXmlXPathExpression.Create('number(.)', nil);
@@ -3593,6 +3619,7 @@ begin
   FKeyNormExpr.Free;
   FRules40.Free;
   FFloatExpr.Free;
+  FBase64Expr.Free;
   for Kind := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
     FKeyCastExprs[Kind].Free;
   FTimes100Expr.Free;
@@ -4437,10 +4464,123 @@ const
   error), no current output URI (the empty sequence), no captured
   substrings (regex-group() is '') and no current item (20.4.1). The
   reference itself is no error. Saxon difference:
-  context-function-items }
-function ContextCleared(Evaluator: TLandrixXmlXPathEvaluator): Boolean;
+  context-function-items. In XSLT 4.0 a function item keeps them (see
+  Capture). }
+function TRun.ContextCleared(Evaluator: TLandrixXmlXPathEvaluator): Boolean;
 begin
-  Result := Evaluator.DynamicHostCall or Evaluator.InlineHostCall;
+  Result := (Evaluator.DynamicHostCall or Evaluator.InlineHostCall) and not FContextKept;
+end;
+
+function TXsltContext.Instance: TObject;
+begin
+  Result := Self;
+end;
+
+{ XSLT 4.0 5.3.4: what a function item of Def keeps of the dynamic context
+  XSLT adds, as it is where the item is made }
+function TRun.Capture(Def: TLandrixXmlXPathFunctionDef): ILandrixXmlXPathValue;
+var
+  C: TXsltContext;
+begin
+  Result := nil;
+  if (Def.Tag < 0) or (Def.Tag >= XfnFixedCount) or not (Def.Tag in [XfnCurrent, XfnCurrentGroup,
+    XfnCurrentGroupingKey, XfnCurrentOutputUri, XfnRegexGroup, XfnCurrentMergeGroup0, XfnCurrentMergeGroup1,
+    XfnCurrentMergeKey]) then
+    Exit;
+  C := TXsltContext.Create;
+  Result := C;
+  C.CurrentNode := FEvaluator.CurrentNode;
+  C.Current := FCurrent;
+  C.InFunction := FInFunction;
+  C.GroupActive := FGroupActive and (FEvaluator.LazyDepth = FGroupLazyDepth);
+  C.GroupHasKey := FGroupHasKey;
+  C.Group := FGroup;
+  C.GroupKey := FGroupKey;
+  C.RegexActive := FRegexActive and (FEvaluator.LazyDepth = FRegexLazyDepth);
+  C.RegexText := FRegexText;
+  C.RegexGroups := FRegexGroups;
+  C.MergeActive := FMergeActive and (FTemplateDepth = FMergeDepth) and (FEvaluator.LazyDepth = FMergeLazyDepth);
+  C.MergeInstr := FMergeInstr;
+  C.MergeGroups := FMergeGroups;
+  C.MergeKey := FMergeKey;
+  if FEvaluator.LazyDepth = FOutputLazyDepth then
+    C.OutputUri := FOutputUri;
+end;
+
+{ a dynamic call of Def through a function item that kept
+  a context (Evaluator.HostContext) }
+function TRun.HostInContext(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
+  const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
+var
+  Saved: TXsltContext;
+  Kept, Keep: ILandrixXmlXPathValue;
+  SavedKept: Boolean;
+  GroupDepth, RegexDepth, OutputDepth, MergeLazy, MergeDepth: Integer;
+
+  { C, whose values belong to the current depths, becomes the context }
+  procedure Enter(C: TXsltContext);
+  begin
+    FEvaluator.CurrentNode := C.CurrentNode;
+    FCurrent := C.Current;
+    FInFunction := C.InFunction;
+    FGroupActive := C.GroupActive;
+    FGroupHasKey := C.GroupHasKey;
+    FGroup := C.Group;
+    FGroupKey := C.GroupKey;
+    FRegexActive := C.RegexActive;
+    FRegexText := C.RegexText;
+    FRegexGroups := C.RegexGroups;
+    FMergeActive := C.MergeActive;
+    FMergeInstr := C.MergeInstr;
+    FMergeGroups := C.MergeGroups;
+    FMergeKey := C.MergeKey;
+    FOutputUri := C.OutputUri;
+  end;
+
+begin
+  Kept := Evaluator.HostContext;
+  Evaluator.HostContext := nil;
+  GroupDepth := FGroupLazyDepth;
+  RegexDepth := FRegexLazyDepth;
+  OutputDepth := FOutputLazyDepth;
+  MergeLazy := FMergeLazyDepth;
+  MergeDepth := FMergeDepth;
+  Keep := TXsltContext.Create;
+  Saved := TXsltContext(Keep.Instance);
+  Saved.CurrentNode := FEvaluator.CurrentNode;
+  Saved.Current := FCurrent;
+  Saved.InFunction := FInFunction;
+  Saved.GroupActive := FGroupActive;
+  Saved.GroupHasKey := FGroupHasKey;
+  Saved.Group := FGroup;
+  Saved.GroupKey := FGroupKey;
+  Saved.RegexActive := FRegexActive;
+  Saved.RegexText := FRegexText;
+  Saved.RegexGroups := FRegexGroups;
+  Saved.MergeActive := FMergeActive;
+  Saved.MergeInstr := FMergeInstr;
+  Saved.MergeGroups := FMergeGroups;
+  Saved.MergeKey := FMergeKey;
+  Saved.OutputUri := FOutputUri;
+  SavedKept := FContextKept;
+  FContextKept := True;
+  Enter(TXsltContext(Kept.Instance));
+  FGroupLazyDepth := Evaluator.LazyDepth;
+  FRegexLazyDepth := Evaluator.LazyDepth;
+  FOutputLazyDepth := Evaluator.LazyDepth;
+  FMergeLazyDepth := Evaluator.LazyDepth;
+  FMergeDepth := FTemplateDepth;
+  try
+    Result := Host(Evaluator, Def, Args, Focus);
+  finally
+    Enter(Saved);
+    FContextKept := SavedKept;
+    FGroupLazyDepth := GroupDepth;
+    FRegexLazyDepth := RegexDepth;
+    FOutputLazyDepth := OutputDepth;
+    FMergeLazyDepth := MergeLazy;
+    FMergeDepth := MergeDepth;
+  end;
 end;
 
 { Host for the functions with a fixed tag }
@@ -4574,10 +4714,10 @@ begin
     XfnCurrent:
       begin
         { called through a function item: no current item (as in Saxon) }
-        if Evaluator.DynamicHostCall then
+        if Evaluator.DynamicHostCall and not FContextKept then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1360', 'current() called through a function item ' +
             'has no current item');
-        if Evaluator.InlineHostCall then
+        if Evaluator.InlineHostCall and not FContextKept then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1360', 'current() in the body of an inline function ' +
             'has no current item');
         { the node the evaluator has (also that of a global variable
@@ -4650,6 +4790,11 @@ begin
   { every host function, also what nests without a function or template
     (global variables, keys) }
   CheckStack(@Local, '', 0, 0);
+  if (Evaluator.HostContext <> nil) and Evaluator.DynamicHostCall then
+  begin
+    Result := HostInContext(Evaluator, Def, Args, Focus);
+    Exit;
+  end;
   { a caller in XPath 1.0 compatibility mode: HostCompatible converts the
     arguments and comes back here (FArgumentsConverted); not in a dynamic
     call (a function item), which converts as XPath 2.0 does }
@@ -6853,10 +6998,13 @@ begin
           R.SetNextBase(Uri, ParentBaseUri(T, I));
         end;
         R.StartElement(T.NamespaceUriUtf8(I), T.PrefixUtf8(I), T.LocalNameUtf8(I));
-        T.InScopeNamespacesUtf8(I, Prefixes, Uris);
-        for K := 0 to Integer(Length(Prefixes)) - 1 do
-          if Prefixes[K] <> 'xml' then
-            R.NamespaceNode(Prefixes[K], Uris[K]);
+        if not Mode.NoNamespaces then
+        begin
+          T.InScopeNamespacesUtf8(I, Prefixes, Uris);
+          for K := 0 to Integer(Length(Prefixes)) - 1 do
+            if Prefixes[K] <> 'xml' then
+              R.NamespaceNode(Prefixes[K], Uris[K]);
+        end;
         BuiltInApply(Instr, Node, True, Mode, Params, R);
         BuiltInApply(Instr, Node, False, Mode, Params, R);
         R.EndElement;
@@ -6897,6 +7045,7 @@ var
   T: TLandrixXmlXPathTree;
   Base: Integer;
   Kind: TLandrixXmlXPathNodeKind;
+  SavedNo: Boolean;
 begin
   if Focus.Node < 0 then
   begin
@@ -6928,7 +7077,13 @@ begin
           copy has the base URI of the original }
         if R.KeepsItems then
           R.SetCopyBase(ParentBaseUri(T, Focus.Node - Base));
-        R.Item(LandrixXmlXPathNodeItem(Focus.Node).Items[0], True);
+        SavedNo := FNoNamespaces;
+        FNoNamespaces := Mode.NoNamespaces;
+        try
+          R.Item(LandrixXmlXPathNodeItem(Focus.Node).Items[0], True);
+        finally
+          FNoNamespaces := SavedNo;
+        end;
       end;
     xnmShallowCopy:
       ShallowCopy(Instr, Focus.Node, Mode, Params, R);
@@ -6952,6 +7107,45 @@ begin
       { comments and processing instructions: nothing }
     end;
   end;
+end;
+
+{ The template rule Rule, nil for the built-in one. The value of a rule
+  without a type of its own has that of the mode (XSLT 4.0 6.8.4). }
+procedure TRun.RunRule(Instr: TXsltInstr; Rule: TXsltRule; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
+  const Params: TSuppliedArray; R: TReceiver);
+var
+  S: TSequenceReceiver;
+  V: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  if not Mode.HasAs or (Rule <> nil) and Rule.Template.HasAs then
+  begin
+    if Rule = nil then
+      BuiltIn(Instr, Focus, Mode, Params, R)
+    else
+      Invoke(Rule.Template, Focus, Mode, Params, R);
+    Exit;
+  end;
+  S := TSequenceReceiver.Create(Self);
+  try
+    if Rule = nil then
+      BuiltIn(Instr, Focus, Mode, Params, S)
+    else
+      Invoke(Rule.Template, Focus, Mode, Params, S);
+    try
+      V := FEvaluator.ConvertSequence(S.Items, Mode.AsType, 'mode "' + LandrixXmlUtf8ToString(Mode.Name) + '"');
+    except
+      on E: ELandrixXmlXPathError do
+        if (E.Code = xecLimit) or (E is ELandrixXmlXsltError) then
+          raise
+        else
+          Fail(Instr, DeclarationCode(E, 'XTTE0505'), System.Copy(E.Message, Length(E.XPathCode) + 3, MaxInt));
+    end;
+  finally
+    S.Free;
+  end;
+  for I := 0 to Integer(V.Count) - 1 do
+    R.Item(V.Items[I], False);
 end;
 
 { on-multiple-match="fail": XTDE0540 if a rule of another template with
@@ -7056,10 +7250,7 @@ begin
       end;
       FRule := Rule;
       FRuleParams := Params;
-      if Rule = nil then
-        BuiltIn(Instr, F, Mode, Params, R)
-      else
-        Invoke(Rule.Template, F, Mode, Params, R);
+      RunRule(Instr, Rule, F, Mode, Params, R);
       if Separated and (I < Nodes.Count - 1) then
         R.Characters(Separator);
     end;
@@ -7552,10 +7743,7 @@ begin
   SavedTunnel := FTunnel;
   FTunnel := Tunnel;
   try
-    if Rule = nil then
-      BuiltIn(Instr, Focus, Mode, Params, R)
-    else
-      Invoke(Rule.Template, Focus, Mode, Params, R);
+    RunRule(Instr, Rule, Focus, Mode, Params, R);
   finally
     FRule := SavedRule;
     FRuleParams := SavedParams;
@@ -10900,6 +11088,12 @@ begin
     xikShort, xikByte, xikNonNegativeInteger, xikUnsignedLong, xikUnsignedInt, xikUnsignedShort,
     xikUnsignedByte, xikPositiveInteger:
       begin
+        { XSLT 4.0: by the exact value, also with an xs:double }
+        if FC.Xslt40 then
+        begin
+          Result := 'n' + FEvaluator.ExactNumberKey(It);
+          Exit;
+        end;
         Result := 'n' + FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FNumberExpr, ItemFocus(It, 1, 1)).Items[0]);
         if Result = 'n-0' then
           Result := 'n0';
@@ -10923,7 +11117,33 @@ begin
           FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FKeyNormExpr, ItemFocus(It, 1, 1)).Items[0]);
       end;
   else
-    Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(It.Kind))) + ':' + FEvaluator.ItemString(It);
+    if FC.Xslt40 and (It.Kind = xikHexBinary) then
+    begin
+      { XSLT 4.0: equal to the xs:base64Binary of the same bytes }
+      if FBase64Expr = nil then
+        FBase64Expr := TLandrixXmlXPathExpression.Create('xs:base64Binary(.)', nil);
+      Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(xikBase64Binary))) + ':' +
+        FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FBase64Expr, ItemFocus(It, 1, 1)).Items[0]);
+    end
+    else
+      Result := 'o' + LandrixXmlStringToUtf8(IntToStr(Ord(It.Kind))) + ':' + FEvaluator.ItemString(It);
+  end;
+end;
+
+{ AtomKey for xsl:key and key(): in XSLT 4.0 (atomic-equal) a date or time
+  with a time zone is equal to none without one }
+function TRun.KeyAtom(const It: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlUtf8;
+var
+  N: Integer;
+  Text: TLandrixXmlUtf8;
+begin
+  Result := AtomKey(It, Folds);
+  if FC.Xslt40 and (It.Kind in [xikDate, xikDateTime, xikDateTimeStamp, xikTime, xikGYearMonth .. xikGMonth]) then
+  begin
+    Text := FEvaluator.ItemString(It);
+    N := Length(Text);
+    if (Text[N] = 'Z') or ((N > 6) and (Text[N - 2] = ':') and (Text[N - 5] in ['+', '-'])) then
+      Result := Result + ' zone';
   end;
 end;
 
@@ -11006,7 +11226,10 @@ begin
   HasNaN := False;
   for I := 0 to Integer(Values.Count) - 1 do
   begin
-    Part := AtomKey(Values.Items[I], Folds);
+    if Exact then
+      Part := KeyAtom(Values.Items[I], Folds)
+    else
+      Part := AtomKey(Values.Items[I], Folds);
     if Part = 'nNaN' then
       HasNaN := True;
     if Exact and (Part[1] = 'n') and LongNumber(ExactNumber(Values.Items[I])) then
@@ -11022,6 +11245,9 @@ end;
   decimal, else '' }
 function TRun.ExactNumber(const It: TLandrixXmlXPathItem): TLandrixXmlUtf8;
 begin
+  Result := '';
+  { XSLT 4.0: AtomKey has the exact value }
+  if not FC.Xslt40 then
   case It.Kind of
     xikInteger, xikDecimal, xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte,
     xikNonNegativeInteger, xikUnsignedLong, xikUnsignedInt, xikUnsignedShort, xikUnsignedByte,
@@ -11226,7 +11452,7 @@ begin
               with NaN is found by no value (as in Saxon: tests/data/xslt
               key-composite) }
             Value := LandrixXmlUtf8ToKey(CompositeKey(V, True, K.IgnoreCase, HasNaN));
-            if not HasNaN then
+            if FC.Xslt40 or not HasNaN then
               AddNode;
             Continue;
           end;
@@ -11237,9 +11463,9 @@ begin
             if Strings then
               Value := LandrixXmlUtf8ToKey(StringKey(V.Items[J], K.IgnoreCase))
             else
-              Value := LandrixXmlUtf8ToKey(AtomKey(V.Items[J], K.IgnoreCase));
-            { NaN is equal to no value }
-            if Value = 'nNaN' then
+              Value := LandrixXmlUtf8ToKey(KeyAtom(V.Items[J], K.IgnoreCase));
+            { NaN is equal to no value; in XSLT 4.0 to NaN (atomic-equal) }
+            if (Value = 'nNaN') and not FC.Xslt40 then
               Continue;
             if not Strings and (KeyCastKind(V.Items[J].Kind) <> xikNone) then
               Include(Index.Casts, KeyCastKind(V.Items[J].Kind));
@@ -11348,7 +11574,7 @@ var
     Value: string;
     Exact: TLandrixXmlUtf8;
   begin
-    Value := LandrixXmlUtf8ToKey(AtomKey(It, K.IgnoreCase));
+    Value := LandrixXmlUtf8ToKey(KeyAtom(It, K.IgnoreCase));
     if Value[1] <> 'n' then
     begin
       AddFound(Index.Map.IndexOf(Value));
@@ -11456,7 +11682,7 @@ begin
     if K.Composite then
     begin
       J := Index.Map.IndexOf(LandrixXmlUtf8ToKey(CompositeKey(Values, True, K.IgnoreCase, HasNaN)));
-      if not HasNaN then
+      if FC.Xslt40 or not HasNaN then
         AddFound(J);
     end
     else if Strings then
@@ -11468,8 +11694,8 @@ begin
         in Saxon, also cast to the type of every kind of typed value
         the index holds; a cast that fails is FORG0001 (case
         key-untyped-value). XSLT 3.0 section 20.2 compares it as a string
-        only }
-      if Values.Items[I].Kind in [xikNode, xikUntypedAtomic] then
+        only, and so does XSLT 4.0 here }
+      if not FC.Xslt40 and (Values.Items[I].Kind in [xikNode, xikUntypedAtomic]) then
         for Kind := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
           if Kind in Index.Casts then
           begin
@@ -12105,7 +12331,7 @@ var
     X, G: Integer;
   begin
     X := 0;
-    while not HasFloat and (X < Keys.Count) do
+    while not FC.Xslt40 and not HasFloat and (X < Keys.Count) do
     begin
       HasFloat := Keys.Items[X].Kind = xikFloat;
       Inc(X);
@@ -12170,6 +12396,105 @@ var
     LandrixXmlXPathAppend(Groups[Count], It);
     GroupKeys[Count] := K;
     Inc(Count);
+  end;
+
+  { merge-when (XSLT 4.0 14.1): the pairs of groups in order, from the
+    first again after each merge. A pair is not evaluated again while its
+    groups are the same, unless the expression may use their number. }
+  procedure MergeGroups;
+  var
+    A, B, X, Y, Z, Clock: Integer;
+    Number: TLandrixXmlXPathItem;
+    { the positions of the items of each group in the population, when the
+      group changed, and when it was compared with all after it }
+    Places: array of TSortOrder;
+    Merged: TSortOrder;
+    Changed, Compared: array of Integer;
+    Found: Boolean;
+    Context: TLandrixXmlXPathFocus;
+  begin
+    Places := nil;
+    Changed := nil;
+    Compared := nil;
+    SetLength(Places, Count);
+    SetLength(Changed, Count);
+    SetLength(Compared, Count);
+    for X := 0 to Count - 1 do
+    begin
+      SetLength(Places[X], 1);
+      Places[X][0] := X;
+      Changed[X] := 1;
+      Compared[X] := 0;
+    end;
+    Clock := 1;
+    A := 0;
+    while A < Count - 1 do
+    begin
+      Found := False;
+      B := A + 1;
+      while not Found and (B < Count) do
+      begin
+        if Instr.GroupPosition or (Compared[A] < Changed[A]) or (Compared[A] < Changed[B]) then
+        begin
+          { not copied: a group only grows at its end }
+          FEvaluator.BindOwnValue(Instr.Slot, Groups[A]);
+          FEvaluator.BindOwnValue(Instr.Slot + 1, Groups[B]);
+          Context := NoFocus;
+          Context.Position := A + 1;
+          Context.Size := Count;
+          Found := Test(Instr, Context);
+        end;
+        if not Found then
+          Inc(B);
+      end;
+      Inc(Clock);
+      Compared[A] := Clock;
+      if not Found then
+      begin
+        Inc(A);
+        Continue;
+      end;
+      Merged := nil;
+      SetLength(Merged, Length(Places[A]) + Length(Places[B]));
+      Groups[A] := LandrixXmlXPathEmpty;
+      X := 0;
+      Y := 0;
+      for Z := 0 to Integer(Length(Merged)) - 1 do
+      begin
+        if (Y >= Length(Places[B])) or (X < Length(Places[A])) and (Places[A][X] < Places[B][Y]) then
+        begin
+          Merged[Z] := Places[A][X];
+          Inc(X);
+        end
+        else
+        begin
+          Merged[Z] := Places[B][Y];
+          Inc(Y);
+        end;
+        LandrixXmlXPathAppend(Groups[A], Population.Items[Merged[Z]]);
+      end;
+      Places[A] := Merged;
+      Inc(Clock);
+      Changed[A] := Clock;
+      for Z := B to Count - 2 do
+      begin
+        Groups[Z] := Groups[Z + 1];
+        Places[Z] := Places[Z + 1];
+        Changed[Z] := Changed[Z + 1];
+        Compared[Z] := Compared[Z + 1];
+      end;
+      Dec(Count);
+      A := 0;
+    end;
+    { the grouping key: the positions in the population }
+    Number := LandrixXmlXPathStringItem('').Items[0];
+    Number.Kind := xikInteger;
+    for X := 0 to Count - 1 do
+      for Z := 0 to Integer(Length(Places[X])) - 1 do
+      begin
+        Number.Bits := Int64(Places[X][Z]) + 1;
+        LandrixXmlXPathAppend(GroupKeys[X], Number);
+      end;
   end;
 
 begin
@@ -12326,6 +12651,27 @@ begin
             end;
             Previous := Key;
           end;
+        4:
+          begin
+            { split-when: $group so far and $next (XSLT 4.0 14.1) }
+            Starts := Count = 0;
+            if not Starts then
+            begin
+              { not copied: a group only grows at its end }
+              FEvaluator.BindOwnValue(Instr.Slot, Groups[Count - 1]);
+              One := ItemFocus(Population.Items[I], I + 1, Population.Count);
+              Keys := LandrixXmlXPathEmpty;
+              LandrixXmlXPathAppend(Keys, Population.Items[I]);
+              FEvaluator.BindOwnValue(Instr.Slot + 1, Keys);
+              Starts := Test(Instr, One);
+            end;
+            if Starts then
+              NewGroup(Population.Items[I], LandrixXmlXPathEmpty)
+            else
+              LandrixXmlXPathAppend(Groups[Count - 1], Population.Items[I]);
+          end;
+        5:
+          NewGroup(Population.Items[I], LandrixXmlXPathEmpty);
       else
         begin
           { XSLT 3.0: any items, not only nodes }
@@ -12358,6 +12704,8 @@ begin
       Map.Objects[G].Free;
     Map.Free;
   end;
+  if Instr.GroupKind = 5 then
+    MergeGroups;
   SavedGroup := FGroup;
   SavedKey := FGroupKey;
   SavedActive := FGroupActive;
@@ -12373,7 +12721,8 @@ begin
     Firsts := LandrixXmlXPathEmpty;
     for G := 0 to Count - 1 do
       LandrixXmlXPathAppend(Firsts, Groups[G].Items[0]);
-    Order := SortOrder(Instr, Focus, Mode, Firsts, Groups, GroupKeys, Instr.GroupKind <= 1);
+    Order := SortOrder(Instr, Focus, Mode, Firsts, Groups, GroupKeys,
+      Instr.GroupKind in [0, 1, 5]);
   end;
   try
     for J := 0 to Count - 1 do
@@ -12382,7 +12731,7 @@ begin
       FGroup := Groups[G];
       FGroupKey := GroupKeys[G];
       FGroupActive := True;
-      FGroupHasKey := Instr.GroupKind <= 1;
+      FGroupHasKey := Instr.GroupKind in [0, 1, 5];
       FGroupLazyDepth := FEvaluator.LazyDepth;
       Start := Integer(FTrees.Count);
       Received := ReceivedItems(R);

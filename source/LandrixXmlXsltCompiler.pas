@@ -412,6 +412,8 @@ type
       2 group-starting-with, 3 group-ending-with (the pattern in
       CountPatterns) }
     GroupKind: Integer;
+    { merge-when may use the position or the number of the groups }
+    GroupPosition: Boolean;
     { xsl:for-each-group composite="yes" (XSLT 3.0 14.1): the whole key
       of an item is one grouping key }
     GroupComposite: Boolean;
@@ -614,6 +616,11 @@ type
       attribute of the declaration in force ('' none) }
     IsDeclared: Boolean;
     DeclaredVisibility: TLandrixXmlUtf8;
+    { XSLT 4.0: as, the type of the result of its rules, and
+      copy-namespaces="no" for the built-in ones }
+    HasAs: Boolean;
+    AsType: TLandrixXmlXPathSequenceType;
+    NoNamespaces: Boolean;
     { use-accumulators of its xsl:mode (XSLT 3.0 18.2.2): the
       accumulators applicable to the documents of the initial match
       selection when it is the initial mode (TXsltAccumulator each, not
@@ -1473,16 +1480,21 @@ type
 
 const
   { the attributes XSLT 4.0 adds to the elements of XSLT 3.0 }
-  XsltAttributes40: array[0..10] of TXsltAttributes40 = (
+  XsltAttributes40: array[0..15] of TXsltAttributes40 = (
     (Element: xelApplyTemplates; Attributes: 'separator '),
     (Element: xelForEach; Attributes: 'separator '),
+    (Element: xelForEachGroup; Attributes: 'split-when merge-when '),
     (Element: xelIf; Attributes: 'then else '),
     (Element: xelMatchingSubstring; Attributes: 'select '),
+    (Element: xelMode; Attributes: 'as copy-namespaces '),
     (Element: xelNonMatchingSubstring; Attributes: 'select '),
     (Element: xelOtherwise; Attributes: 'select '),
+    (Element: xelPackage; Attributes: 'fixed-namespaces '),
     (Element: xelResultDocument; Attributes: 'select '),
     (Element: xelSequence; Attributes: 'as '),
+    (Element: xelStylesheet; Attributes: 'fixed-namespaces main-module '),
     (Element: xelText; Attributes: 'select separator cdata '),
+    (Element: xelTransform; Attributes: 'fixed-namespaces main-module '),
     (Element: xelValueOf; Attributes: 'cdata '),
     (Element: xelWhen; Attributes: 'select '));
 
@@ -2022,7 +2034,17 @@ type
     ShadowElements: array of Integer;
     ShadowNames: TLandrixXmlUtf8Array;
     ShadowValues: TLandrixXmlUtf8Array;
+    { fixed-namespaces (XSLT 4.0 3.6.1): its bindings in place of the
+      namespaces in scope, but for the default one }
+    HasFixed: Boolean;
+    FixedPrefixes: TLandrixXmlUtf8Array;
+    FixedUris: TLandrixXmlUtf8Array;
     destructor Destroy; override;
+    { the applicable static namespaces of E (XSLT 4.0 3.1): the URI of a
+      prefix, and the prefixes }
+    function LookupNamespace(E: Integer; const Prefix: TLandrixXmlUtf8; out Uri: TLandrixXmlUtf8): Boolean;
+    function InScopePrefixes(E: Integer): TLandrixXmlUtf8Array;
+    procedure BindFixed(const Prefix, Uri: TLandrixXmlUtf8);
     function IncludedAt(E: Integer): TModule;
     function LoadedAt(E: Integer): TModule;
     { the index of the shadow value of attribute Local of E, -1 if none }
@@ -2486,7 +2508,10 @@ type
     function VarName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
+    function SameTypeText(A: TDecl; const TextA: TLandrixXmlUtf8; B: TDecl;
+      const TextB: TLandrixXmlUtf8): Boolean;
     function ModeDeclValue(D: TDecl; const Local: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
+    procedure CheckModeType(Mode: TXsltMode; Rule: TXsltRule);
     procedure CompileModes;
     procedure CheckEnclosingModes;
     function UseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -2500,6 +2525,7 @@ type
     procedure CheckStandard(M: TModule; E: Integer; Data: Boolean);
     procedure CheckExcludedPrefixes(M: TModule; E: Integer; const V: TLandrixXmlUtf8);
     procedure CheckModule(M: TModule);
+    procedure LoadFixed(M: TModule);
     procedure PruneUseWhen(M: TModule);
     function HasXmlBase(M: TModule; E: Integer): Boolean;
     function StaticBase(M: TModule; E: Integer): TLandrixXmlUtf8;
@@ -2838,6 +2864,61 @@ begin
     Result := Columns[E]
   else
     Result := Tree.Column[E];
+end;
+
+function TModule.LookupNamespace(E: Integer; const Prefix: TLandrixXmlUtf8; out Uri: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  if not HasFixed or (Prefix = '') or (Prefix = 'xml') then
+  begin
+    Result := Tree.LookupNamespace(E, Prefix, Uri);
+    Exit;
+  end;
+  Result := False;
+  Uri := '';
+  for I := 0 to Integer(Length(FixedPrefixes)) - 1 do
+    if FixedPrefixes[I] = Prefix then
+    begin
+      Uri := FixedUris[I];
+      Result := True;
+      Exit;
+    end;
+end;
+
+function TModule.InScopePrefixes(E: Integer): TLandrixXmlUtf8Array;
+var
+  N: Integer;
+  Uri: TLandrixXmlUtf8;
+begin
+  if not HasFixed then
+  begin
+    Result := Tree.InScopePrefixesUtf8(E);
+    Exit;
+  end;
+  Result := Copy(FixedPrefixes, 0, Length(FixedPrefixes));
+  if Tree.LookupNamespace(E, '', Uri) then
+  begin
+    N := Integer(Length(Result));
+    SetLength(Result, N + 1);
+    Result[N] := '';
+  end;
+end;
+
+procedure TModule.BindFixed(const Prefix, Uri: TLandrixXmlUtf8);
+var
+  I: Integer;
+begin
+  I := 0;
+  while (I < Integer(Length(FixedPrefixes))) and (FixedPrefixes[I] <> Prefix) do
+    Inc(I);
+  if I = Integer(Length(FixedPrefixes)) then
+  begin
+    SetLength(FixedPrefixes, I + 1);
+    SetLength(FixedUris, I + 1);
+  end;
+  FixedPrefixes[I] := Prefix;
+  FixedUris[I] := Uri;
 end;
 
 function TModule.IncludedAt(E: Integer): TModule;
@@ -3320,7 +3401,7 @@ begin
     Fail(M, E, 'XTSE0020', 'not a QName: "' + LandrixXmlUtf8ToString(QName) + '"');
   if I > 0 then
   begin
-    if not M.Tree.LookupNamespace(E, Prefix, Uri) then
+    if not M.LookupNamespace(E, Prefix, Uri) then
       Fail(M, E, 'XTSE0280', 'the prefix ' + LandrixXmlUtf8ToString(Prefix) + ' is not declared');
   end
   else
@@ -4001,7 +4082,7 @@ begin
     Result := True;
   end
   else
-    Result := M.Tree.LookupNamespace(E, Prefix, Uri) and (Uri <> '');
+    Result := M.LookupNamespace(E, Prefix, Uri) and (Uri <> '');
 end;
 
 { the default element/type namespace of the XPath expressions of E: the
@@ -4235,9 +4316,9 @@ begin
     { XSLT predeclares neither xs nor fn (as NewContext) }
     Ctx.AddNamespace('xs', '');
     Ctx.AddNamespace('fn', '');
-    Prefixes := M.Tree.InScopePrefixesUtf8(E);
+    Prefixes := M.InScopePrefixes(E);
     for I := 0 to Integer(Length(Prefixes)) - 1 do
-      if (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and (Uri <> '') then
+      if (Prefixes[I] <> 'xml') and M.LookupNamespace(E, Prefixes[I], Uri) and (Uri <> '') then
       begin
         if Prefixes[I] <> '' then
           Ctx.AddNamespace(Prefixes[I], Uri);
@@ -4694,6 +4775,118 @@ begin
     Result := Evaluator.EvaluateInFocus(FUseWhenFalse, Focus);
 end;
 
+{ fixed-namespaces of the outermost element (XSLT 4.0 3.6.1) }
+procedure TCompiler.LoadFixed(M: TModule);
+const
+  Standard: array[0..8] of string = ('xsl', 'xml', 'xs', 'xsi', 'fn', 'math', 'map', 'array', 'err');
+var
+  E, P, I, Start: Integer;
+  V, T, Uri: TLandrixXmlUtf8;
+
+  procedure Bad(const Why: string);
+  begin
+    Fail(M, E, 'XTSE0122', 'fixed-namespaces: "' + LandrixXmlUtf8ToString(T) + '" ' + Why);
+  end;
+
+  procedure Bind(const Prefix, Uri: TLandrixXmlUtf8);
+  begin
+    if (Prefix = 'xmlns') or ((Prefix = 'xml') <> (Uri = LandrixXmlNamespaceXml)) then
+      Bad('must not bind this prefix or namespace');
+    if Prefix <> 'xml' then
+      M.BindFixed(Prefix, Uri);
+  end;
+
+  { a binding of the outermost element, or the conventional one }
+  function Named(const Prefix: TLandrixXmlUtf8): Boolean;
+  var
+    U: TLandrixXmlUtf8;
+  begin
+    Result := True;
+    if M.Tree.LookupNamespace(E, Prefix, U) and (U <> '') then
+      Bind(Prefix, U)
+    else if Prefix = 'xsl' then
+      Bind(Prefix, XsltNamespace)
+    else if Prefix = 'xs' then
+      Bind(Prefix, 'http://www.w3.org/2001/XMLSchema')
+    else if Prefix = 'xsi' then
+      Bind(Prefix, 'http://www.w3.org/2001/XMLSchema-instance')
+    else if Prefix = 'fn' then
+      Bind(Prefix, LandrixXmlXPathFunctionNamespace)
+    else if (Prefix = 'math') or (Prefix = 'map') or (Prefix = 'array') then
+      Bind(Prefix, LandrixXmlXPathFunctionNamespace + '/' + Prefix)
+    else if Prefix = 'err' then
+      Bind(Prefix, XsltErrorNamespace)
+    else
+      Result := Prefix = 'xml';
+  end;
+
+  { the namespaces of the outermost element of the document T }
+  procedure FromDocument;
+  var
+    Content: TStream;
+    Reader: TLandrixXmlReader;
+    Tree: TLandrixXmlXPathTree;
+    Prefixes: TLandrixXmlUtf8Array;
+    K: Integer;
+  begin
+    Content := nil;
+    if not FResolver.Resolve(xrkStylesheet, StaticBase(M, E), T, Uri, Content) then
+      Bad('is no prefix, and there is no document with this URI');
+    Reader := nil;
+    Tree := nil;
+    try
+      Reader := TLandrixXmlReader.Create;
+      Tree := TLandrixXmlXPathTree.Create;
+      try
+        Reader.LoadFromStream(Content);
+        Tree.LoadFromReader(Reader);
+      except
+        on X: ELandrixXmlError do
+          Bad('is not well-formed: ' + X.Message);
+      end;
+      Prefixes := Tree.InScopePrefixesUtf8(Tree.DocumentElement);
+      for K := 0 to Integer(Length(Prefixes)) - 1 do
+        if (Prefixes[K] <> '') and Tree.LookupNamespace(Tree.DocumentElement, Prefixes[K], Uri) and (Uri <> '') then
+          Bind(Prefixes[K], Uri);
+    finally
+      Tree.Free;
+      Reader.Free;
+      Content.Free;
+    end;
+  end;
+
+begin
+  E := M.Tree.DocumentElement;
+  M.HasFixed := False;
+  M.FixedPrefixes := nil;
+  M.FixedUris := nil;
+  if not FXslt40 or M.Simplified or not Attr(M, E, 'fixed-namespaces', V) then
+    Exit;
+  V := Collapse8(V) + ' ';
+  Start := 1;
+  for P := 1 to Length(V) do
+    if V[P] = ' ' then
+    begin
+      T := Copy(V, Start, P - Start);
+      Start := P + 1;
+      if T = '' then
+        Continue;
+      I := Pos8('=', T);
+      if T = '#standard' then
+      begin
+        for I := Low(Standard) to High(Standard) do
+          Named(LandrixXmlStringToUtf8(Standard[I]));
+      end
+      else if IsNCName8(T) and Named(T) then
+        { bound }
+      else if (I > 1) and IsNCName8(Copy(T, 1, I - 1)) and (I < Length(T)) then
+        Bind(Copy(T, 1, I - 1), Copy(T, I + 1, MaxInt))
+      else
+        FromDocument;
+    end;
+  M.HasFixed := True;
+end;
+
 { The preprocessing of a module (XSLT 3.0 3.13) in stylesheet tree order:
   the shadow attributes of its XSLT elements (outside user-defined data
   elements) evaluated, the elements whose use-when is false left out
@@ -4784,6 +4977,8 @@ var
     end;
     if Xsl and not Data then
       Shadows(I, False);
+    if (I = Root) and (M.ShadowAt(I, 'fixed-namespaces') >= 0) then
+      LoadFixed(M);
     if Excluded[I] then
       Exit;
     if Top and Xsl and (IsXsl(M, I, 'include') or IsXsl(M, I, 'import')) then
@@ -5069,6 +5264,7 @@ procedure TCompiler.CheckModule(M: TModule);
 var
   I, DataEnd: Integer;
 begin
+  LoadFixed(M);
   PruneUseWhen(M);
   DataEnd := -1;
   I := 0;
@@ -5211,7 +5407,7 @@ begin
     Exit;
   V := Trim8(V);
   if (Local = 'streamable') or (Local = 'warning-on-no-match') or (Local = 'warning-on-multiple-match') or
-    (Local = 'typed') and (V <> 'strict') and (V <> 'lax') and (V <> 'unspecified') then
+    (Local = 'copy-namespaces') or (Local = 'typed') and (V <> 'strict') and (V <> 'lax') and (V <> 'unspecified') then
   begin
     if YesNoAttr(D.Module, D.Element, Local) then
       V := 'yes'
@@ -5295,11 +5491,33 @@ end;
   An initial mode must not say visibility="private" (Saxon; the default
   visibility does not restrict it); typed="strict" is typed="yes" without
   a schema, as in Saxon HE. }
+{ XTSE4040: a template rule of a mode with as whose own as is no subtype
+  of that (XSLT 4.0 6.8.4) }
+procedure TCompiler.CheckModeType(Mode: TXsltMode; Rule: TXsltRule);
+begin
+  if Mode.HasAs and Rule.Template.HasAs and not LandrixXmlXPathTypeWithin(Rule.Template.AsType, Mode.AsType) then
+    raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTSE4040', 'the type of the template rule is no subtype of ' +
+      'that of the mode "' + LandrixXmlUtf8ToString(Mode.Name) + '"', Rule.Template.Module, Rule.Template.Line,
+      Rule.Template.Column);
+end;
+
+{ whether TextA at the declaration A and TextB at B are one sequence type }
+function TCompiler.SameTypeText(A: TDecl; const TextA: TLandrixXmlUtf8; B: TDecl; const TextB: TLandrixXmlUtf8): Boolean;
+var
+  TypeA, TypeB: TLandrixXmlXPathSequenceType;
+begin
+  ParseTypeText(A.Module, A.Element, TextA, nil, TypeA);
+  ParseTypeText(B.Module, B.Element, TextB, nil, TypeB);
+  Result := LandrixXmlXPathTypesIdentical(TypeA, TypeB);
+end;
+
 procedure TCompiler.CompileModes;
 const
-  AttrCount = 8;
+  { the last two: XSLT 4.0 }
+  AttrCount = 10;
   AttrNames: array[0..AttrCount - 1] of string = ('streamable', 'use-accumulators', 'on-no-match',
-    'on-multiple-match', 'warning-on-no-match', 'warning-on-multiple-match', 'typed', 'visibility');
+    'on-multiple-match', 'warning-on-no-match', 'warning-on-multiple-match', 'typed', 'visibility', 'as',
+    'copy-namespaces');
 var
   I, J, K, C: Integer;
   D, E2: TDecl;
@@ -5309,9 +5527,13 @@ var
   Mode: TXsltMode;
   Values: array[0..AttrCount - 1] of TLandrixXmlUtf8;
   Precs: array[0..AttrCount - 1] of Integer;
-  Conflicts: array[0..AttrCount - 1] of TDecl;
+  Conflicts, Winners: array[0..AttrCount - 1] of TDecl;
+  Last: Integer;
 begin
   Done := nil;
+  Last := AttrCount - 1;
+  if not FXslt40 then
+    Dec(Last, 2);
   Names := TXsltStringList.Create;
   try
     SetLength(Done, FModeDecls.Count);
@@ -5343,7 +5565,7 @@ begin
       Names.Add(LandrixXmlUtf8ToKey(Name));
       if (Name = '') and Attr(D.Module, D.Element, 'visibility', V) and (Trim8(V) <> 'private') then
         Fail(D.Module, D.Element, 'XTSE0020', 'the unnamed mode is private');
-      for K := 0 to AttrCount - 1 do
+      for K := 0 to Last do
         ModeDeclValue(D, LandrixXmlStringToUtf8(AttrNames[K]), V);
     end;
     for I := 0 to Integer(FModeDecls.Count) - 1 do
@@ -5355,22 +5577,26 @@ begin
         Values[K] := '';
         Precs[K] := -1;
         Conflicts[K] := nil;
+        Winners[K] := nil;
       end;
       for J := I to Integer(FModeDecls.Count) - 1 do
         if Names[J] = Names[I] then
         begin
           Done[J] := True;
           E2 := TDecl(FModeDecls[J]);
-          for K := 0 to AttrCount - 1 do
+          for K := 0 to Last do
             if ModeDeclValue(E2, LandrixXmlStringToUtf8(AttrNames[K]), V) then
             begin
               if E2.Precedence > Precs[K] then
               begin
                 Precs[K] := E2.Precedence;
                 Values[K] := V;
+                Winners[K] := E2;
                 Conflicts[K] := nil;
               end
-              else if (E2.Precedence = Precs[K]) and (V <> Values[K]) and (Conflicts[K] = nil) then
+              else if (E2.Precedence = Precs[K]) and (Conflicts[K] = nil) and
+                (((K <> 8) and (V <> Values[K])) or
+                ((K = 8) and not SameTypeText(Winners[K], Values[K], E2, V))) then
                 Conflicts[K] := E2;
             end;
         end;
@@ -5386,6 +5612,17 @@ begin
       Mode.NoMatchGiven := Values[2] <> '';
       Mode.FailOnMultiple := Values[3] = 'fail';
       Mode.Typed := (Values[6] = 'yes') or (Values[6] = 'lax') or (Values[6] = 'strict');
+      Mode.NoNamespaces := Values[9] = 'no';
+      Mode.HasAs := Values[8] <> '';
+      if Mode.HasAs then
+      begin
+        ParseTypeText(Winners[8].Module, Winners[8].Element, Values[8], nil, Mode.AsType);
+        for J := 0 to Integer(Mode.Others.Count) - 1 do
+          CheckModeType(Mode, TXsltRule(Mode.Others[J]));
+        for K := 0 to Integer(Mode.Named.Count) - 1 do
+          for J := 0 to Integer(TList(Mode.Named.Objects[K]).Count) - 1 do
+            CheckModeType(Mode, TXsltRule(TList(Mode.Named.Objects[K])[J]));
+      end;
       Mode.Accumulators.Clear;
       AccumulatorsOf(Values[1], Mode.Accumulators);
       if Values[2] = 'deep-copy' then
@@ -5614,7 +5851,7 @@ begin
       begin
         Test := 1;
         if not IsNCName8(Copy(Arg, 1, Length(Arg) - 2)) or
-          not M.Tree.LookupNamespace(E, Copy(Arg, 1, Length(Arg) - 2), Uri) then
+          not M.LookupNamespace(E, Copy(Arg, 1, Length(Arg) - 2), Uri) then
           Bad('"' + LandrixXmlUtf8ToString(N) + '" is no name test (or its prefix is not declared)');
       end
       else
@@ -5633,7 +5870,7 @@ begin
           H := Pos8(':', Arg);
           if (H > 0) and IsNCName8(Copy(Arg, 1, H - 1)) and IsNCName8(Copy(Arg, H + 1, MaxInt)) then
           begin
-            if not M.Tree.LookupNamespace(E, Copy(Arg, 1, H - 1), Uri) then
+            if not M.LookupNamespace(E, Copy(Arg, 1, H - 1), Uri) then
               Bad('the prefix of "' + LandrixXmlUtf8ToString(N) + '" is not declared');
             Arg := Copy(Arg, H + 1, MaxInt);
           end
@@ -6160,9 +6397,9 @@ begin
       XPST0081, namespace-6202) }
     Result.AddNamespace('xs', '');
     Result.AddNamespace('fn', '');
-    Prefixes := M.Tree.InScopePrefixesUtf8(E);
+    Prefixes := M.InScopePrefixes(E);
     for I := 0 to Integer(Length(Prefixes)) - 1 do
-      if (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and (Uri <> '') then
+      if (Prefixes[I] <> 'xml') and M.LookupNamespace(E, Prefixes[I], Uri) and (Uri <> '') then
       begin
         if Prefixes[I] <> '' then
           Result.AddNamespace(Prefixes[I], Uri);
@@ -8029,12 +8266,12 @@ begin
   end;
   Ev.DefaultNamespace := XPathDefaultNamespace(M, E);
   Ev.IgnoreCase := DefaultIgnoresCase(M, E);
-  Prefixes := M.Tree.InScopePrefixesUtf8(E);
+  Prefixes := M.InScopePrefixes(E);
   N := 0;
   SetLength(Ev.Prefixes, Length(Prefixes));
   SetLength(Ev.Uris, Length(Prefixes));
   for I := 0 to Integer(Length(Prefixes)) - 1 do
-    if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and
+    if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.LookupNamespace(E, Prefixes[I], Uri) and
       (Uri <> '') then
     begin
       Ev.Prefixes[N] := Prefixes[I];
@@ -8145,7 +8382,7 @@ begin
       Local := Copy(T, 1, Length(T) - 2);
       if not IsNCName8(Local) then
         Fail(M, E, 'XTSE0020', 'not a name test in errors: "' + LandrixXmlUtf8ToString(T) + '"');
-      if not M.Tree.LookupNamespace(E, Local, Uri) then
+      if not M.LookupNamespace(E, Local, Uri) then
         Fail(M, E, 'XTSE0280', 'the prefix ' + LandrixXmlUtf8ToString(Local) + ' is not declared');
       Local := '*';
     end
@@ -8246,9 +8483,9 @@ var
   Uri: TLandrixXmlUtf8;
   I: Integer;
 begin
-  Prefixes := M.Tree.InScopePrefixesUtf8(E);
+  Prefixes := M.InScopePrefixes(E);
   for I := 0 to Integer(Length(Prefixes)) - 1 do
-    if M.Tree.LookupNamespace(E, Prefixes[I], Uri) then
+    if M.LookupNamespace(E, Prefixes[I], Uri) then
     begin
       SetLength(Instr.ScopePrefixes, Length(Instr.ScopePrefixes) + 1);
       SetLength(Instr.ScopeUris, Length(Instr.ScopeUris) + 1);
@@ -10142,12 +10379,31 @@ begin
 end;
 
 { xsl:for-each-group: the population, one of group-by, group-adjacent,
-  group-starting-with and group-ending-with (XTSE1080), the body. }
+  group-starting-with, group-ending-with and in XSLT 4.0 split-when and
+  merge-when (XTSE1080), the body. }
 procedure TCompiler.CompileGroup(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 var
   V, Pattern: TLandrixXmlUtf8;
   Branches: TLandrixXmlUtf8Array;
   I, Count, C: Integer;
+
+  { the expression V of split-when or merge-when, with two variables in
+    Slot and the slot after it }
+  procedure CompileWhen(const First, Second: TLandrixXmlUtf8);
+  var
+    Saved: Integer;
+  begin
+    Instr.Slot := Scope.NextSlot;
+    Inc(Scope.NextSlot, 2);
+    if Scope.NextSlot > Scope.MaxSlot then
+      Scope.MaxSlot := Scope.NextSlot;
+    Saved := Scope.Count;
+    Scope.Add(First, First, Instr.Slot);
+    Scope.Add(Second, Second, Instr.Slot + 1);
+    Instr.Test := Compile(M, E, V, Scope);
+    Scope.Count := Saved;
+  end;
+
 begin
   Branches := nil;
   Instr.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
@@ -10176,6 +10432,22 @@ begin
     Pattern := V;
     Inc(Count);
   end;
+  if FXslt40 and Attr(M, E, 'split-when', V) then
+  begin
+    CompileWhen('group', 'next');
+    Instr.GroupKind := 4;
+    Inc(Count);
+  end;
+  if FXslt40 and Attr(M, E, 'merge-when', V) then
+  begin
+    CompileWhen('group-a', 'group-b');
+    Instr.GroupKind := 5;
+    Instr.GroupPosition := (Pos8('position', V) > 0) or (Pos8('last', V) > 0);
+    Inc(Count);
+  end;
+  if (Count <> 1) and FXslt40 then
+    Fail(M, E, 'XTSE1080', 'xsl:for-each-group needs exactly one of group-by, group-adjacent, ' +
+      'group-starting-with, group-ending-with, split-when and merge-when');
   if Count <> 1 then
     Fail(M, E, 'XTSE1080', 'xsl:for-each-group needs exactly one of group-by, group-adjacent, ' +
       'group-starting-with and group-ending-with');
@@ -10187,7 +10459,10 @@ begin
       CheckCollation(Self, M, E, Trim8(V), 'XTDE1110');
   end;
   { composite="yes": the whole key one value (XSLT 3.0 14.1); with a
-    pattern XTSE1090 as in Saxon (composite="no" passes) }
+    pattern XTSE1090 as in Saxon (composite="no" passes; in XSLT 4.0
+    the attribute itself is the error) }
+  if FXslt40 and (Instr.GroupKind >= 2) and Attr(M, E, 'composite', V) then
+    Fail(M, E, 'XTSE1090', 'composite only with group-by or group-adjacent');
   if YesNoAttr(M, E, 'composite') then
   begin
     if Instr.GroupKind >= 2 then
@@ -10198,6 +10473,9 @@ begin
   begin
     if Attr(M, E, 'collation', V) then
       Fail(M, E, 'XTSE1090', 'collation only with group-by or group-adjacent');
+  end;
+  if Instr.GroupKind in [2, 3] then
+  begin
     Branches := SplitPattern(Pattern);
     FSingleBranch := Length(Branches) = 1;
     SetLength(Instr.CountPatterns, Length(Branches));
@@ -10635,7 +10913,7 @@ begin
           Fail(M, E, 'XTSE0020', 'not a name test: "' + LandrixXmlUtf8ToString(Token) + '"');
         if Prefix = 'xml' then
           Uri := 'http://www.w3.org/XML/1998/namespace'
-        else if not M.Tree.LookupNamespace(E, Prefix, Uri) or (Uri = '') then
+        else if not M.LookupNamespace(E, Prefix, Uri) or (Uri = '') then
           Fail(M, E, 'XTSE0280', 'the prefix ' + LandrixXmlUtf8ToString(Prefix) + ' is not declared');
       end
       else if Kind = 0 then
@@ -11282,7 +11560,12 @@ begin
         FAllModeTemplates.Add(R)
       else
         for J := 0 to Integer(ModeNames.Count) - 1 do
+        begin
           AddRuleToMode(TXsltMode(ModeNames[J]), R);
+          { a mode of a used package (the others: CompileModes) }
+          if Over then
+            CheckModeType(TXsltMode(ModeNames[J]), R);
+        end;
     end;
   finally
     ModeNames.Free;
@@ -12628,10 +12911,10 @@ begin
     if (L = 'cdata-section-elements') or (L = 'suppress-indentation') then
     begin
       { the union of every xsl:output's }
-      Prefixes := M.Tree.InScopePrefixesUtf8(D.Element);
+      Prefixes := M.InScopePrefixes(D.Element);
       SetLength(Uris, Length(Prefixes));
       for K := 0 to Integer(Length(Prefixes)) - 1 do
-        M.Tree.LookupNamespace(D.Element, Prefixes[K], Uris[K]);
+        M.LookupNamespace(D.Element, Prefixes[K], Uris[K]);
       if not XsltCDataNames(M.Tree.ValueUtf8(I), Prefixes, Uris, V, Bad) then
         Fail(M, D.Element, 'XTSE0020', 'not a QName (or its prefix is not declared) in ' +
           LandrixXmlUtf8ToString(L) + ': "' + LandrixXmlUtf8ToString(Bad) + '"');
@@ -13032,7 +13315,10 @@ begin
     { mode="#all": not the enclosing modes of XSLT 4.0 }
     if FEnclosingModes.IndexOf(FC.Modes[I]) < 0 then
       for J := 0 to Integer(FAllModeTemplates.Count) - 1 do
+      begin
+        CheckModeType(Mode, TXsltRule(FAllModeTemplates[J]));
         AddRuleToMode(Mode, TXsltRule(FAllModeTemplates[J]));
+      end;
     Mode.Others.Sort(CompareRules);
     for K := 0 to Integer(Mode.Named.Count) - 1 do
       TList(Mode.Named.Objects[K]).Sort(CompareRules);
@@ -14884,9 +15170,9 @@ function TCompiler.SameType(MA: TModule; A: Integer; MB: TModule; B: Integer; co
     Ctx := TLandrixXmlXPathStaticContext.Create;
     try
       Ctx.Profile := FProfile;
-      Prefixes := M.Tree.InScopePrefixesUtf8(E);
+      Prefixes := M.InScopePrefixes(E);
       for I := 0 to Integer(Length(Prefixes)) - 1 do
-        if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.Tree.LookupNamespace(E, Prefixes[I], Uri) and
+        if (Prefixes[I] <> '') and (Prefixes[I] <> 'xml') and M.LookupNamespace(E, Prefixes[I], Uri) and
           (Uri <> '') then
           Ctx.AddNamespace(Prefixes[I], Uri);
       Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
@@ -14920,7 +15206,7 @@ begin
   V := Trim8(V);
   Result := V;
   K := Pos8(':', V);
-  if (K > 0) and (Copy(V, 1, 2) <> 'Q{') and M.Tree.LookupNamespace(E, Copy(V, 1, K - 1), Uri) then
+  if (K > 0) and (Copy(V, 1, 2) <> 'Q{') and M.LookupNamespace(E, Copy(V, 1, K - 1), Uri) then
     Result := XsltClarkOf(Uri, Copy(V, K + 1, MaxInt))
   else if Copy(V, 1, 2) = 'Q{' then
     Result := Copy(V, 2, MaxInt);
