@@ -34,6 +34,8 @@
                        (TransformToRaw: $result, no context item)
     output URI         the base output URI
     assertions         xsl:assert is evaluated (EnableAssertions)
+    xslt40             XSLT 4.0 (TLandrixXmlXsltStylesheet.Xslt40), the checks
+                       in XPath 4.0
     noevaluate         xsl:evaluate is not allowed (AllowEvaluate False; it
                        is allowed otherwise)
     rdoc URI           a result document (xsl:result-document) by its
@@ -205,6 +207,8 @@ begin
 end;
 
 var
+  { the profile of the checks (the job line xslt40) }
+  CheckProfile: TLandrixXmlXPathProfile;
   NsPrefixes, NsUris: TLandrixXmlUtf8Array;
 
 { the result as plain XML (no indentation, no XML declaration) }
@@ -249,7 +253,7 @@ begin
   Evaluator := nil;
   Expressions := TList.Create;
   try
-    Context.Profile := xppSaxon;
+    Context.Profile := CheckProfile;
     for I := 0 to Integer(Length(NsPrefixes)) - 1 do
       Context.AddNamespace(NsPrefixes[I], NsUris[I]);
     Slot := Context.DeclareVariable(ResultName);
@@ -299,7 +303,7 @@ begin
   Empty := TLandrixXmlXPathTree.Create;
   Evaluator := nil;
   try
-    Context.Profile := xppSaxon;
+    Context.Profile := CheckProfile;
     for I := 0 to Integer(Length(NsPrefixes)) - 1 do
       Context.AddNamespace(NsPrefixes[I], NsUris[I]);
     Slot := Context.DeclareVariable(ResultName);
@@ -382,6 +386,7 @@ begin
   BaseOutput := '';
   Assertions := False;
   NoEvaluate := False;
+  CheckProfile := xppSaxon;
   Args := nil;
   TParamNames := nil;
   TParamExprs := nil;
@@ -451,6 +456,8 @@ begin
       BaseOutput := Unesc(Rest)
     else if Head = 'assertions' then
       Assertions := True
+    else if Head = 'xslt40' then
+      CheckProfile := xppXPath40
     else if Head = 'noevaluate' then
       NoEvaluate := True
     else if Head = 'rdoc' then
@@ -480,6 +487,7 @@ begin
     Ok := False;
     LastRunOk := False;
     try
+      Sheet.Xslt40 := CheckProfile = xppXPath40;
       for I := 0 to Integer(Length(StaticNames)) - 1 do
         Sheet.SetStaticParameterXPath(StaticNames[I], StaticExprs[I]);
       if Length(PackageFiles) > 0 then

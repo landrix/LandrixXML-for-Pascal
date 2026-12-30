@@ -677,8 +677,9 @@ and the parsers also take a pointer and a length (`...Buf`).
 The profile `xppXPath40` is the place where XPath 4.0 is being built, after
 the drafts of the [QT4 community group](https://qt4cg.org/) of 16 December
 2026. It is experimental: the drafts still change, and so may this profile
-in every release. The default profile and `xppSaxon` are not affected, and
-XSLT and Schematron do not use it.
+in every release. The default profile and `xppSaxon` are not affected.
+Schematron does not use it, and XSLT only with the switch
+[`Xslt40`](#xslt-40-experimental).
 
 ```pascal
 Context.Profile := xppXPath40;   { TLandrixXmlXPathStaticContext, before compiling }
@@ -1745,6 +1746,7 @@ selection, or an initial template with a match selection, raises
 `xecInvalidArgument` when the run starts; values that belong to another
 entry point (function arguments without an initial function, template
 parameters with one) are ignored. The XPath forms use the Saxon profile
+(with `Xslt40` that of XPath 4.0)
 with the namespaces `xml`, `xs` and `fn`, as `SetParameterXPath`
 (cases `initial-function*`, `initial-template-params`,
 `initial-mode-params`, `initial-match-selection*`, `err-initial-*`).
@@ -1964,7 +1966,8 @@ as in Saxon (cases `tests/data/xslt/map-*`, `array-*`, `json-*` and
 text resources (implementation-defined): `doc-available()` is false
 there and `doc()`, `json-doc()` and `unparsed-text()` fail
 (`FODC0002` for documents, `FOUT1170` for text resources).
-A version above 3.0 means forwards compatible processing as in Saxon (an
+A version above 3.0 (with `Xslt40` above 4.0) means forwards compatible
+processing as in Saxon (an
 unknown declaration is ignored with its attributes, also a nested
 `xsl:stylesheet` or `xsl:transform`, an unknown instruction runs its
 `xsl:fallback` and is `XTSE0010` without one, unknown attributes of XSLT
@@ -2083,6 +2086,36 @@ rules (the temporary output state of XSLT 3.0 section 25.2) is
 `XTDE1480`; inside attributes, comments, processing instructions,
 `xsl:value-of` and messages it works, as in Saxon (cases
 `result-document-nested`, `err-result-document-*`).
+
+### XSLT 4.0 (experimental)
+
+With `TLandrixXmlXsltStylesheet.Xslt40 := True`, set before loading, a
+stylesheet and its library packages run by the rules of XSLT 4.0 (the
+[draft](https://qt4cg.org/2026-12-16/xslt-40/) of 16 December 2026) as far
+as they are done, with [XPath 4.0](#xpath-40-experimental) in every
+expression. The property alone decides: a stylesheet with `version="4.0"`
+runs without it in forwards compatible mode, as before, and one with
+`version="3.0"` runs with it by the rules of 4.0. What is there may
+still change with the draft, so do not use it for production.
+
+```pascal
+Sheet := TLandrixXmlXsltStylesheet.Create;
+Sheet.Xslt40 := True;
+Sheet.LoadFromFile('invoice.xsl');
+```
+
+What is there so far: XPath 4.0, `version="4.0"` without forwards
+compatible processing, and "4.0" as the system properties
+`xsl:version` and `xsl:xpath-version`. The elements and attributes
+XSLT 4.0 adds are not there yet: a new instruction (`xsl:array`,
+`xsl:record`, `xsl:switch`) or declaration raises an error with the code
+`xecUnsupported`, `xsl:note` at the top level and the new children of
+other elements are XTSE0010, a new attribute is XTSE0090. The functions XSLT provides itself
+in place of the built-in ones (`format-number()`, `doc()`,
+`unparsed-text()`, `format-date()` and the like) take no keyword
+arguments, and `format-number()` no map of options. The shadow attributes
+that name a library package (`_name`, `_package-version`) are evaluated
+by the rules of 3.0 when it is added to `TLandrixXmlXsltPackageLibrary`.
 
 ### XSLT: the specification, not Saxon
 

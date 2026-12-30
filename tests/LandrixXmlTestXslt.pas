@@ -916,13 +916,13 @@ var
 begin
   CheckEqualsStr('', XsltElementTableError, 'element table');
   for I := Low(Names) to High(Names) do
-    Check(XsltElementAvailable(U(Names[I]), False), Names[I]);
-  Check(XsltElementAvailable(U('evaluate'), True), 'evaluate, allowed');
-  Check(not XsltElementAvailable(U('evaluate'), False), 'evaluate, not allowed');
-  Check(not XsltElementAvailable(U('import-schema'), True), 'import-schema');
-  Check(not XsltElementAvailable(U('array'), True), 'array');
-  Check(not XsltElementAvailable(U('no-such-element'), True), 'no-such-element');
-  Check(not XsltElementAvailable(U(''), True), 'empty name');
+    Check(XsltElementAvailable(U(Names[I]), False, False), Names[I]);
+  Check(XsltElementAvailable(U('evaluate'), True, False), 'evaluate, allowed');
+  Check(not XsltElementAvailable(U('evaluate'), False, False), 'evaluate, not allowed');
+  Check(not XsltElementAvailable(U('import-schema'), True, False), 'import-schema');
+  Check(not XsltElementAvailable(U('array'), True, False), 'array');
+  Check(not XsltElementAvailable(U('no-such-element'), True, False), 'no-such-element');
+  Check(not XsltElementAvailable(U(''), True, False), 'empty name');
 end;
 
 { system-property('xsl:supports-dynamic-evaluation') and

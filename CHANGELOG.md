@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `TLandrixXmlXsltStylesheet.Xslt40` (experimental, default `False`): the
+  stylesheet runs by the rules of XSLT 4.0, as far as they are done, with
+  XPath 4.0 in its expressions.
 - XPath 4.0 (experimental, `xppXPath40`): the functions `parse-csv`,
   `csv-doc` and `csv-to-xml`, and the method `csv` of `serialize`.
 

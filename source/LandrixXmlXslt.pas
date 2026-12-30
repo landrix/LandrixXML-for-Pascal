@@ -234,7 +234,9 @@ type
     { 0 a string (xs:untypedAtomic), 2 an XPath expression }
     FStaticKinds: TLandrixXmlXPathIntArray;
     FStaticValues: TLandrixXmlUtf8Array;
+    FXslt40: Boolean;
     procedure CheckUnloaded;
+    procedure SetXslt40(Value: Boolean);
     procedure SetPackages(Value: TLandrixXmlXsltPackageLibrary);
     procedure Compile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8; Resolver: TLandrixXmlXsltResolver);
     procedure SetStatic(const Name: TLandrixXmlUtf8; Kind: Integer; const Value: TLandrixXmlUtf8);
@@ -272,6 +274,14 @@ type
       nothing of it after loading (the property is nil again after every load,
       also a failed one). }
     property Packages: TLandrixXmlXsltPackageLibrary read FPackages write SetPackages;
+    { Experimental: the stylesheet and its library packages are compiled
+      and run by the rules of XSLT 4.0 with XPath 4.0 (the profile
+      xppXPath40), as far as the README says; default False. Set before
+      loading (afterwards xecInvalidOperation). The version attribute
+      alone (version="4.0") does not switch: without this property such a
+      stylesheet runs in forwards compatible mode. What is there may still
+      change with the drafts. }
+    property Xslt40: Boolean read FXslt40 write SetXslt40;
     { the global parameters (after import precedence, static ones too;
       also the parameters of library packages, once per name, without
       their static ones), Clark names; Required if a parameter of the
@@ -1016,6 +1026,12 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'XSLT: the stylesheet is already loaded');
 end;
 
+procedure TLandrixXmlXsltStylesheet.SetXslt40(Value: Boolean);
+begin
+  CheckUnloaded;
+  FXslt40 := Value;
+end;
+
 procedure TLandrixXmlXsltStylesheet.SetPackages(Value: TLandrixXmlXsltPackageLibrary);
 begin
   CheckUnloaded;
@@ -1026,7 +1042,7 @@ end;
 procedure TLandrixXmlXsltStylesheet.Compile(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8;
   Resolver: TLandrixXmlXsltResolver);
 begin
-  FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues, FPackages);
+  FCompiled := XsltCompile(Tree, BaseUri, Resolver, FStaticNames, FStaticKinds, FStaticValues, FPackages, FXslt40);
 end;
 
 procedure TLandrixXmlXsltStylesheet.LoadFromFile(const FileName: string; Resolver: TLandrixXmlXsltResolver);

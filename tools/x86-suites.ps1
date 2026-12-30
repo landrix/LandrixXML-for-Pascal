@@ -25,7 +25,7 @@
   load of all suites at once a timing-dependent case can drop out, so run
   an updated suite once more alone before committing its baseline.
 
-  Suites: qt3 (XPath 2.0 profile), qt3-saxon, qt4 (XPath 4.0), xslt, xsts,
+  Suites: qt3 (XPath 2.0 profile), qt3-saxon, qt4 (XPath 4.0), xslt, xslt40, xsts,
   kosit, xmlconf.
 
   crosscheck (not in the default list) runs tools/xslt-crosscheck.py with
@@ -55,7 +55,7 @@
   ./tools/x86-suites.ps1 bench
 #>
 param(
-  [string[]]$Suites = @('qt3', 'qt3-saxon', 'qt4', 'xslt', 'xsts', 'kosit', 'xmlconf'),
+  [string[]]$Suites = @('qt3', 'qt3-saxon', 'qt4', 'xslt', 'xslt40', 'xsts', 'kosit', 'xmlconf'),
   [switch]$NoBuild,
   [switch]$UpdateBaseline,
   [int]$Sets = 25,
@@ -85,6 +85,7 @@ $Known = [ordered]@{
   'qt3-saxon' = @{ Helper = 'LandrixXmlQt3'; Args = 'tools/run-qt3.py --profile saxon'; Jobs = $true; SetsOption = $true; Baseline = $true }
   'qt4'       = @{ Helper = 'LandrixXmlQt3'; Args = 'tools/run-qt3.py --profile xpath40'; Jobs = $true; SetsOption = $true; Baseline = $true }
   'xslt'      = @{ Helper = 'LandrixXmlXsltSuite'; Args = 'tools/run-xslt-tests.py'; Jobs = $true; SetsOption = $true; Baseline = $true }
+  'xslt40'    = @{ Helper = 'LandrixXmlXsltSuite'; Args = 'tools/run-xslt-tests.py --profile xslt40'; Jobs = $true; SetsOption = $true; Baseline = $true }
   'xsts'      = @{ Helper = 'LandrixXmlXsts'; Args = 'tools/run-xsts.py'; Jobs = $true; Baseline = $true }
   'kosit'     = @{ Helper = 'LandrixXmlKosit'; Args = 'tools/run-kosit-suite.py' }
   'xmlconf'   = @{ Helper = 'LandrixXmlConformance'; Args = 'tools/run-xmlconf.py' }

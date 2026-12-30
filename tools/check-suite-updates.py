@@ -7,7 +7,7 @@ new baseline).
   python tools/check-suite-updates.py [--verbose]
 
 The pins are read from the scripts that use them:
-  commits   run-qt3.py (w3c/qt3tests, qt4cg/qt4tests), run-xslt-tests.py (w3c/xslt30-test),
+  commits   run-qt3.py (w3c/qt3tests, qt4cg/qt4tests), run-xslt-tests.py (w3c/xslt30-test, qt4cg/xslt40-test),
             run-xsts.py (w3c/xsdtests), xslt-crosscheck.py (Peppol examples),
             rules-crosscheck.py (phax/phive-rules)
   releases  GitHub release downloads in run-kosit-suite.py,
@@ -52,6 +52,7 @@ COMMIT_PINS = [
     # (script, regular expression with the commit as group 1, repository)
     ("run-qt3.py", r'^COMMIT = "([0-9a-f]{40})"', "w3c/qt3tests"),
     ("run-qt3.py", r'^QT4_COMMIT = "([0-9a-f]{40})"', "qt4cg/qt4tests"),
+    ("run-xslt-tests.py", r'^COMMIT_40 = "([0-9a-f]{40})"', "qt4cg/xslt40-test"),
     ("run-xslt-tests.py", r'^COMMIT = "([0-9a-f]{40})"', "w3c/xslt30-test"),
     ("run-xsts.py", r'^COMMIT = "([0-9a-f]{40})"', "w3c/xsdtests"),
     ("xslt-crosscheck.py", r'OpenPEPPOL/peppol-bis-invoice-3/"\s*"([0-9a-f]{40})/', "OpenPEPPOL/peppol-bis-invoice-3"),

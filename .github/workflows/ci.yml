@@ -22,12 +22,13 @@ jobs:
             tests/data/unicode-suite
             tests/data/xsts-suite
             tests/data/xslt30-suite
+            tests/data/xslt40-suite
           key: suites-${{ hashFiles('tools/run-xmlconf.py', 'tools/run-qt3.py', 'tools/run-kosit-suite.py', 'tools/fetch-unicode-tests.py', 'tools/run-xsts.py', 'tools/run-xslt-tests.py') }}
 
       # a failed restore may leave a partial suite that the scripts would reuse
       - name: Remove a partially restored cache
         if: steps.suites.outputs.cache-hit != 'true'
-        run: rm -rf tests/data/xmlconf-suite tests/data/qt3-suite tests/data/qt4-suite tests/data/kosit-suite tests/data/unicode-suite tests/data/xsts-suite tests/data/xslt30-suite
+        run: rm -rf tests/data/xmlconf-suite tests/data/qt3-suite tests/data/qt4-suite tests/data/kosit-suite tests/data/unicode-suite tests/data/xsts-suite tests/data/xslt30-suite tests/data/xslt40-suite
 
       - name: Install Free Pascal
         run: |
@@ -114,3 +115,4 @@ jobs:
           mkdir -p build/fpc322-linux
           fpc -B -Fusource -Fisource -FUbuild/fpc322-linux -FEbuild/fpc322-linux tests/LandrixXmlXsltSuite.dpr
           python3 tools/run-xslt-tests.py --exe build/fpc322-linux/LandrixXmlXsltSuite
+          python3 tools/run-xslt-tests.py --exe build/fpc322-linux/LandrixXmlXsltSuite --profile xslt40

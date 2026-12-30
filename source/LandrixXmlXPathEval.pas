@@ -458,6 +458,7 @@ type
     FLocalTop: Integer;
     FFunctions: TList;
     FCurrentNode: Integer;
+    FHostExpression: TLandrixXmlXPathExpression;
     FLazyDepth: Integer;
     { let bindings being evaluated (with FLazyDepth: MaxLazyDepth) }
     FLetDepth: Integer;
@@ -1213,6 +1214,10 @@ type
     function CompiledRegex(const Pattern, Flags: TLandrixXmlUtf8; AsXPath20: Boolean): TLandrixXmlRegex;
     function ConvertSequence(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
       const Name: string): TLandrixXmlXPathSequence;
+    { the expression whose profile gives the rules of ConvertSequence
+      outside every expression (nil: those of XPath 2.0); for the XSLT
+      units, not part of the documented API; not owned }
+    property HostExpression: TLandrixXmlXPathExpression read FHostExpression write FHostExpression;
     { the conversion of a function argument to T in XPath 1.0
       compatibility mode before ConvertSequence (the first item for a
       single-item type, fn:number for xs:double, the string value for
@@ -5961,7 +5966,17 @@ end;
 function TLandrixXmlXPathEvaluator.ConvertSequence(const S: TLandrixXmlXPathSequence;
   const T: TLandrixXmlXPathSequenceType; const Name: string): TLandrixXmlXPathSequence;
 begin
-  Result := ConvertTo(S, T, Name, False);
+  if (FExpr <> nil) or (FHostExpression = nil) then
+  begin
+    Result := ConvertTo(S, T, Name, False);
+    Exit;
+  end;
+  FExpr := FHostExpression.Code;
+  try
+    Result := ConvertTo(S, T, Name, False);
+  finally
+    FExpr := nil;
+  end;
 end;
 
 function TLandrixXmlXPathEvaluator.CompatibleArgument(const S: TLandrixXmlXPathSequence;

@@ -66,8 +66,16 @@ rejected the stylesheet or a feature as unsupported: xecUnsupported);
 assertion-unsupported; excluded (not applicable, with the reason);
 harness-error (crash, timeout, setup).
 
+The profile xslt40 (XSLT 4.0, experimental) runs the suite of the QT4
+community group instead (qt4cg/xslt40-test, pinned commit, into
+tests/data/xslt40-suite/, git-ignored; baseline
+tests/data/xslt40-baseline.txt, results in build/xslt40-tests/): the cases
+for an XSLT 4.0 processor (XSLT 1.0+, 2.0+, 3.0+, 4.0+ or 4.0), with
+TLandrixXmlXsltStylesheet.Xslt40 and assertions in XPath 4.0; the cases
+of the feature xslt40-not-yet-agreed are left out.
+
 Usage:
-  python tools/run-xslt-tests.py [--exe PATH] [--filter PREFIX] [--jobs N]
+  python tools/run-xslt-tests.py [--profile xslt30|xslt40] [--exe PATH] [--filter PREFIX] [--jobs N]
                                  [--update-baseline [--force-baseline]] [--verbose] [--sets [N]]
 Build the helper first, e.g.
   ./tools/build.ps1 fpc322-win64 -Program tests/LandrixXmlXsltSuite.dpr -NoRun
@@ -132,6 +140,11 @@ FEATURES = {"serialization": True, "HTML5": True, "HTML4": True, "disabling_outp
 EXCLUDED_SETS = {"unicode-90": "suite defect (charclass parameter not passed)"}
 # cases left out one by one, with the reason: date-018 expects that
 # 2026-12-23T13:13:00 lies in the future of current-dateTime()
+# the suite of the profile xslt40 (main() puts it in place of the one above)
+XSLT40 = False
+COMMIT_40 = "701f80e67e0f7f2a863ef09d85ea5c1e77e71a00"
+URL_40 = "https://codeload.github.com/qt4cg/xslt40-test/tar.gz/" + COMMIT_40
+CATALOG_SHA256_40 = "5d1d06ea9a896a5054e5b40a6922413a340cbf1d752c144c2c0bbcd167094a09"
 ACCIDENTAL = {"date/date-018": "expired (compares the clock with 2026-12-23T13:13:00)"}
 SUPPORTED_ASSERTIONS = {"assert", "assert-xml", "assert-string-value", "serialization-matches",
                         "assert-serialization", "error", "assert-serialization-error", "all-of",
@@ -590,6 +603,8 @@ def run_case(exe, case):
     stem = os.path.join(work, case.name)
     serialize, xml, checks = needs(case.result)
     lines = ["stylesheet " + esc(case.stylesheet)]
+    if XSLT40:
+        lines.append("xslt40")
     for p in case.packages:
         lines.append("package " + esc(p))
     if case.inline_source is not None:
@@ -925,7 +940,8 @@ def read_baseline():
 
 def write_baseline(cases):
     with open(BASELINE, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another\n")
+        f.write("# %s XSLT test suite baseline: the cases for an XSLT %s processor that pass (or give another\n"
+                % (("QT4", "4.0") if XSLT40 else ("W3C", "3.0")))
         f.write("# error code)\n")
         f.write("# suite commit %s, harness %s; written by tools/run-xslt-tests.py --update-baseline\n"
                 % (COMMIT, HARNESS_VERSION))
@@ -944,10 +960,24 @@ def fail_class(case):
                       else "exception")
 
 
+def use_xslt40():
+    """The suite, baseline and folders of the profile xslt40."""
+    global XSLT40, COMMIT, URL, CATALOG_SHA256, SUITE_DIR, SUITE, BASELINE, WORK, SPECS
+    XSLT40 = True
+    COMMIT, URL, CATALOG_SHA256 = COMMIT_40, URL_40, CATALOG_SHA256_40
+    SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt40-suite")
+    SUITE = os.path.join(SUITE_DIR, "xslt40-test-" + COMMIT)
+    BASELINE = os.path.join(ROOT, "tests", "data", "xslt40-baseline.txt")
+    WORK = os.path.join(ROOT, "build", "xslt40-tests")
+    SPECS = (SPECS - {"XSLT30"}) | {"XSLT40+", "XSLT40"}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     exe_name = "LandrixXmlXsltSuite.exe" if os.name == "nt" else "LandrixXmlXsltSuite"
     ap.add_argument("--exe", default=os.path.join(ROOT, "build", "fpc322-win64", exe_name))
+    ap.add_argument("--profile", choices=["xslt30", "xslt40"], default="xslt30",
+                    help="xslt40: the suite of XSLT 4.0 with its own baseline")
     ap.add_argument("--filter", default="")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--update-baseline", action="store_true")
@@ -957,6 +987,8 @@ def main():
     ap.add_argument("--sets", type=suitesets.count, nargs="?", const=25, default=0, metavar="N",
                     help="list the N test sets (default 25) with the most cases that do not pass")
     args = ap.parse_args()
+    if args.profile == "xslt40":
+        use_xslt40()
     if args.update_baseline and args.filter:
         sys.exit("--update-baseline needs the whole suite (no --filter)")
     if args.force_baseline and not args.update_baseline:

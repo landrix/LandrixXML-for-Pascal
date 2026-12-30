@@ -627,6 +627,8 @@ type
     FIdNumbers: array of TSortOrder;
     { the canonical form of a QName, xs:dateTime or xs:time key }
     FKeyNormExpr: TLandrixXmlXPathExpression;
+    { XSLT 4.0: the conversions of the run by the rules of XPath 4.0 }
+    FRules40: TLandrixXmlXPathExpression;
     { xs:float(.), made by the first xs:float grouping key }
     FFloatExpr: TLandrixXmlXPathExpression;
     { key(): the cast of an untyped value to a type, made on first use }
@@ -3371,6 +3373,12 @@ begin
   { the Saxon profile: it has the year 0 }
   Ctx := TLandrixXmlXPathStaticContext.Create;
   try
+    if FC.Xslt40 then
+    begin
+      Ctx.Profile := xppXPath40;
+      FRules40 := TLandrixXmlXPathExpression.Create('()', Ctx);
+      FEvaluator.HostExpression := FRules40;
+    end;
     Ctx.Profile := xppSaxon;
     FKeyNormExpr := TLandrixXmlXPathExpression.Create(
       'if (. instance of xs:QName) then concat(''{'', namespace-uri-from-QName(.), ''}'', local-name-from-QName(.)) ' +
@@ -3462,6 +3470,7 @@ begin
   FNumberExpr.Free;
   FDoubleExpr.Free;
   FKeyNormExpr.Free;
+  FRules40.Free;
   FFloatExpr.Free;
   for Kind := Low(TLandrixXmlXPathItemKind) to High(TLandrixXmlXPathItemKind) do
     FKeyCastExprs[Kind].Free;
@@ -4407,7 +4416,7 @@ begin
     XfnTypeAvailable:
       if High(Args) >= 0 then
       begin
-        if XsltTypeAvailable(Evaluator, Args[0]) then
+        if XsltTypeAvailable(Evaluator, Args[0], FC.Xslt40) then
           Result := Evaluator.EvaluateInFocus(FTrue, NoFocus)
         else
           Result := Evaluator.EvaluateInFocus(FFalse, NoFocus);
@@ -4969,13 +4978,13 @@ begin
   if Kind = XfnSystemProperty then
   begin
     XsltNameArgument(Evaluator, NameArg, 'XTDE1390', 'system-property()', '', Uri, Local);
-    Result := LandrixXmlXPathStringItem(XsltSystemProperty(Uri, Local, AllowEvaluate));
+    Result := LandrixXmlXPathStringItem(XsltSystemProperty(Uri, Local, AllowEvaluate, FC.Xslt40));
     Exit;
   end;
   if Kind = XfnElementAvailable then
   begin
     XsltNameArgument(Evaluator, NameArg, 'XTDE1440', 'element-available()', '#', Uri, Local);
-    Found := (Uri = XsltNamespace) and XsltElementAvailable(Local, AllowEvaluate);
+    Found := (Uri = XsltNamespace) and XsltElementAvailable(Local, AllowEvaluate, FC.Xslt40);
   end
   else
   begin
@@ -9175,7 +9184,7 @@ begin
   Part := InstrPart(Instr);
   Result := TLandrixXmlXPathStaticContext.Create;
   try
-    Result.Profile := xppSaxon;
+    Result.Profile := XsltProfile[FC.Xslt40];
     Result.XPath10Compatible := False;
     Result.DefaultElementNamespace := DefaultNamespace;
     Result.BaseUri := Base;
@@ -10400,7 +10409,7 @@ begin
     begin
       Ctx := TLandrixXmlXPathStaticContext.Create;
       try
-        Ctx.Profile := xppSaxon;
+        Ctx.Profile := XsltProfile[FC.Xslt40];
         FJsonExprs[0] := TLandrixXmlXPathExpression.Create('parse-json(.)', Ctx);
         FJsonExprs[1] := TLandrixXmlXPathExpression.Create('parse-json(?1, ?2)', Ctx);
       finally
@@ -11098,7 +11107,7 @@ begin
             begin
               Ctx := TLandrixXmlXPathStaticContext.Create;
               try
-                Ctx.Profile := xppSaxon;
+                Ctx.Profile := XsltProfile[FC.Xslt40];
                 FKeyCastExprs[Kind] := TLandrixXmlXPathExpression.Create(
                   LandrixXmlStringToUtf8(LandrixXmlXPathAtomicTypeName(Kind)) + '(.)', Ctx);
               finally
@@ -12229,7 +12238,7 @@ begin
     begin
       Ctx := TLandrixXmlXPathStaticContext.Create;
       try
-        Ctx.Profile := xppSaxon;
+        Ctx.Profile := XsltProfile[FC.Xslt40];
         if Selection then
           DeclareDocumentFunctions(Ctx);
         X := TLandrixXmlXPathExpression.Create(V.Text, Ctx);

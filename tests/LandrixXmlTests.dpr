@@ -51,6 +51,7 @@ uses
   LandrixXmlTestHash,
   LandrixXmlTestSchematron,
   LandrixXmlTestXslt,
+  LandrixXmlTestXslt40,
   LandrixXmlTestLocal;
 
 function FilterParam: string;
@@ -89,6 +90,7 @@ begin
   LandrixXmlTestHash.Register;
   LandrixXmlTestSchematron.Register;
   LandrixXmlTestXslt.Register;
+  LandrixXmlTestXslt40.Register;
   LandrixXmlTestLocal.Register;
   ExitCode := RunAllTests(FilterParam);
 end.
