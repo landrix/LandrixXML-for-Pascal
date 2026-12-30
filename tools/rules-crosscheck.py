@@ -53,11 +53,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.splitdrive(ROOT)[0].upper() + os.path.splitdrive(ROOT)[1]
 WORK = os.path.join(ROOT, "build", "rules-crosscheck")
 DATA = os.path.join(ROOT, "tests", "data", "phive-suite")
-COMMIT = "119795c22bccc1e2e764bfd9a2c6b9af394cf065"
+COMMIT = "b51bca42578be9edeb208c6cf967eb6dcf49015d"
 URL = "https://codeload.github.com/phax/phive-rules/tar.gz/" + COMMIT
 # of the names and contents of all files taken from the archive (see
 # digest_files); the bytes of the archive itself are not fixed
-FILES_SHA256 = "0000c1188760e4b96863c1b2ebfe37b6d15ee1830fa72cd697f0ab350cacf419"
+FILES_SHA256 = "159255ab85721c5501a4195e73219f6a6dc11cc122f117640b56ba4e8d0f8846"
 # rule sets that do not run here: the error code and the reason
 # (rule_name: (code, reason)); none at present
 KNOWN = {}

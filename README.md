@@ -3643,9 +3643,9 @@ Differences from Xerces, also on purpose:
   downloaded and not part of this repository), on the sample documents
   that come with them, with Saxon and with the XSLT units: Peppol (also
   PINT and national rules), EN 16931, ZUGFeRD and Factur-X, XRechnung,
-  EHF, CIUS-RO, CIUS-PT, NLCIUS, OIOUBL, ZATCA and others, 551
-  stylesheets with up to 12 documents each. Of 5,795 runs 5,773 give
-  the same output byte for byte and the other 22 end with the same error
+  EHF, CIUS-RO, CIUS-PT, NLCIUS, OIOUBL, ZATCA and others, 553
+  stylesheets with up to 12 documents each. Of 5,819 runs 5,799 give
+  the same output byte for byte and the other 20 end with the same error
   code.
 - The XSLT cases in `tests/data/xslt` hold the output (or the error
   code) of Saxon HE for each stylesheet, generated with

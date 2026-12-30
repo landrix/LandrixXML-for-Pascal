@@ -126,7 +126,7 @@ BASELINES = {"xpath20": os.path.join(ROOT, "tests", "data", "qt3-baseline.txt"),
              "xpath40": os.path.join(ROOT, "tests", "data", "qt4-baseline.txt")}
 BASELINE = BASELINES["xpath20"]
 # the suite of the profile xpath40 (main() puts it in place of the one above)
-QT4_COMMIT = "722ef04708942469ad7c2891bc6101e7ee457a39"
+QT4_COMMIT = "1b35b8364e8d2ccf4c9a7aa3522b3efb725120a1"
 QT4_URL = "https://codeload.github.com/qt4cg/qt4tests/tar.gz/" + QT4_COMMIT
 QT4_CATALOG_SHA256 = "10f2b84e557d7fa409141d91f7588cb30d2b8ee0e487209ed6eda985bb8b218c"
 QT4_SUITE_DIR = os.path.join(ROOT, "tests", "data", "qt4-suite")
