@@ -1372,8 +1372,8 @@ begin
 end;
 
 { XPath 4.0: a duration times or divided by a number, the number as
-  xs:decimal; the seconds to the nearest value with 9 fraction digits (to
-  even between two) }
+  xs:decimal (FOCA0002 for NaN and infinity); the seconds to the nearest
+  value with 9 fraction digits (to even between two) }
 function ScaleDuration40(const D, Number: TLandrixXmlXPathItem; Divide: Boolean): TLandrixXmlXPathItem;
 var
   N: TLandrixXmlXPathItem;
@@ -1381,16 +1381,7 @@ var
 begin
   N := NumericOperand(Number, False);
   if N.Kind in [xikDouble, xikFloat] then
-  begin
-    if LandrixXmlDoubleIsNaN(ItemDouble(N)) then
-      Fail('FOCA0005', 'NaN as the factor or divisor of a duration');
-    if LandrixXmlDoubleIsInfinite(ItemDouble(N)) then
-      if Divide then
-        Fail('FOCA0002', 'a duration divided by infinity')
-      else
-        Fail('FODT0002', 'the duration is too large');
     N := CastTo(N, xikDecimal, False);
-  end;
   Factor := ItemDecimal(N);
   Months := LandrixXmlDecimalFromInt64(ItemMonths(D));
   if Divide then

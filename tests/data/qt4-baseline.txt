@@ -7520,7 +7520,7 @@ fn-implicit-timezone/K-ContextImplicitTimezoneFunc-1 pass
 fn-implicit-timezone/K-ContextImplicitTimezoneFunc-2 pass
 fn-implicit-timezone/K-ContextImplicitTimezoneFunc-3 pass
 fn-implicit-timezone/fn-implicit-timezone-1 pass
-fn-implicit-timezone/fn-implicit-timezone-10 pass
+fn-implicit-timezone/fn-implicit-timezone-10 wrong-code
 fn-implicit-timezone/fn-implicit-timezone-11 pass
 fn-implicit-timezone/fn-implicit-timezone-12 pass
 fn-implicit-timezone/fn-implicit-timezone-13 pass
@@ -7539,7 +7539,7 @@ fn-implicit-timezone/fn-implicit-timezone-24 pass
 fn-implicit-timezone/fn-implicit-timezone-3 pass
 fn-implicit-timezone/fn-implicit-timezone-4 pass
 fn-implicit-timezone/fn-implicit-timezone-5 pass
-fn-implicit-timezone/fn-implicit-timezone-6 pass
+fn-implicit-timezone/fn-implicit-timezone-6 wrong-code
 fn-implicit-timezone/fn-implicit-timezone-7 pass
 fn-implicit-timezone/fn-implicit-timezone-8 pass
 fn-implicit-timezone/fn-implicit-timezone-9 pass
@@ -17282,7 +17282,7 @@ op-divide-dayTimeDuration/K-DayTimeDurationDivide-14 pass
 op-divide-dayTimeDuration/K-DayTimeDurationDivide-15 pass
 op-divide-dayTimeDuration/K-DayTimeDurationDivide-16 pass
 op-divide-dayTimeDuration/K-DayTimeDurationDivide-4 pass
-op-divide-dayTimeDuration/K-DayTimeDurationDivide-5 pass
+op-divide-dayTimeDuration/K-DayTimeDurationDivide-5 wrong-code
 op-divide-dayTimeDuration/K-DayTimeDurationDivide-6 pass
 op-divide-dayTimeDuration/K-DayTimeDurationDivide-8 pass
 op-divide-dayTimeDuration/K-DayTimeDurationDivide-9 pass
@@ -17344,7 +17344,7 @@ op-divide-yearMonthDuration-by-yearMonthDuration/op-divide-yearMonthDuration-by-
 op-divide-yearMonthDuration-by-yearMonthDuration/op-divide-yearMonthDuration-by-yearMonthDuration2args-5 pass
 op-divide-yearMonthDuration/K-YearMonthDurationDivide-1 pass
 op-divide-yearMonthDuration/K-YearMonthDurationDivide-4 pass
-op-divide-yearMonthDuration/K-YearMonthDurationDivide-5a wrong-code
+op-divide-yearMonthDuration/K-YearMonthDurationDivide-5a pass
 op-divide-yearMonthDuration/K-YearMonthDurationDivide-6 pass
 op-divide-yearMonthDuration/divide-yearMonthDuration-401 pass
 op-divide-yearMonthDuration/divide-yearMonthDuration-402 pass
@@ -17909,9 +17909,9 @@ op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-3 pass
 op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-4 pass
 op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-5 pass
 op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-6 pass
-op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-7 pass
-op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-8 pass
-op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-9 pass
+op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-7 wrong-code
+op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-8 wrong-code
+op-multiply-dayTimeDuration/K-DayTimeDurationMultiply-9 wrong-code
 op-multiply-dayTimeDuration/multiply-dayTimeDuration-401 pass
 op-multiply-dayTimeDuration/multiply-dayTimeDuration-402 pass
 op-multiply-dayTimeDuration/multiply-duration-403 pass
@@ -17953,11 +17953,11 @@ op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-13 pass
 op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-2 pass
 op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-3 pass
 op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-4 pass
-op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-5a wrong-code
-op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-6a wrong-code
-op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-7a wrong-code
-op-multiply-yearMonthDuration/cbcl-multiply-yearMonthDuration-003a wrong-code
-op-multiply-yearMonthDuration/cbcl-multiply-yearMonthDuration-006a wrong-code
+op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-5a pass
+op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-6a pass
+op-multiply-yearMonthDuration/K-YearMonthDurationMultiply-7a pass
+op-multiply-yearMonthDuration/cbcl-multiply-yearMonthDuration-003a pass
+op-multiply-yearMonthDuration/cbcl-multiply-yearMonthDuration-006a pass
 op-multiply-yearMonthDuration/multiply-yearMonthDuration-401 pass
 op-multiply-yearMonthDuration/multiply-yearMonthDuration-402 pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-1 pass
@@ -17970,7 +17970,7 @@ op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-15 pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-16 pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-17 pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-18 pass
-op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-19a wrong-code
+op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-19a pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-2 pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-20 pass
 op-multiply-yearMonthDuration/op-multiply-yearMonthDuration-21 pass

@@ -81,8 +81,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dates and times; exact positions in `substring` and `subsequence`;
   `resolve-uri` with any absolute base; `take` of `random-number-generator`;
   durations times and
-  divided by a number to the nearest nanosecond; predicates of several
-  numbers (`$s[1 to 3]`).
+  divided by a number to the nearest nanosecond, with the error FOCA0002
+  for NaN and infinity; predicates of several numbers (`$s[1 to 3]`).
 - XPath 4.0 (`xppXPath40` only): the new syntax of regular expressions:
   lookahead and lookbehind, named groups (`(?<name>...)`, `\k<name>`,
   `$<name>` in `replace`, the names in `analyze-string` and

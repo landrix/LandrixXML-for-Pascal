@@ -1552,6 +1552,11 @@ begin
     'string(xs:duration("P1M1D") div 2)', 'P1MT12H',
     'xs:duration("P1D") div 0', 'error FODT0002',
     'xs:duration("P1D") div (1e0 div 0)', 'error FOCA0002',
+    'xs:yearMonthDuration("P1Y") * xs:double("INF")', 'error FOCA0002',
+    'xs:yearMonthDuration("P1Y") * xs:float("NaN")', 'error FOCA0002',
+    'xs:double("NaN") * xs:dayTimeDuration("P1D")', 'error FOCA0002',
+    'xs:dayTimeDuration("P1D") * xs:double("-INF")', 'error FOCA0002',
+    'xs:dayTimeDuration("P1D") div xs:untypedAtomic("NaN")', 'error FOCA0002',
     'xs:duration("P1D") + xs:duration("P1D")', 'error XPTY0004']);
 end;
 
