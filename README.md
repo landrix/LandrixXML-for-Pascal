@@ -44,18 +44,18 @@ Schematron and XSLT 3.0.
   supported), no external resources, no network access, nesting depth
   limit (256 by default).
 - **XML Schema 1.0 validation** (`TLandrixXmlXsdValidator`) while reading
-  or on a DOM, with include, import and redefine, identity constraints
-  and error positions; schemas from files or from memory; 39,218 of the 39,336 applicable tests of the W3C
-  XML Schema Test Suite pass.
+  or on a DOM, with include, import and redefine, identity constraints and
+  error positions; schemas from files or from memory; 39,218 of the 39,336
+  applicable tests of the W3C XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
   XPath 2.0; 20,824 of the 21,048 applicable cases of the W3C test suite
   QT3 pass. A third profile with the drafts of
   [XPath 4.0](#xpath-40-experimental) is experimental.
-- **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
-  BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
-  files, on disk or in memory, with SVRL output; the 86 instances of the KoSIT XRechnung test
-  suite give the results of the KoSIT validator.
+- **Schematron** for electronic invoices (EN16931, XRechnung, Peppol BIS,
+  Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule files,
+  on disk or in memory, with SVRL output; the 86 instances of the KoSIT
+  XRechnung test suite give the results of the KoSIT validator.
 - **XSLT 3.0** (`TLandrixXmlXsltStylesheet`,
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,

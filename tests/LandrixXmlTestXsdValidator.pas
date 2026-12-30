@@ -1404,7 +1404,8 @@ type
 
 function TBrokenStream.Read(var Buffer; Count: Longint): Longint;
 begin
-  FillChar(Buffer, Count, 0);
+  if Count > 0 then
+    Byte(Buffer) := 0;
   Result := -1;
 end;
 
@@ -1582,11 +1583,12 @@ begin
     Check((S.FindElement('', 'memory') <> nil) and (S.FindElement('', 'disk') = nil), 'memory first');
     S.Free;
     S := nil;
-    { an include in a file, without the catalog }
+    { an include in a file, without the catalog: found by the full path
+      (the test program may be started with a relative one) }
     R.Free;
     R := nil;
     R := TLandrixXmlXsdResolver.Create;
-    R.AddUtf8(FileName, U(XsdHead + '><xs:element name="memory"/></xs:schema>'));
+    R.AddUtf8(ExpandFileName(FileName), U(XsdHead + '><xs:element name="memory"/></xs:schema>'));
     WriteTestFile(FileName + '.main.xsd', Main);
     S := LandrixXmlXsdLoadSchema(FileName + '.main.xsd', R);
     Check((S.FindElement('', 'memory') <> nil) and (S.FindElement('', 'disk') = nil), 'memory first in a file');
