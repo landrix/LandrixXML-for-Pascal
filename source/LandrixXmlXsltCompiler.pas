@@ -389,6 +389,9 @@ type
       xsl:fallback (Body: the content of each, in order; none:
       XTDE1450 when it is evaluated), Text its name }
     HasFallback: Boolean;
+    { xsl:next-match and xsl:apply-imports of XSLT 4.0 (version 4.0 or
+      above): the parameters of the current template rule are passed on }
+    PassParams: Boolean;
     { xsl:choose: the xsl:when branches (owned); Body is xsl:otherwise }
     Branches: TObjectList;
     { xsl:number: the level (0 single, 1 multiple, 2 any), the branches of
@@ -538,10 +541,10 @@ type
     Priority: Double;
     Precedence: Integer;
     Order: Integer;
-    { the template has a priority attribute: the branches of a union
-      pattern are one rule (xsl:next-match does not choose the template
-      again, as in Saxon) }
-    Explicit: Boolean;
+    { the branches of a union pattern are one rule (xsl:next-match does not
+      choose the template again): the template has a priority attribute (as
+      in Saxon), or XSLT 4.0 }
+    OneRule: Boolean;
     { the package instance that declares the rule, as minus its depth in
       the uses (0 the top-level package): a rule a using package adds
       to a mode of a used one in xsl:override is tried before the rules
@@ -1986,6 +1989,8 @@ type
     { a declaration in an xsl:override: the xsl:use-package (nil for the
       others) }
     InOverride: TDecl;
+    { a template rule in an enclosing mode (XSLT 4.0 6.8.5): the xsl:mode }
+    InMode: TDecl;
   end;
 
   { an output property set by xsl:output (Key: the Clark name of the
@@ -2234,6 +2239,8 @@ type
     FIterates: TList;
     { the xsl:mode declarations (TDecl, not owned) }
     FModeDecls: TList;
+    { XSLT 4.0: the names of the enclosing modes, in key form }
+    FEnclosingModes: TXsltStringList;
     FOutputSeen: TObjectList;
     { parameter-document of xsl:output: the parameters read (owned) and
       the output definitions they go to, applied by Finish after the
@@ -2424,6 +2431,7 @@ type
     function DefaultModeOf(M: TModule; E: Integer): TLandrixXmlUtf8;
     function ModeDeclValue(D: TDecl; const Local: TLandrixXmlUtf8; out Value: TLandrixXmlUtf8): Boolean;
     procedure CompileModes;
+    procedure CheckEnclosingModes;
     function UseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
     procedure AccumulatorsOf(const Names: TLandrixXmlUtf8; List: TList);
     procedure DeclareAccumulators;
@@ -2858,6 +2866,8 @@ begin
   FAliases.Sorted := True;
   FIterates := TList.Create;
   FModeDecls := TList.Create;
+  FEnclosingModes := TXsltStringList.Create;
+  FEnclosingModes.CaseSensitive := True;
   FGlobalContextModules := TList.Create;
   FOutputSeen := TObjectList.Create;
   FParamDocs := TObjectList.Create;
@@ -2916,6 +2926,7 @@ begin
   FAliases.Free;
   FIterates.Free;
   FModeDecls.Free;
+  FEnclosingModes.Free;
   FModeRefs.Free;
   FRuleModes.Free;
   FGlobalContextModules.Free;
@@ -3403,6 +3414,26 @@ begin
         D.Order := FNextOrder;
         Inc(FNextOrder);
         FDecls.Add(D);
+        { the template rules of an enclosing mode }
+        if FXslt40 and IsXsl(M, C, 'mode') then
+        begin
+          O := M.Tree.FirstChild(C);
+          while O >= 0 do
+          begin
+            if IsXsl(M, O, 'template') then
+            begin
+              Over := TDecl.Create;
+              Over.Module := M;
+              Over.Element := O;
+              Over.Precedence := Precedence;
+              Over.Order := FNextOrder;
+              Over.InMode := D;
+              Inc(FNextOrder);
+              FDecls.Add(Over);
+            end;
+            O := M.Tree.NextSibling[O];
+          end;
+        end;
         { the declarations in its xsl:override elements (the others are
           XTSE0010, ReadUses) are the package's own too }
         if IsXsl(M, C, 'use-package') then
@@ -3516,15 +3547,15 @@ begin
     Result := 2;
 end;
 
-{ the class of the version E is processed with (see VersionClass; 1 for
-  none): the nearest version (version on an XSLT element, but the output
-  version of xsl:output; xsl:version on another element) }
-function VersionAt(M: TModule; E: Integer): Integer;
+{ the version E is processed with, as written: the nearest version
+  (version on an XSLT element, but the output version of xsl:output;
+  xsl:version on another element); False if there is none }
+function VersionText(M: TModule; E: Integer; out Value: TLandrixXmlUtf8): Boolean;
 var
   N, K: Integer;
   Xsl: Boolean;
 begin
-  Result := 1;
+  Result := False;
   N := E;
   while N >= 0 do
   begin
@@ -3536,12 +3567,34 @@ begin
           if (M.Tree.LocalNameUtf8(K) = 'version') and
             (Xsl and (M.Tree.NamespaceUriUtf8(K) = '') or not Xsl and (M.Tree.NamespaceUriUtf8(K) = XsltNamespace)) then
           begin
-            Result := VersionClass(M.Tree.ValueUtf8(K), M.Xslt40);
+            Value := M.Tree.ValueUtf8(K);
+            Result := True;
             Exit;
           end;
     end;
     N := M.Tree.Parent[N];
   end;
+end;
+
+{ the class of the version E is processed with (see VersionClass; 1 for
+  none) }
+function VersionAt(M: TModule; E: Integer): Integer;
+var
+  V: TLandrixXmlUtf8;
+begin
+  Result := 1;
+  if VersionText(M, E, V) then
+    Result := VersionClass(V, M.Xslt40);
+end;
+
+{ whether E has a version of 4.0 or above }
+function Version40(M: TModule; E: Integer): Boolean;
+var
+  V: TLandrixXmlUtf8;
+begin
+  { an earlier version is of class 0 or 1 for a 3.0 processor, but 3.1 }
+  Result := M.Xslt40 and VersionText(M, E, V) and (VersionClass(V, False) = 2) and
+    (Copy(Trim8(V), 1, 2) <> '3.');
 end;
 
 { whether E is processed in forwards compatible mode (a version above
@@ -4996,6 +5049,12 @@ begin
     if M.Tree.Kind[A] = xnkElement then
     begin
       Xsl := M.Tree.NamespaceUriUtf8(A) = XsltNamespace;
+      { in an enclosing mode that mode }
+      if M.Xslt40 and Xsl and (A <> E) and (M.Tree.LocalNameUtf8(A) = 'mode') and Attr(M, A, 'name', V) then
+      begin
+        Result := ModeName(M, A, V);
+        Exit;
+      end;
       for I := A + 1 to A + M.Tree.AttributeCount[A] do
         if (M.Tree.LocalNameUtf8(I) = 'default-mode') and
           (Xsl and (M.Tree.NamespaceUriUtf8(I) = '') or not Xsl and (M.Tree.NamespaceUriUtf8(I) = XsltNamespace)) then
@@ -5048,6 +5107,63 @@ begin
   Value := V;
 end;
 
+{ The enclosing modes (XSLT 4.0 6.8.5), xsl:mode declarations with
+  xsl:template children: XTSE4005 without a name; XTSE4010 for a child
+  with a name or mode or without a match attribute; XTSE4015 for a
+  default-mode, on the xsl:mode or a child, that is another mode;
+  XTSE4025 for another xsl:mode of the name and import precedence. Their
+  names go to FEnclosingModes, for XTSE4020 (AddRules). }
+procedure TCompiler.CheckEnclosingModes;
+var
+  I, J: Integer;
+  D, Other: TDecl;
+  M: TModule;
+  Name, V: TLandrixXmlUtf8;
+
+  procedure CheckDefault(E: Integer);
+  var
+    W, Given: TLandrixXmlUtf8;
+  begin
+    if not Attr(M, E, 'default-mode', W) then
+      Exit;
+    Given := '';
+    if Trim8(W) <> '#unnamed' then
+      Given := ModeName(M, E, Trim8(W));
+    if Given <> Name then
+      Fail(M, E, 'XTSE4015', 'the default-mode in an enclosing mode is that mode, not "' +
+        LandrixXmlUtf8ToString(W) + '"');
+  end;
+
+begin
+  for I := 0 to Integer(FDecls.Count) - 1 do
+  begin
+    D := TDecl(FDecls[I]);
+    if D.InMode = nil then
+      Continue;
+    M := D.Module;
+    if not Attr(M, D.InMode.Element, 'name', V) then
+      Fail(M, D.InMode.Element, 'XTSE4005', 'an xsl:mode with xsl:template children needs a name');
+    Name := ModeName(M, D.InMode.Element, V);
+    if Attr(M, D.Element, 'name', V) or Attr(M, D.Element, 'mode', V) or not Attr(M, D.Element, 'match', V) then
+      Fail(M, D.Element, 'XTSE4010', 'xsl:template in xsl:mode has a match attribute and neither name nor mode');
+    CheckDefault(D.InMode.Element);
+    CheckDefault(D.Element);
+    if TDecl(FDecls[I - 1]) <> D.InMode then
+      Continue;
+    { the first child: the mode itself }
+    FEnclosingModes.Add(LandrixXmlUtf8ToKey(Name));
+    for J := 0 to Integer(FDecls.Count) - 1 do
+    begin
+      Other := TDecl(FDecls[J]);
+      if (Other <> D.InMode) and (Other.Precedence = D.Precedence) and not Other.Simplified and
+        IsXsl(Other.Module, Other.Element, 'mode') and Attr(Other.Module, Other.Element, 'name', V) and
+        (ModeName(Other.Module, Other.Element, V) = Name) then
+        Fail(Other.Module, Other.Element, 'XTSE4025', 'the mode ' + LandrixXmlUtf8ToString(Name) +
+          ' with xsl:template children is declared twice');
+    end;
+  end;
+end;
+
 { The xsl:mode declarations (XSLT 3.0): each attribute of a mode from the
   declaration of the highest import precedence that has it (XTSE0545 for
   two of that precedence with different values, except streamable, which
@@ -5084,9 +5200,15 @@ begin
       C := D.Module.Tree.FirstChild(D.Element);
       while C >= 0 do
       begin
-        if (D.Module.Tree.Kind[C] = xnkElement) or (D.Module.Tree.Kind[C] = xnkText) and
+        if FXslt40 and IsXsl(D.Module, C, 'template') then
+          { a rule of an enclosing mode }
+        else if (D.Module.Tree.Kind[C] = xnkElement) or (D.Module.Tree.Kind[C] = xnkText) and
           ((Trim8(D.Module.Tree.ValueUtf8(C)) <> '') or PreservesSpace(D.Module.Tree, C)) then
+        begin
+          if FXslt40 then
+            Fail(D.Module, D.Element, 'XTSE0010', 'xsl:mode has xsl:template children only');
           Fail(D.Module, D.Element, 'XTSE0260', 'xsl:mode is empty');
+        end;
         C := D.Module.Tree.NextSibling[C];
       end;
       Name := '';
@@ -7911,6 +8033,7 @@ begin
         Result := NewInstr(xskNextMatch, M, E)
       else
         Result := NewInstr(xskApplyImports, M, E);
+      Result.PassParams := Version40(M, E);
       CompileWithParams(M, E, Scope, Result);
     end
     else if Elem = xelCallTemplate then
@@ -8715,8 +8838,47 @@ begin
   Result := False;
 end;
 
-{ the default priority of a pattern branch (XSLT 3.0 6.5) }
-function DefaultPriority(const Branch: TLandrixXmlUtf8): Double;
+function PatternPriority40(const Pattern, Axis: TLandrixXmlUtf8; AnyNamespace: Boolean): Double; forward;
+function Parenthesized(const S: TLandrixXmlUtf8): Boolean; forward;
+
+{ XSLT 4.0 6.4.1: the default priority of element(...) or attribute(...)
+  with these arguments (no white space): the lowest of its names
+  (AnyNamespace: one without a prefix is in any namespace) }
+function KindTestPriority40(const Args: TLandrixXmlUtf8; AnyNamespace: Boolean): Double;
+var
+  I, Start: Integer;
+  Names, Name: TLandrixXmlUtf8;
+  P: Double;
+begin
+  Names := Args;
+  I := Pos8(',', Names);
+  if I > 0 then
+    Names := Copy(Names, 1, I - 1);
+  Names := Names + '|';
+  Result := 0;
+  Start := 1;
+  for I := 1 to Length(Names) do
+    if Names[I] = '|' then
+    begin
+      Name := Copy(Names, Start, I - Start);
+      Start := I + 1;
+      if (Name = '') or (Name = '*') then
+        P := -0.5
+      else if (Pos8('*', Name) > 0) or AnyNamespace and (Pos8(':', Name) = 0) then
+        P := -0.25
+      else
+        P := 0;
+      if P < Result then
+        Result := P;
+    end;
+  { with a type: 0, 0.125 and 0.25 }
+  if Pos8(',', Args) > 0 then
+    Result := 0.25 + Result / 2;
+end;
+
+{ the default priority of a pattern branch (XSLT 3.0 6.5; Xslt40: XSLT
+  4.0 6.4, AnyNamespace: xpath-default-namespace="##any") }
+function DefaultPriority(const Branch: TLandrixXmlUtf8; Xslt40, AnyNamespace: Boolean): Double;
 var
   S, Test: TLandrixXmlUtf8;
   I, At, Len: Integer;
@@ -8741,7 +8903,10 @@ begin
   { intersect and except: that of the first operand }
   if NextPatternOperator(Branch, 1, False, At, Len) then
   begin
-    Result := DefaultPriority(Trim8(Copy(Branch, 1, At - 1)));
+    if Xslt40 then
+      Result := PatternPriority40(Copy(Branch, 1, At - 1), '', AnyNamespace)
+    else
+      Result := DefaultPriority(Trim8(Copy(Branch, 1, At - 1)), False, False);
     Exit;
   end;
   Result := 0.5;
@@ -8751,7 +8916,8 @@ begin
     Result := -0.5;
     Exit;
   end;
-  { a predicate pattern (XSLT 3.0, 6.5): "." -1, with predicates +1 }
+  { a predicate pattern (XSLT 3.0, 6.5): "." -1, with predicates +1 (in
+    XSLT 4.0 +0.5) }
   if S = '.' then
   begin
     Result := -1;
@@ -8759,7 +8925,8 @@ begin
   end;
   if Copy(S, 1, 2) = '.[' then
   begin
-    Result := 1;
+    if not Xslt40 then
+      Result := 1;
     Exit;
   end;
   { several steps or a predicate }
@@ -8767,7 +8934,7 @@ begin
     Exit;
   if (Copy(S, 1, 14) = 'document-node(') and (Length(S) > 15) then
   begin
-    Result := DefaultPriority(Copy(S, 15, Length(S) - 15));
+    Result := DefaultPriority(Copy(S, 15, Length(S) - 15), Xslt40, AnyNamespace);
     Exit;
   end;
   if Copy(S, 1, 7) = 'child::' then
@@ -8786,6 +8953,20 @@ begin
   if Copy(Test, 1, 1) = '@' then
     Delete(Test, 1, 1);
   Test := Trim8(Test);
+  { a union of node tests after the axis, @(a|b) }
+  if Xslt40 and Parenthesized(Test) then
+  begin
+    if S[1] = '@' then
+      Result := PatternPriority40(Test, '@', AnyNamespace)
+    else
+      Result := PatternPriority40(Test, '', AnyNamespace);
+    Exit;
+  end;
+  if AnyNamespace and IsNCName(Test) and (S[1] <> '@') then
+  begin
+    Result := -0.25;
+    Exit;
+  end;
   if IsQName(Test) or (Copy(Test, 1, 23) = 'processing-instruction(') and (Length(Test) > 24) and
     (Test[Length(Test)] = ')') then
   begin
@@ -8808,6 +8989,13 @@ begin
   end;
   if (Copy(Test, 1, 8) = 'element(') or (Copy(Test, 1, 10) = 'attribute(') then
   begin
+    if Xslt40 then
+    begin
+      I := Pos8('(', Test) + 1;
+      Result := KindTestPriority40(Copy(Test, I, Length(Test) - I),
+        AnyNamespace and (Copy(Test, 1, 8) = 'element('));
+      Exit;
+    end;
     if Pos8(',', Test) > 0 then
     begin
       if Pos8('(*', Test) > 0 then
@@ -8955,6 +9143,24 @@ begin
     Start := At + Len;
   end;
   Add(Trim8(Copy(Text, Start, Length(Text) - Start + 1)));
+end;
+
+{ the default priority of a pattern in XSLT 4.0 (6.4): the lowest of the
+  alternatives of a union (each after Axis, "@" or none) }
+function PatternPriority40(const Pattern, Axis: TLandrixXmlUtf8; AnyNamespace: Boolean): Double;
+var
+  Branches: TLandrixXmlUtf8Array;
+  I: Integer;
+  P: Double;
+begin
+  Branches := SplitPattern(Pattern);
+  Result := 0.5;
+  for I := 0 to Integer(Length(Branches)) - 1 do
+  begin
+    P := DefaultPriority(Axis + Branches[I], True, AnyNamespace);
+    if P < Result then
+      Result := P;
+  end;
 end;
 
 function CompareRules(Item1, Item2: Pointer): Integer;
@@ -10620,8 +10826,18 @@ begin
         if IsAcceptedMode(TXsltMode(ModeNames[J])) then
           Fail(D.Module, D.Element, 'XTSE3050', 'the mode ' + LandrixXmlUtf8ToString(TXsltMode(ModeNames[J]).Name) +
             ' is accepted from a used package; template rules for it belong in xsl:override');
+    { XSLT 4.0 6.8.5: the rules of an enclosing mode are in its xsl:mode }
+    if (D.InMode = nil) and not Over and (FEnclosingModes.Count > 0) then
+      for J := 0 to Integer(ModeNames.Count) - 1 do
+        if FEnclosingModes.IndexOf(LandrixXmlUtf8ToKey(TXsltMode(ModeNames[J]).Name)) >= 0 then
+          Fail(D.Module, D.Element, 'XTSE4020', 'the mode ' +
+            LandrixXmlUtf8ToString(TXsltMode(ModeNames[J]).Name) + ' has its template rules in its xsl:mode');
     Branches := SplitPattern(Match);
     FSingleBranch := Length(Branches) = 1;
+    { XSLT 4.0 6.4: a union is one rule, with the lowest priority of its
+      branches (and xsl:next-match passes over its other branches) }
+    if FXslt40 and not HasPrio then
+      Prio := PatternPriority40(Match, '', XPathDefaultNamespace(D.Module, D.Element) = '##any');
     for I := 0 to Integer(Length(Branches)) - 1 do
     begin
       B := Branches[I];
@@ -10633,11 +10849,11 @@ begin
       R.Precedence := D.Precedence;
       R.Order := D.Order;
       R.Layer := -FDepth;
-      R.Explicit := HasPrio;
-      if HasPrio then
+      R.OneRule := HasPrio or FXslt40;
+      if R.OneRule then
         R.Priority := Prio
       else
-        R.Priority := DefaultPriority(B);
+        R.Priority := DefaultPriority(B, False, False);
       R.Pattern := PatternBranch(D.Module, D.Element, B, nil, R.Relative);
       if All then
         FAllModeTemplates.Add(R)
@@ -12192,8 +12408,10 @@ begin
   for I := 0 to Integer(FC.Modes.Count) - 1 do
   begin
     Mode := TXsltMode(FC.Modes.Objects[I]);
-    for J := 0 to Integer(FAllModeTemplates.Count) - 1 do
-      AddRuleToMode(Mode, TXsltRule(FAllModeTemplates[J]));
+    { mode="#all": not the enclosing modes of XSLT 4.0 }
+    if FEnclosingModes.IndexOf(FC.Modes[I]) < 0 then
+      for J := 0 to Integer(FAllModeTemplates.Count) - 1 do
+        AddRuleToMode(Mode, TXsltRule(FAllModeTemplates[J]));
     Mode.Others.Sort(CompareRules);
     for K := 0 to Integer(Mode.Named.Count) - 1 do
       TList(Mode.Named.Objects[K]).Sort(CompareRules);
@@ -14289,6 +14507,8 @@ var
 begin
   for I := 0 to Integer(Length(FDefaultModeNames)) - 1 do
     ModeOf(FDefaultModeNames[I]);
+  if FXslt40 then
+    CheckEnclosingModes;
   DeclareAccumulators;
   CompileGlobalBodies;
   for I := 0 to Integer(FDecls.Count) - 1 do

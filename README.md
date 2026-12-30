@@ -2106,7 +2106,21 @@ Sheet.LoadFromFile('invoice.xsl');
 
 What is there so far: XPath 4.0, `version="4.0"` without forwards
 compatible processing, and "4.0" as the system properties
-`xsl:version` and `xsl:xpath-version`. The elements and attributes
+`xsl:version` and `xsl:xpath-version`. Then the changed rules for
+templates:
+
+- A template rule with a union pattern is one rule: its default priority
+  is the lowest of the branches, and `xsl:next-match` does not run it
+  twice for a node two branches match. The default priority of
+  `element(p:*)` is -0.25, of `element(a|b)` the lowest of the names, of
+  `.[...]` 0.5 (in 3.0 it is 1).
+- An enclosing mode: `xsl:mode` with the `xsl:template` rules of the mode
+  as children (section 6.8.5, with the errors XTSE4005 to XTSE4025); a
+  rule with `mode="#all"` does not apply to it.
+- `xsl:next-match` and `xsl:apply-imports` pass the parameters of the
+  current template rule on, unless their version is below 4.0.
+
+The elements and attributes
 XSLT 4.0 adds are not there yet: a new instruction (`xsl:array`,
 `xsl:record`, `xsl:switch`) or declaration raises an error with the code
 `xecUnsupported`, `xsl:note` at the top level and the new children of

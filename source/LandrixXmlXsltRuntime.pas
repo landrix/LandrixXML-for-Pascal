@@ -619,6 +619,9 @@ type
       xsl:source-document, xsl:copy with select, sort keys, keys,
       functions and global variables (XSLT 3.0 6.8) }
     FRule: TXsltRule;
+    { XSLT 4.0: the parameters (no tunnel parameters) FRule was invoked
+      with }
+    FRuleParams: TSuppliedArray;
     { the lazy depth of the evaluator in the match: a global variable
       evaluated lazily inside it sees no captured substrings }
     FRegexLazyDepth: Integer;
@@ -928,6 +931,7 @@ type
     procedure TypedBody(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function FindRule(Mode: TXsltMode; const Focus: TLandrixXmlXPathFocus; After: TXsltRule;
       Lowest, Highest: Integer; Same: TXsltRule = nil): TXsltRule;
+    procedure PassParams(Instr: TXsltInstr; var Params: TSuppliedArray);
     procedure DoNextMatch(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     function CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -6027,7 +6031,7 @@ begin
       Exit;
     if (Cand.Precedence < Lowest) or (Cand.Precedence > Highest) then
       Continue;
-    if (After <> nil) and After.Explicit and (Cand.Template = After.Template) then
+    if (After <> nil) and After.OneRule and (Cand.Template = After.Template) then
       Continue;
     if FocusMatches(Cand.Pattern, Focus, Cand.Relative) then
     begin
@@ -6772,9 +6776,11 @@ var
   Rule, SavedRule: TXsltRule;
   F: TLandrixXmlXPathFocus;
   T: TLandrixXmlXPathTree;
+  SavedParams: TSuppliedArray;
 begin
   Rule := nil;
   SavedRule := FRule;
+  SavedParams := FRuleParams;
   try
     for I := 0 to Integer(Nodes.Count) - 1 do
     begin
@@ -6799,6 +6805,7 @@ begin
           Located(Instr, E);
       end;
       FRule := Rule;
+      FRuleParams := Params;
       if Rule = nil then
         BuiltIn(Instr, F, Mode, Params, R)
       else
@@ -6806,6 +6813,7 @@ begin
     end;
   finally
     FRule := SavedRule;
+    FRuleParams := SavedParams;
   end;
 end;
 
@@ -7233,13 +7241,34 @@ begin
   end;
 end;
 
+{ XSLT 4.0 6.10: the parameters the current template rule was invoked with
+  added to Params, but those of a name Instr has an xsl:with-param for }
+procedure TRun.PassParams(Instr: TXsltInstr; var Params: TSuppliedArray);
+var
+  I, J, N: Integer;
+  Given: Boolean;
+begin
+  for I := 0 to Integer(Length(FRuleParams)) - 1 do
+  begin
+    Given := False;
+    for J := 0 to Integer(Instr.Params.Count) - 1 do
+      if TXsltWithParam(Instr.Params[J]).Name = FRuleParams[I].Name then
+        Given := True;
+    if Given then
+      Continue;
+    N := Integer(Length(Params));
+    SetLength(Params, N + 1);
+    Params[N] := FRuleParams[I];
+  end;
+end;
+
 { xsl:next-match: the next rule after the current one that matches the
   context item; xsl:apply-imports: the first matching rule of the
   modules imported into the stylesheet level of the current one; both
   in the current mode, else the built-in rule }
 procedure TRun.DoNextMatch(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
-  Params, Tunnel, SavedTunnel: TSuppliedArray;
+  Params, Tunnel, SavedTunnel, SavedParams: TSuppliedArray;
   Rule, SavedRule: TXsltRule;
 begin
   { the context item of a current template rule is the item it matched:
@@ -7247,6 +7276,8 @@ begin
   if (FRule = nil) or (Focus.Node < 0) and (Focus.Item.Count = 0) then
     Fail(Instr, 'XTDE0560', 'there is no current template rule');
   Params := Supplied(Instr, Focus, Mode);
+  if Instr.PassParams then
+    PassParams(Instr, Params);
   Tunnel := Tunnelled(Instr, Focus, Mode);
   Rule := nil;
   try
@@ -7264,6 +7295,8 @@ begin
   end;
   SavedRule := FRule;
   FRule := Rule;
+  SavedParams := FRuleParams;
+  FRuleParams := Params;
   SavedTunnel := FTunnel;
   FTunnel := Tunnel;
   try
@@ -7273,6 +7306,7 @@ begin
       Invoke(Rule.Template, Focus, Mode, Params, R);
   finally
     FRule := SavedRule;
+    FRuleParams := SavedParams;
     FTunnel := SavedTunnel;
   end;
 end;

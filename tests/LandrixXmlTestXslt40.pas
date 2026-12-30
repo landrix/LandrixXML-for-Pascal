@@ -151,8 +151,94 @@ begin
   CheckEqualsStr('error XTSE0350', Run40(Format(Sheet, ['`x']), '<a/>'), 'no end');
 end;
 
+{ The default priorities (6.4): a union is one rule with the lowest
+  priority of its branches, xsl:next-match does not run it twice }
+procedure TestPriority;
+
+  { which of two rules comes first for the element b of urn:p }
+  function First(const A, B: string): string;
+  begin
+    Result := Run40(AsText + '<xsl:template match="/"><xsl:apply-templates select="//*:b"/></xsl:template>' +
+      '<xsl:template match="' + A + '" xmlns:p="urn:p">A</xsl:template>' +
+      '<xsl:template match="' + B + '" xmlns:p="urn:p">B</xsl:template>', '<a><b xmlns="urn:p"/></a>');
+  end;
+
+const
+  Union = '<xsl:template match="/"><r><xsl:apply-templates select="//b"/></r></xsl:template>' +
+    '<xsl:template match="b | a/b"><u><xsl:next-match/></u></xsl:template>' +
+    '<xsl:template match="*"><e/></xsl:template>';
+begin
+  CheckEqualsStr('<r><u><e/></u></r>', Run40(Union, '<a><b/></a>'), 'a union is one rule');
+  CheckEqualsStr('<r><u><u><e/></u></u></r>', RunSheet(Union, '<a><b/></a>', '4.0', False), 'a union in XSLT 3.0');
+  { the last of two equal ones wins: A shows a higher priority of the
+    first pattern }
+  CheckEqualsStr('A', First('p:b', '*/p:b | *:b'), 'the lowest branch');
+  CheckEqualsStr('A', First('p:b', 'element(p:*)'), 'element(p:*) -0.25');
+  CheckEqualsStr('A', First('element(p:*)', 'element()'), 'element() -0.5');
+  CheckEqualsStr('A', First('element(p:b|p:c)', 'element(p:b|p:*)'), 'element with a union of names');
+  CheckEqualsStr('A', First('element(p:*, xs:untyped)', 'p:b'), 'element(p:*, T) 0.125');
+  CheckEqualsStr('A', First('element(p:b, xs:untyped)', 'element(p:*, xs:untyped)'), 'element(N, T) 0.25');
+  CheckEqualsStr('B', First('element(*, xs:untyped)', 'p:b'), 'element(*, T) 0');
+  CheckEqualsStr('A', First('(p:b | p:c) except p:d', 'p:*'), 'except: that of the first operand');
+  CheckEqualsStr('B', First('.[self::p:b]', '*/p:b'), '.[...] 0.5');
+  CheckEqualsStr('A', First('p:b', 'child::(p:b|*:b)'), 'a union of node tests');
+  { xpath-default-namespace="##any": b is *:b }
+  CheckEqualsStr('A', First('p:b', 'b" xpath-default-namespace="##any'), 'any namespace');
+  CheckEqualsStr('A', First('p:b', 'element(b)" xpath-default-namespace="##any'), 'any namespace, element()');
+end;
+
+{ Enclosing modes (6.8.5) }
+procedure TestEnclosingMode;
+const
+  Root = '<xsl:template match="/"><r><xsl:apply-templates select="a" mode="m"/></r></xsl:template>';
+begin
+  { the default mode in it is the mode }
+  CheckEqualsStr('<r><x><y/></x></r>', Run40(Root + '<xsl:mode name="m"><xsl:template match="a"><x>' +
+    '<xsl:apply-templates/></x></xsl:template><xsl:template match="b"><y/></xsl:template></xsl:mode>',
+    '<a><b/></a>'), 'the rules');
+  CheckEqualsStr('<r><b/></r>', Run40(Root + '<xsl:mode name="m" on-no-match="shallow-copy">' +
+    '<xsl:template match="a"><xsl:apply-templates/></xsl:template></xsl:mode>' +
+    '<xsl:template match="b" mode="#all"><z/></xsl:template>', '<a><b/></a>'), 'mode="#all" is not for it');
+  CheckEqualsStr('error XTSE4005', Run40('<xsl:mode><xsl:template match="a"/></xsl:mode>', '<a/>'), 'no name');
+  CheckEqualsStr('error XTSE4010', Run40('<xsl:mode name="m"><xsl:template match="a" mode="m"/></xsl:mode>', '<a/>'),
+    'a mode attribute');
+  CheckEqualsStr('error XTSE4010', Run40('<xsl:mode name="m"><xsl:template name="a"/></xsl:mode>', '<a/>'),
+    'a named template');
+  CheckEqualsStr('error XTSE4015', Run40('<xsl:mode name="m" default-mode="#unnamed"><xsl:template match="a"/>' +
+    '</xsl:mode>', '<a/>'), 'another default mode');
+  CheckEqualsStr('error XTSE4020', Run40('<xsl:mode name="m"><xsl:template match="a"/></xsl:mode>' +
+    '<xsl:template match="b" mode="m"/>', '<a/>'), 'a rule outside');
+  CheckEqualsStr('error XTSE4025', Run40('<xsl:mode name="m"><xsl:template match="a"/></xsl:mode>' +
+    '<xsl:mode name="m"/>', '<a/>'), 'declared twice');
+  CheckEqualsStr('error XTSE0010', Run40('<xsl:mode name="m"><xsl:variable name="a"/></xsl:mode>', '<a/>'),
+    'another child');
+  CheckEqualsStr('error XTSE0260', RunSheet('<xsl:mode name="m"><xsl:template match="a"/></xsl:mode>', '<a/>',
+    '3.0', False), 'in XSLT 3.0');
+end;
+
+{ xsl:next-match and xsl:apply-imports pass the parameters on (6.10) with
+  version 4.0 }
+procedure TestPassParams;
+
+  function Run(const Version: string): string;
+  begin
+    Result := Run40('<xsl:template match="/"><r><xsl:apply-templates select="a"><xsl:with-param name="p" ' +
+      'select="1"/><xsl:with-param name="q" select="2"/></xsl:apply-templates></r></xsl:template>' +
+      '<xsl:template match="a" priority="2"><xsl:next-match' + Version + '><xsl:with-param name="q" select="3"/>' +
+      '</xsl:next-match></xsl:template><xsl:template match="a" priority="1"><xsl:param name="p" select="0"/>' +
+      '<xsl:param name="q"/><n p="{$p}" q="{$q}"/></xsl:template>', '<a/>');
+  end;
+
+begin
+  CheckEqualsStr('<r><n p="1" q="3"/></r>', Run(''), 'version 4.0');
+  CheckEqualsStr('<r><n p="0" q="3"/></r>', Run(' version="3.0"'), 'version 3.0');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.Priority', TestPriority);
+  RegisterTest('Xslt40.EnclosingMode', TestEnclosingMode);
+  RegisterTest('Xslt40.PassParams', TestPassParams);
   RegisterTest('Xslt40.Switch', TestSwitch);
   RegisterTest('Xslt40.Types', TestTypes);
   RegisterTest('Xslt40.StringTemplate', TestStringTemplate);
