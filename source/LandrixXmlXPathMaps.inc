@@ -83,9 +83,10 @@ type
       evaluation that put the first entry in; changed copies keep them }
     FRules40: Boolean;
     { a record of XPath 4.0: the number of its labeled record type
-      (LandrixXmlXPathRecordType), 0 for other maps. It has an entry for
-      each field, in the order of the type; a changed copy has no label }
-    FLabel: Byte;
+      (LandrixXmlXPathRecordType, TLandrixXmlXPathRecordDef.Number), 0 for
+      other maps. It has an entry for each field, in the order of the
+      type; a changed copy has no label }
+    FLabel: Int64;
     FOwner: IInterface;
     FContextOwner: IInterface;
     { the entries or members bound to FOwner, to FContextOwner }
@@ -3274,12 +3275,15 @@ end;
 
 { The call or lookup in XPath 4.0 of the record Map with the key Key, which
   is no field of its type (section 4.15.1.3) }
-procedure FailNoField(Map: TMapValue; const Key: TLandrixXmlXPathItem);
+procedure FailNoField(E: TLandrixXmlXPathEvaluator; const Map, Key: TLandrixXmlXPathItem);
 var
   LocalName, Fields: string;
 begin
-  LandrixXmlXPathRecordType(Map.FLabel, LocalName, Fields);
-  Fail('XPTY0004', 'the key "' + LandrixXmlEscapeForMessage(AtomicString(Key), 60) + '" is no field of fn:' +
+  if not LandrixXmlXPathRecordType(E.LabelOf(Map), LocalName, Fields) then
+    LocalName := LandrixXmlXPathSequenceTypeName(E.LabeledType(E.LabelOf(Map)))
+  else
+    LocalName := 'fn:' + LocalName;
+  Fail('XPTY0004', 'the key "' + LandrixXmlEscapeForMessage(AtomicString(Key), 60) + '" is no field of ' +
     LocalName);
 end;
 
@@ -3315,8 +3319,8 @@ begin
   begin
     if not ItemMap(Item).Get(A.Items[0], Result) then
     begin
-      if (ItemMap(Item).FLabel <> 0) and Xp40 then
-        FailNoField(ItemMap(Item), A.Items[0]);
+      if Xp40 and (LabelOf(Item) <> 0) then
+        FailNoField(Self, Item, A.Items[0]);
       Result := LandrixXmlXPathEmpty;
     end
     else

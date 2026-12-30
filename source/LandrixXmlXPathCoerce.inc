@@ -57,6 +57,106 @@ begin
     Dec(Result);
 end;
 
+{ The labeled record type of the host with this number, nil for one of the
+  library }
+function TLandrixXmlXPathEvaluator.RecordDef(Number: Integer): TLandrixXmlXPathRecordDef;
+begin
+  ReadRecordTypes;
+  Result := nil;
+  if Number > High(FRecordNames) then
+    Result := TLandrixXmlXPathRecordDef(FRecordDefs[Number - Integer(Length(FRecordNames))]);
+end;
+
+{ The number of the labeled record type T (not record(*)), 0 if the host
+  has no such type }
+function TLandrixXmlXPathEvaluator.RecordTypeNumber(const T: TLandrixXmlXPathSequenceType): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  if T.ContentType = '' then
+    Result := RecordNumber(T.LocalName)
+  else if FRecordDefs <> nil then
+  begin
+    ReadRecordTypes;
+    for I := 0 to Integer(FRecordDefs.Count) - 1 do
+      if TLandrixXmlXPathRecordDef(FRecordDefs[I]).TypeRef.ContentType = T.ContentType then
+        Result := Integer(Length(FRecordNames)) + I;
+  end;
+end;
+
+{ The number of the labeled record type of the map Item, 0 for a map that
+  is no record; one with a type of another host is none here }
+function TLandrixXmlXPathEvaluator.LabelOf(const Item: TLandrixXmlXPathItem): Integer;
+var
+  Number: Int64;
+  I: Integer;
+begin
+  Result := 0;
+  Number := ItemMap(Item).FLabel;
+  if Number = 0 then
+    Exit;
+  ReadRecordTypes;
+  if Number < Length(FRecordNames) then
+    Result := Integer(Number)
+  else if FRecordDefs <> nil then
+    for I := 0 to Integer(FRecordDefs.Count) - 1 do
+      if TLandrixXmlXPathRecordDef(FRecordDefs[I]).Number = Number then
+      begin
+        Result := Integer(Length(FRecordNames)) + I;
+        Exit;
+      end;
+end;
+
+{ An error of the initial value or the integrity constraint of a field or
+  record type keeps its code where the value of a declaration is converted
+  (XTTE0570 and the like are for values of the wrong type): raised as a
+  coercion error, which does }
+procedure KeepCode(E: ELandrixXmlXPathError);
+begin
+  if not (E is ELandrixXmlXPathRaised) and not (E is ELandrixXmlXPathCoercionError) and
+    not IsLimitStop(E) and (E.Code <> xecLimit) then
+    raise ELandrixXmlXPathCoercionError.CreateXPathAt(E.Code, E.XPathCode,
+      Copy(E.Message, Length(E.XPathCode) + 3, MaxInt), 0, 0);
+end;
+
+{ The initial value of the field Field of the record type Def }
+function TLandrixXmlXPathEvaluator.InitialValue(Def: TLandrixXmlXPathRecordDef;
+  Field: Integer): TLandrixXmlXPathSequence;
+begin
+  try
+    Result := FOnHostField(Def, Field);
+  except
+    on E: ELandrixXmlXPathError do
+    begin
+      KeepCode(E);
+      raise;
+    end;
+  end;
+end;
+
+{ XPDY0157 if Item, a map with the entries of a new record of the type
+  Def, breaks an integrity constraint of it or of a type it extends }
+procedure TLandrixXmlXPathEvaluator.CheckRecord(Def: TLandrixXmlXPathRecordDef; const Item: TLandrixXmlXPathItem;
+  const Name: string);
+begin
+  if Def.Base <> nil then
+    CheckRecord(Def.Base, Item, Name);
+  if not Def.HasWhere then
+    Exit;
+  try
+    if not FOnHostWhere(Def, Item) then
+      Fail('XPDY0157', Name + ': the integrity constraint of ' + LandrixXmlXPathSequenceTypeName(Def.TypeRef) +
+        ' is not satisfied');
+  except
+    on E: ELandrixXmlXPathError do
+    begin
+      KeepCode(E);
+      raise;
+    end;
+  end;
+end;
+
 { The sequence type Text of XPath 4.0 }
 function TypeOfText40(const Text: TLandrixXmlUtf8): TLandrixXmlXPathSequenceType;
 var
@@ -77,7 +177,11 @@ function TLandrixXmlXPathEvaluator.RecordFields(Number: Integer): TLandrixXmlXPa
 var
   LocalName, Fields: string;
 begin
-  ReadRecordTypes;
+  if RecordDef(Number) <> nil then
+  begin
+    Result := RecordDef(Number).Fields;
+    Exit;
+  end;
   if FRecordFields[Number].Parts = nil then
   begin
     LandrixXmlXPathRecordType(Number, LocalName, Fields);
@@ -92,9 +196,10 @@ begin
   Result := AnySequenceType;
   Result.Kind := xtkRecord;
   Result.Occurrence := xocOne;
-  if Number > 0 then
+  if (Number > 0) and (RecordDef(Number) <> nil) then
+    Result := RecordDef(Number).TypeRef
+  else if Number > 0 then
   begin
-    ReadRecordTypes;
     Result.NamespaceUri := LandrixXmlXPathFunctionNamespace;
     Result.LocalName := FRecordNames[Number];
   end;
@@ -115,7 +220,13 @@ begin
     for I := 0 to Integer(High(Values)) do
       B.Add(StringItem(xikString, RecordFieldName(T, I)), Values[I], False);
     Result := B.Freeze;
-    ItemMap(Result).FLabel := Byte(Number);
+    if RecordDef(Number) <> nil then
+    begin
+      CheckRecord(RecordDef(Number), Result, LandrixXmlXPathSequenceTypeName(LabeledType(Number)));
+      ItemMap(Result).FLabel := RecordDef(Number).Number;
+    end
+    else
+      ItemMap(Result).FLabel := Number;
   finally
     B.Free;
   end;
@@ -149,13 +260,14 @@ function TLandrixXmlXPathEvaluator.RecordIsFunction(const Item: TLandrixXmlXPath
 begin
   Result := (T.Kind = xtkFunction) and (LandrixXmlXPathTypePartCount(T) = 2) and
     SequenceSubtype(AnySequenceType, LandrixXmlXPathTypePart(T, 1)) and
-    LandrixXmlXPathTypesIdentical(RecordKeyType(ItemMap(Item).FLabel), LandrixXmlXPathTypePart(T, 0));
+    LandrixXmlXPathTypesIdentical(RecordKeyType(LabelOf(Item)), LandrixXmlXPathTypePart(T, 0));
 end;
 
 { Item is of the record type T. A simple one (section 3.2.10.1): a map with
   an entry for each field and no other one, each key an xs:string, each
   value of the type of the field, in any order. A labeled one (section
-  3.2.10.2): a record with that label; record(*): one with any label. A
+  3.2.10.2): a record with that label or that of a type that extends it;
+  record(*): one with any label. A
   nested map is a level of MaxDepth, as in ContainerMatches. }
 function TLandrixXmlXPathEvaluator.RecordMatches(const Item: TLandrixXmlXPathItem;
   const T: TLandrixXmlXPathSequenceType): Boolean;
@@ -168,8 +280,10 @@ var
 begin
   if T.Parts = nil then
   begin
-    Result := (Item.Kind = xikMap) and (ItemMap(Item).FLabel <> 0) and ((T.LocalName = '') or
-      (RecordNumber(T.LocalName) = ItemMap(Item).FLabel));
+    N := 0;
+    if Item.Kind = xikMap then
+      N := LabelOf(Item);
+    Result := (N <> 0) and ((T.LocalName = '') or LandrixXmlXPathRecordExtends(LabeledType(N), T));
     if Result then
       CheckContainer(Item);
     Exit;
@@ -323,10 +437,11 @@ procedure TLandrixXmlXPathEvaluator.CoerceChoice(const Item: TLandrixXmlXPathIte
 var
   I, Count: Integer;
   Code, Msg: string;
-  Done: Boolean;
+  Done, Kept: Boolean;
 begin
   Count := Output.Count;
   Code := '';
+  Kept := False;
   Done := False;
   I := 0;
   while not Done and (I < LandrixXmlXPathTypePartCount(T)) do
@@ -337,7 +452,7 @@ begin
     except
       on E: ELandrixXmlXPathError do
       begin
-        if IsLimitStop(E) or (E.XPathCode = 'FOER0000') then
+        if IsLimitStop(E) or (E.XPathCode = 'FOER0000') and not (E is ELandrixXmlXPathRaised) then
           raise;
         { an array may have given some of its members }
         Output.Count := Count;
@@ -345,13 +460,18 @@ begin
         begin
           Code := E.XPathCode;
           Msg := Copy(E.Message, Length(E.XPathCode) + 3, MaxInt);
+          Kept := (E is ELandrixXmlXPathCoercionError) or (E is ELandrixXmlXPathRaised);
         end;
       end;
     end;
     Inc(I);
   end;
-  if not Done then
-    Fail(Code, Msg + ' (nor any other type of ' + LandrixXmlXPathSequenceTypeName(T) + ')');
+  if Done then
+    Exit;
+  Msg := Msg + ' (nor any other type of ' + LandrixXmlXPathSequenceTypeName(T) + ')';
+  if Kept then
+    raise ELandrixXmlXPathCoercionError.CreateXPath(Code, Msg);
+  Fail(Code, Msg);
 end;
 
 { The array or map Item converted to the type T (array(X) or map(K, V)):
@@ -428,8 +548,10 @@ end;
   coercion rules (section 3.4.2) or, with AsCast, cast (sections 4.19.2.7
   and 4.19.2.8); the entries in the order they have, then the missing
   fields, empty, in the order of T; for a labeled type a record, all in the
-  order of the type. An entry that is no field is XPTY0004, a cast leaves
-  it out. A nested map is a level of MaxDepth, as in ContainerMatches. }
+  order of the type, a missing field with its initial value, a fixed one
+  always (XPTY0004 for an entry with its name; a cast of a record of a
+  type that extends T, or that T extends, may have one). An entry that is
+  no field is XPTY0004, a cast leaves it out. A nested map is a level of MaxDepth, as in ContainerMatches. }
 function TLandrixXmlXPathEvaluator.CoerceRecord(const Item: TLandrixXmlXPathItem;
   const T: TLandrixXmlXPathSequenceType; const Name: string; AsCast: Boolean): TLandrixXmlXPathItem;
 var
@@ -443,6 +565,8 @@ var
   Found: TLandrixXmlXPathSequences;
   Fields: TLandrixXmlXPathSequenceType;
   I, F, N, Next, Tried, Number: Integer;
+  Def: TLandrixXmlXPathRecordDef;
+  Related: Boolean;
 begin
   CheckContainer(Item);
   if FDepth >= FMaxDepth then
@@ -452,10 +576,16 @@ begin
   Fields := T;
   Number := 0;
   Found := nil;
+  Def := nil;
+  Related := False;
   if T.Parts = nil then
   begin
-    Number := RecordNumber(T.LocalName);
+    Number := RecordTypeNumber(T);
     Fields := RecordFields(Number);
+    Def := RecordDef(Number);
+    I := LabelOf(Item);
+    if AsCast and (I <> 0) then
+      Related := LandrixXmlXPathRecordRelated(LabeledType(I), T);
   end;
   N := LandrixXmlXPathTypePartCount(Fields) div 2;
   if Number > 0 then
@@ -492,7 +622,14 @@ begin
       begin
         Next := (F + 1) mod N;
         Seen[F] := True;
-        if AsCast then
+        if (Def <> nil) and Def.Fixed[F] then
+        begin
+          if not Related then
+            Fail('XPTY0004', Name + ': the field ''' + LandrixXmlEscapeForMessage(Names[F], 60) + ''' of ' +
+              LandrixXmlXPathSequenceTypeName(T) + ' is fixed');
+          Value := CoerceValue(InitialValue(Def, F), RecordFieldType(Fields, F), Name);
+        end
+        else if AsCast then
           Value := CastToSequence40(Values[I], RecordFieldType(Fields, F))
         else
           Value := CoerceValue(Values[I], RecordFieldType(Fields, F), Name);
@@ -506,7 +643,9 @@ begin
           ''' is no field of ' + LandrixXmlXPathSequenceTypeName(T));
     end;
     for F := 0 to N - 1 do
-      if not Seen[F] then
+      if not Seen[F] and (Def <> nil) and Def.Initial[F] then
+        Found[F] := CoerceValue(InitialValue(Def, F), RecordFieldType(Fields, F), Name)
+      else if not Seen[F] then
       begin
         if not SequenceMatches(LandrixXmlXPathEmpty, RecordFieldType(Fields, F)) then
           Fail('XPTY0004', Name + ': the field ''' + LandrixXmlEscapeForMessage(Names[F], 60) + ''' of ' +
@@ -645,7 +784,8 @@ begin
 end;
 
 { E1 but with E2 (section 4.15.4): the record E1 with the values of the
-  entries of the map E2, converted to its type as the coercion rules say }
+  entries of the map E2, converted to its type as the coercion rules say
+  (its fixed fields as a new record has them) }
 procedure TLandrixXmlXPathEvaluator.EvalButWith(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 const
@@ -656,6 +796,7 @@ var
   Keys: TLandrixXmlXPathItems;
   Values: TArrayMembers;
   B: TMapBuilder;
+  Def: TLandrixXmlXPathRecordDef;
   I: Integer;
 begin
   Given := CoerceValue(Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem), LabeledType(0),
@@ -668,12 +809,15 @@ begin
   B := TMapBuilder.Create(Self);
   try
     ItemMap(Given.Items[0]).GetEntries(Keys, Values);
+    Def := RecordDef(LabelOf(Given.Items[0]));
+    { its entries are in the order of the fields }
     for I := 0 to Integer(High(Keys)) do
-      B.Add(Keys[I], Values[I], False);
+      if (Def = nil) or not Def.Fixed[I] then
+        B.Add(Keys[I], Values[I], False);
     ItemMap(Changes.Items[0]).GetEntries(Keys, Values);
     for I := 0 to Integer(High(Keys)) do
       B.Add(Keys[I], Values[I], True);
-    Output := SingleSeq(CoerceRecord(B.Freeze, LabeledType(ItemMap(Given.Items[0]).FLabel), Name, False));
+    Output := SingleSeq(CoerceRecord(B.Freeze, LabeledType(LabelOf(Given.Items[0])), Name, False));
   finally
     B.Free;
   end;
@@ -823,7 +967,13 @@ begin
       Fail('XPTY0004', 'an empty sequence cannot be cast to ' + LandrixXmlXPathSequenceTypeName(T))
     else if (S.Count = 1) and (T.Kind in [xtkArray, xtkMap, xtkRecord]) then
     begin
-      Value := CastToSequence40(S, T);
+      { to a labeled record type: a record of that type, not of one that
+        extends it }
+      if (T.Kind = xtkRecord) and (T.Parts = nil) and (T.LocalName <> '') and (S.Items[0].Kind = xikMap) and
+        (LabelOf(S.Items[0]) <> RecordTypeNumber(T)) then
+        Value := SingleSeq(CoerceRecord(S.Items[0], T, 'cast', True))
+      else
+        Value := CastToSequence40(S, T);
       { a map or a simple record type with its parts: always a new map }
       if (T.Kind <> xtkArray) and (T.Parts <> nil) then
         Value := SingleSeq(Unlabeled(Value.Items[0]));

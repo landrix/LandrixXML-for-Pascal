@@ -256,7 +256,9 @@ type
       empty LocalName for any name; in XPath 4.0 LocalName "*" for any
       name in the namespace, NamespaceUri "*" for the name in any
       namespace; xtkEnum: LocalName is the string; xtkRecord: the name of
-      a labeled record type, empty for record(*) and a simple one }
+      a labeled record type, empty for record(*) and a simple one (for a
+      type of a host language ContentType is not empty, see
+      TLandrixXmlXPathRecordDef) }
     NamespaceUri: TLandrixXmlUtf8;
     LocalName: TLandrixXmlUtf8;
     { element(N, T) and attribute(N, T): the local name of T in the xs
@@ -498,6 +500,39 @@ type
     Properties: TLandrixXmlXPathFunctionProperties;
   end;
 
+  { Undocumented, for the XSLT units: the named item types of a static
+    context (XPath 4.0 section 2.2.1), xsl:item-type and xsl:record-type }
+  TLandrixXmlXPathTypeLookup = class
+  public
+    { T the type of this name, with its occurrence; False if there is none }
+    function FindType(const NamespaceUri, LocalName: TLandrixXmlUtf8;
+      out T: TLandrixXmlXPathSequenceType): Boolean; virtual; abstract;
+  end;
+
+  { Undocumented, for the evaluator and the XSLT units: a labeled record
+    type (XPath 4.0 section 3.2.10.2) a host language declares }
+  TLandrixXmlXPathRecordDef = class
+  public
+    { never the same in a process, beyond the numbers of the types of the
+      library (LandrixXmlXPathRecordType) }
+    Number: Int64;
+    { the type as its name refers to it; ContentType: its number and
+      those of the types it extends }
+    TypeRef: TLandrixXmlXPathSequenceType;
+    { the fields, those of the extended type first, as a simple record
+      type; which are fixed, and which have an initial value }
+    Fields: TLandrixXmlXPathSequenceType;
+    Fixed: array of Boolean;
+    Initial: array of Boolean;
+    { the type it extends, nil for none or one of the library }
+    Base: TLandrixXmlXPathRecordDef;
+    { it has an integrity constraint of its own }
+    HasWhere: Boolean;
+    { a new Number, and TypeRef for the type of this name that extends the
+      type BaseRef (its Kind another one: none) }
+    procedure Name(const NamespaceUri, LocalName: TLandrixXmlUtf8; const BaseRef: TLandrixXmlXPathSequenceType);
+  end;
+
   { Namespaces, variables and user functions an expression may use. Not
     thread-safe while declarations are added; compiling only reads it. }
   TLandrixXmlXPathStaticContext = class
@@ -508,6 +543,7 @@ type
     FDefaultElementNamespace: TLandrixXmlUtf8;
     FBaseUri: TLandrixXmlUtf8;
     FDefaultCollation: TLandrixXmlUtf8;
+    FNamedTypes: TLandrixXmlXPathTypeLookup;
     FPrefixes: TLandrixXmlUtf8Array;
     FUris: TLandrixXmlUtf8Array;
     { those of AddNamespacesFrom (each prefix once; replaced as a whole,
@@ -612,6 +648,10 @@ type
       raises FOCH0002 for a collation LandrixXmlXPathCollationKnown does
       not know. }
     property DefaultCollation: TLandrixXmlUtf8 read FDefaultCollation write FDefaultCollation;
+    { for the XSLT units, not part of the documented API: the named item
+      types of xppXPath40 besides those of the library (nil: none; not
+      owned) }
+    property NamedTypes: TLandrixXmlXPathTypeLookup read FNamedTypes write FNamedTypes;
   end;
 
   { Undocumented, for the evaluator: the compiled form of an expression,
@@ -806,6 +846,17 @@ function LandrixXmlXPathNextSerial: Int64;
   False beyond the last) of XPath 4.0, its local name in the namespace fn
   and its fields as a simple record type. }
 function LandrixXmlXPathRecordType(Index: Integer; out LocalName, Fields: string): Boolean;
+{ Undocumented, for the evaluator: whether the labeled record type A is B or
+  extends it }
+function LandrixXmlXPathRecordExtends(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+{ Undocumented, for the evaluator: whether the labeled record types A and B
+  are of one hierarchy (one the base of the other, or both with a common
+  base) }
+function LandrixXmlXPathRecordRelated(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+{ Undocumented, for the XSLT units: the simple record type with these
+  fields }
+function LandrixXmlXPathSimpleRecord(const Names: TLandrixXmlUtf8Array;
+  const Types: array of TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequenceType;
 
 { Parses an XPath 2.0 SequenceType ("xs:decimal?", "element(a)*",
   "document-node(element(*, xs:untyped))", "empty-sequence()"); the
@@ -1550,6 +1601,66 @@ begin
   end;
 end;
 
+{ the text T.ContentType has for the labeled record type T itself: a
+  space, its number and a space }
+function RecordNumberText(const T: TLandrixXmlXPathSequenceType): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  Result := '';
+  if T.ContentType <> '' then
+  begin
+    I := 2;
+    while T.ContentType[I] <> ' ' do
+      Inc(I);
+    Result := Copy(T.ContentType, 1, I);
+    Exit;
+  end;
+  for I := 1 to RecordType40Count do
+    if LandrixXmlStringToUtf8(RecordTypes40[I].LocalName) = T.LocalName then
+      Result := LandrixXmlStringToUtf8(' ' + IntToStr(I) + ' ');
+end;
+
+function LandrixXmlXPathRecordExtends(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+var
+  I: Integer;
+  Text: TLandrixXmlUtf8;
+begin
+  if (A.ContentType = '') or (A.ContentType = B.ContentType) then
+  begin
+    Result := (A.ContentType = B.ContentType) and (A.LocalName = B.LocalName);
+    Exit;
+  end;
+  Text := RecordNumberText(B);
+  Result := False;
+  for I := 1 to Length(A.ContentType) - Length(Text) + 1 do
+    if (A.ContentType[I] = ' ') and (Copy(A.ContentType, I, Length(Text)) = Text) then
+      Result := True;
+end;
+
+{ The number of the labeled record type T extends in the end, T's own if it
+  extends none, between spaces }
+function RootNumberText(const T: TLandrixXmlXPathSequenceType): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  Result := T.ContentType;
+  if Result = '' then
+  begin
+    Result := RecordNumberText(T);
+    Exit;
+  end;
+  I := Length(Result) - 1;
+  while Result[I] <> ' ' do
+    Dec(I);
+  Result := Copy(Result, I, MaxInt);
+end;
+
+function LandrixXmlXPathRecordRelated(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+begin
+  Result := RootNumberText(A) = RootNumberText(B);
+end;
+
 { Whether XPath 4.0 has a labeled record type of this name }
 function IsRecordTypeName(const NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
 var
@@ -2115,7 +2226,9 @@ type
     function ParseInlineFunction: Integer;
     function ResolveVariable(const Key, Uri, Local: TLandrixXmlUtf8; Level, Top, Position: Integer): Integer;
     procedure ParsePredicates(Node: Integer);
+    procedure CastTarget(Node: Integer; const T: TLandrixXmlXPathSequenceType; Position: Integer);
     procedure ParseSingleType(Node: Integer);
+    function IsNamedType(const Uri, Local: TLandrixXmlUtf8; var T: TLandrixXmlXPathSequenceType): Boolean;
     function ParseSequenceType: TLandrixXmlXPathSequenceType;
     procedure ParseItemType(var T: TLandrixXmlXPathSequenceType);
     procedure ParseItemTypeCore(var T: TLandrixXmlXPathSequenceType);
@@ -3835,6 +3948,25 @@ begin
   T.Parts := nil;
 end;
 
+{ T, read at Position, as the type of the cast Node, then "?" if there is
+  one }
+procedure TParser.CastTarget(Node: Integer; const T: TLandrixXmlXPathSequenceType; Position: Integer);
+begin
+  if not (LandrixXmlXPathTypeIsAtomic(T) or (T.Kind in [xtkArray, xtkMap, xtkRecord])) or
+    (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
+    ErrorCode('XPST0080', 'cannot cast to ' + LandrixXmlXPathSequenceTypeName(T), Position);
+  { a type in parentheses }
+  if T.Kind = xtkAtomic then
+    FNodes[Node].AtomicType := T.AtomicType
+  else
+    FNodes[Node].SequenceType := T;
+  if IsSymbol('?') then
+  begin
+    FNodes[Node].AllowEmpty := True;
+    Next;
+  end;
+end;
+
 procedure TParser.ParseSingleType(Node: Integer);
 var
   Uri, Local: TLandrixXmlUtf8;
@@ -3857,25 +3989,20 @@ begin
   begin
     Position := FToken.Position;
     ParseItemType(T);
-    if not (LandrixXmlXPathTypeIsAtomic(T) or (T.Kind in [xtkArray, xtkMap, xtkRecord])) or
-      (T.Kind = xtkAtomic) and (T.AtomicType in [xikNone, xikAnyAtomic]) then
-      ErrorCode('XPST0080', 'cannot cast to ' + LandrixXmlXPathSequenceTypeName(T), Position);
-    { a type in parentheses }
-    if T.Kind = xtkAtomic then
-      FNodes[Node].AtomicType := T.AtomicType
-    else
-      FNodes[Node].SequenceType := T;
-    if IsSymbol('?') then
-    begin
-      FNodes[Node].AllowEmpty := True;
-      Next;
-    end;
+    CastTarget(Node, T, Position);
     Exit;
   end;
   if (FToken.Kind <> tkName) or NameHasWildcard(FToken.Text) or
     (FContext.Profile <> xppXPath20) and NextIsSymbol('(') then
     Error('an atomic type name was expected', FToken.Position);
   ResolveName(FToken.Text, FToken.Position, ndElement, Uri, Local);
+  if IsNamedType(Uri, Local, T) then
+  begin
+    Position := FToken.Position;
+    Next;
+    CastTarget(Node, T, Position);
+    Exit;
+  end;
   if (FContext.Profile = xppXPath40) and IsRecordTypeName(Uri, Local) then
   begin
     T.Kind := xtkRecord;
@@ -4037,6 +4164,56 @@ begin
   Dec(FNesting);
 end;
 
+procedure TLandrixXmlXPathRecordDef.Name(const NamespaceUri, LocalName: TLandrixXmlUtf8;
+  const BaseRef: TLandrixXmlXPathSequenceType);
+begin
+  InitSequenceType(TypeRef);
+  TypeRef.Kind := xtkRecord;
+  TypeRef.NamespaceUri := NamespaceUri;
+  TypeRef.LocalName := LocalName;
+  Number := RecordType40Count + LandrixXmlXPathNextSerial;
+  TypeRef.ContentType := LandrixXmlStringToUtf8(' ' + IntToStr(Number) + ' ');
+  if BaseRef.Kind <> xtkRecord then
+    Exit;
+  if BaseRef.ContentType <> '' then
+    TypeRef.ContentType := TypeRef.ContentType + Copy(BaseRef.ContentType, 2, MaxInt)
+  else
+    TypeRef.ContentType := TypeRef.ContentType + Copy(RecordNumberText(BaseRef), 2, MaxInt);
+end;
+
+function LandrixXmlXPathSimpleRecord(const Names: TLandrixXmlUtf8Array;
+  const Types: array of TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequenceType;
+var
+  Parts: TTypeParts;
+  Part: TLandrixXmlXPathSequenceType;
+  I: Integer;
+begin
+  InitSequenceType(Result);
+  Result.Kind := xtkRecord;
+  Parts := TTypeParts.Create;
+  Result.Parts := Parts;
+  for I := 0 to Integer(High(Types)) do
+  begin
+    InitSequenceType(Part);
+    Part.Kind := xtkEnum;
+    Part.LocalName := Names[I];
+    Parts.Add(Part);
+    Parts.Add(Types[I]);
+  end;
+end;
+
+{ T the type of this name the static context has besides those of the
+  library }
+function TParser.IsNamedType(const Uri, Local: TLandrixXmlUtf8; var T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  Found: TLandrixXmlXPathSequenceType;
+begin
+  Result := (FContext.Profile = xppXPath40) and (FContext.NamedTypes <> nil) and
+    FContext.NamedTypes.FindType(Uri, Local, Found);
+  if Result then
+    T := Found;
+end;
+
 procedure TParser.ParseItemTypeCore(var T: TLandrixXmlXPathSequenceType);
 var
   Name, Uri, Local: TLandrixXmlUtf8;
@@ -4081,6 +4258,11 @@ begin
     if NameHasWildcard(Name) then
       Error('an atomic type name was expected', Position);
     ResolveName(Name, Position, ndElement, Uri, Local);
+    if IsNamedType(Uri, Local, T) then
+    begin
+      Next;
+      Exit;
+    end;
     if (FContext.Profile = xppXPath40) and IsRecordTypeName(Uri, Local) then
     begin
       T.Kind := xtkRecord;

@@ -747,7 +747,8 @@ New functions (94):
   `element-to-map`, `parse-html`, `invisible-xml`, `graphemes`,
   `civil-timezone`, `array:members` and `array:of-members`, and
   `collection` with options.
-- Labeled record types declared by the host.
+- Labeled record types of the caller's own (a stylesheet can declare them,
+  see [XSLT 4.0](#xslt-40-experimental)).
 
 ### Coming from the other profiles
 
@@ -2205,6 +2206,23 @@ New instructions and attributes:
   `format` than `xslt` is XTSE3002, a package with another name or version
   XTSE3003.
 - `Q{uri}p:local` where a name may be an EQName; the prefix has no meaning.
+
+Named types (section 5.4), for every `as` attribute and every expression of
+the package but the static ones (`use-when`, static variables):
+
+- `xsl:item-type` gives an item type a name.
+- `xsl:record-type` declares a labeled record type: its fields
+  (`xsl:field`) with a type, an initial value and `fixed`, a type it
+  `extends`, and `where`, a condition every record meets (XPDY0157; an
+  error in it keeps its code). A map becomes such a record by its
+  constructor function (the name of the type, unless `constructor="no"`),
+  by `cast as`, `coerce as`, `but with`, or as the value of a declaration.
+- `visibility="public"` offers a type, and the constructor with it, to a
+  package that uses this one; `xsl:expose` and `xsl:accept` know the
+  components `item-type` and `record-type`. The names clash as those of
+  components do (XTSE3050).
+- `type-available()` does not know these names: the draft asks for schema
+  types there.
 
 Documents and resources (section 20 and the functions of XPath 4.0):
 

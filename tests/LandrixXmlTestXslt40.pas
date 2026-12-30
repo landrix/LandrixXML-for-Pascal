@@ -1124,8 +1124,248 @@ begin
   CheckEqualsStr('error XTSE0020', Run40('<xsl:variable name="Q{}p:v" select="1"/>', '<a/>'), 'without a URI');
 end;
 
+{ The value of Expr in a stylesheet with Declarations, or 'error CODE' }
+function TypeValue(const Declarations, Expr: string): string;
+begin
+  Result := Run40(AsText + Declarations + '<xsl:template match="/"><xsl:value-of select="' + Expr +
+    '"/></xsl:template>', '<a/>');
+end;
+
+{ xsl:item-type (5.4.1) }
+procedure TestItemTypes;
+const
+  Color = '<xsl:item-type name="f:color" as="enum(''red'', ''green'')"/>';
+begin
+  CheckEqualsStr('true false true', TypeValue(Color, '`red` castable as f:color, `blue` castable as f:color, ' +
+    '(`red` cast as f:color) instance of f:color'), 'castable, cast, instance of');
+  CheckEqualsStr('error XTTE0570', TypeValue(Color + '<xsl:variable name="v" as="f:color" select="`blue`"/>', '$v'),
+    'as of a variable');
+  CheckEqualsStr('3 true', TypeValue('<xsl:item-type name="f:pair" as="record(a as f:num, b as f:num?)"/>' +
+    '<xsl:item-type name="f:num" as="xs:integer"/><xsl:function name="f:sum" as="f:num"><xsl:param name="p" ' +
+    'as="f:pair"/><xsl:sequence select="$p?a + $p?b"/></xsl:function>', 'f:sum({ `a`: 1, `b`: 2 }), ' +
+    '{ `a`: 1, `b`: () } instance of f:pair'), 'one that refers to a later one');
+  CheckEqualsStr('true', TypeValue('<xsl:item-type name="n" as="xs:integer"/>', '3 instance of n'), 'no namespace');
+  CheckEqualsStr('true', TypeValue('<xsl:item-type name="n" as="xs:integer" xpath-default-namespace="urn:f"/>',
+    '3 instance of f:n'), 'the default namespace for types');
+  CheckEqualsStr('1', RunResources(Prolog + '4.0"><xsl:import href="i.xsl"/><xsl:item-type name="f:t" ' +
+    'as="xs:integer"/>' + AsText + '<xsl:template match="/"><xsl:value-of select="$f:v[. instance of f:t]"/>' +
+    '</xsl:template></xsl:stylesheet>', '<a/>', ['i.xsl'], [Prolog + '4.0"><xsl:item-type name="f:t" ' +
+    'as="xs:string"/><xsl:variable name="f:v" as="f:t" select="1"/></xsl:stylesheet>']), 'import precedence');
+  CheckEqualsStr('error XTSE4030', TypeValue(Color + Color, '1'), 'two of one name');
+  CheckEqualsStr('error XTSE4030', TypeValue(Color + '<xsl:record-type name="f:color"/>', '1'), 'with a record type');
+  CheckEqualsStr('error XTSE4035', TypeValue('<xsl:item-type name="f:a" as="map(xs:string, f:b)"/>' +
+    '<xsl:item-type name="f:b" as="array(f:a)"/>', '1'), 'a cycle');
+  CheckEqualsStr('error XPST0051', TypeValue(Color, '1 instance of f:colour'), 'an unknown name');
+  CheckEqualsStr('error XPST0051', TypeValue(Color + '<xsl:variable name="v" static="yes" ' +
+    'select="1 instance of f:color"/>', '$v'), 'not in a static expression');
+  CheckEqualsStr('error XTSE0010', RunSheet('<xsl:item-type name="f:t" as="item()"/>', '<a/>', '3.0', False),
+    'not in XSLT 3.0');
+end;
+
+const
+  Point = '<xsl:record-type name="f:p" where="?x lt 100"><xsl:field name="x" as="xs:double"/><xsl:field name="y" ' +
+    'as="xs:double" select="7"/><xsl:field name="sum" as="fn(f:p) as xs:double" fixed="yes" ' +
+    'select="fn($r) { $r?x + $r?y }"/></xsl:record-type>';
+  Named = Point + '<xsl:record-type name="f:q" extends="f:p" where="?z ne ''bad''"><xsl:field name="z" ' +
+    'as="xs:string">none</xsl:field><xsl:field name="sum" fixed="yes" select="fn($r) { -1 }"/></xsl:record-type>';
+
+{ The fields of the parameter $p, a record type, with the value Value
+  (XPath) supplied for the run }
+function SuppliedRecord(const Value: string): string;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  Transformer: TLandrixXmlXsltTransformer;
+  Tree: TLandrixXmlXPathTree;
+begin
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Transformer := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    try
+      Tree.LoadFromUtf8(U('<a/>'));
+      Sheet.Xslt40 := True;
+      Sheet.LoadFromUtf8(U(Prolog + '4.0">' + AsText + '<xsl:param name="p" as="f:r"/><xsl:record-type name="f:r" ' +
+        'where="?x lt $g"><xsl:field name="x"/><xsl:field name="y" select="$g"/></xsl:record-type>' +
+        '<xsl:param name="g" as="xs:integer"/><xsl:template match="/"><xsl:value-of select="$p?y, $p?x"/>' +
+        '</xsl:template></xsl:stylesheet>'), U('urn:test:sheet'));
+      Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
+      Transformer.SetParameterXPath(U('p'), U(Value));
+      Transformer.SetParameter(U('g'), U('5'));
+      Result := LandrixXmlUtf8ToString(Transformer.TransformToUtf8(Tree));
+    except
+      on E: ELandrixXmlXsltError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  finally
+    Transformer.Free;
+    Sheet.Free;
+    Tree.Free;
+  end;
+end;
+
+{ xsl:record-type: constructor, coercion, casts, subtypes, methods (5.4.2) }
+procedure TestRecordTypes;
+begin
+  CheckEqualsStr('7 3 5', TypeValue(Point, 'f:p(1)?y, f:p(y := 3, x := 2)?y, f:p(2, 3) =?> sum()'), 'constructor');
+  CheckEqualsStr('x y sum 8', TypeValue(Point + '<xsl:variable name="v" as="f:p" select="{ `x`: 1 }"/>',
+    'map:keys($v), $v =?> sum()'), 'coercion');
+  CheckEqualsStr('x y sum z none', TypeValue(Named, 'map:keys(f:q(1)), f:q(1)?z'), 'fields of a subtype');
+  CheckEqualsStr('true false -1', TypeValue(Named, 'f:q(1) instance of f:p, f:p(1) instance of f:q, f:q(1) =?> sum()'),
+    'a subtype');
+  CheckEqualsStr('false 3', TypeValue(Named, 'let $p := f:q(1, 2) cast as f:p return ($p instance of f:q, ' +
+    '$p =?> sum())'), 'cast to the base type');
+  CheckEqualsStr('5 true', TypeValue(Named, 'let $p := f:q(1, 2) but with { `x`: 5 } return ($p?x, ' +
+    '$p instance of f:q)'), 'but with');
+  CheckEqualsStr('2', TypeValue('<xsl:record-type name="f:list"><xsl:field name="v"/><xsl:field name="next" ' +
+    'as="f:list?"/></xsl:record-type>', 'f:list(1, f:list(2, ()))?next?v'), 'a recursive type');
+  CheckEqualsStr('4', TypeValue('<xsl:record-type name="f:c" constructor="no"><xsl:field name="v" ' +
+    'as="xs:integer"/></xsl:record-type><xsl:function name="f:c" as="f:c"><xsl:sequence select="{ `v`: 4 }"/>' +
+    '</xsl:function>', 'f:c()?v'), 'constructor="no"');
+  CheckEqualsStr('0 true', TypeValue('<xsl:record-type name="f:e"/>', 'map:size(f:e()), f:e() instance of f:e'),
+    'no fields');
+  { the initial values see the global variables, not the focus }
+  CheckEqualsStr('5', TypeValue('<xsl:variable name="g" select="5"/><xsl:record-type name="f:g"><xsl:field name="v" ' +
+    'select="$g"/></xsl:record-type>', 'f:g()?v'), 'a global variable');
+  CheckEqualsStr('error XPDY0002', TypeValue('<xsl:record-type name="f:g"><xsl:field name="v" select="."/>' +
+    '</xsl:record-type>', 'f:g()?v'), 'no focus');
+  { the integrity constraint }
+  CheckEqualsStr('error XPDY0157', TypeValue(Point, 'f:p(100)?x'), 'where, constructor');
+  CheckEqualsStr('error XPDY0157', TypeValue(Point + '<xsl:variable name="v" as="f:p" select="{ `x`: 100 }"/>',
+    '$v?x'), 'where, a variable');
+  CheckEqualsStr('error XPDY0157', TypeValue(Point, '(f:p(1) but with { `x`: 100 })?x'), 'where, but with');
+  CheckEqualsStr('error XPDY0157', TypeValue(Named, 'f:q(100)?x'), 'where of the base type');
+  CheckEqualsStr('error XPDY0157', TypeValue(Named, 'f:q(1, 2, `bad`)?x'), 'where of the subtype');
+  CheckEqualsStr('error FORG0006', TypeValue('<xsl:record-type name="f:w" where="?v"><xsl:field name="v"/>' +
+    '</xsl:record-type>', 'f:w((1, 2))?v'), 'an error of where');
+  CheckEqualsStr('error Q{urn:f}bad', TypeValue('<xsl:record-type name="f:w" where="error(#f:bad)"/>',
+    'map:size(f:w())'), 'fn:error() in where');
+  CheckEqualsStr('error FOAR0001', TypeValue('<xsl:record-type name="f:w"><xsl:field name="v" select="1 idiv 0"/>' +
+    '</xsl:record-type><xsl:variable name="v" as="f:w" select="{}"/>', '$v?v'), 'an error of an initial value');
+  CheckEqualsStr('error XPDY0157', TypeValue(Point + '<xsl:variable name="v" as="(f:p | xs:date)" ' +
+    'select="{ `x`: 100 }"/>', '$v?x'), 'where, one of two types');
+  CheckEqualsStr('b', TypeValue('<xsl:record-type name="f:a" where="?k = `a` or error((), `no a`)">' +
+    '<xsl:field name="k"/></xsl:record-type><xsl:record-type name="f:b"><xsl:field name="k"/></xsl:record-type>' +
+    '<xsl:variable name="v" as="(f:a | f:b)" select="{ `k`: `b` }"/>', '$v[. instance of f:b]?k'),
+    'fn:error() in where, the next type');
+  CheckEqualsStr('0 0', TypeValue('<xsl:record-type name="f:m"><xsl:field name="v"/></xsl:record-type>',
+    'count(({} coerce as f:m)?v), count(({ `v`: () } cast as f:m)?v)'), 'a field without a type');
+  CheckEqualsStr('false false Q{http://www.w3.org/2005/xpath-functions}dateTime-record', TypeValue(
+    '<xsl:record-type name="f:d" extends="Q{http://www.w3.org/2005/xpath-functions}dateTime-record">' +
+    '<xsl:field name="v"/></xsl:record-type>', 'let $d := parts-of-dateTime(xs:date(`2026-01-02`)), $e := ' +
+    'map:put($d, `v`, 1) coerce as f:d, $c := $e cast as Q{http://www.w3.org/2005/xpath-functions}dateTime-record ' +
+    'return (map:contains($c, `v`), $c instance of f:d, type-of($c))'), 'cast to a base type of the library');
+  CheckEqualsStr('Q{}r Q{urn:f}p', TypeValue(Point + '<xsl:record-type name="r"/>', 'type-of(r()), type-of(f:p(1))'),
+    'type-of');
+  { a cast between two types with a common base }
+  CheckEqualsStr('1 2', TypeValue(Point + '<xsl:record-type name="f:a" extends="f:p"><xsl:field name="sum" ' +
+    'fixed="yes" select="fn($r) { 1 }"/></xsl:record-type><xsl:record-type name="f:b" extends="f:p">' +
+    '<xsl:field name="sum" fixed="yes" select="fn($r) { 2 }"/></xsl:record-type>', 'f:a(1) =?> sum(), ' +
+    '(f:a(1) cast as f:b) =?> sum()'), 'cast to a sibling');
+  { a parameter supplied for the run: the initial value reads a later one }
+  CheckEqualsStr('5 1', SuppliedRecord('map { "x": 1 }'), 'a supplied parameter');
+  CheckEqualsStr('error XPDY0157', SuppliedRecord('map { "x": 9 }'), 'where, a supplied parameter');
+  { what does not fit }
+  CheckEqualsStr('error XTTE0570', TypeValue(Point + '<xsl:variable name="v" as="f:p" select="{ `y`: 1 }"/>',
+    '$v?x'), 'a missing field');
+  CheckEqualsStr('error XTTE0570', TypeValue(Point + '<xsl:variable name="v" as="f:p" select="{ `x`: 1, `k`: 1 }"/>',
+    '$v?x'), 'another key');
+  CheckEqualsStr('error XPTY0004', TypeValue(Point, 'f:p(1)?k'), 'lookup of another key');
+  CheckEqualsStr('error XPTY0004', TypeValue(Point, '(f:p(1) but with { `sum`: 1 })?x'), 'a fixed field');
+  CheckEqualsStr('1.5', RunResources(Prolog + '4.0">' + AsText + '<xsl:template match="/"><xsl:evaluate ' +
+    'xpath="&quot;({ ''x'': 1.5 } coerce as f:p)?x&quot;"/></xsl:template>' + Point + '</xsl:stylesheet>', '<a/>',
+    [''], ['']), 'xsl:evaluate');
+end;
+
+{ The rules of the declaration }
+procedure TestRecordTypeRules;
+
+  function Rec(const Attributes, Fields: string): string;
+  begin
+    Result := TypeValue(Point + '<xsl:record-type name="f:r"' + Attributes + '>' + Fields + '</xsl:record-type>', '1');
+  end;
+
+begin
+  CheckEqualsStr('1', Rec('', '<xsl:field name="a"/>'), 'right');
+  CheckEqualsStr('error XTSE4050', Rec('', '<xsl:field name="a"/><xsl:field name="a"/>'), 'a field twice');
+  CheckEqualsStr('error XTSE4050', Rec(' extends="f:p"', '<xsl:field name="x"/>'), 'a field of the base type');
+  CheckEqualsStr('error XTSE4055', Rec(' extends="f:none"', ''), 'no such base type');
+  CheckEqualsStr('error XTSE4055', Rec(' extends="f:r"', ''), 'itself');
+  CheckEqualsStr('error XTSE4055', TypeValue('<xsl:item-type name="f:i" as="record(a)"/><xsl:record-type name="f:r" ' +
+    'extends="f:i"/>', '1'), 'an item type');
+  CheckEqualsStr('error XTSE4055', Rec(' extends="f:p"', '<xsl:field name="sum" as="xs:integer" fixed="yes" ' +
+    'select="1"/>'), 'no subtype');
+  CheckEqualsStr('error XTSE0010', Rec('', '<xsl:field name="a" fixed="yes"/>'), 'fixed without a value');
+  CheckEqualsStr('error XTSE0020', Rec('', '<xsl:field name="f:a"/>'), 'no NCName');
+  CheckEqualsStr('error XTSE0620', Rec('', '<xsl:field name="a" select="1">2</xsl:field>'), 'select and content');
+  CheckEqualsStr('error XTSE0010', Rec('', '<xsl:sequence select="1"/>'), 'another child');
+  CheckEqualsStr('error XTSE0770', Rec('', '</xsl:record-type><xsl:function name="f:r"/><xsl:record-type name="f:s">'),
+    'a function of the name');
+  CheckEqualsStr('error XTDE0640', TypeValue('<xsl:record-type name="f:r"><xsl:field name="a" select="f:r()"/>' +
+    '</xsl:record-type>', 'f:r()?a'), 'a circular initial value');
+end;
+
+{ Named types across packages (3.4.7) }
+procedure TestPackageTypes;
+const
+  Head = '<xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:f="urn:f" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" version="4.0" package-version="1" name="';
+
+  function Run(const Declarations, Accept, Own, Expr: string): string;
+  begin
+    Result := RunPackages(Head + 'urn:used">' + Declarations + '</xsl:package>', '', Head + 'urn:main">' + AsText +
+      '<xsl:use-package name="urn:used">' + Accept + '</xsl:use-package>' + Own +
+      '<xsl:mode/><xsl:template match="/"><xsl:value-of select="' + Expr + '"/></xsl:template></xsl:package>');
+  end;
+
+const
+  Pub = ' visibility="public"';
+  Rec = '<xsl:record-type name="f:r"%s><xsl:field name="a" as="xs:integer"/><xsl:field name="b" select="$f:g"/>' +
+    '</xsl:record-type><xsl:variable name="f:g" select="8"/>';
+  Num = '<xsl:item-type name="f:n" as="xs:integer"%s/>';
+  Make = '<xsl:function name="f:make" as="f:r" visibility="public"><xsl:sequence select="f:r(3)"/></xsl:function>';
+  Hide = '<xsl:accept component="%s" names="%s" visibility="hidden"/>';
+begin
+  CheckEqualsStr('true', Run(Format(Num, [Pub]), '', '', '1 instance of f:n'), 'a public item type');
+  CheckEqualsStr('error XPST0051', Run(Format(Num, ['']), '', '', '1 instance of f:n'), 'a private one');
+  CheckEqualsStr('8 true', Run(Format(Rec, [Pub]), '', '', 'f:r(1)?b, f:r(1) instance of f:r'), 'a public record type');
+  CheckEqualsStr('error XPST0017', Run(Format(Rec, ['']), '', '', 'f:r(1)?b'), 'a private one');
+  CheckEqualsStr('3', Run(Format(Rec, ['']) + Make, '', '', 'f:make()?a'), 'a public function of a private type');
+  CheckEqualsStr('false', Run(Format(Rec, ['']) + Make, '', '<xsl:record-type name="f:r"><xsl:field name="a"/>' +
+    '</xsl:record-type>', 'f:make() instance of f:r'), 'two types of one name');
+  { xsl:expose }
+  CheckEqualsStr('true 8', Run(Format(Num, ['']) + Format(Rec, ['']) + '<xsl:expose component="item-type" names="*" ' +
+    'visibility="public"/><xsl:expose component="record-type" names="f:r" visibility="public"/>', '', '',
+    '1 instance of f:n, f:r(1)?b'), 'xsl:expose');
+  CheckEqualsStr('error XTSE3020', Run(Format(Num, ['']) + '<xsl:expose component="item-type" names="f:m" ' +
+    'visibility="public"/>', '', '', '1'), 'xsl:expose without a type');
+  CheckEqualsStr('true', Run(Format(Num, ['']) + '<xsl:expose component="item-type" names="*" visibility="final"/>',
+    '<xsl:accept component="item-type" names="f:n" visibility="public"/>', '', '1 instance of f:n'),
+    'final is public');
+  { xsl:accept }
+  CheckEqualsStr('error XTSE3050', Run(Format(Num, [Pub]), '', Format(Num, ['']), '1'), 'a clash');
+  CheckEqualsStr('error XTSE3050', Run(Format(Rec, [Pub]), '', '<xsl:function name="f:r"><xsl:param name="x"/>' +
+    '</xsl:function>', '1'), 'a clash with the constructor');
+  CheckEqualsStr('true', Run(Format(Num, [Pub]), Format(Hide, ['item-type', 'f:n']), Format(Num, ['']),
+    '1 instance of f:n'), 'hidden');
+  CheckEqualsStr('error XPST0017', Run(Format(Rec, [Pub]), Format(Hide, ['record-type', 'f:r']), '', 'f:r(1)?b'),
+    'hidden with its constructor');
+  CheckEqualsStr('error XTSE3030', Run(Format(Num, [Pub]), Format(Hide, ['item-type', 'f:m']), '', '1'),
+    'xsl:accept without a type');
+  { a type of a used package as the base type; an override of a constructor }
+  CheckEqualsStr('8 true 5', Run(Format(Rec, [Pub]), '', '<xsl:record-type name="f:s" extends="f:r">' +
+    '<xsl:field name="c" select="5"/></xsl:record-type>', 'f:s(1)?b, f:s(1) instance of f:r, f:s(1)?c'), 'extends');
+  CheckEqualsStr('1 0', Run(Format(Rec, [Pub]), '<xsl:override><xsl:function name="f:r" as="f:r" ' +
+    'visibility="public"><xsl:param name="a" as="xs:integer"/><xsl:param name="b" required="no" select="0"/>' +
+    '<xsl:sequence select="{ ''a'': $a, ''b'': $b }"/></xsl:function></xsl:override>', '', 'f:r(1)?a, f:r(1)?b'),
+    'xsl:override of a constructor');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.ItemTypes', TestItemTypes);
+  RegisterTest('Xslt40.RecordTypes', TestRecordTypes);
+  RegisterTest('Xslt40.RecordTypeRules', TestRecordTypeRules);
+  RegisterTest('Xslt40.PackageTypes', TestPackageTypes);
   RegisterTest('Xslt40.Resources', TestResources);
   RegisterTest('Xslt40.Trusted', TestTrusted);
   RegisterTest('Xslt40.CatchDetails', TestCatchDetails);

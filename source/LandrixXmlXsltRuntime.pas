@@ -858,6 +858,8 @@ type
       const KeyPrefix: string = ''; Strip: TLandrixXmlXPathStripSpace = xspConditional): Integer;
     function HostDocument(const Href, Base: TLandrixXmlUtf8; Strip: TLandrixXmlXPathStripSpace;
       Available: Boolean): Integer;
+    function FieldValue(Def: TLandrixXmlXPathRecordDef; Field: Integer): TLandrixXmlXPathSequence;
+    function RecordAllowed(Def: TLandrixXmlXPathRecordDef; const Item: TLandrixXmlXPathItem): Boolean;
     function TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
     function Cached(List: TStringList; const Key: string): TCachedResource;
     function Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
@@ -3331,8 +3333,9 @@ end;
 function DeclarationCode(E: ELandrixXmlXPathError; const Code: string): string;
 begin
   { a coercion error, and FOTY0013 of atomizing a map or function item
-    (also inside an array), keep their code, as in Saxon }
-  if (E is ELandrixXmlXPathCoercionError) or (E.XPathCode = 'FOTY0013') then
+    (also inside an array), keep their code, as in Saxon; so does
+    fn:error() in the integrity constraint of a record type }
+  if (E is ELandrixXmlXPathCoercionError) or (E is ELandrixXmlXPathRaised) or (E.XPathCode = 'FOTY0013') then
     Result := E.XPathCode
   else
     Result := Code;
@@ -3580,6 +3583,9 @@ begin
     FEvaluator.OnHostCapture := Capture;
     FEvaluator.OnHostText := TextResource;
     FEvaluator.OnHostDocument := HostDocument;
+    FEvaluator.RecordDefs := FC.Records;
+    FEvaluator.OnHostField := FieldValue;
+    FEvaluator.OnHostWhere := RecordAllowed;
   end;
   FTrue := TLandrixXmlXPathExpression.Create('true()', nil);
   FAnyUriExpr := TLandrixXmlXPathExpression.Create('xs:anyURI(.)', nil);
@@ -3924,6 +3930,44 @@ function TRun.HostDocument(const Href, Base: TLandrixXmlUtf8; Strip: TLandrixXml
   Available: Boolean): Integer;
 begin
   Result := LoadDocument(Href, Base, Available, CallerPart(FEvaluator), '', Strip);
+end;
+
+{ the initial value of the field Field of a record type }
+function TRun.FieldValue(Def: TLandrixXmlXPathRecordDef; Field: Integer): TLandrixXmlXPathSequence;
+begin
+  Result := FEvaluator.EvaluateInFocus(TXsltRecordDef(Def).Values[Field], NoFocus);
+end;
+
+{ whether Item satisfies the where attribute of the record type Def (XSLT
+  4.0 5.4.2.1): evaluated as in a stylesheet function, Item the context
+  item and current() }
+function TRun.RecordAllowed(Def: TLandrixXmlXPathRecordDef; const Item: TLandrixXmlXPathItem): Boolean;
+var
+  SavedNode: Integer;
+  SavedCurrent: TLandrixXmlXPathSequence;
+  SavedGroup, SavedRegex, SavedMerge: Boolean;
+begin
+  SavedNode := FEvaluator.CurrentNode;
+  SavedCurrent := FCurrent;
+  SavedGroup := FGroupActive;
+  FGroupActive := False;
+  SavedRegex := FRegexActive;
+  FRegexActive := False;
+  SavedMerge := FMergeActive;
+  FMergeActive := False;
+  try
+    FEvaluator.CurrentNode := -1;
+    FCurrent := LandrixXmlXPathEmpty;
+    LandrixXmlXPathAppend(FCurrent, Item);
+    Result := FEvaluator.EffectiveBoolean(FEvaluator.EvaluateInFocus(TXsltRecordDef(Def).Where,
+      ItemFocus(Item, 1, 1)));
+  finally
+    FEvaluator.CurrentNode := SavedNode;
+    FCurrent := SavedCurrent;
+    FGroupActive := SavedGroup;
+    FRegexActive := SavedRegex;
+    FMergeActive := SavedMerge;
+  end;
 end;
 
 { Sorts the first Count numbers of A in ascending order (a bottom-up merge
@@ -10284,6 +10328,7 @@ begin
     Result.Profile := XsltProfile[FC.Xslt40];
     Result.XPath10Compatible := False;
     Result.DefaultElementNamespace := DefaultNamespace;
+    Result.NamedTypes := Part.Types;
     Result.BaseUri := Base;
     if Ev.IgnoreCase then
       Result.DefaultCollation := LandrixXmlXPathHtmlAsciiCollation;
@@ -13610,13 +13655,27 @@ begin
     R.Item(Items.Items[I], False);
 end;
 
+{ T is a record type of the stylesheet or has one in it }
+function HasRecordType(const T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  I: Integer;
+begin
+  Result := (T.Kind = xtkRecord) and (T.ContentType <> '');
+  I := 0;
+  while not Result and (I < LandrixXmlXPathTypePartCount(T)) do
+  begin
+    Result := HasRecordType(LandrixXmlXPathTypePart(T, I));
+    Inc(I);
+  end;
+end;
+
 procedure TRun.BindGlobals;
 var
-  I, J: Integer;
+  I, J, K: Integer;
   G: TXsltGlobal;
   Found: Boolean;
   V: TLandrixXmlXPathSequence;
-  Root, GRoot: Integer;
+  Root, GRoot, Late: Integer;
   Supplied: TXsltSuppliedValue;
 begin
   FEvaluator.SetGlobalCount(FC.GlobalCount);
@@ -13651,11 +13710,22 @@ begin
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'a global context item converted to ' +
         'another item is not supported', FC.GlobalContextModule, FC.GlobalContextLine, FC.GlobalContextColumn);
   end;
-  for I := 0 to Integer(FC.Globals.Count) - 1 do
+  { with record types (XSLT 4.0) the supplied values for one come after
+    all others: an initial value or an integrity constraint may read any
+    global variable }
+  Late := 0;
+  if FC.Records.Count > 0 then
+    Late := Integer(FC.Globals.Count);
+  for K := 0 to Integer(FC.Globals.Count) + Late - 1 do
   begin
+    I := K;
+    if K >= Integer(FC.Globals.Count) then
+      I := K - Late;
     G := TXsltGlobal(FC.Globals[I]);
     if G.HasStaticItems then
     begin
+      if K <> I then
+        Continue;
       FEvaluator.BindOwnValue(G.Slot, G.StaticItems);
       Continue;
     end;
@@ -13683,6 +13753,8 @@ begin
           Found := True;
           Supplied := FSettings.Params[J];
         end;
+    if (Late > 0) and ((K = I) = (Found and G.HasAs and HasRecordType(G.AsType))) then
+      Continue;
     if Found then
     begin
       V := SuppliedSequence(Supplied, NoFocus);
@@ -13713,7 +13785,7 @@ begin
     end;
     { the globals of a library package have no focus (XSLT 3.0 2.3.2) }
     GRoot := Root;
-    if G.Part <> nil then
+    if (G.Part <> nil) or G.IsField then
       GRoot := -1;
     if G.Select <> nil then
     begin

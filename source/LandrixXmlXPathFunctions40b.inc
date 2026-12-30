@@ -1050,8 +1050,12 @@ begin
     begin
       if S.Items[I].Kind = xikFunction then
         Name := 'fn(*)'
-      else if (S.Items[I].Kind = xikMap) and (ItemMap(S.Items[I]).FLabel <> 0) then
-        Name := LandrixXmlXPathSequenceTypeName(LabeledType(ItemMap(S.Items[I]).FLabel))
+      else if (S.Items[I].Kind = xikMap) and (LabelOf(S.Items[I]) <> 0) then
+      begin
+        Name := LandrixXmlXPathSequenceTypeName(LabeledType(LabelOf(S.Items[I])));
+        if Copy(Name, 1, 2) <> 'Q{' then
+          Name := 'Q{}' + Name;
+      end
       else if S.Items[I].Kind <> xikNode then
         { map(*) and array(*) too }
         Name := KindName(S.Items[I].Kind)

@@ -652,6 +652,60 @@ type
     destructor Destroy; override;
   end;
 
+  { a labeled record type of xsl:record-type (XSLT 4.0 5.4.2) }
+  TXsltRecordDef = class(TLandrixXmlXPathRecordDef)
+  public
+    { by field: the hidden global variable with the initial value (Clark
+      name, '' none), and while the package is compiled the reference to
+      it; the integrity constraint }
+    ValueNames: TLandrixXmlUtf8Array;
+    Values: array of TLandrixXmlXPathExpression;
+    Where: TLandrixXmlXPathExpression;
+    { while compiling: the declaration (TDecl), and whether the fields are
+      known }
+    Decl: TObject;
+    Ready: Boolean;
+  end;
+
+  { a named type of a package: of xsl:item-type or xsl:record-type (Def),
+    or that of a field of a record type (for its constructor function) }
+  TXsltNamedType = class
+  public
+    Clark: TLandrixXmlUtf8;
+    Resolved: TLandrixXmlXPathSequenceType;
+    IsRecord: Boolean;
+    Def: TXsltRecordDef;
+    { public or private; '' for that of a field }
+    Visibility: TLandrixXmlUtf8;
+    { while compiling: the declaration (TDecl; nil for a type accepted
+      from a used package), another one of the same name and import
+      precedence, 0 declared, 1 being resolved, 2 resolved }
+    Decl: TObject;
+    Duplicate: TObject;
+    State: Integer;
+  end;
+
+  TXsltTypeResolver = procedure(T: TXsltNamedType) of object;
+
+  { the named types of a package by Clark name (owned) }
+  TXsltTypes = class(TLandrixXmlXPathTypeLookup)
+  private
+    FNames: TStringList;
+    function GetCount: Integer;
+    function GetItem(I: Integer): TXsltNamedType;
+  public
+    { while compiling: resolves a type when it is first referred to }
+    OnResolve: TXsltTypeResolver;
+    constructor Create;
+    destructor Destroy; override;
+    function Add(const Clark: TLandrixXmlUtf8): TXsltNamedType;
+    function Find(const Clark: TLandrixXmlUtf8): TXsltNamedType;
+    function FindType(const NamespaceUri, LocalName: TLandrixXmlUtf8;
+      out T: TLandrixXmlXPathSequenceType): Boolean; override;
+    property Count: Integer read GetCount;
+    property Items[I: Integer]: TXsltNamedType read GetItem;
+  end;
+
   TXsltGlobal = class
   public
     Name: TLandrixXmlUtf8;
@@ -698,6 +752,9 @@ type
     { an xsl:override of a package that uses this one replaces it: a
       required parameter needs no value (XTDE0050) }
     Overridden: Boolean;
+    { the initial value of a field of a record type (XSLT 4.0 5.4.2.1): its
+      value has an absent focus, every package may refer to it }
+    IsField: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -886,6 +943,10 @@ type
     { XSLT 4.0: the character maps for character-map(), Clark name ->
       TXPathOutputProperties (owned) with the composed mappings }
     CharacterMaps: TXsltStringList;
+    { XSLT 4.0: the named types of the package; the record types of all
+      packages (the top-level one only; TXsltRecordDef, owned) }
+    Types: TXsltTypes;
+    Records: TObjectList;
     { Library packages (xsl:use-package): the compiled stylesheet is the
       top-level package and holds what all packages share (Globals,
       Templates, Rules, Expressions, the function table, ImportLow); each
@@ -1373,8 +1434,8 @@ const
       Attributes: ' component names visibility '),
     (Name: 'fallback'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'field'; Kinds: []; Since: 40; Last: 0; Implemented: False;
-      Attributes: ' name as required select '),
+    (Name: 'field'; Kinds: []; Since: 40; Last: 0; Implemented: True;
+      Attributes: ' name as fixed select '),
     (Name: 'for-each'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select '),
     (Name: 'for-each-group'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
@@ -1395,7 +1456,7 @@ const
       Attributes: ' namespace schema-location '),
     (Name: 'include'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' href '),
-    (Name: 'item-type'; Kinds: [xekDeclaration]; Since: 40; Last: 0; Implemented: False;
+    (Name: 'item-type'; Kinds: [xekDeclaration]; Since: 40; Last: 0; Implemented: True;
       Attributes: ' name as visibility '),
     (Name: 'iterate'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' select '),
@@ -1464,8 +1525,8 @@ const
       Attributes: ' name select '),
     (Name: 'record'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False;
       Attributes: ''),
-    (Name: 'record-type'; Kinds: [xekDeclaration]; Since: 40; Last: 0; Implemented: False;
-      Attributes: ' name constructor as extensible visibility '),
+    (Name: 'record-type'; Kinds: [xekDeclaration]; Since: 40; Last: 0; Implemented: True;
+      Attributes: ' name extends constructor visibility where '),
     (Name: 'result-document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ''),
     (Name: 'select'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: True;
@@ -1734,6 +1795,64 @@ begin
   inherited Destroy;
 end;
 
+constructor TXsltTypes.Create;
+begin
+  inherited Create;
+  FNames := TXsltStringList.Create;
+  FNames.CaseSensitive := True;
+  FNames.Sorted := True;
+end;
+
+destructor TXsltTypes.Destroy;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(FNames.Count) - 1 do
+    FNames.Objects[I].Free;
+  FNames.Free;
+  inherited Destroy;
+end;
+
+function TXsltTypes.GetCount: Integer;
+begin
+  Result := Integer(FNames.Count);
+end;
+
+function TXsltTypes.GetItem(I: Integer): TXsltNamedType;
+begin
+  Result := TXsltNamedType(FNames.Objects[I]);
+end;
+
+function TXsltTypes.Add(const Clark: TLandrixXmlUtf8): TXsltNamedType;
+begin
+  Result := TXsltNamedType.Create;
+  Result.Clark := Clark;
+  FNames.AddObject(LandrixXmlUtf8ToKey(Clark), Result);
+end;
+
+function TXsltTypes.Find(const Clark: TLandrixXmlUtf8): TXsltNamedType;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if FNames.Find(LandrixXmlUtf8ToKey(Clark), I) then
+    Result := TXsltNamedType(FNames.Objects[I]);
+end;
+
+function TXsltTypes.FindType(const NamespaceUri, LocalName: TLandrixXmlUtf8;
+  out T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  N: TXsltNamedType;
+begin
+  N := Find(XsltClarkOf(NamespaceUri, LocalName));
+  Result := N <> nil;
+  if not Result then
+    Exit;
+  if N.State <> 2 then
+    OnResolve(N);
+  T := N.Resolved;
+end;
+
 constructor TXsltGlobal.Create;
 begin
   inherited Create;
@@ -1775,6 +1894,8 @@ begin
   AttributeSets.CaseSensitive := True;
   AttributeSets.Sorted := True;
   Expressions := TObjectList.Create;
+  Types := TXsltTypes.Create;
+  Records := TObjectList.Create;
   Output := TXPathOutputProperties.Create;
   NamedOutputs := TXsltStringList.Create;
   NamedOutputs.CaseSensitive := True;
@@ -1832,6 +1953,8 @@ begin
     CharacterMaps.Objects[I].Free;
   CharacterMaps.Free;
   Parts.Free;
+  Types.Free;
+  Records.Free;
   inherited Destroy;
 end;
 
@@ -2077,6 +2200,8 @@ type
     HasFixed: Boolean;
     FixedPrefixes: TLandrixXmlUtf8Array;
     FixedUris: TLandrixXmlUtf8Array;
+    { XSLT 4.0: the named types of its package (not owned) }
+    Types: TXsltTypes;
     destructor Destroy; override;
     { the applicable static namespaces of E (XSLT 4.0 3.1): the URI of a
       prefix, and the prefixes }
@@ -2108,6 +2233,8 @@ type
     { a stylesheet function another one of a higher import precedence
       replaces (XSLT 4.0 10.3.4.1; without Xslt40 found by its key) }
     Eclipsed: Boolean;
+    { the constructor function of this record type (DeclareConstructor) }
+    RecordType: TXsltNamedType;
   end;
 
   { an output property set by xsl:output (Key: the Clark name of the
@@ -2505,6 +2632,23 @@ type
       FC.AccumulatorList), made by DeclareAccumulators }
     FAccumulatorDecls: TList;
     FAccumulators: TList;
+    { XSLT 4.0 5.4, the package's own named types (TXsltNamedType) in the
+      order of the declarations; the xsl:field elements with an initial
+      value (TDecl, owned) and the names of their globals; the modules the
+      constructor functions are in (owned); top only: the number of
+      fields so far }
+    FOwnTypes: TList;
+    FFieldDecls: TObjectList;
+    FFieldNames: TLandrixXmlUtf8Array;
+    FConstructorModules: TObjectList;
+    FFieldCount: Integer;
+    function TypeName(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
+    procedure ResolveType(T: TXsltNamedType);
+    procedure DeclareFields(Def: TXsltRecordDef);
+    procedure DeclareConstructor(T: TXsltNamedType);
+    procedure AcceptTypes;
+    procedure DeclareTypes;
+    procedure CompileRecords;
     procedure ReadPackage(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8);
     procedure ReadUses;
     function FindLibraryPackage(D: TDecl; const Name, Range: TLandrixXmlUtf8): Integer;
@@ -3095,6 +3239,9 @@ begin
   FAcceptDecls := TObjectList.Create;
   FAccumulatorDecls := TList.Create;
   FAccumulators := TList.Create;
+  FOwnTypes := TList.Create;
+  FFieldDecls := TObjectList.Create;
+  FConstructorModules := TObjectList.Create;
   FOverrides := TObjectList.Create;
   FEnvDirect := TList.Create;
   FEnvForwarded := TList.Create;
@@ -3167,6 +3314,9 @@ begin
   FAcceptDecls.Free;
   FAccumulatorDecls.Free;
   FAccumulators.Free;
+  FOwnTypes.Free;
+  FFieldDecls.Free;
+  FConstructorModules.Free;
   FReboundTemplates.Free;
   FReboundSets.Free;
   FEnvDirect.Free;
@@ -5828,6 +5978,9 @@ end;
   (xsl:expose) or XTSE3032 (xsl:accept) for a name that is no wildcard
   with component="*". }
 procedure TCompiler.ParseExpose(D: TDecl; Tokens: TObjectList);
+const
+  { the kinds of component="*" (see TPackageComponent) }
+  AllKinds = 'TFVAMIR';
 var
   M: TModule;
   E, K, J, Start, H, Arity: Integer;
@@ -5860,8 +6013,15 @@ begin
     Kinds := 'A'
   else if Comp = 'mode' then
     Kinds := 'M'
+  else if FXslt40 and (Comp = 'item-type') then
+    Kinds := 'I'
+  else if FXslt40 and (Comp = 'record-type') then
+    Kinds := 'R'
   else if Comp = '*' then
-    Kinds := 'TFVAM'
+    Kinds := AllKinds
+  else if FXslt40 then
+    Bad('component is template, function, attribute-set, variable, mode, item-type, record-type or *, not "' +
+      LandrixXmlUtf8ToString(Comp) + '"')
   else
     Bad('component is template, function, attribute-set, variable, mode or *, not "' +
       LandrixXmlUtf8ToString(Comp) + '"');
@@ -5951,10 +6111,10 @@ begin
       end;
       if (Test <> 0) and (Arity >= 0) then
         Bad('"' + LandrixXmlUtf8ToString(N) + '" is no function name with an arity');
-      if (Kinds = 'TFVAM') and (Test = 0) and Accept then
+      if (Kinds = AllKinds) and (Test = 0) and Accept then
         Fail(M, E, 'XTSE3032', 'xsl:accept with component="*" names only wildcards, not "' +
           LandrixXmlUtf8ToString(N) + '"')
-      else if (Kinds = 'TFVAM') and (Test = 0) then
+      else if (Kinds = AllKinds) and (Test = 0) then
         Fail(M, E, 'XTSE3022', 'xsl:expose with component="*" names only wildcards, not "' +
           LandrixXmlUtf8ToString(N) + '"');
       T := TExposeToken.Create;
@@ -6109,6 +6269,8 @@ end;
   and TXsltMode.Eligible (see there); keeps the components in FExports
   (for the packages that use this one). }
 procedure TCompiler.CheckVisibility;
+const
+  TypeKinds: array[Boolean] of TLandrixXmlUtf8 = ('I', 'R');
 var
   Comps, Tokens: TObjectList;
   I, J, C: Integer;
@@ -6242,8 +6404,22 @@ begin
       P.Mode := Mode;
       P.Declared := Mode.DeclaredVisibility;
     end;
+    { its named types (XSLT 4.0 3.4.7) }
+    for I := 0 to Integer(FOwnTypes.Count) - 1 do
+    begin
+      D := TDecl(TXsltNamedType(FOwnTypes[I]).Decl);
+      P := Add(TypeKinds[TXsltNamedType(FOwnTypes[I]).IsRecord], TXsltNamedType(FOwnTypes[I]).Clark, D);
+      if Attr(D.Module, D.Element, 'visibility', V) then
+        P.Declared := Trim8(V);
+    end;
     for I := 0 to Integer(Comps.Count) - 1 do
-      SetVisibility(TPackageComponent(Comps[I]), Tokens);
+    begin
+      P := TPackageComponent(Comps[I]);
+      SetVisibility(P, Tokens);
+      { final is public for a type (XSLT 4.0 3.4.5.1) }
+      if ((P.Kind = 'I') or (P.Kind = 'R')) and (P.Visibility = 'final') then
+        P.Visibility := 'public';
+    end;
     for I := 0 to Integer(Comps.Count) - 1 do
     begin
       P := TPackageComponent(Comps[I]);
@@ -6460,6 +6636,7 @@ begin
     if Result.XPath10Compatible then
       Result.UnknownCallCode := 'XTDE1425';
     Result.DefaultElementNamespace := XPathDefaultNamespace(M, E);
+    Result.NamedTypes := FC.Types;
     Result.BaseUri := StaticBase(M, E);
     { a static expression has the codepoint collation (XSLT 3.0 3.13.2) }
     if not FStaticSelect and DefaultIgnoresCase(M, E) then
@@ -9161,7 +9338,7 @@ var
   Names: TStringList;
   Decls, DupDecls: TList;
   DupIndex: array of Integer;
-  NameCount: Integer;
+  NameCount, FieldStart: Integer;
 begin
   CheckOverrideHomonyms;
   { the declaration of each name with the highest precedence }
@@ -9229,6 +9406,13 @@ begin
         Decls.Add(Best);
       end;
     end;
+    { the initial values of the fields of its record types }
+    FieldStart := Integer(Decls.Count);
+    for I := 0 to Integer(FFieldDecls.Count) - 1 do
+    begin
+      Names.Add(LandrixXmlUtf8ToKey(FFieldNames[I]));
+      Decls.Add(FFieldDecls[I]);
+    end;
     for I := 0 to Integer(Decls.Count) - 1 do
     begin
       D := TDecl(Decls[I]);
@@ -9245,7 +9429,8 @@ begin
       G.BaseUri := StaticBase(D.Module, D.Element);
       G.Line := D.Module.LineOf(D.Element);
       G.Column := D.Module.ColumnOf(D.Element);
-      G.Shadowed := I >= NameCount;
+      G.IsField := I >= FieldStart;
+      G.Shadowed := (I >= NameCount) and not G.IsField;
       G.Precedence := D.Precedence;
       G.IsParam := IsXsl(D.Module, D.Element, 'param');
       { yes, true or 1 (XTSE0020 for another value) }
@@ -13945,7 +14130,7 @@ end;
   from a package it uses (or an override of one) }
 function TCompiler.GlobalVisible(G: TXsltGlobal): Boolean;
 begin
-  Result := ((G.Part = FPart) and not ((G.Slot < Length(FGlobalHidden)) and FGlobalHidden[G.Slot])) or
+  Result := G.IsField or ((G.Part = FPart) and not ((G.Slot < Length(FGlobalHidden)) and FGlobalHidden[G.Slot])) or
     ((G.Slot < Length(FGlobalAccepted)) and FGlobalAccepted[G.Slot]);
 end;
 
@@ -14233,6 +14418,514 @@ begin
   Collect(FMain);
   FMainPrecedence := FTop.FNextPrecedence - 1;
   ReadUses;
+  if FXslt40 then
+    DeclareTypes;
+end;
+
+{ the Clark name of the named type Name: without a prefix in the default
+  namespace for elements and types }
+function TCompiler.TypeName(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  Result := QNameToClark(M, E, Name, False);
+  if (Copy(Result, 1, 1) <> '{') and (Copy(Trim8(Name), 1, 2) <> 'Q{') then
+    Result := XsltClarkOf(XPathDefaultNamespace(M, E), Result);
+end;
+
+{ The type T declares (XSLT 4.0 5.4.1 and 5.4.2.3), when a type or an
+  expression first refers to it: XTSE4035 for an item type that refers to
+  itself, XTSE4055 for a record type that extends itself or no labeled
+  record type. The fields of a record type: DeclareFields. }
+procedure TCompiler.ResolveType(T: TXsltNamedType);
+var
+  D: TDecl;
+  M: TModule;
+  V, Uri: TLandrixXmlUtf8;
+  Def: TXsltRecordDef;
+  Base: TLandrixXmlXPathSequenceType;
+  I: Integer;
+
+  procedure Bad(const Msg: string);
+  begin
+    if T.IsRecord then
+      Fail(M, D.Element, 'XTSE4055', Msg)
+    else
+      Fail(M, D.Element, 'XTSE4035', Msg);
+  end;
+
+begin
+  if T.State = 2 then
+    Exit;
+  D := TDecl(T.Decl);
+  M := D.Module;
+  if T.State = 1 then
+    Bad('the type ' + LandrixXmlUtf8ToString(T.Clark) + ' refers to itself');
+  T.State := 1;
+  if not T.IsRecord then
+  begin
+    if HasContent(M, D.Element) then
+      Fail(M, D.Element, 'XTSE0260', 'xsl:item-type must be empty');
+    ParseTypeText(M, D.Element, ReqAttr(M, D.Element, 'as'), nil, T.Resolved);
+    if (T.Resolved.Kind = xtkEmpty) or (T.Resolved.Occurrence <> xocOne) then
+      Fail(M, D.Element, 'XPST0003', 'the attribute as of xsl:item-type is an item type');
+    T.State := 2;
+    Exit;
+  end;
+  Def := TXsltRecordDef.Create;
+  FAll.Records.Add(Def);
+  T.Def := Def;
+  Def.Decl := D;
+  Base := LandrixXmlXPathParseSequenceType('item()', nil);
+  if Attr(M, D.Element, 'extends', V) then
+  begin
+    { a name, no other type }
+    TypeName(M, D.Element, V);
+    try
+      ParseTypeText(M, D.Element, V, nil, Base);
+    except
+      on E: ELandrixXmlXPathError do
+      begin
+        if E.XPathCode = 'XPST0051' then
+          Bad('extends="' + LandrixXmlUtf8ToString(V) + '" is no known type');
+        raise;
+      end;
+    end;
+    if (Base.Kind <> xtkRecord) or (Base.Parts <> nil) or (Base.LocalName = '') then
+      Bad('extends="' + LandrixXmlUtf8ToString(V) + '" is no labeled record type');
+    for I := 0 to Integer(FAll.Records.Count) - 1 do
+      if (Base.ContentType <> '') and (TXsltRecordDef(FAll.Records[I]).TypeRef.ContentType = Base.ContentType) then
+        Def.Base := TXsltRecordDef(FAll.Records[I]);
+  end;
+  Uri := '';
+  V := T.Clark;
+  if Copy(V, 1, 1) = '{' then
+  begin
+    I := Pos8('}', V);
+    Uri := Copy(V, 2, I - 2);
+    V := Copy(V, I + 1, MaxInt);
+  end;
+  Def.Name(Uri, V, Base);
+  T.Resolved := Def.TypeRef;
+  T.State := 2;
+end;
+
+{ The fields of the record type Def of the package (XSLT 4.0 5.4.2): those
+  of the type it extends first, a fixed one of them possibly declared
+  again. XTSE0010 for other content and a fixed field without an initial
+  value, XTSE0020 for a name that is no NCName, XTSE4050 for a name used
+  twice, XTSE4055 for the type of a fixed field declared again that is not
+  within the one it had. }
+procedure TCompiler.DeclareFields(Def: TXsltRecordDef);
+var
+  D, FieldDecl: TDecl;
+  M: TModule;
+  Names: TLandrixXmlUtf8Array;
+  Types: array of TLandrixXmlXPathSequenceType;
+  T: TLandrixXmlXPathSequenceType;
+  Declared: array of Boolean;
+  C, F, I, N: Integer;
+  V, Name, Uri: TLandrixXmlUtf8;
+  Local, Fields: string;
+  Fixed, Initial: Boolean;
+  Ctx: TLandrixXmlXPathStaticContext;
+begin
+  if Def.Ready then
+    Exit;
+  Def.Ready := True;
+  D := TDecl(Def.Decl);
+  M := D.Module;
+  Names := nil;
+  Types := nil;
+  Declared := nil;
+  if Def.Base <> nil then
+  begin
+    DeclareFields(TXsltRecordDef(Def.Base));
+    T := Def.Base.Fields;
+  end
+  else
+  begin
+    T := LandrixXmlXPathParseSequenceType('item()', nil);
+    { one of the library }
+    if Attr(M, D.Element, 'extends', V) then
+    begin
+      ParseTypeText(M, D.Element, V, nil, T);
+      I := 1;
+      while LandrixXmlXPathRecordType(I, Local, Fields) and (LandrixXmlStringToUtf8(Local) <> T.LocalName) do
+        Inc(I);
+      Ctx := TLandrixXmlXPathStaticContext.Create;
+      try
+        Ctx.Profile := FProfile;
+        T := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Fields), Ctx);
+      finally
+        Ctx.Free;
+      end;
+    end;
+  end;
+  N := 0;
+  if T.Kind = xtkRecord then
+    N := LandrixXmlXPathTypePartCount(T) div 2;
+  SetLength(Names, N);
+  SetLength(Types, N);
+  SetLength(Declared, N);
+  SetLength(Def.Fixed, N);
+  SetLength(Def.Initial, N);
+  SetLength(Def.ValueNames, N);
+  for F := 0 to N - 1 do
+  begin
+    Names[F] := LandrixXmlXPathTypePart(T, 2 * F).LocalName;
+    Types[F] := LandrixXmlXPathTypePart(T, 2 * F + 1);
+    Declared[F] := False;
+    Def.Fixed[F] := (Def.Base <> nil) and Def.Base.Fixed[F];
+    Def.Initial[F] := (Def.Base <> nil) and Def.Base.Initial[F];
+    if Def.Initial[F] then
+      Def.ValueNames[F] := TXsltRecordDef(Def.Base).ValueNames[F];
+  end;
+  C := M.Tree.FirstChild(D.Element);
+  while C >= 0 do
+  begin
+    if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
+      Fail(M, D.Element, 'XTSE0010', 'xsl:record-type has no text content')
+    else if (M.Tree.Kind[C] = xnkElement) and not IsXsl(M, C, 'field') then
+      Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:record-type')
+    else if M.Tree.Kind[C] = xnkElement then
+    begin
+      Name := Trim8(ReqAttr(M, C, 'name'));
+      if not IsNCName8(Name) then
+        Fail(M, C, 'XTSE0020', 'the name of a field is an NCName, not "' + LandrixXmlUtf8ToString(Name) + '"');
+      Fixed := YesNoAttr(M, C, 'fixed');
+      Initial := Attr(M, C, 'select', V) or HasContent(M, C);
+      if Fixed and not Initial then
+        Fail(M, C, 'XTSE0010', 'the fixed field ' + LandrixXmlUtf8ToString(Name) + ' needs an initial value');
+      F := 0;
+      while (F < N) and (Names[F] <> Name) do
+        Inc(F);
+      if (F < N) and (Declared[F] or not Fixed or not Def.Fixed[F]) then
+        Fail(M, C, 'XTSE4050', 'the record type has two fields ' + LandrixXmlUtf8ToString(Name));
+      if F = N then
+      begin
+        Inc(N);
+        SetLength(Names, N);
+        SetLength(Types, N);
+        SetLength(Declared, N);
+        SetLength(Def.Fixed, N);
+        SetLength(Def.Initial, N);
+        SetLength(Def.ValueNames, N);
+        Names[F] := Name;
+        if not BindingType(M, C, nil, Types[F]) then
+          Types[F] := LandrixXmlXPathParseSequenceType('item()*', nil);
+      end
+      else if Attr(M, C, 'as', V) then
+      begin
+        BindingType(M, C, nil, T);
+        if not LandrixXmlXPathTypeWithin(T, Types[F]) then
+          Fail(M, C, 'XTSE4055', 'the type of the field ' + LandrixXmlUtf8ToString(Name) + ' is not within that ' +
+            'of the field it declares again');
+        Types[F] := T;
+      end;
+      Declared[F] := True;
+      Def.Fixed[F] := Fixed;
+      Def.Initial[F] := Initial;
+      Def.ValueNames[F] := '';
+      if Initial then
+      begin
+        Inc(FTop.FFieldCount);
+        Uri := XsltClarkOf(XsltInternalNamespace, 'field' + LandrixXmlStringToUtf8(IntToStr(FTop.FFieldCount)));
+        Def.ValueNames[F] := Uri;
+        FieldDecl := TDecl.Create;
+        FFieldDecls.Add(FieldDecl);
+        FieldDecl.Module := M;
+        FieldDecl.Element := C;
+        FieldDecl.Precedence := D.Precedence;
+        FieldDecl.Order := D.Order;
+        SetLength(FFieldNames, FFieldDecls.Count);
+        FFieldNames[High(FFieldNames)] := Uri;
+      end;
+    end;
+    C := M.Tree.NextSibling[C];
+  end;
+  Def.Fields := LandrixXmlXPathSimpleRecord(Names, Types);
+  Def.HasWhere := Attr(M, D.Element, 'where', V);
+end;
+
+{ The constructor function of the record type T (XSLT 4.0 5.4.2.2) as an
+  xsl:function in a module of its own, after the declarations of the
+  package: a parameter for each field that is not fixed, of the type of
+  the field, its default the hidden global with the initial value; the
+  body a map, which the result type makes a record }
+procedure TCompiler.DeclareConstructor(T: TXsltNamedType);
+var
+  D, Fn: TDecl;
+  M: TModule;
+  Tree: TLandrixXmlXPathTree;
+  F, I: Integer;
+  V, Name, Text: TLandrixXmlUtf8;
+  FieldType: TXsltNamedType;
+
+  procedure Start(const Local: TLandrixXmlUtf8);
+  begin
+    Tree.BuildStartElement(XsltNamespace, 'xsl', Local);
+  end;
+
+  procedure Put(const Local, Value: TLandrixXmlUtf8);
+  begin
+    Tree.BuildAttribute('', '', Local, Value);
+  end;
+
+  { a Clark name as an EQName }
+  function QName(const Clark: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  begin
+    if Copy(Clark, 1, 1) = '{' then
+      Result := 'Q' + Clark
+    else
+      Result := 'Q{}' + Clark;
+  end;
+
+begin
+  D := TDecl(T.Decl);
+  if Attr(D.Module, D.Element, 'constructor', V) and not YesNoAttr(D.Module, D.Element, 'constructor') then
+    Exit;
+  M := TModule.Create;
+  FConstructorModules.Add(M);
+  M.Xslt40 := True;
+  M.Types := FC.Types;
+  M.Uri := D.Module.Uri;
+  M.Index := D.Module.Index;
+  Tree := TLandrixXmlXPathTree.Create;
+  M.Tree := Tree;
+  M.Owned := True;
+  Tree.BeginBuild(True);
+  Start('stylesheet');
+  Put('version', '4.0');
+  Start('function');
+  Put('name', QName(T.Clark));
+  Put('as', QName(T.Clark));
+  if (T.Visibility = 'public') or Attr(D.Module, D.Element, 'visibility', V) then
+    Put('visibility', T.Visibility);
+  Text := '';
+  for F := 0 to LandrixXmlXPathTypePartCount(T.Def.Fields) div 2 - 1 do
+  begin
+    if T.Def.Fixed[F] then
+      Continue;
+    Name := LandrixXmlXPathTypePart(T.Def.Fields, 2 * F).LocalName;
+    { the type of the field under a name of its own }
+    Inc(FTop.FFieldCount);
+    FieldType := FC.Types.Add(XsltClarkOf(XsltInternalNamespace, 'type' +
+      LandrixXmlStringToUtf8(IntToStr(FTop.FFieldCount))));
+    FieldType.Resolved := LandrixXmlXPathTypePart(T.Def.Fields, 2 * F + 1);
+    FieldType.State := 2;
+    Start('param');
+    Put('name', Name);
+    Put('as', QName(FieldType.Clark));
+    if T.Def.Initial[F] then
+    begin
+      Put('required', 'no');
+      Put('select', '$' + QName(T.Def.ValueNames[F]));
+    end;
+    Tree.BuildEndElement;
+    if Text <> '' then
+      Text := Text + ', ';
+    Text := Text + '''' + Name + ''': $' + Name;
+  end;
+  Start('sequence');
+  Put('select', 'map{' + Text + '}');
+  Tree.BuildEndElement;
+  Tree.BuildEndElement;
+  Tree.BuildEndElement;
+  Tree.EndBuild;
+  Tree.BaseUri := M.Uri;
+  SetLength(M.Lines, Tree.Count);
+  SetLength(M.Columns, Tree.Count);
+  for I := 0 to Tree.Count - 1 do
+  begin
+    M.Lines[I] := D.Module.LineOf(D.Element);
+    M.Columns[I] := D.Module.ColumnOf(D.Element);
+  end;
+  Fn := TDecl.Create;
+  FDecls.Add(Fn);
+  Fn.Module := M;
+  Fn.Element := Tree.FirstChild(Tree.DocumentElement);
+  Fn.Precedence := D.Precedence;
+  Fn.Order := D.Order;
+  Fn.RecordType := T;
+end;
+
+{ The types of the packages it uses that are visible in the package (XSLT
+  4.0 3.4.7): the public ones, private here unless an xsl:accept says
+  otherwise. Its errors, and those for a name the package has already, are
+  reported by AcceptComponents. }
+procedure TCompiler.AcceptTypes;
+var
+  I, J: Integer;
+  U: TCompiler;
+  T, Own: TXsltNamedType;
+  X: TPackageComponent;
+  Tok: TExposeToken;
+  Vis: TLandrixXmlUtf8;
+begin
+  for I := 0 to Integer(FUses.Count) - 1 do
+  begin
+    U := TCompiler(FUses[I]);
+    for J := 0 to U.FC.Types.Count - 1 do
+    begin
+      T := U.FC.Types.Items[J];
+      if (T.Visibility <> 'public') or (FC.Types.Find(T.Clark) <> nil) then
+        Continue;
+      X := TPackageComponent.Create;
+      try
+        if T.IsRecord then
+          X.Kind := 'R'
+        else
+          X.Kind := 'I';
+        X.Arity := -1;
+        X.Uri := '';
+        X.Local := T.Clark;
+        if Copy(T.Clark, 1, 1) = '{' then
+        begin
+          X.Uri := Copy(T.Clark, 2, Pos8('}', T.Clark) - 2);
+          X.Local := Copy(T.Clark, Pos8('}', T.Clark) + 1, MaxInt);
+        end;
+        Vis := AcceptedVisibility(X, 'public', TObjectList(FAcceptTokens[I]), Tok);
+      finally
+        X.Free;
+      end;
+      if Vis = 'hidden' then
+        Continue;
+      Own := FC.Types.Add(T.Clark);
+      Own.Resolved := T.Resolved;
+      Own.IsRecord := T.IsRecord;
+      Own.Def := T.Def;
+      Own.State := 2;
+      Own.Visibility := 'private';
+      if (Vis = 'public') or (Vis = 'final') then
+        Own.Visibility := 'public';
+    end;
+  end;
+end;
+
+{ The named types of the package (XSLT 4.0 5.4), when its modules and the
+  packages it uses are read: the declaration with the highest import
+  precedence of each name (XTSE4030 for two, and for a name in a reserved
+  namespace), then the types themselves, the fields and the constructor
+  functions of the record types }
+procedure TCompiler.DeclareTypes;
+var
+  I: Integer;
+  D: TDecl;
+  M: TModule;
+  Clark, V: TLandrixXmlUtf8;
+  T: TXsltNamedType;
+  Tokens: TObjectList;
+  P: TPackageComponent;
+begin
+  for I := 0 to Integer(FModules.Count) - 1 do
+    TModule(FModules[I]).Types := FC.Types;
+  FC.Types.OnResolve := ResolveType;
+  for I := 0 to Integer(FDecls.Count) - 1 do
+  begin
+    D := TDecl(FDecls[I]);
+    M := D.Module;
+    if D.Simplified or not (IsXsl(M, D.Element, 'item-type') or IsXsl(M, D.Element, 'record-type')) then
+      Continue;
+    Clark := TypeName(M, D.Element, ReqAttr(M, D.Element, 'name'));
+    if (Copy(Clark, 1, 1) = '{') and ReservedNamespace(Copy(Clark, 2, Pos8('}', Clark) - 2)) then
+      Fail(M, D.Element, 'XTSE4030', 'the type ' + LandrixXmlUtf8ToString(Clark) + ' is in a reserved namespace');
+    T := FC.Types.Find(Clark);
+    if T = nil then
+    begin
+      T := FC.Types.Add(Clark);
+      FOwnTypes.Add(T);
+    end
+    else if TDecl(T.Decl).Precedence = D.Precedence then
+    begin
+      T.Duplicate := D;
+      Continue;
+    end
+    else if TDecl(T.Decl).Precedence > D.Precedence then
+      Continue;
+    T.Decl := D;
+    T.Duplicate := nil;
+    T.IsRecord := IsXsl(M, D.Element, 'record-type');
+  end;
+  if FOwnTypes.Count > 0 then
+  begin
+    Tokens := TObjectList.Create;
+    P := TPackageComponent.Create;
+    try
+      if FPackage then
+        for I := 0 to Integer(FDecls.Count) - 1 do
+          if not TDecl(FDecls[I]).Simplified and IsXsl(TDecl(FDecls[I]).Module, TDecl(FDecls[I]).Element, 'expose') then
+            ParseExpose(TDecl(FDecls[I]), Tokens);
+      for I := 0 to Integer(FOwnTypes.Count) - 1 do
+      begin
+        T := TXsltNamedType(FOwnTypes[I]);
+        D := TDecl(T.Decl);
+        M := D.Module;
+        if T.Duplicate <> nil then
+          Fail(TDecl(T.Duplicate).Module, TDecl(T.Duplicate).Element, 'XTSE4030', 'the type ' +
+            LandrixXmlUtf8ToString(T.Clark) + ' is declared twice');
+        P.Declared := '';
+        P.Explicit := '';
+        if Attr(M, D.Element, 'visibility', V) then
+        begin
+          P.Declared := Trim8(V);
+          if (P.Declared <> 'public') and (P.Declared <> 'private') then
+            Fail(M, D.Element, 'XTSE0020', 'the visibility of a type is public or private, not "' +
+              LandrixXmlUtf8ToString(P.Declared) + '"');
+        end;
+        P.Kind := 'I';
+        if T.IsRecord then
+          P.Kind := 'R';
+        P.Arity := -1;
+        P.Uri := '';
+        P.Local := T.Clark;
+        if Copy(T.Clark, 1, 1) = '{' then
+        begin
+          P.Uri := Copy(T.Clark, 2, Pos8('}', T.Clark) - 2);
+          P.Local := Copy(T.Clark, Pos8('}', T.Clark) + 1, MaxInt);
+        end;
+        SetVisibility(P, Tokens);
+        T.Visibility := 'private';
+        if (P.Visibility = 'public') or (P.Visibility = 'final') then
+          T.Visibility := 'public';
+      end;
+    finally
+      P.Free;
+      Tokens.Free;
+    end;
+  end;
+  AcceptTypes;
+  for I := 0 to Integer(FOwnTypes.Count) - 1 do
+    ResolveType(TXsltNamedType(FOwnTypes[I]));
+  for I := 0 to Integer(FOwnTypes.Count) - 1 do
+    if TXsltNamedType(FOwnTypes[I]).IsRecord then
+      DeclareFields(TXsltNamedType(FOwnTypes[I]).Def);
+  for I := 0 to Integer(FOwnTypes.Count) - 1 do
+    if TXsltNamedType(FOwnTypes[I]).IsRecord then
+      DeclareConstructor(TXsltNamedType(FOwnTypes[I]));
+end;
+
+{ the expressions of the package's record types: the references to the
+  initial values and the integrity constraint }
+procedure TCompiler.CompileRecords;
+var
+  I, F: Integer;
+  Def: TXsltRecordDef;
+  D: TDecl;
+begin
+  for I := 0 to Integer(FOwnTypes.Count) - 1 do
+  begin
+    Def := TXsltNamedType(FOwnTypes[I]).Def;
+    if Def = nil then
+      Continue;
+    D := TDecl(Def.Decl);
+    SetLength(Def.Values, Length(Def.ValueNames));
+    for F := 0 to Integer(Length(Def.Values)) - 1 do
+    begin
+      Def.Values[F] := nil;
+      if Def.Initial[F] then
+        Def.Values[F] := Compile(D.Module, D.Element, '$Q' + Def.ValueNames[F], nil);
+    end;
+    Def.Where := CompileAttr(D.Module, D.Element, 'where', nil);
+  end;
 end;
 
 { The library package xsl:use-package D names: of those with Name whose
@@ -14955,6 +15648,7 @@ begin
   else if (X.Kind = 'V') or (X.Kind = 'P') then
     Result := U.FC.FindGlobal(Clark)
   else
+    { a mode; nil for a named type }
     Result := X.Mode;
 end;
 
@@ -14993,6 +15687,15 @@ var
   Cands: TList;
   Tok, ExplTok: TExposeToken;
   Target: TObject;
+
+  { whether the package has the record type T of a used one }
+  function TypeAccepted(T: TXsltNamedType): Boolean;
+  var
+    Own: TXsltNamedType;
+  begin
+    Own := FC.Types.Find(T.Clark);
+    Result := (Own <> nil) and (Own.Def = T.Def);
+  end;
 
   { adds the names of the function F for the smaller numbers of arguments
     it takes; False if the package has one of them already }
@@ -15050,6 +15753,8 @@ begin
       if Key <> '' then
         Names.Add(LandrixXmlUtf8ToKey(Key));
     end;
+    for I := 0 to Integer(FOwnTypes.Count) - 1 do
+      Names.Add(LandrixXmlUtf8ToKey('I' + TXsltNamedType(FOwnTypes[I]).Clark));
     for I := 0 to Integer(FUses.Count) - 1 do
     begin
       U := TCompiler(FUses[I]);
@@ -15086,6 +15791,16 @@ begin
             LandrixXmlUtf8ToString(XsltClarkOf(X.Uri, X.Local)) + ' ' + LandrixXmlUtf8ToString(ExplTok.Visibility) +
             ', which is ' + LandrixXmlUtf8ToString(X.Visibility) + ' in the package ' +
             LandrixXmlUtf8ToString(FTop.PackageName(U.FLibIndex)));
+        if ((X.Kind = 'I') or (X.Kind = 'R')) and (Vis[J] = 'final') then
+          Vis[J] := 'public';
+        { the constructor function of a record type that is hidden here is
+          hidden too, unless an xsl:accept names it (XSLT 4.0 3.4.7) }
+        D := X.Decl;
+        if D = nil then
+          D := X.OrigDecl;
+        if (X.Kind = 'F') and (ExplTok = nil) and (D <> nil) and (D.RecordType <> nil) and
+          (D.RecordType.Visibility = 'public') and not TypeAccepted(D.RecordType) then
+          Vis[J] := 'hidden';
       end;
       for K := 0 to Integer(Tokens.Count) - 1 do
       begin
@@ -15101,6 +15816,9 @@ begin
         X := TPackageComponent(Cands[J]);
         Clark := XsltClarkOf(X.Uri, X.Local);
         Key := ComponentKey(X);
+        { an item type and a record type of one name clash }
+        if X.Kind = 'R' then
+          Key := 'I' + Clark;
         { a mode too (XSLT 3.0 3.5.4): two used packages that give a mode
           of one name are XTSE3050; Saxon applies the mode of the first
           xsl:use-package (Saxon difference: package-mode-clash) }
@@ -15115,8 +15833,9 @@ begin
         if (Vis[J] = 'abstract') and (FPart = nil) then
           Fail(UseDecl.Module, UseDecl.Element, 'XTSE3080', 'the top-level package accepts the abstract component ' +
             LandrixXmlUtf8ToString(Clark));
+        { a named type: AcceptTypes }
         Target := AcceptedTarget(U, X);
-        if Target = nil then
+        if (Target = nil) and (X.Kind <> 'I') and (X.Kind <> 'R') then
           Continue;
         Y := TPackageComponent.Create;
         FAccepted.Add(Y);
@@ -15460,6 +16179,7 @@ function TCompiler.SameType(MA: TModule; A: Integer; MB: TModule; B: Integer; co
           (Uri <> '') then
           Ctx.AddNamespace(Prefixes[I], Uri);
       Ctx.DefaultElementNamespace := XPathDefaultNamespace(M, E);
+      Ctx.NamedTypes := M.Types;
       Result := LandrixXmlXPathParseSequenceType(V, Ctx);
     finally
       Ctx.Free;
@@ -15807,6 +16527,7 @@ begin
     CheckEnclosingModes;
   DeclareAccumulators;
   CompileGlobalBodies;
+  CompileRecords;
   for I := 0 to Integer(FDecls.Count) - 1 do
   begin
     D := TDecl(FDecls[I]);
@@ -15846,7 +16567,7 @@ begin
     else if (Elem = xelStripSpace) or (Elem = xelPreserveSpace) then
       CompileSpace(D, Elem = xelStripSpace)
     else if (Elem = xelVariable) or (Elem = xelParam) or (Elem = xelImport) or (Elem = xelInclude) or
-      (Elem = xelFunction) or (Elem = xelUsePackage) then
+      (Elem = xelFunction) or (Elem = xelUsePackage) or (Elem = xelItemType) or (Elem = xelRecordType) then
       { done }
     else if Elem = xelMode then
       FModeDecls.Add(D)

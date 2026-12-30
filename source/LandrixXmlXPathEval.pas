@@ -194,8 +194,15 @@ type
   { Internal to the XSLT units, not documented and subject to change:
     XPTY0004 of function coercion, a function item of another arity than
     the expected function type. A declaration with a type error code of
-    its own (an XSLT variable or parameter) keeps XPTY0004 for it. }
+    its own (an XSLT variable or parameter) keeps XPTY0004 for it. So it
+    does for an error of the integrity constraint or an initial value of
+    a record type (XPath 4.0), raised as this class too. }
   ELandrixXmlXPathCoercionError = class(ELandrixXmlXPathError);
+
+  { Internal as well: raised by fn:error, an error of the expression
+    itself, also with the code FOER0000, which otherwise marks what is
+    not supported }
+  ELandrixXmlXPathRaised = class(ELandrixXmlXPathError);
 
   { A user function implemented by the caller (for the XSLT units, not
     part of the documented API yet): the arguments are evaluated (not
@@ -221,6 +228,13 @@ type
     Available, else an error }
   TLandrixXmlXPathHostDocument = function(const Href, Base: TLandrixXmlUtf8; Strip: TLandrixXmlXPathStripSpace;
     Available: Boolean): Integer of object;
+  { for a labeled record type of the host: the initial value of the field
+    Field (from 0) of Def; whether Item, a map with the entries of a
+    record, satisfies the integrity constraint of Def itself }
+  TLandrixXmlXPathHostField = function(Def: TLandrixXmlXPathRecordDef;
+    Field: Integer): TLandrixXmlXPathSequence of object;
+  TLandrixXmlXPathHostWhere = function(Def: TLandrixXmlXPathRecordDef;
+    const Item: TLandrixXmlXPathItem): Boolean of object;
 
   TLandrixXmlXPathSlotState = (xssUnbound, xssValue, xssLazy, xssEvaluating, xssError);
 
@@ -426,9 +440,9 @@ type
       context they are parsed with; nil until the first one }
     FSignatures: TStringList;
     FSignatureContext: TLandrixXmlXPathStaticContext;
-    { the labeled record types of XPath 4.0 by their number (0 is none):
+    { the labeled record types of the library by their number (0 is none):
       the local names, nil until needed, and the fields, each read when it
-      is needed }
+      is needed. After them those of the host (FRecordDefs) }
     FRecordNames: TLandrixXmlUtf8Array;
     FRecordFields: array of TLandrixXmlXPathSequenceType;
     { AddDocument and AddTree: the URIs, trees and the first node number
@@ -637,6 +651,9 @@ type
     FOnHostCapture: TLandrixXmlXPathHostCapture;
     FHostContext: ILandrixXmlXPathValue;
     FOnHostText: TLandrixXmlXPathHostText;
+    FRecordDefs: TList;
+    FOnHostField: TLandrixXmlXPathHostField;
+    FOnHostWhere: TLandrixXmlXPathHostWhere;
     FOnHostDocument: TLandrixXmlXPathHostDocument;
     { the body of an inline function is being evaluated (up to a user or
       host function it calls); a host function called from there }
@@ -1131,6 +1148,11 @@ type
     { the labeled record types and their records }
     procedure ReadRecordTypes;
     function RecordNumber(const LocalName: TLandrixXmlUtf8): Integer;
+    function RecordDef(Number: Integer): TLandrixXmlXPathRecordDef;
+    function RecordTypeNumber(const T: TLandrixXmlXPathSequenceType): Integer;
+    function LabelOf(const Item: TLandrixXmlXPathItem): Integer;
+    function InitialValue(Def: TLandrixXmlXPathRecordDef; Field: Integer): TLandrixXmlXPathSequence;
+    procedure CheckRecord(Def: TLandrixXmlXPathRecordDef; const Item: TLandrixXmlXPathItem; const Name: string);
     function RecordFields(Number: Integer): TLandrixXmlXPathSequenceType;
     function LabeledType(Number: Integer): TLandrixXmlXPathSequenceType;
     function MakeRecord40(Number: Integer; const Values: array of TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
@@ -1422,6 +1444,11 @@ type
       AddTextResource and AddDocument }
     property OnHostText: TLandrixXmlXPathHostText read FOnHostText write FOnHostText;
     property OnHostDocument: TLandrixXmlXPathHostDocument read FOnHostDocument write FOnHostDocument;
+    { also for the XSLT units: the labeled record types of the host
+      (TLandrixXmlXPathRecordDef; not owned) and what it does for them }
+    property RecordDefs: TList read FRecordDefs write FRecordDefs;
+    property OnHostField: TLandrixXmlXPathHostField read FOnHostField write FOnHostField;
+    property OnHostWhere: TLandrixXmlXPathHostWhere read FOnHostWhere write FOnHostWhere;
     { the expression that calls a host function (or made the function item
       called) is not trusted: its functions reach no external resource
       (the static context has LandrixXmlXPathSandbox as a namespace
@@ -1893,11 +1920,6 @@ type
     they depend on where the evaluation started, so a variable does not
     keep them and "and"/"or" do not let the other operand hide them. }
   ELandrixXmlXPathLimitStop = class(ELandrixXmlXPathError);
-
-type
-  { raised by fn:error: an error of the expression itself, also with the
-    code FOER0000, which otherwise marks what is not supported }
-  ELandrixXmlXPathRaised = class(ELandrixXmlXPathError);
 
 { --- sequences ---------------------------------------------------------- }
 
@@ -4281,7 +4303,7 @@ end;
   that of the other, within a map type if that has the keys (xs:string)
   and every field, within a function type as such a map type. record(*)
   is as map(xs:string, item()*), within it are the labeled types, each of
-  them within no other record type. }
+  them within the types it extends. }
 function RecordSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 var
   ValueType: TLandrixXmlXPathSequenceType;
@@ -4289,8 +4311,8 @@ var
 begin
   if (B.Kind = xtkRecord) and ((A.Parts = nil) or (B.Parts = nil)) then
   begin
-    { the library's labeled types are all in the namespace fn }
-    Result := (A.Parts = nil) and (B.Parts = nil) and ((B.LocalName = '') or (A.LocalName = B.LocalName));
+    Result := (A.Parts = nil) and (B.Parts = nil) and ((B.LocalName = '') or
+      (A.LocalName <> '') and LandrixXmlXPathRecordExtends(A, B));
     Exit;
   end;
   if B.Kind = xtkRecord then
@@ -4851,7 +4873,7 @@ begin
   if Item.Kind <> xikFunction then
   begin
     Result := ContainerMatches(E, Item, T);
-    if not Result and (Item.Kind = xikMap) and (ItemMap(Item).FLabel <> 0) then
+    if not Result and (Item.Kind = xikMap) and (E.LabelOf(Item) <> 0) then
       Result := E.RecordIsFunction(Item, T);
     Exit;
   end;
@@ -11268,8 +11290,8 @@ begin
     Name := 'map(*)';
     Sig.Params[0].AtomicType := xikAnyAtomic;
     { a record: a name of its fields }
-    if (ItemMap(Callee).FLabel <> 0) and E.Xp40 then
-      Sig.Params[0] := E.RecordKeyType(ItemMap(Callee).FLabel);
+    if E.Xp40 and (E.LabelOf(Callee) <> 0) then
+      Sig.Params[0] := E.RecordKeyType(E.LabelOf(Callee));
     Owner := ItemMap(Callee).Owner;
     ContextOwner := ItemMap(Callee).ContextOwner;
   end
@@ -11685,7 +11707,7 @@ begin
       B.Add(StringItem(xikString, 'take'), SingleSeq(Take), False);
     Result := B.Freeze;
     if E.Xp40 then
-      ItemMap(Result).FLabel := Byte(E.RecordNumber('random-number-generator-record'));
+      ItemMap(Result).FLabel := E.RecordNumber('random-number-generator-record');
   finally
     B.Free;
   end;
