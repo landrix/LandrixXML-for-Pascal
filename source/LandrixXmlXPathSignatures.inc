@@ -21,7 +21,7 @@
   catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }
 
 const
-  SignatureCount = 427;
+  SignatureCount = 430;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -881,10 +881,16 @@ const
     (Id: xfnHash; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 619;
       ResultType: 'xs:hexBinary?'; Properties: []),
     (Id: xfnRegex; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 622;
-      ResultType: 'fn:compiled-regex-record'; Properties: [])
+      ResultType: 'fn:compiled-regex-record'; Properties: []),
+    (Id: xfnParseCsv; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 624;
+      ResultType: 'fn:parsed-csv-structure-record?'; Properties: []),
+    (Id: xfnCsvDoc; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 626;
+      ResultType: 'fn:parsed-csv-structure-record?'; Properties: [xfpContextDependent]),
+    (Id: xfnCsvToXml; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 628;
+      ResultType: 'document-node(fn:csv)?'; Properties: [xfpNondeterministic, xfpContextDependent])
   );
 
-  SignatureParamCount = 624;
+  SignatureParamCount = 630;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1520,7 +1526,13 @@ const
     (Name: 'algorithm'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
     (Name: 'pattern'; SequenceType: 'xs:string'; ContextDefault: False),
-    (Name: 'flags'; SequenceType: 'xs:string?'; ContextDefault: False)
+    (Name: 'flags'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'source'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False),
+    (Name: 'value'; SequenceType: 'xs:string?'; ContextDefault: False),
+    (Name: 'options'; SequenceType: 'map(*)?'; ContextDefault: False)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1540,5 +1552,5 @@ const
     354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372,
     373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
     392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410,
-    411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426
+    411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429
   );

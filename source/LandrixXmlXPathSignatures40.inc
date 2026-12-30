@@ -27,7 +27,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 336;
+  Signature40Count = 339;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -701,10 +701,16 @@ const
     { fn:hash }
     (Required: 1; Count: 3; FirstParam: 522; Variadic: False; ResultType: ''),
     { fn:regex }
-    (Required: 1; Count: 2; FirstParam: 525; Variadic: False; ResultType: '')
+    (Required: 1; Count: 2; FirstParam: 525; Variadic: False; ResultType: ''),
+    { fn:parse-csv }
+    (Required: 1; Count: 2; FirstParam: 527; Variadic: False; ResultType: ''),
+    { fn:csv-doc }
+    (Required: 1; Count: 2; FirstParam: 529; Variadic: False; ResultType: ''),
+    { fn:csv-to-xml }
+    (Required: 1; Count: 2; FirstParam: 531; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 527;
+  Signature40ParamCount = 533;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1274,7 +1280,13 @@ const
     (Name: 'algorithm'; Default: '"MD5"'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'pattern'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'flags'; Default: '""'; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'flags'; Default: '""'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: '')
   );
 
   RecordType40Count = 17;

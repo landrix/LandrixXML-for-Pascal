@@ -948,6 +948,19 @@ type
       const Name: string): TLandrixXmlXPathItem;
     function CallUriFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    { LandrixXmlXPathFunctions40f.inc }
+    procedure CsvCharacter40(const Field: TLandrixXmlXPathSequence; const Option, Name: string;
+      var Value: TLandrixXmlUtf8);
+    procedure ReadCsv40(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence; const Name: string;
+      out Columns: TLandrixXmlXPathSequence; out Rows: TLandrixXmlXPathSequences; out RowCount: Integer);
+    function CallCsvGet40(F: TObject; const R, C: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function ParseCsv40(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
+      const Name: string): TLandrixXmlXPathItem;
+    function CsvToXml40(const Text: TLandrixXmlUtf8; const Options: TLandrixXmlXPathSequence;
+      const Name: string): Integer;
+    function CallCsvFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    function SerializeCsv40(const Values: TLandrixXmlXPathSequence; AProps: TObject): TLandrixXmlUtf8;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1689,7 +1702,7 @@ type
     a function item coerced to a function type, or a partial application
     of a function item, or the function next or permute of a random
     number generator; only the call and the signature look at the kind. }
-  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced, fkPartial, fkRandom);
+  TFunctionKind = (fkBuiltin, fkUser, fkInline, fkCoerced, fkPartial, fkRandom, fkCsvGet);
 
   { the state of a random number generator (xoshiro128**: four words, not
     all zero) }
@@ -1724,7 +1737,8 @@ type
     DefSerial: Int64;
     { fkInline: the node of the inline function in Code and the values of
       the variables it captured (in the order of its children); fkPartial:
-      the arguments of the target, those of the placeholders empty }
+      the arguments of the target, those of the placeholders empty;
+      fkCsvGet: the rows and the map from column names to numbers }
     Node: Integer;
     Captures: TFunctionCaptures;
     { fkPartial: the argument positions of the placeholders, in order }
@@ -1734,7 +1748,8 @@ type
       and its result type; fkRandom: next () as map(xs:string, item()),
       permute (item()*) as item()*; in XPath 4.0 next () as
       fn:random-number-generator-record and also
-      take (xs:nonNegativeInteger) as xs:double* }
+      take (xs:nonNegativeInteger) as xs:double*; fkCsvGet: the types of
+      get of fn:parsed-csv-structure-record }
     Signature: TFunctionSignature;
     { fkCoerced and fkPartial: the function item coerced or applied;
       fkCoerced: the function type (its signature) }
@@ -9496,7 +9511,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnRegex:
+    xfnIdentity .. xfnCsvToXml:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -11341,7 +11356,7 @@ begin
     Exit;
   end;
   Base := '';
-  if (Id in BaseFunctions) or (Id = xfnUnparsedBinary) or CollationArgument(Id, Arity) then
+  if (Id in BaseFunctions) or (Id = xfnUnparsedBinary) or (Id = xfnCsvDoc) or (Id = xfnCsvToXml) or CollationArgument(Id, Arity) then
     Base := FExpr.BaseUri;
   K := Ord(Id) * MaxCachedArity + Arity;
   if Length(FCallRefs) = 0 then
@@ -11659,6 +11674,11 @@ begin
     end;
     Exit;
   end;
+  if F.Kind = fkCsvGet then
+  begin
+    Result := CallCsvGet40(F, Args[0], Args[1]);
+    Exit;
+  end;
   if F.Kind = fkUser then
   begin
     { the definition must still be the evaluator's (the caller owns the
@@ -11738,6 +11758,8 @@ end;
 {$I LandrixXmlXPathFunctions40e.inc}
 
 {$I LandrixXmlXPathCoerce.inc}
+
+{$I LandrixXmlXPathFunctions40f.inc}
 
 function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin

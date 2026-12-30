@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- XPath 4.0 (experimental, `xppXPath40`): the functions `parse-csv`,
+  `csv-doc` and `csv-to-xml`, and the method `csv` of `serialize`.
+
 ## Releases
 
 - [0.9.0](docs/changelog/0.9.0.md) - 2026-12-30

@@ -1250,6 +1250,8 @@ begin
       Output := CallUriFunction40(Id, Args);
     xfnRegex:
       Output := Regex40(Args[0].Items[0].Text, Args[1]);
+    xfnParseCsv .. xfnCsvToXml:
+      Output := CallCsvFunction40(Id, Args);
   else
     Output := CallValueFunction40(Id, Args);
   end;

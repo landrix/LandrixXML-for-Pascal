@@ -687,8 +687,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-28,335 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (92.7 %). What is not
+28,588 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (93.6 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -707,7 +707,7 @@ named here behaves as in `xppSaxon`.
 | Namespaces | `declare namespace p = "...";` and `declare default element namespace "...";` (also `"##any"`) before the expression |
 | Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
 
-New functions (91):
+New functions (94):
 
 - **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
   `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
@@ -730,6 +730,7 @@ New functions (91):
   `atomic-type-annotation`, `parse-QName`, `expanded-QName`, `parse-uri`,
   `build-uri`, `decode-from-uri`, `unparsed-binary`, `message`,
   `system-properties`, `function-annotations`
+- **CSV:** `parse-csv`, `csv-doc`, `csv-to-xml`
 - **Arrays:** `array:empty`, `array:foot`, `array:trunk`, `array:slice`,
   `array:build`, `array:items`, `array:split`, `array:index-where`,
   `array:index-of`, `array:sort-by`, `array:sort-with`
@@ -741,10 +742,10 @@ New functions (91):
 - JNodes: a path from a map or an array is XPTY0004, `jnode()` is
   XPST0003.
 - Node constructors and a node test in braces (XPST0003).
-- As XPST0017 the other new functions, for example `update`, `parse-csv`,
-  `csv-to-xml`, `element-to-map`, `parse-html`, `invisible-xml`,
-  `graphemes`, `civil-timezone`, `array:members` and `array:of-members`,
-  and `collection` with options.
+- As XPST0017 the other new functions, for example `update`,
+  `element-to-map`, `parse-html`, `invisible-xml`, `graphemes`,
+  `civil-timezone`, `array:members` and `array:of-members`, and
+  `collection` with options.
 - Labeled record types declared by the host.
 
 ### Coming from the other profiles
@@ -932,9 +933,14 @@ offset, `Z` for UTC).
   for json; `version` and `encoding` are ignored then for the first two),
   `escape-solidus`, `json-lines`, `indent-unit`, `indent-attributes` (xml
   method) and `line-ending`. A labeled record is written in JSON without its
-  empty fields, any other map has `null` for them. Method `csv` is FOER0000
-  (its parameters are accepted without an effect); the `xhtml` method takes
+  empty fields, any other map has `null` for them. The `xhtml` method takes
   prefixes off as in `xppSaxon`, whatever attributes use them.
+- `parse-csv`, `csv-doc` and `csv-to-xml` read CSV with every option of the
+  draft, `serialize` writes it with the method `csv` (a map as `parse-csv`
+  gives it, or arrays). `csv-doc` reads what the host has added with
+  `AddTextResource`, as `unparsed-text` does. The options `select-columns`
+  and `trim-rows` add at most 1,000,000 empty fields and 16 more for each
+  byte of the text (FOER0000).
 - `doc`, `doc-available`, `parse-xml` and `parse-xml-fragment` take a map of
   options, the last two also the bytes of a document (`xs:hexBinary`,
   `xs:base64Binary`). None of the options opens anything that the host has
@@ -3095,7 +3101,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
   experimental: see [XPath 4.0](#xpath-40-experimental). Its test suite is
   that of the [QT4 community group](https://github.com/qt4cg/qt4tests),
-  with a baseline too (28,335 of 30,559 applicable cases pass).
+  with a baseline too (28,588 of 30,559 applicable cases pass).
   `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text

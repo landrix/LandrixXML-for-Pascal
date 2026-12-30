@@ -422,7 +422,9 @@ type
     { of fn again: a node and a text resource; URIs and hashes }
     xfnGenerateId, xfnUnparsedBinary, xfnDecodeFromUri, xfnParseUri, xfnBuildUri, xfnHash,
     { regular expressions }
-    xfnRegex
+    xfnRegex,
+    { CSV }
+    xfnParseCsv, xfnCsvDoc, xfnCsvToXml
   );
 
   { A user function (Schematron rule sets declare them): name, parameter
@@ -1213,7 +1215,10 @@ const
     (Name: 'parse-uri'; Xs: False),
     (Name: 'build-uri'; Xs: False),
     (Name: 'hash'; Xs: False),
-    (Name: 'regex'; Xs: False)
+    (Name: 'regex'; Xs: False),
+    (Name: 'parse-csv'; Xs: False),
+    (Name: 'csv-doc'; Xs: False),
+    (Name: 'csv-to-xml'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -5981,7 +5986,7 @@ function StaticContextFunction40(Id: TLandrixXmlXPathFunctionId): Boolean;
 begin
   case Id of
     xfnSubstringBeforeLast, xfnSubstringAfterLast, xfnCollation, xfnCollationAvailable, xfnParseQName,
-    xfnSchemaType: Result := True;
+    xfnSchemaType, xfnCsvToXml: Result := True;
   else
     Result := False;
   end;

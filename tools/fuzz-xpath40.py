@@ -525,7 +525,7 @@ STRINGS = ["'[a-c]+'", "'(\\w)(\\d)?'", "'(?<x>a)|\\k<x>'", "'yyyy'", "'[Y0001]-
            "'http://example.org/p/q;x=1?a=b&amp;c=%20#f'", "'<a b=\"1\"><!--c-->t</a>'",
            "'{\"a\":[1,null,\"\\u0041\"]}'",
            "'en'", "'i'", "'%C3%A4%zz'", "'UTF-8'", "'SHA-256'", "'i;o'", "'Ww'", "'1.5e3'", "'P1D'", "'a\tb\n'",
-           "'true'"]
+           "'true'", "'h,\"a \"\"b\"\"\",\n1;2,\n\n#c\n\"x\ny\",3'"]
 
 TYPES = ["xs:integer", "xs:string?", "item()*", "(xs:integer | xs:string)*", "enum('a', 'abc')", "map(*)", "array(*)",
          "record(a, b)", "record(a as xs:integer, 'k' as item()*)", "record(*)", "map(xs:string, item()*)",
@@ -535,7 +535,10 @@ TYPES = ["xs:integer", "xs:string?", "item()*", "(xs:integer | xs:string)*", "en
 
 OPTIONS = ["{}", "{ 'method': 'json', 'indent': true() }", "{ 'method': 'adaptive' }", "{ 'canonical': true() }",
            "{ 'duplicates': 'use-last' }", "{ 'liberal': true(), 'escape': true() }", "{ 'number-format': 'double' }",
-           "{ 'debug': true() }", "{ 'collation': 'x' }", "{ 'whitespace': 'normalize' }", "{ 'a': 1 }"]
+           "{ 'debug': true() }", "{ 'collation': 'x' }", "{ 'whitespace': 'normalize' }", "{ 'a': 1 }",
+           "{ 'header': true(), 'trim-whitespace': true() }", "{ 'separator': ';', 'select-columns': (2, 0, 1) }",
+           "{ 'comment-marker': '#', 'trim-rows': true(), 'header': ('a', '', 'b') }",
+           "{ 'method': 'csv', 'csv-header': true() }"]
 
 
 class Gen40(base.Gen):

@@ -91,8 +91,8 @@ end;
 
 { The parameters of fn:serialize given as a map that Serialization 4.0
   adds; an entry with another name is XPTY0004 (the option parameter
-  conventions of XPath 4.0). The parameters of the csv method, which is
-  not supported (FOER0000), have no effect on the others. }
+  conventions of XPath 4.0). Those of the csv method, checked by
+  SerializeCsv40, have no effect on the others. }
 procedure TLandrixXmlXPathEvaluator.ReadSerializationMap40(const Params: TLandrixXmlXPathItem; AProps: TObject);
 const
   Booleans = 5;
@@ -107,7 +107,7 @@ var
   Fields: TLandrixXmlXPathSequences;
   V: TLandrixXmlXPathSequence;
   I: Integer;
-  S, Quote: TLandrixXmlUtf8;
+  S: TLandrixXmlUtf8;
 begin
   ReadRecord40(Params, Names, 'serialize()', Fields);
   for I := 0 to Strings - 1 do
@@ -129,18 +129,6 @@ begin
       if not SetParameter40(TXPathOutputProperties(AProps), LandrixXmlStringToUtf8(Names[I]), S) then
         FailParams('SEPM0016', Names[I] + ' "' + LandrixXmlEscapeForMessage(S, 60) + '" is not a valid value');
     end;
-  if (Fields[Strings].Count = 1) and IsStringLike(Fields[Strings].Items[0].Kind) and
-    (Fields[Strings].Items[0].Text = 'csv') then
-  begin
-    { each one character, and not the same one }
-    S := TXPathOutputProperties(AProps).Value('csv-separator', ',');
-    Quote := TXPathOutputProperties(AProps).Value('csv-quote-character', '"');
-    if (Length(LandrixXmlUtf8ToCodePoints(S)) <> 1) or (Length(LandrixXmlUtf8ToCodePoints(Quote)) <> 1) or
-      (S = Quote) then
-      FailParams('SEPM0016', 'csv-separator or csv-quote-character is not a valid value');
-    raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
-      'serialize(): method "csv" is not supported', 0, 0);
-  end;
 end;
 
 { A parameter element with the local name L and the value V that
@@ -154,9 +142,10 @@ begin
     (L = 'csv-quote-character');
   if not Result then
   begin
-    if (L = 'method') and (Trimmed(V) = 'csv') then
-      raise ELandrixXmlXPathError.CreateXPathAt(xecUnsupported, 'FOER0000',
-        'serialize(): method "csv" is not supported', 0, 0);
+    T := Trimmed(V);
+    Result := (L = 'method') and ((T = 'csv') or (T = 'Q{}csv'));
+    if Result then
+      Props.SetValue(L, 'csv');
     Exit;
   end;
   T := V;
@@ -206,7 +195,7 @@ begin
   Result := S;
   Ending := Props.Value('line-ending', #10);
   if (Ending = #10) or Props.Canonical and (Props.Value('method', '') <> 'html') and
-    (Props.Value('method', '') <> 'text') or
+    (Props.Value('method', '') <> 'text') and (Props.Value('method', '') <> 'csv') or
     (Props.Value('method', '') = 'json') and (Props.Value('json-lines', 'no') = 'yes') then
     Exit;
   BufInit(B, MaxBufOutput);

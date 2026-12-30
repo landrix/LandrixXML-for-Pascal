@@ -2350,6 +2350,25 @@ begin
   Result := -1;
 end;
 
+{ The normalization-form of Props: NFC, NFD, NFKC or NFKD, False for none
+  (SESU0011 for another one, as the other methods) }
+function NormalizationOf(Props: TXPathOutputProperties; out Form: TLandrixXmlNormalizationForm): Boolean;
+var
+  NF: TLandrixXmlUtf8;
+begin
+  NF := Trimmed(Props.Value('normalization-form', 'none'));
+  Result := NF <> 'none';
+  Form := xnfNfc;
+  if NF = 'NFD' then
+    Form := xnfNfd
+  else if NF = 'NFKC' then
+    Form := xnfNfkc
+  else if NF = 'NFKD' then
+    Form := xnfNfkd
+  else if Result and (NF <> 'NFC') then
+    Fail('SESU0011', 'serialize(): unknown normalization form ' + LandrixXmlUtf8ToString(NF));
+end;
+
 { S with each byte that is no UTF-8 (a string the host bound) as U+FFFD;
   S itself if it is UTF-8 }
 function JsonUtf8Repaired(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
@@ -2433,7 +2452,7 @@ var
   Rules40, Canonical, Solidus, Lines: Boolean;
   Form: TLandrixXmlNormalizationForm;
   Encoding: TLandrixXmlOutputEncoding;
-  NodeMethod, NF: TLandrixXmlUtf8;
+  NodeMethod: TLandrixXmlUtf8;
   { the character map }
   CharMap: TSortedCharacterMap;
 
@@ -2910,19 +2929,7 @@ var
     NodeMethod := Props.Value('json-node-output-method', 'xml');
     { an encoding the method does not write was rejected by SerializeItems }
     Encoding := JsonOutputEncoding(Props.Value('encoding', 'UTF-8'));
-    { normalization-form NFC, NFD, NFKC, NFKD or none (SESU0011 for
-      another one, as the other methods) }
-    NF := Trimmed(Props.Value('normalization-form', 'none'));
-    Normalize := NF <> 'none';
-    Form := xnfNfc;
-    if NF = 'NFD' then
-      Form := xnfNfd
-    else if NF = 'NFKC' then
-      Form := xnfNfkc
-    else if NF = 'NFKD' then
-      Form := xnfNfkd
-    else if Normalize and (NF <> 'NFC') then
-      Fail('SESU0011', 'serialize(): unknown normalization form ' + LandrixXmlUtf8ToString(NF));
+    Normalize := NormalizationOf(Props, Form);
     SortCharacterMap(Props, CharMap);
     if Canonical then
       CharMap.HasMap := False;

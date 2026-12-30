@@ -132,7 +132,7 @@ QT4_CATALOG_SHA256 = "10f2b84e557d7fa409141d91f7588cb30d2b8ee0e487209ed6eda985bb
 QT4_SUITE_DIR = os.path.join(ROOT, "tests", "data", "qt4-suite")
 SUITE_NAME = "QT3"
 WORK = os.path.join(ROOT, "build", "qt3")
-HARNESS_VERSION = "10"
+HARNESS_VERSION = "11"
 ERROR_NS = "http://www.w3.org/2005/xqt-errors"
 PROFILE = "xpath20"
 NS = "{http://www.w3.org/2010/09/qt-fots-catalog}"
@@ -340,7 +340,11 @@ def plan_assertion(case, el, base):
         else:
             case.idx[id(el)] = el.text or ""
     elif tag == "assert":
-        case.checks.append(el.text or "")
+        text = el.text or ""
+        if PROFILE == "xpath40":
+            # some checks of QT4 have the result as the context value too
+            text = "$result -> (" + text + "\n)"
+        case.checks.append(text)
         case.idx[id(el)] = len(case.checks)
     elif tag == "assert-type":
         # a type the driver cannot read is checked by the helper
@@ -360,6 +364,9 @@ def plan_assertion(case, el, base):
 # expression writes it, so the file is registered under the literal.
 TEXT_LITERAL = re.compile(r"(?:unparsed-text(?:-lines|-available)?|json-doc)\(\s*"
                           r"(?:'([^':?#]+)'|\"([^\":?#]+)\")")
+# the name of a CSV file anywhere in the expression (csv-doc), in the
+# profile xpath40 only
+CSV_LITERAL = re.compile(r"([\w./-]+\.csv)()")
 # the same for the XML documents of doc and doc-available and the bytes of
 # unparsed-binary, in the profile xpath40 only
 DOC_LITERAL = re.compile(r"\b(doc|doc-available|unparsed-binary)\(\s*"
@@ -426,7 +433,9 @@ def load_cases(filt):
             # only with the default base URI (the test set file): with
             # #UNDEFINED a relative URI has nothing to be resolved against,
             # with an explicit base the environment names its resources
-            literals = TEXT_LITERAL.finditer(case.expr)
+            literals = list(TEXT_LITERAL.finditer(case.expr))
+            if PROFILE == "xpath40" and "csv-doc(" in case.expr:
+                literals += CSV_LITERAL.finditer(case.expr)
             if case.env is not None and case.env.base_uri is not None:
                 literals = []
             for m in literals:

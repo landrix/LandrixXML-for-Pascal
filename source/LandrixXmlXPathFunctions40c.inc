@@ -777,6 +777,12 @@ begin
         for I := 0 to Integer(High(F.Captures)) do
           Add(F.Captures[I], G.Captures[I]);
       end;
+    fkCsvGet:
+      begin
+        Result := True;
+        Add(F.Captures[0], G.Captures[0]);
+        Add(F.Captures[1], G.Captures[1]);
+      end;
   else
     { fkRandom }
     Result := F.Node = G.Node;

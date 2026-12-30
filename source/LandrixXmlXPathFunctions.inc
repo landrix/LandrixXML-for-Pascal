@@ -2591,7 +2591,10 @@ begin
       Invalid('media-type', V.Items[0].Text);
     Props.SetValue('media-type', V.Items[0].Text);
   end;
-  MethodOption('method', 'xml|xhtml|html|text|json|adaptive');
+  if Xp40 then
+    MethodOption('method', 'xml|xhtml|html|text|json|adaptive|csv')
+  else
+    MethodOption('method', 'xml|xhtml|html|text|json|adaptive');
   if Option('normalization-form', 'xs:string?') then
   begin
     { an NMTOKEN (SEPM0016); an unknown form is SESU0011 when serializing }
@@ -2660,7 +2663,7 @@ begin
   end;
   if Props.Has('encoding') then
   begin
-    if Method = 'json' then
+    if (Method = 'json') or (Method = 'csv') then
       Supported := JsonOutputEncoding(Props.Value('encoding', '')) <> xoeNone
     else if Utf16 and IsUtf16Name(Props.Value('encoding', '')) then
       Supported := True
@@ -3432,9 +3435,14 @@ begin
         Result := LineEndings40(Result, Props);
       Exit;
     end;
-    if Method = 'json' then
+    if (Method = 'json') or (Method = 'csv') then
     begin
       try
+        if Method = 'csv' then
+        begin
+          Result := SerializeCsv40(Values, Props);
+          Exit;
+        end;
         if Xp40 and (Props.Value('json-lines', 'no') = 'yes') then
           Result := SerializeJsonLines40(Values, Props)
         else
@@ -3453,7 +3461,7 @@ begin
           output of a deep nesting grows with the square of the depth) }
         on EOutOfMemory do
           raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000',
-            'serialize(): the json output does not fit into memory', 0, 0);
+            'serialize(): the ' + LandrixXmlUtf8ToString(Method) + ' output does not fit into memory', 0, 0);
       end;
       Exit;
     end;

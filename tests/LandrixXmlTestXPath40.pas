@@ -1667,7 +1667,7 @@ begin
     'serialize({ "a": #xs:int, "b": true#0 }, { "method": "adaptive" })', '{"a":#xs:int,"b":fn:true#0}',
     'serialize(parse-xml("<html><head/></html>"), { "method": "html" })',
     '<!DOCTYPE HTML><html><head><meta charset="UTF-8"></head></html>',
-    'serialize(1, { "method": "csv" })', 'error FOER0000',
+    'serialize(1, { "method": "csv" })', 'error SERE0025',
     'serialize(1, { "method": "csv", "csv-separator": "ab" })', 'error SEPM0016',
     'serialize(1, { "nonsense": 1 })', 'error XPTY0004',
     'serialize(1, { "canonical": "maybe" })', 'error XPTY0004',
@@ -1780,6 +1780,15 @@ begin
       'unparsed-text-available("urn:t", { "fallback": true() })) ! string(.), " ")');
     CheckOne('610D0A620DFF', 'string(xs:hexBinary(unparsed-binary("urn:t")))');
     CheckOne('error FOUT1170', 'unparsed-binary("urn:none")');
+    CheckOne('error FOUT1200', 'csv-doc("urn:t")');
+    { with a byte order mark }
+    Bytes := '???n,v'#13#10'x,1'#13#10;
+    Bytes[1] := AnsiChar($EF);
+    Bytes[2] := AnsiChar($BB);
+    Bytes[3] := AnsiChar($BF);
+    Evaluator.AddTextResource(U('urn:c'), Bytes, '');
+    CheckOne('1', 'csv-doc("urn:c", { "header": true() })?get(1, "v")');
+    CheckOne('n', 'csv-doc("urn:c")?get(1, 1)');
     { UTF-16: half a surrogate pair before "<" }
     Bytes := '????';
     Bytes[1] := AnsiChar(0);
@@ -1923,6 +1932,139 @@ begin
     'build-uri({}, { "unc-path": true() })', '',
     'build-uri({}, { "other": true() })', 'error XPTY0004',
     'build-uri(parse-uri("https://u@h:1/a%2Fb/?c=%26&d=1+2#e"))', 'https://u@h:1/a%2Fb/?c=%26&d=1%202#e']);
+end;
+
+{ fn:parse-csv, fn:csv-to-xml and fn:csv-doc, and the method csv of
+  fn:serialize. "|" in a text is a line feed. }
+procedure TestCsv40;
+
+  { the rows of Text as [field][field] with a line feed after each }
+  procedure Rows(const Expected, Text, Options: string);
+  begin
+    CheckEqualsStr(Expected, Run('string-join(parse-csv(translate("' + Text + '", "|", char(10)), ' + Options +
+      ')?rows ! (string-join(array:items(.) ! ("[" || . || "]")) || "/"))', xppXPath40), Text + ' ' + Options);
+  end;
+
+  procedure Xml(const Expected, Text, Options: string);
+  begin
+    CheckEqualsStr('<csv xmlns="http://www.w3.org/2005/xpath-functions">' + Expected + '</csv>',
+      Run('serialize(csv-to-xml(translate("' + Text + '", "|", char(10)), ' + Options + '))', xppXPath40),
+      'csv-to-xml ' + Text + ' ' + Options);
+  end;
+
+  procedure Csv(const Expected, Values, Options: string);
+  begin
+    CheckEqualsStr(Expected, Run('translate(serialize(' + Values + ', map:put(' + Options +
+      ', "method", "csv")), char(13) || char(10), "~|")', xppXPath40), 'serialize ' + Values + ' ' + Options);
+  end;
+
+const
+  Header = '{ "header": true() }';
+  Trim = '{ "trim-whitespace": true() }';
+begin
+  Rows('', '', '{}');
+  Rows('/', '|', '{}');
+  Rows('[a]//[b]/', 'a||b|', '{}');
+  Rows('[a][]/[][]/', 'a,|,', '{}');
+  Rows('[ a][b ]/[ ]/', ' a,b | ', '{}');
+  Rows('[a][b]/', ' a,b | ', Trim);
+  Rows('[a]//[b]/', 'a| |b', Trim);
+  Rows('[]/[a,b][c'#10'd]/[e"f]/', '""""|""a,b"",""c|d""|""e""""f""', '{}');
+  Rows('[a"b"][ "c"]/', 'a""b"", ""c""', '{}');
+  Rows('[ a ][b]/', '"" a "", b ', Trim);
+  Rows('[a;1][b]/', '~a;1~;b', '{ "separator": ";", "quote-character": "~" }');
+  { a separator beyond ASCII }
+  Rows('[a][b]/', 'aXb', '{ "separator": "X" }');
+  CheckCases([
+    'parse-csv("a" || char(8364) || "b", { "separator": char(8364) })?get(1, 2)', 'b',
+    'parse-csv("a" || char(13) || "b" || char(13) || char(10) || "c")?rows => count() => string()', '3']);
+  Rows('[a]/[ #b]/', '#x|a| #b|#y', '{ "comment-marker": "#" }');
+  { a comment ends at the next line feed, quoted or not }
+  Rows('[b]/', '#""x|b', '{ "comment-marker": "#" }');
+  Rows('[c][][a]/[f][][d]/', 'a,b,c|d,e,f', '{ "select-columns": (3, 9999999999, 1) }');
+  Rows('[1][2]/[3][]/', '1,2|3|', '{ "trim-rows": true() }');
+  Rows('[1]/', 'a|1,2,3', '{ "trim-rows": true(), "header": true() }');
+  Rows('[2][2]/', '1,2', '{ "trim-rows": true(), "select-columns": (2, 2) }');
+  CheckCases([
+    { names, their numbers and fields }
+    'string-join(parse-csv(" a ,b" || char(10) || "1, 2 ", { "header": true() })?columns, "/")', 'a/b',
+    'parse-csv("a,,a" || char(10) || "1,2,3", { "header": true() }) ! (string(map:size(?column-index)) || ' +
+      '?get(1, "a") || ?get(1, 3) || "." || ?get(1, 4) || ?get(2, 1) || ?get(0, 1) || ?get(1, -1) || ".")', '113..',
+    'parse-csv("a,b" || char(10) || "1,2", { "header": true(), "select-columns": (2, 1) })?get(1, "a")', '1',
+    'parse-csv("1,2", { "header": ("", "b") }) ! (string(count(?columns)) || ?get(1, "b") || map:keys(?column-index))',
+      '22b',
+    'parse-csv("a", { "header": true() })?get(1, "b")', 'error FOCV0004',
+    'parse-csv("1,2", { "header": ("a", "") })?get(1, "")', 'error FOCV0004',
+    'parse-csv("a")?get(99999999999999999999, 1)', '',
+    'parse-csv("a")?get("1", 1)', 'error XPTY0004',
+    'parse-csv("a")?get(1, xs:untypedAtomic("1"))', 'a',
+    'string(parse-csv("a")?get instance of fn(xs:integer, (xs:integer | xs:string)) as xs:string)', 'true',
+    'string(parse-csv("a") instance of fn:parsed-csv-structure-record)', 'true',
+    'string(deep-equal(parse-csv("a,b"), parse-csv("a,b")))', 'true',
+    'string(deep-equal(parse-csv("a,b")?get, parse-csv("a,c")?get))', 'false',
+    'string(count((parse-csv(()), csv-doc(()), csv-to-xml(()))))', '0',
+    'parse-csv("a", ())?get(1, 1)', 'a',
+    'parse-csv#1("a,b")?get(1, 2)', 'b',
+    'parse-csv("a", { "header": (true(), true()) })', 'error XPTY0004',
+    'parse-csv("a", { "header": ("a", true()) })', 'error XPTY0004',
+    'parse-csv("a", { "separator": () })', 'error XPTY0004',
+    'parse-csv("a", { "row-delimiter": "x" })', 'error XPTY0004',
+    'parse-csv("a", { "separator": "ab" })', 'error FOCV0002',
+    'parse-csv("a", { "separator": "" })', 'error FOCV0002',
+    'parse-csv("a", { "quote-character": char(10) })', 'error FOCV0002',
+    'parse-csv("a", { "comment-marker": "," })', 'error FOCV0002',
+    'parse-csv("a,""b")', 'error FOCV0001',
+    'parse-csv("a,""b""c")', 'error FOCV0001',
+    'parse-csv("a,""b"" ")', 'error FOCV0001',
+    { a first row of 6000 fields and 3000 of one }
+    'parse-csv(string-join((1 to 6000) ! ",") || string-join((1 to 3000) ! char(10)), { "trim-rows": true() })',
+      'error FOER0000']);
+  Xml('<rows/>', '', '{}');
+  Xml('<rows><row/><row><field>a</field><field/></row></rows>', '|a,', '{}');
+  Xml('<columns><column>a</column><column/><column>c</column></columns><rows><row><field column="a">1</field>' +
+    '<field>2</field><field column="c">&lt;</field><field>4</field></row></rows>', 'a,,c,|1,2,<,4', Header);
+  Xml('<rows><row><field>1</field></row></rows>', '1', '{ "header": ("", "") }');
+  CheckCases([
+    'string(csv-to-xml("a") instance of document-node(element(fn:csv)))', 'true',
+    'string(count(csv-to-xml("a,b")/fn:csv/fn:rows/fn:row/fn:field))', '2',
+    'csv-to-xml("a", { "separator": "ab" })', 'error FOCV0002',
+    'csv-doc("urn:none")', 'error FOUT1170']);
+  Csv('a,b|c|', '(["a", "b"], ["c"])', '{}');
+  Csv('', '()', '{}');
+  Csv('|', '[]', '{}');
+  Csv('1,true,2000-01-01|', '[1, true(), xs:date("2000-01-01")]', '{}');
+  Csv('"a,b","c""d","""","e|f"|', '["a,b", "c""d", """", "e" || char(13) || char(10) || "f"]', '{}');
+  Csv('a,b;''c;''''d''|', '["a,b", "c;''d"]', '{ "csv-separator": ";", "csv-quote-character": "''" }');
+  Csv('a~|"b~|c"~|', '(["a"], ["b" || char(10) || "c"])', '{ "line-ending": char(13) || char(10) }');
+  Csv('a~|', '["a"]', '{ "line-ending": char(13) || char(10), "canonical": true() }');
+  Csv('h|1|', 'parse-csv("h" || char(10) || "1", { "header": true() })', '{ "csv-header": true() }');
+  Csv('1|', 'parse-csv("h" || char(10) || "1", { "header": true() })', '{}');
+  Csv('', '{ "other": 1 }', '{ "csv-header": true() }');
+  Csv('x,"1,2"|', '[["x"], "12"]', '{ "use-character-maps": { "1": "1," } }');
+  Csv('1|', '(csv-to-xml("1")//fn:field) ! [.]', '{}');
+  CheckCases([
+    'serialize(["a" || char(776)], { "method": "csv", "normalization-form": "NFC" }) => string-length() => string()',
+      '2',
+    'serialize([char(8364)], { "method": "csv", "encoding": "iso-8859-1" })', 'error SERE0008',
+    'serialize(["a"], { "method": "csv", "encoding": "x-none" })', 'error SESU0007',
+    'serialize([("a", "b")], { "method": "csv" })', 'error SERE0025',
+    'serialize([()], { "method": "csv" })', 'error SERE0025',
+    'serialize([{}], { "method": "csv" })', 'error SERE0025',
+    'serialize(({}, {}), { "method": "csv" })', 'error SERE0025',
+    'serialize({ "rows": "a" }, { "method": "csv" })', 'error SERE0025',
+    'serialize({ "columns": true#0 }, { "method": "csv" })', 'error SERE0025',
+    'serialize(["a"], { "method": "csv", "csv-separator": char(10) })', 'error SEPM0016',
+    'serialize(["a"], { "method": "csv", "csv-separator": """" })', 'error SEPM0016',
+    'serialize(["a"], { "method": "json", "json-node-output-method": "csv" })', 'error SEPM0016',
+    { the parameters as an element }
+    'serialize(["a", "b"], parse-xml("<serialization-parameters ' +
+      'xmlns=''http://www.w3.org/2010/xslt-xquery-serialization''><method value=''csv''/>' +
+      '<csv-separator value='';''/></serialization-parameters>")/*) => normalize-space()', 'a;b',
+    'serialize(["a", "b,c"], parse-xml("<serialization-parameters ' +
+      'xmlns=''http://www.w3.org/2010/xslt-xquery-serialization''><method value=''Q{}csv''/>' +
+      '</serialization-parameters>")/*) => normalize-space()', 'a,"b,c"']);
+  CheckEqualsStr('error XPST0017', Run('parse-csv("a")', xppSaxon), 'parse-csv in XPath 3.1');
+  CheckEqualsStr('error SEPM0016', Run('serialize(1, map { "method": "csv" })', xppSaxon), 'csv in XPath 3.1');
 end;
 
 { fn:hash }
@@ -2959,6 +3101,7 @@ begin
   RegisterTest('XPath40.GenerateId', TestGenerateId40);
   RegisterTest('XPath40.Uris', TestUris40);
   RegisterTest('XPath40.Hash', TestHash40);
+  RegisterTest('XPath40.Csv', TestCsv40);
   RegisterTest('XPath40.Regex', TestRegex40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
   RegisterTest('XPath40.RecordTypes', TestRecordTypes);
