@@ -9,6 +9,15 @@ Schematron and XSLT 3.0.
 > **Status:** version 0.8.0. The API may still change in details before
 > 1.0; see the [CHANGELOG](CHANGELOG.md).
 
+**Built on it:**
+
+- [EInvoice for Pascal](https://github.com/LandrixSoftware/EInvoice-for-Pascal):
+  electronic invoices for Delphi and Free Pascal (XRechnung,
+  ZUGFeRD/Factur-X, Peppol BIS Billing, UBL and CII)
+- [GAEB for Pascal](https://github.com/LandrixSoftware/GAEB-for-Pascal):
+  read, write, check and convert GAEB DA XML files (bills of quantities,
+  bids and awards)
+
 ## Features
 
 - **No dependencies:** only `SysUtils`, `Classes` and `Contnrs`. One code
