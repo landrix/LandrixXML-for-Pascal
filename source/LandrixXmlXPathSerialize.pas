@@ -71,8 +71,9 @@ type
       3.0 section 26.2, as Saxon). Not copied by Clone }
     XhtmlAsXml: Boolean;
     { the rules of Serialization 4.0 (fn:serialize in the profile
-      xppXPath40 only): HTML5 writes a processing instruction as a comment
-      and the content type as meta charset; Canonical: the parameter
+      xppXPath40 and XSLT 4.0 only): HTML5 writes a processing instruction
+      as a comment and the content type as meta charset, xhtml without
+      html-version is XHTML5; Canonical: the parameter
       canonical (the xml and xhtml methods); HasUnit, IndentUnit: the
       parameter indent-unit (tabs and spaces); WrapAttributes: the
       parameter indent-attributes (the xml method) }
@@ -230,7 +231,8 @@ begin
   if (Name <> 'indent') and (Name <> 'omit-xml-declaration') and (Name <> 'byte-order-mark') and
     (Name <> 'escape-uri-attributes') and (Name <> 'include-content-type') and
     (Name <> 'undeclare-prefixes') and (Name <> 'standalone') and (Name <> 'allow-duplicate-names') and
-    (Name <> 'build-tree') then
+    (Name <> 'build-tree') and (Name <> 'canonical') and (Name <> 'escape-solidus') and
+    (Name <> 'indent-attributes') and (Name <> 'json-lines') and (Name <> 'csv-header') then
     Exit;
   A := 1;
   B := Length(Value);
@@ -2498,6 +2500,16 @@ begin
     end;
   if IsNormalizedNamespace(FTree.NamespaceUriUtf8(I)) then
     Target := FTree.NamespaceUriUtf8(I)
+  else if FRules40 then
+  begin
+    { Serialization 4.0 section 6: another element keeps its default
+      namespace; one with a prefix and no default namespace does not
+      undeclare that of its parent }
+    if not FTree.LookupNamespace(I, '', Target) then
+      Target := '';
+    if (Target = '') and (FTree.NamespaceUriUtf8(I) <> '') then
+      Target := Default;
+  end
   else if not FTree.LookupNamespace(I, '', Target) or IsNormalizedNamespace(Target) then
     Target := '';
   if Target <> Default then
@@ -3104,6 +3116,35 @@ begin
     Result := 0;
 end;
 
+{ the method of the output of Tree with Props: the parameter method, by
+  default html for an html root element without namespace (xhtml for one in
+  the XHTML namespace, as Saxon, but see XhtmlAsXml) and only white space
+  text before it, else xml }
+function MethodOf(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties): TLandrixXmlUtf8;
+var
+  E, C: Integer;
+begin
+  Result := Props.Value('method', '');
+  if Result <> '' then
+    Exit;
+  Result := 'xml';
+  E := Tree.DocumentElement;
+  if (E < 0) or not ((Tree.NamespaceUriUtf8(E) = '') and SameText8(Tree.LocalNameUtf8(E), 'html') or
+    (Tree.NamespaceUriUtf8(E) = XhtmlNamespace) and (Tree.LocalNameUtf8(E) = 'html')) then
+    Exit;
+  if Tree.NamespaceUriUtf8(E) = '' then
+    Result := 'html'
+  else if not Props.XhtmlAsXml then
+    Result := 'xhtml';
+  C := Tree.FirstChild(0);
+  while (C >= 0) and (C <> E) do
+  begin
+    if (Tree.Kind[C] = xnkText) and not IsWhiteSpace(Tree.ValueUtf8(C)) then
+      Result := 'xml';
+    C := Tree.NextSibling[C];
+  end;
+end;
+
 { XPathSerialize with a stack budget (0: the serializer's default) }
 procedure SerializeTreeWith(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
   ForceUtf8: Boolean; StackBudget: Integer; Prep: TXPathOutputPrepared; Limit: Int64; Utf16: Boolean);
@@ -3111,7 +3152,6 @@ var
   Method, Encoding, DeclEncoding, HtmlVersion: TLandrixXmlUtf8;
   S: TSerializer;
   H: THtmlSerializer;
-  E, C: Integer;
   Output: TLandrixXmlOutputEncoding;
   Normalize, Bom, Html4: Boolean;
   Form: TLandrixXmlNormalizationForm;
@@ -3119,30 +3159,7 @@ var
   NoMap: TXPathOutputPrepared;
 begin
   ReadNormalization(Props, Normalize, Form);
-  Method := Props.Value('method', '');
-  if Method = '' then
-  begin
-    { html for an html root element without namespace (xhtml for one in
-      the XHTML namespace, as Saxon, but see XhtmlAsXml) and only white
-      space text before it, else xml }
-    Method := 'xml';
-    E := Tree.DocumentElement;
-    if (E >= 0) and ((Tree.NamespaceUriUtf8(E) = '') and SameText8(Tree.LocalNameUtf8(E), 'html') or
-      (Tree.NamespaceUriUtf8(E) = XhtmlNamespace) and (Tree.LocalNameUtf8(E) = 'html')) then
-    begin
-      if Tree.NamespaceUriUtf8(E) = '' then
-        Method := 'html'
-      else if not Props.XhtmlAsXml then
-        Method := 'xhtml';
-      C := Tree.FirstChild(0);
-      while (C >= 0) and (C <> E) do
-      begin
-        if (Tree.Kind[C] = xnkText) and not IsWhiteSpace(Tree.ValueUtf8(C)) then
-          Method := 'xml';
-        C := Tree.NextSibling[C];
-      end;
-    end;
-  end;
+  Method := MethodOf(Tree, Props);
   Encoding := Trim8Ws(Props.Value('encoding', 'UTF-8'));
   if ForceUtf8 then
     Encoding := 'UTF-8';
@@ -3177,13 +3194,15 @@ begin
     WriteText(Tree, Prep, Stream, Output, Normalize, Form, Limit);
     Exit;
   end;
-  if (Method = 'json') or (Method = 'adaptive') then
+  if (Method = 'json') or (Method = 'adaptive') or (Method = 'csv') then
   begin
-    { the XSLT 3.0 json and adaptive methods: the run serialized its raw
+    { the XSLT 3.0 json and adaptive methods and csv: the run serialized its raw
       result into the text of Tree (with the character map and the
       normalization; json escaped the characters the encoding does not
       have); written as it is in the encoding. The byte order mark: none
       with json, as fn:serialize; adaptive put it into the text }
+    if Bom then
+      WriteUtf8Bom(Stream);
     Empty := TXPathOutputProperties.Create;
     NoMap := nil;
     try
@@ -3226,9 +3245,11 @@ begin
       H.FXhtml := Method = 'xhtml';
       H.FHtml4 := Html4;
       { xhtml: html-version 5 (in any decimal form) is XHTML5, another
-        one (or none) XHTML 1.0, as Saxon }
-      H.FXhtml5 := H.FXhtml and Props.Has('html-version') and
-        DecimalIsFive(Trim8Ws(Props.Value('html-version', '')));
+        one (or none, but see Rules40) XHTML 1.0, as Saxon }
+      if Props.Has('html-version') then
+        H.FXhtml5 := H.FXhtml and DecimalIsFive(Trim8Ws(Props.Value('html-version', '')))
+      else
+        H.FXhtml5 := H.FXhtml and Props.Rules40;
       H.FMapRefs := not H.FXhtml;
       H.FInScript := -1000000;
       H.FEscapeUris := Props.Value('escape-uri-attributes', 'yes') = 'yes';
@@ -3317,15 +3338,16 @@ begin
 end;
 
 { The UTF-8 bytes of M written to Stream in UTF-16 (Kind: Utf16Kind),
-  with a byte order mark if Bom }
-procedure WriteUtf16(M: TMemoryStream; Stream: TStream; Kind: Integer; Bom: Boolean);
+  with a byte order mark if Bom; Ending: what a line feed is replaced by
+  (ASCII, '' for nothing) }
+procedure WriteUtf16(M: TMemoryStream; Stream: TStream; Kind: Integer; Bom: Boolean; const Ending: TLandrixXmlUtf8);
 const
   { bytes of UTF-16 written at a time }
   Chunk = 65536;
 var
   P: PAnsiChar;
   Rest: Int64;
-  N, W: Integer;
+  N, W, I: Integer;
   Code: Cardinal;
   Buf: TLandrixXmlUtf8;
 
@@ -3373,6 +3395,9 @@ begin
       Unit16($D800 + ((Code - $10000) shr 10));
       Unit16($DC00 + ((Code - $10000) and $3FF));
     end
+    else if (Code = 10) and (Ending <> '') then
+      for I := 1 to Length(Ending) do
+        Unit16(Ord(Ending[I]))
     else
       Unit16(Code);
     Inc(P, N);
@@ -3387,6 +3412,60 @@ begin
     Stream.WriteBuffer(Buf[1], W);
 end;
 
+type
+  { passes what is written to it on to Target, each line feed replaced by
+    Ending (the parameter line-ending; the bytes are of an encoding where
+    a line feed is one byte) }
+  TLineEndingStream = class(TStream)
+  private
+    FTarget: TStream;
+    FEnding: TLandrixXmlUtf8;
+  public
+    function Read(var Buffer; Count: Longint): Longint; override;
+    function Write(const Buffer; Count: Longint): Longint; override;
+    function Seek(Offset: Longint; Origin: Word): Longint; override;
+  end;
+
+{$IFDEF FPC}
+  {$PUSH}
+  { only written to: the other methods do not use their parameters }
+  {$WARN 5024 OFF}
+{$ENDIF}
+
+function TLineEndingStream.Read(var Buffer; Count: Longint): Longint;
+begin
+  Result := 0;
+end;
+
+function TLineEndingStream.Seek(Offset: Longint; Origin: Word): Longint;
+begin
+  Result := 0;
+end;
+
+{$IFDEF FPC}
+  {$POP}
+{$ENDIF}
+
+function TLineEndingStream.Write(const Buffer; Count: Longint): Longint;
+var
+  P: PAnsiChar;
+  I, Start: Longint;
+begin
+  P := PAnsiChar(@Buffer);
+  Start := 0;
+  for I := 0 to Count - 1 do
+    if P[I] = #10 then
+    begin
+      if I > Start then
+        FTarget.WriteBuffer(P[Start], I - Start);
+      FTarget.WriteBuffer(FEnding[1], Longint(Length(FEnding)));
+      Start := I + 1;
+    end;
+  if Count > Start then
+    FTarget.WriteBuffer(P[Start], Count - Start);
+  Result := Count;
+end;
+
 { SerializeTreeWith with Prep made from Props if nil; Utf16: whether the
   encoding may be a form of UTF-16: 0 no, 1 written in UTF-16 (the XSLT
   output), 2 written in UTF-8 with the declaration of UTF-16 (a result
@@ -3398,6 +3477,8 @@ var
   Kind: Integer;
   M: TMemoryStream;
   Bom: Boolean;
+  Ending: TLandrixXmlUtf8;
+  Target: TStream;
 begin
   Own := nil;
   M := nil;
@@ -3419,6 +3500,14 @@ begin
     begin
       M := TMemoryStream.Create;
       SerializeTreeWith(Tree, Props, M, False, StackBudget, Prep, Limit, True);
+      { line-ending: not in the units of UTF-16 but as they are made }
+      Ending := '';
+      Target := Stream;
+      if Stream is TLineEndingStream then
+      begin
+        Ending := TLineEndingStream(Stream).FEnding;
+        Target := TLineEndingStream(Stream).FTarget;
+      end;
       { UTF-16: big endian with a byte order mark unless no (as Saxon);
         UTF-16BE and UTF-16LE: one only with yes, for every method; with
         the html, json and adaptive methods Saxon writes none
@@ -3427,36 +3516,11 @@ begin
         Bom := Props.Value('byte-order-mark', 'yes') = 'yes'
       else
         Bom := Props.Value('byte-order-mark', 'no') = 'yes';
-      WriteUtf16(M, Stream, Kind, Bom);
+      WriteUtf16(M, Target, Kind, Bom, Ending);
     end;
   finally
     M.Free;
     Own.Free;
-  end;
-end;
-
-procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
-  ForceUtf8: Boolean);
-begin
-  SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, 0, 1);
-end;
-
-function XPathSerializeToBytes(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
-  ForceUtf8: Boolean): TLandrixXmlUtf8;
-var
-  M: TMemoryStream;
-begin
-  Result := '';
-  M := TMemoryStream.Create;
-  try
-    SerializeTree(Tree, Props, M, ForceUtf8, 0, nil, MaxSerialOutput, 1);
-    if M.Size > MaxSerialOutput then
-      OutputTooLarge;
-    SetLength(Result, Integer(M.Size));
-    if Length(Result) > 0 then
-      Move(M.Memory^, Result[1], Length(Result));
-  finally
-    M.Free;
   end;
 end;
 
@@ -3746,6 +3810,90 @@ begin
     M.Free;
     Parsed.Free;
     Plain.Free;
+  end;
+end;
+
+{ XPathSerialize with the parameters of Serialization 4.0 (Props.Rules40):
+  canonical XML and JSON (always UTF-8), line-ending (the json, csv and
+  adaptive methods: replaced in their text already) }
+procedure SerializeTree40(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
+  ForceUtf8: Boolean; Limit: Int64);
+var
+  Method, S: TLandrixXmlUtf8;
+  Lines: TLineEndingStream;
+  Used: TXPathOutputProperties;
+begin
+  Method := MethodOf(Tree, Props);
+  if Props.Canonical and ((Method = 'xml') or (Method = 'xhtml')) then
+  begin
+    Used := Props.Clone;
+    try
+      Used.SetValue('method', Method);
+      S := SerializeCanonical(Tree, Used, 0);
+    finally
+      Used.Free;
+    end;
+    if S <> '' then
+      Stream.WriteBuffer(S[1], Length(S));
+    Exit;
+  end;
+  if Props.Canonical and (Method = 'json') then
+  begin
+    { the encoding is ignored }
+    Used := Props.Clone;
+    try
+      Used.SetValue('encoding', 'UTF-8');
+      Used.SetValue('byte-order-mark', 'no');
+      SerializeTree(Tree, Used, Stream, True, 0, nil, Limit, 1);
+    finally
+      Used.Free;
+    end;
+    Exit;
+  end;
+  S := Props.Value('line-ending', #10);
+  if (S = #10) or (Method = 'json') or (Method = 'csv') or (Method = 'adaptive') then
+  begin
+    SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, Limit, 1);
+    Exit;
+  end;
+  Lines := TLineEndingStream.Create;
+  try
+    Lines.FTarget := Stream;
+    Lines.FEnding := S;
+    SerializeTree(Tree, Props, Lines, ForceUtf8, 0, nil, Limit, 1);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure XPathSerialize(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Stream: TStream;
+  ForceUtf8: Boolean);
+begin
+  if Props.Rules40 then
+    SerializeTree40(Tree, Props, Stream, ForceUtf8, 0)
+  else
+    SerializeTree(Tree, Props, Stream, ForceUtf8, 0, nil, 0, 1);
+end;
+
+function XPathSerializeToBytes(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties;
+  ForceUtf8: Boolean): TLandrixXmlUtf8;
+var
+  M: TMemoryStream;
+begin
+  Result := '';
+  M := TMemoryStream.Create;
+  try
+    if Props.Rules40 then
+      SerializeTree40(Tree, Props, M, ForceUtf8, MaxSerialOutput)
+    else
+      SerializeTree(Tree, Props, M, ForceUtf8, 0, nil, MaxSerialOutput, 1);
+    if M.Size > MaxSerialOutput then
+      OutputTooLarge;
+    SetLength(Result, Integer(M.Size));
+    if Length(Result) > 0 then
+      Move(M.Memory^, Result[1], Length(Result));
+  finally
+    M.Free;
   end;
 end;
 

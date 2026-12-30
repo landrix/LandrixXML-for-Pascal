@@ -3511,8 +3511,8 @@ begin
     Props.Free;
   end;
 end;
-{ the json or adaptive method of XSLT output (Props: method json or
-  adaptive; LandrixXmlXPathSerializeSequence): Values serialized as
+{ the json, csv or adaptive method of XSLT output (Props: method json, csv
+  or adaptive; LandrixXmlXPathSerializeSequence): Values serialized as
   SerializeItems does it with these methods }
 function TLandrixXmlXPathEvaluator.SerializeRaw(const Values: TLandrixXmlXPathSequence;
   AProps: TObject): TLandrixXmlUtf8;
@@ -3522,13 +3522,22 @@ var
 begin
   Props := TXPathOutputProperties(AProps);
   Method := Props.Value('method', '');
-  if Method <> 'adaptive' then
+  if (Method <> 'adaptive') and not (Props.Canonical and (Method = 'json')) then
     CheckOutputSettings(Props, Method, False);
   try
     if Method = 'adaptive' then
       Result := SerializeAdaptive(Values, Props, False)
+    else if Method = 'csv' then
+    begin
+      Result := SerializeCsv40(Values, Props);
+      Exit;
+    end
+    else if Props.Rules40 and (Props.Value('json-lines', 'no') = 'yes') then
+      Result := SerializeJsonLines40(Values, Props)
     else
       Result := SerializeJson(Values, Props);
+    if Props.Rules40 then
+      Result := LineEndings40(Result, Props);
   except
     on E: ELandrixXmlError do
     begin

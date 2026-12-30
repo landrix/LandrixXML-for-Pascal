@@ -65,12 +65,14 @@ end;
 
 { the parameters that Serialization 4.0 adds, as they are given to the
   serializer: Name (one of these) with the value V, a Boolean one yes or
-  no; False for a value it does not allow }
+  no; False for a value it does not allow. Each is also kept as a value
+  (TXPathOutputProperties.TakeValues) }
 function SetParameter40(Props: TXPathOutputProperties; const Name, V: TLandrixXmlUtf8): Boolean;
 var
   Text: TLandrixXmlUtf8;
 begin
   Result := True;
+  Props.SetValue(Name, V);
   if Name = 'canonical' then
     Props.Canonical := V = 'yes'
   else if Name = 'indent-attributes' then
@@ -84,9 +86,43 @@ begin
   begin
     Result := LineEndingOf(V, Text);
     Props.SetValue(Name, Text);
-  end
+  end;
+end;
+
+{ the parameters that Serialization 4.0 adds: 1 a Boolean one, 2 a string,
+  0 another name }
+function ParameterKind40(const Name: TLandrixXmlUtf8): Integer;
+begin
+  if (Name = 'canonical') or (Name = 'escape-solidus') or (Name = 'indent-attributes') or (Name = 'json-lines') or
+    (Name = 'csv-header') then
+    Result := 1
+  else if (Name = 'indent-unit') or (Name = 'line-ending') or (Name = 'csv-separator') or
+    (Name = 'csv-quote-character') then
+    Result := 2
   else
-    Props.SetValue(Name, V);
+    Result := 0;
+end;
+
+{ the output properties of XSLT 4.0 (their values, as xsl:output and
+  xsl:result-document give them) made what the serializer uses }
+procedure OutputRules40(Props: TXPathOutputProperties);
+const
+  Names: array[0..3] of string = ('canonical', 'indent-attributes', 'indent-unit', 'line-ending');
+var
+  I: Integer;
+  Name, V: TLandrixXmlUtf8;
+begin
+  Props.Rules40 := True;
+  for I := Low(Names) to High(Names) do
+  begin
+    Name := LandrixXmlStringToUtf8(Names[I]);
+    if Props.Has(Name) then
+    begin
+      V := Props.Value(Name, '');
+      if not SetParameter40(Props, Name, V) then
+        FailParams('SEPM0016', Names[I] + ' "' + LandrixXmlEscapeForMessage(V, 60) + '" is not a valid value');
+    end;
+  end;
 end;
 
 { The parameters of fn:serialize given as a map that Serialization 4.0
@@ -137,9 +173,7 @@ function ReadParameter40(const L, V: TLandrixXmlUtf8; Props: TXPathOutputPropert
 var
   T: TLandrixXmlUtf8;
 begin
-  Result := (L = 'canonical') or (L = 'escape-solidus') or (L = 'indent-attributes') or (L = 'json-lines') or
-    (L = 'csv-header') or (L = 'indent-unit') or (L = 'line-ending') or (L = 'csv-separator') or
-    (L = 'csv-quote-character');
+  Result := ParameterKind40(L) > 0;
   if not Result then
   begin
     T := Trimmed(V);
@@ -149,8 +183,7 @@ begin
     Exit;
   end;
   T := V;
-  if (L <> 'indent-unit') and (L <> 'line-ending') and (L <> 'csv-separator') and
-    (L <> 'csv-quote-character') then
+  if ParameterKind40(L) = 1 then
   begin
     T := Trimmed(V);
     if (T = 'true') or (T = '1') then

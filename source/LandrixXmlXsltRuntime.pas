@@ -270,6 +270,8 @@ type
     procedure CopyItem(const It: TLandrixXmlXPathItem); override;
     procedure InheritedNamespaces(var Prefixes, Uris: TLandrixXmlUtf8Array); override;
     procedure ForceNamespace(const Prefix, Uri: TLandrixXmlUtf8); override;
+    { something was written, or is being written }
+    function Started: Boolean;
     { completes the tree (EndBuild) }
     procedure Finish;
     property Depth: Integer read FDepth;
@@ -382,6 +384,24 @@ type
     procedure Commit;
     procedure Discard;
     property Count: Integer read FCount;
+  end;
+
+  { A result to be serialized by the default method of XSLT 4.0 (26.1.2):
+    its events go to the tree receiver of the creator, but if it starts
+    with a map or an array, to a sequence receiver (Items) }
+  TMethodReceiver = class(TBufferReceiver)
+  private
+    FTree: TTreeReceiver;
+    FItems: TSequenceReceiver;
+    FBaseUri: TLandrixXmlUtf8;
+    procedure Choose(const It: TLandrixXmlXPathItem);
+  public
+    constructor Create(ARun: TRun; ATree: TTreeReceiver; const ABaseUri: TLandrixXmlUtf8);
+    destructor Destroy; override;
+    procedure AddItem(const It: TLandrixXmlXPathItem); override;
+    procedure CopyItem(const It: TLandrixXmlXPathItem); override;
+    { nil for a tree }
+    property Items: TSequenceReceiver read FItems;
   end;
 
   { The ordinary instructions of a sequence constructor with xsl:on-empty
@@ -736,6 +756,8 @@ type
     { the implicit principal result of the json or adaptive method (its
       raw items; nil otherwise) }
     FImplicitSeq: TSequenceReceiver;
+    { around FImplicitReceiver where the result decides about the method }
+    FImplicitMethod: TMethodReceiver;
     { TransformToRaw: the raw result; FPrincipalMade: an
       xsl:result-document made it }
     FRawItems: TLandrixXmlXPathSequence;
@@ -1943,6 +1965,11 @@ begin
   FRun.CopyNode(It.Node, Self);
 end;
 
+function TTreeReceiver.Started: Boolean;
+begin
+  Result := (FTree.Count > 1) or FPending or FWritten;
+end;
+
 procedure TTreeReceiver.Finish;
 begin
   Flush;
@@ -2509,6 +2536,43 @@ begin
     end;
     Uris[K] := NsUris[I];
   end;
+end;
+
+{ --- TMethodReceiver ------------------------------------------------------- }
+
+constructor TMethodReceiver.Create(ARun: TRun; ATree: TTreeReceiver; const ABaseUri: TLandrixXmlUtf8);
+begin
+  inherited Create(ARun, ATree);
+  FPassing := True;
+  FTree := ATree;
+  FBaseUri := ABaseUri;
+end;
+
+destructor TMethodReceiver.Destroy;
+begin
+  FItems.Free;
+  inherited Destroy;
+end;
+
+procedure TMethodReceiver.Choose(const It: TLandrixXmlXPathItem);
+begin
+  if (FItems <> nil) or not (It.Kind in [xikMap, xikArray]) or FTree.Started then
+    Exit;
+  FItems := TSequenceReceiver.Create(FRun);
+  FItems.BaseUri := FBaseUri;
+  FTarget := FItems;
+end;
+
+procedure TMethodReceiver.AddItem(const It: TLandrixXmlXPathItem);
+begin
+  Choose(It);
+  inherited AddItem(It);
+end;
+
+procedure TMethodReceiver.CopyItem(const It: TLandrixXmlXPathItem);
+begin
+  Choose(It);
+  inherited CopyItem(It);
 end;
 
 procedure TBufferReceiver.AddCall(Index: Integer);
@@ -4426,6 +4490,8 @@ begin
     Result := 0
   else if R is TSequenceReceiver then
     Result := TSequenceReceiver(R).FItems.Count
+  else if R is TMethodReceiver then
+    Result := ReceivedItems(TMethodReceiver(R).FTarget)
   else
     Result := -1;
 end;
@@ -4436,6 +4502,8 @@ procedure TRun.ReleaseUnused(Start: Integer; R: TReceiver; First: Integer; const
 begin
   if (First < 0) or (FTrees.Count <= Start) then
     Exit;
+  if R is TMethodReceiver then
+    R := TMethodReceiver(R).FTarget;
   if R is TSequenceReceiver then
     ReleaseTrees(Start, TSequenceReceiver(R).FItems, First, More)
   else
@@ -7501,10 +7569,18 @@ end;
   without href (or one that resolves to the base output URI) it is the
   principal result }
 { the output method serializes the raw result: json or adaptive (XSLT
-  3.0) }
+  3.0), csv (4.0) }
 function IsRawMethod(Props: TXPathOutputProperties): Boolean;
 begin
-  Result := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive');
+  Result := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive') or
+    (Props.Value('method', '') = 'csv');
+end;
+
+{ the raw result Items starts with a map or an array: the default method
+  is json (XSLT 4.0 26.1.2) }
+function StartsAsJson(const Items: TLandrixXmlXPathSequence): Boolean;
+begin
+  Result := (Items.Count > 0) and (Items.Items[0].Kind in [xikMap, xikArray]);
 end;
 
 { Tree (new) made a document of the text S (none if S is empty) }
@@ -7589,7 +7665,7 @@ begin
     end;
     Doc := TXPathOutputProperties.Create;
     try
-      XsltReadParameters(Tree, Doc);
+      XsltReadParameters(Tree, Doc, FC.Xslt40);
     except
       on X: ELandrixXmlXsltError do
         raise;
@@ -7651,7 +7727,9 @@ begin
   if FImplicitSeq <> nil then
     Result := (FImplicitSeq.Items.Count > 0) or (FImplicitSeq.FInner <> nil)
   else
-    Result := (FImplicit.Count > 1) or FImplicitReceiver.FPending or FImplicitReceiver.FWritten;
+    Result := FImplicitReceiver.Started;
+  if (FImplicitMethod <> nil) and (FImplicitMethod.Items <> nil) then
+    Result := True;
 end;
 
 procedure TRun.DoResultDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
@@ -7662,9 +7740,31 @@ var
   R: TTreeReceiver;
   Seq: TSequenceReceiver;
   I, Index: Integer;
-  Principal, Added, HasUtf8: Boolean;
+  Principal, Added, HasUtf8, Serialized, Json: Boolean;
   SavedOutputUri, DocHref, Utf8Text: TLandrixXmlUtf8;
   Document: TLandrixXmlXsltResultDocument;
+  ByResult: TMethodReceiver;
+
+  { the raw result Items serialized now (maps and arrays need the
+    evaluator): the tree T holds the text }
+  procedure RawText(const Items: TLandrixXmlXPathSequence);
+  begin
+    { a serialization error at the xsl:result-document }
+    try
+      { a secondary document can be asked for as UTF-8 later }
+      HasUtf8 := not Principal and not IsUtf8Output(Props);
+      if HasUtf8 then
+        Utf8Text := RawOutput(FEvaluator, Items, Props, True);
+      V := RawOutput(FEvaluator, Items, Props, Principal and FSettings.ForceUtf8);
+    except
+      on E: ELandrixXmlXsltError do
+        raise;
+      on E: ELandrixXmlXPathError do
+        Located(Instr, E);
+    end;
+    TextTree(T, V);
+  end;
+
 begin
   DocHref := '';
   Utf8Text := '';
@@ -7732,7 +7832,7 @@ begin
         Continue;
       end;
       if Instr.OutputNames[I] <> 'item-separator' then
-        V := Trim8(V)
+        V := XsltOutputValue(Instr.OutputNames[I], V)
       else if V = '#absent' then
       begin
         { no item-separator, also not the output definition's (XSLT 3.0
@@ -7740,7 +7840,7 @@ begin
         Props.Remove('item-separator');
         Continue;
       end;
-      case XsltOutputPropertyStatus(Instr.OutputNames[I], V) of
+      case XsltOutputPropertyStatus(Instr.OutputNames[I], V, FC.Xslt40) of
         xosUnsupported:
           raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
             LandrixXmlUtf8ToString(Instr.OutputNames[I]) + '="' + LandrixXmlUtf8ToString(V) + '" is not supported',
@@ -7787,6 +7887,16 @@ begin
     if V <> '' then
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'xsl:result-document ' +
         LandrixXmlUtf8ToString(V) + ' is not supported', Instr.Module, Instr.Line, Instr.Column);
+    { the principal result of TransformToTree and TransformToRaw is not
+      serialized }
+    Serialized := not Principal or (FSettings.OutputProps <> nil);
+    if FC.Xslt40 and Serialized then
+      try
+        LandrixXmlXPathOutputRules40(Props);
+      except
+        on E: ELandrixXmlXPathError do
+          Located(Instr, E);
+      end;
     if Principal and ImplicitWritten then
       Fail(Instr, 'XTDE1490', 'the principal result has been written already');
     if FResultUris.IndexOf(LandrixXmlUtf8ToKey(Uri)) >= 0 then
@@ -7796,6 +7906,8 @@ begin
       Fail(Instr, 'XTDE1500', 'the document ' + LandrixXmlUtf8ToString(Uri) + ' has been read already');
     FResultUris.Add(LandrixXmlUtf8ToKey(Uri));
     Added := True;
+    { XSLT 4.0: json if the result starts with a map or an array }
+    Json := FC.Xslt40 and Serialized and not Props.Has('method');
     { in the order the instructions start (a nested one comes after) }
     Index := Integer(FResults.Count);
     if not (Principal and FSettings.RawResult) then
@@ -7819,33 +7931,18 @@ begin
           Seq.Free;
         end;
       end
-      else if IsRawMethod(Props) and (not Principal or (FSettings.OutputProps <> nil)) then
+      else if IsRawMethod(Props) and Serialized then
       begin
-        { the json and adaptive methods: the raw result serialized now (maps
-          and arrays need the evaluator), the tree holds the text (not for
-          the principal result of TransformToTree, a tree as the implicit
-          one) }
+        { the json, csv and adaptive methods (not for the principal result
+          of TransformToTree, a tree as the implicit one) }
         Seq := TSequenceReceiver.Create(Self);
         try
           Seq.BaseUri := Instr.BaseUri;
           Exec(Instr.Body, Focus, Mode, Seq);
-          { a serialization error at the xsl:result-document }
-          try
-            { a secondary document can be asked for as UTF-8 later }
-            HasUtf8 := not Principal and not IsUtf8Output(Props);
-            if HasUtf8 then
-              Utf8Text := RawOutput(FEvaluator, Seq.Items, Props, True);
-            V := RawOutput(FEvaluator, Seq.Items, Props, Principal and FSettings.ForceUtf8);
-          except
-            on E: ELandrixXmlXsltError do
-              raise;
-            on E: ELandrixXmlXPathError do
-              Located(Instr, E);
-          end;
+          RawText(Seq.Items);
         finally
           Seq.Free;
         end;
-        TextTree(T, V);
       end
       else if Props.Has('item-separator') then
       begin
@@ -7855,7 +7952,13 @@ begin
         try
           Seq.BaseUri := Instr.BaseUri;
           Exec(Instr.Body, Focus, Mode, Seq);
-          SeparatedTree(Seq.Items, Props.Value('item-separator', ''), T, Props);
+          if Json and StartsAsJson(Seq.Items) then
+          begin
+            Props.SetValue('method', 'json');
+            RawText(Seq.Items);
+          end
+          else
+            SeparatedTree(Seq.Items, Props.Value('item-separator', ''), T, Props);
         finally
           Seq.Free;
         end;
@@ -7863,13 +7966,26 @@ begin
       else
       begin
         T.BeginBuild(True);
+        ByResult := nil;
         R := TTreeReceiver.Create(Self, T, True);
         try
           R.FRawProps := Props;
           R.FFinalTree := True;
-          Exec(Instr.Body, Focus, Mode, R);
+          if Json then
+          begin
+            ByResult := TMethodReceiver.Create(Self, R, Instr.BaseUri);
+            Exec(Instr.Body, Focus, Mode, ByResult);
+          end
+          else
+            Exec(Instr.Body, Focus, Mode, R);
           R.Finish;
+          if Json and (ByResult.Items <> nil) then
+          begin
+            Props.SetValue('method', 'json');
+            RawText(ByResult.Items.Items);
+          end;
         finally
+          ByResult.Free;
           R.Free;
         end;
       end;
@@ -13958,13 +14074,14 @@ procedure TRun.Start(Target: TLandrixXmlXPathTree);
 var
   R: TTreeReceiver;
   Seq: TSequenceReceiver;
+  ByResult: TMethodReceiver;
   Into: TReceiver;
   T2: TLandrixXmlXPathTree;
   Mode: TXsltMode;
   T: TXsltTemplate;
   I: Integer;
   Params: TSuppliedArray;
-  Written, Accepted, Raw, Separated: Boolean;
+  Written, Accepted, Raw, Separated, Json: Boolean;
   Items, Selection: TLandrixXmlXPathSequence;
   Msg: string;
   SepProps: TXPathOutputProperties;
@@ -13993,6 +14110,7 @@ begin
   Params := nil;
   R := nil;
   Seq := nil;
+  ByResult := nil;
   Items := LandrixXmlXPathEmpty;
   { the output definition of the result tree: the one the caller
     serializes with, else xsl:output (TransformToTree: the tree is made
@@ -14002,6 +14120,8 @@ begin
     SepProps := FC.Output;
   Raw := FSettings.RawResult or
     (FSettings.OutputProps <> nil) and IsRawMethod(TXPathOutputProperties(FSettings.OutputProps));
+  { XSLT 4.0: json if the result starts with a map or an array }
+  Json := FC.Xslt40 and (FSettings.OutputProps <> nil) and not SepProps.Has('method');
   Separated := not Raw and SepProps.Has('item-separator');
   Separator := SepProps.Value('item-separator', '');
   { TransformToTree: the caller's item-separator (SetOutputProperty) too }
@@ -14029,10 +14149,16 @@ begin
     R.FRawProps := TXPathOutputProperties(FSettings.PrincipalRaw);
     R.FFinalTree := True;
     Into := R;
+    if Json then
+    begin
+      ByResult := TMethodReceiver.Create(Self, R, FSettings.BaseOutputUri);
+      Into := ByResult;
+    end;
   end;
   FImplicit := Target;
   FImplicitReceiver := R;
   FImplicitSeq := Seq;
+  FImplicitMethod := ByResult;
   try
     if FSettings.InitialFunction <> '' then
       StartFunction(Into)
@@ -14104,15 +14230,29 @@ begin
     begin
       R.Finish;
       Written := R.FWritten;
+      if (ByResult <> nil) and (ByResult.Items <> nil) then
+      begin
+        Items := ByResult.Items.Items;
+        Written := True;
+        Raw := True;
+      end;
     end
     else
     begin
       Items := Seq.Items;
       Written := Items.Count > 0;
+      if Json and StartsAsJson(Items) then
+      begin
+        Raw := True;
+        Separated := False;
+      end;
     end;
+    Json := Json and Raw;
   finally
     FImplicitReceiver := nil;
     FImplicitSeq := nil;
+    FImplicitMethod := nil;
+    ByResult.Free;
     R.Free;
     Seq.Free;
   end;
@@ -14158,10 +14298,14 @@ begin
         raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property ' + Msg +
           ' is not supported', '', 0, 0);
     end;
+    if Json then
+      TXPathOutputProperties(FSettings.OutputProps).SetValue('method', 'json');
+    if FC.Xslt40 and (FSettings.OutputProps <> nil) then
+      LandrixXmlXPathOutputRules40(FSettings.OutputProps);
     if Separated then
       SeparatedTree(Items, Separator, Target,
         TXPathOutputProperties(FSettings.PrincipalRaw))
-    else if R = nil then
+    else if Raw then
       TextTree(Target, RawOutput(FEvaluator, Items, TXPathOutputProperties(FSettings.OutputProps),
         FSettings.ForceUtf8));
     { the implicit result is one with an empty href: the base output URI }

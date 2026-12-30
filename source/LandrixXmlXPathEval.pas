@@ -1613,11 +1613,12 @@ function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequen
 { For xsl:analyze-string of XSLT 4.0, not part of the documented API: see
   TLandrixXmlXPathEvaluator.CompiledRegex40. }
 function LandrixXmlXPathGroupNames(Re: TLandrixXmlRegex): TLandrixXmlUtf8Array;
-{ For the XSLT units (the XSLT 3.0 json and adaptive output methods), not
+{ For the XSLT units (the XSLT 3.0 json and adaptive output methods and
+  csv), not
   part of the documented API: the sequence Values (items of Evaluator)
   serialized as fn:serialize does it with the output properties Props (a
   TXPathOutputProperties of the internal unit LandrixXmlXPathSerialize,
-  method json or adaptive), as characters (UTF-8). }
+  method json, csv or adaptive), as characters (UTF-8). }
 function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;
   const Values: TLandrixXmlXPathSequence; Props: TObject): TLandrixXmlUtf8;
 { For the XSLT units (TransformToRaw), not part of the documented API:
@@ -1636,6 +1637,13 @@ function LandrixXmlXPathResultItems(AResult: TLandrixXmlXPathResult): TLandrixXm
   fn:serialize reads them (SEPM0017, SEPM0018, SEPM0019, XPTY0004 for
   another element). }
 procedure LandrixXmlXPathReadSerializationParameters(Tree: TLandrixXmlXPathTree; E: Integer; Props: TObject);
+{ For the XSLT units (the output properties of XSLT 4.0), not part of the
+  documented API: the kind of a serialization parameter that Serialization
+  4.0 adds (1 a Boolean one, 2 a string, 0 another name); and the values of
+  Props (a TXPathOutputProperties) made what the serializer uses, with the
+  rules of Serialization 4.0 (SEPM0016 for a value that is not allowed). }
+function LandrixXmlXPathOutputKind40(const Name: TLandrixXmlUtf8): Integer;
+procedure LandrixXmlXPathOutputRules40(Props: TObject);
 { Checks of the storage of maps and arrays for the tests, of what XPath
   cannot show: the form of maps and arrays (flat, trie, vector, view),
   colliding keys, the work of the functions of the map and array
@@ -12072,6 +12080,18 @@ begin
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathReadSerializationParameters: no tree or ' +
       'no output properties');
   ReadSerializationParams(Tree, E, TXPathOutputProperties(Props));
+end;
+
+function LandrixXmlXPathOutputKind40(const Name: TLandrixXmlUtf8): Integer;
+begin
+  Result := ParameterKind40(Name);
+end;
+
+procedure LandrixXmlXPathOutputRules40(Props: TObject);
+begin
+  if not (Props is TXPathOutputProperties) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'LandrixXmlXPathOutputRules40: no output properties');
+  OutputRules40(TXPathOutputProperties(Props));
 end;
 
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;

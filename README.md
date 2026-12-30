@@ -2256,8 +2256,25 @@ Documents and resources (section 20 and the functions of XPath 4.0):
   not for a function of the stylesheet it calls. `AllowEvaluate` stays off
   by default.
 
-Not there yet are the new output parameters (a new attribute is XTSE0090)
-and the patterns for maps, arrays and JNodes (XTSE0340). The shadow
+Output (section 26, Serialization 4.0), for `xsl:output`,
+`xsl:result-document`, `SetOutputProperty` and parameter documents:
+
+- The method `csv` with `csv-header`, `csv-separator` and
+  `csv-quote-character`; `canonical` (Canonical XML, always in UTF-8, and
+  canonical JSON), `escape-solidus`, `json-lines`, `indent-unit`,
+  `indent-attributes` and `line-ending` (`\r\n` for CR LF). A string
+  that is not allowed (`indent-unit`, `line-ending`, the CSV characters) is
+  SEPM0016; a value that is no Boolean is an error like that of any other
+  attribute of `xsl:output`.
+- Without `method`, a result that starts with a map or an array is written
+  as JSON. `TransformToTree` builds a tree as before.
+- `xhtml` is XHTML5 unless `html-version` says otherwise, HTML5 has a `meta`
+  element with `charset`, and indented XML keeps the attributes of an
+  element on one line. The other rules are those of `fn:serialize` in
+  XPath 4.0 too: HTML5 writes a processing instruction as a comment, the
+  adaptive method a map without `map` before the brace.
+
+Not there yet are the patterns for maps, arrays and JNodes (XTSE0340). The shadow
 attributes that name a library package (`_name`, `_package-version`) are
 evaluated by the rules of 3.0 when it is added to
 `TLandrixXmlXsltPackageLibrary`.

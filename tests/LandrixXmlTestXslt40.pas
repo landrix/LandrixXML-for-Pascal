@@ -19,6 +19,7 @@ implementation
 
 uses
   SysUtils,
+  Classes,
   LandrixXmlBase,
   LandrixXmlXPathTree,
   LandrixXmlXslt,
@@ -1446,8 +1447,153 @@ begin
     '</xsl:array></xsl:template>', '<a/>', '4.0', True), 'no template rule in for-each');
 end;
 
+{ The parameters of Serialization 4.0 as output properties, and the default
+  method (26.1) }
+procedure TestOutput;
+
+  { the result of Content with the attributes Attributes of xsl:output;
+    each line feed as |, carriage return as ^, tab as ~ }
+  function Shown(const S: string): string;
+  begin
+    Result := StringReplace(StringReplace(StringReplace(S, #10, '|', [rfReplaceAll]), #13, '^', [rfReplaceAll]), #9,
+      '~', [rfReplaceAll]);
+  end;
+
+  function Output(const Attributes, Content: string): string;
+  begin
+    Result := Shown(Run40('<xsl:output ' + Attributes + '/><xsl:template match="/">' + Content + '</xsl:template>',
+      '<a/>'));
+  end;
+
+  { the same for an xsl:result-document, principal or secondary }
+  function ResultDoc(const Attributes, Content: string; Secondary: Boolean): string;
+  var
+    Sheet: TLandrixXmlXsltStylesheet;
+    Transformer: TLandrixXmlXsltTransformer;
+    Tree: TLandrixXmlXPathTree;
+    Href: string;
+  begin
+    if not Secondary then
+    begin
+      Result := Output('', '<xsl:result-document ' + Attributes + '>' + Content + '</xsl:result-document>');
+      Exit;
+    end;
+    Href := 'href="urn:test:r" ';
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    Transformer := nil;
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      Tree.LoadFromUtf8(U('<a/>'));
+      Sheet.Xslt40 := True;
+      Sheet.LoadFromUtf8(U(Prolog + '4.0"><xsl:template match="/"><xsl:result-document ' + Href + Attributes + '>' +
+        Content + '</xsl:result-document></xsl:template></xsl:stylesheet>'), U('urn:test:sheet'));
+      Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
+      Transformer.TransformToUtf8(Tree);
+      Result := Shown(LandrixXmlUtf8ToString(Transformer.ResultDocuments[0].SerializeToUtf8));
+    finally
+      Transformer.Free;
+      Sheet.Free;
+      Tree.Free;
+    end;
+  end;
+
+  { the bytes of the result of Content with the attributes Attributes of
+    xsl:output and line-ending CR LF }
+  function Bytes(const Attributes, Content: string): string;
+  var
+    Sheet: TLandrixXmlXsltStylesheet;
+    Transformer: TLandrixXmlXsltTransformer;
+    Tree: TLandrixXmlXPathTree;
+    M: TMemoryStream;
+    I: Integer;
+  begin
+    Result := '';
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    Transformer := nil;
+    Tree := TLandrixXmlXPathTree.Create;
+    M := TMemoryStream.Create;
+    try
+      Tree.LoadFromUtf8(U('<a/>'));
+      Sheet.Xslt40 := True;
+      Sheet.LoadFromUtf8(U(Prolog + '4.0"><xsl:output ' + Attributes + '/><xsl:template match="/">' + Content +
+        '</xsl:template></xsl:stylesheet>'), U('urn:test:sheet'));
+      Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
+      Transformer.SetOutputProperty(U('line-ending'), U(#13#10));
+      Transformer.Transform(Tree, M);
+      for I := 0 to Integer(M.Size) - 1 do
+        Result := Result + IntToHex(Ord((PAnsiChar(M.Memory) + I)^), 2);
+    finally
+      M.Free;
+      Transformer.Free;
+      Sheet.Free;
+      Tree.Free;
+    end;
+  end;
+
+const
+  Rows = '<xsl:sequence select="[`a`, `b,c`], [1, ``]"/>';
+  Html = '<html xmlns="http://www.w3.org/1999/xhtml"><head/></html>';
+begin
+  { json }
+  CheckEqualsStr('["a/b"]', Output('method="json" escape-solidus="no"', '<xsl:sequence select="[`a/b`]"/>'),
+    'escape-solidus');
+  CheckEqualsStr('{"a":1}|[2]', Output('method="json" json-lines=" true "', '<xsl:sequence select="{`a`: 1}, [2]"/>'),
+    'json-lines');
+  CheckEqualsStr('{"a":1,"b":2}', Output('method="json" canonical="1"', '<xsl:sequence select="{`b`: 2, `a`: 1}"/>'),
+    'canonical JSON');
+  CheckEqualsStr('[null]', Output('method="json"', '<xsl:sequence select="[xs:double(`NaN`)]"/>'), 'NaN');
+  { csv }
+  CheckEqualsStr('a,"b,c"|1,|', Output('method="csv"', Rows), 'csv');
+  CheckEqualsStr('a b,c^|1 ^|', Output('method="csv" csv-separator=" " line-ending="\r\n"', Rows), 'csv-separator');
+  CheckEqualsStr('a,''b,c''|1,|', Output('method="csv" csv-quote-character="&apos;"', Rows), 'csv-quote-character');
+  CheckEqualsStr('x|1|', Output('method="csv" csv-header="yes"', '<xsl:sequence select="{ `columns`: `x`, ' +
+    '`rows`: [1] }"/>'), 'csv-header');
+  CheckEqualsStr('error SEPM0016', Output('method="csv" csv-separator=";;"', Rows), 'two characters');
+  CheckEqualsStr('a,"b,c"|1,|', ResultDoc('method="csv"', Rows, False), 'csv, xsl:result-document');
+  CheckEqualsStr('a,"b,c"|1,|', ResultDoc('method="{`csv`}"', Rows, True), 'csv, a secondary result');
+  { the methods that write a tree }
+  CheckEqualsStr('<a x="1" y="2"></a>', Output('canonical="yes" encoding="ISO-8859-1"',
+    '<a y="2" x="1"></a>'), 'canonical XML');
+  CheckEqualsStr('<a>^|~<b/>^|</a>^|', Output('indent="yes" indent-unit="\t" line-ending="\r\n"', '<a><b/></a>'),
+    'indent-unit and line-ending');
+  CheckEqualsStr('<a>|  <b/>|</a>|', ResultDoc('indent="yes" indent-unit="  " omit-xml-declaration="yes"',
+    '<a><b/></a>', True), 'indent-unit, xsl:result-document');
+  CheckEqualsStr('a^b', Output('method="text" line-ending="&#13;"', 'a&#10;b'), 'line-ending, text');
+  CheckEqualsStr('error SEPM0016', Output('line-ending="x"', '<a/>'), 'another line ending');
+  CheckEqualsStr('error SEPM0016', ResultDoc('indent-unit="x"', '<a/>', False), 'another indent unit');
+  CheckEqualsStr('error XTSE0020', Output('canonical="maybe"', '<a/>'), 'no Boolean');
+  CheckEqualsStr('error XTDE0030', ResultDoc('canonical="{`maybe`}"', '<a/>', False), 'no Boolean, computed');
+  CheckEqualsStr('610D0AE4', Bytes('method="text" encoding="ISO-8859-1"', 'a&#10;&#xE4;'),
+    'line-ending, one byte');
+  CheckEqualsStr('61000D000A00E400', Bytes('method="text" encoding="UTF-16LE"', 'a&#10;&#xE4;'),
+    'line-ending, UTF-16');
+  { canonical JSON ignores the encoding }
+  CheckEqualsStr('5B22C3A4225D', Bytes('method="json" canonical="yes" encoding="UTF-16"',
+    '<xsl:sequence select="[`&#xE4;`]"/>'), 'canonical JSON is UTF-8');
+  { html-version is 5 }
+  Check(Pos('<meta charset="UTF-8"', Output('method="xhtml"', Html)) > 0, 'xhtml');
+  { an element with a prefix does not undeclare the default namespace }
+  CheckEqualsStr('<div xmlns="http://www.w3.org/1999/xhtml"><p:a xmlns:p="urn:p"><b xmlns=""></b></p:a></div>',
+    Output('method="xhtml" indent="no" omit-xml-declaration="yes"',
+    '<h:div xmlns:h="http://www.w3.org/1999/xhtml"><p:a xmlns:p="urn:p"><b/></p:a></h:div>'), 'xhtml, prefix');
+  Check(Pos('<meta charset="UTF-8"', Output('method="html"', '<html><head/></html>')) > 0, 'html');
+  { the default method }
+  CheckEqualsStr('{"a":1}', Output('', '<xsl:map-entry key="`a`" select="1"/>'), 'json for a map');
+  CheckEqualsStr('[1]', Output('item-separator=","', '<xsl:sequence select="[1]"/>'), 'json for an array');
+  CheckEqualsStr('[1]', ResultDoc('', '<xsl:sequence select="[1]"/>', False), 'json, xsl:result-document');
+  CheckEqualsStr('[1]', ResultDoc('', '<xsl:sequence select="[1]"/>', True), 'json, a secondary result');
+  CheckEqualsStr('error SERE0023', Output('', '<xsl:sequence select="[1], 2"/>'), 'json, two items');
+  CheckEqualsStr('error XTDE1490', Output('', '<xsl:sequence select="[1]"/><xsl:result-document>1' +
+    '</xsl:result-document>'), 'two principal results');
+  CheckEqualsStr('1 2 3', Output('', '<xsl:sequence select="1, [2, 3]"/>'), 'no json for a number');
+  { only with Xslt40 }
+  CheckEqualsStr('error XTSE0090', RunSheet('<xsl:output line-ending="\n"/>', '<a/>', '3.0', False), 'XSLT 3.0');
+  CheckEqualsStr('unsupported', RunSheet('<xsl:output method="csv"/>', '<a/>', '3.0', False), 'csv, XSLT 3.0');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.Output', TestOutput);
   RegisterTest('Xslt40.MapsAndArrays', TestMapsAndArrays);
   RegisterTest('Xslt40.ItemTypes', TestItemTypes);
   RegisterTest('Xslt40.RecordTypes', TestRecordTypes);

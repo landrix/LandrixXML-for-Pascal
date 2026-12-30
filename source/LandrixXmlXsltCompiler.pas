@@ -172,18 +172,25 @@ function XsltCDataNames(const Value: TLandrixXmlUtf8; const Prefixes, Uris: TLan
   adaptive, allow-duplicate-names and build-tree (yes or no, also true,
   false, 1, 0), json-node-output-method (xml, xhtml, html or text),
   item-separator (any value, not trimmed), parameter-document (a URI)
-  and any encoding (checked when serializing) }
-function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8): TXPathOutputStatus;
+  and any encoding (checked when serializing); Xslt40: also the method csv
+  and the parameters of Serialization 4.0 }
+function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8; Xslt40: Boolean): TXPathOutputStatus;
+
+{ the value of the attribute Name as xsl:output uses it: white space around
+  it dropped, but not from the values of item-separator, indent-unit,
+  line-ending, csv-separator and csv-quote-character }
+function XsltOutputValue(const Name, Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
 
 { '' if the properties of an output definition go together, else the one
-  that is not supported with the method: build-tree="yes" with the json
-  and adaptive methods (they serialize the raw result) }
+  that is not supported with the method: build-tree="yes" with the json,
+  csv and adaptive methods (they serialize the raw result) }
 function XsltOutputConflict(Props: TXPathOutputProperties): string;
 
 { The serialization parameters of a parameter document (Tree, its
   document element output:serialization-parameters, else SEPM0017) read
-  into Props (fn:serialize's checks: SEPM0017, SEPM0018, SEPM0019) }
-procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties);
+  into Props (fn:serialize's checks: SEPM0017, SEPM0018, SEPM0019), those
+  of Serialization 4.0 too with Xslt40 }
+procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Xslt40: Boolean);
 
 { How a collation URI is treated: 0 the Unicode codepoint collation, 3
   html-ascii-case-insensitive (the two supported ones), 1 a collation
@@ -7552,7 +7559,7 @@ begin
       else
         Name := L;
       if (L = 'name') or (L = 'version') or
-        (XsltOutputPropertyStatus(Name, 'yes') = xosUnknown) then
+        (XsltOutputPropertyStatus(Name, 'yes', FXslt40) = xosUnknown) then
       begin
         { forwards compatible: an unknown attribute is ignored }
         if not Forwards(M, E) then
@@ -7562,7 +7569,7 @@ begin
       A := CompileAvt(M, E, V, Scope);
       V := LiteralOf(A);
       if A.IsLiteral and (Name <> 'item-separator') then
-        case XsltOutputPropertyStatus(Name, Trim8(V)) of
+        case XsltOutputPropertyStatus(Name, Trim8(V), FXslt40) of
           xosUnsupported:
             Unsupported(M, E, 'xsl:result-document ' + LandrixXmlUtf8ToString(L) + '="' +
               LandrixXmlUtf8ToString(Trim8(V)) + '"');
@@ -10889,16 +10896,21 @@ begin
       Result := XsltClarkOf(Uris[I], Local);
 end;
 
-function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8): TXPathOutputStatus;
+function XsltOutputPropertyStatus(const Name, Value: TLandrixXmlUtf8; Xslt40: Boolean): TXPathOutputStatus;
+var
+  Kind: Integer;
 begin
+  Kind := 0;
+  if Xslt40 then
+    Kind := LandrixXmlXPathOutputKind40(Name);
   { encoding: any name, an encoding the serializer does not write raises
     when it serializes (an xsl:output of lower precedence may name one
     that is never used, and TransformToTree does not serialize) }
-  if (Name = 'item-separator') or (Name = 'parameter-document') or (Name = 'encoding') then
+  if (Name = 'item-separator') or (Name = 'parameter-document') or (Name = 'encoding') or (Kind = 2) then
     Result := xosSupported
-  else if (Name = 'method') and ((Value = 'json') or (Value = 'adaptive')) then
+  else if (Name = 'method') and ((Value = 'json') or (Value = 'adaptive') or Xslt40 and (Value = 'csv')) then
     Result := xosSupported
-  else if (Name = 'allow-duplicate-names') or (Name = 'build-tree') then
+  else if (Name = 'allow-duplicate-names') or (Name = 'build-tree') or (Kind = 1) then
   begin
     if (Value = 'yes') or (Value = 'no') or (Value = 'true') or (Value = 'false') or (Value = '1') or
       (Value = '0') then
@@ -10920,7 +10932,15 @@ begin
     Result := XPathOutputPropertyStatus(Name, Value);
 end;
 
-procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties);
+function XsltOutputValue(const Name, Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
+begin
+  if (Name = 'item-separator') or (LandrixXmlXPathOutputKind40(Name) = 2) then
+    Result := Value
+  else
+    Result := Trim8(Value);
+end;
+
+procedure XsltReadParameters(Tree: TLandrixXmlXPathTree; Props: TXPathOutputProperties; Xslt40: Boolean);
 var
   E: Integer;
 begin
@@ -10929,6 +10949,7 @@ begin
     (Tree.LocalNameUtf8(E) <> 'serialization-parameters') then
     raise ELandrixXmlXPathError.CreateXPath('SEPM0017', 'the document element is no ' +
       'output:serialization-parameters element');
+  Props.Rules40 := Xslt40;
   LandrixXmlXPathReadSerializationParameters(Tree, E, Props);
 end;
 
@@ -10937,7 +10958,8 @@ var
   Raw: Boolean;
 begin
   Result := '';
-  Raw := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive');
+  Raw := (Props.Value('method', '') = 'json') or (Props.Value('method', '') = 'adaptive') or
+    (Props.Value('method', '') = 'csv');
   { build-tree="no" with a tree method changes nothing here: the
     serialized result is the same (sequence normalization), and
     TransformToTree builds the tree in any case }
@@ -13337,8 +13359,8 @@ begin
       end;
     end
     else
-      V := Trim8(M.Tree.ValueUtf8(I));
-    case XsltOutputPropertyStatus(L, V) of
+      V := XsltOutputValue(L, M.Tree.ValueUtf8(I));
+    case XsltOutputPropertyStatus(L, V, FXslt40) of
       xosUnsupported:
         Unsupported(M, D.Element, 'xsl:output ' + LandrixXmlUtf8ToString(L) + '="' + LandrixXmlUtf8ToString(V) + '"');
       xosUnknown:
@@ -13414,7 +13436,7 @@ begin
         Reader.Free;
       end;
       try
-        XsltReadParameters(Tree, Result);
+        XsltReadParameters(Tree, Result, FXslt40);
       except
         on X: ELandrixXmlXsltError do
           raise;
@@ -13668,10 +13690,8 @@ begin
       Props := FC.Output.Clone;
     try
       for J := 0 to Integer(Length(Instr.OutputNames)) - 1 do
-        if Instr.OutputNames[J] = 'item-separator' then
-          Props.SetValue(Instr.OutputNames[J], LiteralOf(Instr.OutputAvts[J]))
-        else
-          Props.SetValue(Instr.OutputNames[J], Trim8(LiteralOf(Instr.OutputAvts[J])));
+        Props.SetValue(Instr.OutputNames[J], XsltOutputValue(Instr.OutputNames[J],
+          LiteralOf(Instr.OutputAvts[J])));
       Msg := XsltOutputConflict(Props);
     finally
       Props.Free;

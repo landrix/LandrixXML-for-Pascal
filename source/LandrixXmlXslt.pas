@@ -366,8 +366,8 @@ type
     { overrides of xsl:output (indent, method, omit-xml-declaration, ...;
       cdata-section-elements and suppress-indentation as Clark names, the
       namespace URI in braces before the local name, separated by spaces,
-      as in JAXP; method json or adaptive serializes the raw result,
-      item-separator also goes with the tree methods); raises for what
+      as in JAXP; method json, adaptive or (XSLT 4.0) csv serializes the
+      raw result, item-separator also goes with the tree methods); raises for what
       xsl:output does not accept and for parameter-document
       (xecUnsupported, and xecInvalidArgument for a name xsl:output does
       not define); a property that does not go with the method in effect
@@ -1425,7 +1425,7 @@ begin
     raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property parameter-document ' +
       'is not supported by SetOutputProperty', '', 0, 0);
   { the checks of xsl:output }
-  case XsltOutputPropertyStatus(Name, Value) of
+  case XsltOutputPropertyStatus(Name, Value, FStylesheet.Xslt40) of
     xosUnsupported:
       raise ELandrixXmlXsltError.CreateXslt(xecUnsupported, 'FOER0000', 'the output property ' +
         LandrixXmlUtf8ToString(Name) + '="' + LandrixXmlUtf8ToString(Value) + '" is not supported', '', 0, 0);
@@ -1601,6 +1601,13 @@ begin
   end;
   for I := 0 to Integer(Length(FOutputNames)) - 1 do
     Props.SetValue(FOutputNames[I], FOutputValues[I]);
+  if Serialize and FStylesheet.Xslt40 then
+    try
+      LandrixXmlXPathOutputRules40(Props);
+    except
+      Props.Free;
+      raise;
+    end;
   Output := Props;
 end;
 
