@@ -5144,8 +5144,13 @@ var
         Result := HashText('d', LandrixXmlStringToUtf8(IntToStr(ItemMonths(Item))) + ' ' +
           LandrixXmlFormatDecimal(ItemSeconds(Item)))
       else if Item.Kind in BinaryKinds then
+      begin
         { one hash for the same octets of both types (equal in XPath 4.0) }
-        Result := HashText('b', BinaryHex(Item))
+        if Xp40 then
+          Result := HashText('b', BinaryHex(Item))
+        else
+          Result := HashText('b', Item.Text);
+      end
       else if Item.Kind = xikQName then
         Result := HashText('q', ItemQName(Item).LocalName)
       else

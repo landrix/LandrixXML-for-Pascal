@@ -57,7 +57,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (durations, `xs:gYear` and its like, `xs:QName`), and `xs:hexBinary` and
   `xs:base64Binary` compare with each other. Typed values compare so in
   `min`, `max`, `sort`, `distinct-values`, `index-of`, `deep-equal` and
-  the keys of maps; `compare` takes values of any type.
+  the keys of maps; `compare` takes any two values that
+  compare with each other.
 - XPath 4.0 (`xppXPath40` only): 91 new functions, among them `slice`,
   `foot`, `trunk`, `items-at`, `replicate`, `characters`, `all-equal`,
   `duplicate-values`, `index-where`, `take-while`, `some`, `every`,
@@ -76,7 +77,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with a rounding mode; `replace` with a function, `replace` and
   `tokenize` with a regular expression that matches the empty string;
   `path`, `parse-json`, `xml-to-json`, `format-number` and `map:merge` with
-  the new options; `map:get` and `array:get` with a default; `format-integer`
+  the new options; `map:get` and `array:get` with a default; `map:find` in
+  the order of the entries; `format-integer`
   with other bases; `year-from-dateTime` and its like for all types of
   dates and times; exact positions in `substring` and `subsequence`;
   `resolve-uri` with any absolute base; `take` of `random-number-generator`;
@@ -94,16 +96,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XPath 4.0 (`xppXPath40` only): the parameters of Serialization 4.0 in
   `serialize` (`canonical`, `escape-solidus`, `json-lines`, `indent-unit`,
   `indent-attributes`, `line-ending`; not the csv method), NaN and infinity
-  in JSON; the options of `doc`, `doc-available`, `parse-xml`,
+  in JSON, a labeled record in JSON without its empty fields; the options of `doc`, `doc-available`, `parse-xml`,
   `parse-xml-fragment` and `unparsed-text` and its like (none of them gives
   access to anything the host has not added), binary values for
   `parse-xml`; the pictures of `format-date` and its like with the digit
   patterns of `format-integer`, the week in the month and military time zones.
 - New unit `LandrixXmlHash`, internal, used by `LandrixXmlXPathEval` for
   `fn:hash`.
+- New unit `LandrixXmlMemoryFiles`, internal, used by
+  `LandrixXmlXsdSchemaLoader` and `LandrixXmlSchematronCompiler`: add it
+  where a project lists the units.
 - `TLandrixXmlXPathFunctionId` has 91 more values, 336 in all: a `set of`
   this type is no longer possible, and an array indexed by it needs their
   entries.
+- `LandrixXmlXPathSignatureAt` lists 99 more forms, those of
+  `xppXPath40` alone (`Profiles` is `[xppXPath40]`; 427 in all). Their
+  types are written as XPath 4.0 writes them: parse them in that profile,
+  or skip these forms.
 - `TLandrixXmlXPathAxis` has four more values for these axes: code with an
   array indexed by the axes needs their entries.
 - `TLandrixXmlXPathTypeKind` has the values `xtkChoice`, `xtkEnum` and
@@ -112,7 +121,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `NamespaceUri` and `LocalName` and no parts), the
   expression tree the node kinds `xakCoerce`, `xakForEach`, `xakPipeline`,
   `xakDemand` and `xakButWith`; they occur in the profile `xppXPath40` only.
-
 - XML Schema from memory: `TLandrixXmlXsdResolver.AddUtf8` and
   `AddStream` hold schema documents under names like file paths,
   `LandrixXmlXsdLoadSchemaFromUtf8` and

@@ -2691,8 +2691,18 @@ var
     end;
   end;
 
+  { a key as SortKeys and the output compare it: its string value, in
+    canonical JSON normalized }
+  function KeyName(const Key: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+  begin
+    Result := ItemString(Key);
+    if Canonical and Normalize then
+      Result := LandrixXmlNormalizeUtf8(JsonUtf8Repaired(Result), Form);
+  end;
+
   { the keys of the map in Frames[Top]: SERE0022 for two with the same
-    string value (only keys of different types can have one) }
+    string value (only keys of different types can have one, or keys that
+    are normalized) }
   procedure CheckKeys;
   var
     J: Integer;
@@ -2701,7 +2711,7 @@ var
   begin
     if AllowDuplicates or (Frames[Top].Count < 2) then
       Exit;
-    Mixed := False;
+    Mixed := Canonical and Normalize;
     for J := 0 to Frames[Top].Count - 1 do
       if not IsStringLike(Frames[Top].Keys[J].Kind) then
         Mixed := True;
@@ -2710,7 +2720,7 @@ var
     B := TMapBuilder.Create(Self);
     try
       for J := 0 to Frames[Top].Count - 1 do
-        if not B.Add(StringItem(xikString, ItemString(Frames[Top].Keys[J])), LandrixXmlXPathEmpty, False) then
+        if not B.Add(StringItem(xikString, KeyName(Frames[Top].Keys[J])), LandrixXmlXPathEmpty, False) then
           Fail('SERE0022', 'serialize(): two keys of a map have the string value "' +
             LandrixXmlEscapeForMessage(ItemString(Frames[Top].Keys[J]), 60) + '"');
     finally
@@ -2728,12 +2738,29 @@ var
     Names := nil;
     SetLength(Names, Frames[Top].Count);
     for J := 0 to Frames[Top].Count - 1 do
-    begin
-      Names[J] := ItemString(Frames[Top].Keys[J]);
-      if Normalize then
-        Names[J] := LandrixXmlNormalizeUtf8(JsonUtf8Repaired(Names[J]), Form);
-    end;
+      Names[J] := KeyName(Frames[Top].Keys[J]);
     SortEntries40(Names, Frames[Top].Keys, Frames[Top].Values);
+  end;
+
+  { the entries of the labeled record in Frames[Top] without its empty
+    fields (Serialization 4.0 section 9.1; any other map has them as null) }
+  procedure DropEmptyFields;
+  var
+    J, N: Integer;
+  begin
+    N := 0;
+    for J := 0 to Integer(Length(Frames[Top].Keys)) - 1 do
+      if Frames[Top].Values[J].Count > 0 then
+      begin
+        if N < J then
+        begin
+          Frames[Top].Keys[N] := Frames[Top].Keys[J];
+          Frames[Top].Values[N] := Frames[Top].Values[J];
+        end;
+        Inc(N);
+      end;
+    SetLength(Frames[Top].Keys, N);
+    SetLength(Frames[Top].Values, N);
   end;
 
   { a new frame for the map or array Item, its opening bracket written }
@@ -2759,6 +2786,8 @@ var
     if Frames[Top].IsMap then
     begin
       ItemMap(Item).GetEntries(Frames[Top].Keys, Frames[Top].Values);
+      if Rules40 and (ItemMap(Item).FLabel <> 0) then
+        DropEmptyFields;
       Frames[Top].Count := Integer(Length(Frames[Top].Keys));
       CheckKeys;
       if Canonical then
@@ -2800,11 +2829,18 @@ var
 
   { a number of canonical JSON }
   procedure PutCanonical(const Item: TLandrixXmlXPathItem);
+  var
+    D: TLandrixXmlDouble;
   begin
     if (Item.Kind = xikDouble) or (Item.Kind = xikFloat) then
-      Put(CanonicalNumber(ItemDouble(Item)))
+      D := ItemDouble(Item)
     else
-      Put(CanonicalNumber(LandrixXmlDoubleFromDecimal(ItemDecimal(Item))));
+      D := LandrixXmlDoubleFromDecimal(ItemDecimal(Item));
+    { an integer or decimal beyond the range of xs:double }
+    if LandrixXmlDoubleIsInfinite(D) then
+      Fail('SERE0020', 'serialize(): the json method cannot write a number outside of the range of xs:double ' +
+        'in canonical form');
+    Put(CanonicalNumber(D));
   end;
 
   { a value: null, an atomic value, a node or a map or array opened }

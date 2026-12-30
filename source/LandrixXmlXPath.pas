@@ -764,8 +764,9 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
   TLandrixXmlXPathFunctionId), and the form of Id that takes Arity
   arguments in Profile (False if there is none). Of XPath 4.0 the list of
   all has the functions that are new there, each in its longest form, and
-  the longer forms of round, path, map:get and array:get, but not the
-  other new signatures: for xppXPath40 FindSignature gives
+  the longer forms of round, path, doc, doc-available, parse-xml,
+  parse-xml-fragment, map:get and array:get (their types written as XPath
+  4.0 writes them), but not the other new signatures: for xppXPath40 FindSignature gives
   the parameter names of 4.0 and also finds the forms whose missing arguments
   have a default; the types are those of 4.0 too, but for the parameters
   and results whose new types are not supported yet (the options of

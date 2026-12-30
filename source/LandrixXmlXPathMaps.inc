@@ -124,6 +124,8 @@ type
     { the values in insertion order, that of the entry First (nil for
       none) before the others }
     procedure GetValues(First: PMapEntry; out Values: TArrayMembers);
+    { the place of Entry in insertion order, from 0 }
+    function PlaceOf(Entry: PMapEntry): Integer;
     property Owner: IInterface read FOwner;
     property ContextOwner: IInterface read FContextOwner;
   end;
@@ -1560,6 +1562,16 @@ begin
       Values[N] := E[I].Value;
       Inc(N);
     end;
+end;
+
+function TMapValue.PlaceOf(Entry: PMapEntry): Integer;
+var
+  E: TMapEntries;
+begin
+  E := Ordered;
+  Result := 0;
+  while (Result < FCount) and (E[Result].Ordinal <> Entry^.Ordinal) do
+    Inc(Result);
 end;
 
 { --- map builder ------------------------------------------------------------ }
@@ -3585,8 +3597,8 @@ begin
     CheckContainer(Options.Items[0]);
     { an option of another name is an error }
     if Xp40 then
-      ReadRecord40(Options.Items[0], ['!duplicates'], 'map:merge()', Fields);
-    if ItemMap(Options.Items[0]).Get(StringItem(xikString, 'duplicates'), V) then
+      ReadRecord40(Options.Items[0], ['duplicates'], 'map:merge()', Fields);
+    if ItemMap(Options.Items[0]).Get(StringItem(xikString, 'duplicates'), V) and not (Xp40 and (V.Count = 0)) then
     begin
       { XPath 4.0: a function that combines two values }
       if Xp40 and (V.Count = 1) and (V.Items[0].Kind = xikFunction) then
@@ -3737,10 +3749,10 @@ function TLandrixXmlXPathEvaluator.FindInMaps(const Input: TLandrixXmlXPathSeque
 var
   B: TArrayBuilder;
   Frames: TFindFrames;
-  ValueAt, ItemAt, Starts: TFindIntegers;
+  ValueAt, ItemAt, Starts, HitAt: TFindIntegers;
   Containers: TFindPointers;
   Memo: TFindMemo;
-  Top, I, Slot, Start: Integer;
+  Top, I, Slot, Start, Hit: Integer;
   It: TLandrixXmlXPathItem;
   E: PMapEntry;
   Values: TArrayMembers;
@@ -3755,6 +3767,7 @@ begin
   ValueAt := nil;
   ItemAt := nil;
   Starts := nil;
+  HitAt := nil;
   Containers := nil;
   Memo.Keys := nil;
   Memo.Starts := nil;
@@ -3764,12 +3777,14 @@ begin
   SetLength(ValueAt, 8);
   SetLength(ItemAt, 8);
   SetLength(Starts, 8);
+  SetLength(HitAt, 8);
   SetLength(Containers, 8);
   Top := 0;
   SetLength(Frames[0], 1);
   Frames[0][0] := Input;
   ValueAt[0] := 0;
   ItemAt[0] := 0;
+  HitAt[0] := -1;
   Containers[0] := nil;
   B := TArrayBuilder.Create(Self);
   try
@@ -3783,6 +3798,12 @@ begin
         Frames[Top] := nil;
         Dec(Top);
         Continue;
+      end;
+      { XPath 4.0: the value of the key, reached in entry order }
+      if ValueAt[Top] = HitAt[Top] then
+      begin
+        B.Add(Frames[Top][ValueAt[Top]]);
+        HitAt[Top] := -1;
       end;
       if ItemAt[Top] >= Frames[Top][ValueAt[Top]].Count then
       begin
@@ -3809,11 +3830,19 @@ begin
         end;
       end;
       Start := B.Count;
+      Hit := -1;
       { what to search next: the values of the map, the members of the
         array, read where they are }
       if It.Kind = xikMap then
       begin
         E := ItemMap(It).FindEntry(KeyClass, Form, Hash);
+        if Xp40 then
+        begin
+          if E <> nil then
+            Hit := ItemMap(It).PlaceOf(E);
+          E := nil;
+        end;
+        { XPath 3.1, as Saxon: the value of the key first }
         if E <> nil then
           B.Add(E^.Value);
         ItemMap(It).GetValues(E, Values);
@@ -3838,12 +3867,14 @@ begin
           SetLength(ValueAt, 2 * Top);
           SetLength(ItemAt, 2 * Top);
           SetLength(Starts, 2 * Top);
+          SetLength(HitAt, 2 * Top);
           SetLength(Containers, 2 * Top);
         end;
         Frames[Top] := Values;
         ValueAt[Top] := 0;
         ItemAt[Top] := 0;
         Starts[Top] := Start;
+        HitAt[Top] := Hit;
         Containers[Top] := Id;
       end
       else

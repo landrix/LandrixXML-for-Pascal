@@ -36,15 +36,16 @@ Schematron and XSLT 3.0.
   limit (256 by default).
 - **XML Schema 1.0 validation** (`TLandrixXmlXsdValidator`) while reading
   or on a DOM, with include, import and redefine, identity constraints
-  and error positions; 39,218 of the 39,336 applicable tests of the W3C
+  and error positions; schemas from files or from memory; 39,218 of the 39,336 applicable tests of the W3C
   XML Schema Test Suite pass.
 - **XPath 3.1** (`TLandrixXmlXPathEvaluator`) with maps, arrays, higher
   order functions, JSON and serialization, in a second profile strict
   XPath 2.0; 20,824 of the 21,048 applicable cases of the W3C test suite
-  QT3 pass.
+  QT3 pass. A third profile with the drafts of
+  [XPath 4.0](#xpath-40-experimental) is experimental.
 - **Schematron** for electronic invoices (EN16931, XRechnung, Peppol
   BIS, Factur-X/ZUGFeRD), from ISO Schematron sources or compiled rule
-  files, with SVRL output; the 86 instances of the KoSIT XRechnung test
+  files, on disk or in memory, with SVRL output; the 86 instances of the KoSIT XRechnung test
   suite give the results of the KoSIT validator.
 - **XSLT 3.0** (`TLandrixXmlXsltStylesheet`,
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
@@ -79,8 +80,8 @@ Schematron and XSLT 3.0.
 | `LandrixXmlMemoryFiles` | the documents in memory of the schema loader and the Schematron compiler, internal |
 | `LandrixXmlXsdValidator` | validates documents (reader or DOM) against a loaded schema, optional validation unit |
 | `LandrixXmlXPathTree` | read-only document tree for XPath (from reader or DOM), optional validation unit |
-| `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppSaxon`: XPath 3.1), optional validation unit |
-| `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies or XPath 3.1 as Saxon HE runs it (by profile), optional validation unit |
+| `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppSaxon`: XPath 3.1, `xppXPath40`: XPath 4.0, experimental), optional validation unit |
+| `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies, XPath 3.1 as Saxon HE runs it or the drafts of XPath 4.0 (by profile), optional validation unit |
 | `LandrixXmlSchematron` | Schematron validation (EN16931, XRechnung, Peppol BIS, Factur-X), SVRL output, optional validation unit |
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
 | `LandrixXmlSha256` | SHA-256, used for the source fingerprint of compiled rules and `fn:hash` |
@@ -503,6 +504,11 @@ finally
 end;
 ```
 
+`Context.Profile`, set before the expression is compiled, chooses the
+language: `xppXPath20` (the default) is XPath 2.0, `xppSaxon` XPath 3.1
+with maps, arrays and higher order functions, as Saxon HE runs it, and
+`xppXPath40` the experimental [XPath 4.0](#xpath-40-experimental).
+
 `Evaluate` returns the items (nodes and atomic values) as a
 `TLandrixXmlXPathResult`; `EvaluateBoolean` and `EvaluateSequence` are
 the other forms. The result gives the items by index, from 0: `Kind`,
@@ -656,6 +662,287 @@ and the parsers also take a pointer and a length (`...Buf`).
 - Dates and times keep their time zone in `TLandrixXmlDateTime`; the
   `TDateTime` variants return the value as written, without converting to
   UTC.
+
+## XPath 4.0 (experimental)
+
+The profile `xppXPath40` is the place where XPath 4.0 is being built, after
+the drafts of the [QT4 community group](https://qt4cg.org/) of 16 December
+2026. It is experimental: the drafts still change, and so may this profile
+in every release. The default profile and `xppSaxon` are not affected, and
+XSLT and Schematron do not use it.
+
+```pascal
+Context.Profile := xppXPath40;   { TLandrixXmlXPathStaticContext, before compiling }
+Expr := TLandrixXmlXPathExpression.Create(
+  'for $i at $n in /o:Order/o:Item[o:Qty > 1] ' +
+  'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
+```
+
+28,335 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (92.7 %). What is not
+named here behaves as in `xppSaxon`.
+
+### What is there
+
+| Area | Examples |
+|---|---|
+| Keyword arguments and defaults | `sort($s, key := string#1)`, `format-date($d, $p, "en")`, `replace($s, "x")`, `xs:int()` for the context item |
+| Functions | `fn($x) { $x + 1 }`, `fn { . + 1 }`, `$s => fn($x) { count($x) }()`, `$f(1)` for each function of the sequence `$f` |
+| Maps and lookups | `{ "a": 1, $more }`, `$m?"a b"`, `$m?1.5`, `$m?#xs:int`, `$m?$key`, `$m?.` |
+| Loops and bindings | `for member $m in $array`, `for key $k value $v in $map`, `at $i`, `let $($a, $b) := $s`, `$[$a, $b]` for an array, `${$a, $b}` for a map, `for` and `let` in a row without `return` |
+| Conditions | `if ($c) { $x }` without `else`, `$x otherwise 0` |
+| Operators | `E1 -> E2` (`E2` with the value of `E1` as its context value), `E =!> f()` (a call for each item), `$map =?> name()` (a method call), `is-not`, `precedes`, `follows`, `precedes-or-is`, `follows-or-is`, U+00D7 and U+00F7 for `*` and `div` |
+| Literals | `0xff`, `0b1010`, `1_000_000`, `#xs:int` (an `xs:QName`), string templates `` `a{$x}b` `` |
+| Paths | the axes `following-or-self`, `following-sibling-or-self`, `preceding-or-self` and `preceding-sibling-or-self`; `child::(a\|b\|text())`, `element(a\|b)`, `attribute(p:*)`, `document-node(a)`; predicates with several numbers, `$s[1 to 3]` |
+| Types | `(xs:integer \| xs:string)`, `enum("a", "b")`, `record(name as xs:string, size)`, `$x coerce as xs:double`; all of them, array and map types too, in `cast` and `castable`: `$a cast as array(xs:integer)`; `$r but with { "year": 2027 }` |
+| Namespaces | `declare namespace p = "...";` and `declare default element namespace "...";` (also `"##any"`) before the expression |
+| Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
+
+New functions (91):
+
+- **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
+  `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
+  `all-different`, `duplicate-values`, `index-where`, `take-while`,
+  `drop-while`, `some`, `every`, `highest`, `lowest`, `partition`, `scan`,
+  `while-do`, `do-until`, `generate`, `sort-by`, `sort-with`,
+  `starts-with-subsequence`, `ends-with-subsequence`,
+  `contains-subsequence`, `partial-apply`, `op`
+- **Nodes:** `distinct-ordered-nodes`, `siblings`, `transitive-closure`,
+  `in-scope-namespaces`, `location`, `node-type-annotation`; `generate-id`
+  exists outside of XSLT too
+- **Strings:** `characters`, `char`, `substring-before-last`,
+  `substring-after-last`, `index-of-substring`, `trim-space`, `pad-string`,
+  `matching-segments`, `regex`, `collation`, `collation-available`, `hash`
+- **Numbers, dates, durations:** `is-NaN`, `parse-integer`,
+  `divide-decimals`, `build-dateTime`, `parts-of-dateTime`,
+  `unix-dateTime`, `days-in-month`, `seconds`, `duration-to-seconds`;
+  `math:e`, `math:cosh`, `math:sinh`, `math:tanh`
+- **Types, names, URIs, system:** `type-of`, `schema-type`,
+  `atomic-type-annotation`, `parse-QName`, `expanded-QName`, `parse-uri`,
+  `build-uri`, `decode-from-uri`, `unparsed-binary`, `message`,
+  `system-properties`, `function-annotations`
+- **Arrays:** `array:empty`, `array:foot`, `array:trunk`, `array:slice`,
+  `array:build`, `array:items`, `array:split`, `array:index-where`,
+  `array:index-of`, `array:sort-by`, `array:sort-with`
+- **Maps:** `map:empty`, `map:entries`, `map:items`, `map:filter`,
+  `map:build`
+
+### What is missing
+
+- JNodes: a path from a map or an array is XPTY0004, `jnode()` is
+  XPST0003.
+- Node constructors and a node test in braces (XPST0003).
+- As XPST0017 the other new functions, for example `update`, `parse-csv`,
+  `csv-to-xml`, `element-to-map`, `parse-html`, `invisible-xml`,
+  `graphemes`, `civil-timezone`, `array:members` and `array:of-members`,
+  and `collection` with options.
+- Labeled record types declared by the host.
+
+### Coming from the other profiles
+
+These expressions are valid in both, but may give another result:
+
+- Numbers of different types are compared exactly: `0.1 = 0.1e0` is false,
+  as the `xs:double` is a little more than 0.1. In `=`, `<` and their like
+  an untyped value takes the type of the number beside it (`xs:decimal`
+  beside an `xs:integer`), so `@price = 8.95` stays true (beside an
+  `xs:decimal` or `xs:integer` a text such as `1e0`, which is none, becomes
+  an `xs:double`). `min`, `max`, `sort`, `distinct-values`, `index-of`,
+  `deep-equal`, `compare` and the keys of maps compare typed values in the
+  same way; `min` and `max` return one of the values as it is (an untyped
+  one as an `xs:double`), and NaN is equal to itself for `index-of`.
+  `compare` takes two values of any types that compare with each other, not
+  only strings; `compare(1, "1")` stays XPTY0004.
+- Durations, the Gregorian types and `xs:QName` have an order;
+  `xs:hexBinary` and `xs:base64Binary` compare by their octets.
+- `deep-equal` ignores comments and processing instructions without being
+  asked.
+- `map:find` gives the values in the order of the entries (`xppSaxon` gives
+  a value of the map itself before those of the maps in its other entries).
+- A string without a prefix cast to `xs:QName` is in the default
+  element/type namespace; `"+INF"` can be cast to `xs:numeric`.
+- A duration times or divided by a number, and `avg` of durations, is
+  rounded to the nearest nanosecond (`xppSaxon` cuts it off), a product
+  or quotient also for an `xs:duration`; NaN and
+  infinity are FOCA0002.
+- Paths that start from a value that is no node are XPTY0004 (XPTY0019 and
+  XPTY0020 before).
+- The parameter types of a function type have to be the same (not only
+  wider) for `instance of`.
+- `serialize` writes NaN and infinity in JSON as `null` and `1e9999` (with
+  `canonical` they stay SERE0020) and the name `#fn:null` as `null`, HTML
+  is HTML5 by default, and the adaptive method writes `{"a":1}` and
+  `#xs:int`.
+- With the flag `m` of a regular expression, `$` does not match behind a
+  final newline; with the flag `i`, characters are variants of each other
+  if their lower-case or their upper-case forms are equal (so U+0130 no
+  longer matches `i`); a quantifier after `^` or `$` and a space or
+  underscore in a block name are errors (FORX0002).
+
+### Calls, types and records
+
+- Keyword arguments work in static calls and partial applications of the
+  built-in functions, with the parameter names of the draft; the defaults
+  of the parameters also in `name#arity` and `function-lookup`
+  (`replace#2`).
+- A user function of the static context has no parameter names (XPST0017
+  for a keyword argument). A static call with a placeholder for every
+  parameter in order (`substring(?, ?)`) is the function itself and keeps
+  its name, and so is a dynamic partial application of a named or inline
+  function (`$f(?)`).
+- The coercion rules hold for arguments, function results and typed
+  variables (`let $x as xs:integer := /a/b`, also in `for`, `some` and
+  `every`): numbers convert between `xs:decimal`, `xs:float` and
+  `xs:double`, `xs:string` and `xs:anyURI` and the two binary types into
+  each other, a value to a derived type it is one of (`3.0` to
+  `xs:integer`), arrays and maps member by member, and a function may have
+  fewer parameters than the type asks for.
+- Most parameter types are those of the draft: `concat` and `remove` take
+  several items per argument, `string-length` and `normalize-space` any
+  atomic value, and the callbacks of `for-each`, `filter` and their like
+  get the position as one more argument.
+- `cast` to an array or map type casts each value that does not match, at
+  any depth up to the limit of the evaluator; two keys that become the
+  same are XQDY0137.
+- A record type matches a map with an `xs:string` key for each field and no
+  other entry, in any order. A map converted to one gets the fields it does
+  not have, empty, after its own entries (XPTY0004 if the type of the field
+  does not take the empty sequence); an entry that is no field is XPTY0004,
+  while `cast as record(...)` leaves it out.
+- The 17 labeled record types of the draft (`fn:dateTime-record`,
+  `fn:compiled-regex-record` and so on, with the prefix or as `Q{uri}local`)
+  match only a map with that label, `record(*)` any of them. The functions
+  that give a record in the draft make one (`parts-of-dateTime`,
+  `divide-decimals`, `parse-uri`, `schema-type` and its like, `regex`,
+  `matching-segments`, `random-number-generator`), a map gets the label by
+  the coercion rules or a cast, which also put its entries into the order of
+  the type, and every function that makes a new map of a record drops it
+  (`map:put`, `map:remove`, `map:merge` also of one map). A record called or
+  looked up with a name that is no field of its type is XPTY0004 (`$r?hour`;
+  `map:get` gives the empty sequence).
+
+### Functions with new rules or limits
+
+- `replicate` stops with FOAR0002 at more than 10,000,000 items,
+  `pad-string` at as many characters, `take` of
+  `random-number-generator` at 1,000,000 numbers.
+- `generate` makes its items at once: only as many as needed when its call
+  stands directly in `[N]`, `[M to N]`, `subsequence` or `slice` (all with
+  integer literals, for `slice` places counted from the first item), `head`,
+  `take-while` or `starts-with-subsequence` (with a lookup in between,
+  `generate(...)?name`, at most some more), otherwise all of them, with
+  FOAR0002 at more than 1,000,000.
+- Strings hold the characters of XML 1.0 only, as in the other profiles,
+  where the draft also has U+0001 to U+001F: `char(1)`, `char('\b')` and
+  `codepoints-to-string(1)` are FOCH0001.
+- `collation` makes URIs of the Unicode Collation Algorithm, but the
+  library has no such collation (`collation-available` says so); it does
+  not check the types of the options (`{ 'numeric': 'yes' }` goes into the
+  URI, as the test suite expects; only an untyped value of a boolean option
+  is converted).
+- `schema-type` knows the built-in types, `message` writes nothing (as
+  `trace`), `location` and `function-annotations` are always empty, and
+  `system-properties` tells about the library only.
+- `deep-equal` takes a map of options (`ordered` for the order of the
+  top-level items, `collation`, `comments`, `processing-instructions`,
+  `whitespace`, `unordered-elements`, `map-order`, `items-equal` and the
+  others of the draft; `type-annotations` compares the types of atomic
+  values, those that need a schema or a DTD, such as `nilled-property` and
+  `id-property`, and `debug` change nothing). Function items are equal if
+  they are the same function or inline functions that differ only in the
+  names of their variables, with equal captured values (1 and 1.0 are equal
+  here, as the test suite expects; by the text of the draft the functions
+  would differ).
+- `round` has nine rounding modes (`round(2.5, 0, "half-to-even")`); `path`
+  the options `origin`, `lexical`, `namespaces` and `indexes`; `map:get` and
+  `array:get` a default as the third argument; the option `duplicates` of
+  `map:merge` may be a function, or empty for the default `use-first`;
+  `parse-json` and `json-doc` have the options `number-format` and `null`,
+  and the function of `fallback` may return any atomic value; `xml-to-json`
+  has `escape-solidus` and writes numbers as they stand. An unknown option
+  is XPTY0004 in all these functions (not a key that is an `xs:QName` with a
+  namespace).
+- `year-from-dateTime` and its like take every type of dates and times;
+  `substring` and `subsequence` compute with exact numbers; `resolve-uri`
+  takes a base with a fragment or without a hierarchy (`urn:x:y`).
+
+### URIs and hashes
+
+`parse-uri` and `build-uri` work on the string alone, nothing is opened.
+The result of `parse-uri` for a string has every field of the draft's
+record, empty where the URI has no such part; a port that is no number is
+left out, the default ports known are those of `http`, `https`, `ftp` and
+`ssh`, and `build-uri` accepts the option `unc-path` without an effect (the
+test suite passes it). `decode-from-uri`, also inside `parse-uri`, gives
+U+FFFD for octets that are not UTF-8 and for characters XML 1.0 does not
+have (`%00`). `hash` has the algorithms MD5 (the default), SHA-1, SHA-256,
+BLAKE3 and CRC-32, another one is FOHA0001, and it knows no options (a key
+in the map of options is XPTY0004, but for an `xs:QName` with a namespace).
+For an empty first argument `parse-uri` and `hash` give the empty sequence
+and `decode-from-uri` a zero-length string.
+
+### Regular expressions of XPath 4.0
+
+- Lookahead `(?=...)` and `(?!...)`, lookbehind `(?<=...)` and `(?<!...)`
+  (alternatives of any number of single-character items such as `ab` or
+  `[a-z]\d`, without groups and quantifiers), and their long forms such as
+  `(*positive_lookahead:...)`. A pattern with a lookahead has a step limit,
+  see [Limitations](#limitations).
+- Named groups `(?<name>...)` (at most 1000) with `\k<name>`, `$<name>` in
+  `replace`; the function of `replace` and `matching-segments` have the
+  groups under their names, `analyze-string` gives them the attribute
+  `name` and writes a group in a lookahead as a `lookahead-group`.
+- The word boundaries `\b` and `\B`, `\#`, comments (`#...#`, flag `c`),
+  `\p{Script=Greek}` and `\p{Script_Extensions=Grek}` (Unicode 15.0; the
+  categories such as `\p{Lu}` stay those of Unicode 6.2 and the blocks
+  those of Unicode 6.0, as in `xppSaxon`).
+- `replace` takes a function that makes the replacement, and it,
+  `tokenize` and `analyze-string` a regular expression that matches the
+  empty string. `regex` gives a record of `pattern`, `flags` and the
+  function items `matches`, `tokenize`, `replace`, `analyze-string` and
+  `matching-segments`.
+
+### Formatting
+
+`format-integer` writes other bases (`16^xxxx`). `format-number` takes the
+properties of a decimal format in a map (only 0 as the zero digit; a named
+format is FODF1280, there are none). `format-date`, `format-time` and
+`format-dateTime` take the digit patterns of `format-integer` (digits of
+any family, grouping separators, `[Y##99]`) beside `a`, `i`, `w` and their
+like, the week in the month (`[w]`), military time zones (`[ZZ]`) and
+fractional seconds with every digit there is. What is not supported is
+written in the default form of the component, a calendar other than `AD`
+and `ISO` as `[Calendar: AD]` and the Gregorian date, a language other than
+English as `[Language: en]`, and a time zone has no name (`[ZN]` gives the
+offset, `Z` for UTC).
+
+### Reading and writing documents
+
+- `serialize` has the parameters of Serialization 4.0: `canonical`
+  (Canonical XML 1.1 with comments for the xml and xhtml methods, RFC 8785
+  for json; `version` and `encoding` are ignored then for the first two),
+  `escape-solidus`, `json-lines`, `indent-unit`, `indent-attributes` (xml
+  method) and `line-ending`. A labeled record is written in JSON without its
+  empty fields, any other map has `null` for them. Method `csv` is FOER0000
+  (its parameters are accepted without an effect); the `xhtml` method takes
+  prefixes off as in `xppSaxon`, whatever attributes use them.
+- `doc`, `doc-available`, `parse-xml` and `parse-xml-fragment` take a map of
+  options, the last two also the bytes of a document (`xs:hexBinary`,
+  `xs:base64Binary`). None of the options opens anything that the host has
+  not added. All four know `strip-space` (`"all"` strips) and
+  `retain-location` (no effect), the last two `base-uri`, the first two
+  `stable` (no effect); `parse-xml-fragment` has no others. In the other
+  three `use-xsi-schema-location` has no effect, `dtd-validation` and an
+  `xinclude` element with the option `xinclude` are FODC0013,
+  `xsd-validation` with `strict`, `lax` or a type `Q{uri}local` is FODC0009
+  (`doc-available` is false in these cases). A document with an external DTD
+  or a reference to an external entity is FODC0016 in `parse-xml`; with
+  `trust-external` the external DTD is passed over as in the other profiles,
+  the entity is FODC0013.
+- `unparsed-text` and its like take the options `encoding` and `fallback`,
+  `unparsed-text` and `unparsed-text-available` also `normalize-newlines`,
+  and `unparsed-binary` gives the bytes of a text resource
+  (`AddTextResource`).
 
 ## XSLT
 
@@ -2797,229 +3084,10 @@ Differences from Xerces, also on purpose:
   concatenation operator `||`, which XSLT 2.0 stylesheets run by Saxon
   use. Both profiles have a QT3 baseline; the differences are tested in
   `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
-  experimental: the place where XPath 4.0 (draft of 16 December 2026) is
-  being built. It may change in every release. What is there so far
-  (everything else behaves as in `xppSaxon`): keyword arguments in static
-  calls and partial applications of the built-in functions
-  (`sort($s, key := string#1)`, with the parameter names of the draft;
-  a user function of the static context has no parameter names,
-  XPST0017), and the defaults of their parameters (`xs:int()` takes the
-  context item, `format-date($d, $p, "en")`, `replace($s, "x")`,
-  `concat()`), also in `name#arity` and `function-lookup`; a static call
-  with a placeholder for every parameter in order (`substring(?, ?)`) is
-  the function itself and keeps its name (so is a dynamic partial
-  application of a named or inline function, `$f(?)`); the coercion rules
-  for arguments, function results and typed variables
-  (`let $x as xs:integer := /a/b`, also in `for`, `some` and `every`):
-  numbers convert between `xs:decimal`, `xs:float` and `xs:double`,
-  `xs:string` and `xs:anyURI` and the two binary types into each other, a
-  value to a derived type it is one of (`3.0` to `xs:integer`), arrays and
-  maps member by member, and a function may have fewer parameters than
-  the type asks for; choice types `(xs:integer | xs:string)` and
-  enumerations `enum("a", "b")`, also in `cast` and `castable`, which take
-  array and map types too (`$a cast as array(xs:integer)`: each value
-  that does not match is cast, at any depth up to the limit of the
-  evaluator; two keys that become the same are XQDY0137); simple record
-  types, `record(name as xs:string, size)`, wherever an item type may
-  stand: they match a map with an `xs:string` key for each field and no
-  other entry, in any order; a map converted to one gets the fields it does
-  not have, empty, after its own entries (XPTY0004 if the type of the field
-  does not take the empty sequence), an entry that is no field is XPTY0004,
-  while `cast as record(...)` leaves it out; the 17 labeled record types of
-  the draft (`fn:dateTime-record`, `fn:compiled-regex-record` and so on, with
-  the prefix or as `Q{uri}local`; there is no way to declare more): only a
-  map with that label is one, `record(*)` is any of them. The functions
-  that give a record in the draft make one (`parts-of-dateTime`,
-  `divide-decimals`, `parse-uri`, `schema-type` and its like, `regex`,
-  `matching-segments`, `random-number-generator`), a map gets the label by
-  the coercion rules or a cast, which put its entries into the order of the
-  type, and every function that makes a new map of a record drops it
-  (`map:put`, `map:remove`, `map:merge` also of one map). A record called
-  or looked up with a name that is no field of its type is XPTY0004
-  (`$r?hour`; `map:get` gives the empty sequence), and
-  `$r but with { "year": 2027 }` is the record with other values, converted
-  to its type; a string
-  without a prefix cast to `xs:QName` is in the default element/type
-  namespace, and `"+INF"` can be cast to `xs:numeric`; and most
-  parameter types of the draft: `concat` and `remove` take several items
-  per argument, `string-length` and `normalize-space` any atomic value,
-  and the callbacks of `for-each`, `filter` and their like get the
-  position as one more argument. The parameter types of a function type
-  have to be the same (not only wider) for `instance of`. Maps need no
-  keyword (`{ "a": 1 }`; an entry without a key is a sequence of maps to
-  merge), `fn` stands for `function`, `fn { E }` is a function whose
-  argument, any sequence, is the context value of `E`; `for` iterates over
-  the members of arrays (`for member $m in`) and the entries of maps
-  (`for key $k value $v in`) and counts with `at $i`; `for` and `let`
-  follow each other without `return`; `let $($a, $b) :=`, `$[$a, $b]` and
-  `${$a, $b}` take a sequence, an array and a map apart; `if (C) { E }`
-  has no `else`; after `=>` an inline function or a constructor may
-  stand; the key of a lookup may be a string, a
-  number in any notation, a QName literal, a
-  variable or `.`; and `$f(1)` calls each function of the sequence `$f`. Paths that
-  start from a value that is no node are XPTY0004 there (XPTY0019 and
-  XPTY0020 before). New operators: `E1 -> E2` (`E2` with the value of `E1`
-  as its context value), `E =!> f()` (a call for each item),
-  `$map =?> name()` (a method call), `E1 otherwise E2`, `is-not`,
-  `precedes`, `follows`, `precedes-or-is`, `follows-or-is`, `coerce as`,
-  and U+00D7 and U+00F7 for `*` and `div`. New literals: `0xff`,
-  `0b1010`, `1_000_000`, `#xs:int` (an `xs:QName`), and string templates,
-  `` `a{$x}b` ``. Steps have the axes `following-or-self`,
-  `following-sibling-or-self`, `preceding-or-self` and
-  `preceding-sibling-or-self` and unions of node tests
-  (`child::(a|b|text())`, `element(a|b)`, `attribute(p:*)`,
-  `document-node(a)`), and `declare namespace p = "...";` and
-  `declare default element namespace "...";` (also `"##any"`) may stand
-  before the expression. Numbers of different types are compared exactly: `0.1 = 0.1e0` is
-  false, as the `xs:double` is a little more than 0.1, while in `=`, `<`
-  and their like an untyped value takes the type of the number beside it
-  (`@price = 8.95` stays true); durations, the Gregorian types and `xs:QName` have an order,
-  `xs:hexBinary` and `xs:base64Binary` compare by their octets; `min`,
-  `max`, `sort`, `distinct-values`, `index-of`, `deep-equal`, `compare`
-  (values of any type) and the keys of maps compare typed values in the
-  same way, `min` and `max` return one of the values as it is (an untyped
-  one as an `xs:double`), and NaN is equal to
-  itself for `index-of`. New functions: `identity`, `void`, `foot`, `trunk`,
-  `items-at`, `slice`, `replicate`, `insert-separator`, `characters`,
-  `is-NaN`, `atomic-equal`, `all-equal`, `all-different`,
-  `duplicate-values`, `index-where`, `take-while`, `drop-while`, `some`,
-  `every`, `highest`, `lowest`, `partition`, `scan`, `while-do`,
-  `do-until`, `starts-with-subsequence`, `ends-with-subsequence`,
-  `contains-subsequence`, `partial-apply`, `op`,
-  `distinct-ordered-nodes`, `siblings`, `transitive-closure`,
-  `substring-before-last`, `substring-after-last`,
-  `index-of-substring`, `generate`, `sort-by`, `sort-with`, `char`,
-  `trim-space`, `pad-string`, `collation`, `collation-available`,
-  `matching-segments`, `parse-integer`, `divide-decimals`,
-  `build-dateTime`, `parts-of-dateTime`, `unix-dateTime`,
-  `days-in-month`, `seconds`, `duration-to-seconds`, `type-of`,
-  `schema-type`, `atomic-type-annotation`, `node-type-annotation`,
-  `parse-QName`, `expanded-QName`, `message`, `in-scope-namespaces`,
-  `location`, `system-properties`, `function-annotations`,
-  `decode-from-uri`, `parse-uri`, `build-uri`, `hash` and `regex`;
-  `array:empty`, `foot`, `trunk`, `slice`, `build`,
-  `items`, `split`, `index-where`, `index-of`, `sort-by` and `sort-with`;
-  `map:empty`, `entries`,
-  `items`, `filter` and `build`; `math:e`, `cosh`, `sinh` and `tanh`
-  (`replicate` stops with FOAR0002 at more than 10,000,000 items,
-  `pad-string` at as many characters). `generate` makes its items at once:
-  only as many as needed when its call stands directly in `[N]`,
-  `subsequence` or `slice` (these with integer literals, for `slice` places
-  counted from the first item), `head`, `take-while` or
-  `starts-with-subsequence` (with a lookup in between,
-  `generate(...)?name`, at most some more), otherwise all of them, with
-  FOAR0002 at more than 1,000,000. `char` gives the characters of XML 1.0
-  only (`char(1)` and `char('\b')` are FOCH0001), `collation` makes URIs of
-  the Unicode Collation Algorithm but the library has no such collation
-  (`collation-available` says so) and does not check the types of the
-  options (`{ 'numeric': 'yes' }` goes into the URI, as the test suite
-  expects; only an untyped value of a boolean option is converted), `regex` gives a record
-  of `pattern`, `flags` and the function items `matches`, `tokenize`,
-  `replace`, `analyze-string` and `matching-segments`, `schema-type` knows the
-  built-in types, `message` writes nothing (as `trace`), `location` and
-  `function-annotations` are always empty, and `system-properties` tells
-  about the library only. `parse-uri` and `build-uri` work on the string
-  alone, nothing is opened; the result of `parse-uri` for a string has every
-  field of the draft's record, empty where the URI has no such part, a
-  port that is no number is left out, the default ports known are those of
-  `http`, `https`, `ftp` and `ssh`, and `build-uri` accepts the option
-  `unc-path` without an effect (the test suite passes it).
-  `decode-from-uri`, also inside `parse-uri`, gives U+FFFD for octets that
-  are not UTF-8 and for characters XML 1.0 does not have (`%00`). `hash`
-  has the algorithms MD5 (the default), SHA-1, SHA-256, BLAKE3 and CRC-32,
-  another one is FOHA0001, and it knows no options (a key in the map of
-  options is XPTY0004, but for an `xs:QName` with a namespace). For an
-  empty first argument `parse-uri` and `hash` give the empty sequence and
-  `decode-from-uri` a zero-length string.
-  Regular expressions have the syntax of the draft: lookahead `(?=...)`
-  and `(?!...)`, lookbehind `(?<=...)` and `(?<!...)` (alternatives of
-  one or more single-character items such as `ab` or `[a-z]\d`, without
-  groups and quantifiers), their long forms
-  such as `(*positive_lookahead:...)`, named groups `(?<name>...)` (at
-  most 1000) with `\k<name>`, the word boundaries `\b` and `\B`, `\#`,
-  comments (`#...#`, flag `c`) and `\p{Script=Greek}` and
-  `\p{Script_Extensions=Grek}` (Unicode 15.0; the categories such as
-  `\p{Lu}` stay those of Unicode 6.2 and the blocks those of Unicode 6.0,
-  as in `xppSaxon`). `replace` takes `$<name>`, its function and
-  `matching-segments` have the named groups under their names, and
-  `analyze-string` gives them the attribute `name` and writes a group in a
-  lookahead as a `lookahead-group`. With the flag `m`, `$` does not match
-  behind a final newline; with the flag `i`, characters are variants of
-  each other if their lower-case or their upper-case forms are equal (so
-  U+0130 no longer matches `i`); a quantifier after `^` or `$` and a
-  space or underscore in a block name are errors (FORX0002). XSLT has none
-  of this.
-  Functions of XPath 3.1 with new rules:
-  `deep-equal` takes a map of options (`ordered` for the order of the
-  top-level items, `collation`,
-  `comments`, `processing-instructions`, `whitespace`,
-  `unordered-elements`, `map-order`, `items-equal` and the others of the
-  draft; `type-annotations` compares the types of atomic values, those that
-  need a schema or a DTD, such as `nilled-property` and `id-property`,
-  and `debug` change nothing), ignores comments and processing instructions without
-  being asked, and compares function items: they are equal if they are the
-  same function or inline functions that differ only in the names of their
-  variables, with equal captured values (1 and 1.0 are equal here, as the
-  test suite expects; by the text of the draft the functions would differ). `round` has nine rounding
-  modes (`round(2.5, 0, "half-to-even")`); `replace` takes a function
-  that makes the replacement, and it, `tokenize` and `analyze-string` a
-  regular expression that matches the empty string; `path` has the options `origin`,
-  `lexical`, `namespaces` and `indexes`; `map:get` and `array:get` have a
-  default as the third argument, and the option `duplicates` of
-  `map:merge` may be a function. `parse-json` has the options
-  `number-format` and `null`, `xml-to-json` has `escape-solidus` and
-  writes numbers as they stand; an unknown option is
-  XPTY0004 in all these functions (not a key that is an `xs:QName` with a
-  namespace). `year-from-dateTime` and its like take
-  every type of dates and times. `format-integer` writes other bases (`16^xxxx`),
-  `format-number` takes the properties of a decimal format in a map (only
-  0 as the zero digit; a named format is FODF1280, there are none).
-  `format-date`, `format-time` and `format-dateTime` take the digit
-  patterns of `format-integer` (digits of any family, grouping separators,
-  `[Y##99]`) beside `a`, `i`, `w` and their like, the week in the month
-  (`[w]`), military time zones (`[ZZ]`) and fractional seconds with every
-  digit there is; what is not supported
-  is written in the default form of the component, a calendar other than
-  `AD` and `ISO` as `[Calendar: AD]` and the Gregorian date, a language
-  other than English as `[Language: en]`, and a time zone has no name
-  (`[ZN]` gives the offset, `Z` for UTC). `serialize` has the parameters
-  of Serialization 4.0: `canonical` (Canonical XML 1.1 with comments for
-  the xml and xhtml methods, RFC 8785 for json), `escape-solidus`,
-  `json-lines`, `indent-unit`, `indent-attributes` (xml method),
-  `line-ending`; NaN and infinity in JSON are `null` and `1e9999`, HTML is
-  HTML5 by default, and the adaptive method writes `{"a":1}` and `#xs:int`.
-  Method `csv` is FOER0000 (its parameters are accepted without an effect);
-  the `xhtml` method takes prefixes off as in `xppSaxon`, whatever
-  attributes use them. `doc`, `doc-available`, `parse-xml` and
-  `parse-xml-fragment` take a map of options, the last two also the bytes of
-  a document (`xs:hexBinary`, `xs:base64Binary`). None of the options opens
-  anything that the host has not added: `strip-space` and `base-uri` work,
-  `stable`, `retain-location` and `use-xsi-schema-location` have no effect;
-  `dtd-validation` and an `xinclude` element with the option `xinclude`
-  are FODC0013, `xsd-validation` with `strict`, `lax` or a
-  type `Q{uri}local` is FODC0009. A document
-  with an external DTD or a reference to an external entity is FODC0016 in
-  `parse-xml`; with `trust-external` the external DTD is passed over as in
-  the other profiles, the entity is FODC0013. `unparsed-text` and its like
-  take the options `encoding`, `fallback` and `normalize-newlines`, and
-  `unparsed-binary` gives the bytes of a text resource (`AddTextResource`).
-  `generate-id` exists outside of XSLT. `substring` and `subsequence`
-  compute with exact numbers,
-  `resolve-uri` takes a base with a fragment or without a hierarchy
-  (`urn:x:y`), `random-number-generator` has `take` (up to 1,000,000
-  numbers, FOAR0002 above). Strings hold the characters of XML 1.0 only, as in
-  the other profiles, where the draft also has U+0001 to U+001F
-  (`codepoints-to-string(1)` is FOCH0001). A
-  duration times or divided by a number is rounded to the nearest
-  nanosecond (`xppSaxon` cuts it off), also an `xs:duration`. A predicate may give several numbers
-  (`$s[1 to 3]`, `$s[1, last()]`). Still missing: JNodes (a path from
-  a map or an array is XPTY0004); as syntax errors (XPST0003) `jnode()`,
-  a node test in braces and the node constructors;
-  and (XPST0017) the other new functions, for example `parse-csv`,
-  `graphemes`, `civil-timezone`, `array:members` and
-  `array:of-members`, and `collection` with options. Its test suite is that of the
-  [QT4 community group](https://github.com/qt4cg/qt4tests), with a
-  baseline too. `xppSaxon` grows towards XPath 3.1:
+  experimental: see [XPath 4.0](#xpath-40-experimental). Its test suite is
+  that of the [QT4 community group](https://github.com/qt4cg/qt4tests),
+  with a baseline too (28,335 of 30,559 applicable cases pass).
+  `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 21,048 applicable cases
@@ -3341,8 +3409,8 @@ Differences from Xerces, also on purpose:
   is 1), and may be chained (`(1 to 3) => sum() => string()`); a
   wildcard is no function name there (`1 => fn:*()` is XPST0003).
   Neither exists in the `xppXPath20` profile (XPST0003).
-  Maps and arrays (XPath 3.1 sections 3.11.1 and 3.11.2, `xppSaxon`
-  profile only): the map constructor `map { 'a' : 1, 2 : (3, 4) }` (each
+  Maps and arrays (XPath 3.1 sections 3.11.1 and 3.11.2, not in the
+  `xppXPath20` profile): the map constructor `map { 'a' : 1, 2 : (3, 4) }` (each
   key atomized to one atomic value, XPTY0004 otherwise; a key twice is
   XQDY0137, the keys compared as op:same-key), the square array
   constructor `[1, (2, 3), ()]` (one member per expression) and the curly
@@ -3486,8 +3554,8 @@ Differences from Xerces, also on purpose:
   (`xs:QName('...')` or `QName('...', '...')`, resolved as the call
   resolves it) of a rule function or of a built-in other than
   `document()` and `function-lookup()`.
-  Text resources and JSON (F&O 3.1 sections 14.6 and 17.5, `xppSaxon`
-  only): `unparsed-text`, `unparsed-text-lines` (lines end at CR LF, CR
+  Text resources and JSON (F&O 3.1 sections 14.6 and 17.5, not in
+  the `xppXPath20` profile): `unparsed-text`, `unparsed-text-lines` (lines end at CR LF, CR
   or LF; one at the end ends the last line) and `unparsed-text-available`
   with one or two arguments, `parse-json` and `json-doc` with one or two.
   The evaluator never reads a file or the network: a text resource comes
@@ -3622,7 +3690,9 @@ Differences from Xerces, also on purpose:
   types, result type, the properties of F&O 3.1 section 1.7.4, the
   profiles that have the form), generated from the function catalog of
   F&O 3.1 with the XPath 2.0 forms where they differ, and from that of
-  F&O 4.0 for the functions new there, each in its longest form:
+  F&O 4.0 for the functions new there, each in its longest form, and for
+  the longer forms of `round`, `path`, `doc`, `doc-available`,
+  `parse-xml`, `parse-xml-fragment`, `map:get` and `array:get`:
   `LandrixXmlXPathSignatureCount`, `LandrixXmlXPathSignatureAt`,
   `LandrixXmlXPathFindSignature`.
   The static context's
@@ -3777,8 +3847,10 @@ Differences from Xerces, also on purpose:
   of strings (words and random strings of the ten orders). The unit test
   sorts the words of `tests/data/collation`, the cases `sort-lang*`,
   `merge-lang` and `err-*-lang*` are compared with Saxon.
-- About 400 test cases with more than 90,000 checks, including generated
-  conversion cases with Python's `decimal` module as an independent oracle.
+- More than 480 test cases with more than 115,000 checks, including
+  generated conversion cases with Python's `decimal` module as an
+  independent oracle, and 1.5 million more checks with the normalization
+  test file of Unicode.
 - Real-world XRechnung, ZUGFeRD and GAEB files (kept locally, not in the
   repository) are round-tripped through the DOM, and damaged copies must be
   rejected cleanly.
@@ -3858,8 +3930,8 @@ Tested, also with overflow and range checking enabled:
 - Delphi 6, Delphi 7, Delphi 13 (Win32 and Win64); Delphi 13 macOS ARM64
   compiles without warnings (not run)
 - Free Pascal 3.2.2 on Windows (i386, x86_64) and Linux (x86_64, aarch64)
-- Free Pascal 3.2.4 on Linux (aarch64) and macOS (aarch64)
-- Free Pascal 3.3.1 on Windows (aarch64) and Linux (aarch64)
+- Free Pascal 3.2.4 on Linux (x86_64, aarch64) and macOS (aarch64)
+- Free Pascal 3.3.1 on Windows (aarch64) and Linux (x86_64, aarch64)
 
 Delphi 2007 and Delphi 2009 to 12 are expected to work but are not tested.
 

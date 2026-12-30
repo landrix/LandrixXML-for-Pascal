@@ -158,17 +158,17 @@ try {
   }
   Write-Host ("helpers ready ({0:N1} min); running {1}" -f $sw.Elapsed.TotalMinutes, ($list -join ', ')) -ForegroundColor Cyan
 
-  # suites that share a download folder: downloaded once before they start
-  # (a filter that matches nothing stops after the download)
-  if ($list -contains 'qt3' -and $list -contains 'qt3-saxon' -and
-      -not (Test-Path 'tests/data/qt3-suite/qt3tests-*/catalog.xml')) {
-    & python tools/run-qt3.py --filter no-such-test-set --exe "$bin/LandrixXmlQt3.exe" | Out-Null
-    if (-not (Test-Path 'tests/data/qt3-suite/qt3tests-*/catalog.xml')) { throw 'the QT3 suite could not be downloaded' }
+  # suites that share a download folder: downloaded once before they start.
+  # The runner itself decides whether its pinned version is there; a filter
+  # that matches nothing stops after the download, and the message about it
+  # shows that the download is complete.
+  if ($list -contains 'qt3' -and $list -contains 'qt3-saxon') {
+    $o = @(& python tools/run-qt3.py --filter no-such-test-set --exe "$bin/LandrixXmlQt3.exe" 2>&1 | ForEach-Object { "$_" })
+    if (-not ($o -match 'matches no case')) { $o | Write-Host; throw 'the QT3 suite could not be downloaded' }
   }
-  $stamps = @('tests/data/kosit-suite/testsuite/.sha256', 'tests/data/kosit-suite/configuration/.sha256')
-  if ($list -contains 'crosscheck' -and $list -contains 'kosit' -and @($stamps | Where-Object { -not (Test-Path $_) }).Count -gt 0) {
-    & python tools/xslt-crosscheck.py --config $Config --java $Java --jar $Jar --filter no-such-document --exe "$bin/LandrixXmlXsltRun.exe" | Out-Null
-    if (@($stamps | Where-Object { -not (Test-Path $_) }).Count -gt 0) { throw 'the KoSIT suite could not be downloaded' }
+  if ($list -contains 'crosscheck' -and $list -contains 'kosit') {
+    $o = @(& python tools/xslt-crosscheck.py --config $Config --java $Java --jar $Jar --filter no-such-document --exe "$bin/LandrixXmlXsltRun.exe" 2>&1 | ForEach-Object { "$_" })
+    if (-not ($o -match 'no document matches the filter')) { $o | Write-Host; throw 'the KoSIT suite could not be downloaded' }
   }
 
   # every suite at once, the threads shared out

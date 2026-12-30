@@ -8,7 +8,8 @@
   (LandrixXmlXPathTree) as Saxon HE does without a schema: the typed
   value of a node is xs:untypedAtomic (xs:string for comments,
   processing instructions and namespace nodes), which becomes xs:double in arithmetic
-  and in comparisons with numbers and xs:string in comparisons with
+  and in comparisons with numbers (in xppXPath40 the primitive type of the
+  number there) and xs:string in comparisons with
   strings; decimal division follows Saxon's scale rule
   (LandrixXmlDecimal); doubles are computed in software (LandrixXmlDouble)
   and written as Saxon writes them; strings are compared by code point;
@@ -89,7 +90,7 @@
   ClearCache; TreeOfNode raises xecUnsupported for one. Document order is
   that of CompareNodes, not of the numbers.
 
-  Text resources (profile xppSaxon): AddTextResource gives
+  Text resources (not in xppXPath20): AddTextResource gives
   fn:unparsed-text, fn:unparsed-text-lines, fn:unparsed-text-available
   and fn:json-doc the bytes of a URI (relative: against the static base
   URI of the expression, if it has one); the
@@ -366,7 +367,7 @@ type
     function ArraySize(Index: Integer): Integer;
     function ArrayMember(Index, Member: Integer): TLandrixXmlXPathResult;
     { the string value of the item (fn:string); a function item, map or
-      array (Kind xikFunction, xikMap, xikArray; profile xppSaxon) has
+      array (Kind xikFunction, xikMap, xikArray; not in xppXPath20) has
       none: FOTY0014 }
     function StringValueUtf8(Index: Integer): TLandrixXmlUtf8;
     { the XPath type name: xs:string, xs:decimal, ...; node() for nodes,
@@ -1274,7 +1275,7 @@ type
       evaluator and its results }
     procedure AddDocument(const Uri: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
     { The text resource that fn:unparsed-text(Uri), fn:unparsed-text-lines,
-      fn:unparsed-text-available and fn:json-doc read (profile xppSaxon):
+      fn:unparsed-text-available and fn:json-doc read (not in xppXPath20):
       Bytes as they are stored (a byte string, not converted), Encoding
       its encoding from outside (as a charset of a media type; '' for
       none). The URI is compared as written in the expression, a

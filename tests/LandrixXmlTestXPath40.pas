@@ -1573,6 +1573,12 @@ begin
     'array:get([1, 2], 3)', 'error FOAY0001',
     'string(map:merge(({ "a": 1 }, { "a": 2 }, { "a": 3 }), { "duplicates": op("+") })?a)', '6',
     'map:merge((), { "duplicate": "use-last" })', 'error XPTY0004',
+    'string(map:merge(({ "a": 1 }, { "a": 2 }), { "duplicates": () })?a)', '1',
+    { map:find goes through the entries in their order }
+    'string-join(map:find({ "returns": { "items": [{ "id": "R" }] }, ' +
+      '"items": [{ "id": "Kit", "items": [{ "id": "Part" }] }] }, "items")?*?1?id, " ")', 'R Kit Part',
+    'string-join(map:find(({ "a": { "k": 1 }, "k": (2, { "k": 3 }), "b": { "k": () }, "c": [{ "k": 4 }] }, ' +
+      '{ "k": 5 }), "k") => array:for-each(fn($v) { count($v) }) => array:items(), " ")', '1 2 1 0 1 1',
     'string-join(parse-json(' + Text + ')?* ! type-of(.), " ")', 'xs:double xs:double xs:double',
     'string-join(parse-json(' + Text + ', { "number-format": "decimal" })?* ! (type-of(.) || "=" || .), " ")',
     'xs:integer=1 xs:decimal=2.5 xs:decimal=100',
@@ -1610,7 +1616,20 @@ begin
     'format-date(xs:date("2025-03-04"), "[F] [FNn] [FN]")', 'tuesday Tuesday TUESDAY',
     'serialize(parse-xml("<a/>"), { "version": "1.1" })', 'error SESU0013',
     'serialize({ "b": "a/b", "a": xs:double("NaN") }, { "method": "json" })', '{"b":"a\/b","a":null}',
+    { a labeled record is written without its empty fields, another map
+      has null for them }
+    'serialize(parts-of-dateTime(xs:date("2025-03-04")), { "method": "json", "canonical": true() })',
+    '{"day":4,"month":3,"year":2025}',
+    'serialize([parts-of-dateTime(xs:gYear("2025"))], { "method": "json" })', '[{"year":2025}]',
+    'serialize(parts-of-dateTime(xs:gYear("2025")), { "method": "json", "indent": true() })', '{ "year":2025 }',
+    'serialize({ "year": 2025, "month": () }, { "method": "json", "canonical": true() })',
+    '{"month":null,"year":2025}',
     'serialize(xs:double("-INF"), { "method": "json" })', '-1e9999',
+    'serialize(fold-left(1 to 200, 1, op("*")), { "method": "json", "canonical": true() })', 'error SERE0020',
+    'serialize({ char(233): 1, "e" || char(769): 2 }, { "method": "json", "canonical": true(), ' +
+      '"normalization-form": "NFC" })', 'error SERE0022',
+    'serialize({ char(233): 1, "e" || char(769): 2 }, { "method": "json", "canonical": true() }) => ' +
+      'string-length() => string()', '14',
     'serialize("a/b", { "method": "json", "escape-solidus": false() })', '"a/b"',
     'serialize({ "b": "a/b", "a": 1.50, "c": 1e21 }, { "method": "json", "canonical": true() })',
     '{"a":1.5,"b":"a/b","c":1e+21}',
