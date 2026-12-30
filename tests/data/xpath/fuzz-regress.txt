@@ -213,3 +213,7 @@ node element Q{}c in
 node element Q{}f 2024-01-31
 node element Q{}g   white  space  
 = known saxon-order-after-parent
+
+# not(contains((if (true()) then '' else 'abc'), substring-before('äß', '')))
+xs:boolean true
+= known saxon-contains-substring-before

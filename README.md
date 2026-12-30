@@ -3749,6 +3749,13 @@ Differences from Xerces, also on purpose:
   static types), where both raise different errors, or where Saxon
   itself fails (well below 1 %, not compared) are listed for review; the run
   fails if the evaluator alone raises an error in more than 1 % of them.
+- `tools/fuzz-xpath40.py` does two things for the experimental XPath 4.0
+  profile, for which there is no second implementation to compare with:
+  random regular expressions in the syntax of 4.0 must match, replace and
+  tokenize as the same expression written for Python's `re`, and random
+  expressions with the syntax of 4.0 and calls of every function must end
+  without a crash, a memory leak, an exception that is no XPath error or
+  a time-out (their values are not checked).
 - Every test program (the test runner and the suite helpers) checks for
   leaks: the unit `LandrixXmlLeakCheck`, first in its uses clause, compares
   the heap at the start with the heap after every other unit is finalized
