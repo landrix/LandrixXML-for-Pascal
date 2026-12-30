@@ -1,6 +1,6 @@
 # QT4 XSLT test suite baseline: the cases for an XSLT 4.0 processor that pass (or give another
 # error code)
-# suite commit 701f80e67e0f7f2a863ef09d85ea5c1e77e71a00, harness 19; written by tools/run-xslt-tests.py --update-baseline
+# suite commit 701f80e67e0f7f2a863ef09d85ea5c1e77e71a00, harness 20; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -1720,13 +1720,26 @@ document/document-2201 pass
 document/document-2301 pass
 document/document-2401 pass
 document/document-2402 pass
+document/document-2501 pass
+document/document-4001 pass
 document/document-4002 pass
+document/document-4003 pass
+document/document-4004 pass
 document/document-4011 wrong-code
 document/document-4012 wrong-code
 document/document-4012a wrong-code
 document/document-4014 wrong-code
-document/document-4044 wrong-code
-document/document-4051 wrong-code
+document/document-4030 pass
+document/document-4030-doc pass
+document/document-4031 pass
+document/document-4031-doc pass
+document/document-4040 pass
+document/document-4041 pass
+document/document-4042 pass
+document/document-4043 pass
+document/document-4044 pass
+document/document-4051 pass
+document/document-4052 pass
 document/document-4053 pass
 element/element-0001 pass
 element/element-0002 pass
@@ -1853,9 +1866,9 @@ error/error-0120a pass
 error/error-0120b pass
 error/error-0125a pass
 error/error-0130a pass
-error/error-0150b pass
-error/error-0150c pass
-error/error-0150e pass
+error/error-0150b wrong-code
+error/error-0150c wrong-code
+error/error-0150e wrong-code
 error/error-0165a pass
 error/error-0165b pass
 error/error-0165c pass
@@ -2279,14 +2292,22 @@ evaluate/evaluate-051 pass
 evaluate/evaluate-052 pass
 evaluate/evaluate-401 pass
 evaluate/evaluate-402 pass
+evaluate/evaluate-450-trusted pass
 evaluate/evaluate-450-untrusted wrong-code
-evaluate/evaluate-451-trusted wrong-code
-evaluate/evaluate-451-untrusted wrong-code
+evaluate/evaluate-451-trusted pass
+evaluate/evaluate-451-untrusted pass
+evaluate/evaluate-452-trusted pass
+evaluate/evaluate-452-untrusted pass
+evaluate/evaluate-453-trusted pass
 evaluate/evaluate-453-untrusted wrong-code
+evaluate/evaluate-454-trusted pass
+evaluate/evaluate-454-untrusted pass
+evaluate/evaluate-455-trusted pass
 evaluate/evaluate-455-untrusted wrong-code
+evaluate/evaluate-456-trusted pass
 evaluate/evaluate-456-untrusted wrong-code
 evaluate/evaluate-457-untrusted wrong-code
-evaluate/evaluate-458-untrusted wrong-code
+evaluate/evaluate-458-untrusted pass
 evaluate/evaluate-459-untrusted wrong-code
 evaluate/evaluate-460-untrusted wrong-code
 expand-text/cvt-001 pass
@@ -2700,6 +2721,7 @@ format-number/format-number-027 pass
 format-number/format-number-028 pass
 format-number/format-number-029 pass
 format-number/format-number-030 pass
+format-number/format-number-031 pass
 format-number/format-number-032 pass
 format-number/format-number-033 pass
 format-number/format-number-034 pass
@@ -2716,6 +2738,7 @@ format-number/format-number-045 pass
 format-number/format-number-046 pass
 format-number/format-number-049 pass
 format-number/format-number-050 pass
+format-number/format-number-051 pass
 format-number/format-number-052 pass
 format-number/format-number-053 pass
 format-number/format-number-054 pass
@@ -2734,6 +2757,11 @@ format-number/format-number-066 pass
 format-number/format-number-067 pass
 format-number/format-number-068 pass
 format-number/format-number-069a pass
+format-number/format-number-401 pass
+format-number/format-number-402 pass
+format-number/format-number-403 pass
+format-number/format-number-404 pass
+format-number/format-number-405 pass
 forwards/forwards-001 pass
 forwards/forwards-002 pass
 forwards/forwards-003 pass
@@ -2801,6 +2829,7 @@ function/function-0117 pass
 function/function-0118 pass
 function/function-0119b pass
 function/function-0121 pass
+function/function-0123 pass
 function/function-0201 pass
 function/function-0202 pass
 function/function-0203 pass
@@ -4888,7 +4917,7 @@ override/override-v-012 pass
 override/override-v-013 pass
 override/override-v-014 pass
 override/override-v-015 pass
-package-location/package-location-291 wrong-code
+package-location/package-location-291 pass
 package-version/package-version-001 pass
 package-version/package-version-002 pass
 package-version/package-version-003 pass
@@ -7276,6 +7305,9 @@ try/try-039 pass
 try/try-040 pass
 try/try-041 pass
 try/try-042 pass
+try/try-044 pass
+try/try-045 pass
+try/try-046 pass
 try/try-047 pass
 try/try-048 pass
 try/try-049 pass

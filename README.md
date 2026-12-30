@@ -916,8 +916,8 @@ and `decode-from-uri` a zero-length string.
 ### Formatting
 
 `format-integer` writes other bases (`16^xxxx`). `format-number` takes the
-properties of a decimal format in a map (only 0 as the zero digit; a named
-format is FODF1280, there are none). `format-date`, `format-time` and
+properties of a decimal format in a map (a named format is FODF1280,
+there are none). `format-date`, `format-time` and
 `format-dateTime` take the digit patterns of `format-integer` (digits of
 any family, grouping separators, `[Y##99]`) beside `a`, `i`, `w` and their
 like, the week in the month (`[w]`), military time zones (`[ZZ]`) and
@@ -2189,6 +2189,41 @@ New instructions and attributes:
   expressions, patterns, names and types of the module, whatever its
   elements declare. A URI in it is read through the resolver, as
   `xsl:include` is. `main-module` is accepted and has no effect.
+- `$err:stack-trace` (always the empty sequence) and `$err:map` in
+  `xsl:catch`.
+- `xsl:decimal-format`: a character with what the result has instead of it
+  (`decimal-separator=".:,"`), a minus sign of several characters, another
+  `zero-digit` than `0` (`٠`: the digits of that family in the picture and
+  in the result).
+- A simplified stylesheet needs no `xsl:version` (4.0 is assumed), so a
+  document with any literal result element as its outermost element is one;
+  that element may also be an instruction of XSLT.
+- `xsl:package-location` in `xsl:use-package`: where the package is, read
+  through the resolver. The locations are tried in order, then the package
+  library, then the locations with `is-priority="no"`. An archive
+  (`path-in-archive`) is not read, so the next location counts; another
+  `format` than `xslt` is XTSE3002, a package with another name or version
+  XTSE3003.
+- `Q{uri}p:local` where a name may be an EQName; the prefix has no meaning.
+
+Documents and resources (section 20 and the functions of XPath 4.0):
+
+- The functions that read something (`doc`, `document`, `json-doc`,
+  `csv-doc`, `unparsed-text`, `unparsed-binary` and their `-available`)
+  read it through the resolver of the transformation and nothing else.
+- `doc()` and `document()` take the map of options of XPath 4.0, such as
+  `strip-space` and `stable`. No option makes them read an external DTD or
+  entity: a document with an external DTD is read without it, whatever
+  `trust-external` says (the draft: FODC0016 unless that is true).
+  Validation is not there.
+- The options of `unparsed-text()` and its like.
+- `xsl:evaluate` has the attribute `trusted`. Unless it is `yes`, the
+  expression reads no resource: `doc()` is FODC0016, the functions for text
+  and binary files are FOUT1170, and the `-available` functions false
+  (`document()` is only found by `function-lookup`, as in XSLT 3.0, and
+  then FODC0016). That holds also for a function item the expression makes,
+  not for a function of the stylesheet it calls. `AllowEvaluate` stays off
+  by default.
 
 The other elements and attributes XSLT 4.0 adds are not there yet: a new
 instruction (`xsl:array`, `xsl:record`) or declaration raises

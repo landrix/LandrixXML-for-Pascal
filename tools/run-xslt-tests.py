@@ -117,7 +117,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "19"
+HARNESS_VERSION = "20"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -332,7 +332,7 @@ def add_param(case, ch):
     the value is select as it is."""
     select = ch.get("select") or "()"
     try:
-        case.params.append((clark(ch.get("name"), ch.ns), select, ch.ns, ch.get("static") == "yes"))
+        case.params.append((clark(ch.get("name"), ch.ns), select, ch.ns, ch.get("static") in ("yes", "true", "1")))
     except ValueError as e:
         return str(e)
     return None

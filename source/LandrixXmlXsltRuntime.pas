@@ -776,9 +776,11 @@ type
     FEvalDepth: Integer;
     procedure ClearEvalCache;
     function NewEvalContext(Instr: TXsltInstr; const Base, DefaultNamespace: TLandrixXmlUtf8;
-      const Prefixes, Uris, Names: TLandrixXmlUtf8Array): TLandrixXmlXPathStaticContext;
+      const Prefixes, Uris, Names: TLandrixXmlUtf8Array;
+      Trusted: Boolean): TLandrixXmlXPathStaticContext;
     function EvalTarget(Instr: TXsltInstr; const Key, Text, Base, DefaultNamespace: TLandrixXmlUtf8;
-      const Prefixes, Uris, Names: TLandrixXmlUtf8Array; out Temporary: Boolean): TLandrixXmlXPathExpression;
+      const Prefixes, Uris, Names: TLandrixXmlUtf8Array;
+      Trusted: Boolean; out Temporary: Boolean): TLandrixXmlXPathExpression;
     procedure DoEvaluate(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function AccumulatorTree(Number: Integer): TObject;
     procedure RestrictAccumulators(Node: Integer; Allowed: TList);
@@ -853,7 +855,9 @@ type
       out Uri: TLandrixXmlUtf8; out Content: TStream): Boolean;
     function IsWritten(const Uri: TLandrixXmlUtf8; Available: Boolean): Boolean;
     function LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled;
-      const KeyPrefix: string = ''): Integer;
+      const KeyPrefix: string = ''; Strip: TLandrixXmlXPathStripSpace = xspConditional): Integer;
+    function HostDocument(const Href, Base: TLandrixXmlUtf8; Strip: TLandrixXmlXPathStripSpace;
+      Available: Boolean): Integer;
     function TextResource(const Href, Base: TLandrixXmlUtf8; out Raw: TLandrixXmlUtf8): Boolean;
     function Cached(List: TStringList; const Key: string): TCachedResource;
     function Cache(List: TStringList; const Key: string; Entry: TCachedResource): TCachedResource;
@@ -3405,7 +3409,7 @@ type
 
 const
   { the signatures of XSLT 4.0 that differ }
-  XsltSignatures40: array[0..18] of TXsltSignature40 = (
+  XsltSignatures40: array[0..22] of TXsltSignature40 = (
     (Tag: XfnKey2; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*) as node()*'),
     (Tag: XfnKey3; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*, node()) as node()*'),
     (Tag: XfnFormatNumber3; Text: 'function(xs:numeric?, xs:string, (xs:string | map(*))?) as xs:string'),
@@ -3425,7 +3429,12 @@ const
       'map(xs:anyAtomicType, node()*)'),
     (Tag: XfnRegexGroups; Text: 'function() as map((xs:integer | xs:string), fn:captured-group-record)'),
     (Tag: XfnCharacterMap; Text: 'function(xs:QName) as map(xs:string, xs:string)?'),
-    (Tag: XfnCurrentMergeKeyArray; Text: 'function() as array(xs:anyAtomicType*)'));
+    (Tag: XfnCurrentMergeKeyArray; Text: 'function() as array(xs:anyAtomicType*)'),
+    { of every module }
+    (Tag: XfnFixedCount + XfnDocument2; Text: 'function(item()*, (map(*) | node())?) as node()*'),
+    (Tag: XfnFixedCount + XfnUnparsedText2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:string?'),
+    (Tag: XfnFixedCount + XfnUnparsedTextAvailable2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:boolean'),
+    (Tag: XfnFixedCount + XfnUnparsedTextLines2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:string*'));
 
 var
   XsltSignatureTypes40: array[Low(XsltSignatures40)..High(XsltSignatures40)] of TLandrixXmlXPathSequenceType;
@@ -3501,9 +3510,8 @@ begin
     Exit;
   end;
   if Tag >= XfnFixedCount then
-    F := XsltSignatureTypes[XfnFixedCount + (Tag - XfnFixedCount) mod XfnPerModule]
-  else
-    F := XsltSignatureTypes[Tag];
+    Tag := XfnFixedCount + (Tag - XfnFixedCount) mod XfnPerModule;
+  F := XsltSignatureTypes[Tag];
   if FC.Xslt40 then
     for I := Low(XsltSignatures40) to High(XsltSignatures40) do
       if XsltSignatures40[I].Tag = Tag then
@@ -3568,7 +3576,11 @@ begin
   end;
   FEvaluator := TLandrixXmlXPathEvaluator.Create(FSource);
   if FC.Xslt40 then
+  begin
     FEvaluator.OnHostCapture := Capture;
+    FEvaluator.OnHostText := TextResource;
+    FEvaluator.OnHostDocument := HostDocument;
+  end;
   FTrue := TLandrixXmlXPathExpression.Create('true()', nil);
   FAnyUriExpr := TLandrixXmlXPathExpression.Create('xs:anyURI(.)', nil);
   FNumberExpr := TLandrixXmlXPathExpression.Create('number(.)', nil);
@@ -3780,9 +3792,11 @@ end;
 { The node number of the document Href (relative to Base), read once per
   call and per URI (see CallKey); -1 if it is not available (Available)
   or else FODC0002. KeyPrefix: a prefix of the keys, for documents that
-  are trees of their own (xsl:source-document with its accumulators). }
+  are trees of their own (xsl:source-document with its accumulators).
+  Strip: the option strip-space of XSLT 4.0, another tree than that of the
+  xsl:strip-space declarations. }
 function TRun.LoadDocument(const Href, Base: TLandrixXmlUtf8; Available: Boolean; Part: TXsltCompiled;
-  const KeyPrefix: string = ''): Integer;
+  const KeyPrefix: string = ''; Strip: TLandrixXmlXPathStripSpace = xspConditional): Integer;
 var
   Uri: TLandrixXmlUtf8;
   Call, Prefix: string;
@@ -3809,7 +3823,13 @@ begin
   { a library package strips with its own xsl:strip-space (XSLT 3.0
     4.3): its documents are other trees when either side strips }
   Prefix := KeyPrefix;
-  if (Part <> FC) and (Part.HasStrip or FC.HasStrip) then
+  if (Strip = xspNone) and not Part.HasStrip and not FC.HasStrip then
+    Strip := xspConditional;
+  if Strip = xspAll then
+    Prefix := Prefix + 'all|'
+  else if Strip = xspNone then
+    Prefix := Prefix + 'none|'
+  else if (Part <> FC) and (Part.HasStrip or FC.HasStrip) then
     Prefix := Prefix + IntToStr(Part.PartIndex) + '|';
   Call := Prefix + CallKey(Href, Base);
   Entry := Cached(FDocUris, Call);
@@ -3851,9 +3871,12 @@ begin
             Tree.LoadFromReader(Reader);
             Tree.BaseUri := Uri;
             Parsed := True;
-            if Part.HasStrip then
+            if (Strip = xspAll) or (Strip = xspConditional) and Part.HasStrip then
             begin
-              Stripped := StrippedCopy(Tree, Part);
+              if Strip = xspAll then
+                Stripped := LandrixXmlXPathStripped(Tree)
+              else
+                Stripped := StrippedCopy(Tree, Part);
               Tree.Free;
               Tree := Stripped;
             end;
@@ -3893,6 +3916,14 @@ begin
     raise ELandrixXmlXPathError.CreateXPath('FODC0002', 'the document ' + LandrixXmlUtf8ToString(Href) +
       ' is not available');
   end;
+end;
+
+{ LoadDocument for the functions of the XPath evaluator (doc() with
+  options) }
+function TRun.HostDocument(const Href, Base: TLandrixXmlUtf8; Strip: TLandrixXmlXPathStripSpace;
+  Available: Boolean): Integer;
+begin
+  Result := LoadDocument(Href, Base, Available, CallerPart(FEvaluator), '', Strip);
 end;
 
 { Sorts the first Count numbers of A in ascending order (a bottom-up merge
@@ -3988,11 +4019,26 @@ var
   T: TLandrixXmlXPathTree;
   Found: array of Integer;
   Part: TXsltCompiled;
-  Leaf: Boolean;
+  Leaf, OwnBase, XInclude: Boolean;
+  Strip: TLandrixXmlXPathStripSpace;
 begin
   Result := LandrixXmlXPathEmpty;
   if High(Args) < 0 then
     Exit;
+  if FC.Xslt40 and (Args[0].Count > 0) and FEvaluator.Sandboxed then
+  begin
+    { called from the target expression of an xsl:evaluate that is not
+      trusted, also through a function item made there }
+    if (Kind = XfnDocAvailable) or (Kind = XfnUnparsedTextAvailable1) or (Kind = XfnUnparsedTextAvailable2) then
+      Result := FEvaluator.EvaluateInFocus(FFalse, NoFocus)
+    else if Kind >= XfnUnparsedText1 then
+      raise ELandrixXmlXPathError.CreateXPath('FOUT1170', LandrixXmlUtf8ToString(FC.FunctionNames[XfnFixedCount +
+        Kind]) + '(): no resource is available to an expression that is not trusted')
+    else
+      raise ELandrixXmlXPathError.CreateXPath('FODC0016', LandrixXmlUtf8ToString(FC.FunctionNames[XfnFixedCount +
+        Kind]) + '(): no document is available to an expression that is not trusted');
+    Exit;
+  end;
   Base := FC.ModuleUris[Module];
   Part := ModulePart(Module);
   if Module = FC.EvaluateBlock then
@@ -4017,8 +4063,19 @@ begin
   end;
   if (Kind = XfnDocument) or (Kind = XfnDocument2) then
   begin
-    { document(uris, node): the base URI of node for every relative URI }
-    if Kind = XfnDocument2 then
+    { document(uris, node): the base URI of node for every relative URI;
+      in XSLT 4.0 the second argument may be a map of options }
+    OwnBase := Kind = XfnDocument2;
+    Strip := xspConditional;
+    XInclude := False;
+    if OwnBase and FC.Xslt40 and ((Args[1].Count = 0) or (Args[1].Items[0].Kind <> xikNode)) then
+    begin
+      FEvaluator.DocumentOptions40(Args[1], NodeBase, Strip, XInclude);
+      OwnBase := NodeBase <> '';
+      if OwnBase then
+        Base := NodeBase;
+    end
+    else if OwnBase then
     begin
       if (Args[1].Count <> 1) or (Args[1].Items[0].Kind <> xikNode) then
         raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'document(): the second argument must be one node');
@@ -4036,7 +4093,7 @@ begin
     Count := 0;
     for I := 0 to Args[0].Count - 1 do
     begin
-      if (Args[0].Items[I].Kind = xikNode) and (Kind = XfnDocument) then
+      if (Args[0].Items[I].Kind = xikNode) and not OwnBase then
       begin
         { relative to the base URI of the node (its xml:base included) }
         Href := FEvaluator.ItemString(Args[0].Items[I]);
@@ -4060,7 +4117,7 @@ begin
               LandrixXmlUtf8ToString(Href) + '" against');
           NodeBase := Base;
         end;
-        N := LoadDocument(Href, NodeBase, False, Part);
+        N := LoadDocument(Href, NodeBase, False, Part, '', Strip);
       end
       else
       begin
@@ -4077,11 +4134,13 @@ begin
           (XTDE1162); document#1 leaves an empty base to the resolver. An
           absolute URI needs none (Saxon: XTDE1162 also then. Saxon
           difference: document-base) }
-        if (Kind = XfnDocument2) and (Base = '') and not HasScheme(Href) then
+        if OwnBase and (Base = '') and not HasScheme(Href) then
           raise ELandrixXmlXPathError.CreateXPath('XTDE1162', 'document(): no base URI to resolve "' +
             LandrixXmlUtf8ToString(Href) + '" against');
-        N := LoadDocument(Href, Base, False, Part);
+        N := LoadDocument(Href, Base, False, Part, '', Strip);
       end;
+      if XInclude then
+        FEvaluator.CheckNoXInclude40(N, 'document()');
       if Count = Length(Found) then
         SetLength(Found, 2 * Count + 8);
       Found[Count] := N;
@@ -5628,7 +5687,7 @@ var
   Found: Boolean;
 begin
   Found := False;
-  if Arg.Count > 0 then
+  if (Arg.Count > 0) and not Evaluator.Sandboxed then
   begin
     Href := Evaluator.ItemString(Arg.Items[0]);
     Base := '';
@@ -7570,7 +7629,7 @@ begin
       Name := Trim8(EvalAvt(Instr, Instr.FormatAvt, Focus));
       { Named belongs to the compiled stylesheet: only its copy goes into
         Props, which the handler below frees }
-      Named := InstrPart(Instr).FindOutput(XsltFormatClark(Name, Instr.ScopePrefixes, Instr.ScopeUris));
+      Named := InstrPart(Instr).FindOutput(XsltFormatClark(Name, Instr.ScopePrefixes, Instr.ScopeUris, FC.Xslt40));
       if Named = nil then
         Fail(Instr, 'XTDE1460', 'no xsl:output named ' + LandrixXmlUtf8ToString(Name));
       { the format's parameter document was applied to Named when it was
@@ -7592,7 +7651,7 @@ begin
         value is constant, such as the string '1bad' in braces (Saxon:
         XTSE0020 when compiling; a literal value is XTSE0020 here too).
         Saxon difference: constant-avt }
-      if not XsltCDataNames(V, Instr.ScopePrefixes, Instr.ScopeUris, Names, Bad) then
+      if not XsltCDataNames(V, Instr.ScopePrefixes, Instr.ScopeUris, FC.Xslt40, Names, Bad) then
         Fail(Instr, 'XTDE0030', 'not a QName (or its prefix is not declared) in cdata-section-elements: "' +
           LandrixXmlUtf8ToString(Bad) + '"');
       Props.AddCDataElements(Names);
@@ -7601,7 +7660,7 @@ begin
     if Instr.SuppressAvt <> nil then
     begin
       V := EvalAvt(Instr, Instr.SuppressAvt, Focus);
-      if not XsltCDataNames(V, Instr.ScopePrefixes, Instr.ScopeUris, Names, Bad) then
+      if not XsltCDataNames(V, Instr.ScopePrefixes, Instr.ScopeUris, FC.Xslt40, Names, Bad) then
         Fail(Instr, 'XTDE0030', 'not a QName (or its prefix is not declared) in suppress-indentation: "' +
           LandrixXmlUtf8ToString(Bad) + '"');
       Props.AddElementNames('suppress-indentation', Names);
@@ -9863,7 +9922,8 @@ var
   B: TTryReceiver;
   Catch: TXsltInstr;
   Uri, Prefix, Local, Description, Module: TLandrixXmlUtf8;
-  Value, SavedCurrent, Number: TLandrixXmlXPathSequence;
+  Value, SavedCurrent, ModuleSeq, Details: TLandrixXmlXPathSequence;
+  Numbers: array[0..1] of TLandrixXmlXPathSequence;
   Line, Column, SavedDepth, SavedNode, K: Integer;
   SavedRule: TXsltRule;
   SavedNext: TXsltInstr;
@@ -9937,13 +9997,13 @@ begin
     FEvaluator.BindOwnValue(Catch.Slot, LandrixXmlXPathQNameItem(Uri, Prefix, Local));
     FEvaluator.BindOwnValue(Catch.Slot + 1, LandrixXmlXPathStringItem(Description));
     FEvaluator.BindOwnValue(Catch.Slot + 2, Value);
-    if Module = '' then
-      FEvaluator.BindOwnValue(Catch.Slot + 3, LandrixXmlXPathEmpty)
-    else
-      FEvaluator.BindOwnValue(Catch.Slot + 3, LandrixXmlXPathStringItem(Module));
+    ModuleSeq := LandrixXmlXPathEmpty;
+    if Module <> '' then
+      ModuleSeq := LandrixXmlXPathStringItem(Module);
+    FEvaluator.BindOwnValue(Catch.Slot + 3, ModuleSeq);
     for K := 0 to 1 do
     begin
-      Number := LandrixXmlXPathEmpty;
+      Numbers[K] := LandrixXmlXPathEmpty;
       if (K = 0) and (Line > 0) or (K = 1) and (Column > 0) then
       begin
         It.Kind := xikInteger;
@@ -9954,11 +10014,22 @@ begin
           It.Bits := Line
         else
           It.Bits := Column;
-        LandrixXmlXPathAppend(Number, It);
+        LandrixXmlXPathAppend(Numbers[K], It);
       end;
-      FEvaluator.BindOwnValue(Catch.Slot + 4 + K, Number);
+      FEvaluator.BindOwnValue(Catch.Slot + 4 + K, Numbers[K]);
     end;
     FEvaluator.BindOwnValue(Catch.Slot + 6, LandrixXmlXPathEmpty);
+    if FC.Xslt40 then
+    begin
+      { err:stack-trace (there is none) and err:map with the values of the
+        others }
+      FEvaluator.BindOwnValue(Catch.Slot + 7, LandrixXmlXPathEmpty);
+      Details := LandrixXmlXPathEmpty;
+      LandrixXmlXPathAppend(Details, FEvaluator.ErrorDetails40([LandrixXmlXPathQNameItem(Uri, Prefix, Local),
+        LandrixXmlXPathStringItem(Description), Value, ModuleSeq, Numbers[0], Numbers[1], LandrixXmlXPathEmpty,
+        LandrixXmlXPathEmpty]));
+      FEvaluator.BindOwnValue(Catch.Slot + 8, Details);
+    end;
   finally
     B.Free;
   end;
@@ -10077,7 +10148,7 @@ begin
   if Instr.NamespaceAvt <> nil then
   begin
     Name := XsltFormatClark(Trim8(EvalAvt(Instr, Instr.NamespaceAvt, Focus)), Instr.ScopePrefixes,
-      Instr.ScopeUris);
+      Instr.ScopeUris, FC.Xslt40);
     if Name <> '' then
     begin
       Uri := '';
@@ -10196,9 +10267,10 @@ end;
   those of the global variables, which have no name here; the functions
   as the compiler prepared them (TCompiler.CompileEvaluate), a
   stylesheet function that is private in the package for
-  fn:function-lookup only. }
+  fn:function-lookup only. Not Trusted: its functions reach no external
+  resource (XSLT 4.0 10.5.1; see TLandrixXmlXPathEvaluator.Sandboxed). }
 function TRun.NewEvalContext(Instr: TXsltInstr; const Base, DefaultNamespace: TLandrixXmlUtf8;
-  const Prefixes, Uris, Names: TLandrixXmlUtf8Array): TLandrixXmlXPathStaticContext;
+  const Prefixes, Uris, Names: TLandrixXmlUtf8Array; Trusted: Boolean): TLandrixXmlXPathStaticContext;
 var
   Ev: TXsltEvaluate;
   Part: TXsltCompiled;
@@ -10224,6 +10296,8 @@ begin
         TCompiler.NewContext) }
       Result.AddNamespace('#ns:' + Prefixes[I], Uris[I]);
     end;
+    if not Trusted then
+      Result.AddNamespace(LandrixXmlXPathSandbox, 'yes');
     if Instr.Part <> nil then
       Result.AddNamespace('#pkg:', LandrixXmlStringToUtf8(IntToStr(Part.PartIndex)));
     for I := 0 to FC.GlobalCount - 1 do
@@ -10259,7 +10333,8 @@ end;
   keeps its code alive by itself. An expression that does not compile
   is not kept. }
 function TRun.EvalTarget(Instr: TXsltInstr; const Key, Text, Base, DefaultNamespace: TLandrixXmlUtf8;
-  const Prefixes, Uris, Names: TLandrixXmlUtf8Array; out Temporary: Boolean): TLandrixXmlXPathExpression;
+  const Prefixes, Uris, Names: TLandrixXmlUtf8Array; Trusted: Boolean;
+  out Temporary: Boolean): TLandrixXmlXPathExpression;
 var
   N, I: Integer;
   Entry: TEvalContext;
@@ -10297,7 +10372,7 @@ begin
     begin
       Entry := TEvalContext.Create;
       try
-        Entry.Context := NewEvalContext(Instr, Base, DefaultNamespace, Prefixes, Uris, Names);
+        Entry.Context := NewEvalContext(Instr, Base, DefaultNamespace, Prefixes, Uris, Names, Trusted);
         FEvalContexts.AddObject(LandrixXmlUtf8ToKey(Key), Entry);
       except
         Entry.Free;
@@ -10305,7 +10380,7 @@ begin
       end;
     end
     else
-      Own := NewEvalContext(Instr, Base, DefaultNamespace, Prefixes, Uris, Names);
+      Own := NewEvalContext(Instr, Base, DefaultNamespace, Prefixes, Uris, Names, Trusted);
     TextKey := '';
     if Entry <> nil then
     begin
@@ -10375,7 +10450,7 @@ procedure TRun.DoEvaluate(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
 var
   Ev: TXsltEvaluate;
   S, Res: TLandrixXmlXPathSequence;
-  Text, Base, DefNs, Key, Name, Uri, V: TLandrixXmlUtf8;
+  Text, Base, DefNs, Key, Name, Uri: TLandrixXmlUtf8;
   Target: TLandrixXmlXPathFocus;
   Sup: TSuppliedArray;
   Names, Prefixes, Uris, Scope: TLandrixXmlUtf8Array;
@@ -10385,8 +10460,20 @@ var
   T: TLandrixXmlXPathTree;
   I, J, K, N, B, E: Integer;
   Expr: TLandrixXmlXPathExpression;
-  Temporary, SavedGroup, SavedMerge, SavedRegex: Boolean;
+  Trusted, Temporary, SavedGroup, SavedMerge, SavedRegex: Boolean;
   SavedOutputUri: TLandrixXmlUtf8;
+
+  { the attribute Name, a boolean }
+  function YesNoAvt(Avt: TXsltAvt; const Name: string): Boolean;
+  var
+    V: TLandrixXmlUtf8;
+  begin
+    V := Trim8(EvalAvt(Instr, Avt, Focus));
+    Result := (V = 'yes') or (V = 'true') or (V = '1');
+    if not Result and (V <> 'no') and (V <> 'false') and (V <> '0') then
+      Fail(Instr, 'XTDE0030', 'xsl:evaluate: ' + Name + ' is yes or no, not "' + LandrixXmlUtf8ToString(V) + '"');
+  end;
+
 begin
   Ev := Instr.Evaluate;
   Sup := nil;
@@ -10530,11 +10617,8 @@ begin
   { schema-aware: there are no schema components but the built-in ones
     either way; only its value is checked }
   if (Ev.SchemaAware <> nil) and not Ev.SchemaAware.IsLiteral then
-  begin
-    V := Trim8(EvalAvt(Instr, Ev.SchemaAware, Focus));
-    if (V <> 'yes') and (V <> 'no') and (V <> 'true') and (V <> 'false') and (V <> '1') and (V <> '0') then
-      Fail(Instr, 'XTDE0030', 'xsl:evaluate: schema-aware is yes or no, not "' + LandrixXmlUtf8ToString(V) + '"');
-  end;
+    YesNoAvt(Ev.SchemaAware, 'schema-aware');
+  Trusted := not FC.Xslt40 or (Ev.Trusted <> nil) and YesNoAvt(Ev.Trusted, 'trusted');
   Key := LandrixXmlStringToUtf8(IntToStr(Ev.Index)) + ' ' + KeyPart(Base);
   if Ev.NamespaceContext <> nil then
   begin
@@ -10542,10 +10626,12 @@ begin
     for I := 0 to Integer(Length(Prefixes)) - 1 do
       Key := Key + KeyPart(Prefixes[I]) + KeyPart(Uris[I]);
   end;
+  if Trusted then
+    Key := Key + 't';
   Key := Key + 'v';
   for I := 0 to N - 1 do
     Key := Key + KeyPart(Names[I]);
-  Expr := EvalTarget(Instr, Key, Text, Base, DefNs, Prefixes, Uris, Names, Temporary);
+  Expr := EvalTarget(Instr, Key, Text, Base, DefNs, Prefixes, Uris, Names, Trusted, Temporary);
   SavedGroup := FGroupActive;
   SavedMerge := FMergeActive;
   SavedRegex := FRegexActive;
@@ -11397,7 +11483,7 @@ begin
   { the encoding is one string (also when the URI is empty) }
   Given := (Kind = XfnUnparsedText2) or (Kind = XfnUnparsedTextAvailable2) or (Kind = XfnUnparsedTextLines2);
   Encoding := '';
-  if Given then
+  if Given and not FC.Xslt40 then
     Encoding := FEvaluator.ItemString(FEvaluator.ConvertSequence(OtherArg, FStringType, Name).Items[0]);
   if HrefArg.Count = 0 then
   begin
@@ -11413,7 +11499,9 @@ begin
   if not LandrixXmlXPathTextUriOk(Href) or not TextResource(Href, Base, Raw) then
     Error := 'FOUT1170';
   Text := '';
-  if Error = '' then
+  if (Error = '') and Given and FC.Xslt40 then
+    Error := FEvaluator.DecodeText40(Raw, OtherArg, Kind = XfnUnparsedTextLines2, Available, Name, Text)
+  else if Error = '' then
     Error := LandrixXmlXPathDecodeText(Raw, Encoding, Given, Json, Text, Available);
   Raw := '';
   if Available then

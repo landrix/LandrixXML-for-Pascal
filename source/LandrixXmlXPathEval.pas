@@ -141,6 +141,10 @@ uses
   {$WARN 6058 OFF}
 {$ENDIF}
 
+const
+  { see TLandrixXmlXPathEvaluator.Sandboxed }
+  LandrixXmlXPathSandbox = '#sandbox:';
+
 type
   { The value an item refers to (the digits of an xs:decimal or of an
     xs:integer beyond Int64, a date). It never changes once made, so
@@ -208,6 +212,15 @@ type
   { what a function item of a volatile host function keeps of the dynamic
     context of the host (HostContext when it is called), nil for nothing }
   TLandrixXmlXPathHostCapture = function(Def: TLandrixXmlXPathFunctionDef): ILandrixXmlXPathValue of object;
+  { the option strip-space of fn:doc and the XSLT function document() }
+  TLandrixXmlXPathStripSpace = (xspConditional, xspAll, xspNone);
+  { the bytes of the text resource Href, relative to Base; False if there
+    is none }
+  TLandrixXmlXPathHostText = function(const Href, Base: TLandrixXmlUtf8; out Bytes: TLandrixXmlUtf8): Boolean of object;
+  { the document node of Href, relative to Base; if there is none, -1 with
+    Available, else an error }
+  TLandrixXmlXPathHostDocument = function(const Href, Base: TLandrixXmlUtf8; Strip: TLandrixXmlXPathStripSpace;
+    Available: Boolean): Integer of object;
 
   TLandrixXmlXPathSlotState = (xssUnbound, xssValue, xssLazy, xssEvaluating, xssError);
 
@@ -623,6 +636,8 @@ type
     FDynamicHostCall: Boolean;
     FOnHostCapture: TLandrixXmlXPathHostCapture;
     FHostContext: ILandrixXmlXPathValue;
+    FOnHostText: TLandrixXmlXPathHostText;
+    FOnHostDocument: TLandrixXmlXPathHostDocument;
     { the body of an inline function is being evaluated (up to a user or
       host function it calls); a host function called from there }
     FInlineBody: Boolean;
@@ -934,10 +949,13 @@ type
     function SerializeNodeText40(Node: Integer; const Method: TLandrixXmlUtf8; AProps: TObject): TLandrixXmlUtf8;
     function OptionFlag40(const Field: TLandrixXmlXPathSequence; const Name: string): Boolean;
     procedure ReadParseOptions40(const Options: TLandrixXmlXPathSequence; Id: TLandrixXmlXPathFunctionId;
-      const Name: string; out Base: TLandrixXmlUtf8; out Strip, Trust, XInclude: Boolean; out Failure: string);
+      const Name: string; out Base: TLandrixXmlUtf8; out Strip: TLandrixXmlXPathStripSpace;
+      out Trust, XInclude: Boolean; out Failure: string);
     function StrippedDocument40(Node: Integer; const Uri: TLandrixXmlUtf8): Integer;
     function ParseXml40(const Value: TLandrixXmlXPathItem; const Options: TLandrixXmlXPathSequence;
       Id: TLandrixXmlXPathFunctionId; const Name: string): Integer;
+    procedure TextOptions40(const Second: TLandrixXmlXPathSequence; Lines: Boolean; const Name: string;
+      out Encoding: TLandrixXmlUtf8; out Given, Newlines, Fallback: Boolean);
     function CallText40(Id: TLandrixXmlXPathFunctionId; const Source, Second: TLandrixXmlXPathSequence;
       const Name: string): TLandrixXmlXPathSequence;
     function UnparsedBinary40(const Source: TLandrixXmlXPathSequence; const Name: string): TLandrixXmlXPathSequence;
@@ -1079,7 +1097,8 @@ type
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { text resources and JSON (LandrixXmlXPathJson.inc) }
     function TextResource(const Uri: TLandrixXmlUtf8): Integer;
-    function ReadText(const Href, Encoding: TLandrixXmlUtf8; HasEncoding, Json, CheckOnly: Boolean;
+    function ResourceBytes(const Source: TLandrixXmlUtf8; out Bytes, Encoding: TLandrixXmlUtf8): Boolean;
+    function ReadText(const Source, Encoding: TLandrixXmlUtf8; HasEncoding, Json, CheckOnly: Boolean;
       out Text: TLandrixXmlUtf8; Fallback: Boolean = False): string;
     function CallTextFunction(Id: TLandrixXmlXPathFunctionId;
       const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -1398,6 +1417,31 @@ type
       called has kept }
     property OnHostCapture: TLandrixXmlXPathHostCapture read FOnHostCapture write FOnHostCapture;
     property HostContext: ILandrixXmlXPathValue read FHostContext write FHostContext;
+    { also for the XSLT units: where fn:csv-doc, fn:unparsed-binary and
+      fn:doc with options of XPath 4.0 find their resources instead of in
+      AddTextResource and AddDocument }
+    property OnHostText: TLandrixXmlXPathHostText read FOnHostText write FOnHostText;
+    property OnHostDocument: TLandrixXmlXPathHostDocument read FOnHostDocument write FOnHostDocument;
+    { the expression that calls a host function (or made the function item
+      called) is not trusted: its functions reach no external resource
+      (the static context has LandrixXmlXPathSandbox as a namespace
+      prefix) }
+    function Sandboxed: Boolean;
+    { the options of document() in XSLT 4.0, Options one map or empty: the
+      base URI ('' if not given), strip-space and xinclude; an error for
+      what the library does not have }
+    procedure DocumentOptions40(const Options: TLandrixXmlXPathSequence; out Base: TLandrixXmlUtf8;
+      out Strip: TLandrixXmlXPathStripSpace; out XInclude: Boolean);
+    { Bytes as fn:unparsed-text (Lines: fn:unparsed-text-lines) of XPath 4.0
+      decodes them with its second argument Second, an encoding or options:
+      '' or the error code; CheckOnly: only that }
+    function DecodeText40(const Bytes: TLandrixXmlUtf8; const Second: TLandrixXmlXPathSequence;
+      Lines, CheckOnly: Boolean; const Name: string; out Text: TLandrixXmlUtf8): string;
+    { FODC0013 if the document Node has an element xi:include }
+    procedure CheckNoXInclude40(Node: Integer; const Name: string);
+    { an fn:error-details-record of these values, in the order of its
+      fields }
+    function ErrorDetails40(const Values: array of TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     { the text two numbers share exactly if they are equal in XPath 4.0,
       by their exact values; for the XSLT units }
     function ExactNumberKey(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
@@ -1473,6 +1517,9 @@ function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType)
   documented API yet. }
 function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;
   out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
+{ For the XSLT units: a copy of the document Source without its text nodes
+  of white space only, but those in the scope of xml:space="preserve" }
+function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
 { The name of the function item Item as messages give it (name#arity, or
   function#arity for an anonymous one; map(*) or array(*) for a map or
   an array); for the XSLT units, not part of the documented API yet. }
@@ -11432,8 +11479,10 @@ var
   Base: TLandrixXmlUtf8;
 begin
   { the static context of the reference: its namespaces, its functions
-    (function-lookup), its base URI }
-  if (Id = xfnXsQName) or (Id = xfnParseQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) then
+    (function-lookup), its base URI, that it is not trusted, for a document
+    of an XSLT host also its package (which strips white space) }
+  if (Id = xfnXsQName) or (Id = xfnParseQName) or (Id = xfnFunctionLookup) or (Arity >= MaxCachedArity) or
+    Assigned(FOnHostDocument) and ((Id = xfnDoc) or (Id = xfnDocAvailable)) or Sandboxed then
   begin
     Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, FExpr.IgnoreCase, Ref);
     Exit;
@@ -11844,6 +11893,11 @@ end;
 {$I LandrixXmlXPathCoerce.inc}
 
 {$I LandrixXmlXPathFunctions40f.inc}
+
+function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
+begin
+  Result := StrippedTree40(Source);
+end;
 
 function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin

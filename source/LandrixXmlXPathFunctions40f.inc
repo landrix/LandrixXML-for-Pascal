@@ -8,7 +8,7 @@
   XPath 4.0 (profile xppXPath40 only; F&O 4.0, draft of 16 December 2026,
   section 17.5) and the method csv of fn:serialize (Serialization 4.0,
   section 10). fn:csv-doc reads a text resource the host has added
-  (AddTextResource), nothing else is opened. }
+  (AddTextResource; in XSLT one of the resolver), nothing else is opened. }
 
 { --- reading CSV ------------------------------------------------------------- }
 
@@ -454,7 +454,7 @@ begin
   if Id = xfnCsvDoc then
   begin
     Href := HrefAgainst(Text, FExpr.BaseUri);
-    Code := ReadText(Href, '', False, False, False, Text, False);
+    Code := ReadText(Args[0].Items[0].Text, '', False, False, False, Text, False);
     if Code <> '' then
       FailText(Code, Name, Href);
   end;

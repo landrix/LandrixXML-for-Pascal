@@ -86,8 +86,7 @@ function XPathFormatDateTime(const Value: TLandrixXmlUtf8; Kind: TXPathDateKind;
 { format-number() (XSLT 2.0 16.4) as Saxon HE formats: Value is 'NaN',
   'INF', '-INF' or the lexical form of an xs:decimal, xs:integer or
   xs:double (its shortest decimal form, so a double is rounded as Saxon
-  rounds it: half to even on those digits). Picture errors are FODF1310 (as Saxon);
-  a zero digit other than 0 is not supported. }
+  rounds it: half to even on those digits). Picture errors are FODF1310 (as Saxon). }
 function XPathFormatNumber(const Value: TLandrixXmlUtf8; const Picture: TLandrixXmlUtf8;
   DF: TXPathDecimalFormat; Scaled: Boolean): TLandrixXmlUtf8;
 { 100 or 1000 if the sub-picture for the sign (Negative) has a percent or
@@ -2306,17 +2305,53 @@ begin
     Result := Marker;
 end;
 
+{ the ASCII digits S as digits of the family of the zero digit }
+function OwnDigits(DF: TXPathDecimalFormat; const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  Points: TLandrixXmlCodePoints;
+  I, Zero: Integer;
+begin
+  Points := nil;
+  if DF.ZeroDigit = '0' then
+  begin
+    Result := S;
+    Exit;
+  end;
+  Points := LandrixXmlUtf8ToCodePoints(DF.ZeroDigit);
+  Zero := Points[0];
+  Points := nil;
+  SetLength(Points, Length(S));
+  for I := 1 to Length(S) do
+    Points[I - 1] := Zero + Ord(S[I]) - Ord('0');
+  Result := LandrixXmlCodePointsToUtf8(Points, 0, Length(S));
+end;
+
 function ParseSubPicture(const P: TLandrixXmlUtf8Array; First, Last: Integer; DF: TXPathDecimalFormat;
   const Picture: TLandrixXmlUtf8): TSubPicture;
 var
   I, A, Z, Point, Digits, ExpAt: Integer;
   C: TLandrixXmlUtf8;
   AfterZero: Boolean;
+  Zero: Integer;
+
+  { a digit of the family of the zero digit }
+  function IsDigit(const X: TLandrixXmlUtf8): Boolean;
+  var
+    Points: TLandrixXmlCodePoints;
+  begin
+    Points := nil;
+    if Zero = Ord('0') then
+      Result := (Length(X) = 1) and (X[1] in ['0'..'9'])
+    else
+    begin
+      Points := LandrixXmlUtf8ToCodePoints(X);
+      Result := (Points[0] >= Zero) and (Points[0] <= Zero + 9);
+    end;
+  end;
 
   function Active(const X: TLandrixXmlUtf8): Boolean;
   begin
-    Result := (X = DF.DecimalSeparator) or (X = DF.GroupingSeparator) or (X = DF.Digit) or
-      ((Length(X) = 1) and (X[1] in ['0'..'9']));
+    Result := (X = DF.DecimalSeparator) or (X = DF.GroupingSeparator) or (X = DF.Digit) or IsDigit(X);
   end;
 
   { a character of the prefix or suffix as the result has it }
@@ -2341,6 +2376,9 @@ begin
   Result.FracGroups := nil;
   Result.Percent := False;
   Result.PerMille := False;
+  Zero := Ord('0');
+  if DF.ZeroDigit <> '0' then
+    Zero := LandrixXmlUtf8ToCodePoints(DF.ZeroDigit)[0];
   A := First;
   while (A <= Last) and not Active(P[A]) do
     Inc(A);
@@ -2374,7 +2412,7 @@ begin
   if ExpAt >= 0 then
   begin
     for I := ExpAt + 1 to Z do
-      if (Length(P[I]) <> 1) or not (P[I][1] in ['0'..'9']) then
+      if not IsDigit(P[I]) then
         PictureError(Picture, 'has another character than a digit in the exponent');
     { Saxon takes a percent sign before the digits, not after them }
     for I := Z + 1 to Last do
@@ -2399,7 +2437,7 @@ begin
     Point := Z + 1;
   Digits := 0;
   for I := A to Z do
-    if (P[I] = DF.Digit) or (Length(P[I]) = 1) and (P[I][1] in ['0'..'9']) then
+    if (P[I] = DF.Digit) or IsDigit(P[I]) then
       Inc(Digits);
   if Digits = 0 then
     PictureError(Picture, 'has no digit');
@@ -2484,15 +2522,17 @@ end;
 { the integer digits with grouping separators; Signs: the digit signs of
   the integer part of the picture }
 function Group(const Digits: TLandrixXmlUtf8; const Positions: array of Integer; Signs: Integer;
-  const Sep: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  DF: TXPathDecimalFormat): TLandrixXmlUtf8;
 var
+  Sep: TLandrixXmlUtf8;
   I, K, N, Every: Integer;
   Regular, Insert: Boolean;
 begin
-  Result := Digits;
+  Result := OwnDigits(DF, Digits);
   N := Integer(Length(Positions));
   if N = 0 then
     Exit;
+  Sep := Shown(DF, 1, DF.GroupingSeparator);
   { regular: the positions are n, 2n, 3n, ... with none of them missing in
     the picture ('0000,000' is not regular; F&O 3.1 4.7.4), then repeated }
   Every := Positions[0];
@@ -2530,7 +2570,7 @@ begin
     end;
     if Insert then
       Result := Sep + Result;
-    Result := Copy(Digits, I, 1) + Result;
+    Result := OwnDigits(DF, Copy(Digits, I, 1)) + Result;
   end;
 end;
 
@@ -2542,8 +2582,6 @@ var
   I, Sep: Integer;
   Other: TSubPicture;
 begin
-  if DF.ZeroDigit <> '0' then
-    raise ELandrixXmlError.CreateCode(xecUnsupported, 'format-number(): a zero digit other than 0 is not supported');
   P := Chars(Picture);
   Sep := -1;
   for I := 0 to Integer(Length(P)) - 1 do
@@ -2648,8 +2686,8 @@ begin
     IntPart := '0' + IntPart;
   while Length(FracPart) < Sub.MinFrac do
     FracPart := FracPart + '0';
-  IntPart := Group(IntPart, Sub.IntGroups, Sub.IntSigns, Shown(DF, 1, DF.GroupingSeparator));
-  Frac := FracPart;
+  IntPart := Group(IntPart, Sub.IntGroups, Sub.IntSigns, DF);
+  Frac := OwnDigits(DF, FracPart);
   { Saxon difference: fraction-grouping. The positions count from the
     decimal separator (F&O 3.1, 4.7), whatever the integer part has }
   if Length(Sub.FracGroups) > 0 then
@@ -2660,7 +2698,7 @@ begin
       for Sep := 0 to Integer(High(Sub.FracGroups)) do
         if (Sub.FracGroups[Sep] = I - 1) and (I > 1) then
           Frac := Frac + Shown(DF, 1, DF.GroupingSeparator);
-      Frac := Frac + Copy(FracPart, I, 1);
+      Frac := Frac + OwnDigits(DF, Copy(FracPart, I, 1));
     end;
   end;
   Result := Sub.Prefix + IntPart;
@@ -2668,7 +2706,7 @@ begin
     Result := Result + Shown(DF, 0, DF.DecimalSeparator) + Frac;
   if Sub.MinExp > 0 then
   begin
-    ExpDigits := Pad(LandrixXmlStringToUtf8(IntToStr(Abs(Exponent))), Sub.MinExp, '0', True);
+    ExpDigits := OwnDigits(DF, Pad(LandrixXmlStringToUtf8(IntToStr(Abs(Exponent))), Sub.MinExp, '0', True));
     if Exponent < 0 then
       ExpDigits := DF.ExponentMinus + ExpDigits;
     Result := Result + Shown(DF, 10, DF.ExponentSeparator) + ExpDigits;

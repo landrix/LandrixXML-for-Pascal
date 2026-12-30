@@ -442,20 +442,25 @@ end;
   is a request that may be ignored; stable: the same document is given in
   any case. }
 procedure TLandrixXmlXPathEvaluator.ReadParseOptions40(const Options: TLandrixXmlXPathSequence;
-  Id: TLandrixXmlXPathFunctionId; const Name: string; out Base: TLandrixXmlUtf8; out Strip, Trust,
-  XInclude: Boolean; out Failure: string);
+  Id: TLandrixXmlXPathFunctionId; const Name: string; out Base: TLandrixXmlUtf8;
+  out Strip: TLandrixXmlXPathStripSpace; out Trust, XInclude: Boolean; out Failure: string);
 const
   Parse: array[0..7] of string = ('!strip-space', '!retain-location', '!base-uri', '!trust-external',
     '!dtd-validation', '!xinclude', '!xsd-validation', '!use-xsi-schema-location');
   Fragment: array[0..2] of string = ('!strip-space', '!retain-location', '!base-uri');
   Doc: array[0..7] of string = ('!strip-space', '!retain-location', '!stable', '!trust-external',
     '!dtd-validation', '!xinclude', '!xsd-validation', '!use-xsi-schema-location');
+  { document() of XSLT }
+  Document: array[0..9] of string = ('!strip-space', '!retain-location', '!stable', '!trust-external',
+    '!dtd-validation', '!xinclude', '!xsd-validation', '!use-xsi-schema-location', '!base-uri', '!schema');
 var
   Fields: TLandrixXmlXPathSequences;
   S: TLandrixXmlUtf8;
 begin
   Base := FExpr.BaseUri;
-  Strip := False;
+  if Id = xfnDocument then
+    Base := '';
+  Strip := xspConditional;
   Trust := False;
   XInclude := False;
   Failure := '';
@@ -465,11 +470,19 @@ begin
     ReadRecord40(Options.Items[0], Fragment, Name, Fields)
   else if Id = xfnParseXml then
     ReadRecord40(Options.Items[0], Parse, Name, Fields)
+  else if Id = xfnDocument then
+    ReadRecord40(Options.Items[0], Document, Name, Fields)
   else
     ReadRecord40(Options.Items[0], Doc, Name, Fields);
-  Strip := OptionText40(Fields[0], ['conditional', 'all', 'none'], 'strip-space', Name) = 'all';
+  S := OptionText40(Fields[0], ['conditional', 'all', 'none'], 'strip-space', Name);
+  if S = 'all' then
+    Strip := xspAll
+  else if S = 'none' then
+    Strip := xspNone;
   OptionFlag40(Fields[1], Name);
-  if (Id = xfnDoc) or (Id = xfnDocAvailable) then
+  if (Id = xfnDocument) and (Fields[8].Count > 0) then
+    Base := HrefAgainst(ConvertTo(Fields[8], ParsedType('xs:anyURI'), Name, False).Items[0].Text, FExpr.BaseUri);
+  if (Id = xfnDoc) or (Id = xfnDocAvailable) or (Id = xfnDocument) then
     OptionFlag40(Fields[2], Name)
   else if Fields[2].Count > 0 then
     Base := HrefAgainst(ConvertTo(Fields[2], ParsedType('xs:anyURI'), Name, False).Items[0].Text, Base);
@@ -594,6 +607,25 @@ begin
     Result.Free;
     raise;
   end;
+end;
+
+procedure TLandrixXmlXPathEvaluator.DocumentOptions40(const Options: TLandrixXmlXPathSequence;
+  out Base: TLandrixXmlUtf8; out Strip: TLandrixXmlXPathStripSpace; out XInclude: Boolean);
+var
+  Trust: Boolean;
+  Code: string;
+begin
+  ReadParseOptions40(Options, xfnDocument, 'document()', Base, Strip, Trust, XInclude, Code);
+  if Code <> '' then
+    FailOption40(Code, 'document()');
+end;
+
+procedure TLandrixXmlXPathEvaluator.CheckNoXInclude40(Node: Integer; const Name: string);
+var
+  Base: Integer;
+begin
+  if HasXInclude(TreeOf(Node, Base)) then
+    Fail('FODC0013', Name + ': there is no XInclude processing');
 end;
 
 { The document node of StrippedTree40 of the document Node, whose URI is
@@ -815,13 +847,16 @@ function TLandrixXmlXPathEvaluator.ParseXml40(const Value: TLandrixXmlXPathItem;
   const Options: TLandrixXmlXPathSequence; Id: TLandrixXmlXPathFunctionId; const Name: string): Integer;
 var
   S, Base: TLandrixXmlUtf8;
-  Strip, Trust, XInclude, Bytes: Boolean;
+  Trust, XInclude, Bytes: Boolean;
+  Strip: TLandrixXmlXPathStripSpace;
   Code: string;
   Parsed, Tree: TLandrixXmlXPathTree;
 begin
   ReadParseOptions40(Options, Id, Name, Base, Strip, Trust, XInclude, Code);
   if Code <> '' then
     FailOption40(Code, Name);
+  if Trust and Sandboxed then
+    Fail('FODC0016', Name + ': the option trust-external in an expression that is not trusted');
   Bytes := Value.Kind in [xikHexBinary, xikBase64Binary];
   if Bytes then
     S := HexOctets(BinaryHex(Value))
@@ -847,7 +882,7 @@ begin
   finally
     Parsed.Free;
   end;
-  if Strip then
+  if Strip = xspAll then
   begin
     Parsed := Tree;
     try
@@ -881,26 +916,21 @@ begin
   SetLength(Result, W);
 end;
 
-{ The fn:unparsed-text functions of XPath 4.0: Href as in XPath 3.1, Second
-  an encoding or a map of options: encoding, normalize-newlines (not of
-  fn:unparsed-text-lines) and fallback (what cannot be decoded or is no
-  XML character is U+FFFD) }
-function TLandrixXmlXPathEvaluator.CallText40(Id: TLandrixXmlXPathFunctionId;
-  const Source, Second: TLandrixXmlXPathSequence; const Name: string): TLandrixXmlXPathSequence;
+{ The second argument of the fn:unparsed-text functions of XPath 4.0, an
+  encoding or a map of options: encoding (Given if there is one),
+  normalize-newlines (not of fn:unparsed-text-lines: Lines) and fallback
+  (what cannot be decoded or is no XML character is U+FFFD) }
+procedure TLandrixXmlXPathEvaluator.TextOptions40(const Second: TLandrixXmlXPathSequence; Lines: Boolean;
+  const Name: string; out Encoding: TLandrixXmlUtf8; out Given, Newlines, Fallback: Boolean);
 var
   Fields: TLandrixXmlXPathSequences;
   V: TLandrixXmlXPathSequence;
-  Href, Text, Encoding: TLandrixXmlUtf8;
-  Newlines, Fallback, Given: Boolean;
-  Code: string;
 begin
-  Result := LandrixXmlXPathEmpty;
-  V := LandrixXmlXPathEmpty;
   Newlines := False;
   Fallback := False;
   if (Second.Count = 1) and (Second.Items[0].Kind = xikMap) then
   begin
-    if Id = xfnUnparsedTextLines then
+    if Lines then
       ReadRecord40(Second.Items[0], ['encoding', '!fallback'], Name, Fields)
     else
     begin
@@ -916,6 +946,32 @@ begin
   Encoding := '';
   if Given then
     Encoding := V.Items[0].Text;
+end;
+
+function TLandrixXmlXPathEvaluator.DecodeText40(const Bytes: TLandrixXmlUtf8;
+  const Second: TLandrixXmlXPathSequence; Lines, CheckOnly: Boolean; const Name: string;
+  out Text: TLandrixXmlUtf8): string;
+var
+  Encoding: TLandrixXmlUtf8;
+  Given, Newlines, Fallback: Boolean;
+begin
+  TextOptions40(Second, Lines, Name, Encoding, Given, Newlines, Fallback);
+  Result := DecodeText(Bytes, Encoding, Given, False, Fallback, Text, CheckOnly);
+  if Newlines and (Result = '') and not CheckOnly then
+    Text := UnixLines(Text);
+end;
+
+{ The fn:unparsed-text functions of XPath 4.0: Href as in XPath 3.1, Second
+  as TextOptions40 reads it }
+function TLandrixXmlXPathEvaluator.CallText40(Id: TLandrixXmlXPathFunctionId;
+  const Source, Second: TLandrixXmlXPathSequence; const Name: string): TLandrixXmlXPathSequence;
+var
+  Href, Text, Encoding: TLandrixXmlUtf8;
+  Newlines, Fallback, Given: Boolean;
+  Code: string;
+begin
+  Result := LandrixXmlXPathEmpty;
+  TextOptions40(Second, Id = xfnUnparsedTextLines, Name, Encoding, Given, Newlines, Fallback);
   if Source.Count = 0 then
   begin
     if Id = xfnUnparsedTextAvailable then
@@ -923,7 +979,7 @@ begin
     Exit;
   end;
   Href := HrefAgainst(Source.Items[0].Text, FExpr.BaseUri);
-  Code := ReadText(Href, Encoding, Given, False, Id = xfnUnparsedTextAvailable, Text, Fallback);
+  Code := ReadText(Source.Items[0].Text, Encoding, Given, False, Id = xfnUnparsedTextAvailable, Text, Fallback);
   if Id = xfnUnparsedTextAvailable then
     Result := BooleanSeq(Code = '')
   else if Code <> '' then
@@ -942,26 +998,23 @@ end;
 function TLandrixXmlXPathEvaluator.UnparsedBinary40(const Source: TLandrixXmlXPathSequence;
   const Name: string): TLandrixXmlXPathSequence;
 var
-  Href, Hex: TLandrixXmlUtf8;
-  I, K: Integer;
+  Bytes, Encoding, Hex: TLandrixXmlUtf8;
+  K: Integer;
 begin
   Result := LandrixXmlXPathEmpty;
   if Source.Count = 0 then
     Exit;
-  Href := HrefAgainst(Source.Items[0].Text, FExpr.BaseUri);
-  I := -1;
-  if LandrixXmlXPathTextUriOk(Href) then
-    I := TextResource(Href);
-  if I < 0 then
-    Fail('FOUT1170', Name + ': the resource ''' + LandrixXmlEscapeForMessage(Href, 60) + ''' is not available');
-  if Length(FTextBytes[I]) > MaxInt div 2 then
+  if not ResourceBytes(Source.Items[0].Text, Bytes, Encoding) then
+    Fail('FOUT1170', Name + ': the resource ''' + LandrixXmlEscapeForMessage(HrefAgainst(Source.Items[0].Text,
+      FExpr.BaseUri), 60) + ''' is not available');
+  if Length(Bytes) > MaxInt div 2 then
     raise ELandrixXmlXPathError.CreateXPathAt(xecLimit, 'FOER0000', Name + ': the resource is larger than 1 GB', 0, 0);
   Hex := '';
-  SetLength(Hex, 2 * Length(FTextBytes[I]));
-  for K := 1 to Length(FTextBytes[I]) do
+  SetLength(Hex, 2 * Length(Bytes));
+  for K := 1 to Length(Bytes) do
   begin
-    Hex[2 * K - 1] := HexDigitChars[Ord(FTextBytes[I][K]) shr 4 + 1];
-    Hex[2 * K] := HexDigitChars[Ord(FTextBytes[I][K]) and 15 + 1];
+    Hex[2 * K - 1] := HexDigitChars[Ord(Bytes[K]) shr 4 + 1];
+    Hex[2 * K] := HexDigitChars[Ord(Bytes[K]) and 15 + 1];
   end;
   Result := SingleSeq(StringItem(xikBase64Binary, HexToBase64(Hex)));
 end;

@@ -154,15 +154,18 @@ function XsltElementTableError: string;
 
 { The Clark name of the format of xsl:result-document: a QName with the
   given namespaces (no default namespace) or an EQName (Q, the URI in braces, the local name; as
-  Saxon accepts it); '' if it is neither or the prefix is not declared. }
-function XsltFormatClark(const Name: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array): TLandrixXmlUtf8;
+  Saxon accepts it; Prefixed: in XSLT 4.0 with a prefix after the URI, too);
+  '' if it is neither or the prefix is not declared. }
+function XsltFormatClark(const Name: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array;
+  Prefixed: Boolean = False): TLandrixXmlUtf8;
 
 { The Clark names (separated by spaces) of a cdata-section-elements value:
   QNames separated by white space (an unprefixed one in the default
   namespace of Prefixes and Uris) or EQNames. False, with Bad the first
-  one, if a name is neither or its prefix is not declared. }
+  one, if a name is neither or its prefix is not declared. Prefixed: see
+  XsltFormatClark }
 function XsltCDataNames(const Value: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array;
-  out Names, Bad: TLandrixXmlUtf8): Boolean;
+  Prefixed: Boolean; out Names, Bad: TLandrixXmlUtf8): Boolean;
 
 { XPathOutputPropertyStatus for the output definitions of XSLT
   (xsl:output, xsl:result-document): also the XSLT 3.0 methods json and
@@ -336,6 +339,8 @@ type
     NamespaceContext: TLandrixXmlXPathExpression;
     BaseUri: TXsltAvt;
     SchemaAware: TXsltAvt;
+    { XSLT 4.0; nil: no }
+    Trusted: TXsltAvt;
     DefaultNamespace: TLandrixXmlUtf8;
     { the default collation is html-ascii-case-insensitive }
     IgnoreCase: Boolean;
@@ -1447,8 +1452,8 @@ const
       Attributes: ' '),
     (Name: 'package'; Kinds: [xekRoot]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' id name package-version input-type-annotations declared-modes '),
-    (Name: 'package-location'; Kinds: []; Since: 40; Last: 0; Implemented: False;
-      Attributes: ''),
+    (Name: 'package-location'; Kinds: []; Since: 40; Last: 0; Implemented: True;
+      Attributes: ' href path-in-archive archive-type is-priority format '),
     (Name: 'param'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name select as required tunnel static '),
     (Name: 'perform-sort'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
@@ -1506,9 +1511,10 @@ type
 
 const
   { the attributes XSLT 4.0 adds to the elements of XSLT 3.0 }
-  XsltAttributes40: array[0..16] of TXsltAttributes40 = (
+  XsltAttributes40: array[0..17] of TXsltAttributes40 = (
     (Element: xelAnalyzeString; Attributes: 'compiled-regex '),
     (Element: xelApplyTemplates; Attributes: 'separator '),
+    (Element: xelEvaluate; Attributes: 'trusted '),
     (Element: xelForEach; Attributes: 'separator '),
     (Element: xelForEachGroup; Attributes: 'split-when merge-when '),
     (Element: xelIf; Attributes: 'then else '),
@@ -2411,6 +2417,9 @@ type
       uses), those being read (XTSE3005) and their declarations so far
       (the limit) }
     FLibrary: TLandrixXmlXsltPackageLibrary;
+    { the packages xsl:package-location elements have led to; their index
+      as a library package follows those of the library }
+    FLocatedNames, FLocatedVersions, FLocatedUris, FLocatedContents: TLandrixXmlUtf8Array;
     FInstances: TObjectList;
     FReading: TList;
     FComponentCount: Integer;
@@ -2499,6 +2508,10 @@ type
     procedure ReadPackage(Tree: TLandrixXmlXPathTree; const BaseUri: TLandrixXmlUtf8);
     procedure ReadUses;
     function FindLibraryPackage(D: TDecl; const Name, Range: TLandrixXmlUtf8): Integer;
+    procedure CheckPackageLocation(M: TModule; E: Integer);
+    function LocatePackage(D: TDecl; E: Integer; const Name, Range: TLandrixXmlUtf8): Integer;
+    function LibraryCount: Integer;
+    function PackageName(LibIndex: Integer): TLandrixXmlUtf8;
     function Instantiate(LibIndex: Integer; const OverrideKey: TLandrixXmlUtf8; D: TDecl;
       Direct, Forwarded: TList): TCompiler;
     procedure CheckOverrideContent(M: TModule; E: Integer);
@@ -3396,6 +3409,18 @@ end;
 
 function IsNCName8(const S: TLandrixXmlUtf8): Boolean; forward;
 
+{ XPath 4.0: the name after the namespace URI in braces may have a prefix,
+  which means nothing here; not in no namespace }
+function WithoutPrefix(const Uri, Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  Result := Name;
+  I := Pos8(':', Name);
+  if (I > 0) and (Trim8(Uri) <> '') and IsNCName8(Copy(Name, 1, I - 1)) then
+    Result := Copy(Name, I + 1, MaxInt);
+end;
+
 function TCompiler.QNameToClark(M: TModule; E: Integer; const QName: TLandrixXmlUtf8;
   UseDefault: Boolean): TLandrixXmlUtf8;
 var
@@ -3411,6 +3436,8 @@ begin
     I := Pos8('}', Q);
     Local := Copy(Q, I + 1, Length(Q) - I);
     Uri := Copy(Q, 3, I - 3);
+    if FXslt40 then
+      Local := WithoutPrefix(Uri, Local);
     if (I = 0) or (Pos8('{', Uri) > 0) or not IsNCName8(Local) then
       Fail(M, E, 'XTSE0020', 'not an EQName: "' + LandrixXmlUtf8ToString(QName) + '"');
     Result := XsltClarkOf(Collapse8(Uri), Local);
@@ -3755,6 +3782,12 @@ begin
           end;
     end;
     N := M.Tree.Parent[N];
+  end;
+  { XSLT 4.0 3.7: a simplified stylesheet needs none }
+  if M.Simplified and M.Xslt40 then
+  begin
+    Value := '4.0';
+    Result := True;
   end;
 end;
 
@@ -5361,17 +5394,20 @@ end;
   an undeclared prefix, XTSE0080 for a reserved namespace }
 function TCompiler.ModeName(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
-  V, Uri: TLandrixXmlUtf8;
+  V, Uri, Local: TLandrixXmlUtf8;
   K: Integer;
 begin
   V := Trim8(Value);
   if Copy(V, 1, 2) = 'Q{' then
   begin
     K := Pos8('}', V);
-    if (K = 0) or not IsNCName8(Copy(V, K + 1, MaxInt)) or (Pos8('{', Copy(V, 3, K - 3)) > 0) then
+    Local := Copy(V, K + 1, MaxInt);
+    if FXslt40 and (K > 0) then
+      Local := WithoutPrefix(Copy(V, 3, K - 3), Local);
+    if (K = 0) or not IsNCName8(Local) or (Pos8('{', Copy(V, 3, K - 3)) > 0) then
       Fail(M, E, 'XTSE0020', 'not a mode name: "' + LandrixXmlUtf8ToString(Value) + '"');
     Uri := Collapse8(Copy(V, 3, K - 3));
-    Result := XsltClarkOf(Uri, Copy(V, K + 1, MaxInt));
+    Result := XsltClarkOf(Uri, Local);
   end
   else
   begin
@@ -5893,10 +5929,12 @@ begin
         if Copy(Arg, 1, 2) = 'Q{' then
         begin
           H := Pos8('}', Arg);
-          if (H = 0) or (Pos8('{', Copy(Arg, 3, H - 3)) > 0) or not IsNCName8(Copy(Arg, H + 1, MaxInt)) then
-            Bad('"' + LandrixXmlUtf8ToString(N) + '" is no name test');
           Uri := Collapse8(Copy(Arg, 3, H - 3));
           Arg := Copy(Arg, H + 1, MaxInt);
+          if FXslt40 then
+            Arg := WithoutPrefix(Uri, Arg);
+          if (H = 0) or (Pos8('{', Uri) > 0) or not IsNCName8(Arg) then
+            Bad('"' + LandrixXmlUtf8ToString(N) + '" is no name test');
         end
         else
         begin
@@ -6631,7 +6669,8 @@ begin
 end;
 
 { expand-text in force for the content of element E: the nearest
-  [xsl:]expand-text of E and its ancestors in the module (default no) }
+  [xsl:]expand-text of E and its ancestors in the module (default no, but
+  in a simplified stylesheet of XSLT 4.0) }
 function TCompiler.ExpandText(M: TModule; E: Integer): Boolean;
 var
   A: Integer;
@@ -6655,6 +6694,9 @@ begin
     end;
     E := M.Tree.Parent[E];
   end;
+  { XSLT 4.0 3.7: a simplified stylesheet with a version above 3.0 }
+  if M.Simplified and FXslt40 and VersionText(M, M.Tree.DocumentElement, V) then
+    Result := VersionClass(V, False) = 2;
 end;
 
 { the text of Instr (xskText) as a text value template: literal text
@@ -7316,7 +7358,8 @@ begin
           Result.CDataAvt := A
         else
           Result.SuppressAvt := A;
-        if A.IsLiteral and not XsltCDataNames(LiteralOf(A), Result.ScopePrefixes, Result.ScopeUris, V, Bad) then
+        if A.IsLiteral and not XsltCDataNames(LiteralOf(A), Result.ScopePrefixes, Result.ScopeUris,
+          FXslt40, V, Bad) then
           Fail(M, E, 'XTSE0020', 'not a QName (or its prefix is not declared) in ' + LandrixXmlUtf8ToString(L) +
             ': "' + LandrixXmlUtf8ToString(Bad) + '"');
         Continue;
@@ -8293,6 +8336,12 @@ begin
     if Ev.SchemaAware.IsLiteral then
       YesNoAttr(M, E, 'schema-aware');
   end;
+  if FXslt40 and Attr(M, E, 'trusted', V) then
+  begin
+    Ev.Trusted := CompileAvt(M, E, V, Scope);
+    if Ev.Trusted.IsLiteral then
+      YesNoAttr(M, E, 'trusted');
+  end;
   Instr.HasAs := ParseType(M, E, Scope, Instr.AsType);
   CompileWithParams(M, E, Scope, Instr);
   for I := 0 to Integer(Instr.Params.Count) - 1 do
@@ -8459,12 +8508,14 @@ end;
   (XTSE0010 for anything else and for none of xsl:catch). Each xsl:catch
   sees the variables err:code, err:description, err:value, err:module,
   err:line-number, err:column-number and err:additional in seven slots of
-  its own (TRun.DoTry binds them). rollback-output is checked only: the
+  its own, in XSLT 4.0 also err:stack-trace and err:map in two more
+  (TRun.DoTry binds them). rollback-output is checked only: the
   run always keeps the output of xsl:try until it succeeds. }
 procedure TCompiler.CompileTry(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
 const
-  ErrNames: array[0..6] of TLandrixXmlUtf8 = ('code', 'description', 'value', 'module', 'line-number',
-    'column-number', 'additional');
+  ErrNames: array[0..8] of TLandrixXmlUtf8 = ('code', 'description', 'value', 'module', 'line-number',
+    'column-number', 'additional', 'stack-trace', 'map');
+  LastErrName: array[Boolean] of Integer = (6, 8);
 var
   C, First, K, SavedCount: Integer;
   Content: Boolean;
@@ -8504,7 +8555,7 @@ begin
       CompileErrorTests(M, C, Catch);
       SavedCount := Scope.Count;
       Catch.Slot := Scope.NextSlot;
-      for K := 0 to High(ErrNames) do
+      for K := 0 to LastErrName[FXslt40] do
       begin
         Scope.Add('err:' + ErrNames[K], XsltClarkOf(XsltErrorNamespace, ErrNames[K]), Scope.NextSlot);
         Inc(Scope.NextSlot);
@@ -10554,7 +10605,8 @@ begin
   Result := True;
 end;
 
-function XsltFormatClark(const Name: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array): TLandrixXmlUtf8;
+function XsltFormatClark(const Name: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array;
+  Prefixed: Boolean): TLandrixXmlUtf8;
 var
   I, P: Integer;
   Prefix, Local: TLandrixXmlUtf8;
@@ -10564,8 +10616,11 @@ begin
   begin
     { the URI's white space collapsed, as QNameToClark }
     P := Pos8('}', Name);
-    if (P > 0) and IsNCName8(Copy(Name, P + 1, MaxInt)) and (Pos8('{', Copy(Name, 3, P - 3)) = 0) then
-      Result := XsltClarkOf(Collapse8(Copy(Name, 3, P - 3)), Copy(Name, P + 1, MaxInt));
+    Local := Copy(Name, P + 1, MaxInt);
+    if Prefixed and (P > 0) then
+      Local := WithoutPrefix(Copy(Name, 3, P - 3), Local);
+    if (P > 0) and IsNCName8(Local) and (Pos8('{', Copy(Name, 3, P - 3)) = 0) then
+      Result := XsltClarkOf(Collapse8(Copy(Name, 3, P - 3)), Local);
     Exit;
   end;
   P := Pos8(':', Name);
@@ -10642,7 +10697,7 @@ begin
 end;
 
 function XsltCDataNames(const Value: TLandrixXmlUtf8; const Prefixes, Uris: TLandrixXmlUtf8Array;
-  out Names, Bad: TLandrixXmlUtf8): Boolean;
+  Prefixed: Boolean; out Names, Bad: TLandrixXmlUtf8): Boolean;
 var
   I, J, Start: Integer;
   T, C, Default: TLandrixXmlUtf8;
@@ -10672,7 +10727,7 @@ begin
         C := XsltClarkOf(Default, T);
     end
     else
-      C := XsltFormatClark(T, Prefixes, Uris);
+      C := XsltFormatClark(T, Prefixes, Uris, Prefixed);
     if C = '' then
     begin
       Bad := T;
@@ -10714,6 +10769,8 @@ begin
     I := Pos8('}', S);
     Uri := Collapse8(Copy(S, 3, I - 3));
     Local := Copy(S, I + 1, Length(S) - I);
+    if (Evaluator.CallerExpression <> nil) and (Evaluator.CallerExpression.Profile = xppXPath40) then
+      Local := WithoutPrefix(Uri, Local);
     if (I = 0) or (Pos8('{', Uri) > 0) or not IsNCName8(Local) then
       raise ELandrixXmlXPathError.CreateXPath(Code, FunctionName + ': ' + LandrixXmlUtf8ToString(S) +
         ' is no EQName');
@@ -10909,6 +10966,8 @@ begin
     begin
       Uri := Copy(Token, 3, P - 3);
       Local := Copy(Token, P + 1, MaxInt);
+      if FXslt40 then
+        Local := WithoutPrefix(Uri, Local);
       Kind := 0;
       if Local = '*' then
       begin
@@ -11094,7 +11153,7 @@ end;
 function TCompiler.UseAccumulators(M: TModule; E: Integer; const Value: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
   Names: TXsltStringList;
-  S, Token, Clark: TLandrixXmlUtf8;
+  S, Token, Clark, V: TLandrixXmlUtf8;
   K, I: Integer;
 begin
   Result := '';
@@ -11126,9 +11185,12 @@ begin
       if Copy(Token, 1, 2) = 'Q{' then
       begin
         K := Pos8('}', Token);
-        if (K = 0) or not IsNCName8(Copy(Token, K + 1, MaxInt)) then
+        V := Copy(Token, K + 1, MaxInt);
+        if FXslt40 and (K > 0) then
+          V := WithoutPrefix(Copy(Token, 3, K - 3), V);
+        if (K = 0) or not IsNCName8(V) then
           Fail(M, E, 'XTSE3300', 'use-accumulators: not a name: "' + LandrixXmlUtf8ToString(Token) + '"');
-        Clark := XsltClarkOf(Copy(Token, 3, K - 3), Copy(Token, K + 1, MaxInt));
+        Clark := XsltClarkOf(Copy(Token, 3, K - 3), V);
       end
       else
       begin
@@ -11372,7 +11434,8 @@ begin
       (L = 'per-mille') or (L = 'zero-digit') or (L = 'digit') or (L = 'pattern-separator') or
       (L = 'exponent-separator') then
     begin
-      if CharCount(V) <> 1 then
+      { XSLT 4.0: SetOption below }
+      if not FXslt40 and (CharCount(V) <> 1) then
         Fail(M, E, 'XTSE0020', 'xsl:decimal-format ' + LandrixXmlUtf8ToString(L) + ' must be one character');
     end
     else
@@ -11396,7 +11459,15 @@ begin
       F.Precedences[J] := D.Precedence;
       F.Values[J] := V;
     end;
-    if L = 'decimal-separator' then
+    if FXslt40 and (L <> 'name') then
+    begin
+      { a character, for some properties with ":" and what the result has
+        instead of it; that the zero digit is one is checked later }
+      if not F.SetOption(L, V) and ((L <> 'zero-digit') or (CharCount(V) <> 1)) then
+        Fail(M, E, 'XTSE0020', 'xsl:decimal-format ' + LandrixXmlUtf8ToString(L) + ' cannot be "' +
+          LandrixXmlUtf8ToString(V) + '"');
+    end
+    else if L = 'decimal-separator' then
       F.DecimalSeparator := V
     else if L = 'grouping-separator' then
       F.GroupingSeparator := V
@@ -11440,6 +11511,14 @@ begin
   M := TDecl(F.LastDecl).Module;
   E := TDecl(F.LastDecl).Element;
   F.LastDecl := nil;
+  if FXslt40 then
+  begin
+    if not F.SetOption('zero-digit', F.ZeroDigit) then
+      Fail(M, E, 'XTSE1295', 'the zero digit must be a digit of value zero');
+    if not F.Distinct then
+      Fail(M, E, 'XTSE1300', 'the characters of a decimal format must be distinct');
+    Exit;
+  end;
   if F.ZeroDigit <> '0' then
   begin
     if (Length(F.ZeroDigit) = 1) or not (F.ZeroDigit[1] in [#$C0..#$FF]) then
@@ -12237,17 +12316,22 @@ begin
   end;
 end;
 
-{ whether S is a QName (prefix:local or local) }
-{ S is an EQName: Q, a URI in braces without a brace in it, an NCName }
-function IsEQName8(const S: TLandrixXmlUtf8): Boolean;
+{ S is an EQName: Q, a URI in braces without a brace in it, an NCName
+  (Prefixed: in XSLT 4.0 also a QName with a prefix) }
+function IsEQName8(const S: TLandrixXmlUtf8; Prefixed: Boolean): Boolean;
 var
   K: Integer;
+  Local: TLandrixXmlUtf8;
 begin
   K := Pos8('}', S);
+  Local := Copy(S, K + 1, MaxInt);
+  if Prefixed and (K > 0) then
+    Local := WithoutPrefix(Copy(S, 3, K - 3), Local);
   Result := (Copy(S, 1, 2) = 'Q{') and (K > 0) and (Pos8('{', Copy(S, 3, K - 3)) = 0) and
-    IsNCName8(Copy(S, K + 1, MaxInt));
+    IsNCName8(Local);
 end;
 
+{ whether S is a QName (prefix:local or local) }
 function IsQName8(const S: TLandrixXmlUtf8): Boolean;
 var
   K: Integer;
@@ -12284,7 +12368,7 @@ begin
       Result := NewInstr(xskUseAttributeSets, M, E);
     SetLength(Result.SetNames, N + 1);
     try
-      if not IsQName8(Copy(S, I, J - I)) and not IsEQName8(Copy(S, I, J - I)) then
+      if not IsQName8(Copy(S, I, J - I)) and not IsEQName8(Copy(S, I, J - I), FXslt40) then
         Fail(M, E, 'XTSE0710', 'not a QName in use-attribute-sets: "' + LandrixXmlUtf8ToString(Copy(S, I, J - I)) + '"');
       Result.SetNames[N] := QNameToClark(M, E, Copy(S, I, J - I), False);
       if Result.SetNames[N] = XsltClarkOf(XsltNamespace, 'original') then
@@ -12824,7 +12908,7 @@ end;
 procedure TCompiler.CheckRoot(M: TModule);
 var
   E, A: Integer;
-  Found: Boolean;
+  Found, Instruction: Boolean;
   V: TLandrixXmlUtf8;
 begin
   E := M.Tree.DocumentElement;
@@ -12849,7 +12933,11 @@ begin
   for A := E + 1 to E + M.Tree.AttributeCount[E] do
     if (M.Tree.NamespaceUriUtf8(A) = XsltNamespace) and (M.Tree.LocalNameUtf8(A) = 'version') then
       Found := True;
-  if (M.Tree.NamespaceUriUtf8(E) = XsltNamespace) or not Found then
+  Instruction := (M.Tree.NamespaceUriUtf8(E) = XsltNamespace) and
+    (xekInstruction in XsltElements[XsltElementOf(M.Tree.LocalNameUtf8(E), FXslt40)].Kinds);
+  { XSLT 4.0 3.7: any instruction, and no version needed }
+  if not (FXslt40 and (Instruction or (M.Tree.NamespaceUriUtf8(E) <> XsltNamespace))) and
+    ((M.Tree.NamespaceUriUtf8(E) = XsltNamespace) or not Found) then
     Fail(M, E, 'XTSE0150', 'the document element is neither xsl:stylesheet nor a literal result element ' +
       'with xsl:version');
   { an extension instruction is no literal result element (Saxon:
@@ -12860,13 +12948,14 @@ begin
     its value (Saxon accepts true() and reports XPST0010 for false().
     Saxon difference: simplified-root) }
   for A := E + 1 to E + M.Tree.AttributeCount[E] do
-    if (M.Tree.NamespaceUriUtf8(A) = XsltNamespace) and (M.Tree.LocalNameUtf8(A) = 'use-when') then
+    if (M.Tree.LocalNameUtf8(A) = 'use-when') and ((M.Tree.NamespaceUriUtf8(A) = XsltNamespace) or
+      Instruction and (M.Tree.NamespaceUriUtf8(A) = '')) then
       Fail(M, E, 'XTSE0150', 'xsl:use-when on the document element of a simplified stylesheet module');
   M.Simplified := True;
 end;
 
-{ a simplified stylesheet module: a template rule for "/" whose body is
-  the literal result element }
+{ a simplified stylesheet module: a template rule for "/" (XSLT 4.0: ".")
+  whose body is the literal result element (or the instruction) }
 procedure TCompiler.CompileSimplified(D: TDecl);
 var
   T: TXsltTemplate;
@@ -12885,13 +12974,20 @@ begin
   try
     Scope.NextSlot := FAll.GlobalCount;
     Scope.MaxSlot := FAll.GlobalCount;
-    I := CompileLiteral(M, D.Element, Scope);
-    T.Body.Add(I);
+    if IsXsl(M, D.Element, '') then
+      I := CompileInstr(M, D.Element, Scope)
+    else
+      I := CompileLiteral(M, D.Element, Scope);
+    if I <> nil then
+      T.Body.Add(I);
     T.FrameSize := Scope.MaxSlot;
   finally
     Scope.Free;
   end;
-  AddRules(D, T, '/', '', False);
+  if FXslt40 then
+    AddRules(D, T, '.', '', False)
+  else
+    AddRules(D, T, '/', '', False);
 end;
 
 procedure TCompiler.CompileOutput(D: TDecl);
@@ -12912,7 +13008,7 @@ begin
     { a QName or an EQName (as Saxon accepts it) }
     if Copy(Trim8(Name), 1, 2) = 'Q{' then
     begin
-      Name := XsltFormatClark(Trim8(Name), nil, nil);
+      Name := XsltFormatClark(Trim8(Name), nil, nil, FXslt40);
       if Name = '' then
         Fail(M, D.Element, 'XTSE0020', 'the name of xsl:output is not a valid EQName');
       if (Copy(Name, 1, 1) = '{') and ReservedNamespace(Copy(Name, 2, Pos8('}', Name) - 2)) then
@@ -12972,7 +13068,7 @@ begin
       SetLength(Uris, Length(Prefixes));
       for K := 0 to Integer(Length(Prefixes)) - 1 do
         M.LookupNamespace(D.Element, Prefixes[K], Uris[K]);
-      if not XsltCDataNames(M.Tree.ValueUtf8(I), Prefixes, Uris, V, Bad) then
+      if not XsltCDataNames(M.Tree.ValueUtf8(I), Prefixes, Uris, FXslt40, V, Bad) then
         Fail(M, D.Element, 'XTSE0020', 'not a QName (or its prefix is not declared) in ' +
           LandrixXmlUtf8ToString(L) + ': "' + LandrixXmlUtf8ToString(Bad) + '"');
       Target.AddElementNames(L, V);
@@ -13306,7 +13402,7 @@ begin
   begin
     Instr := TXsltInstr(FFormatChecks[I]);
     V := Trim8(LiteralOf(Instr.FormatAvt));
-    if FC.FindOutput(XsltFormatClark(V, Instr.ScopePrefixes, Instr.ScopeUris)) = nil then
+    if FC.FindOutput(XsltFormatClark(V, Instr.ScopePrefixes, Instr.ScopeUris, FXslt40)) = nil then
       raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE1460', 'no xsl:output named ' +
         LandrixXmlUtf8ToString(V), Instr.Module, Instr.Line, Instr.Column);
   end;
@@ -13317,7 +13413,7 @@ begin
     Instr := TXsltInstr(FResultChecks[I]);
     if Instr.FormatAvt <> nil then
       Props := FC.FindOutput(XsltFormatClark(Trim8(LiteralOf(Instr.FormatAvt)), Instr.ScopePrefixes,
-        Instr.ScopeUris)).Clone
+        Instr.ScopeUris, FXslt40)).Clone
     else
       Props := FC.Output.Clone;
     try
@@ -14145,24 +14241,145 @@ end;
   package matches. }
 function TCompiler.FindLibraryPackage(D: TDecl; const Name, Range: TLandrixXmlUtf8): Integer;
 var
-  I: Integer;
+  I, C, Pass: Integer;
   Valid: Boolean;
   Lib: TLandrixXmlXsltPackageLibrary;
+  V: TLandrixXmlUtf8;
 begin
   Result := -1;
   VersionInRange('1', Range, Valid);
   if not Valid then
     Fail(D.Module, D.Element, 'XTSE0020', 'the package-version "' + LandrixXmlUtf8ToString(Range) +
       '" of xsl:use-package is no version range');
-  Lib := FTop.FLibrary;
-  if Lib <> nil then
-    for I := 0 to Lib.Count - 1 do
-      if (Lib.Names[I] = Name) and VersionInRange(Lib.Versions[I], Range, Valid) and
-        ((Result < 0) or (XsltComparePackageVersions(Lib.Versions[I], Lib.Versions[Result]) > 0)) then
-        Result := I;
-  if Result < 0 then
-    Fail(D.Module, D.Element, 'XTSE3000', 'no library package ' + LandrixXmlUtf8ToString(Name) + ' with a version in "' +
-      LandrixXmlUtf8ToString(Range) + '"');
+  { XSLT 4.0 3.4.3: the xsl:package-location elements, then the library,
+    then those with is-priority="no" }
+  for Pass := 0 to 2 do
+  begin
+    Lib := FTop.FLibrary;
+    if (Pass = 1) and (Lib <> nil) then
+      for I := 0 to Lib.Count - 1 do
+        if (Lib.Names[I] = Name) and VersionInRange(Lib.Versions[I], Range, Valid) and
+          ((Result < 0) or (XsltComparePackageVersions(Lib.Versions[I], Lib.Versions[Result]) > 0)) then
+          Result := I;
+    C := -1;
+    if FXslt40 and (Pass <> 1) then
+      C := D.Module.Tree.FirstChild(D.Element);
+    while (C >= 0) and (Result < 0) do
+    begin
+      if IsXsl(D.Module, C, 'package-location') and
+        ((Attr(D.Module, C, 'is-priority', V) and not YesNoAttr(D.Module, C, 'is-priority')) = (Pass = 2)) then
+        Result := LocatePackage(D, C, Name, Range);
+      C := D.Module.Tree.NextSibling[C];
+    end;
+    if Result >= 0 then
+      Exit;
+  end;
+  Fail(D.Module, D.Element, 'XTSE3000', 'no library package ' + LandrixXmlUtf8ToString(Name) + ' with a version in "' +
+    LandrixXmlUtf8ToString(Range) + '"');
+end;
+
+function TCompiler.LibraryCount: Integer;
+begin
+  Result := 0;
+  if FLibrary <> nil then
+    Result := FLibrary.Count;
+end;
+
+function TCompiler.PackageName(LibIndex: Integer): TLandrixXmlUtf8;
+begin
+  if LibIndex < LibraryCount then
+    Result := FLibrary.Names[LibIndex]
+  else
+    Result := FLocatedNames[LibIndex - LibraryCount];
+end;
+
+{ the static rules of the xsl:package-location E }
+procedure TCompiler.CheckPackageLocation(M: TModule; E: Integer);
+var
+  V: TLandrixXmlUtf8;
+begin
+  if HasContent(M, E) then
+    Fail(M, E, 'XTSE0260', 'xsl:package-location must be empty');
+  ReqAttr(M, E, 'href');
+  YesNoAttr(M, E, 'is-priority');
+  if Attr(M, E, 'archive-type', V) and ((Trim8(V) <> 'zip') or not Attr(M, E, 'path-in-archive', V)) then
+    Fail(M, E, 'XTSE3004', 'the archive-type of xsl:package-location is "zip", and only with path-in-archive');
+end;
+
+{ The package the xsl:package-location E of the xsl:use-package D leads
+  to, read through the resolver as a stylesheet module; -1 if there is
+  nothing. No archive is read: the entry of one is not found. }
+function TCompiler.LocatePackage(D: TDecl; E: Integer; const Name, Range: TLandrixXmlUtf8): Integer;
+var
+  M: TModule;
+  Uri, V, Found, Version, Text: TLandrixXmlUtf8;
+  Content: TStream;
+  Reader: TLandrixXmlReader;
+  Tree: TLandrixXmlXPathTree;
+  N: Integer;
+  Valid: Boolean;
+begin
+  Result := -1;
+  M := D.Module;
+  if Attr(M, E, 'path-in-archive', V) then
+    Exit;
+  Content := nil;
+  if not FResolver.Resolve(xrkStylesheet, StaticBase(M, E), Trim8(ReqAttr(M, E, 'href')), Uri, Content) then
+    Exit;
+  try
+    if Attr(M, E, 'format', V) and (Trim8(V) <> 'xslt') then
+      Fail(M, E, 'XTSE3002', 'packages of the format "' + LandrixXmlUtf8ToString(V) + '" are not read');
+    N := 0;
+    while (N < Integer(Length(FTop.FLocatedUris))) and ((Uri = '') or (FTop.FLocatedUris[N] <> Uri)) do
+      Inc(N);
+    if N = Integer(Length(FTop.FLocatedUris)) then
+    begin
+      Text := '';
+      Reader := TLandrixXmlReader.Create;
+      try
+        Tree := TLandrixXmlXPathTree.Create;
+        try
+          try
+            Reader.LoadFromStream(Content);
+            if Reader.Input.Size > 0 then
+            begin
+              SetLength(Text, Reader.Input.Size);
+              Move(Reader.Input.Data^, PAnsiChar(Text)^, Reader.Input.Size);
+            end;
+            Tree.LoadFromReader(Reader);
+            Tree.BaseUri := Uri;
+            XsltPackageIdentity(Tree, Uri, Found, Version);
+          except
+            on X: ELandrixXmlError do
+            begin
+              if X.Code = xecLimit then
+                raise;
+              Fail(M, E, 'XTSE3002', LandrixXmlUtf8ToString(Uri) + ' is no package: ' + X.Message);
+            end;
+          end;
+        finally
+          Tree.Free;
+        end;
+      finally
+        Reader.Free;
+      end;
+      SetLength(FTop.FLocatedUris, N + 1);
+      SetLength(FTop.FLocatedNames, N + 1);
+      SetLength(FTop.FLocatedVersions, N + 1);
+      SetLength(FTop.FLocatedContents, N + 1);
+      FTop.FLocatedUris[N] := Uri;
+      FTop.FLocatedNames[N] := Found;
+      FTop.FLocatedVersions[N] := Version;
+      FTop.FLocatedContents[N] := Text;
+    end;
+  finally
+    Content.Free;
+  end;
+  if (FTop.FLocatedNames[N] <> Name) or not VersionInRange(FTop.FLocatedVersions[N], Range, Valid) then
+    Fail(M, E, 'XTSE3003', LandrixXmlUtf8ToString(Uri) + ' is the package ' +
+      LandrixXmlUtf8ToString(FTop.FLocatedNames[N]) + ' in version ' +
+      LandrixXmlUtf8ToString(FTop.FLocatedVersions[N]));
+  Result := FTop.LibraryCount + N;
 end;
 
 { The children of the xsl:override E (XSLT 3.0 3.5.3.3): xsl:template,
@@ -14373,11 +14590,11 @@ begin
   if Result = nil then
     Fail(D.Module, D.Element, 'XTSE3058', 'xsl:override has a template rule in the mode ' +
       LandrixXmlUtf8ToString(Name) + ', which is no mode of the package ' +
-      LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
+      LandrixXmlUtf8ToString(FTop.PackageName(U.FLibIndex)));
   if Vis <> 'public' then
     Fail(D.Module, D.Element, 'XTSE3060', 'xsl:override has a template rule in the mode ' +
       LandrixXmlUtf8ToString(Name) + ', which is ' + LandrixXmlUtf8ToString(Vis) + ' in the package ' +
-      LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
+      LandrixXmlUtf8ToString(FTop.PackageName(U.FLibIndex)));
 end;
 
 { the mode is one the package accepts from a used package (not its own) }
@@ -14475,6 +14692,8 @@ begin
           OverrideAt := C;
         CheckOverrideContent(M, C);
       end
+      else if FXslt40 and IsXsl(M, C, 'package-location') then
+        CheckPackageLocation(M, C)
       else if M.Tree.Kind[C] = xnkElement then
         Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:use-package')
       else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
@@ -14496,7 +14715,7 @@ begin
             Kind := '';
             Arity := -1;
             if (M.Tree.Kind[O] = xnkElement) and (M.Tree.NamespaceUriUtf8(O) = XsltNamespace) and
-              Attr(M, O, 'name', V) and (IsQName8(Trim8(V)) or IsEQName8(Trim8(V))) then
+              Attr(M, O, 'name', V) and (IsQName8(Trim8(V)) or IsEQName8(Trim8(V), FXslt40)) then
             begin
               if IsXsl(M, O, 'template') then
                 Kind := 'T'
@@ -14633,14 +14852,14 @@ const
 function TCompiler.Instantiate(LibIndex: Integer; const OverrideKey: TLandrixXmlUtf8; D: TDecl;
   Direct, Forwarded: TList): TCompiler;
 var
-  I: Integer;
+  I, Located: Integer;
   C: TCompiler;
   Content, Base: TLandrixXmlUtf8;
   Tree: TLandrixXmlXPathTree;
 begin
   for I := 0 to Integer(FTop.FReading.Count) - 1 do
     if TCompiler(FTop.FReading[I]).FLibIndex = LibIndex then
-      Fail(D.Module, D.Element, 'XTSE3005', 'the package ' + LandrixXmlUtf8ToString(FTop.FLibrary.Names[LibIndex]) +
+      Fail(D.Module, D.Element, 'XTSE3005', 'the package ' + LandrixXmlUtf8ToString(FTop.PackageName(LibIndex)) +
         ' depends on itself');
   for I := 0 to Integer(FTop.FInstances.Count) - 1 do
   begin
@@ -14652,7 +14871,14 @@ begin
   if FAll.Parts.Count >= XsltMaxPackageInstances then
     raise ELandrixXmlXsltError.CreateXslt(xecLimit, 'FOER0000', 'more than ' + IntToStr(XsltMaxPackageInstances) +
       ' package instances', D.Module.Uri, D.Module.LineOf(D.Element), D.Module.ColumnOf(D.Element));
-  FTop.FLibrary.GetPackage(LibIndex, Content, Base);
+  Located := LibIndex - FTop.LibraryCount;
+  if Located < 0 then
+    FTop.FLibrary.GetPackage(LibIndex, Content, Base)
+  else
+  begin
+    Content := FTop.FLocatedContents[Located];
+    Base := FTop.FLocatedUris[Located];
+  end;
   C := TCompiler.Create(FResolver, FXslt40);
   try
     C.FTop := FTop;
@@ -14672,7 +14898,8 @@ begin
     C.FC.Root := FAll;
     C.FC.PartIndex := Integer(FAll.Parts.Count) - 1;
     C.FPart := C.FC;
-    FTop.FLibrary.GetStaticParameters(LibIndex, C.FSuppliedNames, C.FSuppliedKinds, C.FSuppliedValues);
+    if Located < 0 then
+      FTop.FLibrary.GetStaticParameters(LibIndex, C.FSuppliedNames, C.FSuppliedKinds, C.FSuppliedValues);
     { the document read when it was added to the library }
     Tree := TLandrixXmlXPathTree.Create;
     try
@@ -14858,14 +15085,14 @@ begin
           Fail(ExplTok.Decl.Module, ExplTok.Decl.Element, 'XTSE3040', 'xsl:accept makes ' +
             LandrixXmlUtf8ToString(XsltClarkOf(X.Uri, X.Local)) + ' ' + LandrixXmlUtf8ToString(ExplTok.Visibility) +
             ', which is ' + LandrixXmlUtf8ToString(X.Visibility) + ' in the package ' +
-            LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
+            LandrixXmlUtf8ToString(FTop.PackageName(U.FLibIndex)));
       end;
       for K := 0 to Integer(Tokens.Count) - 1 do
       begin
         Tok := TExposeToken(Tokens[K]);
         if (Tok.Test = 0) and not Tok.Matched then
           Fail(Tok.Decl.Module, Tok.Decl.Element, 'XTSE3030', 'xsl:accept names ' + LandrixXmlUtf8ToString(Tok.Text) +
-            ', which matches no component of the package ' + LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]));
+            ', which matches no component of the package ' + LandrixXmlUtf8ToString(FTop.PackageName(U.FLibIndex)));
       end;
       for J := 0 to Integer(Cands.Count) - 1 do
       begin
@@ -14882,7 +15109,7 @@ begin
           D := X.OrigDecl;
         if (Names.IndexOf(LandrixXmlUtf8ToKey(Key)) >= 0) or (X.Kind = 'F') and not AddForms(Clark, D) then
           Fail(UseDecl.Module, UseDecl.Element, 'XTSE3050', 'the package ' +
-            LandrixXmlUtf8ToString(FTop.FLibrary.Names[U.FLibIndex]) + ' gives a component ' +
+            LandrixXmlUtf8ToString(FTop.PackageName(U.FLibIndex)) + ' gives a component ' +
             LandrixXmlUtf8ToString(Clark) + ' the package has already');
         Names.Add(LandrixXmlUtf8ToKey(Key));
         if (Vis[J] = 'abstract') and (FPart = nil) then
@@ -15062,7 +15289,7 @@ begin
     begin
       if Direct then
         Fail(O.Decl.Module, O.Decl.Element, 'XTSE3058', 'xsl:override declares ' + LandrixXmlUtf8ToString(O.Clark) +
-          ', which is no component of the package ' + LandrixXmlUtf8ToString(FTop.FLibrary.Names[FLibIndex]));
+          ', which is no component of the package ' + LandrixXmlUtf8ToString(FTop.PackageName(FLibIndex)));
       Continue;
     end;
     if Own <> nil then
@@ -15201,7 +15428,7 @@ begin
     if (Vis <> 'public') and (Vis <> 'abstract') then
       Fail(O.Decl.Module, O.Decl.Element, 'XTSE3060', 'xsl:override declares ' + LandrixXmlUtf8ToString(O.Clark) +
         ', which is ' + LandrixXmlUtf8ToString(Vis) + ' in the package ' +
-        LandrixXmlUtf8ToString(FTop.FLibrary.Names[FLibIndex]));
+        LandrixXmlUtf8ToString(FTop.PackageName(FLibIndex)));
     CheckSignature(O);
   end;
 end;

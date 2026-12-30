@@ -626,29 +626,63 @@ begin
   ResetDynamicContext;
 end;
 
-{ The text of the resource Href (unparsed-text, json-doc): '' or the
+function TLandrixXmlXPathEvaluator.Sandboxed: Boolean;
+var
+  S: TLandrixXmlUtf8;
+begin
+  Result := (FExpr <> nil) and (FExpr.Profile = xppXPath40) and FExpr.LookupNamespace(LandrixXmlXPathSandbox, S);
+end;
+
+{ The bytes of the resource Source, relative to the static base URI, and
+  its own encoding if it is known; False if there is none }
+function TLandrixXmlXPathEvaluator.ResourceBytes(const Source: TLandrixXmlUtf8;
+  out Bytes, Encoding: TLandrixXmlUtf8): Boolean;
+var
+  Href: TLandrixXmlUtf8;
+  I: Integer;
+begin
+  Result := False;
+  Bytes := '';
+  Encoding := '';
+  if Sandboxed then
+    Exit;
+  if Assigned(FOnHostText) then
+  begin
+    if LandrixXmlXPathTextUriOk(Source) then
+      Result := FOnHostText(Source, FExpr.BaseUri, Bytes);
+    Exit;
+  end;
+  Href := HrefAgainst(Source, FExpr.BaseUri);
+  if not LandrixXmlXPathTextUriOk(Href) then
+    Exit;
+  I := TextResource(Href);
+  if I < 0 then
+    Exit;
+  Bytes := FTextBytes[I];
+  Encoding := FTextEncodings[I];
+  Result := True;
+end;
+
+{ The text of the resource Source (unparsed-text, json-doc): '' or the
   error code (FOUT1170 for an invalid URI or one the catalog does not
   have, else that of LandrixXmlXPathDecodeText). The encoding: the
   resource's own, else Encoding if HasEncoding, else found. CheckOnly:
   the text is not made (unparsed-text-available). Fallback: see DecodeText. }
-function TLandrixXmlXPathEvaluator.ReadText(const Href, Encoding: TLandrixXmlUtf8; HasEncoding, Json,
+function TLandrixXmlXPathEvaluator.ReadText(const Source, Encoding: TLandrixXmlUtf8; HasEncoding, Json,
   CheckOnly: Boolean; out Text: TLandrixXmlUtf8; Fallback: Boolean): string;
 var
-  I: Integer;
+  Bytes, Own: TLandrixXmlUtf8;
 begin
   Text := '';
-  I := -1;
-  if LandrixXmlXPathTextUriOk(Href) then
-    I := TextResource(Href);
-  if I < 0 then
+  if not ResourceBytes(Source, Bytes, Own) then
     Result := 'FOUT1170'
   else if HasEncoding and (TextEncodingByName(Encoding) = teUnknown) then
     { the encoding argument is checked also when the resource has one }
     Result := 'FOUT1190'
-  else if FTextEncodings[I] <> '' then
-    Result := DecodeText(FTextBytes[I], FTextEncodings[I], True, Json, Fallback, Text, CheckOnly)
+  else if Own <> '' then
+    Result := DecodeText(Bytes, Own, True, Json, Fallback, Text, CheckOnly)
   else
-    Result := DecodeText(FTextBytes[I], Encoding, HasEncoding, Json, Fallback, Text, CheckOnly);
+    Result := DecodeText(Bytes, Encoding, HasEncoding, Json, Fallback, Text, CheckOnly);
 end;
 
 procedure FailText(const Code, Name: string; const Href: TLandrixXmlUtf8);
@@ -698,7 +732,7 @@ function TLandrixXmlXPathEvaluator.CallTextFunction(Id: TLandrixXmlXPathFunction
   const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
   Name, Code: string;
-  Href, Text, Encoding: TLandrixXmlUtf8;
+  Text, Encoding: TLandrixXmlUtf8;
 begin
   Result := LandrixXmlXPathEmpty;
   Name := LandrixXmlXPathFunctionName(Id) + '()';
@@ -708,12 +742,11 @@ begin
       Result := BooleanSeq(False);
     Exit;
   end;
-  Href := HrefAgainst(Args[0].Items[0].Text, FExpr.BaseUri);
   if Id = xfnJsonDoc then
   begin
-    Code := ReadText(Href, '', False, True, False, Text);
+    Code := ReadText(Args[0].Items[0].Text, '', False, True, False, Text);
     if Code <> '' then
-      FailText(Code, Name, Href);
+      FailText(Code, Name, HrefAgainst(Args[0].Items[0].Text, FExpr.BaseUri));
     if High(Args) >= 1 then
       Result := ParseJson(Text, Args[1], Name, False)
     else
@@ -723,11 +756,11 @@ begin
   Encoding := '';
   if High(Args) >= 1 then
     Encoding := Args[1].Items[0].Text;
-  Code := ReadText(Href, Encoding, High(Args) >= 1, False, Id = xfnUnparsedTextAvailable, Text);
+  Code := ReadText(Args[0].Items[0].Text, Encoding, High(Args) >= 1, False, Id = xfnUnparsedTextAvailable, Text);
   if Id = xfnUnparsedTextAvailable then
     Result := BooleanSeq(Code = '')
   else if Code <> '' then
-    FailText(Code, Name, Href)
+    FailText(Code, Name, HrefAgainst(Args[0].Items[0].Text, FExpr.BaseUri))
   else if Id = xfnUnparsedTextLines then
     Result := TextLines(Text)
   else

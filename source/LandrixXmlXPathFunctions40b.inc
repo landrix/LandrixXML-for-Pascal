@@ -634,6 +634,12 @@ begin
     SingleSeq(IntegerItemOf(Position)), SingleSeq(IntegerItemOf(Number)), Names]);
 end;
 
+function TLandrixXmlXPathEvaluator.ErrorDetails40(const Values: array of TLandrixXmlXPathSequence):
+  TLandrixXmlXPathItem;
+begin
+  Result := MakeRecord40(RecordNumber('error-details-record'), Values);
+end;
+
 procedure TLandrixXmlXPathEvaluator.RegexRecord40(const S: TLandrixXmlXPathSequence;
   out Pattern, Flags: TLandrixXmlUtf8);
 var

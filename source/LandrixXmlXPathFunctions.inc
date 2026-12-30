@@ -5259,7 +5259,8 @@ var
   var
     V: TLandrixXmlXPathSequence;
     Uri, Base: TLandrixXmlUtf8;
-    Strip, Trust, XInclude: Boolean;
+    Strip: TLandrixXmlXPathStripSpace;
+    Trust, XInclude: Boolean;
     Code: string;
     D, K0: Integer;
   begin
@@ -5274,8 +5275,21 @@ var
         FailOption40(Code, Name);
       if AnyUriValid(Uri) then
       begin
-        Uri := HrefAgainst(Uri, FExpr.BaseUri);
-        D := DocumentNode(Uri);
+        if Sandboxed then
+        begin
+          if Id = xfnDoc then
+            Fail('FODC0016', Name + ': no document is available to an expression that is not trusted');
+        end
+        else if Assigned(FOnHostDocument) then
+        begin
+          if Code = '' then
+            D := FOnHostDocument(Uri, FExpr.BaseUri, Strip, Id = xfnDocAvailable);
+        end
+        else
+        begin
+          Uri := HrefAgainst(Uri, FExpr.BaseUri);
+          D := DocumentNode(Uri);
+        end;
       end
       else if Id = xfnDoc then
         Fail('FODC0005', Name + ': ''' + LandrixXmlEscapeForMessage(Uri, 60) + ''' is no valid URI');
@@ -5292,7 +5306,8 @@ var
       Result := BooleanSeq((D >= 0) and (Code = ''))
     else if D >= 0 then
     begin
-      if Strip then
+      { the host has stripped its document }
+      if (Strip = xspAll) and not Assigned(FOnHostDocument) then
         D := StrippedDocument40(D, Uri);
       Result := LandrixXmlXPathNodeItem(D);
     end;

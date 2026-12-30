@@ -869,8 +869,270 @@ begin
   CheckEqualsStr('error XTSE0122', Value('xmlns=urn:x', '1'), 'xmlns');
 end;
 
+{ RunText for a stylesheet that may read the resources Names[I] (relative to
+  urn:test:sheet or absolute) with the text Texts[I]; with xsl:evaluate }
+function RunResources(const Text, Source: string; const Names, Texts: array of string): string;
+var
+  Sheet: TLandrixXmlXsltStylesheet;
+  Transformer: TLandrixXmlXsltTransformer;
+  Resolver: TLandrixXmlXsltResolver;
+  Tree: TLandrixXmlXPathTree;
+  I: Integer;
+begin
+  Resolver := TLandrixXmlXsltResolver.Create;
+  Sheet := TLandrixXmlXsltStylesheet.Create;
+  Transformer := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    for I := 0 to Integer(High(Names)) do
+      if I <= Integer(High(Texts)) then
+        Resolver.AddUtf8(U('http://t.example/' + Names[I]), U(Texts[I]));
+    try
+      Tree.LoadFromUtf8(U(Source));
+      Sheet.Xslt40 := True;
+      Sheet.LoadFromUtf8(U(Text), U('http://t.example/sheet.xsl'), Resolver);
+      Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
+      Transformer.Resolver := Resolver;
+      Transformer.AllowEvaluate := True;
+      Transformer.SetOutputProperty(U('omit-xml-declaration'), U('yes'));
+      Result := LandrixXmlUtf8ToString(Transformer.TransformToUtf8(Tree));
+    except
+      on E: ELandrixXmlXsltError do
+        Result := 'error ' + E.XPathCode;
+    end;
+  finally
+    Transformer.Free;
+    Sheet.Free;
+    Tree.Free;
+    Resolver.Free;
+  end;
+end;
+
+const
+  ResourceNames: array[0..3] of string = ('d.xml', 'x.xml', 't.csv', 's/d.xml');
+  ResourceTexts: array[0..3] of string = ('<d> <e>1</e> </d>',
+    '<d xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="d.xml"/></d>', 'a,b'#10'c,d', '<s/>');
+
+{ the value of the expression Expr of XPath in a stylesheet with those
+  resources }
+function ResourceValue(const Expr, Declarations: string): string;
+begin
+  Result := RunResources(Prolog + '4.0">' + AsText + Declarations + '<xsl:template match="/"><xsl:value-of select="' +
+    Expr + '"/></xsl:template></xsl:stylesheet>', '<a/>', ResourceNames, ResourceTexts);
+end;
+
+{ The functions of XPath 4.0 that read resources use the resolver, and
+  doc(), doc-available() and document() take options (20.1) }
+procedure TestResources;
+const
+  Strip = '<xsl:strip-space elements="*"/>';
+  Nodes = 'count(%s(''d.xml'', { ''strip-space'': ''%s'' })//text())';
+begin
+  { the second argument of the text functions }
+  CheckEqualsStr('97 44 98 10 99 44 100', ResourceValue('string-to-codepoints(unparsed-text(''t.csv'', ' +
+    '{ ''encoding'': ''utf-8'', ''normalize-newlines'': true() }))', ''), 'unparsed-text, options');
+  CheckEqualsStr('2 true a,b', ResourceValue('count(unparsed-text-lines(''t.csv'', { ''fallback'': true() })), ' +
+    'unparsed-text-available(''t.csv'', {}), unparsed-text-lines(''t.csv'', ''utf-8'')[1]', ''), 'text functions');
+  CheckEqualsStr('error XPTY0004', ResourceValue('unparsed-text(''t.csv'', 1)', ''), 'unparsed-text, a number');
+  CheckEqualsStr('2', ResourceValue('count(csv-doc(''t.csv'')?rows)', ''), 'csv-doc');
+  CheckEqualsStr('error FOUT1170', ResourceValue('csv-doc(''none.csv'')', ''), 'csv-doc, no resource');
+  CheckEqualsStr('YSxiCmMsZA==', ResourceValue('unparsed-binary(''t.csv'')', ''), 'unparsed-binary');
+  CheckEqualsStr('YSxiCmMsZA==', ResourceValue('unparsed-binary#1(''t.csv'')', ''), 'unparsed-binary#1');
+  CheckEqualsStr('3 1 3', ResourceValue('(''none'', ''all'', ''conditional'') ! ' +
+    'count(doc(''d.xml'', { ''strip-space'': . })//text())', ''), 'doc, strip-space');
+  CheckEqualsStr('3', ResourceValue(Format(Nodes, ['doc', 'none']), Strip), 'doc, none against xsl:strip-space');
+  CheckEqualsStr('1', ResourceValue(Format(Nodes, ['doc', 'conditional']), Strip), 'doc, conditional');
+  CheckEqualsStr('3', ResourceValue(Format(Nodes, ['document', 'none']), Strip), 'document, none');
+  CheckEqualsStr('1', ResourceValue(Format(Nodes, ['document', 'all']), ''), 'document, all');
+  CheckEqualsStr('true true false', ResourceValue('doc(''d.xml'') is document(''d.xml'', {}), ' +
+    'document(''d.xml'', { ''strip-space'': ''all'' }) is doc(''d.xml'', { ''strip-space'': ''all'' }), ' +
+    'doc(''d.xml'') is doc(''d.xml'', { ''strip-space'': ''all'' })', ''), 'one tree for the same options');
+  CheckEqualsStr('s s d', ResourceValue('name(document(''d.xml'', { ''base-uri'': ' +
+    '''http://t.example/s/'' })/*), name(document(''d.xml'', doc(''s/d.xml''))/*), name(document(''d.xml'', ())/*)',
+    ''), 'document, base-uri');
+  CheckEqualsStr('true false false', ResourceValue('doc-available(''d.xml'', {}), doc-available(''no.xml'', {}), ' +
+    'doc-available(''d.xml'', { ''dtd-validation'': true() })', ''), 'doc-available');
+  CheckEqualsStr('error FODC0002', ResourceValue('doc(''no.xml'', {})', ''), 'doc, no document');
+  CheckEqualsStr('error FODC0013', ResourceValue('document(''d.xml'', { ''dtd-validation'': true() })', ''),
+    'document, dtd-validation');
+  CheckEqualsStr('error FODC0013', ResourceValue('document(''x.xml'', { ''xinclude'': true() })', ''),
+    'document, xinclude');
+  CheckEqualsStr('d', ResourceValue('document(''d.xml'', { ''xinclude'': true() })/name(*)', ''),
+    'document without xi:include');
+  CheckEqualsStr('error XPTY0004', ResourceValue('document(''d.xml'', 1)', ''), 'document, no options');
+end;
+
+{ The attribute trusted of xsl:evaluate (10.5): without it the functions
+  the target expression refers to reach no external resource }
+procedure TestTrusted;
+
+  function Evaluate(const XPath, Trusted: string): string;
+  begin
+    Result := RunResources(Prolog + '4.0">' + AsText +
+      '<xsl:function name="f:own" visibility="public"><xsl:sequence select="name(doc(''d.xml'')/*)"/></xsl:function>' +
+      '<xsl:template match="/"><xsl:variable name="v" as="item()*"><xsl:evaluate xpath="&quot;' + XPath +
+      '&quot;"' + Trusted + '><xsl:with-param name="doc" select="doc#1"/></xsl:evaluate></xsl:variable>' +
+      '<xsl:value-of select="if ($v instance of fn(*)) then name($v(''d.xml'')/*) else $v" ' +
+      'xpath-default-namespace=""/></xsl:template></xsl:stylesheet>', '<a/>', ResourceNames, ResourceTexts);
+  end;
+
+const
+  Yes = ' trusted="yes"';
+  Available = 'doc-available(''d.xml''), doc-available(''d.xml'', {}), unparsed-text-available(''t.csv'')';
+begin
+  CheckEqualsStr('d', Evaluate('name(doc(''d.xml'')/*)', Yes), 'doc, trusted');
+  CheckEqualsStr('d', Evaluate('name(doc(''d.xml'')/*)', ' trusted="{1 = 1}"'), 'doc, trusted, computed');
+  CheckEqualsStr('error FODC0016', Evaluate('name(doc(''d.xml'')/*)', ''), 'doc');
+  CheckEqualsStr('error FODC0016', Evaluate('name(doc(''d.xml'')/*)', ' trusted="{1 = 2}"'), 'doc, not trusted');
+  CheckEqualsStr('error XTDE0030', Evaluate('1', ' trusted="{1}{2}"'), 'no boolean');
+  CheckEqualsStr('error XTSE0020', Evaluate('1', ' trusted="maybe"'), 'no boolean, static');
+  CheckEqualsStr('error FODC0016', Evaluate('name(doc(''d.xml'', {})/*)', ''), 'doc with options');
+  CheckEqualsStr('error FOUT1170', Evaluate('unparsed-text(''t.csv'')', ''), 'unparsed-text');
+  CheckEqualsStr('error FOUT1170', Evaluate('csv-doc(''t.csv'')', ''), 'csv-doc');
+  CheckEqualsStr('error FOUT1170', Evaluate('unparsed-binary(''t.csv'')', ''), 'unparsed-binary');
+  CheckEqualsStr('true true true', Evaluate(Available, Yes), 'available, trusted');
+  CheckEqualsStr('false false false', Evaluate(Available, ''), 'available');
+  CheckEqualsStr('error FODC0016', Evaluate('parse-xml(''&lt;a/>'', { ''trust-external'': true() })/name(*)', ''),
+    'parse-xml, trust-external');
+  { what counts is where the function is referred to }
+  CheckEqualsStr('d', Evaluate('doc#1', Yes), 'doc#1, trusted');
+  CheckEqualsStr('error FODC0016', Evaluate('doc#1', ''), 'doc#1');
+  CheckEqualsStr('error FODC0016', Evaluate('doc(?, {})', ''), 'doc, partially applied');
+  CheckEqualsStr('error FODC0016', Evaluate('function-lookup(#Q{http://www.w3.org/2005/xpath-functions}doc, 1)', ''),
+    'function-lookup');
+  CheckEqualsStr('error FODC0016', Evaluate('fn($h) { doc($h) }', ''), 'an inline function');
+  CheckEqualsStr('d', Evaluate('name($doc(''d.xml'')/*)', ''), 'a function item of the stylesheet');
+  CheckEqualsStr('d', Evaluate('Q{urn:f}own()', ''), 'a function of the stylesheet');
+end;
+
+{ $err:stack-trace and $err:map in xsl:catch (8.4) }
+procedure TestCatchDetails;
+const
+  Sheet = AsText + '<xsl:template match="/"><xsl:try select="error(#err:X, ''m'', 1 to 3)"><xsl:catch select="%s"/>' +
+    '</xsl:try></xsl:template>';
+begin
+  CheckEqualsStr('0', Run40(Format(Sheet, ['count($err:stack-trace)']), '<a/>'), 'err:stack-trace');
+  CheckEqualsStr('X m 3 urn:test:sheet true true', Run40(Format(Sheet, ['local-name-from-QName($err:map?code), ' +
+    '$err:map?description, count($err:map?value), $err:map?module, $err:map?line-number = $err:line-number, ' +
+    '$err:map instance of Q{http://www.w3.org/2005/xpath-functions}error-details-record']), '<a/>'), 'err:map');
+  CheckEqualsStr('error XPST0008', RunSheet(StringReplace(Format(Sheet, ['$err:map']),
+    'error(#err:X, ''m'', 1 to 3)', '1 div 0', []), '<a/>', '3.0', False), 'not in XSLT 3.0');
+end;
+
+{ xsl:decimal-format with what the result has for a character of the
+  picture (5.5) }
+procedure TestDecimalFormat;
+
+  function Number(const Attributes, Picture: string): string;
+  begin
+    Result := Run40(AsText + '<xsl:decimal-format ' + Attributes + '/><xsl:template match="/">' +
+      '<xsl:value-of select="format-number(-1234.5, ''' + Picture + ''')"/></xsl:template>', '<a/>');
+  end;
+
+begin
+  CheckEqualsStr('-1 234 POINT 50', Number('decimal-separator=".: POINT " grouping-separator=",: "', '#,##0.00'),
+    'a rendition');
+  CheckEqualsStr('minus 1234.5', Number('minus-sign="minus "', '0.0'), 'a minus sign of several characters');
+  CheckEqualsStr('1633 1634', Run40(AsText + '<xsl:decimal-format zero-digit="&#x660;"/><xsl:template match="/">' +
+    '<xsl:value-of select="string-to-codepoints(format-number(12, ''&#x660;''))"/></xsl:template>', '<a/>'),
+    'another zero digit');
+  CheckEqualsStr('1633 46 1637 1632 101 1633', Run40(AsText + '<xsl:decimal-format zero-digit="&#x660;"/>' +
+    '<xsl:template match="/"><xsl:value-of select="string-to-codepoints(format-number(15, ' +
+    '''&#x660;.&#x660;&#x660;e&#x660;''))"/></xsl:template>', '<a/>'), 'another zero digit, exponent');
+  CheckEqualsStr('error XTSE1295', Number('zero-digit="1"', '0'), 'no zero digit');
+  CheckEqualsStr('error XTSE0020', Number('digit="#:x"', '0'), 'no rendition for the digit sign');
+  CheckEqualsStr('error XTSE0020', Number('decimal-separator="ab"', '0'), 'two characters');
+  CheckEqualsStr('error XTSE1300', Number('decimal-separator=",:x"', '0'), 'not distinct');
+end;
+
+{ Simplified stylesheets (3.7): no version, text value templates, any
+  instruction }
+procedure TestSimplified;
+const
+  Xsl = ' xmlns:xsl="http://www.w3.org/1999/XSL/Transform"';
+begin
+  CheckEqualsStr('<out>2</out>', RunText('<out>{count(//*)}</out>', '<a><b/></a>', True), 'without a version');
+  CheckEqualsStr('error XTSE0150', RunText('<out>{count(//*)}</out>', '<a/>', False), 'without a version in 3.0');
+  CheckEqualsStr('<out>{1}</out>', RunText('<out xsl:version="3.0"' + Xsl + '>{1}</out>', '<a/>', True), 'version 3.0');
+  CheckEqualsStr('<out>{1}</out>', RunText('<out xsl:expand-text="no"' + Xsl + '>{1}</out>', '<a/>', True),
+    'expand-text="no"');
+  CheckEqualsStr('{"n":2}', RunText('<xsl:result-document method="json"' + Xsl +
+    '><xsl:map><xsl:map-entry key="''n''" select="count(//*)"/></xsl:map></xsl:result-document>', '<a><b/></a>',
+    True), 'an instruction');
+  CheckEqualsStr('error XTSE0150', RunText('<xsl:template match="."' + Xsl + '/>', '<a/>', True), 'a declaration');
+end;
+
+{ xsl:package-location (3.4.3) }
+procedure TestPackageLocation;
+
+  function Package(const Name, Version, Value: string): string;
+  begin
+    Result := '<xsl:package name="' + Name + '" package-version="' + Version + '" version="4.0" ' +
+      'xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:variable name="v" visibility="public" select="' + Value +
+      '"/></xsl:package>';
+  end;
+
+  function Use(const Locations: string): string;
+  begin
+    Result := RunResources(Prolog + '4.0">' + AsText + '<xsl:use-package name="urn:p" package-version="1.*">' +
+      Locations + '</xsl:use-package><xsl:template match="/"><xsl:value-of select="$v"/></xsl:template>' +
+      '</xsl:stylesheet>', '<a/>', ['p1.xsl', 'p2.xsl', 'q.xsl', 'n.xsl'], [Package('urn:p', '1.1', '1'),
+      Package('urn:p', '2.0', '2'), Package('urn:p', '1.0', '3'), '<a/>']);
+  end;
+
+const
+  L = '<xsl:package-location href="';
+begin
+  CheckEqualsStr('1', Use(L + 'p1.xsl"/>'), 'one');
+  { a function item of doc() keeps the white space rules of its package }
+  CheckEqualsStr('1 1 3', RunResources(Prolog + '4.0">' + AsText + '<xsl:use-package name="urn:p">' + L + 'p.xsl"/>' +
+    '</xsl:use-package><xsl:template match="/"><xsl:value-of select="$v, string-length(doc(''d.xml''))"/>' +
+    '</xsl:template></xsl:stylesheet>', '<a/>', ['p.xsl', 'd.xml'],
+    [StringReplace(Package('urn:p', '1.0', '(doc(''d.xml'', {}), doc#2(''d.xml'', {})) ! string-length()'),
+    '<xsl:variable', '<xsl:strip-space elements="*"/><xsl:variable', []), '<d> <e>1</e> </d>']), 'doc#2');
+  CheckEqualsStr('3', Use(L + 'none.xsl"/>' + L + 'q.xsl" format="xslt"/>' + L + 'p1.xsl"/>'), 'the first there is');
+  CheckEqualsStr('3', Use(L + 'p1.xsl" is-priority="no"/>' + L + 'q.xsl"/>'), 'is-priority="no" last');
+  CheckEqualsStr('1', Use(L + 'p.zip" path-in-archive="p1.xsl" archive-type="zip"/>' + L + 'p1.xsl"/>'), 'an archive');
+  CheckEqualsStr('1', Use(L + 'p2.xsl" use-when="false()"/>' + L + 'p1.xsl"/>'), 'use-when');
+  CheckEqualsStr('error XTSE3000', Use(L + 'none.xsl"/>'), 'none');
+  CheckEqualsStr('error XTSE3002', Use(L + 'n.xsl"/>'), 'no package');
+  CheckEqualsStr('error XTSE3002', Use(L + 'p1.xsl" format="sef"/>'), 'another format');
+  CheckEqualsStr('error XTSE3003', Use(L + 'p2.xsl"/>'), 'another version');
+  CheckEqualsStr('error XTSE3004', Use(L + 'p1.xsl" archive-type="zip"/>'), 'archive-type alone');
+end;
+
+{ A name with a namespace URI and a prefix (5.1.1) }
+procedure TestPrefixedNames;
+begin
+  CheckEqualsStr('1 2', Run40(AsText + '<xsl:variable name="Q{urn:f}p:v" select="1"/><xsl:function name="Q{urn:f}p:g">' +
+    '<xsl:sequence select="2"/></xsl:function><xsl:template match="/"><xsl:value-of select="$f:v, f:g()"/>' +
+    '</xsl:template>', '<a/>'), 'a prefix');
+  CheckEqualsStr('3', Run40(AsText + '<xsl:mode name="Q{urn:f}p:m"/><xsl:mode use-accumulators="Q{urn:f}p:c"/>' +
+    '<xsl:accumulator name="Q{urn:f}p:c" initial-value="2">' +
+    '<xsl:accumulator-rule match="a" select="3"/></xsl:accumulator>' +
+    '<xsl:template match="/"><xsl:apply-templates select="a" mode="f:m"/></xsl:template>' +
+    '<xsl:template match="a" mode="Q{urn:f}q:m"><xsl:value-of select="accumulator-before(''Q{urn:f}r:c'')"/>' +
+    '</xsl:template>',
+    '<a/>'), 'a mode, an accumulator');
+  CheckEqualsStr('1', Run40('<xsl:output name="Q{urn:f}p:o" method="text"/><xsl:template match="/">' +
+    '<xsl:result-document format="Q{{urn:f}}q:o"><b>1</b></xsl:result-document></xsl:template>', '<a/>'), 'an output');
+  CheckEqualsStr('<a><![CDATA[1]]></a>', Run40('<xsl:output cdata-section-elements="Q{urn:x}p:a a"/>' +
+    '<xsl:strip-space elements="Q{urn:x}p:b"/><xsl:mode on-no-match="shallow-copy"/>', '<a>1</a>'), 'lists of names');
+  CheckEqualsStr('caught', Run40(AsText + '<xsl:template match="/"><xsl:try><xsl:message terminate="yes" ' +
+    'error-code="Q{{urn:f}}p:bad"/><xsl:catch errors="f:bad">caught</xsl:catch></xsl:try></xsl:template>', '<a/>'),
+    'an error code');
+  CheckEqualsStr('error XTSE0020', Run40('<xsl:variable name="Q{}p:v" select="1"/>', '<a/>'), 'without a URI');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.Resources', TestResources);
+  RegisterTest('Xslt40.Trusted', TestTrusted);
+  RegisterTest('Xslt40.CatchDetails', TestCatchDetails);
+  RegisterTest('Xslt40.DecimalFormat', TestDecimalFormat);
+  RegisterTest('Xslt40.Simplified', TestSimplified);
+  RegisterTest('Xslt40.PackageLocation', TestPackageLocation);
+  RegisterTest('Xslt40.PrefixedNames', TestPrefixedNames);
   RegisterTest('Xslt40.Groups', TestGroups);
   RegisterTest('Xslt40.Keys', TestKeys);
   RegisterTest('Xslt40.SortKeys', TestSortKeys);
