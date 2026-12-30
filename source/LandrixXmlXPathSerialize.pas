@@ -87,7 +87,10 @@ type
     RawNodes: TXPathIntegerArray;
     RawStarts: TXPathIntegerArray;
     RawLengths: TXPathIntegerArray;
-    procedure AddRaw(Node, Start, Count: Integer);
+    { 1 for a part that is no raw one but goes into a CDATA section
+      (cdata="yes" of XSLT 4.0) }
+    RawCData: TXPathIntegerArray;
+    procedure AddRaw(Node, Start, Count: Integer; CData: Boolean = False);
     { the raw parts of Source (replacing these) }
     procedure TakeRaw(Source: TXPathOutputProperties);
     procedure SetValue(const Name, AValue: TLandrixXmlUtf8);
@@ -340,7 +343,7 @@ end;
 
 { --- TXPathOutputProperties ------------------------------------------------- }
 
-procedure TXPathOutputProperties.AddRaw(Node, Start, Count: Integer);
+procedure TXPathOutputProperties.AddRaw(Node, Start, Count: Integer; CData: Boolean);
 var
   N: Integer;
 begin
@@ -348,9 +351,11 @@ begin
   SetLength(RawNodes, N + 1);
   SetLength(RawStarts, N + 1);
   SetLength(RawLengths, N + 1);
+  SetLength(RawCData, N + 1);
   RawNodes[N] := Node;
   RawStarts[N] := Start;
   RawLengths[N] := Count;
+  RawCData[N] := Ord(CData);
 end;
 
 procedure TXPathOutputProperties.TakeRaw(Source: TXPathOutputProperties);
@@ -358,6 +363,7 @@ begin
   RawNodes := Copy(Source.RawNodes, 0, Length(Source.RawNodes));
   RawStarts := Copy(Source.RawStarts, 0, Length(Source.RawStarts));
   RawLengths := Copy(Source.RawLengths, 0, Length(Source.RawLengths));
+  RawCData := Copy(Source.RawCData, 0, Length(Source.RawCData));
 end;
 
 procedure TXPathOutputProperties.SetValue(const Name, AValue: TLandrixXmlUtf8);
@@ -582,7 +588,10 @@ type
     FRawNodes: TXPathIntegerArray;
     FRawStarts: TXPathIntegerArray;
     FRawLengths: TXPathIntegerArray;
+    FRawCData: TXPathIntegerArray;
     FRaw: Boolean;
+    { while a part with cdata="yes" is written }
+    FPartCData: Boolean;
     { doctype-system and doctype-public ('' for none); FDocNewline: a line
       break before the declaration (indent not "yes"); FWellFormed: one
       element and no text but white space at the top (doctype-system or
@@ -890,14 +899,15 @@ begin
     Result := FindName(FPrep.SupNoNs, Local);
 end;
 
-{ whether the text node I is a child of a cdata-section-elements element }
+{ whether the text node I (or its part with cdata="yes") goes into a CDATA
+  section: a child of a cdata-section-elements element }
 function TSerializer.InCData(I: Integer): Boolean;
 var
   P: Integer;
   Name: TLandrixXmlUtf8;
 begin
-  Result := False;
-  if not FUseCData or (Length(FPrep.CData) = 0) then
+  Result := FUseCData and FPartCData;
+  if Result or not FUseCData or (Length(FPrep.CData) = 0) then
     Exit;
   P := FTree.Parent[I];
   if (P < 0) or (FTree.Kind[P] <> xnkElement) then
@@ -1735,6 +1745,7 @@ begin
   FRawNodes := Props.RawNodes;
   FRawStarts := Props.RawStarts;
   FRawLengths := Props.RawLengths;
+  FRawCData := Props.RawCData;
 end;
 
 { the first raw part of text node I, -1 if it has none }
@@ -1764,6 +1775,7 @@ end;
 procedure TSerializer.WriteTextNode(I: Integer; const V: TLandrixXmlUtf8);
 var
   K, P: Integer;
+  Whole: Boolean;
 begin
   K := RawIndex(I);
   if K < 0 then
@@ -1772,15 +1784,26 @@ begin
     Exit;
   end;
   P := 1;
+  { in a cdata-section-elements element the whole text is one section }
+  Whole := InCData(I);
   while (K < Integer(Length(FRawNodes))) and (FRawNodes[K] = I) do
   begin
+    if Whole and (FRawCData[K] <> 0) then
+    begin
+      Inc(K);
+      Continue;
+    end;
     if FRawStarts[K] > P then
       TextNode(I, Copy(V, P, FRawStarts[K] - P));
-    FRaw := True;
+    if FRawCData[K] <> 0 then
+      FPartCData := True
+    else
+      FRaw := True;
     try
       TextNode(I, Copy(V, FRawStarts[K], FRawLengths[K]));
     finally
       FRaw := False;
+      FPartCData := False;
     end;
     P := FRawStarts[K] + FRawLengths[K];
     Inc(K);

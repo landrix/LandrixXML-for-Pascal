@@ -370,6 +370,8 @@ type
     NamespaceAvt: TXsltAvt; { also the error-code of xsl:message }
     { xsl:value-of, xsl:attribute: the separator }
     Separator: TXsltAvt;
+    { cdata of xsl:text and xsl:value-of (XSLT 4.0) }
+    CData: TXsltAvt;
     { the namespaces to resolve a computed name with (xsl:element,
       xsl:attribute) }
     ScopePrefixes: TLandrixXmlUtf8Array;
@@ -1391,7 +1393,7 @@ const
       Attributes: ' '),
     (Name: 'non-matching-substring'; Kinds: []; Since: 20; Last: 0; Implemented: True;
       Attributes: ' '),
-    (Name: 'note'; Kinds: []; Since: 40; Last: 0; Implemented: False;
+    (Name: 'note'; Kinds: []; Since: 40; Last: 0; Implemented: True;
       Attributes: ''),
     (Name: 'number'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' value select level count from format ' +
@@ -1428,7 +1430,7 @@ const
       Attributes: ' name constructor as extensible visibility '),
     (Name: 'result-document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ''),
-    (Name: 'select'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False;
+    (Name: 'select'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: True;
       Attributes: ' as '),
     (Name: 'sequence'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
       Attributes: ' select '),
@@ -1440,7 +1442,7 @@ const
       Attributes: ' elements '),
     (Name: 'stylesheet'; Kinds: [xekRoot]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' id input-type-annotations '),
-    (Name: 'switch'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False;
+    (Name: 'switch'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: True;
       Attributes: ' select '),
     (Name: 'template'; Kinds: [xekDeclaration]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' match name priority mode as visibility '),
@@ -1471,8 +1473,18 @@ type
 
 const
   { the attributes XSLT 4.0 adds to the elements of XSLT 3.0 }
-  XsltAttributes40: array[0..0] of TXsltAttributes40 = (
-    (Element: xelNone; Attributes: ''));
+  XsltAttributes40: array[0..10] of TXsltAttributes40 = (
+    (Element: xelApplyTemplates; Attributes: 'separator '),
+    (Element: xelForEach; Attributes: 'separator '),
+    (Element: xelIf; Attributes: 'then else '),
+    (Element: xelMatchingSubstring; Attributes: 'select '),
+    (Element: xelNonMatchingSubstring; Attributes: 'select '),
+    (Element: xelOtherwise; Attributes: 'select '),
+    (Element: xelResultDocument; Attributes: 'select '),
+    (Element: xelSequence; Attributes: 'as '),
+    (Element: xelText; Attributes: 'select separator cdata '),
+    (Element: xelValueOf; Attributes: 'cdata '),
+    (Element: xelWhen; Attributes: 'select '));
 
 { the element of the table with this local name (xelNone if none; one of
   XSLT 4.0 only with Xslt40) }
@@ -2536,6 +2548,7 @@ type
     function CompileAttr(M: TModule; E: Integer; const Local: TLandrixXmlUtf8; Scope: TScope): TLandrixXmlXPathExpression;
     function CompileAvt(M: TModule; E: Integer; const Text: TLandrixXmlUtf8; Scope: TScope): TXsltAvt;
     function ParseType(M: TModule; E: Integer; Scope: TScope; out T: TLandrixXmlXPathSequenceType): Boolean;
+    function BindingType(M: TModule; E: Integer; Scope: TScope; out T: TLandrixXmlXPathSequenceType): Boolean;
     function NewInstr(Kind: TXsltInstrKind; M: TModule; E: Integer): TXsltInstr;
     function MakeAbsent(M: TModule; E: Integer; Body: TObjectList): Boolean;
     procedure CompileBody(M: TModule; Parent: Integer; Scope: TScope; Body: TObjectList; First: Integer;
@@ -2561,6 +2574,9 @@ type
     function SortFollows(M: TModule; C: Integer): Boolean;
     procedure CheckRequired(M: TModule; E: Integer);
     function CompileVariable(M: TModule; E: Integer; Scope: TScope; Param: Boolean): TXsltInstr;
+    procedure CompileSelected(M: TModule; E: Integer; const Local: TLandrixXmlUtf8; const Code: string;
+      Scope: TScope; Body: TObjectList);
+    function CompileSwitch(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     procedure CheckSelectOnly(M: TModule; E: Integer; const Code: string);
     procedure CompileIterate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CheckTail(M: TModule; E: Integer);
@@ -4723,6 +4739,12 @@ var
     end;
   end;
 
+  { an xsl:note (XSLT 4.0 3.11.2): removed as a comment is }
+  function IsNote(I: Integer): Boolean;
+  begin
+    Result := FXslt40 and (I <> Root) and (M.Tree.Kind[I] = xnkElement) and IsXsl(M, I, 'note');
+  end;
+
   procedure Mark(I: Integer; Data: Boolean);
   var
     C, A, Content: Integer;
@@ -4732,7 +4754,7 @@ var
     Xsl := M.Tree.NamespaceUriUtf8(I) = XsltNamespace;
     Top := not M.Simplified and (M.Tree.Parent[I] = Root);
     { ignored with its attributes in forwards compatible processing }
-    if Top and IgnoredDeclaration(M, I) then
+    if Top and IgnoredDeclaration(M, I) or IsNote(I) then
     begin
       Excluded[I] := True;
       Any := True;
@@ -4851,7 +4873,7 @@ var
             C := M.Tree.FirstChild(I);
             while C >= 0 do
             begin
-              if M.Tree.Kind[C] = xnkElement then
+              if (M.Tree.Kind[C] = xnkElement) and not IsNote(C) then
               begin
                 if not Excluded[C] then
                   Copy1(C);
@@ -4865,7 +4887,7 @@ var
               S := '';
               Last := C;
               D := C;
-              while (D >= 0) and (M.Tree.Kind[D] <> xnkElement) do
+              while (D >= 0) and ((M.Tree.Kind[D] <> xnkElement) or IsNote(D)) do
               begin
                 if M.Tree.Kind[D] = xnkText then
                   S := S + M.Tree.ValueUtf8(D);
@@ -4875,7 +4897,7 @@ var
               Drop := (Trim8(S) = '') and not IsXsl(M, I, 'text') and not PreservesSpace(M.Tree, Last);
               while C >= 0 do
               begin
-                if not (Drop and (M.Tree.Kind[C] = xnkText)) then
+                if not (Drop and (M.Tree.Kind[C] = xnkText)) and not IsNote(C) then
                   Copy1(C);
                 if C = Last then
                   Break;
@@ -6391,6 +6413,26 @@ begin
   Result := Attr(M, E, 'as', V) and ParseTypeText(M, E, V, Scope, T);
 end;
 
+{ the type of the variable or parameter E: its as attribute, or item()*
+  if a child makes that its value is no document node (XSLT 4.0 9.4) }
+function TCompiler.BindingType(M: TModule; E: Integer; Scope: TScope; out T: TLandrixXmlXPathSequenceType): Boolean;
+var
+  C: Integer;
+begin
+  Result := ParseType(M, E, Scope, T);
+  if Result or not FXslt40 then
+    Exit;
+  C := M.Tree.FirstChild(E);
+  while (C >= 0) and not Result do
+  begin
+    Result := IsXsl(M, C, 'select') or IsXsl(M, C, 'map') or IsXsl(M, C, 'map-entry') or IsXsl(M, C, 'array') or
+      IsXsl(M, C, 'array-member');
+    C := M.Tree.NextSibling[C];
+  end;
+  if Result then
+    T := LandrixXmlXPathParseSequenceType('item()*', nil);
+end;
+
 { the sequence type V (an as attribute of E); always True }
 function TCompiler.ParseTypeText(M: TModule; E: Integer; const V: TLandrixXmlUtf8; Scope: TScope;
   out T: TLandrixXmlXPathSequenceType): Boolean;
@@ -6472,7 +6514,7 @@ function PreservesSpace(T: TLandrixXmlXPathTree; N: Integer): Boolean;
 const
   Stripped: TLandrixXmlUtf8 = ' accumulator analyze-string apply-imports apply-templates attribute-set ' +
     'call-template character-map choose evaluate fork merge merge-source mode next-iteration next-match ' +
-    'override package stylesheet transform use-package ';
+    'override package stylesheet switch transform use-package ';
 var
   I, D: Integer;
   L: TLandrixXmlUtf8;
@@ -6573,7 +6615,7 @@ begin
             Last := D;
             D := M.Tree.NextSibling[D];
           end;
-          if (Trim8(S) <> '') or PreservesSpace(M.Tree, Last) then
+          if (Trim8(S) <> '') or PreservesSpace(M.Tree, Last) or IsXsl(M, Parent, 'text') then
           begin
             I := NewInstr(xskText, M, C);
             Add(I);
@@ -6970,7 +7012,7 @@ begin
       if (L = 'version') or (L = 'exclude-result-prefixes') or (L = 'extension-element-prefixes') or
         (L = 'xpath-default-namespace') or (L = 'default-collation') or (L = 'use-when') or
         (L = 'expand-text') or (L = 'default-mode') or (L = 'default-validation') or
-        (L = 'input-type-annotations') then
+        (L = 'input-type-annotations') or (L = 'select') and FXslt40 then
         Continue;
       if L = 'href' then
       begin
@@ -7045,7 +7087,7 @@ begin
         Literal := False;
     if Literal then
       FResultChecks.Add(Result);
-    CompileBody(M, E, Scope, Result.Body, -1);
+    CompileSelected(M, E, 'select', 'XTSE3185', Scope, Result.Body);
   except
     Result.Free;
     raise;
@@ -7141,7 +7183,7 @@ begin
         if TXsltWithParam(Instr.Params[I]).Name = P.Name then
           Fail(M, C, 'XTSE0670', 'two xsl:with-param with the name ' + LandrixXmlUtf8ToString(P.Name));
       P.Select := CompileAttr(M, C, 'select', Scope);
-      P.HasAs := ParseType(M, C, Scope, P.AsType);
+      P.HasAs := BindingType(M, C, Scope, P.AsType);
       if P.Select = nil then
         CompileBody(M, C, Scope, P.Body, -1)
       else
@@ -7567,13 +7609,13 @@ begin
     if IsXsl(M, C, 'matching-substring') and not HasMatching and not HasNonMatching and not HasFallbacks then
     begin
       HasMatching := True;
-      CompileBody(M, C, Scope, Instr.Body, -1);
+      CompileSelected(M, C, 'select', 'XTSE3185', Scope, Instr.Body);
     end
     else if IsXsl(M, C, 'non-matching-substring') and not HasNonMatching and not HasFallbacks then
     begin
       HasNonMatching := True;
       Instr.NonMatching := TObjectList.Create;
-      CompileBody(M, C, Scope, Instr.NonMatching, -1);
+      CompileSelected(M, C, 'select', 'XTSE3185', Scope, Instr.NonMatching);
     end
     else if IsXsl(M, C, 'fallback') then
       { for an XSLT 1.0 processor only }
@@ -7586,6 +7628,96 @@ begin
   end;
   if not HasMatching and not HasNonMatching then
     Fail(M, E, 'XTSE1130', 'xsl:analyze-string needs xsl:matching-substring or xsl:non-matching-substring');
+end;
+
+{ XSLT 4.0: the value of E is that of its attribute Local (then content
+  is the error Code) or of its sequence constructor; compiled into Body }
+procedure TCompiler.CompileSelected(M: TModule; E: Integer; const Local: TLandrixXmlUtf8; const Code: string;
+  Scope: TScope; Body: TObjectList);
+var
+  I: TXsltInstr;
+  V: TLandrixXmlUtf8;
+begin
+  if FXslt40 and Attr(M, E, Local, V) then
+  begin
+    I := NewInstr(xskSequence, M, E);
+    Body.Add(I);
+    I.Select := Compile(M, E, V, Scope);
+    CheckSelectOnly(M, E, Code);
+  end
+  else
+    CompileBody(M, E, Scope, Body, -1);
+end;
+
+{ xsl:choose and xsl:switch (XSLT 4.0 8.3): an xskChoose. For xsl:switch
+  Select is the selector and Slot the slot of its value, the next slot
+  that of the value of a test attribute; Test compares the two with the
+  collation of the instruction. }
+function TCompiler.CompileSwitch(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
+const
+  Selector: TLandrixXmlUtf8 = 'Q{' + XsltInternalNamespace + '}selector';
+  Value: TLandrixXmlUtf8 = 'Q{' + XsltInternalNamespace + '}value';
+var
+  C, Count: Integer;
+  HasOtherwise, HasFallback, Switch: Boolean;
+  W: TXsltInstr;
+  Name: string;
+begin
+  Switch := IsXsl(M, E, 'switch');
+  Name := DisplayName(M, E);
+  Result := NewInstr(xskChoose, M, E);
+  try
+    if Switch then
+    begin
+      Result.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
+      ParseTypeText(M, E, 'Q{http://www.w3.org/2001/XMLSchema}anyAtomicType', Scope, Result.AsType);
+      Result.Slot := Scope.NextSlot;
+      Inc(Scope.NextSlot, 2);
+      if Scope.NextSlot > Scope.MaxSlot then
+        Scope.MaxSlot := Scope.NextSlot;
+      Count := Scope.Count;
+      Scope.Add(Selector, '{' + XsltInternalNamespace + '}selector', Result.Slot);
+      Scope.Add(Value, '{' + XsltInternalNamespace + '}value', Result.Slot + 1);
+      Result.Test := Compile(M, E, '$' + Selector + ' = $' + Value, Scope);
+      Scope.Count := Count;
+    end;
+    HasOtherwise := False;
+    HasFallback := False;
+    C := M.Tree.FirstChild(E);
+    while C >= 0 do
+    begin
+      if HasFallback and (IsXsl(M, C, 'when') or IsXsl(M, C, 'otherwise')) then
+        Fail(M, C, 'XTSE0010', 'xsl:fallback comes last in xsl:switch');
+      if IsXsl(M, C, 'when') then
+      begin
+        if HasOtherwise then
+          Fail(M, C, 'XTSE0010', 'xsl:when after xsl:otherwise');
+        W := NewInstr(xskWhen, M, C);
+        Result.Branches.Add(W);
+        W.Test := Compile(M, C, ReqAttr(M, C, 'test'), Scope);
+        CompileSelected(M, C, 'select', 'XTSE3185', Scope, W.Body);
+      end
+      else if IsXsl(M, C, 'otherwise') then
+      begin
+        if HasOtherwise then
+          Fail(M, C, 'XTSE0010', Name + ' has one xsl:otherwise, after the xsl:when elements');
+        HasOtherwise := True;
+        CompileSelected(M, C, 'select', 'XTSE3185', Scope, Result.Body);
+      end
+      else if Switch and IsXsl(M, C, 'fallback') then
+        { for a processor of an earlier version }
+        HasFallback := True
+      else if (M.Tree.Kind[C] = xnkElement) or
+        ((M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '')) then
+        Fail(M, C, 'XTSE0010', Name + ' contains xsl:when and xsl:otherwise only');
+      C := M.Tree.NextSibling[C];
+    end;
+    if Result.Branches.Count = 0 then
+      Fail(M, E, 'XTSE0010', Name + ' needs an xsl:when');
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 { whether an xsl:sort comes after C among its siblings before any other
@@ -7660,7 +7792,7 @@ begin
       Result.Tunnel := YesNoAttr(M, E, 'tunnel');
     end;
     Result.Select := CompileAttr(M, E, 'select', Scope);
-    Result.HasAs := ParseType(M, E, Scope, Result.AsType);
+    Result.HasAs := BindingType(M, E, Scope, Result.AsType);
     if Result.Select = nil then
       CompileBody(M, E, Scope, Result.Body, -1)
     else
@@ -7690,7 +7822,8 @@ begin
   begin
     if ((M.Tree.Kind[C] = xnkElement) and not (((Code = 'XTSE3185') or (Code = 'XTSE3280')) and
       IsXsl(M, C, 'fallback'))) or
-      (M.Tree.Kind[C] = xnkText) and ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C)) then
+      (M.Tree.Kind[C] = xnkText) and ((Trim8(M.Tree.ValueUtf8(C)) <> '') or PreservesSpace(M.Tree, C) or
+      IsXsl(M, E, 'text')) then
       Fail(M, E, Code, DisplayName(M, E) + ' with a select attribute must be empty');
     C := M.Tree.NextSibling[C];
   end;
@@ -7795,7 +7928,8 @@ var
 begin
   L := DisplayName(M, E);
   P := M.Tree.Parent[E];
-  while IsXsl(M, P, 'if') or IsXsl(M, P, 'choose') or IsXsl(M, P, 'when') or IsXsl(M, P, 'otherwise') or
+  while IsXsl(M, P, 'if') or IsXsl(M, P, 'choose') or IsXsl(M, P, 'switch') or IsXsl(M, P, 'when') or
+    IsXsl(M, P, 'otherwise') or
     IsXsl(M, P, 'try') or IsXsl(M, P, 'catch') do
     P := M.Tree.Parent[P];
   if not IsXsl(M, P, 'iterate') then
@@ -8129,7 +8263,27 @@ var
   Elem: TXsltElementId;
   C: Integer;
   W: TXsltInstr;
-  HasOtherwise: Boolean;
+
+  { an xsl:text of XSLT 4.0 with an attribute or an element that makes it
+    more than a text }
+  function TextContent(E: Integer): Boolean;
+  var
+    N: Integer;
+    V: TLandrixXmlUtf8;
+  begin
+    Result := False;
+    if not FXslt40 then
+      Exit;
+    Result := Attr(M, E, 'select', V) or Attr(M, E, 'separator', V) or Attr(M, E, 'cdata', V);
+    N := M.Tree.FirstChild(E);
+    while N >= 0 do
+    begin
+      if M.Tree.Kind[N] = xnkElement then
+        Result := True;
+      N := M.Tree.NextSibling[N];
+    end;
+  end;
+
 begin
   L := M.Tree.LocalNameUtf8(E);
   Elem := XsltElementOf(L, FXslt40);
@@ -8190,7 +8344,32 @@ begin
       Result := NewInstr(xskNextIteration, M, E);
       CompileNextIteration(M, E, Scope, Result);
     end
-    else if Elem = xelText then
+    else if Elem = xelSelect then
+    begin
+      { XSLT 4.0 10.4.2: the expression is the text after the last
+        xsl:fallback; no text value template }
+      Result := NewInstr(xskSequence, M, E);
+      Result.HasAs := ParseType(M, E, Scope, Result.AsType);
+      V := '';
+      C := M.Tree.FirstChild(E);
+      while C >= 0 do
+      begin
+        if M.Tree.Kind[C] = xnkText then
+          V := V + M.Tree.ValueUtf8(C)
+        else if M.Tree.Kind[C] = xnkElement then
+        begin
+          if not IsXsl(M, C, 'fallback') then
+            Fail(M, C, 'XTSE0010', 'xsl:select contains an expression as text and xsl:fallback only');
+          if Trim8(V) <> '' then
+            Fail(M, C, 'XTSE0010', 'xsl:fallback comes before the expression in xsl:select');
+        end;
+        C := M.Tree.NextSibling[C];
+      end;
+      if Trim8(V) = '' then
+        V := '()';
+      Result.Select := Compile(M, E, V, Scope);
+    end
+    else if (Elem = xelText) and not TextContent(E) then
     begin
       Result := NewInstr(xskText, M, E);
       C := M.Tree.FirstChild(E);
@@ -8206,13 +8385,26 @@ begin
       if ExpandText(M, E) then
         CompileText(M, E, Result, Scope);
     end
-    else if Elem = xelValueOf then
+    else if (Elem = xelValueOf) or (Elem = xelText) then
     begin
+      { XSLT 4.0: both create a text node from select or content }
       Result := NewInstr(xskValueOf, M, E);
       Result.Select := CompileAttr(M, E, 'select', Scope);
       if Attr(M, E, 'separator', V) then
-        Result.Separator := CompileAvt(M, E, V, Scope);
+        Result.Separator := CompileAvt(M, E, V, Scope)
+      else if (Elem = xelText) and (Result.Select <> nil) then
+        { without it an xsl:value-of with XSLT 1.0 behaviour gives the
+          first item only, an xsl:text does not }
+        Result.Separator := CompileAvt(M, E, ' ', Scope);
       Result.NoEscape := NoEscape(M, E);
+      { with cdata, whatever its value, disable-output-escaping is ignored }
+      if FXslt40 and Attr(M, E, 'cdata', V) then
+      begin
+        Result.CData := CompileAvt(M, E, V, Scope);
+        if AvtLiteral(Result.CData, V) and not XsltIsYesNo(Trim8(V)) then
+          Fail(M, E, 'XTSE0020', 'cdata is yes or no');
+        Result.NoEscape := False;
+      end;
       if Result.Select = nil then
         CompileBody(M, E, Scope, Result.Body, -1)
       else
@@ -8228,6 +8420,8 @@ begin
         Result.Select := Compile(M, E, 'child::node()', Scope);
         Result.ImplicitSelect := True;
       end;
+      if FXslt40 and Attr(M, E, 'separator', V) then
+        Result.Separator := CompileAvt(M, E, V, Scope);
       { none: the default mode; an empty one is XTSE0020 (Saxon) }
       if not Attr(M, E, 'mode', V) then
         V := '#default';
@@ -8276,43 +8470,24 @@ begin
     begin
       Result := NewInstr(xskIf, M, E);
       Result.Test := Compile(M, E, ReqAttr(M, E, 'test'), Scope);
-      CompileBody(M, E, Scope, Result.Body, -1);
-    end
-    else if Elem = xelChoose then
-    begin
-      Result := NewInstr(xskChoose, M, E);
-      HasOtherwise := False;
-      C := M.Tree.FirstChild(E);
-      while C >= 0 do
+      CompileSelected(M, E, 'then', 'XTSE0010', Scope, Result.Body);
+      { XSLT 4.0: NonMatching holds the value of else }
+      if FXslt40 and Attr(M, E, 'else', V) then
       begin
-        if IsXsl(M, C, 'when') then
-        begin
-          if HasOtherwise then
-            Fail(M, C, 'XTSE0010', 'xsl:when after xsl:otherwise');
-          W := NewInstr(xskWhen, M, C);
-          Result.Branches.Add(W);
-          W.Test := Compile(M, C, ReqAttr(M, C, 'test'), Scope);
-          CompileBody(M, C, Scope, W.Body, -1);
-        end
-        else if IsXsl(M, C, 'otherwise') then
-        begin
-          if HasOtherwise then
-            Fail(M, C, 'XTSE0010', 'xsl:choose has one xsl:otherwise, after the xsl:when elements');
-          HasOtherwise := True;
-          CompileBody(M, C, Scope, Result.Body, -1);
-        end
-        else if (M.Tree.Kind[C] = xnkElement) or
-          ((M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '')) then
-          Fail(M, C, 'XTSE0010', 'xsl:choose contains xsl:when and xsl:otherwise only');
-        C := M.Tree.NextSibling[C];
+        Result.NonMatching := TObjectList.Create;
+        W := NewInstr(xskSequence, M, E);
+        Result.NonMatching.Add(W);
+        W.Select := Compile(M, E, V, Scope);
       end;
-      if Result.Branches.Count = 0 then
-        Fail(M, E, 'XTSE0010', 'xsl:choose needs an xsl:when');
     end
+    else if (Elem = xelChoose) or (Elem = xelSwitch) then
+      Result := CompileSwitch(M, E, Scope)
     else if Elem = xelForEach then
     begin
       Result := NewInstr(xskForEach, M, E);
       Result.Select := Compile(M, E, ReqAttr(M, E, 'select'), Scope);
+      if FXslt40 and Attr(M, E, 'separator', V) then
+        Result.Separator := CompileAvt(M, E, V, Scope);
       C := CompileSorts(M, E, Scope, Result);
       if C >= 0 then
         CompileBody(M, E, Scope, Result.Body, C);
@@ -8382,6 +8557,8 @@ begin
         (XTSE3185 for both; xsl:fallback is allowed) }
       Result := NewInstr(xskSequence, M, E);
       Result.Select := CompileAttr(M, E, 'select', Scope);
+      if FXslt40 then
+        Result.HasAs := ParseType(M, E, Scope, Result.AsType);
       if Result.Select = nil then
         CompileBody(M, E, Scope, Result.Body, -1)
       else
@@ -8803,7 +8980,7 @@ begin
       FOriginal := OverrideOf(D);
       try
         G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
-        G.HasAs := ParseType(D.Module, D.Element, Scope, G.AsType);
+        G.HasAs := BindingType(D.Module, D.Element, Scope, G.AsType);
         if G.Select = nil then
           CompileBody(D.Module, D.Element, Scope, G.Body, -1)
         else

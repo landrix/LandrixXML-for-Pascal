@@ -166,6 +166,9 @@ type
     { text with disable-output-escaping: as Characters but in a final
       result tree }
     procedure RawCharacters(const S: TLandrixXmlUtf8); virtual;
+    { text with cdata="yes" (XSLT 4.0): as Characters but in a final result
+      tree }
+    procedure CDataCharacters(const S: TLandrixXmlUtf8); virtual;
     procedure Comment(const S: TLandrixXmlUtf8); virtual; abstract;
     procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); virtual; abstract;
     procedure EndElement; virtual; abstract;
@@ -240,6 +243,7 @@ type
       (ForceNamespace) }
     FForced: TLandrixXmlUtf8Array;
     function IsForced(const Prefix: TLandrixXmlUtf8): Boolean;
+    procedure MarkedCharacters(const S: TLandrixXmlUtf8; CData: Boolean);
     procedure Flush;
     function FreePrefix(const Prefix, Uri: TLandrixXmlUtf8; First: Integer): TLandrixXmlUtf8;
     function Taken(const Prefix, Uri: TLandrixXmlUtf8): Boolean;
@@ -258,6 +262,7 @@ type
     procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
     procedure Characters(const S: TLandrixXmlUtf8); override;
     procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure CDataCharacters(const S: TLandrixXmlUtf8); override;
     procedure Comment(const S: TLandrixXmlUtf8); override;
     procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
     procedure EndElement; override;
@@ -314,7 +319,7 @@ type
 
   { the events a TBufferReceiver keeps }
   TBufferEventKind = (bekStartElement, bekNamespaceNode, bekForceNamespace, bekAttribute, bekCharacters,
-    bekRawCharacters, bekComment, bekProcessingInstruction, bekEndElement, bekAddItem, bekCopyItem,
+    bekRawCharacters, bekCDataCharacters, bekComment, bekProcessingInstruction, bekEndElement, bekAddItem, bekCopyItem,
     bekNextBase, bekCopyBase, bekCall);
 
   TBufferEvent = record
@@ -353,6 +358,7 @@ type
     procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
     procedure Characters(const S: TLandrixXmlUtf8); override;
     procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure CDataCharacters(const S: TLandrixXmlUtf8); override;
     procedure Comment(const S: TLandrixXmlUtf8); override;
     procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
     procedure EndElement; override;
@@ -394,6 +400,7 @@ type
     procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
     procedure Characters(const S: TLandrixXmlUtf8); override;
     procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure CDataCharacters(const S: TLandrixXmlUtf8); override;
     procedure Comment(const S: TLandrixXmlUtf8); override;
     procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
     procedure AddItem(const It: TLandrixXmlXPathItem); override;
@@ -417,6 +424,7 @@ type
     procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
     procedure Characters(const S: TLandrixXmlUtf8); override;
     procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure CDataCharacters(const S: TLandrixXmlUtf8); override;
     procedure Comment(const S: TLandrixXmlUtf8); override;
     procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
     procedure EndElement; override;
@@ -451,6 +459,7 @@ type
     procedure Attribute(const Uri, Prefix, Local, Value: TLandrixXmlUtf8); override;
     procedure Characters(const S: TLandrixXmlUtf8); override;
     procedure RawCharacters(const S: TLandrixXmlUtf8); override;
+    procedure CDataCharacters(const S: TLandrixXmlUtf8); override;
     procedure Comment(const S: TLandrixXmlUtf8); override;
     procedure ProcessingInstruction(const Target, S: TLandrixXmlUtf8); override;
     procedure EndElement; override;
@@ -879,6 +888,7 @@ type
     procedure DoBreak(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoNextIteration(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     procedure DoSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; R: TReceiver);
+    procedure DoTypedSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function ImplicitWritten: Boolean;
     procedure ReadParameterDocument(Instr: TXsltInstr; const Href: TLandrixXmlUtf8; Props: TXPathOutputProperties);
     procedure SeparatedTree(const Items: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8;
@@ -921,7 +931,8 @@ type
     function Supplied(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TSuppliedArray;
     function Tunnelled(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TSuppliedArray;
     procedure ApplyTemplates(Instr: TXsltInstr; const Nodes: TLandrixXmlXPathSequence; Mode: TXsltMode;
-      const Params: TSuppliedArray; R: TReceiver);
+      const Params: TSuppliedArray; R: TReceiver; Separated: Boolean = False;
+      const Separator: TLandrixXmlUtf8 = '');
     procedure CheckStack(Local: Pointer; const Module: TLandrixXmlUtf8; Line, Column: Integer);
     procedure CheckCopy(Local: Pointer; Depth: Integer);
     procedure Invoke(T: TXsltTemplate; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -1136,6 +1147,11 @@ begin
 end;
 
 procedure TReceiver.RawCharacters(const S: TLandrixXmlUtf8);
+begin
+  Characters(S);
+end;
+
+procedure TReceiver.CDataCharacters(const S: TLandrixXmlUtf8);
 begin
   Characters(S);
 end;
@@ -1721,11 +1737,21 @@ end;
 { the raw part is recorded with the text node it ends up in (adjacent
   text is merged) }
 procedure TTreeReceiver.RawCharacters(const S: TLandrixXmlUtf8);
-var
-  N: Integer;
 begin
   if FRawFails and (S <> '') then
     RawUnsupported;
+  MarkedCharacters(S, False);
+end;
+
+procedure TTreeReceiver.CDataCharacters(const S: TLandrixXmlUtf8);
+begin
+  MarkedCharacters(S, True);
+end;
+
+procedure TTreeReceiver.MarkedCharacters(const S: TLandrixXmlUtf8; CData: Boolean);
+var
+  N: Integer;
+begin
   if (FRawProps = nil) or (S = '') then
   begin
     Characters(S);
@@ -1735,9 +1761,9 @@ begin
   N := FTree.Count;
   FTree.BuildText(S);
   if FTree.Count > N then
-    FRawProps.AddRaw(N, 1, Length(S))
+    FRawProps.AddRaw(N, 1, Length(S), CData)
   else
-    FRawProps.AddRaw(N - 1, FTree.ValueLength(N - 1) - Length(S) + 1, Length(S));
+    FRawProps.AddRaw(N - 1, FTree.ValueLength(N - 1) - Length(S) + 1, Length(S), CData);
 end;
 
 procedure TTreeReceiver.Comment(const S: TLandrixXmlUtf8);
@@ -2220,6 +2246,19 @@ begin
   end;
 end;
 
+procedure TBufferReceiver.CDataCharacters(const S: TLandrixXmlUtf8);
+var
+  N: Integer;
+begin
+  if FPassing then
+    FTarget.CDataCharacters(S)
+  else
+  begin
+    N := Add(bekCDataCharacters);
+    FEvents[N].A := S;
+  end;
+end;
+
 procedure TBufferReceiver.Comment(const S: TLandrixXmlUtf8);
 var
   N: Integer;
@@ -2429,6 +2468,8 @@ begin
       FTarget.Characters(FEvents[I].A);
     bekRawCharacters:
       FTarget.RawCharacters(FEvents[I].A);
+    bekCDataCharacters:
+      FTarget.CDataCharacters(FEvents[I].A);
     bekComment:
       FTarget.Comment(FEvents[I].A);
     bekProcessingInstruction:
@@ -2609,6 +2650,14 @@ begin
   inherited RawCharacters(S);
 end;
 
+procedure TTryReceiver.CDataCharacters(const S: TLandrixXmlUtf8);
+begin
+  FLastAtomic := False;
+  if S <> '' then
+    FEmpty := False;
+  inherited CDataCharacters(S);
+end;
+
 procedure TTryReceiver.Comment(const S: TLandrixXmlUtf8);
 begin
   FEmpty := False;
@@ -2698,6 +2747,13 @@ begin
   if FDepth = 0 then
     Top(S <> '');
   inherited RawCharacters(S);
+end;
+
+procedure TConditionalReceiver.CDataCharacters(const S: TLandrixXmlUtf8);
+begin
+  if FDepth = 0 then
+    Top(S <> '');
+  inherited CDataCharacters(S);
 end;
 
 procedure TConditionalReceiver.Comment(const S: TLandrixXmlUtf8);
@@ -2871,6 +2927,25 @@ begin
       FLastAtomic := False;
   end;
   inherited RawCharacters(S);
+  if FDepth = 0 then
+  begin
+    if S = '' then
+      Discard
+    else
+      Commit;
+  end;
+end;
+
+procedure TPopulatedReceiver.CDataCharacters(const S: TLandrixXmlUtf8);
+begin
+  if (FDepth > 0) and not FPassing then
+  begin
+    if S <> '' then
+      Promote
+    else
+      FLastAtomic := False;
+  end;
+  inherited CDataCharacters(S);
   if FDepth = 0 then
   begin
     if S = '' then
@@ -5748,7 +5823,7 @@ var
   { a text node with raw parts }
   procedure RawText(I: Integer);
   var
-    S: TLandrixXmlUtf8;
+    S, Part: TLandrixXmlUtf8;
     Done: Integer;
   begin
     S := T.ValueUtf8(I);
@@ -5757,7 +5832,11 @@ var
     begin
       if Raw.RawStarts[RawNext] > Done + 1 then
         R.Characters(Copy(S, Done + 1, Raw.RawStarts[RawNext] - Done - 1));
-      R.RawCharacters(Copy(S, Raw.RawStarts[RawNext], Raw.RawLengths[RawNext]));
+      Part := Copy(S, Raw.RawStarts[RawNext], Raw.RawLengths[RawNext]);
+      if Raw.RawCData[RawNext] <> 0 then
+        R.CDataCharacters(Part)
+      else
+        R.RawCharacters(Part);
       Done := Raw.RawStarts[RawNext] + Raw.RawLengths[RawNext] - 1;
       Inc(RawNext);
     end;
@@ -6941,7 +7020,7 @@ begin
 end;
 
 procedure TRun.ApplyTemplates(Instr: TXsltInstr; const Nodes: TLandrixXmlXPathSequence; Mode: TXsltMode;
-  const Params: TSuppliedArray; R: TReceiver);
+  const Params: TSuppliedArray; R: TReceiver; Separated: Boolean; const Separator: TLandrixXmlUtf8);
 var
   I, Base: Integer;
   Rule, SavedRule: TXsltRule;
@@ -6981,6 +7060,8 @@ begin
         BuiltIn(Instr, F, Mode, Params, R)
       else
         Invoke(Rule.Template, F, Mode, Params, R);
+      if Separated and (I < Nodes.Count - 1) then
+        R.Characters(Separator);
     end;
   finally
     FRule := SavedRule;
@@ -7517,6 +7598,7 @@ end;
 procedure TRun.DoValueOf(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   Text, Sep: TLandrixXmlUtf8;
+  CData: Boolean;
 begin
   if Instr.Select <> nil then
     Sep := ' '
@@ -7531,7 +7613,17 @@ begin
     Text := EvalString(Instr, Instr.Select, Focus, Sep)
   else
     Text := BodyString(Instr.Body, Focus, Mode, Sep);
-  if Instr.NoEscape then
+  CData := False;
+  if Instr.CData <> nil then
+  begin
+    Sep := Trim8(EvalAvt(Instr, Instr.CData, Focus));
+    if not XsltIsYesNo(Sep) then
+      Fail(Instr, 'XTDE0030', 'cdata is yes or no');
+    CData := (Sep = 'yes') or (Sep = 'true') or (Sep = '1');
+  end;
+  if CData then
+    R.CDataCharacters(Text)
+  else if Instr.NoEscape then
     R.RawCharacters(Text)
   else
     R.Characters(Text);
@@ -7569,11 +7661,32 @@ function TRun.ChosenBody(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus):
 var
   I: Integer;
   W: TXsltInstr;
+  Chosen: Boolean;
+  S: TLandrixXmlXPathSequence;
 begin
+  if Instr.Select <> nil then
+  begin
+    { xsl:switch: the selector, one atomic item }
+    S := Eval(Instr, Instr.Select, Focus);
+    try
+      S := FEvaluator.ConvertSequence(S, Instr.AsType, 'select of xsl:switch');
+    except
+      on E: ELandrixXmlXPathError do
+        Located(Instr, E);
+    end;
+    FEvaluator.BindValue(Instr.Slot, S);
+  end;
   for I := 0 to Integer(Instr.Branches.Count) - 1 do
   begin
     W := TXsltInstr(Instr.Branches[I]);
-    if Test(W, Focus) then
+    if Instr.Select <> nil then
+    begin
+      FEvaluator.BindValue(Instr.Slot + 1, Eval(W, W.Test, Focus));
+      Chosen := Test(Instr, Focus);
+    end
+    else
+      Chosen := Test(W, Focus);
+    if Chosen then
     begin
       Result := W.Body;
       Exit;
@@ -8546,13 +8659,18 @@ procedure TRun.DoForEach(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; 
 var
   S: TLandrixXmlXPathSequence;
   I, Start, First: Integer;
+  Separator: TLandrixXmlUtf8;
 begin
   S := Sorted(Instr, Focus, Mode, Eval(Instr, Instr.Select, Focus));
+  if Instr.Separator <> nil then
+    Separator := EvalAvt(Instr, Instr.Separator, Focus);
   Start := Integer(FTrees.Count);
   for I := 0 to Integer(S.Count) - 1 do
   begin
     First := ReceivedItems(R);
     Exec(Instr.Body, ItemFocus(S.Items[I], I + 1, S.Count), Mode, R);
+    if (Instr.Separator <> nil) and (I < S.Count - 1) then
+      R.Characters(Separator);
     ReleaseUnused(Start, R, First, nil);
     Start := Integer(FTrees.Count);
   end;
@@ -8721,6 +8839,27 @@ begin
     FNoNamespaces := Saved;
     FCopyAccumulators := SavedAccumulators;
   end;
+end;
+
+{ xsl:sequence with as (XSLT 4.0 10.4.1): its value converted to the type }
+procedure TRun.DoTypedSequence(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  S: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  if Instr.Select <> nil then
+    S := Eval(Instr, Instr.Select, Focus)
+  else
+    S := BodySequence(Instr.Body, Instr.BaseUri, Focus, Mode);
+  try
+    S := FEvaluator.ConvertSequence(S, Instr.AsType, 'xsl:sequence');
+  except
+    on E: ELandrixXmlXPathError do
+      Located(Instr, E);
+  end;
+  R.SetCopyBase(Instr.BaseUri);
+  for I := 0 to S.Count - 1 do
+    R.Item(S.Items[I], False);
 end;
 
 { xsl:map (XSLT 3.0): the maps the sequence constructor gives merged into
@@ -9827,7 +9966,10 @@ begin
   Saved := FTunnel;
   FTunnel := Tunnel;
   try
-    ApplyTemplates(Instr, S, M, Params, R);
+    if Instr.Separator <> nil then
+      ApplyTemplates(Instr, S, M, Params, R, True, EvalAvt(Instr, Instr.Separator, Focus))
+    else
+      ApplyTemplates(Instr, S, M, Params, R);
   finally
     FTunnel := Saved;
   end;
@@ -12271,7 +12413,9 @@ begin
       DoVariable(Instr, Focus, Mode);
     xskIf:
       if Test(Instr, Focus) then
-        Exec(Instr.Body, Focus, Mode, R);
+        Exec(Instr.Body, Focus, Mode, R)
+      else if Instr.NonMatching <> nil then
+        Exec(Instr.NonMatching, Focus, Mode, R);
     xskChoose:
       Exec(ChosenBody(Instr, Focus), Focus, Mode, R);
     xskForEach:
@@ -12287,7 +12431,9 @@ begin
     xskSequence, xskCopyOf, xskOnEmpty, xskOnNonEmpty:
       { with select or a sequence constructor (xsl:on-empty and
         xsl:on-non-empty: run by DoConditional) }
-      if Instr.Select <> nil then
+      if Instr.HasAs then
+        DoTypedSequence(Instr, Focus, Mode, R)
+      else if Instr.Select <> nil then
         DoSequence(Instr, Focus, R)
       else
         Exec(Instr.Body, Focus, Mode, R);

@@ -487,8 +487,112 @@ begin
   CheckEqualsStr('(m)(x)', RunPackages(Used, Middle, Main(Override, '<e:m/><e:t p="x"/>')), 'overridden');
 end;
 
+{ xsl:switch, and the attributes in place of content of xsl:if, xsl:when
+  and xsl:otherwise }
+procedure TestConditions;
+
+  function Switch(const Select, Branches: string): string;
+  begin
+    Result := Run40(AsText + '<xsl:template match="/"><xsl:switch select="' + Select + '">' + Branches +
+      '</xsl:switch></xsl:template>', '<a n="2"/>');
+  end;
+
+  function Instr(const Body: string): string;
+  begin
+    Result := Run40(AsText + '<xsl:template match="/">' + Body + '</xsl:template>', '<a n="2"/>');
+  end;
+
+const
+  Branches = '<xsl:when test="1, 3">odd</xsl:when><xsl:when test="2" select="`even`"/>' +
+    '<xsl:otherwise>other</xsl:otherwise>';
+begin
+  CheckEqualsStr('odd', Switch('3', Branches), 'a sequence constructor');
+  CheckEqualsStr('even', Switch('2', Branches), 'a select attribute');
+  CheckEqualsStr('even', Switch('/a/@n', Branches), 'a node is atomized, untyped as a number');
+  CheckEqualsStr('other', Switch('5', Branches + '<xsl:fallback>x</xsl:fallback>'), 'xsl:otherwise');
+  CheckEqualsStr('', Switch('5', '<xsl:when test="1">x</xsl:when>'), 'no xsl:otherwise');
+  CheckEqualsStr('b', Switch('1', '<xsl:when test="()">a</xsl:when><xsl:when test="3, 1">b</xsl:when>'),
+    'an empty test');
+  CheckEqualsStr('2', Switch('2', '<xsl:when test="/a/@n"><xsl:switch select="`x`"><xsl:when test="`x`" ' +
+    'select="string(/a/@n)"/></xsl:switch></xsl:when>'), 'nested');
+  CheckEqualsStr('error XPTY0004', Switch('1, 2', Branches), 'two selectors');
+  CheckEqualsStr('error XPTY0004', Switch('()', Branches), 'no selector');
+  CheckEqualsStr('error XTSE0010', Switch('1', ''), 'no xsl:when');
+  CheckEqualsStr('error XTSE0010', Switch('1', '<xsl:fallback/>' + Branches), 'xsl:fallback first');
+  CheckEqualsStr('error XTSE3185', Switch('1', '<xsl:when test="1" select="1">x</xsl:when>'), 'select and content');
+
+  CheckEqualsStr('y', Instr('<xsl:if test="/a" then="`y`" else="`n`"/>'), 'then');
+  CheckEqualsStr('n', Instr('<xsl:if test="/b" then="`y`" else="`n`"/>'), 'else');
+  CheckEqualsStr('n', Instr('<xsl:if test="/b" else="`n`">y</xsl:if>'), 'content and else');
+  CheckEqualsStr('', Instr('<xsl:if test="/b" then="`y`"/>'), 'then alone');
+  CheckEqualsStr('error XTSE0010', Instr('<xsl:if test="/b" then="`y`">y</xsl:if>'), 'then and content');
+  CheckEqualsStr('b', Instr('<xsl:choose><xsl:when test="/b" select="`a`"/><xsl:otherwise select="`b`"/></xsl:choose>'),
+    'xsl:choose');
+  CheckEqualsStr('[1] a', Instr('<xsl:analyze-string select="`1a`" regex="[0-9]"><xsl:matching-substring ' +
+    'select="`[{.}]`"/><xsl:non-matching-substring select="."/></xsl:analyze-string>'), 'xsl:analyze-string');
+  CheckEqualsStr('error XTSE0090', RunSheet('<xsl:template match="/"><xsl:if test="/b" then="1"/></xsl:template>',
+    '<a/>', '3.0', False), 'XSLT 3.0');
+  CheckEqualsStr('y', RunSheet(AsText + '<xsl:template match="/"><xsl:for-each select="/a" separator="{1 idiv 0}">' +
+    '<xsl:if test="/a">y</xsl:if></xsl:for-each></xsl:template>', '<a/>', '4.0', False), 'forwards compatible');
+end;
+
+{ xsl:text and xsl:value-of alike, xsl:sequence with as, xsl:select,
+  xsl:note, separator }
+procedure TestInstructions;
+
+  function Instr(const Body: string): string;
+  begin
+    Result := Run40('<xsl:template match="/">' + Body + '</xsl:template><xsl:template match="b">[<xsl:value-of ' +
+      'select="."/>]</xsl:template>', '<a><b>1</b><b>2</b></a>');
+  end;
+
+begin
+  CheckEqualsStr('<r>1|2</r>', Instr('<r><xsl:text select="1 to 2" separator="|"/></r>'), 'xsl:text select');
+  CheckEqualsStr('<r>  12  </r>', Instr('<r><xsl:text>  <xsl:sequence select="1 to 2"/>  </xsl:text></r>'),
+    'xsl:text with instructions');
+  CheckEqualsStr('<r>1 2</r>', Instr('<r xsl:version="1.0"><xsl:text select="1 to 2"/></r>'), 'XSLT 1.0 behaviour');
+  CheckEqualsStr('error XTSE0870', Instr('<xsl:text select="1">x</xsl:text>'), 'select and content');
+  CheckEqualsStr('<r>&lt;</r>', Instr('<r><xsl:text cdata="no" disable-output-escaping="yes">&lt;</xsl:text></r>'),
+    'cdata switches disable-output-escaping off');
+  CheckEqualsStr('<r a="&lt;">a<![CDATA[<]]]]><![CDATA[>]]>b<![CDATA[c]]></r>', Instr('<r><xsl:attribute name="a">' +
+    '<xsl:text cdata="yes">&lt;</xsl:text></xsl:attribute>a<xsl:text cdata="yes">&lt;]]&gt;</xsl:text>b' +
+    '<xsl:where-populated><xsl:value-of select="`c`" cdata="{true()}"/></xsl:where-populated></r>'), 'cdata');
+  CheckEqualsStr('<r><![CDATA[a]]>&lt;</r>', Instr('<r><xsl:document><xsl:value-of select="`a`" cdata="yes"/>' +
+    '</xsl:document><xsl:variable name="v"><xsl:text cdata="yes">&lt;</xsl:text></xsl:variable><xsl:copy-of ' +
+    'select="$v"/></r>'), 'cdata in a document node and in a variable');
+  CheckEqualsStr('error XTSE0870', Instr('<xsl:text select="1"> </xsl:text>'), 'white space in xsl:text is content');
+  CheckEqualsStr('error XTSE0020', Instr('<xsl:if test="/b"><xsl:text cdata="$c">x</xsl:text></xsl:if>'), 'cdata="$c"');
+  CheckEqualsStr('error XTDE0030', Instr('<xsl:text cdata="{`maybe`}">x</xsl:text>'), 'cdata is yes or no');
+
+  CheckEqualsStr('<r>true</r>', Instr('<r><xsl:variable name="v" as="item()"><xsl:sequence select="/a/b[1]" ' +
+    'as="xs:integer"/></xsl:variable><xsl:sequence select="$v instance of xs:integer"/></r>'), 'xsl:sequence as');
+  CheckEqualsStr('error XPTY0004', Instr('<xsl:sequence as="xs:integer" select="1, 2"/>'), 'not of the type');
+  CheckEqualsStr('error FORG0001', Instr('<xsl:sequence as="xs:integer">x</xsl:sequence>'), 'not castable');
+  CheckEqualsStr('<r>2</r>', Instr('<r><xsl:select as="xs:integer"><xsl:fallback>x</xsl:fallback>' +
+    'count({ "a": /a/b } ? a)</xsl:select></r>'), 'xsl:select');
+  CheckEqualsStr('<r>3 1</r>', Run40('<xsl:variable name="g"><xsl:select>1 to 3</xsl:select></xsl:variable>' +
+    '<xsl:template match="/"><xsl:variable name="v"><xsl:map><xsl:map-entry key="1" select="2"/></xsl:map>' +
+    '</xsl:variable><r><xsl:sequence select="count($g), map:size($v)"/></r></xsl:template>', '<a/>'),
+    'no document node in a variable');
+  CheckEqualsStr('<r/>', Instr('<r><xsl:select> </xsl:select></r>'), 'an empty xsl:select');
+  CheckEqualsStr('error XTSE0010', Instr('<xsl:select>1<b/></xsl:select>'), 'an element in xsl:select');
+
+  CheckEqualsStr('<r>1, 2</r>', Instr('<r><xsl:for-each select="//b" separator=", "><xsl:value-of select="."/>' +
+    '</xsl:for-each></r>'), 'xsl:for-each separator');
+  CheckEqualsStr('<r>[2]-[1]</r>', Instr('<r><xsl:apply-templates select="//b" separator="{`-`}"><xsl:sort ' +
+    'select="." order="descending"/></xsl:apply-templates></r>'), 'xsl:apply-templates separator');
+
+  CheckEqualsStr('<r>ab</r>', Instr('<xsl:note select="x"><xsl:no/></xsl:note><r><xsl:text>a<xsl:note>n</xsl:note>' +
+    'b</xsl:text> <xsl:note/> </r>'), 'xsl:note in a template');
+  CheckEqualsStr('x', Run40('<xsl:note/>' + AsText + '<xsl:template match="/"><xsl:note/><xsl:call-template name="t">' +
+    '<xsl:note/><xsl:with-param name="p" select="`x`"/></xsl:call-template></xsl:template><xsl:template name="t">' +
+    '<xsl:note/><xsl:param name="p"/><xsl:value-of select="$p"/></xsl:template>', '<a/>'), 'xsl:note elsewhere');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.Conditions', TestConditions);
+  RegisterTest('Xslt40.Instructions', TestInstructions);
   RegisterTest('Xslt40.PackageTemplateCall', TestPackageTemplateCall);
   RegisterTest('Xslt40.TemplateCall', TestTemplateCall);
   RegisterTest('Xslt40.TemplateCallRules', TestTemplateCallRules);

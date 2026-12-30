@@ -2143,11 +2143,28 @@ text="..."/>`. Its attributes are the parameters; one whose type is one
 atomic item is an attribute value template, every other one an XPath
 expression. It has no content but `xsl:fallback`.
 
+New instructions and attributes:
+
+- `xsl:switch`; `xsl:select` with an XPath expression as its text;
+  `xsl:note`, which is ignored wherever it stands.
+- `then` and `else` of `xsl:if`; `select` of `xsl:when`, `xsl:otherwise`,
+  `xsl:matching-substring`, `xsl:non-matching-substring` and
+  `xsl:result-document`.
+- `as` of `xsl:sequence`; `separator` of `xsl:for-each` and
+  `xsl:apply-templates`.
+- `xsl:text` takes `select`, `separator` and instructions as `xsl:value-of`
+  does, and both take `cdata`: `yes` writes the text as a CDATA section
+  with the methods `xml` and `xhtml` if it goes straight into the result (it
+  is ignored in a variable, an attribute, the result of a function or of a
+  template with `as`, and with `item-separator`).
+- A variable or parameter without `as` whose content has an `xsl:select`,
+  `xsl:map` or `xsl:map-entry` child has the value of the content, not a
+  document node.
+
 The other elements and attributes XSLT 4.0 adds are not there yet: a new
-instruction (`xsl:array`, `xsl:record`, `xsl:switch`) or declaration raises
-an error with the code `xecUnsupported`, `xsl:note` at the top level and
-the new children of other elements are XTSE0010, a new attribute is
-XTSE0090. The shadow attributes that name a library package (`_name`,
+instruction (`xsl:array`, `xsl:record`) or declaration raises
+an error with the code `xecUnsupported`, the new children of other
+elements are XTSE0010, a new attribute is XTSE0090. The shadow attributes that name a library package (`_name`,
 `_package-version`) are evaluated by the rules of 3.0 when it is added to
 `TLandrixXmlXsltPackageLibrary`.
 
