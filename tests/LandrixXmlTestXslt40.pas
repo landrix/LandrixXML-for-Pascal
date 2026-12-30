@@ -1360,8 +1360,95 @@ begin
     'xsl:override of a constructor');
 end;
 
+{ xsl:map and xsl:map-entry (21.1), xsl:record (21.3), xsl:array and
+  xsl:array-member (22.1) }
+procedure TestMapsAndArrays;
+
+  { the value of Expr for the variable $v with the content Content }
+  function Value(const Content, Expr: string): string;
+  begin
+    Result := TypeValue(Point + '<xsl:variable name="v">' + Content + '</xsl:variable>', Expr);
+  end;
+
+  { the same with as="item()" }
+  function ItemValue(const Content, Expr: string): string;
+  begin
+    Result := TypeValue(Point + '<xsl:variable name="v" as="item()">' + Content + '</xsl:variable>', Expr);
+  end;
+
+  function Merged(const Duplicates: string): string;
+  begin
+    Result := Value('<xsl:map ' + Duplicates + '><xsl:map-entry key="`a`" select="1"/><xsl:map-entry key="`b`" ' +
+      'select="2"/><xsl:map-entry key="`a`" select="3"/></xsl:map>', '$v?a, map:keys($v)');
+  end;
+
+begin
+  CheckEqualsStr('error XTDE3365', Merged(''), 'no duplicates');
+  CheckEqualsStr('1 a b', Merged('duplicates="`use-first`"'), 'use-first');
+  CheckEqualsStr('3 a b', Merged('duplicates="`use-last`"'), 'use-last');
+  CheckEqualsStr('1 3 a b', Merged('duplicates="`combine`"'), 'combine');
+  CheckEqualsStr('4 a b', Merged('duplicates="op(''+'')"'), 'a function');
+  CheckEqualsStr('error FOJS0003', Merged('duplicates="`reject`"'), 'reject');
+  CheckEqualsStr('error FOJS0005', Merged('duplicates="`other`"'), 'another value');
+  CheckEqualsStr('error Q{urn:f}bad', Merged('duplicates="error(#f:bad)"'), 'an error');
+  CheckEqualsStr('error XPTY0004', Merged('duplicates="()"'), 'nothing');
+  CheckEqualsStr('error XPTY0004', Merged('duplicates="sum#1"'), 'a function of one parameter');
+  CheckEqualsStr('5', Value('<xsl:map><xsl:map-entry key="xs:hexBinary(`61`)" select="5"/></xsl:map>',
+    '$v(xs:base64Binary(`YQ==`))'), 'equal keys of two types');
+  CheckEqualsStr('1 2', Value('<xsl:map select="{ `a`: 1 }, { `b`: 2 }"><xsl:fallback/></xsl:map>', '$v?a, $v?b'),
+    'select');
+  CheckEqualsStr('error XTSE3185', Value('<xsl:map select="{}"><xsl:map-entry key="1"/></xsl:map>', '1'),
+    'select and content');
+  CheckEqualsStr('error XTSE3185', Value('<xsl:map-entry key="1" select="1">2</xsl:map-entry>', '1'), 'an entry');
+  CheckEqualsStr('error XTTE3375', Value('<xsl:map select="1"/>', 'map:size($v)'), 'no map');
+  CheckEqualsStr('false', Value('<xsl:map select="f:p(1)"/>', '$v instance of f:p'), 'a record');
+  CheckEqualsStr('true', TypeValue('<xsl:variable name="d"><a k="1"/></xsl:variable><xsl:variable name="v">' +
+    '<xsl:map-entry key="$d/a/@k" select="1"/></xsl:variable>', 'map:keys($v) instance of xs:string'),
+    'an untyped key');
+  CheckEqualsStr('error XTSE0090', RunSheet('<xsl:template match="/"><xsl:map select="map{}"/></xsl:template>', '<a/>',
+    '3.0', False), 'not in XSLT 3.0');
+  { xsl:record }
+  CheckEqualsStr('true 1 7', ItemValue('<xsl:record name="f:p" select="{ `x`: 1 }"/>',
+    '$v instance of f:p, $v?x, $v?y'), 'xsl:record');
+  CheckEqualsStr('true 2 5', ItemValue('<xsl:record name="f:p" duplicates="`use-last`"><xsl:map-entry key="`x`" ' +
+    'select="1"/><xsl:map-entry key="`x`" select="2"/><xsl:map-entry key="`y`" select="3"/><xsl:map-entry key="`y`" ' +
+    'select="5"/></xsl:record>', '$v instance of f:p, $v?x, $v?y'), 'xsl:record, entries');
+  CheckEqualsStr('error XPDY0157', ItemValue('<xsl:record name="f:p" select="{ `x`: 100 }"/>', '$v?x'),
+    'xsl:record, where');
+  CheckEqualsStr('error FOJS0003', TypeValue('<xsl:record-type name="f:j" where="exists(parse-json(?v, ' +
+    '{ `duplicates`: `reject` }))"><xsl:field name="v"/></xsl:record-type><xsl:variable name="v" as="item()">' +
+    '<xsl:record name="f:j"><xsl:map-entry key="`v`">{"a": 1, "a": 2}</xsl:map-entry></xsl:record></xsl:variable>',
+    '$v?v'), 'xsl:record, an error of where');
+  CheckEqualsStr('error XPTY0004', ItemValue('<xsl:record name="f:p" select="{ `x`: 1, `sum`: 1 }"/>', '$v?x'),
+    'xsl:record, a fixed field');
+  CheckEqualsStr('error XPST0051', Value('<xsl:record name="f:none"/>', '1'), 'xsl:record, an unknown type');
+  CheckEqualsStr('error XTSE0020', TypeValue('<xsl:item-type name="f:i" as="map(*)"/><xsl:variable name="v">' +
+    '<xsl:record name="f:i"/></xsl:variable>', '1'), 'xsl:record, an item type');
+  { xsl:array }
+  CheckEqualsStr('3 2', Value('<xsl:array select="1 to 3"/>', 'array:size($v), $v?2'), 'xsl:array, select');
+  CheckEqualsStr('3 2 0 1', Value('<xsl:array><xsl:array-member select="1, 2"/><xsl:array-member/>' +
+    '<xsl:sequence select="5"/></xsl:array>', 'array:size($v), (1 to 3) ! count($v(.))'), 'xsl:array-member');
+  CheckEqualsStr('2 1 1/2 2 2/2', Value('<xsl:array for-each="`a`, `b`" select="position(), ' +
+    'position() || `/` || last()"/>', 'array:size($v), $v?*'), 'for-each');
+  CheckEqualsStr('a1 b 2', Value('<xsl:array for-each="1, 2"><xsl:variable name="t"><a>a<xsl:value-of ' +
+    'select="."/></a><b>b</b></xsl:variable><xsl:sequence select="if (. = 1) then string($t/a) else ($t/b, .)"/>' +
+    '</xsl:array>', '$v?*'), 'for-each with temporary trees');
+  CheckEqualsStr('2 2', Value('<xsl:array for-each="1, 2"><xsl:array-member select="., -."/></xsl:array>',
+    'array:size($v), count($v(2))'), 'for-each with xsl:array-member');
+  CheckEqualsStr('error XTTE4060', Value('<xsl:array for-each="1"><xsl:array-member select="1"/><xsl:sequence ' +
+    'select="2"/></xsl:array>', 'array:size($v)'), 'a member among other items');
+  CheckEqualsStr('1 3', Value('<xsl:array><xsl:array-member><xsl:sequence select="1"/><xsl:array-member ' +
+    'select="2, 3"/></xsl:array-member></xsl:array>', 'array:size($v), count($v(1))'), 'nested');
+  CheckEqualsStr('2 b', TypeValue('<xsl:variable name="v"><xsl:array><xsl:array-member><b/><c/></xsl:array-member>' +
+    '</xsl:array></xsl:variable>', 'count($v(1)), $v(1)[1]/name()'), 'nodes');
+  CheckEqualsStr('error XTSE3185', Value('<xsl:array select="1"><b/></xsl:array>', '1'), 'xsl:array, both');
+  CheckEqualsStr('error XTDE0560', RunSheet('<xsl:template match="/"><xsl:array for-each="1"><xsl:next-match/>' +
+    '</xsl:array></xsl:template>', '<a/>', '4.0', True), 'no template rule in for-each');
+end;
+
 procedure Register;
 begin
+  RegisterTest('Xslt40.MapsAndArrays', TestMapsAndArrays);
   RegisterTest('Xslt40.ItemTypes', TestItemTypes);
   RegisterTest('Xslt40.RecordTypes', TestRecordTypes);
   RegisterTest('Xslt40.RecordTypeRules', TestRecordTypeRules);

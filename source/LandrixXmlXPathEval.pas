@@ -1270,6 +1270,9 @@ type
     procedure RegexRecord40(const S: TLandrixXmlXPathSequence; out Pattern, Flags: TLandrixXmlUtf8);
     function ConvertSequence(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
       const Name: string): TLandrixXmlXPathSequence;
+    { map:merge of XPath 4.0 for xsl:map (not part of the documented API):
+      Duplicates is the value of the option duplicates }
+    function MergeMapsAs(const Maps, Duplicates: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     { the expression whose profile gives the rules of ConvertSequence
       outside every expression (nil: those of XPath 2.0); for the XSLT
       units, not part of the documented API; not owned }
@@ -1598,6 +1601,12 @@ function LandrixXmlXPathArrayMembers(Evaluator: TLandrixXmlXPathEvaluator;
   the evaluator of the nodes among the values (nil without nodes). }
 function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
   const Values: array of TLandrixXmlXPathSequence; Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+{ For xsl:array-member of XSLT 4.0, not part of the documented API: a map
+  that holds the member Value of an array, and the value it holds (False if
+  Item is no such map). }
+function LandrixXmlXPathMakeMember(const Value: TLandrixXmlXPathSequence;
+  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+function LandrixXmlXPathIsMember(const Item: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
 { An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
@@ -6109,6 +6118,26 @@ begin
     Result := ConvertTo(S, T, Name, False);
   finally
     FExpr := nil;
+  end;
+end;
+
+function TLandrixXmlXPathEvaluator.MergeMapsAs(const Maps, Duplicates: TLandrixXmlXPathSequence):
+  TLandrixXmlXPathItem;
+var
+  SavedExpr: TLandrixXmlXPathCode;
+  Options: TLandrixXmlXPathItem;
+begin
+  { map:merge takes the empty sequence and a function of fewer parameters }
+  if (Duplicates.Count = 0) or (Duplicates.Items[0].Kind = xikFunction) and (ItemArity(Duplicates.Items[0]) <> 2) then
+    Fail('XPTY0004', 'duplicates is neither a string nor a function with two parameters');
+  Options := LandrixXmlXPathMakeMap([StringItem(xikString, 'duplicates')], [Duplicates], Self);
+  SavedExpr := FExpr;
+  if (FExpr = nil) and (FHostExpression <> nil) then
+    FExpr := FHostExpression.Code;
+  try
+    Result := Unlabeled(MergeMaps(Maps, SingleSeq(Options)));
+  finally
+    FExpr := SavedExpr;
   end;
 end;
 
@@ -11986,6 +12015,23 @@ begin
   finally
     B.Free;
   end;
+end;
+
+const
+  { TMapValue.FLabel of LandrixXmlXPathMakeMember }
+  MemberLabel = -1;
+
+function LandrixXmlXPathMakeMember(const Value: TLandrixXmlXPathSequence;
+  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
+begin
+  Result := LandrixXmlXPathMakeMap([StringItem(xikString, 'value')], [Value], Evaluator);
+  ItemMap(Result).FLabel := MemberLabel;
+end;
+
+function LandrixXmlXPathIsMember(const Item: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
+begin
+  Result := (Item.Kind = xikMap) and (ItemMap(Item).FLabel = MemberLabel) and
+    ItemMap(Item).Get(StringItem(xikString, 'value'), Value);
 end;
 
 function LandrixXmlXPathMakeResult(Evaluator: TLandrixXmlXPathEvaluator; const Values: TLandrixXmlXPathSequence;

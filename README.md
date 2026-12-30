@@ -2223,6 +2223,19 @@ the package but the static ones (`use-when`, static variables):
   components do (XTSE3050).
 - `type-available()` does not know these names: the draft asks for schema
   types there.
+- `xsl:record` makes a record of the type `name` from the maps of `select`
+  or its content, as `xsl:map` merges them.
+
+Maps and arrays (sections 21 and 22):
+
+- `select` and `duplicates` of `xsl:map`; `duplicates` is a value for the
+  option of `map:merge` or a function of two values. Without it a key in
+  two of the maps is XTDE3365. A `select` besides content is XTSE3185, for
+  `xsl:map-entry` too, and its key is a string if it is untyped.
+- `xsl:array` with a member for each item of `select` or of its content, or
+  with `for-each` for each item of that. `xsl:array-member` gives a member
+  of any number of items. Its result is to be a JNode; as there are none
+  yet, it is a map with the key `value`, of use in `xsl:array` only.
 
 Documents and resources (section 20 and the functions of XPath 4.0):
 
@@ -2243,12 +2256,11 @@ Documents and resources (section 20 and the functions of XPath 4.0):
   not for a function of the stylesheet it calls. `AllowEvaluate` stays off
   by default.
 
-The other elements and attributes XSLT 4.0 adds are not there yet: a new
-instruction (`xsl:array`, `xsl:record`) or declaration raises
-an error with the code `xecUnsupported`, the new children of other
-elements are XTSE0010, a new attribute is XTSE0090. The shadow attributes
-that name a library package (`_name`, `_package-version`) are evaluated by
-the rules of 3.0 when it is added to `TLandrixXmlXsltPackageLibrary`.
+Not there yet are the new output parameters (a new attribute is XTSE0090)
+and the patterns for maps, arrays and JNodes (XTSE0340). The shadow
+attributes that name a library package (`_name`, `_package-version`) are
+evaluated by the rules of 3.0 when it is added to
+`TLandrixXmlXsltPackageLibrary`.
 
 ### XSLT: the specification, not Saxon
 

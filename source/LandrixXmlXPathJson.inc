@@ -2838,7 +2838,7 @@ var
     if Frames[Top].IsMap then
     begin
       ItemMap(Item).GetEntries(Frames[Top].Keys, Frames[Top].Values);
-      if Rules40 and (ItemMap(Item).FLabel <> 0) then
+      if Rules40 and (ItemMap(Item).FLabel > 0) then
         DropEmptyFields;
       Frames[Top].Count := Integer(Length(Frames[Top].Keys));
       CheckKeys;

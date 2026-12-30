@@ -84,7 +84,8 @@ type
     FRules40: Boolean;
     { a record of XPath 4.0: the number of its labeled record type
       (LandrixXmlXPathRecordType, TLandrixXmlXPathRecordDef.Number), 0 for
-      other maps. It has an entry for each field, in the order of the
+      other maps, MemberLabel for the result of xsl:array-member. A
+      record has an entry for each field, in the order of the
       type; a changed copy has no label }
     FLabel: Int64;
     FOwner: IInterface;
@@ -1588,7 +1589,8 @@ constructor TMapBuilder.Create(Evaluator: TLandrixXmlXPathEvaluator);
 begin
   inherited Create;
   FEvaluator := Evaluator;
-  FRules40 := (Evaluator <> nil) and Evaluator.Xp40;
+  FRules40 := (Evaluator <> nil) and (Evaluator.Xp40 or (Evaluator.FExpr = nil) and
+    (Evaluator.FHostExpression <> nil) and (Evaluator.FHostExpression.Profile = xppXPath40));
 end;
 
 { the entry of the key (-1 for none) through the open addressing table

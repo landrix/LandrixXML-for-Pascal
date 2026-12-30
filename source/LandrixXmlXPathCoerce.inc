@@ -94,7 +94,7 @@ var
 begin
   Result := 0;
   Number := ItemMap(Item).FLabel;
-  if Number = 0 then
+  if Number <= 0 then
     Exit;
   ReadRecordTypes;
   if Number < Length(FRecordNames) then

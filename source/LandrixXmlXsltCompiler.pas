@@ -215,8 +215,8 @@ type
     xskElement, xskAttribute, xskComment, xskProcessingInstruction, xskMessage, xskDocument,
     xskNumber, xskNamespace, xskForEachGroup, xskPerformSort, xskAnalyzeString, xskNextMatch,
     xskApplyImports, xskResultDocument, xskUseAttributeSets, xskExtension, xskIterate, xskBreak,
-    xskNextIteration, xskMap, xskMapEntry, xskOnEmpty, xskOnNonEmpty, xskWherePopulated, xskConditional,
-    xskTry, xskCatch, xskAssert, xskSourceDocument, xskMerge, xskEvaluate, xskAbsent);
+    xskNextIteration, xskMap, xskMapEntry, xskArray, xskArrayMember, xskOnEmpty, xskOnNonEmpty,
+    xskWherePopulated, xskConditional, xskTry, xskCatch, xskAssert, xskSourceDocument, xskMerge, xskEvaluate, xskAbsent);
 
   { a value with literal parts and expressions in curly brackets: Exprs[I] nil for a
     literal part }
@@ -369,7 +369,8 @@ type
     { the sequence constructor (TXsltInstr, owned) }
     Body: TObjectList;
     Select: TLandrixXmlXPathExpression;
-    { xsl:if, xsl:when: the test; xsl:map-entry: the key }
+    { xsl:if, xsl:when: the test; xsl:map-entry: the key; xsl:map and
+      xsl:record: duplicates; xsl:array: for-each }
     Test: TLandrixXmlXPathExpression;
     Text: TLandrixXmlUtf8;
     { a literal result element and its namespaces and attributes }
@@ -1391,9 +1392,9 @@ const
       Attributes: ' '),
     (Name: 'apply-templates'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' select mode '),
-    (Name: 'array'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False;
-      Attributes: ' select '),
-    (Name: 'array-member'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False;
+    (Name: 'array'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: True;
+      Attributes: ' for-each select '),
+    (Name: 'array-member'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: True;
       Attributes: ' select '),
     (Name: 'assert'; Kinds: [xekInstruction]; Since: 30; Last: 0; Implemented: True;
       Attributes: ' test select error-code '),
@@ -1523,8 +1524,8 @@ const
       Attributes: ' elements '),
     (Name: 'processing-instruction'; Kinds: [xekInstruction]; Since: 10; Last: 0; Implemented: True;
       Attributes: ' name select '),
-    (Name: 'record'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: False;
-      Attributes: ''),
+    (Name: 'record'; Kinds: [xekInstruction]; Since: 40; Last: 0; Implemented: True;
+      Attributes: ' name select duplicates '),
     (Name: 'record-type'; Kinds: [xekDeclaration]; Since: 40; Last: 0; Implemented: True;
       Attributes: ' name extends constructor visibility where '),
     (Name: 'result-document'; Kinds: [xekInstruction]; Since: 20; Last: 0; Implemented: True;
@@ -1572,13 +1573,14 @@ type
 
 const
   { the attributes XSLT 4.0 adds to the elements of XSLT 3.0 }
-  XsltAttributes40: array[0..17] of TXsltAttributes40 = (
+  XsltAttributes40: array[0..18] of TXsltAttributes40 = (
     (Element: xelAnalyzeString; Attributes: 'compiled-regex '),
     (Element: xelApplyTemplates; Attributes: 'separator '),
     (Element: xelEvaluate; Attributes: 'trusted '),
     (Element: xelForEach; Attributes: 'separator '),
     (Element: xelForEachGroup; Attributes: 'split-when merge-when '),
     (Element: xelIf; Attributes: 'then else '),
+    (Element: xelMap; Attributes: 'select duplicates '),
     (Element: xelMatchingSubstring; Attributes: 'select '),
     (Element: xelMode; Attributes: 'as copy-namespaces '),
     (Element: xelNonMatchingSubstring; Attributes: 'select '),
@@ -2793,6 +2795,10 @@ type
       Scope: TScope; Body: TObjectList);
     function CompileSwitch(M: TModule; E: Integer; Scope: TScope): TXsltInstr;
     procedure CheckSelectOnly(M: TModule; E: Integer; const Code: string);
+    procedure CompileSelectOrBody(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure CompileMap(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+    procedure ParseRecordName(M: TModule; E: Integer; const Name: TLandrixXmlUtf8;
+      out T: TLandrixXmlXPathSequenceType);
     procedure CompileIterate(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CheckTail(M: TModule; E: Integer);
     procedure CompileNextIteration(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
@@ -8334,6 +8340,37 @@ begin
   end;
 end;
 
+{ The value of an instruction of XSLT 4.0: its select or its sequence
+  constructor (XTSE3185 for both; xsl:fallback is allowed) }
+procedure TCompiler.CompileSelectOrBody(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+begin
+  Instr.Select := CompileAttr(M, E, 'select', Scope);
+  if Instr.Select = nil then
+    CompileBody(M, E, Scope, Instr.Body, -1)
+  else
+    CheckSelectOnly(M, E, 'XTSE3185');
+end;
+
+{ What xsl:map and xsl:record of XSLT 4.0 have in common (21.1.1): the maps
+  to merge and duplicates }
+procedure TCompiler.CompileMap(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
+begin
+  Instr.Test := CompileAttr(M, E, 'duplicates', Scope);
+  CompileSelectOrBody(M, E, Scope, Instr);
+end;
+
+{ The labeled record type with this name (XSLT 4.0 21.3): XPST0051 for an
+  unknown type, XTSE0020 for one that is no labeled record type }
+procedure TCompiler.ParseRecordName(M: TModule; E: Integer; const Name: TLandrixXmlUtf8;
+  out T: TLandrixXmlXPathSequenceType);
+begin
+  { a name, no other type }
+  TypeName(M, E, Name);
+  ParseTypeText(M, E, Name, nil, T);
+  if (T.Kind <> xtkRecord) or (T.Parts <> nil) or (T.LocalName = '') then
+    Fail(M, E, 'XTSE0020', LandrixXmlUtf8ToString(Name) + ' is no labeled record type');
+end;
+
 { xsl:iterate (XSLT 3.0): select, the parameters (each with a value: no
   required, no tunnel, XTSE3520 for one that would need a value), the
   xsl:on-completion after them (without the focus; it sees the
@@ -9049,20 +9086,48 @@ begin
     begin
       { XSLT 3.0: the maps of the sequence constructor merged }
       Result := NewInstr(xskMap, M, E);
-      CompileBody(M, E, Scope, Result.Body, -1);
+      if FXslt40 then
+        CompileMap(M, E, Scope, Result)
+      else
+        CompileBody(M, E, Scope, Result.Body, -1);
+    end
+    else if Elem = xelRecord then
+    begin
+      { XSLT 4.0 21.3: an xsl:map converted to a labeled record type }
+      Result := NewInstr(xskMap, M, E);
+      Result.HasAs := True;
+      ParseRecordName(M, E, ReqAttr(M, E, 'name'), Result.AsType);
+      CompileMap(M, E, Scope, Result);
+    end
+    else if (Elem = xelArray) or (Elem = xelArrayMember) then
+    begin
+      { XSLT 4.0 22.1 }
+      if Elem = xelArray then
+      begin
+        Result := NewInstr(xskArray, M, E);
+        Result.Test := CompileAttr(M, E, 'for-each', Scope);
+      end
+      else
+        Result := NewInstr(xskArrayMember, M, E);
+      CompileSelectOrBody(M, E, Scope, Result);
     end
     else if Elem = xelMapEntry then
     begin
       { XSLT 3.0: a map of one entry, the key and the value of select or
-        of the sequence constructor (XTSE3280 for both; xsl:fallback
-        allowed) }
+        of the sequence constructor (XTSE3280 for both, XTSE3185 in 4.0;
+        xsl:fallback allowed) }
       Result := NewInstr(xskMapEntry, M, E);
       Result.Test := Compile(M, E, ReqAttr(M, E, 'key'), Scope);
-      Result.Select := CompileAttr(M, E, 'select', Scope);
-      if Result.Select = nil then
-        CompileBody(M, E, Scope, Result.Body, -1)
+      if FXslt40 then
+        CompileSelectOrBody(M, E, Scope, Result)
       else
-        CheckSelectOnly(M, E, 'XTSE3280');
+      begin
+        Result.Select := CompileAttr(M, E, 'select', Scope);
+        if Result.Select = nil then
+          CompileBody(M, E, Scope, Result.Body, -1)
+        else
+          CheckSelectOnly(M, E, 'XTSE3280');
+      end;
     end
     else if Elem = xelSequence then
     begin

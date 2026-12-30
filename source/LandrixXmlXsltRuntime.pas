@@ -939,6 +939,11 @@ type
     procedure SeparatedTree(const Items: TLandrixXmlXPathSequence; const Separator: TLandrixXmlUtf8;
       Tree: TLandrixXmlXPathTree; RawProps: TXPathOutputProperties);
     procedure DoMap(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    function SelectOrBody(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
+      Mode: TXsltMode): TLandrixXmlXPathSequence;
+    procedure DoMap40(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    procedure DoArray(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+    procedure DoArrayMember(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     procedure DoMapEntry(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
     function Vacuous(const It: TLandrixXmlXPathItem): Boolean;
     function DeemedEmpty(const It: TLandrixXmlXPathItem): Boolean;
@@ -1095,6 +1100,13 @@ begin
     Result.Position := Position;
     Result.Size := Size;
   end;
+end;
+
+{ a sequence of the item It }
+function SingleItem(const It: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+begin
+  Result := LandrixXmlXPathEmpty;
+  LandrixXmlXPathAppend(Result, It);
 end;
 
 { S itself if it has at most one item, else a sequence of its first item }
@@ -9693,6 +9705,112 @@ begin
   R.Item(Map, False);
 end;
 
+{ the value of select or of the sequence constructor }
+function TRun.SelectOrBody(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
+  Mode: TXsltMode): TLandrixXmlXPathSequence;
+begin
+  if Instr.Select <> nil then
+    Result := Eval(Instr, Instr.Select, Focus)
+  else
+    Result := BodySequence(Instr.Body, Instr.BaseUri, Focus, Mode);
+end;
+
+{ xsl:map of XSLT 4.0 (21.1): the maps merged as map:merge does with the
+  value of duplicates; without that attribute a key in two of them is
+  XTDE3365. xsl:record (21.3): the map converted to the record type }
+procedure TRun.DoMap40(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  Items, Duplicates: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  Items := SelectOrBody(Instr, Focus, Mode);
+  for I := 0 to Integer(Items.Count) - 1 do
+    if Items.Items[I].Kind <> xikMap then
+      Fail(Instr, 'XTTE3375', 'xsl:map: one of the items is no map');
+  if Instr.Test <> nil then
+    Duplicates := Eval(Instr, Instr.Test, Focus)
+  else
+    Duplicates := LandrixXmlXPathStringItem('reject');
+  try
+    Items := SingleItem(FEvaluator.MergeMapsAs(Items, Duplicates));
+  except
+    on E: ELandrixXmlXPathError do
+    begin
+      if (Instr.Test = nil) and (E.XPathCode = 'FOJS0003') then
+        Fail(Instr, 'XTDE3365', 'xsl:map: two of the maps have the same key');
+      Located(Instr, E);
+    end;
+  end;
+  if Instr.HasAs then
+    try
+      Items := FEvaluator.ConvertSequence(Items, Instr.AsType, 'xsl:record');
+    except
+      on E: ELandrixXmlXPathError do
+        Located(Instr, E);
+    end;
+  R.Item(Items.Items[0], False);
+end;
+
+{ xsl:array (XSLT 4.0 22.1): a member for each item of its value, or with
+  for-each (Test) for each item of that the value it gives with the item as
+  the focus (and without a current template rule). The result of
+  xsl:array-member is the member it holds; XTTE4060 for one among other
+  items with for-each }
+procedure TRun.DoArray(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  Members: TLandrixXmlXPathSequences;
+  S, V, Value: TLandrixXmlXPathSequence;
+  I, J, Start: Integer;
+begin
+  Members := nil;
+  if Instr.Test = nil then
+    S := SelectOrBody(Instr, Focus, Mode)
+  else
+    S := Eval(Instr, Instr.Test, Focus);
+  SetLength(Members, S.Count);
+  Start := Integer(FTrees.Count);
+  for I := 0 to Integer(S.Count) - 1 do
+    if Instr.Test = nil then
+    begin
+      if not LandrixXmlXPathIsMember(S.Items[I], Members[I]) then
+        Members[I] := SingleItem(S.Items[I]);
+    end
+    else
+    begin
+      V := SelectOrBody(Instr, ItemFocus(S.Items[I], I + 1, S.Count), Mode);
+      Members[I] := V;
+      for J := 0 to Integer(V.Count) - 1 do
+        if LandrixXmlXPathIsMember(V.Items[J], Value) then
+        begin
+          if V.Count > 1 then
+            Fail(Instr, 'XTTE4060', 'xsl:array: a member has the result of an xsl:array-member among other items');
+          Members[I] := Value;
+        end;
+      { the temporary trees the member does not need }
+      ReleaseTrees(Start, V, 0, nil);
+      Start := Integer(FTrees.Count);
+    end;
+  R.Item(LandrixXmlXPathMakeArray(Members, FEvaluator), False);
+end;
+
+{ xsl:array-member (XSLT 4.0 22.1): its value as one member, an
+  xsl:array-member in it dissolved }
+procedure TRun.DoArrayMember(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
+var
+  S, Value, Whole: TLandrixXmlXPathSequence;
+  I, J: Integer;
+begin
+  S := SelectOrBody(Instr, Focus, Mode);
+  Whole := LandrixXmlXPathEmpty;
+  for I := 0 to Integer(S.Count) - 1 do
+    if LandrixXmlXPathIsMember(S.Items[I], Value) then
+      for J := 0 to Integer(Value.Count) - 1 do
+        LandrixXmlXPathAppend(Whole, Value.Items[J])
+    else
+      LandrixXmlXPathAppend(Whole, S.Items[I]);
+  R.Item(LandrixXmlXPathMakeMember(Whole, FEvaluator), False);
+end;
+
 { xsl:map-entry (XSLT 3.0): a map of one entry, the key atomized (one
   atomic value, else XPTY0004), the value of select or of the sequence
   constructor }
@@ -9704,10 +9822,10 @@ begin
   Key := FEvaluator.DataOf(Eval(Instr, Instr.Test, Focus));
   if Key.Count <> 1 then
     Fail(Instr, 'XPTY0004', 'xsl:map-entry: the key is not one atomic value');
-  if Instr.Select <> nil then
-    Value := Eval(Instr, Instr.Select, Focus)
-  else
-    Value := BodySequence(Instr.Body, Instr.BaseUri, Focus, Mode);
+  { XSLT 4.0: a string }
+  if FC.Xslt40 and (Key.Items[0].Kind = xikUntypedAtomic) then
+    Key := LandrixXmlXPathStringItem(Key.Items[0].Text);
+  Value := SelectOrBody(Instr, Focus, Mode);
   R.Item(LandrixXmlXPathMakeMap([Key.Items[0]], [Value], FEvaluator), False);
 end;
 
@@ -13511,7 +13629,24 @@ begin
     xskNextIteration:
       DoNextIteration(Instr, Focus, Mode);
     xskMap:
-      DoMap(Instr, Focus, Mode, R);
+      if FC.Xslt40 then
+        DoMap40(Instr, Focus, Mode, R)
+      else
+        DoMap(Instr, Focus, Mode, R);
+    xskArray:
+      begin
+        SavedRule := FRule;
+        { with for-each the focus changes }
+        if Instr.Test <> nil then
+          FRule := nil;
+        try
+          DoArray(Instr, Focus, Mode, R);
+        finally
+          FRule := SavedRule;
+        end;
+      end;
+    xskArrayMember:
+      DoArrayMember(Instr, Focus, Mode, R);
     xskMapEntry:
       DoMapEntry(Instr, Focus, Mode, R);
     xskExtension:
