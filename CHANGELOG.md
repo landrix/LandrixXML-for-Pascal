@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `intersect`, `except`, `is`, `<<` and their like take JNodes, as do
   functions such as `path`, `root`, `siblings`, `innermost` and
   `generate-id`.
+- XSLT 4.0 (experimental): JNodes in `xsl:copy`, `xsl:array`, `xsl:map`,
+  `xsl:apply-templates` without `select` and the built-in template rules.
 
 ## Releases
 

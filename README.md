@@ -767,8 +767,6 @@ JNodes too; `path(($j//price)[2])` gives a text such as `/order/items/2/price`.
 
 ### What is missing
 
-- For JNodes the built-in template rule of XSLT 4.0 (FOER0000, except
-  `deep-copy`, `deep-skip` and `fail`).
 - As XPST0017 the other new functions, for example `parse-html`,
   `invisible-xml`, `graphemes` and `civil-timezone`, and `collection` with
   options.
@@ -2301,8 +2299,23 @@ Maps and arrays (sections 21 and 22):
   `xsl:map-entry` too, and its key is a string if it is untyped.
 - `xsl:array` with a member for each item of `select` or of its content, or
   with `for-each` for each item of that. `xsl:array-member` gives a member
-  of any number of items. Its result is to be a JNode; for now it is a
-  map with the key `value`, of use in `xsl:array` only.
+  of any number of items: a JNode without key and parent. In `xsl:array`
+  every JNode is the member that is its value, so `<xsl:array
+  select="$a/*[. gt 0]"/>` filters an array; in `xsl:map` it counts as its
+  value, any number of maps.
+- `xsl:copy` of a JNode makes a new one with the same key. For an array the
+  content gives the members, for a map the entries: maps, and JNodes that
+  stand for an entry (children of a map or copies of them); of two entries
+  with the same key the last one counts. For a sequence of several items
+  each one is copied as `xsl:copy` does it, so an item that is no node stays
+  as it is (an example in the draft has another result). Any other value is
+  kept and the content ignored.
+- `xsl:apply-templates` without `select` goes to the children of a JNode, of
+  a map or of an array.
+- The built-in template rules know JNodes: `on-no-match="shallow-copy"`
+  copies the tree of `jtree($json)` but for what a template changes.
+  `text-only-copy` goes to the children and writes nothing itself, not even
+  a string or number in them.
 
 Documents and resources (section 20 and the functions of XPath 4.0):
 

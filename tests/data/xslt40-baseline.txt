@@ -270,6 +270,8 @@ array/array-018 pass
 array/array-020 pass
 array/array-021 pass
 array/array-022 pass
+array/array-025 pass
+array/array-026 pass
 array/array-027 pass
 array/array-028 pass
 array/array-029 pass
@@ -1410,7 +1412,17 @@ copy/copy-5101 pass
 copy/copy-5201 pass
 copy/copy-5301 pass
 copy/copy-5302 pass
+copy/copy-5303 pass
+copy/copy-5304 pass
+copy/copy-5305 pass
+copy/copy-5306 pass
+copy/copy-5401 pass
+copy/copy-5402 pass
+copy/copy-5403 pass
+copy/copy-5404 pass
+copy/copy-5504 pass
 copy/copy-5505 pass
+copy/copy-5506 pass
 copy/element-0607 pass
 copy/element-0608 pass
 core-function/core-function-001 pass
@@ -3417,6 +3429,7 @@ maps/maps-407 pass
 maps/maps-408 pass
 maps/maps-409 pass
 maps/maps-410 pass
+maps/maps-411 pass
 maps/maps-901a pass
 maps/maps-901b pass
 maps/maps-901c pass

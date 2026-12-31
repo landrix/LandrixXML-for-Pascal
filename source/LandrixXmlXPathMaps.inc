@@ -84,9 +84,8 @@ type
     FRules40: Boolean;
     { a record of XPath 4.0: the number of its labeled record type
       (LandrixXmlXPathRecordType, TLandrixXmlXPathRecordDef.Number), 0 for
-      other maps, MemberLabel for the result of xsl:array-member. A
-      record has an entry for each field, in the order of the
-      type; a changed copy has no label }
+      other maps. A record has an entry for each field, in the order of
+      the type; a changed copy has no label }
     FLabel: Int64;
     FOwner: IInterface;
     FContextOwner: IInterface;
@@ -291,6 +290,9 @@ type
     FPlace: Int64;
     { of the item axis, no child of its parent }
     FItemAxis: Boolean;
+    { without a parent, and the copy of one that was no entry of a map (its
+      key is a position) }
+    FNoEntry: Boolean;
     { the entries of a large map in order, kept for the sibling axes }
     FEntries: TMapEntries;
     { the number of the tree in the evaluator }

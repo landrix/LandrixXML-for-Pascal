@@ -1369,6 +1369,22 @@ type
     function TreeNumber(Node: Integer): Integer;
     { fn:generate-id of a JNode }
     function JNodeId(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    { For XSLT 4.0, not part of the documented API: a new JNode without a
+      parent for Value, without a key or with that of the JNode Origin }
+    function NewJNode(const Value: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+    function CopyJNode(const Origin: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence):
+      TLandrixXmlXPathItem;
+    { the value of the JNode Item, its children, and whether it has no
+      parent }
+    function JNodeValue(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+    function JNodeChildren(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+    function JNodeIsRoot(const Item: TLandrixXmlXPathItem): Boolean;
+    { Items with every JNode replaced by its value, also JNodes in that }
+    function WithoutJNodes(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    { Items, the new content of a map that is copied, with a map of one
+      entry for each JNode that stands for an entry (the child of a map, a
+      copy of one, or a new one with a key), the value for another one }
+    function JNodeEntries(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { Variables: slots below GlobalCount are global; the others belong to
       the current frame. Setting GlobalCount or FrameSize unbinds the slots
       concerned. }
@@ -1652,12 +1668,6 @@ function LandrixXmlXPathArrayMembers(Evaluator: TLandrixXmlXPathEvaluator;
   the evaluator of the nodes among the values (nil without nodes). }
 function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
   const Values: array of TLandrixXmlXPathSequence; Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
-{ For xsl:array-member of XSLT 4.0, not part of the documented API: a map
-  that holds the member Value of an array, and the value it holds (False if
-  Item is no such map). }
-function LandrixXmlXPathMakeMember(const Value: TLandrixXmlXPathSequence;
-  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
-function LandrixXmlXPathIsMember(const Item: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
 { An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
@@ -12238,23 +12248,6 @@ begin
   finally
     B.Free;
   end;
-end;
-
-const
-  { TMapValue.FLabel of LandrixXmlXPathMakeMember }
-  MemberLabel = -1;
-
-function LandrixXmlXPathMakeMember(const Value: TLandrixXmlXPathSequence;
-  Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
-begin
-  Result := LandrixXmlXPathMakeMap([StringItem(xikString, 'value')], [Value], Evaluator);
-  ItemMap(Result).FLabel := MemberLabel;
-end;
-
-function LandrixXmlXPathIsMember(const Item: TLandrixXmlXPathItem; out Value: TLandrixXmlXPathSequence): Boolean;
-begin
-  Result := (Item.Kind = xikMap) and (ItemMap(Item).FLabel = MemberLabel) and
-    ItemMap(Item).Get(StringItem(xikString, 'value'), Value);
 end;
 
 function LandrixXmlXPathMakeResult(Evaluator: TLandrixXmlXPathEvaluator; const Values: TLandrixXmlXPathSequence;

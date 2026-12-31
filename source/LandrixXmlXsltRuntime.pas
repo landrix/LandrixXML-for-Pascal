@@ -1038,6 +1038,16 @@ type
       const Params: TSuppliedArray; R: TReceiver);
     procedure ApplyDeeper(Instr: TXsltInstr; const Items: TLandrixXmlXPathSequence; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
+    procedure BuiltInJNode(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
+      const Params: TSuppliedArray; R: TReceiver);
+    function CopiesContent(const Item: TLandrixXmlXPathItem): Boolean;
+    function CopiedItems(Instr: TXsltInstr; const Items: TLandrixXmlXPathSequence;
+      Mode: TXsltMode): TLandrixXmlXPathSequence;
+    function CopiedJNode(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem;
+      const Content: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+    function MergedMap(Instr: TXsltInstr; const Maps, Duplicates: TLandrixXmlXPathSequence;
+      Reject: Boolean): TLandrixXmlXPathItem;
+    function ArrayOfItems(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     procedure BuiltInItem(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
       const Params: TSuppliedArray; R: TReceiver);
     procedure ShallowCopy(Instr: TXsltInstr; Node: Integer; Mode: TXsltMode; const Params: TSuppliedArray;
@@ -6393,6 +6403,61 @@ begin
   end;
 end;
 
+{ whether xsl:copy of the JNode Item takes the result of its body: the
+  value is one map or one array }
+function TRun.CopiesContent(const Item: TLandrixXmlXPathItem): Boolean;
+var
+  Value: TLandrixXmlXPathSequence;
+begin
+  Value := FEvaluator.JNodeValue(Item);
+  Result := (Value.Count = 1) and (Value.Items[0].Kind in [xikMap, xikArray]);
+end;
+
+{ xsl:copy for each item of Items (as in xsl:for-each without a current
+  template rule) }
+function TRun.CopiedItems(Instr: TXsltInstr; const Items: TLandrixXmlXPathSequence;
+  Mode: TXsltMode): TLandrixXmlXPathSequence;
+var
+  S: TSequenceReceiver;
+  SavedRule: TXsltRule;
+  I: Integer;
+begin
+  S := TSequenceReceiver.Create(Self);
+  SavedRule := FRule;
+  FRule := nil;
+  try
+    S.BaseUri := Instr.BaseUri;
+    for I := 0 to Integer(Items.Count) - 1 do
+      CopyFocus(Instr, ItemFocus(Items.Items[I], I + 1, Items.Count), Mode, S);
+    Result := S.Items;
+  finally
+    FRule := SavedRule;
+    S.Free;
+  end;
+end;
+
+{ xsl:copy of a JNode (XSLT 4.0 11.9.1.2): a new one without a parent that
+  has the same key. That of an array has an array with a member for each
+  item of Content, that of a map a map made of Content, that of several
+  items Content, the copies of the items; any other one the value of the
+  original. }
+function TRun.CopiedJNode(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem;
+  const Content: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+var
+  Value: TLandrixXmlXPathSequence;
+begin
+  Value := FEvaluator.JNodeValue(Item);
+  if Value.Count > 1 then
+    Value := Content
+  else if CopiesContent(Item) then
+    if Value.Items[0].Kind = xikArray then
+      Value := SingleItem(ArrayOfItems(Content))
+    else
+      Value := SingleItem(MergedMap(Instr, FEvaluator.JNodeEntries(Content),
+        LandrixXmlXPathStringItem('use-last'), False));
+  Result := FEvaluator.CopyJNode(Item, Value);
+end;
+
 { xsl:copy of the item of Focus }
 procedure TRun.CopyFocus(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
@@ -6409,7 +6474,18 @@ begin
   begin
     if F.Item.Count = 0 then
       Fail(Instr, 'XTTE0945', 'xsl:copy without a context item');
-    R.Item(F.Item.Items[0], False);
+    if (F.Item.Items[0].Kind = xikJNode) and FC.Xslt40 then
+    begin
+      if CopiesContent(F.Item.Items[0]) then
+        R.Item(CopiedJNode(Instr, F.Item.Items[0], BodySequence(Instr.Body, Instr.BaseUri, F, Mode)), False)
+      else if FEvaluator.JNodeValue(F.Item.Items[0]).Count > 1 then
+        R.Item(CopiedJNode(Instr, F.Item.Items[0], CopiedItems(Instr, FEvaluator.JNodeValue(F.Item.Items[0]), Mode)),
+          False)
+      else
+        R.Item(CopiedJNode(Instr, F.Item.Items[0], LandrixXmlXPathEmpty), False);
+    end
+    else
+      R.Item(F.Item.Items[0], False);
     Exit;
   end;
   if F.Node >= LandrixXmlXPathNamespaceBase then
@@ -7304,6 +7380,49 @@ begin
   end;
 end;
 
+{ the built-in template rules for a JNode (XSLT 4.0 6.9): text-only-copy
+  goes to the children, so does deep-skip without a parent; shallow-copy is
+  xsl:copy with templates applied to the children; shallow-skip is nothing }
+procedure TRun.BuiltInJNode(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
+  const Params: TSuppliedArray; R: TReceiver);
+var
+  S: TSequenceReceiver;
+  Value: TLandrixXmlXPathSequence;
+  I: Integer;
+begin
+  case Mode.OnNoMatch of
+    xnmFail:
+      Fail(Instr, 'XTDE0555', 'no template rule of the mode matches the JNode (on-no-match="fail")');
+    xnmDeepCopy:
+      R.Item(Item, False);
+    xnmShallowCopy:
+      begin
+        S := TSequenceReceiver.Create(Self);
+        try
+          if CopiesContent(Item) then
+            ApplyDeeper(Instr, FEvaluator.JNodeChildren(Item), Mode, Params, S)
+          else
+          begin
+            Value := FEvaluator.JNodeValue(Item);
+            if Value.Count > 1 then
+              for I := 0 to Integer(Value.Count) - 1 do
+                BuiltIn(Instr, ItemFocus(Value.Items[I], I + 1, Value.Count), Mode, Params, S);
+          end;
+          R.Item(CopiedJNode(Instr, Item, S.Items), False);
+        finally
+          S.Free;
+        end;
+      end;
+    xnmShallowSkip:
+      { nothing };
+    xnmDeepSkip:
+      if FEvaluator.JNodeIsRoot(Item) then
+        ApplyDeeper(Instr, FEvaluator.JNodeChildren(Item), Mode, Params, R);
+  else
+    ApplyDeeper(Instr, FEvaluator.JNodeChildren(Item), Mode, Params, R);
+  end;
+end;
+
 { the built-in template rules for an item that is no node (XSLT 3.0 6.7):
   text-only-copy: the string value of an atomic value as a text node, the
   members of an array, nothing for another function item or a map;
@@ -7312,8 +7431,11 @@ end;
 procedure TRun.BuiltInItem(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
   const Params: TSuppliedArray; R: TReceiver);
 begin
-  if (Item.Kind = xikJNode) and not (Mode.OnNoMatch in [xnmFail, xnmDeepCopy, xnmDeepSkip]) then
-    Fail(Instr, 'FOER0000', 'the built-in template rule for a JNode is not supported here yet');
+  if Item.Kind = xikJNode then
+  begin
+    BuiltInJNode(Instr, Item, Mode, Params, R);
+    Exit;
+  end;
   case Mode.OnNoMatch of
     xnmFail:
       Fail(Instr, 'XTDE0555', 'no template rule of the mode matches the item (on-no-match="fail")');
@@ -9841,32 +9963,58 @@ begin
     Result := BodySequence(Instr.Body, Instr.BaseUri, Focus, Mode);
 end;
 
+{ Maps merged as map:merge does with the value Duplicates (Reject: a key
+  in two of them is XTDE3365); XTTE3375 for an item that is no map }
+function TRun.MergedMap(Instr: TXsltInstr; const Maps, Duplicates: TLandrixXmlXPathSequence;
+  Reject: Boolean): TLandrixXmlXPathItem;
+var
+  I: Integer;
+begin
+  for I := 0 to Integer(Maps.Count) - 1 do
+    if Maps.Items[I].Kind <> xikMap then
+      Fail(Instr, 'XTTE3375', 'the content of a map has an item that is no map');
+  try
+    Result := FEvaluator.MergeMapsAs(Maps, Duplicates);
+  except
+    on E: ELandrixXmlXPathError do
+    begin
+      if Reject and (E.XPathCode = 'FOJS0003') then
+        Fail(Instr, 'XTDE3365', 'xsl:map: two of the maps have the same key');
+      Located(Instr, E);
+    end;
+  end;
+end;
+
+{ An array with a member for each item of Items: the value of a JNode, any
+  other item itself }
+function TRun.ArrayOfItems(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+var
+  Members: TLandrixXmlXPathSequences;
+  I: Integer;
+begin
+  Members := nil;
+  SetLength(Members, Items.Count);
+  for I := 0 to Integer(Items.Count) - 1 do
+    if Items.Items[I].Kind = xikJNode then
+      Members[I] := FEvaluator.JNodeValue(Items.Items[I])
+    else
+      Members[I] := SingleItem(Items.Items[I]);
+  Result := LandrixXmlXPathMakeArray(Members, FEvaluator);
+end;
+
 { xsl:map of XSLT 4.0 (21.1): the maps merged as map:merge does with the
   value of duplicates; without that attribute a key in two of them is
   XTDE3365. xsl:record (21.3): the map converted to the record type }
 procedure TRun.DoMap40(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   Items, Duplicates: TLandrixXmlXPathSequence;
-  I: Integer;
 begin
-  Items := SelectOrBody(Instr, Focus, Mode);
-  for I := 0 to Integer(Items.Count) - 1 do
-    if Items.Items[I].Kind <> xikMap then
-      Fail(Instr, 'XTTE3375', 'xsl:map: one of the items is no map');
+  Items := FEvaluator.WithoutJNodes(SelectOrBody(Instr, Focus, Mode));
   if Instr.Test <> nil then
     Duplicates := Eval(Instr, Instr.Test, Focus)
   else
     Duplicates := LandrixXmlXPathStringItem('reject');
-  try
-    Items := SingleItem(FEvaluator.MergeMapsAs(Items, Duplicates));
-  except
-    on E: ELandrixXmlXPathError do
-    begin
-      if (Instr.Test = nil) and (E.XPathCode = 'FOJS0003') then
-        Fail(Instr, 'XTDE3365', 'xsl:map: two of the maps have the same key');
-      Located(Instr, E);
-    end;
-  end;
+  Items := SingleItem(MergedMap(Instr, Items, Duplicates, Instr.Test = nil));
   if Instr.HasAs then
     try
       Items := FEvaluator.ConvertSequence(Items, Instr.AsType, 'xsl:record');
@@ -9879,62 +10027,47 @@ end;
 
 { xsl:array (XSLT 4.0 22.1): a member for each item of its value, or with
   for-each (Test) for each item of that the value it gives with the item as
-  the focus (and without a current template rule). The result of
-  xsl:array-member is the member it holds; XTTE4060 for one among other
+  the focus (and without a current template rule). A JNode, such as the
+  result of xsl:array-member, is its value; XTTE4060 for one among other
   items with for-each }
 procedure TRun.DoArray(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
 var
   Members: TLandrixXmlXPathSequences;
-  S, V, Value: TLandrixXmlXPathSequence;
+  S, V: TLandrixXmlXPathSequence;
   I, J, Start: Integer;
 begin
-  Members := nil;
   if Instr.Test = nil then
-    S := SelectOrBody(Instr, Focus, Mode)
-  else
-    S := Eval(Instr, Instr.Test, Focus);
+  begin
+    R.Item(ArrayOfItems(SelectOrBody(Instr, Focus, Mode)), False);
+    Exit;
+  end;
+  Members := nil;
+  S := Eval(Instr, Instr.Test, Focus);
   SetLength(Members, S.Count);
   Start := Integer(FTrees.Count);
   for I := 0 to Integer(S.Count) - 1 do
-    if Instr.Test = nil then
-    begin
-      if not LandrixXmlXPathIsMember(S.Items[I], Members[I]) then
-        Members[I] := SingleItem(S.Items[I]);
-    end
-    else
-    begin
-      V := SelectOrBody(Instr, ItemFocus(S.Items[I], I + 1, S.Count), Mode);
-      Members[I] := V;
-      for J := 0 to Integer(V.Count) - 1 do
-        if LandrixXmlXPathIsMember(V.Items[J], Value) then
-        begin
-          if V.Count > 1 then
-            Fail(Instr, 'XTTE4060', 'xsl:array: a member has the result of an xsl:array-member among other items');
-          Members[I] := Value;
-        end;
-      { the temporary trees the member does not need }
-      ReleaseTrees(Start, V, 0, nil);
-      Start := Integer(FTrees.Count);
-    end;
+  begin
+    V := SelectOrBody(Instr, ItemFocus(S.Items[I], I + 1, S.Count), Mode);
+    Members[I] := V;
+    for J := 0 to Integer(V.Count) - 1 do
+      if V.Items[J].Kind = xikJNode then
+      begin
+        if V.Count > 1 then
+          Fail(Instr, 'XTTE4060', 'xsl:array: a member has a JNode among other items');
+        Members[I] := FEvaluator.JNodeValue(V.Items[J]);
+      end;
+    { the temporary trees the member does not need }
+    ReleaseTrees(Start, V, 0, nil);
+    Start := Integer(FTrees.Count);
+  end;
   R.Item(LandrixXmlXPathMakeArray(Members, FEvaluator), False);
 end;
 
-{ xsl:array-member (XSLT 4.0 22.1): its value as one member, an
-  xsl:array-member in it dissolved }
+{ xsl:array-member (XSLT 4.0 22.1): a JNode for its value, a JNode in that
+  replaced by the value it has }
 procedure TRun.DoArrayMember(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode; R: TReceiver);
-var
-  S, Value, Whole: TLandrixXmlXPathSequence;
-  I, J: Integer;
 begin
-  S := SelectOrBody(Instr, Focus, Mode);
-  Whole := LandrixXmlXPathEmpty;
-  for I := 0 to Integer(S.Count) - 1 do
-    if LandrixXmlXPathIsMember(S.Items[I], Value) then
-      for J := 0 to Integer(Value.Count) - 1 do
-        LandrixXmlXPathAppend(Whole, Value.Items[J])
-    else
-      LandrixXmlXPathAppend(Whole, S.Items[I]);
-  R.Item(LandrixXmlXPathMakeMember(Whole, FEvaluator), False);
+  R.Item(FEvaluator.NewJNode(FEvaluator.WithoutJNodes(SelectOrBody(Instr, Focus, Mode))), False);
 end;
 
 { xsl:map-entry (XSLT 3.0): a map of one entry, the key atomized (one
@@ -11019,11 +11152,21 @@ begin
   M := TXsltMode(Instr.Mode);
   if Instr.CurrentMode then
     M := Mode;
-  { no select: the children of the context item, which must be a node }
+  { no select: the children of the context item, which must be a node; of
+    a map or an array in XSLT 4.0 those of the JNode for it }
   if Instr.ImplicitSelect and (Focus.Node < 0) and (Focus.Item.Count > 0) then
-    raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0510', 'xsl:apply-templates without select needs a node ' +
-      'as the context item', Instr.Module, Instr.Line, Instr.Column);
-  S := Sorted(Instr, Focus, Mode, Eval(Instr, Instr.Select, Focus));
+  begin
+    if not FC.Xslt40 or not (Focus.Item.Items[0].Kind in [xikJNode, xikMap, xikArray]) then
+      raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTTE0510', 'xsl:apply-templates without select needs a ' +
+        'node as the context item', Instr.Module, Instr.Line, Instr.Column);
+    if Focus.Item.Items[0].Kind = xikJNode then
+      S := FEvaluator.JNodeChildren(Focus.Item.Items[0])
+    else
+      S := FEvaluator.JNodeChildren(FEvaluator.NewJNode(Focus.Item));
+  end
+  else
+    S := Eval(Instr, Instr.Select, Focus);
+  S := Sorted(Instr, Focus, Mode, S);
   Params := Supplied(Instr, Focus, Mode);
   Tunnel := Tunnelled(Instr, Focus, Mode);
   Saved := FTunnel;

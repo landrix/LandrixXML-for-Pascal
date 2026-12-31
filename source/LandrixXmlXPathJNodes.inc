@@ -1096,6 +1096,88 @@ begin
   Result := (Pos(TLandrixXmlUtf8(':'), S) = 0) and (LandrixXmlCheckName(PAnsiChar(S), TextLen(S)) < 0);
 end;
 
+{ --- JNodes for XSLT 4.0 ------------------------------------------------ }
+
+function TLandrixXmlXPathEvaluator.NewJNode(const Value: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+begin
+  Result := JTree(Value);
+end;
+
+{ whether J stands for an entry of a map: the child of a map, or one
+  without a parent that has a key, but not that of a member or item }
+function IsEntryJNode(J: TJNodeValue): Boolean;
+var
+  Up: TJNodeValue;
+begin
+  Up := JParent(J);
+  if J.FKey.Kind = xikNone then
+    Result := False
+  else if Up = nil then
+    Result := not J.FNoEntry
+  else
+    Result := not J.FItemAxis and (Up.Value.Count = 1) and (Up.Value.Items[0].Kind = xikMap);
+end;
+
+function TLandrixXmlXPathEvaluator.CopyJNode(const Origin: TLandrixXmlXPathItem;
+  const Value: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+begin
+  CheckContainer(Origin);
+  Result := JTree(Value);
+  ItemJNode(Result).FKey := ItemJNode(Origin).FKey;
+  ItemJNode(Result).FNoEntry := not IsEntryJNode(ItemJNode(Origin));
+end;
+
+function TLandrixXmlXPathEvaluator.JNodeValue(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+begin
+  CheckContainer(Item);
+  Result := ItemJNode(Item).Value;
+end;
+
+function TLandrixXmlXPathEvaluator.JNodeChildren(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+var
+  Children: TJChildren;
+  I: Integer;
+begin
+  CheckContainer(Item);
+  Result := LandrixXmlXPathEmpty;
+  Children := OpenChildren(Item, False);
+  for I := 0 to Children.Count - 1 do
+    LandrixXmlXPathAppend(Result, ChildAt(Children, I));
+end;
+
+function TLandrixXmlXPathEvaluator.JNodeIsRoot(const Item: TLandrixXmlXPathItem): Boolean;
+begin
+  CheckContainer(Item);
+  Result := ItemJNode(Item).FParent = nil;
+end;
+
+function TLandrixXmlXPathEvaluator.WithoutJNodes(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+begin
+  Result := JValues(Items);
+end;
+
+function TLandrixXmlXPathEvaluator.JNodeEntries(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  J: TJNodeValue;
+  I: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  for I := 0 to Items.Count - 1 do
+  begin
+    if Items.Items[I].Kind <> xikJNode then
+    begin
+      LandrixXmlXPathAppend(Result, Items.Items[I]);
+      Continue;
+    end;
+    CheckContainer(Items.Items[I]);
+    J := ItemJNode(Items.Items[I]);
+    if IsEntryJNode(J) then
+      LandrixXmlXPathAppend(Result, LandrixXmlXPathMakeMap([J.FKey], [J.Value], Self))
+    else
+      AppendAll(Result, JValues(J.Value));
+  end;
+end;
+
 { fn:generate-id of the JNode Item: "j" and the number of its tree, then
   for each step on the way up "c" and the place among the children ("m" and
   its absolute value for a negative one, of an entry map:merge put in

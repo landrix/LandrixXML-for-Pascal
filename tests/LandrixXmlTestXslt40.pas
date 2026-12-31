@@ -1447,6 +1447,110 @@ begin
     '</xsl:array></xsl:template>', '<a/>', '4.0', True), 'no template rule in for-each');
 end;
 
+{ JNodes in the instructions: xsl:copy (11.9.1.2), xsl:array-member and
+  xsl:array (22.1), xsl:map (21.1), xsl:apply-templates without select
+  (6.6) and the built-in template rules (6.9) }
+procedure TestJNodes;
+const
+  Data = '{ `a`: 1, `b`: [2, { `c`: 3 }], `d`: () }';
+
+  { the items of $v, a JNode as "key=value" (* without a key), as JSON }
+  function Shown(const Declarations, Content: string): string;
+  begin
+    Result := TypeValue('<xsl:function name="f:s"><xsl:param name="i"/><xsl:sequence select="if ($i instance of ' +
+      'jnode()) then (jkey($i) otherwise `*`) || `=` || string-join(jvalue($i) ! f:s(.), `;`) else if ($i instance of ' +
+      'map(*) or $i instance of array(*)) then serialize($i, { `method`: `json` }) else string($i)"/></xsl:function>' +
+      '<xsl:variable name="data" select="' + Data + '"/>' + Declarations +
+      '<xsl:variable name="v" as="item()*">' + Content + '</xsl:variable>', 'string-join($v ! f:s(.), `|`)');
+  end;
+
+  { templates applied to Select in a mode with on-no-match="Rule" }
+  function BuiltIn(const Rule, Select, Declarations: string): string;
+  begin
+    Result := Shown('<xsl:mode name="m" on-no-match="' + Rule + '"/>' + Declarations,
+      '<xsl:apply-templates select="' + Select + '" mode="m"/>');
+  end;
+
+  function Copied(const Attributes, Content: string): string;
+  begin
+    Result := Shown('', '<xsl:copy ' + Attributes + '>' + Content + '</xsl:copy>');
+  end;
+
+begin
+  { xsl:copy }
+  CheckEqualsStr('b=[5,6,7]', Copied('select="$data/b"', '<xsl:sequence select="5"/><xsl:array-member select="6"/>' +
+    '<xsl:sequence select="[7]/1"/>'), 'xsl:copy, an array');
+  CheckEqualsStr('b=[]', Copied('select="$data/b"', ''), 'xsl:copy, an array without content');
+  CheckEqualsStr('*={"x":2,"c":3}', Copied('select="jtree($data)"', '<xsl:map-entry key="`x`" select="1"/>' +
+    '<xsl:sequence select="$data/b/2/c"/><xsl:map-entry key="`x`" select="2"/>'), 'xsl:copy, a map');
+  CheckEqualsStr('*={"c":3}', Copied('select="jtree($data)"', '<xsl:sequence select="$data/b/2"/>'),
+    'xsl:copy, a map with a member that is a map');
+  CheckEqualsStr('error XTTE3375', Copied('select="jtree($data)"', '<xsl:sequence select="$data/b/1"/>'),
+    'xsl:copy, a map with a member that is no map');
+  CheckEqualsStr('a=1', Copied('select="$data/a"', '<xsl:sequence select="error()"/>'), 'xsl:copy, a number');
+  CheckEqualsStr('d=', Copied('select="$data/d"', '<xsl:sequence select="5"/>'), 'xsl:copy, no value');
+  CheckEqualsStr('1=30;[40]', Copied('select="[(30, [40])]/1"', '<xsl:sequence select=". + 1"/>'),
+    'xsl:copy, several items');
+  CheckEqualsStr('x', TypeValue('<xsl:variable name="t"><a k="1"/><b/></xsl:variable><xsl:variable name="v" ' +
+    'as="item()"><xsl:copy select="jtree($t/*)"><xsl:attribute name="n" select="position()"/></xsl:copy>' +
+    '</xsl:variable>', '`x`[string-join(jvalue($v) ! (name(), @*/concat(name(), .))) = `an1bn2`]'),
+    'xsl:copy, several nodes');
+  CheckEqualsStr('{"a":1}', Copied('select="{ `a`: 1 }"', '<xsl:sequence select="5"/>'), 'xsl:copy, no JNode');
+  CheckEqualsStr('true true true', TypeValue('<xsl:variable name="j" select="[[1]]/1"/><xsl:variable name="v" ' +
+    'as="item()"><xsl:copy select="$j"><xsl:sequence select="$j/*"/></xsl:copy></xsl:variable>',
+    'empty($v/..), jkey($v) = 1, not($v is $j)'), 'xsl:copy, a new JNode');
+  { xsl:array-member and xsl:array }
+  CheckEqualsStr('*=1;2;3', Shown('', '<xsl:array-member select="1, jtree((2, 3))"/>'), 'xsl:array-member');
+  CheckEqualsStr('true', TypeValue('<xsl:variable name="v" as="item()"><xsl:array-member select="1"/></xsl:variable>',
+    'empty(jkey($v)) and empty($v/..)'), 'xsl:array-member, no key and no parent');
+  CheckEqualsStr('[1,{"c":3}]', Shown('', '<xsl:array select="$data/a, $data/b/2"/>'), 'xsl:array');
+  CheckEqualsStr('[2,{"c":3}]', Shown('', '<xsl:array for-each="$data/b/*"><xsl:sequence select="."/></xsl:array>'),
+    'xsl:array, for-each');
+  CheckEqualsStr('error XTTE4060', Shown('', '<xsl:array for-each="1"><xsl:sequence select="., $data/a"/></xsl:array>'),
+    'xsl:array, a JNode among other items');
+  { xsl:map }
+  CheckEqualsStr('{"c":3,"x":1}', Shown('', '<xsl:map><xsl:sequence select="$data/b/2"/><xsl:map-entry key="`x`" ' +
+    'select="1"/></xsl:map>'), 'xsl:map');
+  CheckEqualsStr('error XTTE3375', Shown('', '<xsl:map select="$data/a"/>'), 'xsl:map, no map');
+  { xsl:apply-templates without select }
+  CheckEqualsStr('a=1|b=[2,{"c":3}]|d=', Shown('<xsl:mode name="m" on-no-match="deep-copy"/>',
+    '<xsl:for-each select="$data"><xsl:apply-templates mode="m"/></xsl:for-each>'), 'the entries of a map');
+  CheckEqualsStr('1=2|2={"c":3}', Shown('<xsl:mode name="m" on-no-match="deep-copy"/>',
+    '<xsl:for-each select="$data?b, $data/a"><xsl:apply-templates mode="m"/></xsl:for-each>'), 'the members of an ' +
+    'array, nothing in a number');
+  CheckEqualsStr('error XTTE0510', Shown('', '<xsl:for-each select="1"><xsl:apply-templates/></xsl:for-each>'),
+    'a number');
+  CheckEqualsStr('error XTTE0510', RunSheet('<xsl:template match="/"><xsl:for-each select="map{}">' +
+    '<xsl:apply-templates/></xsl:for-each></xsl:template>', '<a/>', '3.0', False), 'a map in XSLT 3.0');
+  { the built-in rules }
+  CheckEqualsStr('', BuiltIn('text-only-copy', 'jtree($data)', ''), 'text-only-copy');
+  CheckEqualsStr('3', BuiltIn('text-only-copy', 'jtree($data)', '<xsl:template match=".[. instance of jnode(''c'')]" ' +
+    'mode="m"><xsl:sequence select="jvalue()"/></xsl:template>'), 'text-only-copy goes to the children');
+  CheckEqualsStr('*={"a":1,"b":[2,{"c":3}],"d":[]}', BuiltIn('shallow-copy', 'jtree(map:put($data, `d`, []))', ''),
+    'shallow-copy');
+  CheckEqualsStr('*={"a":1,"b":[2,{}]}', BuiltIn('shallow-copy', 'jtree(map:remove($data, `d`))',
+    '<xsl:template match=".[. instance of jnode(''c'')]" mode="m"/>'), 'shallow-copy, an entry left out');
+  CheckEqualsStr('*={"a":1,"b":[2,{"e":4}]}', BuiltIn('shallow-copy', 'jtree(map:remove($data, `d`))',
+    '<xsl:template match=".[. instance of jnode(''c'')]" mode="m"><xsl:map-entry key="`e`" select=". + 1"/>' +
+    '</xsl:template>'), 'shallow-copy, another entry');
+  CheckEqualsStr('*={"a":1,"c":2}', BuiltIn('shallow-copy', 'jtree({ `l`: [{ `a`: 1 }, { `c`: 2 }] })',
+    '<xsl:template match=".[. instance of jnode(''l'')]" mode="m"><xsl:apply-templates mode="m"/></xsl:template>'),
+    'shallow-copy, the copies of members in a map');
+  CheckEqualsStr('x', TypeValue('<xsl:mode name="m" on-no-match="shallow-copy"/><xsl:template match="@k" mode="m"/>' +
+    '<xsl:variable name="t"><a k="1" j="2"/><b/></xsl:variable><xsl:variable name="v" as="item()">' +
+    '<xsl:apply-templates select="jtree($t/*)" mode="m"/></xsl:variable>',
+    '`x`[string-join(jvalue($v) ! (name(), @*/name())) = `ajb`]'), 'shallow-copy, several nodes');
+  CheckEqualsStr('b=[2,{"c":3}]', BuiltIn('deep-copy', '$data/b', ''), 'deep-copy');
+  CheckEqualsStr('3', BuiltIn('deep-skip', 'jtree({ `c`: 3 }), $data/b', '<xsl:template match=".[. instance of ' +
+    'jnode(''c'')]" mode="m"><xsl:sequence select="jvalue()"/></xsl:template>'), 'deep-skip');
+  CheckEqualsStr('', BuiltIn('shallow-skip', 'jtree({ `c`: 3 })', '<xsl:template match=".[. instance of ' +
+    'jnode(''c'')]" mode="m">x</xsl:template>'), 'shallow-skip');
+  CheckEqualsStr('error XTDE0555', BuiltIn('fail', '$data/a', ''), 'fail');
+  CheckEqualsStr('9', Shown('<xsl:mode name="m"/><xsl:template match=".[. instance of jnode(''c'')]" mode="m">' +
+    '<xsl:param name="p"/><xsl:sequence select="$p"/></xsl:template>', '<xsl:apply-templates select="jtree($data)" ' +
+    'mode="m"><xsl:with-param name="p" select="9"/></xsl:apply-templates>'), 'the parameters');
+end;
+
 { The parameters of Serialization 4.0 as output properties, and the default
   method (26.1) }
 { An element an XPath constructor makes without a prefix is in the default
@@ -1619,9 +1723,6 @@ begin
   CheckEqualsStr('1 2 3', Output('', '<xsl:sequence select="1, [2, 3]"/>'), 'no json for a number');
   { a JNode is written as its value }
   CheckEqualsStr('{"a":1}', Output('', '<xsl:sequence select="jtree({ ''a'': 1 })"/>'), 'json for a JNode');
-  { its built-in template rule is not ready }
-  CheckEqualsStr('error FOER0000', Output('', '<xsl:apply-templates select="jtree([1, 2])"/>'),
-    'the built-in rule for a JNode');
   CheckEqualsStr('error XTSE0340', Run40('<xsl:template match="jnode(''a'', empty-sequence())"/>', '<a/>'),
     'no patterns for JNodes yet');
   CheckEqualsStr('true', Output('', '<xsl:variable name="j" select="jtree([1, 2])"/>' +
@@ -1640,6 +1741,7 @@ procedure Register;
 begin
   RegisterTest('Xslt40.Output', TestOutput);
   RegisterTest('Xslt40.MapsAndArrays', TestMapsAndArrays);
+  RegisterTest('Xslt40.JNodes', TestJNodes);
   RegisterTest('Xslt40.ItemTypes', TestItemTypes);
   RegisterTest('Xslt40.RecordTypes', TestRecordTypes);
   RegisterTest('Xslt40.RecordTypeRules', TestRecordTypeRules);
