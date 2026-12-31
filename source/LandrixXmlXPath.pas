@@ -693,7 +693,7 @@ type
       one), and the base URI of the
       documents fn:parse-xml, fn:parse-xml-fragment and fn:json-to-xml
       make. Every expression keeps the base URI it was compiled with (a
-      function item too, wherever it is called). }
+      function item too, wherever it is called). UTF-8, as every URI. }
     property BaseUri: TLandrixXmlUtf8 read FBaseUri write FBaseUri;
     { The default collation, an absolute URI ('' unless set: the code
       point collation): of the comparison operators on strings and of the
@@ -825,6 +825,7 @@ type
     { internal: what the host language keeps with the expression, not owned
       (the XSLT units: the TXsltItemPattern of a pattern) }
     property HostObject: TObject read FHostObject write FHostObject;
+    { the expression as it was given, in UTF-8 }
     property Text: TLandrixXmlUtf8 read GetText;
     { internal: the syntax tree }
     property Root: Integer read GetRoot;

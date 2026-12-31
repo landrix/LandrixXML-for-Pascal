@@ -658,6 +658,13 @@ begin
     CheckEqualsStr('A1 fatal no k /Q{}a[1]', V.Results[0].Id + ' ' + V.Results[0].Flag + ' ' + V.Results[0].Message + ' ' +
       V.Results[0].Location, 'native strings');
     Check(V.Results[0].MessageW = LandrixXmlUtf8ToWide(V.Results[0].MessageUtf8), 'UTF-16');
+    Check((V.Results[0].IdW = LandrixXmlUtf8ToWide(V.Results[0].IdUtf8)) and
+      (V.Results[0].FlagW = LandrixXmlUtf8ToWide(V.Results[0].FlagUtf8)) and
+      (V.Results[0].RoleW = LandrixXmlUtf8ToWide(V.Results[0].RoleUtf8)) and
+      (V.Results[0].TestW = LandrixXmlUtf8ToWide(V.Results[0].TestUtf8)) and (V.Results[0].TestW <> '') and
+      (V.Results[0].PatternW = LandrixXmlUtf8ToWide(V.Results[0].PatternUtf8)) and
+      (V.Results[0].RuleContextW = LandrixXmlUtf8ToWide(V.Results[0].RuleContextUtf8)) and
+      (V.Results[0].RuleContextW <> ''), 'the other texts in UTF-16');
     V.DocumentUri := U('urn:own');
     V.ValidateDocument(Doc);
     CheckEqualsUtf8(U('urn:own'), V.DocumentUri, 'one that was set stays');

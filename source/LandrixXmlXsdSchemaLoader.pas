@@ -1099,10 +1099,12 @@ begin
   Root := Dom.Root;
   if not IsXs(Root, 'schema') then
   begin
-    if Including = nil then
-      raise ELandrixXmlXsdSchemaError.CreateSchema('', 'XML Schema: ' + FileName + ' is not an XML Schema document',
-        FileName, Root.Line, Root.Column);
-    Fail(Including, Node, FileName + ' is not an XML Schema document');
+    { the position in the document that is wrong; the message names the one
+      that refers to it }
+    Target := 'XML Schema: ' + FileName + ' is not an XML Schema document';
+    if Including <> nil then
+      Target := Target + ' (referred to by ' + Including.FileName + ' line ' + IntToStr(Node.Line) + ')';
+    raise ELandrixXmlXsdSchemaError.CreateSchema('', Target, FileName, Root.Line, Root.Column);
   end;
   CheckSchemaDocument(FileName, Root);
   HasTns := AttrTrimmed(Root, 'targetNamespace', Tns);

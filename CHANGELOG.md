@@ -52,13 +52,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Role`, `Test`, `Message`, `RawMessage`, `Location`, `Pattern`,
   `RuleContext`), `Title` and `Source` of `TLandrixXmlSchematronRules`,
   `Path` of `TLandrixXmlXsdValidationError` and
-  `TLandrixXmlXPathEvaluator.EvaluateString`. `Message`, `RawMessage`,
-  `Location` and `EvaluateString` also have a `...W` form.
-  **Delphi 6 to 2007 compile the old code without a message**, because
-  both types are `AnsiString` there, but the text is now in the system
-  code page instead of UTF-8: use the `...Utf8` form where the program
-  expects UTF-8. Delphi 2009 and later warn about an implicit conversion
-  or need none.
+  `TLandrixXmlXPathEvaluator.EvaluateString`. All of them also have a
+  `...W` form.
+  **Delphi 6 to 2007 and Free Pascal compile the old code without a
+  message**, but the text is now in the system code page instead of
+  UTF-8 (Free Pascal: unless that is UTF-8, as usual on Linux and macOS)
+  and loses the characters this one does not have; read as UTF-8 again
+  it raises "Invalid UTF-8 byte sequence" or gives a wrong text. Use the
+  `...Utf8` form where the program expects UTF-8. Delphi 2009 and later
+  warn about an implicit conversion or need none.
 - **API:** the XPath 3.1 profile is called `xppXPath31` and the regular
   expression mode `xrmXPath31`; the old names `xppSaxon` and `xrmXPath`
   still work.
@@ -120,6 +122,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   exceeded limit.
 - `xsl:number` with `level="any"` is fast also when the nodes are not
   numbered in document order.
+- An included or imported file that is no XML Schema document is the
+  `SchemaFile` of the exception, with its own position; it named the
+  document with the `xs:include`, which the message names now.
 - A file of `TLandrixXmlXsltResolver.AddFile` that does not exist is a
   resource that was not found: `doc-available` is false, `xsl:include`
   raises `XTSE0165`. It was an `EFOpenError`.

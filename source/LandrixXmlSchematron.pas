@@ -146,7 +146,9 @@ type
     function Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext;
       const Where: string): TLandrixXmlXPathExpression;
     function GetTitle: string;
+    function GetTitleW: TLandrixXmlWide;
     function GetSource: string;
+    function GetSourceW: TLandrixXmlWide;
     function GetPatternCount: Integer;
     function GetPattern(Index: Integer): TLandrixXmlSchematronPattern;
   public
@@ -178,9 +180,11 @@ type
       encoding their byte order mark or XML declaration names }
     procedure LoadFromSchematronStream(Stream: TStream; const Name: string = 'schema.sch');
     property TitleUtf8: TLandrixXmlUtf8 read FTitle;
+    property TitleW: TLandrixXmlWide read GetTitleW;
     property Title: string read GetTitle;
     { the file the rules were compiled from and its SHA-256 }
     property SourceUtf8: TLandrixXmlUtf8 read FSource;
+    property SourceW: TLandrixXmlWide read GetSourceW;
     property Source: string read GetSource;
     property Sha256: TLandrixXmlUtf8 read FSha256;
     { internal: the compiled rules, which the validations read; do not change
@@ -218,26 +222,37 @@ type
     function GetLocation: string;
     function GetPattern: string;
     function GetRuleContext: string;
+    function GetIdW: TLandrixXmlWide;
+    function GetFlagW: TLandrixXmlWide;
+    function GetRoleW: TLandrixXmlWide;
+    function GetTestW: TLandrixXmlWide;
+    function GetPatternW: TLandrixXmlWide;
+    function GetRuleContextW: TLandrixXmlWide;
     function GetMessageW: TLandrixXmlWide;
     function GetRawMessageW: TLandrixXmlWide;
     function GetLocationW: TLandrixXmlWide;
   public
-    { the texts as UTF-8 (...Utf8), some as UTF-16 (...W), and as the
-      native string, which loses characters on Delphi 6 to 2007 that the
-      system code page does not have }
+    { the texts as UTF-8 (...Utf8), as UTF-16 (...W), and as the native
+      string, which on Delphi 6 to 2007 and with Free Pascal on Windows
+      loses characters that the system code page does not have }
     property Kind: TLandrixXmlSchematronResultKind read FKind;
     { the id of the assert or report (BR-CO-10, ...) }
     property IdUtf8: TLandrixXmlUtf8 read FId;
+    property IdW: TLandrixXmlWide read GetIdW;
     property Id: string read GetId;
     { as written in the rule set: fatal, warning, information, ... }
     property FlagUtf8: TLandrixXmlUtf8 read FFlag;
+    property FlagW: TLandrixXmlWide read GetFlagW;
     property Flag: string read GetFlag;
     property RoleUtf8: TLandrixXmlUtf8 read FRole;
+    property RoleW: TLandrixXmlWide read GetRoleW;
     property Role: string read GetRole;
     property TestUtf8: TLandrixXmlUtf8 read FTest;
+    property TestW: TLandrixXmlWide read GetTestW;
     property Test: string read GetTest;
     { the message text with value-of and name filled in, white space
-      normalized; for a dynamic error the error message }
+      normalized; for a dynamic error the error message (that of the
+      exception, a native string, in every form) }
     property MessageUtf8: TLandrixXmlUtf8 read FMessage;
     property MessageW: TLandrixXmlWide read GetMessageW;
     property Message: string read GetMessage;
@@ -256,8 +271,10 @@ type
     { the DOM node when the document was a DOM, else nil }
     property Node: TLandrixXmlNode read FNode;
     property PatternUtf8: TLandrixXmlUtf8 read FPattern;
+    property PatternW: TLandrixXmlWide read GetPatternW;
     property Pattern: string read GetPattern;
     property RuleContextUtf8: TLandrixXmlUtf8 read FRuleContext;
+    property RuleContextW: TLandrixXmlWide read GetRuleContextW;
     property RuleContext: string read GetRuleContext;
     { the XPath error code of a dynamic error (FORG0001, ...; the EQName
       for a code of another namespace than the W3C codes, see
@@ -368,7 +385,7 @@ type
     property SvrlPreserveWhitespace: Boolean read FSvrlPreserveWhitespace write FSvrlPreserveWhitespace;
     { the URI svrl:active-pattern/@documents names; ValidateFile sets it to
       the file's URI until the next validation; one that was set here stays
-      for the other Validate methods }
+      for the other Validate methods. UTF-8, as every URI }
     property DocumentUri: TLandrixXmlUtf8 read FDocumentUri write SetDocumentUri;
     { the implicit time zone of the XPath evaluation (minutes east of UTC,
       -840 to 840, default 0): see TLandrixXmlXPathEvaluator }
@@ -2054,6 +2071,36 @@ begin
   Result := LandrixXmlUtf8ToString(FRuleContext);
 end;
 
+function TLandrixXmlSchematronResult.GetIdW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FId);
+end;
+
+function TLandrixXmlSchematronResult.GetFlagW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FFlag);
+end;
+
+function TLandrixXmlSchematronResult.GetRoleW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FRole);
+end;
+
+function TLandrixXmlSchematronResult.GetTestW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FTest);
+end;
+
+function TLandrixXmlSchematronResult.GetPatternW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FPattern);
+end;
+
+function TLandrixXmlSchematronResult.GetRuleContextW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FRuleContext);
+end;
+
 function TLandrixXmlSchematronResult.GetMessageW: TLandrixXmlWide;
 begin
   Result := LandrixXmlUtf8ToWide(FMessage);
@@ -2067,6 +2114,16 @@ end;
 function TLandrixXmlSchematronResult.GetLocationW: TLandrixXmlWide;
 begin
   Result := LandrixXmlUtf8ToWide(FLocation);
+end;
+
+function TLandrixXmlSchematronRules.GetTitleW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FTitle);
+end;
+
+function TLandrixXmlSchematronRules.GetSourceW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FSource);
 end;
 
 function TLandrixXmlSchematronRules.GetTitle: string;

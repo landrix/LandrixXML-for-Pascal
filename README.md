@@ -671,7 +671,7 @@ All text is stored internally as UTF-8. Text is available in three forms:
 |---|---|---|
 | `...Utf8` | `TLandrixXmlUtf8` (`AnsiString` on Delphi 6-2007, `UTF8String` elsewhere) | yes |
 | `...W` | `TLandrixXmlWide` (`WideString` on Delphi 6-2007, `UnicodeString` elsewhere) | yes |
-| no suffix | native `string` | Delphi 2009+: yes. Delphi 6-2007: converted to the system code page, characters outside it become `?`. Free Pascal: passed through when the code page is UTF-8, otherwise converted by the RTL (on Unix add the `cwstring` unit to your program). |
+| no suffix | native `string` | Delphi 2009+: yes. Delphi 6-2007: converted to the system code page, characters outside it become `?` or a similar letter (`Ω` becomes `O` on a Western European Windows), so the loss is easy to miss. Free Pascal: passed through when the code page is UTF-8, otherwise converted by the RTL with the same loss (on Unix add the `cwstring` unit to your program). |
 
 The rule for the whole library: *text* (content of documents, messages,
 results) without a suffix is always the native `string`, and the lossless
@@ -689,7 +689,13 @@ parameter or `LandrixXmlStringToUtf8`). Values passed to the
 writer and the DOM come in the same three forms (`TextUtf8`, `TextW`,
 `Text`).
 
-**Delphi 6 to 2007:** use the `...W` accessors (or `...Utf8`) for text
+The message of an exception is a native `string` too, and with it what is
+made from one: `MessageUtf8` of a Schematron result for a dynamic error
+(`xsrDynamicError`) has lost the characters the code page does not have.
+So has `$err:description` in XSLT for an error the library itself
+reports; the text given to `error()` or `xsl:message` is kept there.
+
+**Delphi 6 to 2007, Free Pascal on Windows:** use the `...W` accessors (or `...Utf8`) for text
 that may contain characters outside the system code page, e.g. Polish or
 Czech names on a German Windows. The native `string` accessors are
 convenient but lossy there.

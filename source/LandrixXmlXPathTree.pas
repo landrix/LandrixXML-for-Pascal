@@ -198,7 +198,7 @@ type
       returns the tree's document node (unless a document was added with
       the same URI: that one wins). The URI a document is added with
       (TLandrixXmlXPathEvaluator.AddDocument) is only the name document()
-      finds it by, not its base URI. }
+      finds it by, not its base URI. UTF-8, as every URI. }
     property BaseUri: TLandrixXmlUtf8 read FBaseUri write FBaseUri;
     { the number of nodes, at least 1 (the document node) }
     property Count: Integer read FCount;

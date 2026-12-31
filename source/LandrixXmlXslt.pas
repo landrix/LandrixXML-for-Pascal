@@ -428,7 +428,7 @@ type
       they must live and stay unchanged as long as a result whose run
       got them. }
     function TransformToRaw(Source: TLandrixXmlXPathTree): TLandrixXmlXPathResult;
-    { Clark names; '' = the stylesheet's default mode (the default-mode
+    { Clark names in UTF-8; '' = the stylesheet's default mode (the default-mode
       of the principal module, else the unnamed mode, as in Saxon) and
       applying templates to the source; '#default' names the default mode
       and '#unnamed' the unnamed mode (XSLT 3.0). An initial mode needs a

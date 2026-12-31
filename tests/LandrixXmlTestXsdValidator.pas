@@ -554,6 +554,7 @@ begin
     Check(not V.ValidateReader(Reader), 'invalid');
     CheckEquals(8, V.ErrorCount, 'two errors per bad value');
     CheckEqualsUtf8(U('/r/g[1]/bad[101]'), V.Errors[0].PathUtf8, 'first bad value');
+    Check(V.Errors[0].PathW = LandrixXmlUtf8ToWide(V.Errors[0].PathUtf8), 'its path in UTF-16');
     CheckEqualsUtf8(U('/r/g[1]/bad[102]'), V.Errors[2].PathUtf8, 'second bad value');
     CheckEqualsUtf8(U('/r/g[2]/bad[101]'), V.Errors[4].PathUtf8, 'next element');
     CheckEqualsUtf8(U('/r/g[2]/bad[102]'), V.Errors[6].PathUtf8, 'next element, second value');
@@ -1641,6 +1642,21 @@ begin
       begin
         Check(Pos('.main.xsd', E.SchemaFile) > 0, 'its file');
         CheckEquals(2, E.Line, 'its position');
+      end;
+    end;
+    { an included one: also its own file and position }
+    WriteTestFile(FileName + '.main.xsd', XsdHead + '><xs:include schemaLocation="' +
+      ExtractFileName(FileName) + '"/></xs:schema>');
+    WriteTestFile(FileName, '<?xml version="1.0"?>'#10#10'<html/>');
+    try
+      S := LandrixXmlXsdLoadSchema(FileName + '.main.xsd');
+      FailNotRaised('an included document that is no schema');
+    except
+      on E: ELandrixXmlXsdSchemaError do
+      begin
+        CheckEqualsStr(ExtractFileName(FileName), ExtractFileName(E.SchemaFile), 'the file included');
+        CheckEquals(3, E.Line, 'its position');
+        Check(Pos('.main.xsd line 1', E.Message) > 0, 'the document that includes it');
       end;
     end;
     try
