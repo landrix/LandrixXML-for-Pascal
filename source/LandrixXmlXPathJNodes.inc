@@ -133,8 +133,20 @@ procedure TLandrixXmlXPathEvaluator.AtomizeJNode(const Item: TLandrixXmlXPathIte
   var Output: TLandrixXmlXPathSequence);
 var
   Values: TLandrixXmlXPathSequence;
+  I: Integer;
 begin
-  Values := JValues(SingleSeq(Item));
+  CheckContainer(Item);
+  Values := ItemJNode(Item).Value;
+  { atomic values, as in a list of codes, are ready }
+  I := 0;
+  while (I < Values.Count) and not (Values.Items[I].Kind in LandrixXmlXPathNonAtomicKinds) do
+    Inc(I);
+  if I = Values.Count then
+  begin
+    AppendAll(Output, Values);
+    Exit;
+  end;
+  Values := JValues(Values);
   if FDepth >= FMaxDepth then
     raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', 'JNodes atomized that are nested ' +
       'deeper than ' + IntToStr(FMaxDepth), 0, 0);
@@ -681,12 +693,12 @@ var
 begin
   N := @FNodes[Index];
   case N^.NodeTest of
-    xntAnyNode, xntAnyName: Result := True;
-    xntKindTest: Result := JTypeTest(Item, N^.SequenceType);
-    xntName: Result := JNameMatches(Item, N^.Text, N^.NamespaceUri, N^.LocalName);
-    xntLocalWildcard: Result := JNameMatches(Item, N^.Text, '*', N^.LocalName);
-    xntNamespaceWildcard: Result := JNameMatches(Item, '', N^.NamespaceUri, '*');
-    xntDynamic: Result := JKeyIn(Item, DynamicKeys(Index));
+    xptAnyNode, xptAnyName: Result := True;
+    xptKindTest: Result := JTypeTest(Item, N^.SequenceType);
+    xptName: Result := JNameMatches(Item, N^.Text, N^.NamespaceUri, N^.LocalName);
+    xptLocalWildcard: Result := JNameMatches(Item, N^.Text, '*', N^.LocalName);
+    xptNamespaceWildcard: Result := JNameMatches(Item, '', N^.NamespaceUri, '*');
+    xptDynamic: Result := JKeyIn(Item, DynamicKeys(Index));
   else
     { text(), element() and the like }
     Result := False;
@@ -839,10 +851,10 @@ begin
     xaxSelf:
       { above };
     xaxChild:
-      if ((FNodes[Index].NodeTest = xntName) or (FNodes[Index].NodeTest = xntLocalWildcard)) and
+      if ((FNodes[Index].NodeTest = xptName) or (FNodes[Index].NodeTest = xptLocalWildcard)) and
         (FNodes[Index].Text <> '') then
         JChildByKey(Item, 's', FNodes[Index].Text, Found)
-      else if FNodes[Index].NodeTest = xntDynamic then
+      else if FNodes[Index].NodeTest = xptDynamic then
       begin
         JChildrenByKeys(Item, DynamicKeys(Index), Found);
         SortJNodes(Found);

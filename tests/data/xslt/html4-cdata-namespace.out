@@ -1,0 +1,1 @@
+<html><body><p>a &lt; b</p><p xmlns="http://www.w3.org/1999/xhtml"><![CDATA[c < d]]></p><d:data xmlns:d="urn:d"><![CDATA[x < y]]></d:data></body></html>

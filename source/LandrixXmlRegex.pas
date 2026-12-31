@@ -36,7 +36,7 @@
   limit: the same for every string of at most that many characters, and
   xecLimit for a longer one.
 
-  Supported: alternation, groups (xrmXPath also non-capturing (?:...)),
+  Supported: alternation, groups (xrmXPath31 also non-capturing (?:...)),
   the quantifiers ? * + and counted repetitions (n; n or more; n to m),
   '.', character class expressions with ranges, negation and subtraction,
   the escapes \n \r \t, \\ and the other single-character escapes,
@@ -55,7 +55,7 @@
   character or range also matches its case variants, those of Saxon
   (LandrixXmlCaseVariantsData.inc), added before negation and
   subtraction; \p, \P and the multi-character escapes are unchanged)
-  and, in xrmXPath and xrmXPath40, q (every character literal; Replace then takes
+  and, in xrmXPath31 and xrmXPath40, q (every character literal; Replace then takes
   the replacement literally). XSD patterns match the whole string, take
   no flags, and ^ and $ are ordinary characters there.
   Back-references \N (XPath modes): a first digit 1-9, further digits
@@ -64,7 +64,7 @@
   inside a character class is invalid. A group that took part in no
   match matches the empty string; with the flag i characters compare
   case-blind.
-  Block escapes (\p or \P with Is and a block name; xrmXPath and
+  Block escapes (\p or \P with Is and a block name; xrmXPath31 and
   xrmXPath20 ignore spaces, underscores, tabs and line ends after Is, as Saxon;
   xrmXsd also takes the plain block name with its spaces, as Xerces):
   the XPath modes know the blocks as Saxon (Unicode up to 6.0, old names
@@ -74,7 +74,7 @@
   the pattern invalid. Invalid patterns and
   flags raise xecRegex.
 
-  The mode xrmXPath40 (XPath 4.0) is xrmXPath and more:
+  The mode xrmXPath40 (XPath 4.0) is xrmXPath31 and more:
   - the lookaheads (?=...) and (?!...) and the lookbehinds (?<=...) and
     (?<!...), also written (*positive_lookahead:...),
     (*negative_lookahead:...), (*positive_lookbehind:...) and
@@ -91,7 +91,7 @@
     or the end of the pattern
   - \p and \P with Script= or Script_Extensions= and a script name or
     alias of Unicode 15.0.0 (LandrixXmlScriptData.inc); the categories
-    are those of xrmXPath
+    are those of xrmXPath31
   - with the flag m, $ at the end of the string only if the last
     character is not an LF
   - with the flag i the case variants are the characters with the same
@@ -101,7 +101,7 @@
 
   A hyphen in a character class follows XML Schema 1.0 in the modes XSD
   (as Xerces) and XPath 2.0: a literal hyphen only at the start or end of
-  the class (or before a subtraction). In xrmXPath and xrmXPath40 it follows
+  the class (or before a subtraction). In xrmXPath31 and xrmXPath40 it follows
   XML Schema 1.1 and XPath 3.1, as Saxon: a hyphen after a range or a class escape, or
   before ']' or '-[', is a literal, but two unescaped hyphens in a row
   are only allowed before '['. In both modes a range cannot start or end
@@ -131,18 +131,23 @@ type
     xrmXsd,    { XML Schema pattern facet: the whole string must match
                  (Matches only; Replace, Tokenize and Analyze are meant
                  for the XPath modes and anchor only the end here) }
-    xrmXPath,  { fn:matches and friends as Saxon (XPath 3.1): a match
+    xrmXPath31,  { fn:matches and friends as Saxon (XPath 3.1): a match
                  anywhere, ^ and $ anchors, (?:...) groups, the
                  character classes of XML Schema 1.1 }
-    xrmXPath20,{ XPath 2.0: as xrmXPath, but no (?:...) groups and the
+    xrmXPath20,{ XPath 2.0: as xrmXPath31, but no (?:...) groups and the
                  character classes of XML Schema 1.0 }
-    xrmXPath40 { XPath 4.0 (a draft): as xrmXPath, with lookahead,
+    xrmXPath40 { XPath 4.0 (a draft): as xrmXPath31, with lookahead,
                  lookbehind, named groups, word boundaries, comments and
                  scripts. Matches and Analyze give what the functions of
                  XPath 4.0 are defined on; Replace and Tokenize keep the
                  rules of XPath 3.1 (no $<name>, no zero-length match) }
   );
 
+const
+  { the name of xrmXPath31 before 1.0 }
+  xrmXPath = xrmXPath31;
+
+type
   { Internal compiled forms, public only because Delphi 6 has no nested
     types. }
   TLandrixXmlRegexOp = (xroSet, xroSplit, xroJump, xroSave, xroStart, xroEnd, xroMatch,
@@ -273,7 +278,7 @@ type
   end;
 
 { True if Flags is valid for Mode: no flag in xrmXsd; s, m, i, x in
-  xrmXPath20; also q in xrmXPath, q and c in xrmXPath40. Letters may
+  xrmXPath20; also q in xrmXPath31, q and c in xrmXPath40. Letters may
   repeat. }
 function LandrixXmlRegexFlagsValid(const Flags: TLandrixXmlUtf8; Mode: TLandrixXmlRegexMode): Boolean;
 
@@ -1514,7 +1519,7 @@ var
 begin
   Result := (Mode <> xrmXsd) or (Flags = '');
   for I := 1 to Length(Flags) do
-    if not ((Flags[I] in ['s', 'm', 'i', 'x']) or ((Flags[I] = 'q') and (Mode in [xrmXPath, xrmXPath40])) or
+    if not ((Flags[I] in ['s', 'm', 'i', 'x']) or ((Flags[I] = 'q') and (Mode in [xrmXPath31, xrmXPath40])) or
       ((Flags[I] = 'c') and (Mode = xrmXPath40))) then
       Result := False;
 end;
@@ -2089,7 +2094,7 @@ var
 
 begin
   Name := '';
-  if FMode in [xrmXPath, xrmXPath40] then
+  if FMode in [xrmXPath31, xrmXPath40] then
     if Skip(Short[GroupPlain]) then
     begin
       Result := GroupPlain;
@@ -2389,7 +2394,7 @@ begin
   begin
     { Saxon ignores spaces, underscores, tabs and line ends after "Is";
       Xerces does not, and XPath 4.0 does not have it }
-    if FMode in [xrmXPath, xrmXPath20] then
+    if FMode in [xrmXPath31, xrmXPath20] then
       for C := Length(Name) downto 3 do
         if (Name[C] = ' ') or (Name[C] = '_') or (Name[C] = #9) or (Name[C] = #10) or (Name[C] = #13) then
           Delete(Name, C, 1);
@@ -2514,7 +2519,7 @@ begin
       { the end of the positive group is also before a subtraction "-[",
         as XML Schema 1.0 (F.1) says; xrmXsd keeps Xerces' reading, so
         "--[" is an error there (Xerces deviation: reF56) }
-      if not (FMode in [xrmXPath, xrmXPath40]) and (C = Ord('-')) and not First and (PeekAt(1) <> Ord(']')) and
+      if not (FMode in [xrmXPath31, xrmXPath40]) and (C = Ord('-')) and not First and (PeekAt(1) <> Ord(']')) and
         not ((FMode = xrmXPath20) and (PeekAt(1) = Ord('-')) and (PeekAt(2) = Ord('['))) then
         Error('"-" must be escaped or stand at the start or end of a character class');
       Inc(FPos);
@@ -2524,7 +2529,7 @@ begin
     end;
     { XPath, as Saxon: an unescaped hyphen may only be followed by
       another one that starts a subtraction }
-    if (FMode in [xrmXPath, xrmXPath40]) and PlainHyphen and (Peek = Ord('-')) and (PeekAt(1) <> Ord('[')) then
+    if (FMode in [xrmXPath31, xrmXPath40]) and PlainHyphen and (Peek = Ord('-')) and (PeekAt(1) <> Ord('[')) then
       Error('"-" cannot follow an unescaped "-"');
     { a following '-' starts a range unless ']' or '[' follows, or in
       the XPath modes "-[" (then it is a literal before a subtraction) }

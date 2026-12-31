@@ -1,6 +1,6 @@
 # W3C XSLT test suite baseline: the cases for an XSLT 3.0 processor that pass (or give another
 # error code)
-# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 19; written by tools/run-xslt-tests.py --update-baseline
+# suite commit fddf1cf920087e791f13315d68dfbe874d97dc56, harness 21; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -1410,6 +1410,7 @@ core-function/core-function-090 pass
 current-output-uri/current-output-uri-001 pass
 current-output-uri/current-output-uri-007 pass
 current-output-uri/current-output-uri-901 pass
+current/current-001 pass
 data-manipulation/data-manipulation-001 pass
 data-manipulation/data-manipulation-002 pass
 data-manipulation/data-manipulation-003 pass
@@ -2500,6 +2501,7 @@ for-each-group/for-each-group-084 pass
 for-each-group/for-each-group-088 pass
 for-each-group/for-each-group-089 pass
 for-each-group/for-each-group-090 pass
+for-each-group/for-each-group-091 pass
 for/for-001 pass
 for/for-002 pass
 for/for-003 pass
@@ -2936,6 +2938,7 @@ initial-mode/initial-mode-001 pass
 initial-mode/initial-mode-002 pass
 initial-mode/initial-mode-003 pass
 initial-mode/initial-mode-004 pass
+initial-mode/initial-mode-005 pass
 initial-template/initial-template-001 pass
 initial-template/initial-template-002 pass
 initial-template/initial-template-003 pass
@@ -3128,6 +3131,8 @@ key/key-087 pass
 key/key-088 pass
 key/key-089 pass
 key/key-090 pass
+key/key-091 pass
+key/key-092 wrong-code
 key/key-093 pass
 key/key-094 pass
 key/key-095 pass
@@ -3624,6 +3629,7 @@ message/message-0008 pass
 message/message-0009 pass
 message/message-0010 pass
 message/message-0011 pass
+message/message-0404 pass
 message/message-0405 pass
 message/message-0406 pass
 message/message-0407 pass

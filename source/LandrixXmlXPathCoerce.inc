@@ -781,9 +781,10 @@ procedure TLandrixXmlXPathEvaluator.EvalCoerce(Index: Integer; Context: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 begin
   Output := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
-  { the function itself has the rules of XPath 1.0 compatibility mode }
-  if (FNodes[Index].Op = 0) or not Xp10 then
-    Output := CoerceValue(Output, FNodes[Index].SequenceType, LandrixXmlUtf8ToString(FNodes[Index].Text));
+  { an argument in XPath 1.0 compatibility mode: first the rules of that }
+  if (FNodes[Index].Op <> 0) and Xp10 then
+    Output := CompatibleArgument(Output, FNodes[Index].SequenceType);
+  Output := CoerceValue(Output, FNodes[Index].SequenceType, LandrixXmlUtf8ToString(FNodes[Index].Text));
   if (Output.Count = 0) and (Length(FNodes[Index].Children) > 1) then
     Output := Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem);
 end;
@@ -885,6 +886,18 @@ function TLandrixXmlXPathEvaluator.CastItem40(const Item: TLandrixXmlXPathItem;
 var
   S: TLandrixXmlXPathSequence;
 begin
+  { a JNode: its value, if that is one item }
+  if (Item.Kind = xikJNode) and (T.Kind in [xtkArray, xtkMap, xtkRecord]) then
+  begin
+    S := JValues(SingleSeq(Item));
+    if (S.Count = 1) and (S.Items[0].Kind <> xikJNode) then
+    begin
+      Result := S.Items[0];
+      if not SequenceMatches(S, T) then
+        Result := CastItem40(S.Items[0], T);
+      Exit;
+    end;
+  end;
   if (T.Kind = xtkArray) and (Item.Kind = xikArray) or (T.Kind = xtkMap) and (Item.Kind = xikMap) then
   begin
     Result := CoerceContainer(Item, T, 'cast', True);

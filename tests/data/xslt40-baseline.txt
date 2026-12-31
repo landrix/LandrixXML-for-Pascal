@@ -1,6 +1,6 @@
 # QT4 XSLT test suite baseline: the cases for an XSLT 4.0 processor that pass (or give another
 # error code)
-# suite commit 701f80e67e0f7f2a863ef09d85ea5c1e77e71a00, harness 20; written by tools/run-xslt-tests.py --update-baseline
+# suite commit 701f80e67e0f7f2a863ef09d85ea5c1e77e71a00, harness 21; written by tools/run-xslt-tests.py --update-baseline
 accept/accept-001 pass
 accept/accept-001a pass
 accept/accept-002 pass
@@ -1105,6 +1105,7 @@ call-template/call-template-1901 pass
 call-template/call-template-2001 pass
 call-template/call-template-2101 pass
 call-template/call-template-2102 pass
+capture/capture-203a pass
 castable/castable-001 pass
 castable/castable-002 pass
 castable/castable-003 pass
@@ -1519,6 +1520,7 @@ current-output-uri/current-output-uri-001 pass
 current-output-uri/current-output-uri-007 pass
 current-output-uri/current-output-uri-401 pass
 current-output-uri/current-output-uri-901 pass
+current/current-001 pass
 data-manipulation/data-manipulation-001 pass
 data-manipulation/data-manipulation-002 pass
 data-manipulation/data-manipulation-003 pass
@@ -2195,7 +2197,7 @@ error/error-3185a pass
 error/error-3190a pass
 error/error-3195a pass
 error/error-3200a pass
-error/error-3210a pass
+error/error-3210a wrong-code
 error/error-3240a pass
 error/error-3245a pass
 error/error-3250a pass
@@ -2310,8 +2312,7 @@ evaluate/evaluate-021 pass
 evaluate/evaluate-022 pass
 evaluate/evaluate-023 pass
 evaluate/evaluate-024 pass
-evaluate/evaluate-025 pass
-evaluate/evaluate-026 pass
+evaluate/evaluate-026 wrong-code
 evaluate/evaluate-027 pass
 evaluate/evaluate-028 pass
 evaluate/evaluate-029 pass
@@ -2661,6 +2662,7 @@ for-each-group/for-each-group-084 pass
 for-each-group/for-each-group-088 pass
 for-each-group/for-each-group-089 pass
 for-each-group/for-each-group-090a pass
+for-each-group/for-each-group-091 pass
 for-each-group/for-each-group-092a pass
 for-each-group/for-each-group-093 pass
 for-each-group/for-each-group-401 pass
@@ -2796,6 +2798,7 @@ format-number/format-number-066 pass
 format-number/format-number-067 pass
 format-number/format-number-068 pass
 format-number/format-number-069a pass
+format-number/format-number-071 pass
 format-number/format-number-401 pass
 format-number/format-number-402 pass
 format-number/format-number-403 pass
@@ -3108,6 +3111,12 @@ include/include-0501 pass
 include/include-0701 pass
 include/include-0702c pass
 include/include-0801 pass
+include/include-0901b pass
+include/include-0902b pass
+include/include-0903 pass
+include/include-0904b pass
+include/include-0905b pass
+include/include-0907a pass
 include/include-1001 wrong-code
 include/include-1002 wrong-code
 include/include-1003 wrong-code
@@ -3150,6 +3159,7 @@ initial-mode/initial-mode-001 pass
 initial-mode/initial-mode-002 pass
 initial-mode/initial-mode-003 pass
 initial-mode/initial-mode-004 pass
+initial-mode/initial-mode-005 pass
 initial-template/initial-template-001 pass
 initial-template/initial-template-002 pass
 initial-template/initial-template-003 pass
@@ -3347,6 +3357,8 @@ key/key-087 pass
 key/key-088 pass
 key/key-089 pass
 key/key-090 pass
+key/key-091 pass
+key/key-092 wrong-code
 key/key-093 pass
 key/key-094 pass
 key/key-095 pass
@@ -3354,6 +3366,7 @@ key/key-096 pass
 key/key-097 pass
 key/key-098 pass
 key/key-099 pass
+key/key-100 pass
 key/key-101 pass
 key/key-102 pass
 key/key-103b pass
@@ -3533,7 +3546,6 @@ match/match-076 pass
 match/match-077 pass
 match/match-078 pass
 match/match-079 pass
-match/match-080 pass
 match/match-081a pass
 match/match-082a pass
 match/match-082b pass
@@ -3887,6 +3899,7 @@ message/message-0008 pass
 message/message-0009 pass
 message/message-0010 pass
 message/message-0011 pass
+message/message-0404 pass
 message/message-0405 pass
 message/message-0406 pass
 message/message-0407 pass
@@ -4038,6 +4051,7 @@ mode/mode-1902 pass
 mode/mode-1904 pass
 mode/mode-1905 pass
 mode/mode-1906 pass
+mode/mode-4005 pass
 mode/mode-4007 wrong-code
 mode/mode-4009 pass
 mode/mode-4010 pass
@@ -4320,6 +4334,7 @@ next-match/next-match-404 wrong-code
 next-match/next-match-405 wrong-code
 next-match/next-match-406 wrong-code
 next-match/next-match-430 pass
+next-match/next-match-431 pass
 next-match/next-match-432 pass
 next-match/next-match-433 pass
 node/node-0101 pass
@@ -4926,7 +4941,7 @@ override/override-f-035 pass
 override/override-f-036 pass
 override/override-f-416 pass
 override/override-f-916 pass
-override/override-f-917 pass
+override/override-f-917 wrong-code
 override/override-m-001 pass
 override/override-m-002 pass
 override/override-m-003 pass
@@ -4980,12 +4995,10 @@ override/override-v-004 pass
 override/override-v-007 pass
 override/override-v-008 pass
 override/override-v-009 pass
-override/override-v-010 pass
 override/override-v-011 pass
 override/override-v-012 pass
 override/override-v-013 pass
 override/override-v-014 pass
-override/override-v-015 pass
 package-location/package-location-291 pass
 package-version/package-version-001 pass
 package-version/package-version-002 pass
@@ -7870,6 +7883,9 @@ version/version-029 pass
 version/version-030 pass
 version/version-032 pass
 version/version-033 pass
+version/version-034 pass
+version/version-035 pass
+version/version-036 pass
 version/version-038 pass
 where-populated/coco-001 pass
 where-populated/coco-002 pass

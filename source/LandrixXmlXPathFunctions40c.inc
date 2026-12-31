@@ -31,11 +31,14 @@ type
     PX, PY: TLandrixXmlXPathSequences;
     { the next pair or item }
     Index: Integer;
-    { dfPermutation: the item of Y tried for the item Index of X; Waiting:
-      its comparison has begun; Taken: the items of Y already used, all of
-      them before FirstFree }
+    { dfPermutation: the item of Y tried for the item Index of
+      X, the Tried-th one from Near, the last one found, on: lists in the
+      same or in the reverse order take no longer than ordered ones;
+      Waiting: its comparison has begun; Taken: the items of Y already
+      used }
     Other: Integer;
-    FirstFree: Integer;
+    Near: Integer;
+    Tried: Integer;
     Waiting: Boolean;
     Taken: array of Boolean;
     { the two maps or arrays, remembered if they are equal; nil: none }
@@ -63,6 +66,8 @@ type
     FBaseUri, FComments, FInScope, FIgnoreEmpty, FMapOrder, FPrefixes, FInstructions, FTimeZones,
     FAnnotations: Boolean;
     FNormalize: Boolean;
+    { the option ordered, also for the values of maps and members of arrays }
+    FOrdered: Boolean;
     FForm: TLandrixXmlNormalizationForm;
     FWhitespace: TDeepWhitespace;
     FUnordered: TLandrixXmlXPathSequence;
@@ -256,7 +261,8 @@ begin
   FFrames[FTop].Index := 0;
   FFrames[FTop].Other := 0;
   FFrames[FTop].Waiting := False;
-  FFrames[FTop].FirstFree := 0;
+  FFrames[FTop].Near := 0;
+  FFrames[FTop].Tried := 0;
   FFrames[FTop].MemoX := nil;
   FFrames[FTop].MemoY := nil;
 end;
@@ -616,7 +622,9 @@ var
   function SameType(const S, T: TLandrixXmlXPathSequenceType): Boolean;
   begin
     Result := (S.Declared = T.Declared) and
-      (not S.Declared or (LandrixXmlXPathSequenceTypeName(S) = LandrixXmlXPathSequenceTypeName(T)));
+      (not S.Declared or ((LandrixXmlXPathSequenceTypeName(S) = LandrixXmlXPathSequenceTypeName(T)) and
+      { the names are native strings, which may lack a character }
+      SequenceSubtype(S, T) and SequenceSubtype(T, S)));
   end;
 
 begin
@@ -646,6 +654,10 @@ begin
         Exit;
     xakDouble:
       if A^.DoubleValue.Bits <> B^.DoubleValue.Bits then
+        Exit;
+    xakStep:
+      { a name in no namespace and one without a namespace select other JNodes }
+      if (A^.Op <> B^.Op) or (A^.Text <> B^.Text) then
         Exit;
   else
     { the text of the others is for messages and names }
@@ -902,11 +914,12 @@ var
   Equal, Plain: Boolean;
   Kind: TDeepFrameKind;
   X, Y: TLandrixXmlXPathSequence;
-  I, J: Integer;
+  I, J, K, N: Integer;
 begin
   Result := A.Count = B.Count;
   if not Result then
     Exit;
+  FOrdered := Ordered;
   if Ordered then
     PushItems(dfOrdered, A, B, False)
   else
@@ -924,7 +937,7 @@ begin
         Continue;
       end;
       FFrames[FTop].Waiting := False;
-      Inc(FFrames[FTop].Other);
+      Inc(FFrames[FTop].Tried);
     end;
     Equal := True;
     I := FFrames[FTop].Index;
@@ -944,7 +957,10 @@ begin
       if Equal and (X.Count = 1) then
         Equal := ItemsEqual(X.Items[0], Y.Items[0], Plain)
       else if Equal and (X.Count > 1) then
-        PushItems(dfOrdered, X, Y, Plain);
+        if FOrdered or Plain then
+          PushItems(dfOrdered, X, Y, Plain)
+        else
+          PushItems(dfPermutation, X, Y, Plain);
       Continue;
     end;
     X := FFrames[FTop].X;
@@ -963,32 +979,47 @@ begin
     if FFrames[FTop].Waiting then
     begin
       { the item tried is equal }
-      FFrames[FTop].Taken[FFrames[FTop].Other] := True;
+      J := FFrames[FTop].Other;
+      FFrames[FTop].Taken[J] := True;
       FFrames[FTop].Waiting := False;
-      J := FFrames[FTop].FirstFree;
-      while (J < Y.Count) and FFrames[FTop].Taken[J] do
-        Inc(J);
-      FFrames[FTop].FirstFree := J;
-      FFrames[FTop].Other := J;
+      FFrames[FTop].Near := J;
+      FFrames[FTop].Tried := 0;
       Inc(I);
-      FFrames[FTop].Index := I;
     end;
+    FFrames[FTop].Index := I;
     if I = X.Count then
     begin
       Pop;
       Continue;
     end;
-    J := FFrames[FTop].Other;
-    while (J < Y.Count) and FFrames[FTop].Taken[J] do
-      Inc(J);
-    FFrames[FTop].Other := J;
-    if J = Y.Count then
+    N := Y.Count;
+    K := FFrames[FTop].Tried;
+    J := -1;
+    while J < 0 do
+    begin
+      if K = N then
+        Break;
+      J := K;
+      { 0, 1, -1, 2, -2 and so on from Near }
+      if Odd(J) then
+        J := (FFrames[FTop].Near + J div 2 + 1) mod N
+      else
+        J := (FFrames[FTop].Near + N - J div 2) mod N;
+      if FFrames[FTop].Taken[J] then
+      begin
+        J := -1;
+        Inc(K);
+      end;
+    end;
+    FFrames[FTop].Tried := K;
+    if J < 0 then
     begin
       { equal to none }
       Equal := False;
       Pop;
       Continue;
     end;
+    FFrames[FTop].Other := J;
     FFrames[FTop].Waiting := True;
     Equal := ItemsEqual(X.Items[I], Y.Items[J], Plain);
   end;

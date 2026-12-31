@@ -278,16 +278,14 @@ type
       (Uris[I] for Prefixes[I]), in one pass: linear in the declarations
       in scope. }
     procedure InScopeNamespacesUtf8(Index: Integer; out Prefixes, Uris: TLandrixXmlUtf8Array);
-    { Building a tree from constructed nodes (for the XSLT units; not part
-      of the documented API yet). BeginBuild empties the tree; with
-      DocumentNode node 0 is a document node and the nodes added at the
-      top are its children (text included), without it the first node
-      added is node 0 and no other node may be added at the top. The
-      calls follow document order: an element's namespaces and
-      attributes come before its children. Built nodes have line and
-      column 0. A call out of order raises ELandrixXmlError
-      (xecInvalidOperation) and leaves the tree unusable until the next
-      BeginBuild or load. }
+    { Building a tree from constructed nodes (for the XSLT units; internal).
+      BeginBuild empties the tree; with DocumentNode node 0 is a document node
+      and the nodes added at the top are its children (text included), without
+      it the first node added is node 0 and no other node may be added at the
+      top. The calls follow document order: an element's namespaces and
+      attributes come before its children. Built nodes have line and column 0.
+      A call out of order raises ELandrixXmlError (xecInvalidOperation) and
+      leaves the tree unusable until the next BeginBuild or load. }
     procedure BeginBuild(DocumentNode: Boolean);
     { the namespace declarations of an element itself, in the order they
       were added ('' = default namespace, an empty URI undeclares it) }
@@ -311,14 +309,12 @@ type
     procedure PreparePaths;
   end;
 
-{ A file name as LoadFromFile sets BaseUri (file:/D:/x/y.xml); for the
-  XSLT units, not part of the documented API yet. }
+{ A file name as LoadFromFile sets BaseUri (file:/D:/x/y.xml); internal. }
 function LandrixXmlFileUri(const FileName: string): TLandrixXmlUtf8;
 
-{ The number of bytes of the C1 control character (U+0080..U+009F) or
-  Unicode space separator (U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029,
-  U+202F, U+205F, U+3000) at S[Index], 0 for another character; for the
-  XPath units, not part of the documented API. }
+{ The number of bytes of the C1 control character (U+0080..U+009F) or Unicode
+  space separator (U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F,
+  U+205F, U+3000) at S[Index], 0 for another character; internal. }
 function LandrixXmlUnicodeSpaceAt(const S: TLandrixXmlUtf8; Index: Integer): Integer;
 
 implementation

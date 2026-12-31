@@ -1036,51 +1036,57 @@ const
   NodeNames: array[TLandrixXmlXPathNodeKind] of string = ('document-node()', 'element()', 'attribute()', 'text()',
     'comment()', 'processing-instruction()');
 var
-  Names: TStringList;
-  Name: string;
+  Names: array of TLandrixXmlUtf8;
+  Name: TLandrixXmlUtf8;
+  Kind: string;
+  Labeled: TLandrixXmlXPathSequenceType;
   T: TLandrixXmlXPathTree;
-  I, Base: Integer;
+  I, J, Base, Count: Integer;
 begin
   Result := 'empty-sequence()';
   if S.Count = 0 then
     Exit;
-  Names := TStringList.Create;
-  try
-    Name := '';
-    for I := 0 to S.Count - 1 do
+  Names := nil;
+  Count := 0;
+  for I := 0 to S.Count - 1 do
+  begin
+    Kind := '';
+    if S.Items[I].Kind = xikFunction then
+      Kind := 'fn(*)'
+    else if (S.Items[I].Kind = xikMap) and (LabelOf(S.Items[I]) <> 0) then
     begin
-      if S.Items[I].Kind = xikFunction then
-        Name := 'fn(*)'
-      else if (S.Items[I].Kind = xikMap) and (LabelOf(S.Items[I]) <> 0) then
-      begin
-        Name := LandrixXmlXPathSequenceTypeName(LabeledType(LabelOf(S.Items[I])));
-        if Copy(Name, 1, 2) <> 'Q{' then
-          Name := 'Q{}' + Name;
-      end
-      else if S.Items[I].Kind <> xikNode then
-        { map(*) and array(*) too }
-        Name := KindName(S.Items[I].Kind)
-      else if S.Items[I].Node >= LandrixXmlXPathNamespaceBase then
-        Name := 'namespace-node()'
-      else
-      begin
-        T := TreeOf(S.Items[I].Node, Base);
-        Name := NodeNames[T.Kind[S.Items[I].Node - Base]];
-      end;
-      if Names.IndexOf(Name) < 0 then
-        Names.Add(Name);
+      Labeled := LabeledType(LabelOf(S.Items[I]));
+      Name := 'Q{' + Labeled.NamespaceUri + '}' + Labeled.LocalName;
+    end
+    else if S.Items[I].Kind <> xikNode then
+      { map(*) and array(*) too }
+      Kind := KindName(S.Items[I].Kind)
+    else if S.Items[I].Node >= LandrixXmlXPathNamespaceBase then
+      Kind := 'namespace-node()'
+    else
+    begin
+      T := TreeOf(S.Items[I].Node, Base);
+      Kind := NodeNames[T.Kind[S.Items[I].Node - Base]];
     end;
-    Name := Names[0];
-    for I := 1 to Names.Count - 1 do
-      Name := Name + '|' + Names[I];
-    if Names.Count > 1 then
-      Name := '(' + Name + ')';
-    if S.Count > 1 then
-      Name := Name + '+';
-    Result := LandrixXmlStringToUtf8(Name);
-  finally
-    Names.Free;
+    if Kind <> '' then
+      Name := LandrixXmlStringToUtf8(Kind);
+    J := 0;
+    while (J < Count) and (Names[J] <> Name) do
+      Inc(J);
+    if J < Count then
+      Continue;
+    if Count > Integer(High(Names)) then
+      SetLength(Names, Count * 2 + 4);
+    Names[Count] := Name;
+    Inc(Count);
   end;
+  Result := Names[0];
+  for I := 1 to Count - 1 do
+    Result := Result + '|' + Names[I];
+  if Count > 1 then
+    Result := '(' + Result + ')';
+  if S.Count > 1 then
+    Result := Result + '+';
 end;
 
 { the type that the atomic type T is derived from (XML Schema 1.1 part 2,
@@ -1286,6 +1292,8 @@ begin
     Add('product-version', StringItem(xikString, LandrixXmlVersion));
     for I := 0 to High(Missing) do
       Add(Missing[I], BooleanItem(False));
+    for I := 0 to FHostProperties.Count div 2 - 1 do
+      B.Add(FHostProperties.Items[2 * I], SingleSeq(FHostProperties.Items[2 * I + 1]), False);
     Result := B.Freeze;
   finally
     B.Free;

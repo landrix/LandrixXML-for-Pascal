@@ -12,7 +12,7 @@ and SHA-256 below; downloaded into build/xpath-signatures/ unless
 --catalog names a copy) and the overlay tools/xpath-signatures-overlay.txt,
 which says what the catalog does not: the forms not implemented yet,
 the forms and functions not in profile xppXPath20 (XPath 3.0 and 3.1;
-xppXPath40 starts from the forms of xppSaxon),
+xppXPath40 starts from the forms of xppXPath31),
 the XPath 2.0 signatures that differ (Functions and Operators 2.0,
 second edition), type replacements, and the forms the catalog does not
 have (the XSLT functions current() and document()). The constructor
@@ -85,7 +85,8 @@ EXTRA_40 = {("fn", "current"): [], ("fn", "document"): [("uri-sequence", None), 
 # to take instead, None for that of the form of XPath 3.1
 TYPES_40 = {
     ("fn", "deep-equal", "options"): "(xs:string | map(*))?", ("fn", "format-number", "options"): "(xs:string | map(*))?",
-    ("fn", "serialize", "options"): None,
+    ("fn", "serialize", "options"):
+        "(element(Q{http://www.w3.org/2010/xslt-xquery-serialization}serialization-parameters) | map(*))?",
     ("fn", "unparsed-text", "options"): "(xs:string | map(*))?",
     ("fn", "unparsed-text-lines", "options"): "(xs:string | map(*))?",
     ("fn", "unparsed-text-available", "options"): "(xs:string | map(*))?",
@@ -115,7 +116,7 @@ EMPTY_40 = {
     ("fn", "remove", "positions"): None, ("array", "subarray", "length"): None,
 }
 
-PROFILES = ("xppXPath20", "xppSaxon")
+PROFILES = ("xppXPath20", "xppXPath31")
 PROFILE_40 = "xppXPath40"
 # catalog property -> TLandrixXmlXPathFunctionProperty; the others
 # (deterministic, context-independent, focus-independent, special-streaming-rules)
@@ -339,7 +340,7 @@ def apply_overlay(functions, forms, stray, catalog_40):
                 if directive == "omit":
                     del table[a]
                 elif directive == "saxon":
-                    table[a]["profiles"] = {"xppSaxon"}
+                    table[a]["profiles"] = {"xppXPath31"}
                 elif directive == "props":
                     if len(fields) != 3:
                         fail("overlay line %d: props takes one list" % line_no)
@@ -362,7 +363,7 @@ def apply_overlay(functions, forms, stray, catalog_40):
                     if table[a]["profiles"] != set(PROFILES):
                         fail("overlay line %d: form is not in both profiles" % line_no)
                     old = table[a]
-                    old["profiles"] = {"xppSaxon"}
+                    old["profiles"] = {"xppXPath31"}
                     new = form_from_fields(fields[2:], line_no, a)
                     new["variadic"] = old["variadic"]
                     new["defaults"] = old["defaults"]
@@ -581,12 +582,12 @@ def rows_40(functions, catalog, rows):
             if default is not None and default not in DEFAULTS_40:
                 fail("%s:%s: unknown default expression %s" % (prefix, name, default))
         for i, arity, form in rows:
-            if (i == ident and "xppSaxon" in form["profiles"] and not variadic
+            if (i == ident and "xppXPath31" in form["profiles"] and not variadic
                     and not required <= arity <= len(params)):
                 fail("%s:%s#%d of XPath 3.1 does not fit the 4.0 signature" % (prefix, name, arity))
         if len({n for n, _ in params}) != len(params):
             fail("%s:%s: two parameters of one name" % key)
-        forms = [(a, f) for i, a, f in rows if i == ident and "xppSaxon" in f["profiles"]]
+        forms = [(a, f) for i, a, f in rows if i == ident and "xppXPath31" in f["profiles"]]
         types, result_type = types_40(key, params, types, result_type, forms)
         result.append((ident, prefix + ":" + name, params, required, variadic, types, result_type))
     return result
@@ -662,7 +663,7 @@ def main():
         props = [pas for cat, pas in PROPERTIES if cat in form["props"]]
         profiles = [p for p in PROFILES if p in form["profiles"]]
         # XPath 4.0 starts from the forms of 3.1
-        if "xppSaxon" in profiles or PROFILE_40 in form["profiles"]:
+        if "xppXPath31" in profiles or PROFILE_40 in form["profiles"]:
             profiles.append(PROFILE_40)
         fields = [
             "Id: %s" % ident,

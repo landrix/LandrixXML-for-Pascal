@@ -438,9 +438,9 @@ begin
   while C <> nil do
   begin
     case C.NodeType of
-      LandrixXmlDom.xntText, LandrixXmlDom.xntCData:
+      xntText, xntCData:
         Result := Result + C.ValueUtf8;
-      LandrixXmlDom.xntElement:
+      xntElement:
         Result := Result + TextBelow(C);
     else
       { comments and processing instructions are no text }
@@ -540,13 +540,13 @@ end;
 
 function IsSch(Node: TLandrixXmlNode; const LocalName: string): Boolean;
 begin
-  Result := (Node <> nil) and (Node.NodeType = LandrixXmlDom.xntElement) and (Node.NamespaceUriUtf8 = SchNs) and
+  Result := (Node <> nil) and (Node.NodeType = xntElement) and (Node.NamespaceUriUtf8 = SchNs) and
     (Node.LocalNameUtf8 = U(LocalName));
 end;
 
 function IsXsl(Node: TLandrixXmlNode; const LocalName: string): Boolean;
 begin
-  Result := (Node <> nil) and (Node.NodeType = LandrixXmlDom.xntElement) and (Node.NamespaceUriUtf8 = XslNs) and
+  Result := (Node <> nil) and (Node.NodeType = xntElement) and (Node.NamespaceUriUtf8 = XslNs) and
     (Node.LocalNameUtf8 = U(LocalName));
 end;
 
@@ -1441,7 +1441,8 @@ var
       end
       else if L = 'extends' then
         Unsupported(C, 'sch:extends is not supported')
-      else
+      else if L <> 'p' then
+        { sch:p is documentation }
         Fail(C, 'unexpected sch:' + L + ' in a rule');
     end
     else if C.NamespaceUriUtf8 = XslNs then
@@ -1515,9 +1516,9 @@ var
     C := E.FirstChild;
     while C <> nil do
     begin
-      if C.NodeType in [LandrixXmlDom.xntText, LandrixXmlDom.xntCData] then
+      if C.NodeType in [xntText, xntCData] then
         Text := Text + C.ValueUtf8
-      else if C.NodeType = LandrixXmlDom.xntElement then
+      else if C.NodeType = xntElement then
       begin
         L := S8(C.LocalNameUtf8);
         if IsSch(C, 'name') then
@@ -1605,7 +1606,7 @@ var
     T := Owner.FirstChild;
     while T <> nil do
     begin
-      if (T.NodeType in [LandrixXmlDom.xntText, LandrixXmlDom.xntCData]) and not IsBlank(T.ValueUtf8) then
+      if (T.NodeType in [xntText, xntCData]) and not IsBlank(T.ValueUtf8) then
         Unsupported(Owner, 'text in ' + S8(Owner.NameUtf8) + ' is not supported');
       T := T.NextSibling;
     end;
@@ -1619,7 +1620,8 @@ var
   begin
     VName := Attr(V, 'name');
     if IndexOfUtf8(F.Names, VName) >= 0 then
-      Fail(V, 'variable $' + S8(VName) + ' is defined twice in ' + S8(F.Name));
+      { also in two branches of an xsl:choose, where XSLT allows it }
+      Unsupported(V, 'a second variable $' + S8(VName) + ' in ' + S8(F.Name) + ' is not supported');
     AppendUtf8(F.Names, VName);
     Child := V.FirstChildElement;
     if HasAttr(V, 'select') then
@@ -1872,7 +1874,7 @@ begin
     Inc(D);
   end;
   if Found = nil then
-    Fail(nil, 'the default phase ' + S8(Default) + ' is not defined');
+    Fail(Main, 'the default phase ' + S8(Default) + ' is not defined');
   Active := nil;
   C := Found.FirstChildElement;
   while C <> nil do
@@ -1904,7 +1906,7 @@ begin
   begin
     Check := TScopeCheck(FScopeChecks[I]);
     Context := TLandrixXmlXPathStaticContext.Create;
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     try
       for J := 0 to Integer(Length(FNsPrefixes)) - 1 do
         Context.AddNamespace(FNsPrefixes[J], FNsUris[J]);
@@ -2023,6 +2025,8 @@ begin
     Root.SetAttributeUtf8('title', Title);
     if FUrl <> '' then
       Root.SetAttributeUtf8('url', FUrl);
+    if Attr(Main, 'schemaVersion') <> '' then
+      Root.SetAttributeUtf8('schemaVersion', Attr(Main, 'schemaVersion'));
     for I := 0 to Integer(Length(FNsPrefixes)) - 1 do
     begin
       E := Root.AddElement(RulesNs, '', 'ns');

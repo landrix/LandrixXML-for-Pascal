@@ -91,6 +91,7 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    { a file that is missing when it is asked for: nothing is found }
     procedure AddFile(const Uri: TLandrixXmlUtf8; const FileName: string);
     procedure AddUtf8(const Uri, Text: TLandrixXmlUtf8);
     function Resolve(Kind: TLandrixXmlXsltResourceKind; const BaseUri, Href: TLandrixXmlUtf8;
@@ -192,11 +193,11 @@ type
       xsl:package and XTSE0020 for a package-version that is no version
       number, xecInvalidArgument for a package without a name or with the
       name and an equal version of a package added before. }
-    procedure AddFile(const FileName: string);
+    procedure AddPackageFile(const FileName: string);
     { the stream is read from its position, not freed }
-    procedure AddStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
+    procedure AddPackageStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
     { S is UTF-8 whatever the encoding in its XML declaration says }
-    procedure AddUtf8(const S, BaseUri: TLandrixXmlUtf8);
+    procedure AddPackageUtf8(const S, BaseUri: TLandrixXmlUtf8);
     { removes every package (with its static parameters) }
     procedure Clear;
     { Static parameters (xsl:param static="yes") of the package with this
@@ -209,8 +210,9 @@ type
       (TLandrixXmlXsltStylesheet.SetStaticParameter) do not reach its
       library packages. }
     procedure SetStaticParameter(const PackageName, PackageVersion, Name, Value: TLandrixXmlUtf8);
-    { the value of an XPath expression (Saxon profile, no focus, the
-      namespaces xml, xs and fn) }
+    { the value of an XPath expression (the profile xppXPath31, with
+      Xslt40 of the stylesheet xppXPath40; no focus, the namespaces xml,
+      xs and fn) }
     procedure SetStaticParameterXPath(const PackageName, PackageVersion, Name, Expression: TLandrixXmlUtf8);
     procedure ClearStaticParameters(const PackageName, PackageVersion: TLandrixXmlUtf8);
     property Count: Integer read FCount;
@@ -262,15 +264,17 @@ type
       string parameter: an xs:untypedAtomic value (converted to the
       declared type as by SetParameter). }
     procedure SetStaticParameter(const Name, Value: TLandrixXmlUtf8);
-    { the value of an XPath expression (Saxon profile, no focus, the
-      namespaces xml, xs and fn), evaluated when the stylesheet is loaded;
+    { the value of an XPath expression (the profile xppXPath31, with
+      Xslt40 xppXPath40; no focus, the namespaces xml, xs and fn),
+      evaluated when the stylesheet is loaded;
       a value of atomic items is kept for every run, one with nodes is
       evaluated again at the start of each run }
     procedure SetStaticParameterXPath(const Name, Expression: TLandrixXmlUtf8);
     procedure ClearStaticParameters;
     { The library packages xsl:use-package can name (XSLT 3.0 3.5.2), set
       before loading (afterwards xecInvalidOperation); nil: none (a valid
-      xsl:use-package declaration is XTSE3000). Not owned; the stylesheet keeps
+      xsl:use-package declaration is XTSE3000, in XSLT 4.0 unless its
+      xsl:package-location finds the package). Not owned; the stylesheet keeps
       nothing of it after loading (the property is nil again after every load,
       also a failed one). }
     property Packages: TLandrixXmlXsltPackageLibrary read FPackages write SetPackages;
@@ -359,8 +363,9 @@ type
     procedure SetParameter(const Name, Value: TLandrixXmlUtf8);
     { a document: the tree's document node; the tree is not owned }
     procedure SetParameterTree(const Name: TLandrixXmlUtf8; Tree: TLandrixXmlXPathTree);
-    { the value of an XPath expression (Saxon profile, no focus, the
-      namespaces xml, xs and fn) evaluated at the start of each run }
+    { the value of an XPath expression (the profile xppXPath31, with
+      Xslt40 of the stylesheet xppXPath40; no focus, the namespaces xml,
+      xs and fn) evaluated at the start of each run }
     procedure SetParameterXPath(const Name, Expression: TLandrixXmlUtf8);
     procedure ClearParameters;
     { overrides of xsl:output (indent, method, omit-xml-declaration, ...;
@@ -496,8 +501,7 @@ type
     procedure SetCurrentDateTime(const Value: TLandrixXmlXsdDateTime);
     procedure ClearCurrentDateTime;
     { nesting of stylesheet and XPath user functions (default 500) and of
-      template calls (default 1000); deeper raises FOER0000, for
-      MaxTemplateDepth with the code xecLimit, for MaxDepth with xecXslt }
+      template calls (default 1000); deeper raises FOER0000 (xecLimit) }
     property MaxDepth: Integer read FMaxDepth write FMaxDepth;
     property MaxTemplateDepth: Integer read FMaxTemplateDepth write FMaxTemplateDepth;
     { the stack templates and functions may use, counted from the start of
@@ -761,8 +765,10 @@ begin
         M.Position := 0;
         Content := M;
       end
+      else if FileExists(FFiles[I]) then
+        Content := TFileStream.Create(FFiles[I], fmOpenRead or fmShareDenyWrite)
       else
-        Content := TFileStream.Create(FFiles[I], fmOpenRead or fmShareDenyWrite);
+        Exit;
       Result := True;
       Exit;
     end;
@@ -853,19 +859,19 @@ begin
   Inc(FCount);
 end;
 
-procedure TLandrixXmlXsltPackageLibrary.AddFile(const FileName: string);
+procedure TLandrixXmlXsltPackageLibrary.AddPackageFile(const FileName: string);
 var
   F: TFileStream;
 begin
   F := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
   try
-    AddStream(F, LandrixXmlFileUri(FileName));
+    AddPackageStream(F, LandrixXmlFileUri(FileName));
   finally
     F.Free;
   end;
 end;
 
-procedure TLandrixXmlXsltPackageLibrary.AddStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
+procedure TLandrixXmlXsltPackageLibrary.AddPackageStream(Stream: TStream; const BaseUri: TLandrixXmlUtf8);
 var
   Reader: TLandrixXmlReader;
 begin
@@ -878,7 +884,7 @@ begin
   end;
 end;
 
-procedure TLandrixXmlXsltPackageLibrary.AddUtf8(const S, BaseUri: TLandrixXmlUtf8);
+procedure TLandrixXmlXsltPackageLibrary.AddPackageUtf8(const S, BaseUri: TLandrixXmlUtf8);
 var
   Reader: TLandrixXmlReader;
 begin

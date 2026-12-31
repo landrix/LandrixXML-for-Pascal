@@ -1209,6 +1209,9 @@ var
       Exit;
     if Kinds[Depth - 1] = 1 then
       TArrayBuilder(Builders[Depth - 1]).Add(Value)
+    else if Xp40 and (O.Duplicates = jdUseLast) then
+      { the entries before the last one of a key are ignored }
+      TMapBuilder(Builders[Depth - 1]).AddLast(Keys[Depth - 1], Value)
     else if not TMapBuilder(Builders[Depth - 1]).Add(Keys[Depth - 1], Value, O.Duplicates = jdUseLast) and
       (O.Duplicates = jdReject) then
       DuplicateKey;
@@ -2946,7 +2949,7 @@ var
         Put(ItemString(Item));
     end
     { XPath 4.0: the xs:QName fn:null stands for null }
-    else if Xp40 and (Item.Kind = xikQName) and (ItemQName(Item).LocalName = 'null') and
+    else if Rules40 and (Item.Kind = xikQName) and (ItemQName(Item).LocalName = 'null') and
       (ItemQName(Item).NamespaceUri = LandrixXmlXPathFunctionNamespace) then
       Put('null')
     else

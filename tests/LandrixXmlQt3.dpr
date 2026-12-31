@@ -1075,7 +1075,7 @@ begin
       else if Head = 'profile' then
       begin
         if Rest = 'saxon' then
-          C.Profile := xppSaxon
+          C.Profile := xppXPath31
         else if Rest = 'xpath40' then
           C.Profile := xppXPath40;
       end

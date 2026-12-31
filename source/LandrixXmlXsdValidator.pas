@@ -83,6 +83,7 @@ type
     FSchemaFile: string;
     FSchemaLine: Integer;
     FNode: TLandrixXmlNode;
+    function GetPath: string;
   public
     { the Xerces code such as cvc-complex-type.2.4.a, "KeyRefOutOfScope"
       or "unsupported" }
@@ -91,7 +92,9 @@ type
     property Message: string read FMessage;
     property Line: Integer read FLine;
     property Column: Integer read FColumn;
-    property Path: TLandrixXmlUtf8 read FPath;
+    { the element, such as /r/item[2] }
+    property PathUtf8: TLandrixXmlUtf8 read FPath;
+    property Path: string read GetPath;
     { the declaration or type concerned; '' and 0 if there is none }
     property SchemaFile: string read FSchemaFile;
     property SchemaLine: Integer read FSchemaLine;
@@ -1508,6 +1511,11 @@ const
 function TLandrixXmlXsdValidator.Stopped: Boolean;
 begin
   Result := FTruncated;
+end;
+
+function TLandrixXmlXsdValidationError.GetPath: string;
+begin
+  Result := LandrixXmlUtf8ToString(FPath);
 end;
 
 procedure TLandrixXmlXsdValidator.AddError(const Code, Message: string; Line, Column: Integer;

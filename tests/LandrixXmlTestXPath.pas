@@ -65,17 +65,17 @@ var
   function Test: string;
   begin
     case N.NodeTest of
-      xntAnyNode: Result := 'node()';
-      xntText: Result := 'text()';
-      xntComment: Result := 'comment()';
-      xntProcessingInstruction: Result := 'pi(' + LandrixXmlUtf8ToString(N.LocalName) + ')';
-      xntDocumentNode: Result := 'document-node()';
-      xntAnyElement: Result := 'element()';
-      xntAnyAttribute: Result := 'attribute()';
-      xntName: Result := '{' + LandrixXmlUtf8ToString(N.NamespaceUri) + '}' + LandrixXmlUtf8ToString(N.LocalName);
-      xntNamespaceWildcard: Result := '{' + LandrixXmlUtf8ToString(N.NamespaceUri) + '}*';
-      xntLocalWildcard: Result := '*:' + LandrixXmlUtf8ToString(N.LocalName);
-      xntKindTest: Result := LandrixXmlXPathSequenceTypeName(N.SequenceType);
+      xptAnyNode: Result := 'node()';
+      xptText: Result := 'text()';
+      xptComment: Result := 'comment()';
+      xptProcessingInstruction: Result := 'pi(' + LandrixXmlUtf8ToString(N.LocalName) + ')';
+      xptDocumentNode: Result := 'document-node()';
+      xptAnyElement: Result := 'element()';
+      xptAnyAttribute: Result := 'attribute()';
+      xptName: Result := '{' + LandrixXmlUtf8ToString(N.NamespaceUri) + '}' + LandrixXmlUtf8ToString(N.LocalName);
+      xptNamespaceWildcard: Result := '{' + LandrixXmlUtf8ToString(N.NamespaceUri) + '}*';
+      xptLocalWildcard: Result := '*:' + LandrixXmlUtf8ToString(N.LocalName);
+      xptKindTest: Result := LandrixXmlXPathSequenceTypeName(N.SequenceType);
     else
       Result := '*';
     end;
@@ -513,7 +513,7 @@ begin
   CheckTypeError('*:string', 'XPST0003');
 end;
 
-{ XPath 3.1 function, map and array types (profile xppSaxon): the parts
+{ XPath 3.1 function, map and array types (profile xppXPath31): the parts
   and the name written back }
 procedure TestCompoundSequenceTypes;
 var
@@ -522,7 +522,7 @@ var
   I: Integer;
 begin
   SetUpContext;
-  Context.Profile := xppSaxon;
+  Context.Profile := xppXPath31;
   CheckType('function(*)', 'function(*)');
   CheckType('function(*)?', 'function(*)?');
   CheckType('map(*)*', 'map(*)*');
@@ -584,7 +584,7 @@ end;
   a few forms in detail. }
 procedure TestBuiltinSignatures;
 const
-  ProfileNames: array[xppXPath20..xppSaxon] of string = ('xpath20', 'saxon');
+  ProfileNames: array[xppXPath20..xppXPath31] of string = ('xpath20', 'saxon');
 var
   Lines: TStringList;
   Id: TLandrixXmlXPathFunctionId;
@@ -594,7 +594,7 @@ var
   Name, Uri, Local, Arities, Expected: string;
 begin
   SetUpContext;
-  Context.Profile := xppSaxon;
+  Context.Profile := xppXPath31;
   { every arity of the table and one more (a variadic form; at least
     0 .. 7 as in the file) }
   MaxArity := 6;
@@ -611,7 +611,7 @@ begin
     { the functions after xfnXsENTITIES are those of XPath 4.0 only }
     for Id := Low(TLandrixXmlXPathFunctionId) to xfnXsENTITIES do
       { the file lists the forms of 2.0 and 3.1 }
-      for Profile := xppXPath20 to xppSaxon do
+      for Profile := xppXPath20 to xppXPath31 do
       begin
         Name := LandrixXmlXPathFunctionName(Id);
         if Copy(Name, 1, 3) = 'xs:' then
@@ -668,7 +668,7 @@ begin
   for I := 0 to LandrixXmlXPathSignatureCount - 1 do
   begin
     Sig := LandrixXmlXPathSignatureAt(I);
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     if Sig.Profiles = [xppXPath40] then
       Context.Profile := xppXPath40;
     CheckEquals(Sig.Arity, Integer(Length(Sig.Params)), 'parameters of signature ' + IntToStr(I));
@@ -680,7 +680,7 @@ begin
     if Sig.ResultType <> 'none' then
       LandrixXmlXPathParseSequenceType(U(Sig.ResultType), Context);
   end;
-  Context.Profile := xppSaxon;
+  Context.Profile := xppXPath31;
   try
     LandrixXmlXPathSignatureAt(LandrixXmlXPathSignatureCount);
     FailNotRaised('a signature after the last');
@@ -694,26 +694,26 @@ begin
   CheckEqualsStr('xs:anyAtomicType?', Sig.Params[1].SequenceType, 'concat: the repeated type');
   Check(LandrixXmlXPathFindSignature(xfnStringJoin, 2, xppXPath20, Sig), 'string-join#2 in XPath 2.0');
   CheckEqualsStr('xs:string*', Sig.Params[0].SequenceType, 'string-join#2 in XPath 2.0');
-  Check(LandrixXmlXPathFindSignature(xfnStringJoin, 2, xppSaxon, Sig), 'string-join#2 in XPath 3.1');
+  Check(LandrixXmlXPathFindSignature(xfnStringJoin, 2, xppXPath31, Sig), 'string-join#2 in XPath 3.1');
   CheckEqualsStr('xs:anyAtomicType*', Sig.Params[0].SequenceType, 'string-join#2 in XPath 3.1');
   Check(not LandrixXmlXPathFindSignature(xfnStringJoin, 1, xppXPath20, Sig), 'string-join#1 in XPath 2.0');
-  Check(LandrixXmlXPathFindSignature(xfnNodeName, 1, xppSaxon, Sig) and Sig.Params[0].ContextDefault,
+  Check(LandrixXmlXPathFindSignature(xfnNodeName, 1, xppXPath31, Sig) and Sig.Params[0].ContextDefault,
     'node-name#1: the context item for node-name#0');
   Check(LandrixXmlXPathFindSignature(xfnNodeName, 1, xppXPath20, Sig) and not Sig.Params[0].ContextDefault,
     'node-name#1 in XPath 2.0: no node-name#0');
-  Check(LandrixXmlXPathFindSignature(xfnData, 1, xppSaxon, Sig) and Sig.Params[0].ContextDefault,
+  Check(LandrixXmlXPathFindSignature(xfnData, 1, xppXPath31, Sig) and Sig.Params[0].ContextDefault,
     'data#1: the context item for data#0');
   Check(LandrixXmlXPathFindSignature(xfnData, 1, xppXPath20, Sig) and not Sig.Params[0].ContextDefault,
     'data#1 in XPath 2.0: no data#0');
-  Check(LandrixXmlXPathFindSignature(xfnNodeName, 0, xppSaxon, Sig) and
+  Check(LandrixXmlXPathFindSignature(xfnNodeName, 0, xppXPath31, Sig) and
     (Sig.Properties = [xfpContextDependent, xfpFocusDependent]), 'node-name#0 depends on the focus');
-  Check(LandrixXmlXPathFindSignature(xfnFormatDate, 5, xppSaxon, Sig) and
-    not LandrixXmlXPathFindSignature(xfnFormatDate, 4, xppSaxon, Sig), 'format-date: two and five arguments');
+  Check(LandrixXmlXPathFindSignature(xfnFormatDate, 5, xppXPath31, Sig) and
+    not LandrixXmlXPathFindSignature(xfnFormatDate, 4, xppXPath31, Sig), 'format-date: two and five arguments');
   Check(LandrixXmlXPathFindSignature(xfnXsInt, 1, xppXPath20, Sig) and (Sig.ResultType = 'xs:int?'),
     'the constructor xs:int');
-  Check(LandrixXmlXPathFindSignature(xfnError, 0, xppSaxon, Sig) and (Sig.ResultType = 'none') and
+  Check(LandrixXmlXPathFindSignature(xfnError, 0, xppXPath31, Sig) and (Sig.ResultType = 'none') and
     (xfpNondeterministic in Sig.Properties), 'fn:error');
-  Check(not LandrixXmlXPathFindSignature(xfnTrue, -1, xppSaxon, Sig), 'a negative arity');
+  Check(not LandrixXmlXPathFindSignature(xfnTrue, -1, xppXPath31, Sig), 'a negative arity');
 end;
 
 procedure TestSlots;

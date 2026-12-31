@@ -572,6 +572,8 @@ type
     FPlain: Boolean;
     { cdata-section-elements (the names in FPrep) apply (not html) }
     FUseCData: Boolean;
+    { method html: 1 HTML5, 2 HTML 4; else 0. See InCData }
+    FHtmlCData: Integer;
     { suppress-indentation (SetSuppress): there are names and the output
       is indented; FSupMode: the matching rules of the method (0 xml, 1
       xhtml, 2 html) }
@@ -908,16 +910,22 @@ var
   P: Integer;
   Name: TLandrixXmlUtf8;
 begin
-  Result := FUseCData and FPartCData;
+  Result := FUseCData and FPartCData and (FHtmlCData = 0);
   if Result or not FUseCData or (Length(FPrep.CData) = 0) then
     Exit;
   P := FTree.Parent[I];
   if (P < 0) or (FTree.Kind[P] <> xnkElement) then
     Exit;
-  if FTree.NamespaceUriUtf8(P) = '' then
+  Name := FTree.NamespaceUriUtf8(P);
+  { not for an HTML element, where a CDATA section is no text; Saxon
+    writes one in an element of the XHTML namespace in HTML5 too (Saxon
+    difference: html-cdata-xhtml) }
+  if (FHtmlCData > 0) and ((Name = '') or (FHtmlCData = 1) and (Name = XhtmlNamespace)) then
+    Exit;
+  if Name = '' then
     Name := FTree.LocalNameUtf8(P)
   else
-    Name := '{' + FTree.NamespaceUriUtf8(P) + '}' + FTree.LocalNameUtf8(P);
+    Name := '{' + Name + '}' + FTree.LocalNameUtf8(P);
   Result := FindName(FPrep.CData, Name);
 end;
 
@@ -1899,6 +1907,14 @@ const
     'output picture progress q ruby s samp script select small span strike strong sub sup svg template ' +
     'textarea time tt u var video wbr ';
   HtmlFormatted = ' pre script style textarea title xmp ';
+  { the other elements of HTML. In Serialization 4.0 (7.1) an element of
+    another name (a custom one) is as inline as span; Saxon and so the
+    other profiles break the line around it }
+  HtmlOther = ' address article aside base bgsound blockquote body caption center col colgroup command dd ' +
+    'details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 ' +
+    'head header hgroup hr html isindex keygen legend li link listing main menu menuitem meta nav noframes ' +
+    'ol optgroup option p param picture plaintext portal rb rp rt rtc search section source summary table ' +
+    'tbody td tfoot th thead tr track ul ';
   { the void elements of HTML5: no end tag }
   HtmlEmpty = ' area base basefont br col embed frame hr img input isindex keygen link meta param source ' +
     'track wbr ';
@@ -2078,19 +2094,20 @@ begin
     S := Norm(AText);
   Saved := FEscape;
   { disable-output-escaping (also in script and style): character
-    references for what the encoding lacks }
+    references for what the encoding lacks, but see below }
   if FRaw and not Attribute then
   begin
-    FEscape := True;
+    FEscape := not (FRules40 and (FInScript > 0));
     Put(S);
     FEscape := Saved;
     Exit;
   end;
   { script and style: nothing escaped, but character references for
-    what the encoding lacks (Saxon) }
+    what the encoding lacks (Saxon); in Serialization 4.0 (7.5.2)
+    SERE0008, as a script does not read them }
   if FInScript > 0 then
   begin
-    FEscape := True;
+    FEscape := not FRules40;
     Put(S);
     FEscape := Saved;
     Exit;
@@ -2681,6 +2698,8 @@ begin
           Flags := 1;
         if InList(HtmlFormatted, Local) then
           Flags := Flags or 2;
+        if FRules40 and IsHtml and (Flags = 0) and not InList(HtmlOther, Local) then
+          Flags := 1;
         { an element of suppress-indentation: no white space added in it
           (FSuppressedAt, the level of the outermost one, as in a formatted
           element) }
@@ -3261,9 +3280,13 @@ begin
       H.FUnit := Props.IndentUnit;
       H.FOutput := Output;
       H.SetMap(Prep);
-      { cdata-section-elements: not for html }
-      if H.FXhtml then
-        H.FUseCData := True;
+      { cdata-section-elements: with html in elements of a namespace only,
+        such as SVG (Serialization 3.1 section 7.4.13) }
+      H.FUseCData := True;
+      if Html4 then
+        H.FHtmlCData := 2
+      else if not H.FXhtml then
+        H.FHtmlCData := 1;
       { xhtml without html-version 5: the rules of a requested version
         other than 5.0 (Saxon difference: suppress-indentation-xhtml,
         Saxon also lets a name in no namespace match an element in the
@@ -3444,6 +3467,12 @@ end;
 
 {$IFDEF FPC}
   {$POP}
+  { FPC 3.3.1 loses this setting of LandrixXml.inc at $POP }
+  {$IFNDEF VER3_2_2}
+    {$IFNDEF VER3_2_3}
+      {$WARN 6060 OFF}
+    {$ENDIF}
+  {$ENDIF}
 {$ENDIF}
 
 function TLineEndingStream.Write(const Buffer; Count: Longint): Longint;

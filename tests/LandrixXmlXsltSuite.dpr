@@ -386,7 +386,7 @@ begin
   BaseOutput := '';
   Assertions := False;
   NoEvaluate := False;
-  CheckProfile := xppSaxon;
+  CheckProfile := xppXPath31;
   Args := nil;
   TParamNames := nil;
   TParamExprs := nil;
@@ -494,7 +494,7 @@ begin
       begin
         PackageLib := TLandrixXmlXsltPackageLibrary.Create;
         for I := 0 to Integer(Length(PackageFiles)) - 1 do
-          PackageLib.AddFile(LandrixXmlUtf8ToString(PackageFiles[I]));
+          PackageLib.AddPackageFile(LandrixXmlUtf8ToString(PackageFiles[I]));
         Sheet.Packages := PackageLib;
       end;
       Sheet.LoadFromFile(StylesheetFile);

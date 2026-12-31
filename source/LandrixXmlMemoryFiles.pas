@@ -72,14 +72,15 @@ function LandrixXmlFileIdentity(const FileName: string): string;
 
 implementation
 
-{ Name with "/" for "\" }
+{ Name with "/" for "\", but for one that is the second byte of a character
+  (a Japanese code page) }
 function WithSlashes(const Name: string): string;
 var
   I: Integer;
 begin
   Result := Name;
   for I := 1 to Length(Result) do
-    if Result[I] = '\' then
+    if (Result[I] = '\') and (ByteType(Name, I) <> mbTrailByte) then
       Result[I] := '/';
 end;
 

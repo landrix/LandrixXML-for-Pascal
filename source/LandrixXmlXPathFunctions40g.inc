@@ -1323,7 +1323,8 @@ begin
     plSimple:
       Result := IsAtomicItem(Item);
     plXml:
-      Result := IsStringLike(Item.Kind);
+      { a string only, no xs:untypedAtomic }
+      Result := BasicKind(Item.Kind) = xikString;
     plRecord, plEmptyPlus, plSimplePlus, plListPlus:
       begin
         if Item.Kind <> xikMap then

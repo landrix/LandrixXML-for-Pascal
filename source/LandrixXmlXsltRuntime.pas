@@ -141,6 +141,17 @@ type
     Used: Int64;
   end;
 
+  { xsl:number level="any" of nodes that do not come in document order:
+    the elements of Tree that the instruction counts (those of the name
+    Name for one without count, else -1), ascending }
+  TNumberIndex = record
+    Instr: TXsltInstr;
+    Tree: TLandrixXmlXPathTree;
+    Name: Integer;
+    Nodes: array of Integer;
+    Count: Integer;
+  end;
+
   { disable-output-escaping below a document node that xsl:document,
     xsl:copy or on-no-match="shallow-copy" makes: its number (as the
     evaluator counts nodes) and the raw parts of its tree (AddRaw). They
@@ -634,6 +645,9 @@ type
     FDoubleExpr: TLandrixXmlXPathExpression;
     { . * 100 and . * 1000 for a double in a percent or per-mille picture }
     FTimes100Expr, FTimes1000Expr: TLandrixXmlXPathExpression;
+    { xsl:number of a JNode (made when needed): its ancestors and itself, the
+      siblings before it, all nodes up to it }
+    FJNodeAncestors, FJNodeSiblings, FJNodeBefore: TLandrixXmlXPathExpression;
     { the current group and its key (xsl:for-each-group); FGroupActive
       False where there is none (XTDE1061) }
     FGroup: TLandrixXmlXPathSequence;
@@ -666,6 +680,10 @@ type
     { the current mode, for mode "#current" of apply-templates(): nil for
       the unnamed one }
     FCurrentMode: TXsltMode;
+    { the lazy depth of the evaluator at which FCurrentMode and FTunnel
+      hold for apply-templates(): a global variable evaluated lazily has
+      neither }
+    FModeLazyDepth: Integer;
     { a function item that kept its context is being called }
     FContextKept: Boolean;
     { the current template rule (xsl:next-match, xsl:apply-imports); nil
@@ -694,10 +712,15 @@ type
     FKeyCastExprs: array[TLandrixXmlXPathItemKind] of TLandrixXmlXPathExpression;
     { the indexes of xsl:key built so far (TKeyIndex) }
     FKeyIndexes: TObjectList;
+    { SnapshotNode for a capturing accumulator rule: no accumulator
+      values for the copy }
+    FPlainSnapshot: Boolean;
     { xsl:number: the last numbers (see TNumberKept), FNumberClock the
       count of the numbers kept so far }
     FNumberKept: array[0..31] of TNumberKept;
     FNumberClock: Int64;
+    FNumberIndexes: array[0..3] of TNumberIndex;
+    FNumberIndexNext: Integer;
     { xsl:result-document: in a temporary output state (XTDE1480: inside
       variables, parameters, functions, keys, sort and merge keys and
       accumulator rules, XSLT 3.0 25.2); the
@@ -984,6 +1007,8 @@ type
     function InstrText(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode): TLandrixXmlUtf8;
     procedure DoProcessingInstruction(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
       R: TReceiver);
+    function MessageDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
+      Mode: TXsltMode): TLandrixXmlXPathSequence;
     procedure DoMessage(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     procedure DoAssert(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
     procedure DoSourceDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode;
@@ -1296,6 +1321,12 @@ end;
 
 {$IFDEF FPC}
   {$POP}
+  { FPC 3.3.1 loses this setting of LandrixXml.inc at $POP }
+  {$IFNDEF VER3_2_2}
+    {$IFNDEF VER3_2_3}
+      {$WARN 6060 OFF}
+    {$ENDIF}
+  {$ENDIF}
 {$ENDIF}
 
 function TReceiver.KeepsItems: Boolean;
@@ -3502,7 +3533,7 @@ type
 
 const
   { the signatures of XSLT 4.0 that differ }
-  XsltSignatures40: array[0..22] of TXsltSignature40 = (
+  XsltSignatures40: array[0..23] of TXsltSignature40 = (
     (Tag: XfnKey2; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*) as node()*'),
     (Tag: XfnKey3; Text: 'function((xs:string | xs:QName), xs:anyAtomicType*, node()) as node()*'),
     (Tag: XfnFormatNumber3; Text: 'function(xs:numeric?, xs:string, (xs:string | map(*))?) as xs:string'),
@@ -3527,7 +3558,8 @@ const
     (Tag: XfnFixedCount + XfnDocument2; Text: 'function(item()*, (map(*) | node())?) as node()*'),
     (Tag: XfnFixedCount + XfnUnparsedText2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:string?'),
     (Tag: XfnFixedCount + XfnUnparsedTextAvailable2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:boolean'),
-    (Tag: XfnFixedCount + XfnUnparsedTextLines2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:string*'));
+    (Tag: XfnFixedCount + XfnUnparsedTextLines2; Text: 'function(xs:string?, (xs:string | map(*))?) as xs:string*'),
+    (Tag: XfnFixedCount + XfnJsonDoc2; Text: 'function(xs:string?, map(*)?) as item()?'));
 
 var
   XsltSignatureTypes40: array[Low(XsltSignatures40)..High(XsltSignatures40)] of TLandrixXmlXPathSequenceType;
@@ -3547,7 +3579,7 @@ var
 begin
   Ctx := TLandrixXmlXPathStaticContext.Create;
   try
-    Ctx.Profile := xppSaxon;
+    Ctx.Profile := xppXPath31;
     for I := Low(XsltSignatureTypes) to High(XsltSignatureTypes) do
     begin
       if I < XfnFixedCount then
@@ -3691,8 +3723,9 @@ begin
       Ctx.Profile := xppXPath40;
       FRules40 := TLandrixXmlXPathExpression.Create('()', Ctx);
       FEvaluator.HostExpression := FRules40;
+      FEvaluator.HostProperties := XsltSystemPropertyItems(FSettings.AllowEvaluate);
     end;
-    Ctx.Profile := xppSaxon;
+    Ctx.Profile := xppXPath31;
     FKeyNormExpr := TLandrixXmlXPathExpression.Create(
       'if (. instance of xs:QName) then concat(''{'', namespace-uri-from-QName(.), ''}'', local-name-from-QName(.)) ' +
       { a value without a time zone has the implicit one, as in eq; a time
@@ -3790,6 +3823,9 @@ begin
     FKeyCastExprs[Kind].Free;
   FTimes100Expr.Free;
   FTimes1000Expr.Free;
+  FJNodeAncestors.Free;
+  FJNodeSiblings.Free;
+  FJNodeBefore.Free;
   FKeyIndexes.Free;
   FFalse.Free;
   FJsonExprs[0].Free;
@@ -4152,6 +4188,7 @@ var
   I, N, B, Count: Integer;
   T: TLandrixXmlXPathTree;
   Found: array of Integer;
+  Uris, One: TLandrixXmlXPathSequence;
   Part: TXsltCompiled;
   Leaf, OwnBase, XInclude: Boolean;
   Strip: TLandrixXmlXPathStripSpace;
@@ -4225,24 +4262,41 @@ begin
     end;
     Found := nil;
     Count := 0;
-    for I := 0 to Args[0].Count - 1 do
+    Uris := Args[0];
+    if FC.Xslt40 then
     begin
-      if (Args[0].Items[I].Kind = xikNode) and not OwnBase then
+      { a JNode of an array has a URI in each member }
+      Uris := LandrixXmlXPathEmpty;
+      for I := 0 to Args[0].Count - 1 do
+        if Args[0].Items[I].Kind = xikJNode then
+        begin
+          One := LandrixXmlXPathEmpty;
+          LandrixXmlXPathAppend(One, Args[0].Items[I]);
+          One := FEvaluator.DataOf(One);
+          for N := 0 to One.Count - 1 do
+            LandrixXmlXPathAppend(Uris, One.Items[N]);
+        end
+        else
+          LandrixXmlXPathAppend(Uris, Args[0].Items[I]);
+    end;
+    for I := 0 to Uris.Count - 1 do
+    begin
+      if (Uris.Items[I].Kind = xikNode) and not OwnBase then
       begin
         { relative to the base URI of the node (its xml:base included) }
-        Href := FEvaluator.ItemString(Args[0].Items[I]);
+        Href := FEvaluator.ItemString(Uris.Items[I]);
         { a node without one: XTDE1162 for a namespace node and for a
           parentless text, attribute or other leaf node, else (a document
           loaded without a URI) the module's }
-        Leaf := Args[0].Items[I].Node >= LandrixXmlXPathNamespaceBase;
+        Leaf := Uris.Items[I].Node >= LandrixXmlXPathNamespaceBase;
         NodeBase := '';
         if not Leaf then
         begin
-          T := FEvaluator.TreeOfNode(Args[0].Items[I].Node, B);
-          if not LandrixXmlXPathNodeBaseUri(T, Args[0].Items[I].Node - B, NodeBase) then
+          T := FEvaluator.TreeOfNode(Uris.Items[I].Node, B);
+          if not LandrixXmlXPathNodeBaseUri(T, Uris.Items[I].Node - B, NodeBase) then
             NodeBase := '';
-          Leaf := (T.Parent[Args[0].Items[I].Node - B] < 0) and
-            not (T.Kind[Args[0].Items[I].Node - B] in [xnkDocument, xnkElement]);
+          Leaf := (T.Parent[Uris.Items[I].Node - B] < 0) and
+            not (T.Kind[Uris.Items[I].Node - B] in [xnkDocument, xnkElement]);
         end;
         if NodeBase = '' then
         begin
@@ -4260,10 +4314,10 @@ begin
           Saxon does (XSLT 3.0 20.1 would make it XPTY0004; the XSLT
           units follow Saxon: tests/data/xslt err-array-document,
           err-map-document, err-function-item-document) }
-        if Args[0].Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+        if Uris.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
           raise ELandrixXmlXPathError.CreateXPath('FOTY0014', 'document(): ' +
-            LandrixXmlXPathAtomicTypeName(Args[0].Items[I].Kind) + ' has no string value');
-        Href := FEvaluator.ItemString(Args[0].Items[I]);
+            LandrixXmlXPathAtomicTypeName(Uris.Items[I].Kind) + ' has no string value');
+        Href := FEvaluator.ItemString(Uris.Items[I]);
         { document#2: a relative URI needs the base URI of the node
           (XTDE1162); document#1 leaves an empty base to the resolver. An
           absolute URI needs none (Saxon: XTDE1162 also then. Saxon
@@ -4443,6 +4497,16 @@ begin
             FNumberKept[I].Tree := nil;
             Break;
           end;
+  for I := 0 to High(FNumberIndexes) do
+    if FNumberIndexes[I].Instr <> nil then
+      for J := Start to Total - 1 do
+        if not Keep[J - Start] and (FTrees[J] = FNumberIndexes[I].Tree) then
+        begin
+          FNumberIndexes[I].Instr := nil;
+          FNumberIndexes[I].Tree := nil;
+          FNumberIndexes[I].Nodes := nil;
+          Break;
+        end;
   N := FRawTextCount;
   while (N > 0) and (FRawTexts[N - 1] >= Low0) do
     Dec(N);
@@ -4506,6 +4570,10 @@ begin
     Result := TSequenceReceiver(R).FItems.Count
   else if R is TMethodReceiver then
     Result := ReceivedItems(TMethodReceiver(R).FTarget)
+  { with xsl:on-empty or xsl:on-non-empty, once there was content: nothing
+    is kept any more }
+  else if (R is TConditionalReceiver) and TConditionalReceiver(R).FPassing then
+    Result := ReceivedItems(TConditionalReceiver(R).FTarget)
   else
     Result := -1;
 end;
@@ -4516,8 +4584,8 @@ procedure TRun.ReleaseUnused(Start: Integer; R: TReceiver; First: Integer; const
 begin
   if (First < 0) or (FTrees.Count <= Start) then
     Exit;
-  if R is TMethodReceiver then
-    R := TMethodReceiver(R).FTarget;
+  while (R is TMethodReceiver) or (R is TConditionalReceiver) do
+    R := TBufferReceiver(R).FTarget;
   if R is TSequenceReceiver then
     ReleaseTrees(Start, TSequenceReceiver(R).FItems, First, More)
   else
@@ -4850,7 +4918,7 @@ function TRun.FixedFunction(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixX
 var
   SavedMode: TXsltMode;
   G: TXsltGlobal;
-  Slot, SavedNode: Integer;
+  Slot, SavedNode, SavedDepth: Integer;
   Arg, SavedCurrent: TLandrixXmlXPathSequence;
   SavedRegex, SavedInFunction, SavedMerge: Boolean;
   SavedRule: TXsltRule;
@@ -4925,7 +4993,7 @@ begin
         Result := FEvaluator.EvaluateInFocus(FAnyUriExpr,
           ItemFocus(LandrixXmlXPathStringItem(FOutputUri).Items[0], 1, 1));
     XfnAvailableSystemProperties:
-      Result := XsltAvailableSystemProperties;
+      Result := XsltAvailableSystemProperties(FC.Xslt40);
     XfnStreamAvailable:
       if High(Args) >= 0 then
         Result := StreamAvailable(Evaluator, Args[0]);
@@ -5048,6 +5116,8 @@ begin
         FTunnel := nil;
         SavedMerge := FMergeActive;
         FMergeActive := False;
+        SavedDepth := FModeLazyDepth;
+        FModeLazyDepth := FEvaluator.LazyDepth;
         FEvaluator.PushFrame(G.FrameSize);
         try
           { XTTE0570 also for a parameter with content (as Saxon) }
@@ -5063,6 +5133,7 @@ begin
           FRule := SavedRule;
           FTunnel := SavedTunnel;
           FMergeActive := SavedMerge;
+          FModeLazyDepth := SavedDepth;
         end;
       end;
   end;
@@ -5600,7 +5671,7 @@ begin
   SavedNoNamespaces := FNoNamespaces;
   FNoNamespaces := False;
   SavedAccumulators := FCopyAccumulators;
-  FCopyAccumulators := FC.HasAccumulators;
+  FCopyAccumulators := FC.HasAccumulators and not FPlainSnapshot;
   Seq := TSequenceReceiver.Create(Self);
   try
     Seq.SetCopyBase(Base);
@@ -5730,7 +5801,7 @@ begin
     Dec(Levels);
   for I := 1 to Levels do
     Cur := T.FirstChild(Cur);
-  if FC.HasAccumulators then
+  if FC.HasAccumulators and not FPlainSnapshot then
   begin
     { each copied ancestor (the topmost is node 0) stands for its
       original, the copy of the node for the node }
@@ -6907,7 +6978,7 @@ end;
   the same arguments, as in Saxon). }
 function TRun.CallFunction(T: TXsltTemplate; const Args: array of TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  I, K, SavedNode, Start: Integer;
+  I, K, SavedNode, SavedDepth, Start: Integer;
   P: TXsltInstr;
   V, SavedCurrent: TLandrixXmlXPathSequence;
   Converted: TSequenceArray;
@@ -6949,6 +7020,8 @@ begin
   FTunnel := nil;
   SavedMode := FCurrentMode;
   FCurrentMode := nil;
+  SavedDepth := FModeLazyDepth;
+  FModeLazyDepth := FEvaluator.LazyDepth;
   Start := Integer(FTrees.Count);
   FEvaluator.PushFrame(T.FrameSize);
   Converted := nil;
@@ -7004,6 +7077,7 @@ begin
     FOutputUri := SavedOutputUri;
     FTunnel := SavedTunnel;
     FCurrentMode := SavedMode;
+    FModeLazyDepth := SavedDepth;
     Dec(FTemplateDepth);
   end;
 end;
@@ -7040,7 +7114,7 @@ function TRun.DefaultArgument(T: TXsltTemplate; Index: Integer;
 var
   SavedMode: TXsltMode;
   P: TXsltInstr;
-  SavedNode: Integer;
+  SavedNode, SavedDepth: Integer;
   SavedCurrent: TLandrixXmlXPathSequence;
   SavedGroupActive, SavedRegexActive, SavedInFunction, SavedMerge: Boolean;
   SavedRule: TXsltRule;
@@ -7066,6 +7140,8 @@ begin
   FRegexActive := False;
   SavedMode := FCurrentMode;
   FCurrentMode := nil;
+  SavedDepth := FModeLazyDepth;
+  FModeLazyDepth := FEvaluator.LazyDepth;
   SavedRule := FRule;
   FRule := nil;
   SavedInFunction := FInFunction;
@@ -7085,6 +7161,7 @@ begin
     FMergeActive := SavedMerge;
     FRegexActive := SavedRegexActive;
     FCurrentMode := SavedMode;
+    FModeLazyDepth := SavedDepth;
     FRule := SavedRule;
     FInFunction := SavedInFunction;
     FOutputUri := SavedOutputUri;
@@ -9464,17 +9541,28 @@ end;
   is out of range or the group did not take part) }
 function TRun.RegexGroup(const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 var
-  V: TLandrixXmlXPathSequence;
+  V, Name: TLandrixXmlXPathSequence;
+  D: TLandrixXmlDecimal;
   N: Int64;
   G: Integer;
 begin
   Result := LandrixXmlXPathStringItem('');
-  if FC.Xslt40 and (Arg.Count = 1) and (Arg.Items[0].Kind = xikString) then
+  Name := Arg;
+  { XSLT 4.0 17.2.2, (xs:integer | xs:string)?: an untyped value is a
+    number if it can be cast to one; also the types derived from xs:string }
+  if FC.Xslt40 and (Arg.Count = 1) and (Arg.Items[0].Kind in [xikNode, xikUntypedAtomic, xikAnyUri,
+    xikNormalizedString .. xikENTITY]) then
+  begin
+    Name := LandrixXmlXPathStringItem(FEvaluator.ItemString(Arg.Items[0]));
+    if (Arg.Items[0].Kind in [xikNode, xikUntypedAtomic]) and LandrixXmlTryParseDecimalInteger(Name.Items[0].Text, D) then
+      Name := Arg;
+  end;
+  if FC.Xslt40 and (Name.Count = 1) and (Name.Items[0].Kind = xikString) then
   begin
     { the name of a group }
-    if FRegexActive and (FEvaluator.LazyDepth = FRegexLazyDepth) and (Arg.Items[0].Text <> '') then
+    if FRegexActive and (FEvaluator.LazyDepth = FRegexLazyDepth) and (Name.Items[0].Text <> '') then
       for G := 1 to Integer(High(FRegexNames)) do
-        if (FRegexNames[G] = Arg.Items[0].Text) and (FRegexGroups[2 * G] >= 0) then
+        if (FRegexNames[G] = Name.Items[0].Text) and (FRegexGroups[2 * G] >= 0) then
           Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(FRegexText, FRegexGroups[2 * G],
             FRegexGroups[2 * G + 1]));
     Exit;
@@ -9599,8 +9687,9 @@ var
   SavedNode: Integer;
   SavedTemporary: Boolean;
   S: TSequenceReceiver;
-  I, At: Integer;
+  I, At, SavedDepth: Integer;
   Text: TLandrixXmlUtf8;
+  InGlobal: Boolean;
 
   procedure Bad(const Why: string);
   begin
@@ -9639,7 +9728,10 @@ begin
   Part := CallerPart(FEvaluator);
   Mode := Part.FindMode('');
   Params := nil;
-  Tunnel := Copy(FTunnel, 0, Length(FTunnel));
+  InGlobal := FEvaluator.LazyDepth <> FModeLazyDepth;
+  Tunnel := nil;
+  if not InGlobal then
+    Tunnel := Copy(FTunnel, 0, Length(FTunnel));
   if Options.Count > 0 then
   begin
     LandrixXmlXPathMapEntries(FEvaluator, Options.Items[0], Keys, Values);
@@ -9680,7 +9772,7 @@ begin
         Text := FEvaluator.ItemString(Values[I].Items[0]);
         if Text = '#current' then
         begin
-          if FCurrentMode <> nil then
+          if (FCurrentMode <> nil) and not InGlobal then
             Mode := FCurrentMode;
         end
         else if Text <> '#unnamed' then
@@ -9696,12 +9788,15 @@ begin
   SavedCurrent := FCurrent;
   SavedTemporary := FTemporary;
   FTemporary := True;
+  SavedDepth := FModeLazyDepth;
+  FModeLazyDepth := FEvaluator.LazyDepth;
   S := TSequenceReceiver.Create(Self);
   try
     ApplyTemplates(nil, Select, Mode, Params, S);
     Result := S.Items;
   finally
     S.Free;
+    FModeLazyDepth := SavedDepth;
     FTunnel := Saved;
     FEvaluator.CurrentNode := SavedNode;
     FCurrent := SavedCurrent;
@@ -10170,9 +10265,11 @@ function TRun.Vacuous(const It: TLandrixXmlXPathItem): Boolean;
 var
   T: TLandrixXmlXPathTree;
   Members: TLandrixXmlXPathSequence;
-  I, Base: Integer;
+  Parts: TLandrixXmlXPathSequences;
+  I, J, K, Base: Integer;
 begin
   Result := False;
+  Parts := nil;
   if It.Kind = xikNode then
   begin
     if It.Node >= LandrixXmlXPathNamespaceBase then
@@ -10184,17 +10281,29 @@ begin
     else if T.Kind[I] = xnkDocument then
       Result := T.FirstChild(I) < 0;
   end
-  else if It.Kind in [xikArray, xikJNode] then
+  else if It.Kind = xikArray then
   begin
     Members := LandrixXmlXPathEmpty;
     LandrixXmlXPathAppend(Members, It);
-    Members := LandrixXmlXPathFlattenArrays(FEvaluator, Members);
-    for I := 0 to Members.Count - 1 do
-      if not Vacuous(Members.Items[I]) then
+    { flattened here: a JNode in it stays one }
+    I := 0;
+    while I < Members.Count do
+    begin
+      if Members.Items[I].Kind = xikArray then
+      begin
+        Parts := LandrixXmlXPathArrayMembers(FEvaluator, Members.Items[I]);
+        for J := 0 to Integer(Length(Parts)) - 1 do
+          for K := 0 to Parts[J].Count - 1 do
+            LandrixXmlXPathAppend(Members, Parts[J].Items[K]);
+      end
+      else if not Vacuous(Members.Items[I]) then
         Exit;
+      Inc(I);
+    end;
     Result := True;
   end
-  else if not (It.Kind in LandrixXmlXPathFunctionItemKinds) then
+  { a JNode is not vacuous whatever its value is (XSLT 4.0 8.5.2) }
+  else if (It.Kind <> xikJNode) and not (It.Kind in LandrixXmlXPathFunctionItemKinds) then
     Result := FEvaluator.ItemString(It) = '';
 end;
 
@@ -10599,6 +10708,79 @@ begin
   R.ProcessingInstruction(Local, PIText(InstrText(Instr, Focus, Mode)));
 end;
 
+{ The content of xsl:message. A dynamic error in it does not make the
+  transformation fail (XSLT 3.0 23.1): its message is the content then.
+  Passed on, as in DoAssert: a limit, what is not supported, and the
+  termination by another xsl:message or xsl:assert. }
+function TRun.MessageDocument(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus;
+  Mode: TXsltMode): TLandrixXmlXPathSequence;
+var
+  SavedCurrent: TLandrixXmlXPathSequence;
+  SavedDepth, SavedNode: Integer;
+  SavedRule: TXsltRule;
+  SavedNext: TXsltInstr;
+  SavedTemporary, SavedInFunction, SavedNoNamespaces, SavedBreak: Boolean;
+  SavedFailure, Text: string;
+  T: TLandrixXmlXPathTree;
+  R: TTreeReceiver;
+begin
+  SavedRule := FRule;
+  SavedCurrent := FCurrent;
+  SavedTemporary := FTemporary;
+  SavedInFunction := FInFunction;
+  SavedNoNamespaces := FNoNamespaces;
+  SavedBreak := FBreak;
+  SavedNext := FNext;
+  SavedDepth := FTemplateDepth;
+  SavedNode := FEvaluator.CurrentNode;
+  SavedFailure := FEvaluator.SlotFailure;
+  FMessageError := '';
+  try
+    Result := ContentDocument(Instr, Focus, Mode);
+    Exit;
+  except
+    on E: ELandrixXmlError do
+    begin
+      if (E.Code = xecLimit) or (E.Code = xecUnsupported) or
+        (FMessageError <> '') and (Copy(E.Message, 1, Length(FMessageError)) = FMessageError) then
+        raise;
+      { a map or function in the content of an element: an error of the
+        stylesheet (Saxon reports it when it compiles) }
+      if (E is ELandrixXmlXPathError) and (ELandrixXmlXPathError(E).XPathCode = 'XTDE0450') then
+        raise;
+      Text := E.Message;
+    end;
+  end;
+  { the state the content left behind, as in DoTry }
+  FRule := SavedRule;
+  FCurrent := SavedCurrent;
+  FTemporary := SavedTemporary;
+  FInFunction := SavedInFunction;
+  FNoNamespaces := SavedNoNamespaces;
+  FBreak := SavedBreak;
+  FNext := SavedNext;
+  FTemplateDepth := SavedDepth;
+  FEvaluator.CurrentNode := SavedNode;
+  FEvaluator.SlotFailure := SavedFailure;
+  FArgumentsConverted := False;
+  FCopyRaw := nil;
+  T := TLandrixXmlXPathTree.Create;
+  try
+    T.BeginBuild(True);
+    R := TTreeReceiver.Create(Self, T, True);
+    try
+      R.Characters(LandrixXmlStringToUtf8('the content of xsl:message failed: ' + Text));
+      R.Finish;
+    finally
+      R.Free;
+    end;
+  except
+    T.Free;
+    raise;
+  end;
+  Result := LandrixXmlXPathNodeItem(AddTree(T));
+end;
+
 procedure TRun.DoMessage(Instr: TXsltInstr; const Focus: TLandrixXmlXPathFocus; Mode: TXsltMode);
 var
   Text, Terminate, Name, Code, Uri: TLandrixXmlUtf8;
@@ -10622,7 +10804,7 @@ begin
     if (Terminate <> 'yes') and (Terminate <> 'no') then
       Fail(Instr, 'XTDE0030', 'xsl:message: terminate must be yes or no');
   end;
-  Doc := ContentDocument(Instr, Focus, Mode);
+  Doc := MessageDocument(Instr, Focus, Mode);
   Text := FEvaluator.ItemString(Doc.Items[0]);
   FSettings.Messages.Add(TLandrixXmlXsltMessage.Create(Text, Terminate = 'yes', Instr.Module, Instr.Line,
     Instr.Column));
@@ -11001,10 +11183,23 @@ begin
   if Ev.ContextItem <> nil then
   begin
     S := Eval(Instr, Ev.ContextItem, Focus);
-    if S.Count > 1 then
-      Fail(Instr, 'XTTE3210', 'xsl:evaluate: context-item gives ' + IntToStr(S.Count) + ' items');
     if S.Count = 1 then
-      Target := ItemFocus(S.Items[0], 1, 1);
+      Target := ItemFocus(S.Items[0], 1, 1)
+    else if FC.Xslt40 then
+    begin
+      { any sequence is the context value (XSLT 4.0 10.5.2); an empty one is
+        told from an absent one by its array }
+      Target.Item := S;
+      if S.Count = 0 then
+      begin
+        Target.Item := LandrixXmlXPathEmpty;
+        SetLength(Target.Item.Items, 1);
+      end;
+      Target.Position := 1;
+      Target.Size := 1;
+    end
+    else if S.Count > 1 then
+      Fail(Instr, 'XTTE3210', 'xsl:evaluate: context-item gives ' + IntToStr(S.Count) + ' items');
   end;
   { the variables: the xsl:with-param children (Clark names), then the
     entries of the with-params map }
@@ -11518,13 +11713,13 @@ var
   Numbers: TLandrixXmlUtf8Array;
   S: TLandrixXmlXPathSequence;
   T: TLandrixXmlXPathTree;
-  Node, Top, B, I, A, C, K: Integer;
+  Node, Top, B, I, A, C, K, Name: Integer;
   GroupSep, V: TLandrixXmlUtf8;
   GroupSize: Integer;
   Big: Int64;
   Chain: array of Integer;
   Starts: TLandrixXmlXPathIntArray;
-  Ordinal, Alphabetic, FromFound, IsNamespace, Keep: Boolean;
+  Ordinal, Alphabetic, FromFound, IsNamespace, Keep, NameMatches: Boolean;
 
   procedure AddText(const N: TLandrixXmlUtf8);
   begin
@@ -11608,6 +11803,90 @@ var
     FNumberKept[Slot].Value := Value;
   end;
 
+  { whether the instruction counts nothing but elements by their names
+    (see IsKept) for the node X }
+  function CountsNames(X: Integer): Boolean;
+  begin
+    Result := Instr.CountPlain or (Length(Instr.CountPatterns) = 0) and (T.Kind[X] = xnkElement);
+  end;
+
+  { whether the node K is counted where CountsNames; LastName and
+    LastMatches: the name looked at last (-1 for none) and its result }
+  function CountedName(K: Integer; var LastName: Integer; var LastMatches: Boolean): Boolean;
+  begin
+    if T.Kind[K] <> xnkElement then
+      Result := False
+    else if T.Parent[K] < 0 then
+      Result := NumberMatches(Instr, True, K + B, Node)
+    else
+    begin
+      if T.ExpandedName[K] <> LastName then
+      begin
+        LastMatches := NumberMatches(Instr, True, K + B, Node);
+        LastName := T.ExpandedName[K];
+      end;
+      Result := LastMatches;
+    end;
+  end;
+
+  { level="any" for the node X (CountsNames) from the index of the
+    instruction, -1 without one. It is made when a node comes that is
+    before the last one: counting from the start each time would take
+    quadratic time for a sorted list }
+  function IndexedNumber(X: Integer): Integer;
+  var
+    I, K, Name, LastName, Lo, Hi, Mid: Integer;
+    LastMatches, Before: Boolean;
+  begin
+    Result := -1;
+    Name := -1;
+    if not Instr.CountPlain then
+      Name := T.ExpandedName[X];
+    K := -1;
+    for I := 0 to High(FNumberIndexes) do
+      if (FNumberIndexes[I].Instr = Instr) and (FNumberIndexes[I].Tree = T) and (FNumberIndexes[I].Name = Name) then
+        K := I;
+    if K < 0 then
+    begin
+      Before := False;
+      for I := 0 to High(FNumberKept) do
+        if IsKept(I, NumberAnyLevel, X) and (FNumberKept[I].Last > X) then
+          Before := True;
+      if not Before then
+        Exit;
+      K := FNumberIndexNext;
+      FNumberIndexNext := (K + 1) mod Length(FNumberIndexes);
+      FNumberIndexes[K].Instr := nil;
+      FNumberIndexes[K].Tree := T;
+      FNumberIndexes[K].Name := Name;
+      FNumberIndexes[K].Nodes := nil;
+      FNumberIndexes[K].Count := 0;
+      LastName := -1;
+      LastMatches := False;
+      for I := 0 to T.Count - 1 do
+        if CountedName(I, LastName, LastMatches) then
+        begin
+          if FNumberIndexes[K].Count = Length(FNumberIndexes[K].Nodes) then
+            SetLength(FNumberIndexes[K].Nodes, 2 * FNumberIndexes[K].Count + 16);
+          FNumberIndexes[K].Nodes[FNumberIndexes[K].Count] := I;
+          Inc(FNumberIndexes[K].Count);
+        end;
+      FNumberIndexes[K].Instr := Instr;
+    end;
+    { how many of them are not after X }
+    Lo := 0;
+    Hi := FNumberIndexes[K].Count;
+    while Lo < Hi do
+    begin
+      Mid := (Lo + Hi) div 2;
+      if FNumberIndexes[K].Nodes[Mid] <= X then
+        Lo := Mid + 1
+      else
+        Hi := Mid;
+    end;
+    Result := Lo;
+  end;
+
   { the parent of the node X, -1 if it has none }
   function ParentNumber(X: Integer): Integer;
   begin
@@ -11667,6 +11946,101 @@ var
     KeepNumber(P, N - B, Result);
   end;
 
+  { XSLT 4.0: whether the selected node is a JNode; S: what select gives, or
+    the context item if that is no node }
+  function JNodeSelected: Boolean;
+  begin
+    if Instr.Select <> nil then
+      S := Eval(Instr, Instr.Select, Focus)
+    else
+      S := Focus.Item;
+    Result := (S.Count = 1) and (S.Items[0].Kind = xikJNode);
+  end;
+
+  function Selected(var Expr: TLandrixXmlXPathExpression; const Text: string;
+    const It: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+  var
+    Context: TLandrixXmlXPathStaticContext;
+  begin
+    if Expr = nil then
+    begin
+      Context := TLandrixXmlXPathStaticContext.Create;
+      try
+        Context.Profile := xppXPath40;
+        Expr := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Text), Context);
+      finally
+        Context.Free;
+      end;
+    end;
+    Result := FEvaluator.EvaluateInFocus(Expr, ItemFocus(It, 1, 1));
+  end;
+
+  { whether the JNode It matches count or from; without count every JNode
+    does, as they are of one kind and have no name }
+  function JNodeMatches(Count: Boolean; const It: TLandrixXmlXPathItem): Boolean;
+  var
+    K: Integer;
+  begin
+    Result := Count and (Length(Instr.CountPatterns) = 0);
+    FEvaluator.CurrentNode := -1;
+    FCurrent := SingleItem(It);
+    if Count then
+    begin
+      for K := 0 to Integer(Length(Instr.CountPatterns)) - 1 do
+        Result := Result or FocusMatches(Instr.CountPatterns[K], ItemFocus(It, 1, 1),
+          Instr.CountRelative[K]);
+    end
+    else
+      for K := 0 to Integer(Length(Instr.FromPatterns)) - 1 do
+        Result := Result or FocusMatches(Instr.FromPatterns[K], ItemFocus(It, 1, 1),
+          Instr.FromRelative[K]);
+  end;
+
+  { the numbers of the JNode S (XSLT 4.0 12.3) }
+  procedure NumberJNode;
+  var
+    Nodes, Before: TLandrixXmlXPathSequence;
+    Found: array of Integer;
+    L, M, Value: Integer;
+  begin
+    Found := nil;
+    if Instr.NumberLevel <= 1 then
+    begin
+      Nodes := Selected(FJNodeAncestors, 'ancestor-or-self::node()', S.Items[0]);
+      for L := Nodes.Count - 1 downto 0 do
+      begin
+        if JNodeMatches(True, Nodes.Items[L]) then
+        begin
+          Before := Selected(FJNodeSiblings, 'preceding-sibling::node()', Nodes.Items[L]);
+          Value := 1;
+          for M := 0 to Before.Count - 1 do
+            if JNodeMatches(True, Before.Items[M]) then
+              Inc(Value);
+          SetLength(Found, Length(Found) + 1);
+          Found[High(Found)] := Value;
+          if Instr.NumberLevel = 0 then
+            Break;
+        end;
+        if JNodeMatches(False, Nodes.Items[L]) then
+          Break;
+      end;
+      for L := Integer(High(Found)) downto 0 do
+        Add(Found[L]);
+      Exit;
+    end;
+    Nodes := Selected(FJNodeBefore, 'preceding::node() | ancestor-or-self::node()', S.Items[0]);
+    Value := 0;
+    for L := 0 to Nodes.Count - 1 do
+    begin
+      if JNodeMatches(False, Nodes.Items[L]) then
+        Value := 0;
+      if JNodeMatches(True, Nodes.Items[L]) then
+        Inc(Value);
+    end;
+    if Value > 0 then
+      Add(Value);
+  end;
+
 begin
   Numbers := nil;
   Chain := nil;
@@ -11676,7 +12050,15 @@ begin
     any ordinal value but the empty string is an ordinal. }
   if (Instr.NumberLang <> nil) and not XPathIsLanguage(Trim8(EvalAvt(Instr, Instr.NumberLang, Focus))) then
     Fail(Instr, 'XTDE0030', 'xsl:number: lang must be a language code');
-  Ordinal := (Instr.NumberOrdinal <> nil) and (EvalAvt(Instr, Instr.NumberOrdinal, Focus) <> '');
+  Ordinal := False;
+  if Instr.NumberOrdinal <> nil then
+  begin
+    V := EvalAvt(Instr, Instr.NumberOrdinal, Focus);
+    { XSLT 4.0 12.4: no, false and 0 are cardinal numbers }
+    if FC.Xslt40 then
+      V := Trim8(V);
+    Ordinal := (V <> '') and not (FC.Xslt40 and ((V = 'no') or (V = 'false') or (V = '0')));
+  end;
   Alphabetic := False;
   if Instr.LetterValue <> nil then
   begin
@@ -11685,7 +12067,9 @@ begin
       Fail(Instr, 'XTDE0030', 'xsl:number: letter-value must be alphabetic or traditional');
     Alphabetic := V = 'alphabetic';
   end;
-  if Instr.NumberValue <> nil then
+  if FC.Xslt40 and (Instr.NumberValue = nil) and JNodeSelected then
+    NumberJNode
+  else if Instr.NumberValue <> nil then
   begin
     { atomized first: an array gives its members }
     S := FEvaluator.DataOf(Eval(Instr, Instr.NumberValue, Focus));
@@ -11714,7 +12098,9 @@ begin
   begin
     if Instr.Select <> nil then
     begin
-      S := Eval(Instr, Instr.Select, Focus);
+      { XSLT 4.0: evaluated by JNodeSelected }
+      if not FC.Xslt40 then
+        S := Eval(Instr, Instr.Select, Focus);
       if (S.Count <> 1) or (S.Items[0].Kind <> xikNode) then
         Fail(Instr, 'XTTE1000', 'xsl:number: select must give one node');
       Node := S.Items[0].Node;
@@ -11789,6 +12175,21 @@ begin
         begin
           C := FNumberKept[I].Value;
           A := FNumberKept[I].Last + 1;
+        end;
+        if Keep and CountsNames(Node - B) then
+        begin
+          I := IndexedNumber(Node - B);
+          if I >= 0 then
+            C := I
+          else
+          begin
+            Name := -1;
+            NameMatches := False;
+            for K := A to Top - B do
+              if CountedName(K, Name, NameMatches) then
+                Inc(C);
+          end;
+          A := Top - B + 1;
         end;
         for K := A to Top - B do
         begin
@@ -12147,18 +12548,23 @@ begin
       FEvaluator.NumberFormat40(Options.Items[0], Own, 'format-number()');
     end;
     { a double in a picture with percent or per mille: multiplied as a
-      double (Saxon: 0.545 is 55%) }
+      double (Saxon: 0.545 is 55%), a float as a float (0.165 is 16%) }
     Scaled := False;
-    if (Args[0].Count > 0) and (It.Kind = xikDouble) then
+    if (Args[0].Count > 0) and (Args[0].Items[0].Kind = xikFloat) then
+      It := Args[0].Items[0];
+    if (Args[0].Count > 0) and (It.Kind in [xikDouble, xikFloat]) then
     begin
       Scale := XPathPictureScale(Picture, DecFormat,
         (Value <> '') and (Value[1] = '-'));
       if Scale > 1 then
       begin
         if Scale = 100 then
-          Value := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FTimes100Expr, ItemFocus(It, 1, 1)).Items[0])
+          It := FEvaluator.EvaluateInFocus(FTimes100Expr, ItemFocus(It, 1, 1)).Items[0]
         else
-          Value := FEvaluator.ItemString(FEvaluator.EvaluateInFocus(FTimes1000Expr, ItemFocus(It, 1, 1)).Items[0]);
+          It := FEvaluator.EvaluateInFocus(FTimes1000Expr, ItemFocus(It, 1, 1)).Items[0];
+        if It.Kind = xikFloat then
+          It := FEvaluator.EvaluateInFocus(FDoubleExpr, ItemFocus(It, 1, 1)).Items[0];
+        Value := FEvaluator.ItemString(It);
         Scaled := True;
       end;
     end;
@@ -13007,7 +13413,7 @@ var
 
   procedure Visit(Node: Integer; Post: Boolean);
   var
-    R, P: Integer;
+    R, P, Seen: Integer;
     Rule: TXsltAccumulatorRule;
     Matched: Boolean;
   begin
@@ -13031,13 +13437,25 @@ var
           end;
         if not Matched then
           Continue;
+        Seen := Node + B;
+        if Rule.Capture and (T.Kind[Node] = xnkElement) then
+        begin
+          { a snapshot without the accumulator values (XSLT 4.0 19.9) }
+          FPlainSnapshot := True;
+          try
+            Seen := SnapshotNode(Seen, '');
+          finally
+            FPlainSnapshot := False;
+          end;
+          FEvaluator.CurrentNode := Seen;
+        end;
         FEvaluator.PushFrame(A.FrameSize);
         try
           FEvaluator.BindOwnValue(A.ValueSlot, Value);
           if Rule.Select <> nil then
-            Value := FEvaluator.EvaluateInFocus(Rule.Select, NodeFocus(Node + B, 1, 1))
+            Value := FEvaluator.EvaluateInFocus(Rule.Select, NodeFocus(Seen, 1, 1))
           else if Rule.Body.Count > 0 then
-            Value := TemporarySequence(Rule.Body, NodeFocus(Node + B, 1, 1), BodyMode(Rule.Body))
+            Value := TemporarySequence(Rule.Body, NodeFocus(Seen, 1, 1), BodyMode(Rule.Body))
           else
             Value := LandrixXmlXPathEmpty;
         finally

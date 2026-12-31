@@ -322,6 +322,17 @@ begin
     end;
 end;
 
+{ whether Path starts with a drive and a delimiter (Windows) }
+function DriveRooted(const Path: string): Boolean;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := (Length(Path) > 2) and (Path[2] = ':') and (Path[3] = '\') and
+    ((Path[1] >= 'A') and (Path[1] <= 'Z') or (Path[1] >= 'a') and (Path[1] <= 'z'));
+  {$ELSE}
+  Result := (Path = '') and False;
+  {$ENDIF}
+end;
+
 function TLandrixXmlXsdResolver.Resolve(const BaseFile: string;
   const Location, NamespaceUri: TLandrixXmlUtf8; IsImport: Boolean): string;
 var
@@ -358,8 +369,8 @@ begin
   for I := 1 to Length(Path) do
     if (Path[I] = '/') or (Path[I] = '\') then
       Path[I] := PathDelim;
-  { an absolute path ("/x.xsd") is not relative to the including file }
-  if Path[1] = PathDelim then
+  { an absolute path ("/x.xsd", "D:/x.xsd") is not relative to the including file }
+  if (Path[1] = PathDelim) or DriveRooted(Path) then
     Path := ExpandFileName(Path)
   else
     Path := ExpandFileName(ExtractFilePath(BaseFile) + Path);
@@ -928,7 +939,8 @@ begin
 end;
 
 { the document in memory or the file a resolver returned, or '' when there
-  is none (a catalog entry may name a missing file) }
+  is none (a catalog entry may name a missing file). The full path: one
+  file is one document, whatever names it }
 function TLoader.Existing(const FileName: string): string;
 var
   Memory: TLandrixXmlMemoryFile;
@@ -939,7 +951,9 @@ begin
   Memory := FResolver.FMemory.Find(FileName);
   if Memory <> nil then
     Result := Memory.Name
-  else if not FileExists(Result) then
+  else if FileExists(Result) then
+    Result := ExpandFileName(Result)
+  else
     Result := '';
 end;
 
@@ -1017,7 +1031,9 @@ begin
     on E: ELandrixXmlError do
     begin
       Result.Free;
-      raise ELandrixXmlError.CreateCode(E.Code, 'XML Schema document ' + FileName + ': ' + E.Message);
+      { its position stays }
+      E.Message := 'XML Schema document ' + FileName + ': ' + E.Message;
+      raise;
     end;
     on E: Exception do
     begin
@@ -1082,7 +1098,12 @@ begin
   Dom := LoadDom(FileName);
   Root := Dom.Root;
   if not IsXs(Root, 'schema') then
+  begin
+    if Including = nil then
+      raise ELandrixXmlXsdSchemaError.CreateSchema('', 'XML Schema: ' + FileName + ' is not an XML Schema document',
+        FileName, Root.Line, Root.Column);
     Fail(Including, Node, FileName + ' is not an XML Schema document');
+  end;
   CheckSchemaDocument(FileName, Root);
   HasTns := AttrTrimmed(Root, 'targetNamespace', Tns);
   { Xerces deviation, not in the test suite. targetNamespace="" (also

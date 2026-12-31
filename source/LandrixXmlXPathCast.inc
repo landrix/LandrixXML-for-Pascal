@@ -350,6 +350,17 @@ begin
   end;
 end;
 
+{ the order of two xs:integer values of 64 bits }
+function CompareInt64(const A, B: Int64): Integer;
+begin
+  if A < B then
+    Result := -1
+  else if A > B then
+    Result := 1
+  else
+    Result := 0;
+end;
+
 { Numbers compared in their common type: xs:double, else xs:float, else
   xs:decimal. }
 function CompareNumbers(const A, B: TLandrixXmlXPathItem): Integer;
@@ -358,6 +369,8 @@ begin
     Result := LandrixXmlDoubleCompare(ToDouble(A), ToDouble(B))
   else if (A.Kind = xikFloat) or (B.Kind = xikFloat) then
     Result := LandrixXmlDoubleCompare(ToFloat(A), ToFloat(B))
+  else if (A.Payload = nil) and (B.Payload = nil) then
+    Result := CompareInt64(A.Bits, B.Bits)
   else
     Result := LandrixXmlDecimalCompare(ItemDecimal(A), ItemDecimal(B));
   if Result = LandrixXmlDoubleUnordered then
@@ -375,6 +388,8 @@ begin
     { an xs:float is held as the xs:double of the same value }
     if A.Kind in [xikDouble, xikFloat] then
       Result := LandrixXmlDoubleCompare(ItemDouble(A), ItemDouble(B))
+    else if (A.Payload = nil) and (B.Payload = nil) then
+      Result := CompareInt64(A.Bits, B.Bits)
     else
       Result := LandrixXmlDecimalCompare(ItemDecimal(A), ItemDecimal(B));
   end
@@ -1245,6 +1260,21 @@ function GeneralCompare(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPa
   Xp20: Boolean; Tz: Integer; Expr: TLandrixXmlXPathCode): Boolean;
 var
   I, J: Integer;
+
+  { an untyped value and a list of numbers: every pair would convert it }
+  function UntypedBesideNumbers(const One, Many: TLandrixXmlXPathSequence): Boolean;
+  var
+    K: Integer;
+  begin
+    Result := (One.Count = 1) and (Many.Count > 1) and (One.Items[0].Kind = xikUntypedAtomic);
+    K := 0;
+    while Result and (K < Many.Count) do
+    begin
+      Result := IsNumeric(Many.Items[K].Kind);
+      Inc(K);
+    end;
+  end;
+
 begin
   if (Expr <> nil) and (Expr.Collation <> xclCodepoint) then
   begin
@@ -1254,6 +1284,16 @@ begin
   if (Expr <> nil) and (Expr.Profile = xppXPath40) then
   begin
     Result := GeneralCompare40(A, B, Op, Tz, Expr);
+    Exit;
+  end;
+  if UntypedBesideNumbers(A, B) then
+  begin
+    Result := GeneralCompare(SingleSeq(DoubleItem(ParseDouble(A.Items[0].Text, Xp20))), B, Op, Xp20, Tz, Expr);
+    Exit;
+  end;
+  if UntypedBesideNumbers(B, A) then
+  begin
+    Result := GeneralCompare(A, SingleSeq(DoubleItem(ParseDouble(B.Items[0].Text, Xp20))), Op, Xp20, Tz, Expr);
     Exit;
   end;
   for I := 0 to A.Count - 1 do

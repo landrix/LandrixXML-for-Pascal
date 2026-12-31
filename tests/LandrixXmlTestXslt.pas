@@ -134,7 +134,7 @@ begin
       if Text[I] = #10 then
       begin
         if Line <> '' then
-          Result.AddFile(DataFolder + LandrixXmlUtf8ToString(Line));
+          Result.AddPackageFile(DataFolder + LandrixXmlUtf8ToString(Line));
         Line := '';
       end
       else if Text[I] <> #13 then
@@ -966,6 +966,7 @@ var
   Sheet: TLandrixXmlXsltStylesheet;
   T: TLandrixXmlXsltTransformer;
   Source: TLandrixXmlXPathTree;
+  Code: string;
 begin
   Sheet := TLandrixXmlXsltStylesheet.Create;
   Source := TLandrixXmlXPathTree.Create;
@@ -975,12 +976,28 @@ begin
       '<xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">' +
       '<xsl:output omit-xml-declaration="yes"/>' +
       '<xsl:template match="/"><xsl:message select="/r/@id"/><xsl:message select="/r/@id, ''x''"/>' +
-      '<xsl:message><xsl:attribute name="q">v</xsl:attribute></xsl:message><ok/></xsl:template>' +
+      '<xsl:message><xsl:attribute name="q">v</xsl:attribute></xsl:message>' +
+      '<xsl:message select="number(''1''), error((), ''no value'')"/><ok/></xsl:template>' +
+      '<xsl:template name="stop"><xsl:message terminate="yes" select="error((), ''no value'')"/></xsl:template>' +
       '</xsl:stylesheet>'), U('urn:test'));
     Source.LoadFromUtf8(U('<r id="7"/>'));
     T := TLandrixXmlXsltTransformer.Create(Sheet);
     CheckEqualsUtf8(U('<ok/>'), T.TransformToUtf8(Source), 'the result');
-    CheckEquals(3, T.MessageCount, 'the messages');
+    CheckEquals(4, T.MessageCount, 'the messages');
+    { an error in the content is the message (XSLT 3.0 23.1) }
+    CheckEqualsUtf8(U('the content of xsl:message failed: FOER0000: no value'),
+      Copy(T.Messages[3].TextUtf8, 1, 53), 'an error in the content');
+    T.InitialTemplate := 'stop';
+    Code := '';
+    try
+      T.TransformToUtf8(Source);
+    except
+      on E: ELandrixXmlXsltError do
+        Code := E.XPathCode;
+    end;
+    CheckEqualsStr('XTMM9000', Code, 'an error in the content, terminate="yes"');
+    T.InitialTemplate := '';
+    T.TransformToUtf8(Source);
     CheckEqualsUtf8(U('7'), T.Messages[0].TextUtf8, 'an attribute');
     CheckEqualsUtf8(U('7x'), T.Messages[1].TextUtf8, 'an attribute and a string');
     CheckEqualsUtf8(U('v'), T.Messages[2].TextUtf8, 'an attribute made in the message');
@@ -3557,13 +3574,13 @@ begin
       begin
         Stream := TForwardStream.Create(U(Package) + Letter + U(Tail));
         try
-          Lib.AddStream(Stream, U('urn:p'));
+          Lib.AddPackageStream(Stream, U('urn:p'));
         finally
           Stream.Free;
         end;
       end
       else
-        Lib.AddUtf8(U('<?xml version="1.0" encoding="ISO-8859-1"?>' + Package) + Letter + U(Tail), U('urn:p'));
+        Lib.AddPackageUtf8(U('<?xml version="1.0" encoding="ISO-8859-1"?>' + Package) + Letter + U(Tail), U('urn:p'));
       Sheet.Packages := Lib;
       Sheet.LoadFromUtf8(U(Main), U('urn:main'));
       T := TLandrixXmlXsltTransformer.Create(Sheet);
@@ -3626,7 +3643,7 @@ const
     S := TLandrixXmlXsltStylesheet.Create;
     L := TLandrixXmlXsltPackageLibrary.Create;
     try
-      L.AddUtf8(U(Two), U('urn:two'));
+      L.AddPackageUtf8(U(Two), U('urn:two'));
       if WithLibrary then
         S.Packages := L;
       try
@@ -3646,7 +3663,7 @@ const
     Result := False;
     try
       if Text <> '' then
-        Lib.AddUtf8(U(Text), U('urn:x'))
+        Lib.AddPackageUtf8(U(Text), U('urn:x'))
       else
         Lib.SetStaticParameter(U('urn:p'), U(Version), U('{urn:p}s'), U('x'));
     except
@@ -3665,9 +3682,9 @@ begin
   Sheet := TLandrixXmlXsltStylesheet.Create;
   T := nil;
   try
-    Lib.AddUtf8(U(One), U('urn:one'));
-    Lib.AddUtf8(U(Three), U('urn:three'));
-    Lib.AddUtf8(U(Two), U('urn:two'));
+    Lib.AddPackageUtf8(U(One), U('urn:one'));
+    Lib.AddPackageUtf8(U(Three), U('urn:three'));
+    Lib.AddPackageUtf8(U(Two), U('urn:two'));
     CheckEquals(3, Lib.Count, 'Count');
     CheckEqualsUtf8(U('urn:p'), Lib.Names[2], 'Names');
     CheckEqualsUtf8(U('2.0'), Lib.Versions[2], 'Versions');
@@ -3756,9 +3773,9 @@ const
     S := TLandrixXmlXsltStylesheet.Create;
     T := nil;
     try
-      L.AddUtf8(U(Q), U('urn:q.xsl'));
-      L.AddUtf8(U(Q2), U('urn:q2.xsl'));
-      L.AddUtf8(U(R), U('urn:r.xsl'));
+      L.AddPackageUtf8(U(Q), U('urn:q.xsl'));
+      L.AddPackageUtf8(U(Q2), U('urn:q2.xsl'));
+      L.AddPackageUtf8(U(R), U('urn:r.xsl'));
       S.Packages := L;
       try
         S.LoadFromUtf8(U(Head + Decls + '<xsl:template name="main" visibility="public">' + Body +
@@ -3883,10 +3900,10 @@ const
     S := TLandrixXmlXsltStylesheet.Create;
     T := nil;
     try
-      L.AddUtf8(U(B), U('urn:b.xsl'));
-      L.AddUtf8(U(C), U('urn:c.xsl'));
-      L.AddUtf8(U(D), U('urn:d.xsl'));
-      L.AddUtf8(U(E), U('urn:e.xsl'));
+      L.AddPackageUtf8(U(B), U('urn:b.xsl'));
+      L.AddPackageUtf8(U(C), U('urn:c.xsl'));
+      L.AddPackageUtf8(U(D), U('urn:d.xsl'));
+      L.AddPackageUtf8(U(E), U('urn:e.xsl'));
       S.Packages := L;
       try
         S.LoadFromUtf8(U(Head + Decls + '<xsl:template name="main" visibility="public">' + Body +
@@ -4011,9 +4028,9 @@ var
     Source := TLandrixXmlXPathTree.Create;
     T := nil;
     try
-      L.AddUtf8(U(M), U('urn:m.xsl'));
-      L.AddUtf8(U(N), U('urn:n.xsl'));
-      L.AddUtf8(U(P), U('urn:p.xsl'));
+      L.AddPackageUtf8(U(M), U('urn:m.xsl'));
+      L.AddPackageUtf8(U(N), U('urn:n.xsl'));
+      L.AddPackageUtf8(U(P), U('urn:p.xsl'));
       S.Packages := L;
       try
         S.LoadFromUtf8(U(Head + Extra + Head2 + Decls + '<xsl:template name="main" visibility="public">' + Body +

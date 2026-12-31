@@ -553,10 +553,10 @@ begin
     Reader.LoadFromUtf8(Xml);
     Check(not V.ValidateReader(Reader), 'invalid');
     CheckEquals(8, V.ErrorCount, 'two errors per bad value');
-    CheckEqualsUtf8(U('/r/g[1]/bad[101]'), V.Errors[0].Path, 'first bad value');
-    CheckEqualsUtf8(U('/r/g[1]/bad[102]'), V.Errors[2].Path, 'second bad value');
-    CheckEqualsUtf8(U('/r/g[2]/bad[101]'), V.Errors[4].Path, 'next element');
-    CheckEqualsUtf8(U('/r/g[2]/bad[102]'), V.Errors[6].Path, 'next element, second value');
+    CheckEqualsUtf8(U('/r/g[1]/bad[101]'), V.Errors[0].PathUtf8, 'first bad value');
+    CheckEqualsUtf8(U('/r/g[1]/bad[102]'), V.Errors[2].PathUtf8, 'second bad value');
+    CheckEqualsUtf8(U('/r/g[2]/bad[101]'), V.Errors[4].PathUtf8, 'next element');
+    CheckEqualsUtf8(U('/r/g[2]/bad[102]'), V.Errors[6].PathUtf8, 'next element, second value');
   finally
     Reader.Free;
     V.Free;
@@ -602,8 +602,8 @@ begin
     Reader.LoadFromUtf8(Xml);
     Check(not V.ValidateReader(Reader), 'invalid');
     CheckEquals(4, V.ErrorCount, 'two errors per bad value');
-    CheckEqualsUtf8(U('/r/a[2]'), V.Errors[0].Path, 'path of the second a');
-    CheckEqualsUtf8(U('/r/a[4]'), V.Errors[2].Path, 'path of the fourth a');
+    CheckEqualsUtf8(U('/r/a[2]'), V.Errors[0].PathUtf8, 'path of the second a');
+    CheckEqualsUtf8(U('/r/a[4]'), V.Errors[2].PathUtf8, 'path of the fourth a');
     Check(V.Errors[0].SchemaLine > 0, 'schema line');
     { the loader keeps the expanded file name }
     CheckEqualsStr(ExpandFileName(FileName), V.Errors[0].SchemaFile, 'schema file');
@@ -1439,6 +1439,22 @@ begin
     S.Free;
   end;
 
+  { a schema that is not well-formed: the reader's position }
+  try
+    S := LandrixXmlXsdLoadSchemaFromUtf8(U('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">' +
+      #10'  <xs:element></xs:schema>'));
+    S.Free;
+    FailNotRaised('a schema that is not well-formed');
+  except
+    on E: ELandrixXmlError do
+    begin
+      CheckEquals(Ord(xecSyntax), Ord(E.Code), 'its code');
+      CheckEquals(2, E.Line, 'its line');
+      Check((E.Column > 1) and (E.Offset > 50), 'its column and offset');
+      Check(Pos('schema.xsd', E.Message) > 0, 'the file: ' + E.Message);
+    end;
+  end;
+
   R := TLandrixXmlXsdResolver.Create;
   Stream := TMemoryStream.Create;
   S := nil;
@@ -1594,6 +1610,39 @@ begin
     Check((S.FindElement('', 'memory') <> nil) and (S.FindElement('', 'disk') = nil), 'memory first in a file');
     S.Free;
     S := nil;
+    { a relative path of the catalog and the file itself: one document }
+    R.Free;
+    R := nil;
+    R := TLandrixXmlXsdResolver.Create;
+    WriteTestFile(FileName + '.main.xsd', XsdHead + '><xs:include schemaLocation="urn:part"/><xs:element name="m"/>' +
+      '</xs:schema>');
+    WriteTestFile(FileName, XsdHead + '><xs:include schemaLocation="urn:main"/><xs:element name="disk"/></xs:schema>');
+    Dir := IncludeTrailingPathDelimiter(GetCurrentDir);
+    R.AddLocation(U('urn:part'), ExtractRelativePath(Dir, ExpandFileName(FileName)));
+    R.AddLocation(U('urn:main'), ExtractRelativePath(Dir, ExpandFileName(FileName + '.main.xsd')));
+    S := LandrixXmlXsdLoadSchema(FileName + '.main.xsd', R);
+    CheckEquals(2, S.Files.Count, 'a circle through the catalog');
+    S.Free;
+    S := nil;
+    { an absolute path, on Windows with a drive }
+    WriteTestFile(FileName, XsdHead + '><xs:element name="disk"/></xs:schema>');
+    WriteTestFile(FileName + '.main.xsd', XsdHead + '><xs:include schemaLocation="' +
+      StringReplace(ExpandFileName(FileName), '\', '/', [rfReplaceAll]) + '"/></xs:schema>');
+    S := LandrixXmlXsdLoadSchema(FileName + '.main.xsd');
+    Check(S.FindElement('', 'disk') <> nil, 'an absolute path');
+    S.Free;
+    S := nil;
+    WriteTestFile(FileName + '.main.xsd', '<?xml version="1.0"?>'#10'<a/>');
+    try
+      S := LandrixXmlXsdLoadSchema(FileName + '.main.xsd');
+      FailNotRaised('a document that is no schema');
+    except
+      on E: ELandrixXmlXsdSchemaError do
+      begin
+        Check(Pos('.main.xsd', E.SchemaFile) > 0, 'its file');
+        CheckEquals(2, E.Line, 'its position');
+      end;
+    end;
     try
       S := LandrixXmlXsdLoadSchemaFromUtf8(U(XsdHead + '>' + #10 + '<xs:element nam="a"/></xs:schema>'), 'x/bad.xsd');
       FailNotRaised('a schema error');

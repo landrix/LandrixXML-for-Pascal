@@ -400,6 +400,75 @@ end;
 
 { --- querying with XPath ------------------------------------------------- }
 
+{ a value from outside: a variable, never part of the expression's text }
+procedure QueryWithVariable;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Expr: TLandrixXmlXPathExpression;
+  Evaluator: TLandrixXmlXPathEvaluator;
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Expr := nil;
+  Evaluator := nil;
+  try
+    Tree.LoadFromUtf8(LandrixXmlStringToUtf8(GoodOrder));
+    Context.AddNamespace('o', NsOrder);
+    Context.DeclareVariable('name');
+    Expr := TLandrixXmlXPathExpression.Create('sum(/o:Order/o:Item[o:Name = $name]/o:Qty)', Context);
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Evaluator.SetVariable(Context, 'name', 'Screws');
+    Expect(Evaluator.EvaluateString(Expr, 0) = '12.5', 'XPath variable');
+    Evaluator.SetVariable(Context, 'name', 'Nuts');
+    Expect(Evaluator.EvaluateString(Expr, 0) = '3', 'XPath variable, another value');
+  finally
+    Evaluator.Free;
+    Expr.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
+{ a document without the declaration of its prefix }
+procedure ReadUndeclaredPrefix;
+const
+  Bad = '<Invoice><cbc:ID>1</cbc:ID></Invoice>';
+var
+  Doc: TLandrixXmlDocument;
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Expr: TLandrixXmlXPathExpression;
+  Evaluator: TLandrixXmlXPathEvaluator;
+begin
+  Tree := nil;
+  Context := nil;
+  Expr := nil;
+  Evaluator := nil;
+  Doc := TLandrixXmlDocument.Create;
+  try
+    { the namespace is known }
+    Doc.AddFallbackNamespace('cbc', NsCbc);
+    Doc.LoadFromString(Bad);
+    Expect(Doc.Root.FirstChildElement.NamespaceUriUtf8 = NsCbc, 'fallback namespace');
+    { it is not: every prefix gets one }
+    Tree := TLandrixXmlXPathTree.Create;
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Tree.AutoDeclareNamespaces := True;
+    Tree.LoadFromUtf8(LandrixXmlStringToUtf8(Bad));
+    Context.AddNamespacesFrom(Tree);
+    Expr := TLandrixXmlXPathExpression.Create('/Invoice/cbc:ID', Context);
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Expect(Evaluator.EvaluateString(Expr, 0) = '1', 'prefixes declared by the library');
+  finally
+    Evaluator.Free;
+    Expr.Free;
+    Context.Free;
+    Tree.Free;
+    Doc.Free;
+  end;
+end;
+
 procedure QueryOrder;
 var
   Tree: TLandrixXmlXPathTree;
@@ -581,6 +650,8 @@ begin
   ValidateOrder;
   ValidateFromMemory;
   QueryOrder;
+  QueryWithVariable;
+  ReadUndeclaredPrefix;
   TransformOrder;
   SumOrder;
   HandleErrors;

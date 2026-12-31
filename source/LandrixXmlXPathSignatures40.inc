@@ -1008,7 +1008,9 @@ const
       Empty: ''),
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'options'; Default: '{}'; Focus: False;
+      SequenceType: '(element(Q{http://www.w3.org/2010/xslt-xquery-serialization}serialization-parameters) | map(*))?';
+      Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),

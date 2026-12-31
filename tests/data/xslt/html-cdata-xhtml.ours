@@ -1,0 +1,1 @@
+<!DOCTYPE HTML><html><body><script>a < b</script><p>a &lt; b</p><p xmlns="http://www.w3.org/1999/xhtml">c &lt; d</p><d:data xmlns:d="urn:d"><![CDATA[x < y ]]]]><![CDATA[> z]]></d:data><svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[a > b]]></style></svg></body></html>

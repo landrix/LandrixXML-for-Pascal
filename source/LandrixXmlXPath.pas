@@ -11,7 +11,7 @@
   XPath 3.0), predicates, every operator (also intersect,
   except, is, << and >>), for, some, every, if, instance of, treat as,
   cast as and castable as, kind tests with arguments, literals, variables
-  and function calls. The profile xppSaxon adds parts of XPath 3.0/3.1
+  and function calls. The profile xppXPath31 adds parts of XPath 3.0/3.1
   (let, the functions of 3.0/3.1 that Saxon runs; see the README). What
   is not supported is rejected with the XPath error code and the
   position, when the expression is compiled or, for some function
@@ -68,9 +68,8 @@ type
   public
     { AXPathCode as in XPathCode }
     constructor CreateXPath(const AXPathCode, Msg: string);
-    { with another error code (xecXslt) and a position (an instruction of
-      a stylesheet; for the XSLT units, not part of the documented API
-      yet) }
+    { with another error code (xecXslt) and a position (an instruction of a
+      stylesheet; internal) }
     constructor CreateXPathAt(ACode: TLandrixXmlErrorCode; const AXPathCode, Msg: string;
       ALine, AColumn: Integer);
     property XPathCode: string read FXPathCode;
@@ -180,9 +179,9 @@ type
     document-node(element(...)) and namespace-node(): the step's
     SequenceType, of the kind xtkChoice for the unions of XPath 4.0); the
     names or keys an expression gives (XPath 4.0: Children[0]) }
-  TLandrixXmlXPathNodeTest = (xntAnyNode, xntText, xntComment, xntProcessingInstruction,
-    xntDocumentNode, xntAnyElement, xntAnyAttribute, xntName, xntNamespaceWildcard, xntLocalWildcard,
-    xntAnyName, xntKindTest, xntDynamic);
+  TLandrixXmlXPathNodeTest = (xptAnyNode, xptText, xptComment, xptProcessingInstruction,
+    xptDocumentNode, xptAnyElement, xptAnyAttribute, xptName, xptNamespaceWildcard, xptLocalWildcard,
+    xptAnyName, xptKindTest, xptDynamic);
 
   { The type labels: the kind of an item (a node or an atomic value) and
     the atomic type of a cast, a constructor function or a parameter. The
@@ -195,13 +194,13 @@ type
     xikBase64Binary) and xikQName; xikAnyAtomic (abstract), xikNumeric
     (the union type xs:numeric of XPath 3.1: xs:double, xs:float and
     xs:decimal) and xikNone (no type) only label types. xikFunction is
-    a function item of XPath 3.0 (profile xppSaxon; a named function
+    a function item of XPath 3.0 (profile xppXPath31; a named function
     reference such as abs#1): neither a node nor an atomic value (see
     LandrixXmlXPathFunctionItemKinds); it has no string value and no
     effective boolean value. xikMap and xikArray are the maps and arrays
-    of XPath 3.1 (profile xppSaxon), function items too: a map has no
+    of XPath 3.1 (profile xppXPath31), function items too: a map has no
     typed value, an array's is that of its members. Of XML Schema 1.1
-    (profile xppSaxon): xikDateTimeStamp, a type derived from xs:dateTime;
+    (profile xppXPath31): xikDateTimeStamp, a type derived from xs:dateTime;
     xikError (xs:error, the type no value has) is the type of a cast or a
     sequence type (xs:error? holds for the empty sequence); the list types
     xikNMTOKENS, xikIDREFS and xikENTITIES only label the type of a cast
@@ -301,22 +300,22 @@ type
     Parts: ILandrixXmlXPathTypeParts;
   end;
 
-  { How the value of a user function depends on the dynamic context
-    beyond its arguments (for the XSLT units, not part of the documented
-    API yet): xffFocus on the context item, position or size, xffVolatile
-    on anything else (current-group(), a counter). The evaluator keeps no
-    value of a call that depends on them. Two flags say which lookup finds
-    a function: xffNoLookup, static calls and named function references
+  { How the value of a user function depends on the dynamic context beyond its
+    arguments (internal): xffFocus on the context item, position or size,
+    xffVolatile on anything else (current-group(), a counter). The evaluator
+    keeps no value of a call that depends on them. Two flags say which lookup
+    finds a function: xffNoLookup, static calls and named function references
     only (fn:function-lookup does not find it); xffLookupOnly,
-    fn:function-lookup only (FindFunction does not find it). A function
-    with one of them may share its name with another one. xffStable
-    beside xffVolatile: the function only reads the dynamic context (the
-    current item of XSLT), so while one expression is being evaluated
-    every call at the same place gives the same value; the evaluator
-    keeps a value of it only within one step or predicate. }
+    fn:function-lookup only (FindFunction does not find it). A function with
+    one of them may share its name with another one. xffStable beside
+    xffVolatile: the function only reads the dynamic context (the current item
+    of XSLT), so while one expression is being evaluated every call at the
+    same place gives the same value; the evaluator keeps a value of it only
+    within one step or predicate. }
   TLandrixXmlXPathFunctionFlag = (xffFocus, xffVolatile, xffNoLookup, xffLookupOnly, xffStable);
   TLandrixXmlXPathFunctionFlags = set of TLandrixXmlXPathFunctionFlag;
 
+  { internal: a node of the syntax tree of an expression }
   TLandrixXmlXPathAstNode = record
     Kind: TLandrixXmlXPathAstKind;
     Op: Integer;
@@ -341,7 +340,7 @@ type
     DoubleValue: TLandrixXmlDouble;
     AtomicType: TLandrixXmlXPathItemKind;
     AllowEmpty: Boolean;
-    { instance of, treat as; a step with the node test xntKindTest; of
+    { instance of, treat as; a step with the node test xptKindTest; of
       xppXPath40 also a cast to a type that is not one atomic type }
     SequenceType: TLandrixXmlXPathSequenceType;
     { the call of a user function: its flags in the static context; the
@@ -363,7 +362,7 @@ type
   end;
   TLandrixXmlXPathAstNodes = array of TLandrixXmlXPathAstNode;
 
-  { The built-in functions (XPath functions, XSLT's current(), and the
+  { Internal: the built-in functions (XPath functions, XSLT's current(), and the
     constructor functions of the xs: types). }
   TLandrixXmlXPathFunctionId = (
     xfnNot, xfnTrue, xfnFalse, xfnBoolean, xfnCount, xfnSum, xfnAvg, xfnMin, xfnMax,
@@ -488,22 +487,28 @@ type
   { The language an expression is compiled and evaluated for.
     xppXPath20: XPath 2.0 as specified (the function signatures, casting
     and argument rules of XPath 2.0 and XML Schema 1.0).
-    xppSaxon: Saxon HE 12 as the KoSIT validator runs XPath 2.0 rule sets
-    (it applies XPath 3.1 rules: round and string-join with other
-    arities, string-join on any atomic values, XML Schema 1.1 lexical
-    forms); where the README list "XSLT: the specification, not Saxon"
-    says so, it follows the specification instead.
+    xppXPath31: XPath 3.1 as Saxon HE 12 runs it, also for the XPath 2.0
+    rule sets of the KoSIT validator (XML Schema 1.1 lexical forms); where
+    the README list "XSLT: the specification, not Saxon" says so, it
+    follows the specification instead.
     xppXPath40: XPath 4.0 (the draft of 16 December 2026), experimental
-    and unfinished: what is not done yet behaves as in xppSaxon, and it
+    and unfinished: what is not done yet behaves as in xppXPath31, and it
     may change in every release. The README says what is done. }
-  TLandrixXmlXPathProfile = (xppXPath20, xppSaxon, xppXPath40);
+  TLandrixXmlXPathProfile = (xppXPath20, xppXPath31, xppXPath40);
   TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
 
+const
+  { the name of xppXPath31 before 1.0 }
+  xppSaxon = xppXPath31;
+
+type
   { The collations strings are compared by: their code points; the same
     with the ASCII letters a to z taken for A to Z
     (html-ascii-case-insensitive, not in xppXPath20); the code points of
-    their fn:lower-case (unicode-case-insensitive, xppXPath40 only) }
-  TLandrixXmlXPathCollation = (xclCodepoint, xclHtmlAscii, xclUnicode);
+    their fn:lower-case (unicode-case-insensitive, xppXPath40 only);
+    xclHtmlAsciiLower: html-ascii-case-insensitive in xppXPath40, which
+    takes A to Z for a to z }
+  TLandrixXmlXPathCollation = (xclCodepoint, xclHtmlAscii, xclUnicode, xclHtmlAsciiLower);
 
   { The properties of a form of a built-in function (F&O 3.1 section
     1.7.4) beyond the defaults (deterministic, context-independent,
@@ -515,7 +520,7 @@ type
   { A parameter of a form of a built-in function: its name (ASCII; the
     catalog's Greek theta of math:sin, cos and tan is "theta"), its
     declared type as XPath 3.1 writes it ("xs:string?", "function(item())
-    as xs:anyAtomicType*"; read it in profile xppSaxon, also for a form of
+    as xs:anyAtomicType*"; read it in profile xppXPath31, also for a form of
     xppXPath20; a form of xppXPath40 alone is written as XPath 4.0 writes
     it, "(xs:string | xs:integer)": read it in that profile), and whether the form with one parameter less (in the
     same profiles) takes the context item in its place. }
@@ -540,8 +545,8 @@ type
     Properties: TLandrixXmlXPathFunctionProperties;
   end;
 
-  { Undocumented, for the XSLT units: the named item types of a static
-    context (XPath 4.0 section 2.2.1), xsl:item-type and xsl:record-type }
+  { Internal, for the XSLT units: the named item types of a static context
+    (XPath 4.0 section 2.2.1), xsl:item-type and xsl:record-type }
   TLandrixXmlXPathTypeLookup = class
   public
     { T the type of this name, with its occurrence; False if there is none }
@@ -549,8 +554,8 @@ type
       out T: TLandrixXmlXPathSequenceType): Boolean; virtual; abstract;
   end;
 
-  { Undocumented, for the evaluator and the XSLT units: a labeled record
-    type (XPath 4.0 section 3.2.10.2) a host language declares }
+  { Internal, for the evaluator and the XSLT units: a labeled record type
+    (XPath 4.0 section 3.2.10.2) a host language declares }
   TLandrixXmlXPathRecordDef = class
   public
     { never the same in a process, beyond the numbers of the types of the
@@ -623,6 +628,9 @@ type
       again gives the existing slot. }
     function DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
     function FindVariable(const NamespaceUri, LocalName: TLandrixXmlUtf8): Integer;
+    { the slot DeclareVariable gave the variable Name (written as there),
+      -1 if it is not declared }
+    function VariableSlot(const Name: TLandrixXmlUtf8): Integer;
     { returns the function's index }
     function DeclareFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer): Integer;
     function FindFunction(const NamespaceUri, LocalName: TLandrixXmlUtf8; Arity: Integer): Integer;
@@ -635,7 +643,7 @@ type
       flags they were compiled with }
     procedure SetFunctionFlags(Index: Integer; Flags: TLandrixXmlXPathFunctionFlags);
     { the parameters of the declared function Index, as many as its arity
-      (for the XSLT units, not part of the documented API) }
+      (internal) }
     procedure SetFunctionParams(Index: Integer; const Params: TLandrixXmlXPathUserParams);
     { the declared function a static call with Count arguments, by
       position or by keyword, is for: one whose parameters are known and
@@ -658,19 +666,17 @@ type
       Every expression keeps the mode it was compiled with; the argument
       conversion of a user function follows the caller's mode. }
     property XPath10Compatible: Boolean read FXPath10Compatible write FXPath10Compatible;
-    { '' (the default): a call of a function that is not known, or not
-      with this number of arguments, is the static error XPST0017.
-      Otherwise such a call compiles, and evaluating it raises the W3C
-      error code given here without evaluating the arguments (XTDE1425 of
-      XSLT's backwards compatible processing; for the XSLT units, not
-      part of the documented API). A named function reference stays
+    { '' (the default): a call of a function that is not known, or not with
+      this number of arguments, is the static error XPST0017. Otherwise such a
+      call compiles, and evaluating it raises the W3C error code given here
+      without evaluating the arguments (XTDE1425 of XSLT's backwards
+      compatible processing; internal). A named function reference stays
       XPST0017. }
     property UnknownCallCode: TLandrixXmlUtf8 read FUnknownCallCode write FUnknownCallCode;
-    { The slot of a declared variable (-1, the default: none) whose value
-      the body of an inline function reads when it is called, not when the
+    { The slot of a declared variable (-1, the default: none) whose value the
+      body of an inline function reads when it is called, not when the
       function item is made: a global variable of XSLT 4.0 in its own
-      declaration, which may be a recursive function (for the XSLT units,
-      not part of the documented API). }
+      declaration, which may be a recursive function (internal). }
     property LateVariable: Integer read FLateVariable write FLateVariable;
     { The default element/type namespace ('' unless set): the namespace
       of an unprefixed name in an element name test (not on the attribute
@@ -695,16 +701,15 @@ type
       raises FOCH0002 for a collation LandrixXmlXPathCollationKnown does
       not know. }
     property DefaultCollation: TLandrixXmlUtf8 read FDefaultCollation write FDefaultCollation;
-    { for the XSLT units, not part of the documented API: the named item
-      types of xppXPath40 besides those of the library (nil: none; not
-      owned) }
+    { internal: the named item types of xppXPath40 besides those of the
+      library (nil: none; not owned) }
     property NamedTypes: TLandrixXmlXPathTypeLookup read FNamedTypes write FNamedTypes;
   end;
 
-  { Undocumented, for the evaluator: the compiled form of an expression,
-    immutable and reference counted (hold it through an IInterface), so
-    that it can outlive the TLandrixXmlXPathExpression it was compiled
-    for (function items keep it). }
+  { Internal, for the evaluator: the compiled form of an expression, immutable
+    and reference counted (hold it through an IInterface), so that it can
+    outlive the TLandrixXmlXPathExpression it was compiled for (function items
+    keep it). }
   TLandrixXmlXPathCode = class(TInterfacedObject)
   private
     FText: TLandrixXmlUtf8;
@@ -760,7 +765,7 @@ type
     property Text: TLandrixXmlUtf8 read FText;
     property Root: Integer read FRoot;
     property Nodes[Index: Integer]: TLandrixXmlXPathAstNode read GetNode;
-    { all nodes, for the evaluator (do not change them) }
+    { internal: all nodes, for the evaluator (do not change them) }
     property NodeArray: TLandrixXmlXPathAstNodes read FNodes;
     property NodeCount: Integer read GetNodeCount;
     { the number of variable slots: the static context's variables, then
@@ -814,13 +819,14 @@ type
       ELandrixXmlXPathError. }
     constructor Create(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
     function LookupNamespace(const Prefix: TLandrixXmlUtf8; out NamespaceUri: TLandrixXmlUtf8): Boolean;
-    { undocumented: the compiled form (lives as long as the expression or
-      longer while something holds it) }
+    { internal: the compiled form (lives as long as the expression or longer
+      while something holds it) }
     property Code: TLandrixXmlXPathCode read FCode;
-    { undocumented: what the host language keeps with the expression, not
-      owned (the XSLT units: the TXsltItemPattern of a pattern) }
+    { internal: what the host language keeps with the expression, not owned
+      (the XSLT units: the TXsltItemPattern of a pattern) }
     property HostObject: TObject read FHostObject write FHostObject;
     property Text: TLandrixXmlUtf8 read GetText;
+    { internal: the syntax tree }
     property Root: Integer read GetRoot;
     property Nodes[Index: Integer]: TLandrixXmlXPathAstNode read GetNode;
     property NodeArray: TLandrixXmlXPathAstNodes read GetNodeArray;
@@ -835,7 +841,7 @@ type
 
 const
   { the collations: the code point collation, and the one of XPath 3.1
-    (profiles xppSaxon and xppXPath40) that takes the ASCII letters a to
+    (profiles xppXPath31 and xppXPath40) that takes the ASCII letters a to
     z for A to Z }
   LandrixXmlXPathCodepointCollation = 'http://www.w3.org/2005/xpath-functions/collation/codepoint';
   LandrixXmlXPathHtmlAsciiCollation =
@@ -847,7 +853,7 @@ const
 
   { the URI of each collation }
   LandrixXmlXPathCollationUris: array[TLandrixXmlXPathCollation] of string = (LandrixXmlXPathCodepointCollation,
-    LandrixXmlXPathHtmlAsciiCollation, LandrixXmlXPathUnicodeCollation);
+    LandrixXmlXPathHtmlAsciiCollation, LandrixXmlXPathUnicodeCollation, LandrixXmlXPathHtmlAsciiCollation);
 
 { Whether Profile has the collation Uri (absolute), and which one it is
   (xclCodepoint if the result is False). }
@@ -889,28 +895,27 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
   have a default; the types are those of 4.0 too, but for the parameters
   and results whose new types are not supported yet (the options of
   functions of 3.1: those of 3.1). }
+{ internal, as the two functions after it }
 function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   Profile: TLandrixXmlXPathProfile; out Signature: TLandrixXmlXPathSignature): Boolean;
 
-{ Undocumented, for the evaluator: a number counted up under a lock, never
-  the same twice in a process (the serials of expressions and of user
-  function definitions). }
+{ Internal, for the evaluator: a number counted up under a lock, never the
+  same twice in a process (the serials of expressions and of user function
+  definitions). }
 function LandrixXmlXPathNextSerial: Int64;
-{ Undocumented, for the evaluator: the labeled record type Index (from 1;
-  False beyond the last) of XPath 4.0, its local name in the namespace fn
-  and its fields as a simple record type. }
+{ Internal, for the evaluator: the labeled record type Index (from 1; False
+  beyond the last) of XPath 4.0, its local name in the namespace fn and its
+  fields as a simple record type. }
 function LandrixXmlXPathRecordType(Index: Integer; out LocalName, Fields: string): Boolean;
-{ Undocumented, for the evaluator: whether the labeled record type A is B or
+{ Internal, for the evaluator: whether the labeled record type A is B or
   extends it }
 function LandrixXmlXPathRecordExtends(const A, B: TLandrixXmlXPathSequenceType): Boolean;
-{ Undocumented, for the evaluator: whether the labeled record types A and B
-  are of one hierarchy (one the base of the other, or both with a common
-  base) }
+{ Internal, for the evaluator: whether the labeled record types A and B are of
+  one hierarchy (one the base of the other, or both with a common base) }
 function LandrixXmlXPathRecordRelated(const A, B: TLandrixXmlXPathSequenceType): Boolean;
-{ Undocumented, for the XSLT units: the simple record type with these
-  fields }
+{ Internal, for the XSLT units: the simple record type with these fields }
 function LandrixXmlXPathSimpleRecord(const Names: TLandrixXmlUtf8Array;
   const Types: array of TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequenceType;
 
@@ -927,7 +932,8 @@ function LandrixXmlXPathParseSequenceType(const Text: TLandrixXmlUtf8;
 function LandrixXmlXPathSequenceTypeName(const T: TLandrixXmlXPathSequenceType): string;
 
 { The number of parts of a function, map, array, choice or record type
-  (two for each field of a record; 0 for the wildcards function(*),
+  (two for each field of a record and up to two of a JNode test, the key
+  and the type of the value; 0 for the wildcards function(*),
   map(*), array(*) and record(*), for the name of a labeled record type
   and for the other kinds) and
   part I (0-based; see ILandrixXmlXPathTypeParts). }
@@ -1376,7 +1382,9 @@ function LandrixXmlXPathCollationKnown(const Uri: TLandrixXmlUtf8; Profile: TLan
   out Collation: TLandrixXmlXPathCollation): Boolean;
 begin
   Collation := xclCodepoint;
-  if (Profile <> xppXPath20) and (Uri = LandrixXmlXPathHtmlAsciiCollation) then
+  if (Profile = xppXPath40) and (Uri = LandrixXmlXPathHtmlAsciiCollation) then
+    Collation := xclHtmlAsciiLower
+  else if (Profile <> xppXPath20) and (Uri = LandrixXmlXPathHtmlAsciiCollation) then
     Collation := xclHtmlAscii
   else if (Profile = xppXPath40) and (Uri = LandrixXmlXPathUnicodeCollation) then
     Collation := xclUnicode;
@@ -1863,7 +1871,8 @@ function LookupTreeNamespace(const Prefixes, Uris: TLandrixXmlUtf8Array; DeriveM
 var
   I: Integer;
 begin
-  Result := DeriveMissing and (Prefix <> '') and (Prefix <> 'xmlns');
+  { "#...": a mark of the XPath units, no prefix }
+  Result := DeriveMissing and (Prefix <> '') and (Prefix <> 'xmlns') and (Prefix[1] <> '#');
   if not Result then
   begin
     NamespaceUri := '';
@@ -1952,21 +1961,26 @@ begin
     Result := (Result + 1) and Mask;
 end;
 
-function TLandrixXmlXPathStaticContext.DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
+{ the name of a variable as FVariables has it: an EQName as the lexer
+  reads it, the URI's white space collapsed }
+function VariableKey(const Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
 var
-  I, Size: Integer;
-  Key, Uri, Local: TLandrixXmlUtf8;
+  Uri, Local: TLandrixXmlUtf8;
 begin
-  { an EQName as the lexer reads it: the URI's white space collapsed }
-  Key := Name;
+  Result := Name;
   if SplitEQName(Name, Uri, Local) then
-    Key := TLandrixXmlUtf8('Q{') + CollapseSpace(Uri) + TLandrixXmlUtf8('}') + Local;
+    Result := TLandrixXmlUtf8('Q{') + CollapseSpace(Uri) + TLandrixXmlUtf8('}') + Local;
+end;
+
+function TLandrixXmlXPathStaticContext.VariableSlot(const Name: TLandrixXmlUtf8): Integer;
+var
+  I: Integer;
+  Key: TLandrixXmlUtf8;
+begin
+  Result := -1;
+  Key := VariableKey(Name);
   if FVariableTable <> nil then
-  begin
-    Result := FVariableTable[VariableEntry(Key)];
-    if Result >= 0 then
-      Exit;
-  end
+    Result := FVariableTable[VariableEntry(Key)]
   else
     for I := 0 to FVariableCount - 1 do
       if FVariables[I] = Key then
@@ -1974,6 +1988,17 @@ begin
         Result := I;
         Exit;
       end;
+end;
+
+function TLandrixXmlXPathStaticContext.DeclareVariable(const Name: TLandrixXmlUtf8): Integer;
+var
+  I, Size: Integer;
+  Key: TLandrixXmlUtf8;
+begin
+  Result := VariableSlot(Name);
+  if Result >= 0 then
+    Exit;
+  Key := VariableKey(Name);
   if FVariableCount = Integer(Length(FVariables)) then
     SetLength(FVariables, 2 * FVariableCount + 8);
   Result := FVariableCount;
@@ -3034,7 +3059,7 @@ begin
   FNodes[Result].Slots := nil;
   FNodes[Result].Slot := -1;
   FNodes[Result].Axis := xaxChild;
-  FNodes[Result].NodeTest := xntAnyNode;
+  FNodes[Result].NodeTest := xptAnyNode;
   FNodes[Result].NamespaceUri := '';
   FNodes[Result].LocalName := '';
   FNodes[Result].RootStart := False;
@@ -3129,6 +3154,7 @@ begin
   Own.FVariableTable := FContext.FVariableTable;
   Own.FFunctions := FContext.FFunctions;
   Own.FLateVariable := FContext.FLateVariable;
+  Own.FNamedTypes := FContext.FNamedTypes;
   if FOwnContext then
     FContext.Free;
   FContext := Own;
@@ -4697,7 +4723,8 @@ begin
         Next;
       end;
     xktDocument:
-      if IsName('element') then
+      { in XPath 4.0 "element" without "(" is a name }
+      if IsName('element') and ((FContext.Profile <> xppXPath40) or NextIsSymbol('(')) then
       begin
         T.ElementTest := True;
         Next;
@@ -4705,7 +4732,7 @@ begin
         ParseNameAndType(T, True);
         Expect(')');
       end
-      else if IsName('schema-element') then
+      else if IsName('schema-element') and ((FContext.Profile <> xppXPath40) or NextIsSymbol('(')) then
         ParseSchemaTest
       else if (FContext.Profile = xppXPath40) and not IsSymbol(')') then
       begin
@@ -5129,7 +5156,7 @@ function TParser.DescendantStep(Position: Integer): Integer;
 begin
   Result := NewNode(xakStep, Position);
   FNodes[Result].Axis := xaxDescendantOrSelf;
-  FNodes[Result].NodeTest := xntAnyNode;
+  FNodes[Result].NodeTest := xptAnyNode;
 end;
 
 { True if the current token can begin a step of a relative path. }
@@ -5383,7 +5410,7 @@ begin
   begin
     Step := NewNode(xakStep, FToken.Position);
     FNodes[Step].Axis := xaxParent;
-    FNodes[Step].NodeTest := xntAnyNode;
+    FNodes[Step].NodeTest := xptAnyNode;
     Next;
     ParsePredicates(Step);
     Result := ParsePostfix(Step, True);
@@ -5432,10 +5459,10 @@ begin
     FNodes[Step].Axis := xaxChild;
     if ParseNodeTest(Step) then
     begin
-      if (FNodes[Step].NodeTest = xntAnyAttribute) or ((FNodes[Step].NodeTest = xntKindTest) and
+      if (FNodes[Step].NodeTest = xptAnyAttribute) or ((FNodes[Step].NodeTest = xptKindTest) and
         (FNodes[Step].SequenceType.KindTest = xktAttribute)) then
         FNodes[Step].Axis := xaxAttribute
-      else if (FNodes[Step].NodeTest = xntKindTest) and (FNodes[Step].SequenceType.KindTest = xktNamespace) then
+      else if (FNodes[Step].NodeTest = xptKindTest) and (FNodes[Step].SequenceType.KindTest = xktNamespace) then
         FNodes[Step].Axis := xaxNamespace;
       ParsePredicates(Step);
       Result := ParsePostfix(Step, True);
@@ -5573,17 +5600,17 @@ begin
       if not ParseNodeTest(Other) then
         Error('a node test was expected', FToken.Position);
       case FNodes[Other].NodeTest of
-        xntAnyNode: Part.KindTest := xktAnyNode;
-        xntText: Part.KindTest := xktText;
-        xntComment: Part.KindTest := xktComment;
-        xntProcessingInstruction:
+        xptAnyNode: Part.KindTest := xktAnyNode;
+        xptText: Part.KindTest := xktText;
+        xptComment: Part.KindTest := xktComment;
+        xptProcessingInstruction:
           begin
             Part.KindTest := xktProcessingInstruction;
             Part.LocalName := FNodes[Other].LocalName;
           end;
-        xntDocumentNode: Part.KindTest := xktDocument;
-        xntAnyElement: Part.KindTest := xktElement;
-        xntAnyAttribute: Part.KindTest := xktAttribute;
+        xptDocumentNode: Part.KindTest := xktDocument;
+        xptAnyElement: Part.KindTest := xktElement;
+        xptAnyAttribute: Part.KindTest := xktAttribute;
       else
         Part := FNodes[Other].SequenceType;
       end;
@@ -5609,7 +5636,7 @@ begin
     AddAlternatives(Parts, Part);
   until not IsSymbol('|');
   Expect(')');
-  FNodes[Step].NodeTest := xntKindTest;
+  FNodes[Step].NodeTest := xptKindTest;
   FNodes[Step].SequenceType := Choice;
 end;
 
@@ -5632,7 +5659,7 @@ begin
   if IsSymbol('{') and (FContext.Profile = xppXPath40) then
   begin
     Next;
-    FNodes[Step].NodeTest := xntDynamic;
+    FNodes[Step].NodeTest := xptDynamic;
     if IsSymbol('}') then
       AddChild(Step, NewNode(xakEmpty, FToken.Position))
     else
@@ -5664,31 +5691,31 @@ begin
       else
         ParseKindTest(T);
       FNodes[Step].SequenceType := T;
-      FNodes[Step].NodeTest := xntKindTest;
+      FNodes[Step].NodeTest := xptKindTest;
       if (T.Kind = xtkNode) and (T.LocalName = '') and (T.ContentType = '') and not T.ElementTest then
         if T.KindTest = xktElement then
-          FNodes[Step].NodeTest := xntAnyElement
+          FNodes[Step].NodeTest := xptAnyElement
         else if T.KindTest = xktAttribute then
-          FNodes[Step].NodeTest := xntAnyAttribute
+          FNodes[Step].NodeTest := xptAnyAttribute
         else if T.KindTest = xktDocument then
-          FNodes[Step].NodeTest := xntDocumentNode;
+          FNodes[Step].NodeTest := xptDocumentNode;
       Result := True;
       Exit;
     end;
     { the other kind tests }
     if Name = 'node' then
-      FNodes[Step].NodeTest := xntAnyNode
+      FNodes[Step].NodeTest := xptAnyNode
     else if Name = 'text' then
-      FNodes[Step].NodeTest := xntText
+      FNodes[Step].NodeTest := xptText
     else if Name = 'comment' then
-      FNodes[Step].NodeTest := xntComment
+      FNodes[Step].NodeTest := xptComment
     else if Name = 'processing-instruction' then
-      FNodes[Step].NodeTest := xntProcessingInstruction
+      FNodes[Step].NodeTest := xptProcessingInstruction
     else
       Exit;
     Next;
     Expect('(');
-    if FNodes[Step].NodeTest = xntProcessingInstruction then
+    if FNodes[Step].NodeTest = xptProcessingInstruction then
     begin
       if (FToken.Kind = tkName) or (FToken.Kind = tkString) then
       begin
@@ -5709,20 +5736,20 @@ begin
   begin
     { an EQName, also with "*": no default namespace }
     if Local = '*' then
-      FNodes[Step].NodeTest := xntNamespaceWildcard
+      FNodes[Step].NodeTest := xptNamespaceWildcard
     else
     begin
       ResolveName(Name, Position, ndNone, Uri, Local);
-      FNodes[Step].NodeTest := xntName;
+      FNodes[Step].NodeTest := xptName;
       FNodes[Step].LocalName := Local;
     end;
     FNodes[Step].NamespaceUri := Uri;
   end
   else if Name = '*' then
-    FNodes[Step].NodeTest := xntAnyName
+    FNodes[Step].NodeTest := xptAnyName
   else if Copy(Name, 1, 2) = '*:' then
   begin
-    FNodes[Step].NodeTest := xntLocalWildcard;
+    FNodes[Step].NodeTest := xptLocalWildcard;
     FNodes[Step].LocalName := Copy(Name, 3, MaxInt);
   end
   else if (Length(Name) > 2) and (Copy(Name, Length(Name) - 1, 2) = ':*') then
@@ -5730,13 +5757,13 @@ begin
     Prefix := Copy(Name, 1, Length(Name) - 2);
     if not FContext.LookupNamespace(Prefix, Uri) then
       ErrorCode('XPST0081', 'the prefix "' + LandrixXmlUtf8ToString(Prefix) + '" is not declared', Position);
-    FNodes[Step].NodeTest := xntNamespaceWildcard;
+    FNodes[Step].NodeTest := xptNamespaceWildcard;
     FNodes[Step].NamespaceUri := Uri;
   end
   else
   begin
     { the default element namespace on the axes of elements }
-    FNodes[Step].NodeTest := xntName;
+    FNodes[Step].NodeTest := xptName;
     if (FContext.Profile = xppXPath40) and not ContainsByte(Name, ':') then
       FNodes[Step].Text := Name;
     if FNodes[Step].Axis in [xaxAttribute, xaxNamespace] then
@@ -5747,7 +5774,7 @@ begin
       if AnyElementNamespace(FContext) and not ContainsByte(Name, ':') then
       begin
         Uri := '';
-        FNodes[Step].NodeTest := xntLocalWildcard;
+        FNodes[Step].NodeTest := xptLocalWildcard;
       end;
     end;
     FNodes[Step].NamespaceUri := Uri;
@@ -6493,8 +6520,13 @@ begin
     if Literal(P, Last) then
       Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), Last, 1)
     else if (FNodes[P].Kind = xakRange) and Literal(FNodes[P].Children[0], First) and
-      Literal(FNodes[P].Children[1], Last) and (First >= 1) then
+      Literal(FNodes[P].Children[1], Last) then
+    begin
+      { no item has a position below 1 }
+      if First < 1 then
+        First := 1;
       Result := DemandNode(Node, GenerateBelow(FNodes[Node].Children[0]), Last, Last - First + 1);
+    end;
     Exit;
   end;
   if (FNodes[Node].Op = Ord(xfnTakeWhile)) or (FNodes[Node].Op = Ord(xfnStartsWithSubsequence)) then
@@ -7250,7 +7282,7 @@ var
     C.FNodes[K].Slots := nil;
     C.FNodes[K].Slot := -1;
     C.FNodes[K].Axis := xaxChild;
-    C.FNodes[K].NodeTest := xntAnyNode;
+    C.FNodes[K].NodeTest := xptAnyNode;
     C.FNodes[K].NamespaceUri := '';
     C.FNodes[K].LocalName := '';
     C.FNodes[K].RootStart := False;

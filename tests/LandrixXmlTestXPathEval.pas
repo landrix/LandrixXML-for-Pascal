@@ -299,7 +299,7 @@ end;
 { a folder of tests/data/xpath: the expected results come from Saxon }
 function RunFolder(const Name: string): Integer;
 begin
-  Result := RunCases(DataFolder(Name), Name, 'expected.txt', 'saxon', xppSaxon);
+  Result := RunCases(DataFolder(Name), Name, 'expected.txt', 'saxon', xppXPath31);
 end;
 
 procedure TestSaxonCases;
@@ -407,11 +407,11 @@ begin
   Folder := IncludeTrailingPathDelimiter(RepositoryRoot) + 'tests' + PathDelim + 'data' + PathDelim +
     'xpath-oracle' + PathDelim + 'durations' + PathDelim;
   RunCases(Folder, 'durations', 'expected.txt', 'oracle', xppXPath20);
-  RunCases(Folder, 'durations (Saxon)', 'expected-saxon.txt', 'oracle', xppSaxon);
+  RunCases(Folder, 'durations (Saxon)', 'expected-saxon.txt', 'oracle', xppXPath31);
   Folder := IncludeTrailingPathDelimiter(RepositoryRoot) + 'tests' + PathDelim + 'data' + PathDelim +
     'xpath-oracle' + PathDelim + 'dates' + PathDelim;
   RunCases(Folder, 'dates', 'expected.txt', 'oracle', xppXPath20);
-  RunCases(Folder, 'dates (Saxon profile)', 'expected.txt', 'oracle', xppSaxon);
+  RunCases(Folder, 'dates (Saxon profile)', 'expected.txt', 'oracle', xppXPath31);
 end;
 
 { variables declared on the static context as EQNames (Q, the namespace
@@ -443,7 +443,7 @@ var
 begin
   Context := TLandrixXmlXPathStaticContext.Create;
   try
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.AddNamespace(U('v'), U('urn:v'));
     X := Context.DeclareVariable(U('Q{urn:v}x'));
     Y := Context.DeclareVariable(U('Q{}y'));
@@ -461,6 +461,195 @@ begin
       'the same EQName with other white space: one slot');
   finally
     Context.Free;
+  end;
+end;
+
+{ SetVariable and its forms: values by name, for expressions compiled
+  before and after more variables are declared. }
+procedure TestNamedVariables;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator, Other: TLandrixXmlXPathEvaluator;
+  First, Expr: TLandrixXmlXPathExpression;
+  Value: TLandrixXmlXPathResult;
+
+  function Eval(const Text: string): string;
+  begin
+    try
+      Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
+      Result := Evaluator.EvaluateString(Expr, 0);
+    except
+      on E: ELandrixXmlXPathError do
+        Result := 'error ' + E.XPathCode;
+    end;
+    FreeAndNil(Expr);
+  end;
+
+  procedure CheckRefused(Ctx: TLandrixXmlXPathStaticContext; const Name: string; Node: Integer; Res:
+    TLandrixXmlXPathResult; const What: string);
+  begin
+    try
+      if Res <> nil then
+        Evaluator.SetVariableResult(Ctx, U(Name), Res)
+      else
+        Evaluator.SetVariableNode(Ctx, U(Name), Node);
+      FailNotRaised(What);
+    except
+      on E: ELandrixXmlError do
+        CheckEquals(Ord(xecInvalidArgument), Ord(E.Code), What);
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+  Other := TLandrixXmlXPathEvaluator.Create(Tree);
+  First := nil;
+  Expr := nil;
+  Value := nil;
+  try
+    Tree.LoadFromUtf8(U('<r><a n="x">2</a><a n="y">3</a></r>'));
+    Context.AddNamespace(U('p'), U('urn:p'));
+    CheckEquals(-1, Context.VariableSlot(U('n')), 'no slot yet');
+    Context.DeclareVariable(U('n'));
+    { with a variable of its own, whose slot follows that of $n }
+    First := TLandrixXmlXPathExpression.Create(U('for $i in //a[@n = $n] return string($i)'), Context);
+    Evaluator.SetVariable(Context, U('n'), 'x');
+    CheckEqualsStr('2', Evaluator.EvaluateString(First, 0), 'the first value');
+    Evaluator.SetVariableUtf8(Context, U('n'), U('y'));
+    CheckEqualsStr('3', Evaluator.EvaluateString(First, 0), 'another value');
+    Context.DeclareVariable(U('Q{urn:p}m'));
+    Evaluator.SetVariableW(Context, U('Q{ urn:p }m'), LandrixXmlUtf8ToWide(U('w')));
+    CheckEqualsStr('yw', Eval('concat($n, $p:m)'), 'a second variable, the first keeps its value');
+    CheckEqualsStr('3', Evaluator.EvaluateString(First, 0), 'an expression compiled before');
+    CheckEqualsStr('yw', Eval('concat($n, $p:m)'), 'its own variable has not changed $p:m');
+    CheckEqualsStr('true', Eval('$n instance of xs:string'), 'an xs:string');
+    { nodes and other results }
+    Evaluator.SetVariableNode(Context, U('n'), Tree.DocumentElement);
+    CheckEqualsStr('2 3', Eval('$n/a/string()'), 'a node');
+    Expr := TLandrixXmlXPathExpression.Create(U('(xs:date("2027-01-01"), 7)'), Context);
+    Value := Other.Evaluate(Expr, 0);
+    FreeAndNil(Expr);
+    Evaluator.SetVariableResult(Context, U('n'), Value);
+    FreeAndNil(Value);
+    CheckEqualsStr('2027-01-02 8', Eval('$n[1] + xs:dayTimeDuration("P1D"), $n[2] + 1'),
+      'atomic values of another evaluator, freed');
+    Expr := TLandrixXmlXPathExpression.Create(U('//a'), Context);
+    Value := Evaluator.Evaluate(Expr, 0);
+    Evaluator.SetVariableResult(Context, U('n'), Value);
+    FreeAndNil(Expr);
+    CheckEqualsStr('2', Eval('count($n)'), 'the nodes of a result');
+    FreeAndNil(Value);
+    Expr := TLandrixXmlXPathExpression.Create(U('//a'), Context);
+    Value := Other.Evaluate(Expr, 0);
+    FreeAndNil(Expr);
+    CheckRefused(Context, 'n', 0, Value, 'nodes of another evaluator');
+    CheckRefused(Context, 'n', 999, nil, 'no such node');
+    CheckRefused(Context, 'n', -1, nil, 'not a node');
+    CheckRefused(Context, 'q', 0, nil, 'a name that is not declared');
+    CheckRefused(nil, 'n', 0, nil, 'no context');
+    { declared, but without a value }
+    Context.DeclareVariable(U('late'));
+    CheckEqualsStr('error XPDY0002', Eval('$late'), 'no value');
+  finally
+    Value.Free;
+    Expr.Free;
+    First.Free;
+    Other.Free;
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
+{ An evaluator without a tree }
+procedure TestNoDocument;
+var
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+
+  function Eval(const Text: string): string;
+  var
+    Expr: TLandrixXmlXPathExpression;
+  begin
+    Expr := nil;
+    try
+      try
+        Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
+        Result := Evaluator.EvaluateString(Expr, -1);
+      except
+        on E: ELandrixXmlXPathError do
+          Result := 'error ' + E.XPathCode;
+      end;
+    finally
+      Expr.Free;
+    end;
+  end;
+
+begin
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Evaluator := TLandrixXmlXPathEvaluator.Create(nil);
+  try
+    Context.Profile := xppXPath31;
+    CheckEqualsStr('3', Eval('1 + 2'), 'no document needed');
+    CheckEqualsStr('1', Eval('parse-xml(''<a x="1">t<b/></a>'')/a/@x/string()'), 'a tree of the expression');
+    CheckEqualsStr('error XPDY0002', Eval('/a'), 'no context item');
+  finally
+    Evaluator.Free;
+    Context.Free;
+  end;
+end;
+
+{ An untyped value compared with a list of numbers is converted once,
+  integers are compared as they are }
+procedure TestNumberLists;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  P: TLandrixXmlXPathProfile;
+
+  function Eval(const Text: string): string;
+  var
+    Expr: TLandrixXmlXPathExpression;
+  begin
+    Expr := nil;
+    try
+      try
+        Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
+        Result := Evaluator.EvaluateString(Expr, 0);
+      except
+        on E: ELandrixXmlXPathError do
+          Result := 'error ' + E.XPathCode;
+      end;
+    finally
+      Expr.Free;
+    end;
+  end;
+
+begin
+  Tree := TLandrixXmlXPathTree.Create;
+  Context := TLandrixXmlXPathStaticContext.Create;
+  Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+  try
+    Tree.LoadFromUtf8(U('<r><l n="5"/><l n="05.0"/><l n="7"/><k n="x"/></r>'));
+    for P := Low(P) to High(P) do
+    begin
+      Context.Profile := P;
+      CheckEqualsStr('2', Eval('count(//l[@n = (1, 5, 9)])'), 'untyped = integers');
+      CheckEqualsStr('2', Eval('count(//l[(1, 5.0, 9e0) = @n])'), 'numbers of all types = untyped');
+      CheckEqualsStr('1', Eval('count(//l[@n > (6, 8)])'), 'greater than');
+      CheckEqualsStr('error FORG0001', Eval('//k/@n = (1, 2)'), 'no number');
+      CheckEqualsStr('false', Eval('//k/@n = ()'), 'nothing to compare with');
+      CheckEqualsStr('false true true', Eval('9223372036854775807 lt -9223372036854775807, ' +
+        '-5 lt 3, 9223372036854775808 gt 9223372036854775807'), 'the ends of the range');
+    end;
+  finally
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
   end;
 end;
 
@@ -519,11 +708,11 @@ begin
     Check(Evaluator.EvaluateBoolean(Expr, Tree.DocumentElement), 'user function with a global and a lazy let');
     Expr.Free;
     Expr := TLandrixXmlXPathExpression.Create(U('f:twice(1.5)'), Context);
-    CheckEqualsUtf8(U('8'), Evaluator.EvaluateString(Expr, Tree.DocumentElement), 'decimal argument plus a double global');
+    CheckEqualsUtf8(U('8'), Evaluator.EvaluateStringUtf8(Expr, Tree.DocumentElement), 'decimal argument plus a double global');
     Expr.Free;
     Expr := TLandrixXmlXPathExpression.Create(U('f:twice(''a'')'), Context);
     try
-      Evaluator.EvaluateString(Expr, Tree.DocumentElement);
+      Evaluator.EvaluateStringUtf8(Expr, Tree.DocumentElement);
       FailNotRaised('XPTY0004 for a string argument');
     except
       on X: ELandrixXmlXPathError do
@@ -564,7 +753,7 @@ var
     Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
     try
       try
-        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
       except
         on E: ELandrixXmlXPathError do
           Result := E.XPathCode + ' ' + IntToStr(Ord(E.Code));
@@ -636,14 +825,14 @@ begin
     Evaluator.MaxStackBytes := 0;
 {$ENDIF}
     Evaluator.MaxDepth := 10;
-    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('f:down(20)'), 'MaxDepth still counts');
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('f:down(20)'), 'MaxDepth still counts');
     { a lazy variable that hits MaxDepth keeps no error: read again with
       a higher limit, it has its value }
     G := Context.DeclareVariable(U('g'));
     Evaluator.SetGlobalCount(Context.VariableCount);
     Lazy := TLandrixXmlXPathExpression.Create(U('f:down(20)'), Context);
     Evaluator.BindLazy(G, Lazy, 0);
-    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('$g'), 'the lazy variable at MaxDepth 10');
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('$g'), 'the lazy variable at MaxDepth 10');
     Evaluator.MaxDepth := 100;
     CheckEqualsStr('20', Run('$g'), 'the lazy variable evaluated again');
     { a limit in the left operand of "or" is raised at once, not replaced
@@ -653,15 +842,15 @@ begin
     LazyOr := TLandrixXmlXPathExpression.Create(U('f:down(20) or error()'), Context);
     Evaluator.BindLazy(H, LazyOr, 0);
     Evaluator.MaxDepth := 10;
-    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('$h'), 'or: the limit of the left operand');
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('$h'), 'or: the limit of the left operand');
     Evaluator.MaxDepth := 100;
     CheckEqualsStr('true', Run('string($h)'), 'or: evaluated again after the limit');
     { a dynamic call of the user function counts as a static one }
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     CheckEqualsStr('20', Run('f:down#1(20)'), 'a dynamic call within MaxDepth');
     Evaluator.MaxDepth := 10;
-    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('f:down#1(20)'), 'a dynamic call beyond MaxDepth');
-    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)), Run('let $f := f:down#1 return $f(9) + $f(20)'),
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('f:down#1(20)'), 'a dynamic call beyond MaxDepth');
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)), Run('let $f := f:down#1 return $f(9) + $f(20)'),
       'the second dynamic call beyond MaxDepth');
     Evaluator.MaxDepth := 100000;
     Evaluator.MaxStackBytes := 16384;
@@ -683,7 +872,7 @@ begin
 {$ENDIF}
     Evaluator.MaxStackBytes := 0;
     Evaluator.MaxDepth := 100;
-    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecXPath)),
+    CheckEqualsStr('FOER0000 ' + IntToStr(Ord(xecLimit)),
       Run('let $f := function($f, $k) { if ($k = 0) then 0 else $f($f, $k - 1) } return $f($f, 200)'),
       'an inline function applied to itself beyond MaxDepth');
     CheckEqualsStr('50',
@@ -757,7 +946,7 @@ var
       Ok := False;
       Msg := '';
       try
-        Evaluator.EvaluateString(Expr, 0);
+        Evaluator.EvaluateStringUtf8(Expr, 0);
         Ok := True;
       except
         on X: ELandrixXmlXPathError do
@@ -876,7 +1065,7 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(S, Context);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
   end;
 
   function Run(const S: string): string;
@@ -983,12 +1172,12 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), Context);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
   end;
 
   function Again(Node: Integer): string;
   begin
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
   end;
 
 begin
@@ -1073,7 +1262,7 @@ begin
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('for $i in a return string($i/@k)'), nil);
-    CheckEqualsStr('3 4', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, B)), 'for over two a');
+    CheckEqualsStr('3 4', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, B)), 'for over two a');
     { a caller changing a result does not change what is kept }
     Expr.Free;
     Expr := nil;
@@ -1312,12 +1501,12 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), nil);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
   end;
 
   function Again(Node: Integer): string;
   begin
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
   end;
 
 begin
@@ -1386,7 +1575,7 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(X), Context);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
   end;
 
   { the error code, '' if none }
@@ -1530,7 +1719,7 @@ var
   begin
     E := TLandrixXmlXPathExpression.Create(U(Text), Context);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(E, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(E, 0));
     finally
       E.Free;
     end;
@@ -1573,7 +1762,7 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), nil);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
   end;
 
 begin
@@ -1676,7 +1865,7 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), nil);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
   end;
 
   procedure Load(T: TLandrixXmlXPathTree; const Text: TLandrixXmlUtf8);
@@ -1787,14 +1976,14 @@ begin
       Expr := nil;
       Expr := TLandrixXmlXPathExpression.Create(U('string(resolve-uri(''' + RfcExamples[I][0] +
         ''', ''http://a/b/c/d;p?q''))'), nil);
-      CheckEqualsStr(RfcExamples[I][1], LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)),
+      CheckEqualsStr(RfcExamples[I][1], LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)),
         'resolve-uri ''' + RfcExamples[I][0] + '''');
     end;
     { no static base URI }
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('string(empty(static-base-uri()))'), nil);
-    CheckEqualsStr('true', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'static-base-uri()');
+    CheckEqualsStr('true', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'static-base-uri()');
   finally
     Expr.Free;
     Evaluator.Free;
@@ -1852,7 +2041,7 @@ begin
       Expr.Free;
       Expr := nil;
       Expr := TLandrixXmlXPathExpression.Create(U('string(' + Cases[I][0] + ')'), nil);
-      CheckEqualsStr(Cases[I][1], LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), Cases[I][0]);
+      CheckEqualsStr(Cases[I][1], LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), Cases[I][0]);
     end;
     Evaluator.Free;
     Evaluator := nil;
@@ -1862,7 +2051,7 @@ begin
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('concat(base-uri(/r), '' '', base-uri(//c))'), nil);
-    CheckEqualsStr('x x#f', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'outermost normalised');
+    CheckEqualsStr('x x#f', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'outermost normalised');
     Evaluator.Free;
     Evaluator := nil;
     Tree.LoadFromUtf8(U(Doc));
@@ -1873,7 +2062,7 @@ begin
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('concat(base-uri(/), '' '', base-uri(//d))'), nil);
     CheckEqualsStr('http://h.org/p/q.xml http://h.org/p/rel/e',
-      LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'BaseUri set');
+      LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'BaseUri set');
     { it is the document URI too, and doc() finds the document by it }
     Expr.Free;
     Expr := nil;
@@ -1881,7 +2070,7 @@ begin
       'doc(''http://h.org/p/q.xml'') is /, '' '', doc-available(''http://h.org/p/q.xml''), '' '', ' +
       'doc-available(''http://h.org/p/x.xml''), '' '', document(''http://h.org/p/q.xml'') is /)'), nil);
     CheckEqualsStr('http://h.org/p/q.xml 0 true true false true',
-      LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'document URI');
+      LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'document URI');
     Evaluator.Free;
     Evaluator := nil;
     Tree.LoadFromFile(DataFolder('baseuri') + 'd.xml');
@@ -1967,10 +2156,10 @@ begin
   Context := TLandrixXmlXPathStaticContext.Create;
   Expr := nil;
   try
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     try
       Expr := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Text), Context);
-      Evaluator.EvaluateString(Expr, 0);
+      Evaluator.EvaluateStringUtf8(Expr, 0);
       Result := 'ok';
     except
       on X: ELandrixXmlXPathError do
@@ -2012,13 +2201,13 @@ begin
   try
     Tree.LoadFromUtf8('<r/>');
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.AddNamespace('math', 'http://www.w3.org/2005/xpath-functions/math');
     for I := 0 to High(Exprs) do
     begin
       Expr := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Exprs[I]), Context);
       try
-        CheckEqualsUtf8(LandrixXmlStringToUtf8(Values[I]), Evaluator.EvaluateString(Expr, 0), Exprs[I]);
+        CheckEqualsUtf8(LandrixXmlStringToUtf8(Values[I]), Evaluator.EvaluateStringUtf8(Expr, 0), Exprs[I]);
       finally
         Expr.Free;
       end;
@@ -2051,14 +2240,14 @@ begin
   try
     Tree.LoadFromUtf8('<r/>');
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     for I := 0 to High(Unsupported) do
     begin
       Expr := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8('format-integer(5, codepoints-to-string(' +
         IntToStr(Unsupported[I]) + '))'), Context);
       try
         try
-          Evaluator.EvaluateString(Expr, 0);
+          Evaluator.EvaluateStringUtf8(Expr, 0);
           Outcome := 'ok';
         except
           on X: ELandrixXmlXPathError do
@@ -2074,7 +2263,7 @@ begin
     end;
     Expr := TLandrixXmlXPathExpression.Create(U('format-integer(1234, codepoints-to-string(64500))'), Context);
     try
-      CheckEqualsUtf8(U('1234'), Evaluator.EvaluateString(Expr, 0), 'a letter above U+1100');
+      CheckEqualsUtf8(U('1234'), Evaluator.EvaluateStringUtf8(Expr, 0), 'a letter above U+1100');
     finally
       Expr.Free;
     end;
@@ -2083,7 +2272,7 @@ begin
     Expr := TLandrixXmlXPathExpression.Create(U('format-integer(9223372036854775807, ''z'') || ' +
       'format-integer(-10000, ''Z'') || format-integer(4, ''z'')'), Context);
     try
-      CheckEqualsUtf8(U('9223372036854775807-10000zzzz'), Evaluator.EvaluateString(Expr, 0), 'z beyond 9999');
+      CheckEqualsUtf8(U('9223372036854775807-10000zzzz'), Evaluator.EvaluateStringUtf8(Expr, 0), 'z beyond 9999');
     finally
       Expr.Free;
     end;
@@ -2177,13 +2366,13 @@ begin
     for I := 0 to High(Cases) do
     begin
       CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppXPath20, Evaluator), 'XPath 2.0: ' + Cases[I][0]);
-      CheckEqualsUtf8(U(Cases[I][2]), ProfileResult(U(Cases[I][0]), xppSaxon, Evaluator), 'Saxon: ' + Cases[I][0]);
+      CheckEqualsUtf8(U(Cases[I][2]), ProfileResult(U(Cases[I][0]), xppXPath31, Evaluator), 'Saxon: ' + Cases[I][0]);
     end;
     Expr := TLandrixXmlXPathExpression.Create(U('doc-available(''late.xml'')'), nil);
-    CheckEqualsStr('false', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'not added yet');
+    CheckEqualsStr('false', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'not added yet');
     Late.LoadFromUtf8(U('<late/>'));
     Evaluator.AddDocument(U('late.xml'), Late);
-    CheckEqualsStr('true', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'added afterwards');
+    CheckEqualsStr('true', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'added afterwards');
     { a lazy variable read before is evaluated again }
     Evaluator.SetGlobalCount(1);
     Bound := TLandrixXmlXPathExpression.Create(U('doc-available(''later.xml'')'), nil);
@@ -2192,14 +2381,14 @@ begin
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('$v'), Context);
-    CheckEqualsStr('false', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'variable: not added yet');
+    CheckEqualsStr('false', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'variable: not added yet');
     Later.LoadFromUtf8(U('<later/>'));
     Evaluator.AddDocument(U('later.xml'), Later);
-    CheckEqualsStr('true', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'variable: added afterwards');
+    CheckEqualsStr('true', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'variable: added afterwards');
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('document-uri(doc(''late.xml''))'), nil);
-    CheckEqualsStr('late.xml', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'its URI');
+    CheckEqualsStr('late.xml', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'its URI');
   finally
     Expr.Free;
     Bound.Free;
@@ -2230,7 +2419,7 @@ var
   begin
     E := TLandrixXmlXPathExpression.Create(U(Text), Context);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(E, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(E, 0));
     finally
       E.Free;
     end;
@@ -2352,7 +2541,7 @@ begin
     Expr := TLandrixXmlXPathExpression.Create(U('xs:date(''2147483647-12-31'') + xs:dayTimeDuration(''P1D'')'), Context);
     Raised := False;
     try
-      Evaluator.EvaluateString(Expr, 0);
+      Evaluator.EvaluateStringUtf8(Expr, 0);
     except
       on E: ELandrixXmlXPathError do
         Raised := E.XPathCode = 'FODT0001';
@@ -2481,7 +2670,7 @@ begin
         Inc(Count);
         Check(F[1] <> F[2], Where + ': the profiles differ');
         CheckEqualsUtf8(F[1], ProfileResult(F[0], xppXPath20, Evaluator), Where + ' (XPath 2.0)');
-        CheckEqualsUtf8(F[2], ProfileResult(F[0], xppSaxon, Evaluator), Where + ' (Saxon)');
+        CheckEqualsUtf8(F[2], ProfileResult(F[0], xppXPath31, Evaluator), Where + ' (Saxon)');
       end;
     Check(Count >= 10, 'rows present');
   finally
@@ -2520,7 +2709,7 @@ begin
     begin
       CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppXPath20, Evaluator),
         Cases[I][0] + ' (XPath 2.0)');
-      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppSaxon, Evaluator),
+      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppXPath31, Evaluator),
         Cases[I][0] + ' (Saxon profile)');
     end;
   finally
@@ -2573,23 +2762,23 @@ begin
     Tree.LoadFromUtf8('<r xml:id="r"><a xml:id="x"/><b/></r>');
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
     for I := 0 to High(Cases) do
-      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppSaxon, Evaluator), Cases[I][0]);
+      CheckEqualsUtf8(U(Cases[I][1]), ProfileResult(U(Cases[I][0]), xppXPath31, Evaluator), Cases[I][0]);
     { XPath 3.0 and 3.1 only }
     for I := 0 to High(NewForms) do
       CheckEqualsUtf8('error XPST0017', ProfileResult(U(NewForms[I]), xppXPath20, Evaluator), NewForms[I] + ' (XPath 2.0)');
     { one expression on the document node (0) and on r (1): no value of
       the first evaluation is kept for the second }
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Expr := TLandrixXmlXPathExpression.Create('count(nilled()), count(element-with-id("x")/..[. is root()/*])',
       Context);
-    CheckEqualsStr('0 1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'nilled() of the document node');
-    CheckEqualsStr('1 1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 1)), 'nilled() of an element');
-    CheckEqualsStr('0 1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'nilled() of the document again');
+    CheckEqualsStr('0 1', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'nilled() of the document node');
+    CheckEqualsStr('1 1', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 1)), 'nilled() of an element');
+    CheckEqualsStr('0 1', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'nilled() of the document again');
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create('let $f := nilled#0 return count($f())', Context);
-    CheckEqualsStr('0', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0)), 'nilled#0 of the document node');
-    CheckEqualsStr('1', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 1)), 'nilled#0 of an element');
+    CheckEqualsStr('0', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0)), 'nilled#0 of the document node');
+    CheckEqualsStr('1', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 1)), 'nilled#0 of an element');
   finally
     Expr.Free;
     Evaluator.Free;
@@ -2626,8 +2815,8 @@ begin
         if Length(F) <> 3 then
           Continue;
         Inc(Count);
-        CheckEqualsUtf8(F[1], ModeResult(F[0], xppSaxon, False, Evaluator), Where + ' (XPath 2.0)');
-        CheckEqualsUtf8(F[2], ModeResult(F[0], xppSaxon, True, Evaluator), Where + ' (XPath 1.0 compatible)');
+        CheckEqualsUtf8(F[1], ModeResult(F[0], xppXPath31, False, Evaluator), Where + ' (XPath 2.0)');
+        CheckEqualsUtf8(F[2], ModeResult(F[0], xppXPath31, True, Evaluator), Where + ' (XPath 1.0 compatible)');
       end;
     Check(Count >= 50, 'rows present');
     { compatibility mode: an error in the left operand of and/or is raised
@@ -2638,11 +2827,11 @@ begin
       'compatible: error() and false()');
     CheckEqualsUtf8(U('xs:boolean true'), ModeResult(U('error() or true()'), xppXPath20, False, Evaluator),
       'not compatible: error() or true()');
-    CheckEqualsUtf8(U('xs:boolean true'), ModeResult(U('error() or true()'), xppSaxon, True, Evaluator),
+    CheckEqualsUtf8(U('xs:boolean true'), ModeResult(U('error() or true()'), xppXPath31, True, Evaluator),
       'Saxon, compatible: error() or true() (Saxon HE 12.9)');
     { "/" with an atomic context item is a type error }
-    CheckEqualsUtf8(U('error XPTY0020'), ModeResult(U('(1)[/]'), xppSaxon, False, Evaluator), '(1)[/]');
-    CheckEqualsUtf8(U('error XPTY0020'), ModeResult(U('(1)[//x]'), xppSaxon, False, Evaluator), '(1)[//x]');
+    CheckEqualsUtf8(U('error XPTY0020'), ModeResult(U('(1)[/]'), xppXPath31, False, Evaluator), '(1)[/]');
+    CheckEqualsUtf8(U('error XPTY0020'), ModeResult(U('(1)[//x]'), xppXPath31, False, Evaluator), '(1)[//x]');
   finally
     Evaluator.Free;
     Tree.Free;
@@ -2671,18 +2860,18 @@ begin
     CountA := TLandrixXmlXPathExpression.Create(U('count(//a)'), nil);
     Evaluator.BindLazy(N, CountA, 0);
     Expr := TLandrixXmlXPathExpression.Create(U('$n'), Context);
-    CheckEqualsUtf8(U('1'), Evaluator.EvaluateString(Expr, 0), 'lazy $n');
+    CheckEqualsUtf8(U('1'), Evaluator.EvaluateStringUtf8(Expr, 0), 'lazy $n');
     Tree.LoadFromUtf8(U('<r><a/><a/></r>'));
     Evaluator.ClearCache;
     Evaluator.BindLazy(N, CountA, 0);
-    CheckEqualsUtf8(U('2'), Evaluator.EvaluateString(Expr, 0), 'lazy $n bound again after ClearCache');
+    CheckEqualsUtf8(U('2'), Evaluator.EvaluateStringUtf8(Expr, 0), 'lazy $n bound again after ClearCache');
     { a regex in the replacement of replace: the regex of replace itself
       stays valid even if the cache starts over meanwhile }
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U('replace(''ab'', ''a'', ' +
       'string(count(for $i in 1 to 1100 return matches(''x'', concat(''x|'', $i)))))'), nil);
-    CheckEqualsUtf8(U('1100b'), Evaluator.EvaluateString(Expr, 0), 'regex calls inside the replacement');
+    CheckEqualsUtf8(U('1100b'), Evaluator.EvaluateStringUtf8(Expr, 0), 'regex calls inside the replacement');
     try
       Evaluator.BindString(Context.FindVariable(U(''), U('unknown')), U('x'));
       FailNotRaised('ELandrixXmlError for slot -1');
@@ -2773,11 +2962,11 @@ var
       if Profile = '2' then
         Context.Profile := xppXPath20
       else
-        Context.Profile := xppSaxon;
+        Context.Profile := xppXPath31;
       Context.XPath10Compatible := Compatible = '1';
       try
         Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
-        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
       except
         on X: ELandrixXmlXPathError do
           Result := X.XPathCode;
@@ -2847,7 +3036,7 @@ var
     Expr := TLandrixXmlXPathExpression.Create(U(Text), C);
     try
       try
-        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
       except
         on X: ELandrixXmlXPathError do
           Result := X.XPathCode;
@@ -2877,11 +3066,11 @@ begin
     Def.FrameSize := FnContext.VariableCount;
     Def.Name := 'f:id';
     Functions.Add(Def);
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.XPath10Compatible := True;
     Context.AddNamespace(U('f'), U('urn:f'));
     Context.DeclareFunction(U('urn:f'), U('id'), 1);
-    Context20.Profile := xppSaxon;
+    Context20.Profile := xppXPath31;
     Context20.AddNamespace(U('f'), U('urn:f'));
     Context20.DeclareFunction(U('urn:f'), U('id'), 1);
     Evaluator.Functions := Functions;
@@ -2924,7 +3113,7 @@ procedure TestDefaultElementNamespace;
     Context := TLandrixXmlXPathStaticContext.Create;
     Expr := nil;
     try
-      Context.Profile := xppSaxon;
+      Context.Profile := xppXPath31;
       Context.DefaultElementNamespace := Default;
       try
         Expr := TLandrixXmlXPathExpression.Create(Text, Context);
@@ -3041,7 +3230,7 @@ procedure TestMixedProfiles;
       Evaluator.SetFrameSize(Context.VariableCount);
       try
         Expr := TLandrixXmlXPathExpression.Create(U(Call), Context);
-        Got := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+        Got := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
       except
         on X: ELandrixXmlXPathError do
           Got := 'error ' + X.XPathCode;
@@ -3065,13 +3254,13 @@ procedure TestMixedProfiles;
   end;
 
 begin
-  Run(xppSaxon, xppXPath20, 'string(f:inf())', 'INF');
-  Run(xppXPath20, xppSaxon, 'string(f:inf())', 'error FORG0001');
-  Run(xppSaxon, xppXPath20, 'string(f:id(xs:untypedAtomic(''+INF'')))', 'INF');
-  Run(xppXPath20, xppSaxon, 'string(f:id(xs:untypedAtomic(''+INF'')))', 'error FORG0001');
-  Run(xppSaxon, xppXPath20, 'string(xs:anyURI(f:uri()))', '%gg');
-  Run(xppSaxon, xppXPath20, 'string(f:uri() castable as xs:anyURI)', 'true');
-  Run(xppXPath20, xppSaxon, 'string(f:uri())', 'error FORG0001');
+  Run(xppXPath31, xppXPath20, 'string(f:inf())', 'INF');
+  Run(xppXPath20, xppXPath31, 'string(f:inf())', 'error FORG0001');
+  Run(xppXPath31, xppXPath20, 'string(f:id(xs:untypedAtomic(''+INF'')))', 'INF');
+  Run(xppXPath20, xppXPath31, 'string(f:id(xs:untypedAtomic(''+INF'')))', 'error FORG0001');
+  Run(xppXPath31, xppXPath20, 'string(xs:anyURI(f:uri()))', '%gg');
+  Run(xppXPath31, xppXPath20, 'string(f:uri() castable as xs:anyURI)', 'true');
+  Run(xppXPath20, xppXPath31, 'string(f:uri())', 'error FORG0001');
 end;
 
 { A tree without a document node (as XSLT builds a parentless element):
@@ -3088,7 +3277,7 @@ var
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), nil);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -3175,7 +3364,7 @@ var
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), nil);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -3259,7 +3448,7 @@ begin
     Expr := TLandrixXmlXPathExpression.Create(U('string(.)'), nil);
     Raised := False;
     try
-      Evaluator.EvaluateString(Expr, Bases[1]);
+      Evaluator.EvaluateStringUtf8(Expr, Bases[1]);
     except
       on E: ELandrixXmlError do
         Raised := True;
@@ -3377,12 +3566,12 @@ var
     Expr.Free;
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), Context);
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
   end;
 
   function Again(Node: Integer): string;
   begin
-    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, Node));
+    Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, Node));
   end;
 
   function InFocus(const S: string): string;
@@ -3433,7 +3622,7 @@ begin
       S := S + '<d k="' + IntToStr(I) + '"/>';
     Tree.LoadFromUtf8(U(S + '</c></r>'));
     Context.AddNamespace(U('h'), U('urn:h'));
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Host.DoubleExpr := TLandrixXmlXPathExpression.Create(U('. * 2'), nil);
     Declare('position', 0, 0, [xffFocus]);
     Declare('counter', 0, 1, [xffVolatile]);
@@ -3576,7 +3765,7 @@ begin
   end;
 end;
 
-{ Function items (profile xppSaxon): what TLandrixXmlXPathResult does
+{ Function items (profile xppXPath31): what TLandrixXmlXPathResult does
   with them; a reference to a built-in outlives its expression and its
   evaluator and works in another evaluator; one that took the focus or
   the dynamic context or refers to a user function belongs to the
@@ -3650,7 +3839,7 @@ var
   begin
     Evaluator.BindValue(F, Value);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Call, 0));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -3669,7 +3858,7 @@ begin
   R := nil;
   try
     Tree.LoadFromUtf8(U('<r><a/><b/></r>'));
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.AddNamespace(U('h'), U('urn:h'));
     K := Context.DeclareFunction(U('urn:h'), U('name'), 0);
     Context.SetFunctionFlags(K, [xffFocus]);
@@ -3709,12 +3898,12 @@ begin
     { simple content atomizes (as xsl:value-of) }
     Raised := False;
     try
-      First.EvaluateString(Expr, 0);
+      First.EvaluateStringUtf8(Expr, 0);
     except
       on E: ELandrixXmlXPathError do
         Raised := E.XPathCode = 'FOTY0013';
     end;
-    Check(Raised, 'EvaluateString of a function item');
+    Check(Raised, 'EvaluateStringUtf8 of a function item');
     R.Free;
     R := nil;
     Expr.Free;
@@ -3896,7 +4085,7 @@ var
     E := TLandrixXmlXPathExpression.Create(Text, Context);
     try
       try
-        Result := LandrixXmlUtf8ToString(First.EvaluateString(E, 0));
+        Result := LandrixXmlUtf8ToString(First.EvaluateStringUtf8(E, 0));
       except
         on X: ELandrixXmlXPathError do
           if X.Code = xecUnsupported then
@@ -3953,7 +4142,7 @@ var
   begin
     Evaluator.BindValue(F, Value);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Call, 0));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -3970,7 +4159,7 @@ begin
   Call := nil;
   try
     Tree.LoadFromUtf8(U('<r><a/><b/></r>'));
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.AddNamespace(U('h'), U('urn:h'));
     K := Context.DeclareFunction(U('urn:h'), U('name'), 0);
     Context.SetFunctionFlags(K, [xffFocus]);
@@ -4162,7 +4351,7 @@ var
   begin
     Evaluator.BindValue(F, Value);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Call, 0));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -4177,7 +4366,7 @@ begin
   Call := nil;
   try
     Tree.LoadFromUtf8(U('<r><a/></r>'));
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     F := Context.DeclareVariable(U('f'));
     First := TLandrixXmlXPathEvaluator.Create(Tree);
     First.SetGlobalCount(Context.VariableCount);
@@ -4411,7 +4600,7 @@ var
           Result := X.XPathCode;
       end;
     finally
-      Context.Profile := xppSaxon;
+      Context.Profile := xppXPath31;
     end;
   end;
 
@@ -4419,7 +4608,7 @@ var
   begin
     Evaluator.BindValue(F, Value);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Call, 0));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -4438,7 +4627,7 @@ begin
   Step2 := nil;
   try
     Tree.LoadFromUtf8(U('<r><a>x</a><b/></r>'));
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.AddNamespace(U('h'), U('urn:h'));
     K := Context.DeclareFunction(U('urn:h'), U('double'), 1);
     Context.SetFunctionFlags(K, []);
@@ -4484,14 +4673,14 @@ begin
     { a question mark that is no placeholder is the unary lookup operator;
       neither placeholders, lookups nor the arrow operator exist in the
       XPath 2.0 profile }
-    CheckEqualsStr('', ParseCode('abs(?x)', xppSaxon), 'a lookup in an argument');
-    CheckEqualsStr('', ParseCode('abs(? (: c :) 1)', xppSaxon), 'a numeric lookup in an argument');
-    CheckEqualsStr('', ParseCode('abs(? (: c :) )', xppSaxon), 'a placeholder before a comment');
+    CheckEqualsStr('', ParseCode('abs(?x)', xppXPath31), 'a lookup in an argument');
+    CheckEqualsStr('', ParseCode('abs(? (: c :) 1)', xppXPath31), 'a numeric lookup in an argument');
+    CheckEqualsStr('', ParseCode('abs(? (: c :) )', xppXPath31), 'a placeholder before a comment');
     CheckEqualsStr('XPST0003', ParseCode('abs(?x)', xppXPath20), 'a lookup in XPath 2.0');
     CheckEqualsStr('XPST0003', ParseCode('map { 1 : 2 }', xppXPath20), 'a map in XPath 2.0');
     CheckEqualsStr('XPST0003', ParseCode('[1]', xppXPath20), 'an array in XPath 2.0');
     CheckEqualsStr('XPST0017', ParseCode('map(1)', xppXPath20), 'map is no reserved name in XPath 2.0');
-    CheckEqualsStr('', ParseCode('abs(?)', xppSaxon), 'a placeholder');
+    CheckEqualsStr('', ParseCode('abs(?)', xppXPath31), 'a placeholder');
     CheckEqualsStr('XPST0003', ParseCode('abs(?)', xppXPath20), 'a placeholder in XPath 2.0');
     CheckEqualsStr('XPST0003', ParseCode('1 => abs()', xppXPath20), 'the arrow operator in XPath 2.0');
     { a chain of partial applications: stops at MaxDepth when called, and
@@ -4616,7 +4805,7 @@ var
     E := TLandrixXmlXPathExpression.Create(U(Text), Context);
     try
       try
-        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(E, 0));
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(E, 0));
       except
         on X: ELandrixXmlXPathError do
           Result := 'error ' + X.XPathCode;
@@ -4646,7 +4835,7 @@ var
     Call := TLandrixXmlXPathExpression.Create(U(Text), Context);
     Evaluator.BindValue(F, Value);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Call, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Call, 0));
     except
       on X: ELandrixXmlXPathError do
         Result := 'error ' + X.XPathCode;
@@ -4664,7 +4853,7 @@ begin
   Call := nil;
   try
     Tree.LoadFromUtf8(U('<r><a>x</a><a>y</a></r>'));
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Context.AddNamespace(U('h'), U('urn:h'));
     K := Context.DeclareFunction(U('urn:h'), U('count'), 1);
     Context.SetFunctionFlags(K, []);
@@ -5178,7 +5367,7 @@ var
     Expr := nil;
     Expr := TLandrixXmlXPathExpression.Create(U(S), Context);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -5307,7 +5496,7 @@ var
   begin
     X := TLandrixXmlXPathExpression.Create(U(S), Context);
     try
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(X, 0));
     finally
       X.Free;
     end;
@@ -5326,8 +5515,8 @@ begin
   try
     { the evaluator's functions are declared in the same order in both
       contexts }
-    Context.Profile := xppSaxon;
-    FnContext.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
+    FnContext.Profile := xppXPath31;
     Context.AddNamespace(U('f'), U('urn:f'));
     Context.AddNamespace(U('h'), U('urn:h'));
     FnContext.AddNamespace(U('f'), U('urn:f'));
@@ -5430,7 +5619,7 @@ begin
     for I := 0 to 11 do
       Check(Counts[I] > 0, 'nondeterministic forms ' + IntToStr(I));
     { a reference is no call: it makes no node }
-    SigContext.Profile := xppSaxon;
+    SigContext.Profile := xppXPath31;
     Expr := TLandrixXmlXPathExpression.Create(U('parse-xml#1'), SigContext);
     Check(not (xffVolatile in Expr.Nodes[Expr.Root].FunctionFlags), 'a reference to parse-xml');
     Expr.Free;
@@ -5473,8 +5662,8 @@ begin
     { a call that makes no tree is still kept }
     Host.Calls := 0;
     Expr := TLandrixXmlXPathExpression.Create(U('h:id()'), Context);
-    CheckEqualsUtf8(U('d2'), Evaluator.EvaluateString(Expr, 0), 'a host function without flags');
-    CheckEqualsUtf8(U('d2'), Evaluator.EvaluateString(Expr, 0), 'again');
+    CheckEqualsUtf8(U('d2'), Evaluator.EvaluateStringUtf8(Expr, 0), 'a host function without flags');
+    CheckEqualsUtf8(U('d2'), Evaluator.EvaluateStringUtf8(Expr, 0), 'again');
     CheckEquals(1, Host.Calls, 'its value kept');
     Expr.Free;
     Expr := nil;
@@ -5486,10 +5675,10 @@ begin
       per child, once each, only the first matches }
     Host.Calls := 0;
     Expr := TLandrixXmlXPathExpression.Create(U('count(/r/a[@id = h:mkid()])'), Context);
-    CheckEqualsUtf8(U('1'), Evaluator.EvaluateString(Expr, 0), 'a host function as key');
+    CheckEqualsUtf8(U('1'), Evaluator.EvaluateStringUtf8(Expr, 0), 'a host function as key');
     CheckEquals(20, Host.Calls, 'the host function once per child');
     Host.Calls := 0;
-    CheckEqualsUtf8(U('1'), Evaluator.EvaluateString(Expr, 0), 'the same step again');
+    CheckEqualsUtf8(U('1'), Evaluator.EvaluateStringUtf8(Expr, 0), 'the same step again');
     CheckEquals(20, Host.Calls, 'again once per child');
     Expr.Free;
     Expr := nil;
@@ -5865,11 +6054,11 @@ begin
     Tree.LoadFromUtf8(S);
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
     CheckEqualsUtf8(LandrixXmlStringToUtf8('xs:integer ' + IntToStr(3 * Count + 3)),
-      ProfileResult('count(//namespace::*)', xppSaxon, Evaluator), 'the namespace nodes');
+      ProfileResult('count(//namespace::*)', xppXPath31, Evaluator), 'the namespace nodes');
     CheckEqualsUtf8(LandrixXmlStringToUtf8('xs:integer ' + IntToStr(3 * Count + 3)),
-      ProfileResult('count(reverse(//namespace::*) | //namespace::*)', xppSaxon, Evaluator), 'each once');
+      ProfileResult('count(reverse(//namespace::*) | //namespace::*)', xppXPath31, Evaluator), 'each once');
     CheckEqualsUtf8(LandrixXmlStringToUtf8('xs:integer ' + IntToStr(Count)),
-      ProfileResult('count((//namespace::b | //e/namespace::a)/..[not(self::r)])', xppSaxon, Evaluator),
+      ProfileResult('count((//namespace::b | //e/namespace::a)/..[not(self::r)])', xppXPath31, Evaluator),
       'their parents');
   finally
     Evaluator.Free;
@@ -5893,7 +6082,7 @@ var
     try
       try
         Expr := TLandrixXmlXPathExpression.Create(U(Text), Context);
-        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Expr, 0));
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Expr, 0));
       except
         on E: ELandrixXmlXPathError do
           Result := E.XPathCode;
@@ -5914,7 +6103,7 @@ begin
   Context := TLandrixXmlXPathStaticContext.Create;
   Tree := TLandrixXmlXPathTree.Create;
   try
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Tree.AutoDeclareNamespaces := True;
     Tree.LoadFromUtf8(U('<Invoice><cbc:ID>1</cbc:ID></Invoice>'));
     CheckEqualsStr('XPST0081', Eval('/Invoice/cbc:ID'), 'before AddNamespacesFrom');
@@ -5970,6 +6159,9 @@ begin
   RegisterTest('XPathEval.FunctionReviewEdges', TestFunctionReviewEdges);
   RegisterTest('XPathEval.UserFunction10', TestUserFunction10);
   RegisterTest('XPathEval.Variables', TestVariables);
+  RegisterTest('XPathEval.NamedVariables', TestNamedVariables);
+  RegisterTest('XPathEval.NoDocument', TestNoDocument);
+  RegisterTest('XPathEval.NumberLists', TestNumberLists);
   RegisterTest('XPathEval.EQNameVariables', TestEQNameVariables);
   RegisterTest('XPathEval.SequenceTypeMatching', TestSequenceTypeMatching);
   RegisterTest('XPathEval.NoAliasing', TestNoAliasing);

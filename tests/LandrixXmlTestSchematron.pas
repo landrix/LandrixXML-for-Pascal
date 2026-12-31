@@ -126,7 +126,7 @@ begin
     if R.Kind = xsrDynamicError then
       Inc(DynamicErrors)
     else
-      Result := Result + U(KindText[R.Kind] + ' ') + R.Id + ' ' + R.Flag + ' ' + R.Location + ' | ' + R.Message + #10;
+      Result := Result + U(KindText[R.Kind] + ' ') + R.IdUtf8 + ' ' + R.FlagUtf8 + ' ' + R.LocationUtf8 + ' | ' + R.MessageUtf8 + #10;
   end;
 end;
 
@@ -332,7 +332,7 @@ begin
     Check(not V.ValidateTree(Tree), 'not valid');
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8) + ' ' + V.Results[I].ErrorCode + ' / ';
     CheckEqualsStr('A1  / A2  / A3 FOUT1170 / A4  / ', S, 'results');
   finally
     Tree.Free;
@@ -485,8 +485,8 @@ begin
     Check(not V.ValidateTree(Tree), 'not valid');
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id + ' ' + V.Results[I].Flag + ' ' + V.Results[I].Location + ' ' +
-        V.Results[I].Message) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8 + ' ' + V.Results[I].FlagUtf8 + ' ' + V.Results[I].LocationUtf8 + ' ' +
+        V.Results[I].MessageUtf8) + ' / ';
     CheckEqualsStr(
       'A2 warning /Q{urn:p}r[1] name r of 3 / A3 information /Q{urn:p}r[1] report / ' +
       'A1 fatal /Q{urn:p}r[1]/Q{urn:p}a[1] first p:a / ' +
@@ -552,13 +552,13 @@ begin
     D.TimeZone := 0;
     V.CurrentDateTime := D;
     V.ValidateTree(Tree);
-    CheckEqualsStr('PT0S 2024-06-30Z', LandrixXmlUtf8ToString(V.Results[0].Message), 'defaults and the set clock');
+    CheckEqualsStr('PT0S 2024-06-30Z', LandrixXmlUtf8ToString(V.Results[0].MessageUtf8), 'defaults and the set clock');
     V.ImplicitTimeZone := 120;
     V.ValidateTree(Tree);
-    CheckEqualsStr('PT2H 2024-07-01+02:00', LandrixXmlUtf8ToString(V.Results[0].Message), 'in +02:00');
+    CheckEqualsStr('PT2H 2024-07-01+02:00', LandrixXmlUtf8ToString(V.Results[0].MessageUtf8), 'in +02:00');
     V.ClearCurrentDateTime;
     V.ValidateTree(Tree);
-    Check(Copy(LandrixXmlUtf8ToString(V.Results[0].Message), 1, 5) = 'PT2H ', 'the system clock');
+    Check(Copy(LandrixXmlUtf8ToString(V.Results[0].MessageUtf8), 1, 5) = 'PT2H ', 'the system clock');
   finally
     Tree.Free;
     V.Free;
@@ -636,6 +636,38 @@ begin
   end;
 end;
 
+{ DocumentUri after a file is that of the file, for the next document
+  without one empty again; one that was set stays. The texts of a result
+  in every form. }
+procedure TestDocumentUri;
+var
+  Rules: TLandrixXmlSchematronRules;
+  V: TLandrixXmlSchematronValidator;
+  Doc: TLandrixXmlDocument;
+begin
+  Rules := SmallRules('<pattern id="A"><rule context="a" id="" line="1"><assert id="A1" flag="fatal" role="" ' +
+    'test="@k" line="2"><text>no k</text></assert></rule></pattern>');
+  V := TLandrixXmlSchematronValidator.Create(Rules);
+  Doc := TLandrixXmlDocument.Create;
+  try
+    Doc.LoadFromUtf8(U('<a/>'));
+    V.ValidateFile(DataPath('compiler' + PathDelim + 'doc.xml'));
+    Check(PosFrom(U('doc.xml'), V.DocumentUri, 1) > 0, 'the URI of the file');
+    Check(not V.ValidateDocument(Doc), 'a document');
+    CheckEqualsUtf8(U(''), V.DocumentUri, 'no longer that of the file');
+    CheckEqualsStr('A1 fatal no k /Q{}a[1]', V.Results[0].Id + ' ' + V.Results[0].Flag + ' ' + V.Results[0].Message + ' ' +
+      V.Results[0].Location, 'native strings');
+    Check(V.Results[0].MessageW = LandrixXmlUtf8ToWide(V.Results[0].MessageUtf8), 'UTF-16');
+    V.DocumentUri := U('urn:own');
+    V.ValidateDocument(Doc);
+    CheckEqualsUtf8(U('urn:own'), V.DocumentUri, 'one that was set stays');
+  finally
+    Doc.Free;
+    V.Free;
+    Rules.Free;
+  end;
+end;
+
 { SaveSvrlToWriter into a report of one's own, RawMessage and
   SvrlPreserveWhitespace. }
 procedure TestSvrlToWriter;
@@ -674,9 +706,9 @@ begin
     V.ValidateTree(Tree);
     CheckEquals(2, V.ResultCount, 'two failed asserts');
     Raw := U(#10 + '    k  is x' + #10 + '  ');
-    CheckEqualsUtf8(U('k is x'), V.Results[0].Message, 'Message normalized');
-    CheckEqualsUtf8(Raw, V.Results[0].RawMessage, 'RawMessage as the rule file has it');
-    CheckEqualsUtf8(U('plain'), V.Results[1].RawMessage, 'nothing to normalize');
+    CheckEqualsUtf8(U('k is x'), V.Results[0].MessageUtf8, 'Message normalized');
+    CheckEqualsUtf8(Raw, V.Results[0].RawMessageUtf8, 'RawMessage as the rule file has it');
+    CheckEqualsUtf8(U('plain'), V.Results[1].RawMessageUtf8, 'nothing to normalize');
     Check(not V.SvrlPreserveWhitespace, 'normalized by default');
     V.SaveSvrlToStream(Stream);
     Check(PosFrom(U('<svrl:text>k is x</svrl:text>'), Text, 1) > 0, 'svrl:text normalized');
@@ -743,7 +775,7 @@ begin
     V.ValidateTree(Tree);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id + ' ' + V.Results[I].Location) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8 + ' ' + V.Results[I].LocationUtf8) + ' / ';
     CheckEqualsStr('C2 /Q{urn:p}r[1]/Q{urn:p}a[1] / C1 /Q{urn:p}r[1]/Q{urn:p}a[2] / ' +
       'C2 /Q{urn:p}r[1]/Q{urn:p}a[3] / ', S, 'the cast fails on the first a');
     Check(not V.Incomplete, 'no dynamic error');
@@ -781,8 +813,8 @@ begin
     V.ValidateTree(Tree);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id + ' ' + V.Results[I].Location + ' ' +
-        V.Results[I].Message) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8 + ' ' + V.Results[I].LocationUtf8 + ' ' +
+        V.Results[I].MessageUtf8) + ' / ';
     CheckEqualsStr('D / doc / V /Q{urn:p}r[1]/Q{urn:p}a[2] vars / ', S, 'results');
   finally
     Tree.Free;
@@ -808,7 +840,7 @@ begin
     V.ValidateTree(Tree);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id + ' ' + V.Results[I].Location) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8 + ' ' + V.Results[I].LocationUtf8) + ' / ';
     CheckEqualsStr('D / / N /Q{urn:p}r[1]/Q{urn:p}a[2] / F /Q{urn:p}r[1]/Q{urn:p}a[1] / ', S, 'results');
   finally
     Tree.Free;
@@ -872,7 +904,7 @@ begin
     V.ValidateTree(Tree);
     CheckEquals(1, V.ResultCount, 'one report');
     if V.ResultCount = 1 then
-      CheckEqualsUtf8(U('foobar|1 2'), V.Results[0].RawMessage, 'adjacent text nodes merged');
+      CheckEqualsUtf8(U('foobar|1 2'), V.Results[0].RawMessageUtf8, 'adjacent text nodes merged');
   finally
     Tree.Free;
     V.Free;
@@ -897,7 +929,7 @@ begin
     V.ValidateTree(Tree);
     CheckEquals(3, V.ResultCount, 'a context "." with a predicate');
     if V.ResultCount = 3 then
-      CheckEqualsUtf8(U('1bar2'), V.Results[0].RawMessage + V.Results[1].RawMessage + V.Results[2].RawMessage,
+      CheckEqualsUtf8(U('1bar2'), V.Results[0].RawMessageUtf8 + V.Results[1].RawMessageUtf8 + V.Results[2].RawMessageUtf8,
         'its nodes');
   finally
     Tree.Free;
@@ -944,8 +976,8 @@ begin
     V.ValidateTree(Tree);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' ' +
-        LandrixXmlUtf8ToString(V.Results[I].Location + ' ' + V.Results[I].Message) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8) + ' ' + V.Results[I].ErrorCode + ' ' +
+        LandrixXmlUtf8ToString(V.Results[I].LocationUtf8 + ' ' + V.Results[I].MessageUtf8) + ' / ';
     CheckEqualsStr('A2  /Q{urn:p}r[1]/Q{urn:p}a[1] fold 6 / ' +
       'A3 FORG0006 /Q{urn:p}r[1]/Q{urn:p}a[1] FORG0006: no effective boolean value for function(*) / ' +
       'A4 FOTY0013 /Q{urn:p}r[1]/Q{urn:p}a[1] FOTY0013: a function item cannot be atomized / ' +
@@ -983,8 +1015,8 @@ begin
     V.ValidateTree(Tree);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' ' +
-        LandrixXmlUtf8ToString(V.Results[I].Message) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8) + ' ' + V.Results[I].ErrorCode + ' ' +
+        LandrixXmlUtf8ToString(V.Results[I].MessageUtf8) + ' / ';
     CheckEqualsStr('A2  q: urn:p urn:q http://www.w3.org/XML/1998/namespace / ', S, 'results');
     FreeAndNil(V);
     FreeAndNil(Rules);
@@ -1055,8 +1087,8 @@ begin
     V.ValidateTree(Tree);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' ' +
-        LandrixXmlUtf8ToString(V.Results[I].Message) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8) + ' ' + V.Results[I].ErrorCode + ' ' +
+        LandrixXmlUtf8ToString(V.Results[I].MessageUtf8) + ' / ';
     CheckEqualsStr('A1  list=1 2 json={"ok":true,"n":2,"list":[1,2]} / A2  idx=v2 n=3 / ' +
       'A3 FOTY0013 FOTY0013: a map cannot be atomized / ' +
       'A4 FORG0006 FORG0006: no effective boolean value for array(*) / A5  [1,2] / ', S, 'results');
@@ -1077,7 +1109,7 @@ begin
     'test="unknown(1)" line="r.sch:20"/></rule></pattern>', xecXPath, 'unknown function');
   CheckLoadError('<let name="g" value="1" line="1"/><let name="g" value="2" line="2"/>', xecSchema, 'duplicate global');
   CheckLoadError('<let name="g" value="1" line="1"/><pattern id="A"><rule context="p:a" id="" line="1">' +
-    '<let name="g" value="2"/></rule></pattern>', xecSchema, 'rule variable hides a global');
+    '<let name="g" value="2"/></rule></pattern>', xecUnsupported, 'rule variable hides a global');
   CheckLoadError('<function name="p:f" as="xs:IDREFS" line="1"><result value="1"/></function>', xecXPath,
     'unsupported type');
   CheckLoadError('<function name="p:f" as="q:a" line="1"><result value="1"/></function>', xecXPath,
@@ -1085,6 +1117,8 @@ begin
   CheckLoadError('<function name="p:f" as="" line="1"><param name="a" as=""/><result value="1"/></function>' +
     '<function name="p:f" as="" line="2"><param name="b" as=""/><result value="2"/></function>', xecSchema,
     'duplicate function');
+  CheckLoadError('<function name="p:f" as="" line="r.sch:7"><variable name="a" value="1"/><variable name="a" ' +
+    'value="2"/><result value="1"/></function>', xecUnsupported, 'two variables of a name in a function');
   CheckLoadError('<pattern id="A"><rule context="p:a[@k = current ()/@k]" id="" line="1"/></pattern>',
     xecUnsupported, 'current() in a context');
   { a reference current#0 is no use of current() (its call fails) }
@@ -1104,7 +1138,7 @@ begin
   Rules.Free;
   CheckLoadError('<ns prefix="q" uri="urn:p"/><let name="p:g" value="1" line="1"/>' +
     '<function name="p:f" as="" line="2"><param name="q:g" as=""/><result value="$q:g"/></function>',
-    xecSchema, 'a parameter hides a global through another prefix');
+    xecUnsupported, 'a parameter hides a global through another prefix');
   CheckLoadError('<ns prefix="q" uri="urn:p"/><let name="p:g" value="1" line="1"/><let name="q:g" value="2" line="2"/>',
     xecSchema, 'one global through two prefixes');
   CheckLoadError('<ns prefix="q" uri="urn:p"/><pattern id="A">' +
@@ -1159,6 +1193,7 @@ begin
   try
     try
       Rules := SmallRules('<pattern id="A"><rule context="p:a[" id="" line="r.sch:12"/></pattern>');
+      FailNotRaised('a bad context');
     except
       on E: ELandrixXmlXPathError do
         Check(Pos('r.sch:12', E.Message) > 0, 'the line in the message: ' + E.Message);
@@ -1427,16 +1462,16 @@ begin
     CheckEquals(1, Rules.PatternCount, 'phase-empty.sch: the inactive pattern without rules is dropped');
     CheckEqualsStr('A', LandrixXmlUtf8ToString(Rules.Patterns[0].Id), 'phase-empty.sch: the active pattern stays');
     Rules.LoadFromSchematronFile(DataPath('compiler' + PathDelim + 'ok.sch'));
-    CheckEqualsStr('Small test rules', LandrixXmlUtf8ToString(Rules.Title), 'title');
-    CheckEqualsStr('ok.sch', LandrixXmlUtf8ToString(Rules.Source), 'source');
+    CheckEqualsStr('Small test rules', LandrixXmlUtf8ToString(Rules.TitleUtf8), 'title');
+    CheckEqualsStr('ok.sch', LandrixXmlUtf8ToString(Rules.SourceUtf8), 'source');
     Check(not V.ValidateFile(DataPath('compiler' + PathDelim + 'doc.xml')), 'not valid');
     S := LandrixXmlUtf8ToString(V.DocumentUri);
     Check((Copy(S, 1, 6) = 'file:/') and (Copy(S, Length(S) - 16, 17) = '/compiler/doc.xml') and
       (Pos(' ', S) = 0), 'the file URI: ' + S);
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id + ' ' + V.Results[I].Flag + ' ' + V.Results[I].Role + ' ' +
-        V.Results[I].Location + ' ' + V.Results[I].Message) + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8 + ' ' + V.Results[I].FlagUtf8 + ' ' + V.Results[I].RoleUtf8 + ' ' +
+        V.Results[I].LocationUtf8 + ' ' + V.Results[I].MessageUtf8) + ' / ';
     CheckEqualsStr('A1 fatal  /Q{urn:p}r[1]/Q{urn:p}a[3] a with n = ''11'' is big / ' +
       'R1 information info /Q{urn:p}r[1] total 24, half of 12 in p:r / ' +
       'R2 information  /Q{urn:p}r[1] 2412 / R3 information  /Q{urn:p}r[1] A B 1 / ' +
@@ -1492,8 +1527,8 @@ begin
       Check(not V.ValidateFile(DataPath('compiler' + PathDelim + 'codes-doc.xml')), 'not valid');
       S := '';
       for I := 0 to V.ResultCount - 1 do
-        S := S + LandrixXmlUtf8ToString(V.Results[I].Id + ' ' + V.Results[I].Location + ' ' +
-          V.Results[I].Message) + ' / ';
+        S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8 + ' ' + V.Results[I].LocationUtf8 + ' ' +
+          V.Results[I].MessageUtf8) + ' / ';
       CheckEqualsStr('C2 /Q{urn:p}r[1]/Q{urn:p}a[1] three codes / ' +
         'C1 /Q{urn:p}r[1]/Q{urn:p}a[2] code X is not allowed / C2 /Q{urn:p}r[1]/Q{urn:p}a[2] three codes / ' +
         'C2 /Q{urn:p}r[1]/Q{urn:p}a[3] three codes / ', S, 'results, pass ' + IntToStr(Pass));
@@ -1505,8 +1540,46 @@ begin
   end;
 end;
 
+{ contexts with rooted branches in parentheses }
+procedure TestRootedContexts;
+
+  function Found(const Context: string): string;
+  var
+    Rules: TLandrixXmlSchematronRules;
+    V: TLandrixXmlSchematronValidator;
+    Tree: TLandrixXmlXPathTree;
+    I: Integer;
+  begin
+    Result := '';
+    Rules := SmallRules('<pattern id="A"><rule context="' + Context + '" id="" line="1"><report id="A1" flag="" ' +
+      'role="" test="true()" line="2"><value-of select="@n"/></report></rule></pattern>');
+    V := TLandrixXmlSchematronValidator.Create(Rules);
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      Tree.LoadFromUtf8(U('<p:r xmlns:p="urn:p" n="r"><p:a n="1"><p:c n="2"/></p:a><p:a n="3"><p:b n="4">' +
+        '<p:c n="5"/><p:a n="6"/></p:b></p:a></p:r>'));
+      V.ValidateTree(Tree);
+      for I := 0 to V.ResultCount - 1 do
+        Result := Result + V.Results[I].Message + ' ';
+    finally
+      Tree.Free;
+      V.Free;
+      Rules.Free;
+    end;
+  end;
+
+begin
+  CheckEqualsStr('1 3 ', Found('(/p:r | /p:x)/p:a'), 'two rooted branches');
+  CheckEqualsStr('1 ', Found('(/p:r/p:a)[1]'), 'one, with a predicate');
+  CheckEqualsStr('r ', Found('( ( /p:x | /p:r ) | /p:y )[@n = ''r'']'), 'parentheses in parentheses');
+  CheckEqualsStr('2 5 ', Found('(/p:r/p:a[p:c = '')''] | p:b | //p:a)/p:c'), 'a relative branch');
+  CheckEqualsStr('2 ', Found('(/p:r/p:a | p:x)/p:c'), 'a relative branch that is not there');
+  CheckEqualsStr('1 3 6 ', Found('(//p:a)'), 'any depth');
+end;
+
 procedure TestCompilerErrors;
 begin
+  CheckCompileError('phase-unknown.sch', xecSchema, 'phase-unknown.sch:3');
   CheckCompileError('cycle.sch', xecSchema, 'cycle-pattern.sch:3');
   CheckCompileError('cycle-rule.sch', xecSchema, 'cycle-rule-part.sch:2');
   CheckCompileError('xslt1.sch', xecUnsupported, 'xslt1.sch:2');
@@ -1717,7 +1790,7 @@ begin
         begin
           { the a elements with k="2" (every second of 200) }
           Check(V.ResultCount = 100, 'threads.sch: ' + IntToStr(V.ResultCount) + ' results');
-          CheckEqualsUtf8('value DEFG at /Q{}r[1]/Q{}v[2]', V.Results[0].Message, 'threads.sch: message');
+          CheckEqualsUtf8('value DEFG at /Q{}r[1]/Q{}v[2]', V.Results[0].MessageUtf8, 'threads.sch: message');
         end;
       finally
         V.Free;
@@ -1781,7 +1854,7 @@ begin
     Check(V.ValidateTree(Tree), 'valid');
     S := '';
     for I := 0 to V.ResultCount - 1 do
-      S := S + LandrixXmlUtf8ToString(V.Results[I].Id) + ' ' + V.Results[I].ErrorCode + ' / ';
+      S := S + LandrixXmlUtf8ToString(V.Results[I].IdUtf8) + ' ' + V.Results[I].ErrorCode + ' / ';
     CheckEqualsStr('', S, 'no results');
   finally
     Tree.Free;
@@ -1810,7 +1883,7 @@ begin
     if V.ResultCount = 1 then
     begin
       CheckEqualsStr('Q{urn:my}E1', V.Results[0].ErrorCode, 'its code');
-      CheckEqualsUtf8(U('Q{urn:my}E1: text'), V.Results[0].Message, 'its message');
+      CheckEqualsUtf8(U('Q{urn:my}E1: text'), V.Results[0].MessageUtf8, 'its message');
     end;
   finally
     Tree.Free;
@@ -1907,8 +1980,8 @@ begin
 
     Rules.LoadFromSchematronUtf8(U(Sch + '<title>T</title><pattern><rule context="/a"><assert id="B" test="b">' +
       'no b</assert></rule></pattern></schema>'));
-    CheckEqualsUtf8(U('schema.sch'), Rules.Source, 'the default name');
-    CheckEqualsUtf8(U('T'), Rules.Title, 'the title');
+    CheckEqualsUtf8(U('schema.sch'), Rules.SourceUtf8, 'the default name');
+    CheckEqualsUtf8(U('T'), Rules.TitleUtf8, 'the title');
     { bytes in the declared encoding }
     Bytes := U('<?xml version="1.0" encoding="ISO-8859-1"?>' + Sch + '<title>') + Utf8Bytes([$FC]) +
       U('</title></schema>');
@@ -1916,8 +1989,8 @@ begin
     Stream.WriteBuffer(Bytes[1], Length(Bytes));
     Stream.Position := 0;
     Rules.LoadFromSchematronStream(Stream, 'x/s.sch');
-    CheckEqualsUtf8(Utf8Bytes([$C3, $BC]), Rules.Title, 'the title from bytes');
-    CheckEqualsUtf8(U('s.sch'), Rules.Source, 'the name without its folder');
+    CheckEqualsUtf8(Utf8Bytes([$C3, $BC]), Rules.TitleUtf8, 'the title from bytes');
+    CheckEqualsUtf8(U('s.sch'), Rules.SourceUtf8, 'the name without its folder');
     { a Schematron source is no rule file; the message says what to call }
     try
       Rules.LoadFromUtf8(U(Sch + '</schema>'));
@@ -2026,7 +2099,7 @@ begin
     CheckEquals(0, V.FiredRules.Count, 'the fired rules are gone');
     Check(Pos('fired-rule', LandrixXmlUtf8ToString(SvrlOf(V))) = 0, 'the SVRL has no rule of before');
     Check(not V.ValidateDocument(Doc) and (V.ResultCount = 1), 'B');
-    CheckEqualsUtf8(U('B'), V.Results[0].Id, 'the result of B');
+    CheckEqualsUtf8(U('B'), V.Results[0].IdUtf8, 'the result of B');
     Check(V.RecordFiredRules and (V.FiredRules.Count = 1), 'a setting is kept');
     { the same object again clears too }
     V.Rules := B;
@@ -2067,6 +2140,7 @@ begin
   RegisterTest('Schematron.StrictLoader', TestStrictLoader);
   RegisterTest('Schematron.CompilerSources', TestCompilerSources);
   RegisterTest('Schematron.CompilerRun', TestCompilerRun);
+  RegisterTest('Schematron.RootedContexts', TestRootedContexts);
   RegisterTest('Schematron.CompilerErrors', TestCompilerErrors);
   RegisterTest('Schematron.CompilerOverride', TestCompilerOverride);
   RegisterTest('Schematron.Collapse', TestCollapse);
@@ -2075,6 +2149,7 @@ begin
   RegisterTest('Schematron.ResultBytes', TestResultBytes);
   RegisterTest('Schematron.NodeIdentity', TestNodeIdentity);
   RegisterTest('Schematron.OwnErrorCode', TestOwnErrorCode);
+  RegisterTest('Schematron.DocumentUri', TestDocumentUri);
   RegisterTest('Schematron.Memory', TestMemory);
   RegisterTest('Schematron.RulesProperty', TestRulesProperty);
 end;

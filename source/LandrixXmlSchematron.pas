@@ -118,6 +118,8 @@ type
   TLandrixXmlSchematronRules = class
   private
     FTitle: TLandrixXmlUtf8;
+    { schemaVersion of the schema, for the SVRL }
+    FSchemaVersion: TLandrixXmlUtf8;
     FSource: TLandrixXmlUtf8;
     FSha256: TLandrixXmlUtf8;
     FContext: TLandrixXmlXPathStaticContext;
@@ -143,6 +145,8 @@ type
     procedure LoadCompiled(Doc: TLandrixXmlDocument);
     function Compile(const Text: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext;
       const Where: string): TLandrixXmlXPathExpression;
+    function GetTitle: string;
+    function GetSource: string;
     function GetPatternCount: Integer;
     function GetPattern(Index: Integer): TLandrixXmlSchematronPattern;
   public
@@ -173,10 +177,14 @@ type
     { the same with the bytes from the stream's position to its end, in the
       encoding their byte order mark or XML declaration names }
     procedure LoadFromSchematronStream(Stream: TStream; const Name: string = 'schema.sch');
-    property Title: TLandrixXmlUtf8 read FTitle;
+    property TitleUtf8: TLandrixXmlUtf8 read FTitle;
+    property Title: string read GetTitle;
     { the file the rules were compiled from and its SHA-256 }
-    property Source: TLandrixXmlUtf8 read FSource;
+    property SourceUtf8: TLandrixXmlUtf8 read FSource;
+    property Source: string read GetSource;
     property Sha256: TLandrixXmlUtf8 read FSha256;
+    { internal: the compiled rules, which the validations read; do not change
+      them }
     property PatternCount: Integer read GetPatternCount;
     property Patterns[Index: Integer]: TLandrixXmlSchematronPattern read GetPattern;
   end;
@@ -201,29 +209,56 @@ type
       (-1 for an error in a rule context) }
     FPatternIndex: Integer;
     FEvent: Integer;
+    function GetId: string;
+    function GetFlag: string;
+    function GetRole: string;
+    function GetTest: string;
+    function GetMessage: string;
+    function GetRawMessage: string;
+    function GetLocation: string;
+    function GetPattern: string;
+    function GetRuleContext: string;
+    function GetMessageW: TLandrixXmlWide;
+    function GetRawMessageW: TLandrixXmlWide;
+    function GetLocationW: TLandrixXmlWide;
   public
+    { the texts as UTF-8 (...Utf8), some as UTF-16 (...W), and as the
+      native string, which loses characters on Delphi 6 to 2007 that the
+      system code page does not have }
     property Kind: TLandrixXmlSchematronResultKind read FKind;
     { the id of the assert or report (BR-CO-10, ...) }
-    property Id: TLandrixXmlUtf8 read FId;
+    property IdUtf8: TLandrixXmlUtf8 read FId;
+    property Id: string read GetId;
     { as written in the rule set: fatal, warning, information, ... }
-    property Flag: TLandrixXmlUtf8 read FFlag;
-    property Role: TLandrixXmlUtf8 read FRole;
-    property Test: TLandrixXmlUtf8 read FTest;
+    property FlagUtf8: TLandrixXmlUtf8 read FFlag;
+    property Flag: string read GetFlag;
+    property RoleUtf8: TLandrixXmlUtf8 read FRole;
+    property Role: string read GetRole;
+    property TestUtf8: TLandrixXmlUtf8 read FTest;
+    property Test: string read GetTest;
     { the message text with value-of and name filled in, white space
       normalized; for a dynamic error the error message }
-    property Message: TLandrixXmlUtf8 read FMessage;
+    property MessageUtf8: TLandrixXmlUtf8 read FMessage;
+    property MessageW: TLandrixXmlWide read GetMessageW;
+    property Message: string read GetMessage;
     { the message text with value-of and name filled in, its white space
       (line breaks, indentation) as the rule file has it; for a dynamic
       error the error message }
-    property RawMessage: TLandrixXmlUtf8 read FRawMessage;
+    property RawMessageUtf8: TLandrixXmlUtf8 read FRawMessage;
+    property RawMessageW: TLandrixXmlWide read GetRawMessageW;
+    property RawMessage: string read GetRawMessage;
     { as SchXslt writes it (see TLandrixXmlXPathTree.LocationPathUtf8) }
-    property Location: TLandrixXmlUtf8 read FLocation;
+    property LocationUtf8: TLandrixXmlUtf8 read FLocation;
+    property LocationW: TLandrixXmlWide read GetLocationW;
+    property Location: string read GetLocation;
     property Line: Integer read FLine;
     property Column: Integer read FColumn;
     { the DOM node when the document was a DOM, else nil }
     property Node: TLandrixXmlNode read FNode;
-    property Pattern: TLandrixXmlUtf8 read FPattern;
-    property RuleContext: TLandrixXmlUtf8 read FRuleContext;
+    property PatternUtf8: TLandrixXmlUtf8 read FPattern;
+    property Pattern: string read GetPattern;
+    property RuleContextUtf8: TLandrixXmlUtf8 read FRuleContext;
+    property RuleContext: string read GetRuleContext;
     { the XPath error code of a dynamic error (FORG0001, ...; the EQName
       for a code of another namespace than the W3C codes, see
       ELandrixXmlXPathError.XPathCode) }
@@ -244,6 +279,8 @@ type
     FRecordFiredRules: Boolean;
     FSvrlPreserveWhitespace: Boolean;
     FDocumentUri: TLandrixXmlUtf8;
+    { DocumentUri is that of the file of the last ValidateFile }
+    FFileUri: Boolean;
     FImplicitTimeZone: Integer;
     FCurrentDateTime: TLandrixXmlXsdDateTime;
     FHasCurrentDateTime: Boolean;
@@ -260,6 +297,7 @@ type
       then) }
     FBusy: Integer;
     procedure SetRules(Value: TLandrixXmlSchematronRules);
+    procedure SetDocumentUri(const Value: TLandrixXmlUtf8);
     procedure NeedRules;
     function RunTree(Tree: TLandrixXmlXPathTree): Boolean;
     procedure WriteSvrl(Writer: TLandrixXmlWriter);
@@ -329,8 +367,9 @@ type
       validator) writes it; default False }
     property SvrlPreserveWhitespace: Boolean read FSvrlPreserveWhitespace write FSvrlPreserveWhitespace;
     { the URI svrl:active-pattern/@documents names; ValidateFile sets it to
-      the file's URI, the other Validate methods keep it }
-    property DocumentUri: TLandrixXmlUtf8 read FDocumentUri write FDocumentUri;
+      the file's URI until the next validation; one that was set here stays
+      for the other Validate methods }
+    property DocumentUri: TLandrixXmlUtf8 read FDocumentUri write SetDocumentUri;
     { the implicit time zone of the XPath evaluation (minutes east of UTC,
       -840 to 840, default 0): see TLandrixXmlXPathEvaluator }
     property ImplicitTimeZone: Integer read FImplicitTimeZone write SetImplicitTimeZone;
@@ -358,6 +397,12 @@ type
 procedure SchemaError(const Msg: string);
 begin
   raise ELandrixXmlError.CreateCode(xecSchema, 'Schematron rules: ' + Msg);
+end;
+
+{ valid, but the rule set cannot have it; Line: file and line }
+procedure NotSupported(const Line: TLandrixXmlUtf8; const Msg: string);
+begin
+  raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + LandrixXmlUtf8ToString(Line) + ': ' + Msg);
 end;
 
 function U(const S: string): TLandrixXmlUtf8;
@@ -400,7 +445,9 @@ end;
 { Splits a rule context at the "|" outside brackets and strings and
   prefixes the branches that are not rooted with "//": the nodes an XSLT
   match pattern matches. A branch document-node() becomes "/", with
-  predicates "(/)[..]"; one that starts with "." is tested on attributes
+  predicates "(/)[..]"; one that starts with rooted branches in
+  parentheses, (/a/b | /c/d)/e, is rooted too (with "//" it would give the
+  same nodes again for every node); one that starts with "." is tested on attributes
   too ("//." has none). document-node() with an argument and comments are
   not supported. }
 function ContextExpression(const S: TLandrixXmlUtf8; const Where: string): TLandrixXmlUtf8;
@@ -479,6 +526,69 @@ var
     Result := True;
   end;
 
+  { whether X starts with "/" or with parentheses around such branches
+    alone (no other operator than "|") }
+  function Rooted(const X: TLandrixXmlUtf8): Boolean;
+  var
+    J, From, Level: Integer;
+    Q: AnsiChar;
+  begin
+    Result := False;
+    if X = '' then
+      Exit;
+    if X[1] <> '(' then
+    begin
+      Result := X[1] = '/';
+      Exit;
+    end;
+    Level := 0;
+    From := 2;
+    Q := #0;
+    J := 1;
+    while J <= Length(X) do
+    begin
+      if Q <> #0 then
+      begin
+        if AnsiChar(X[J]) = Q then
+          Q := #0;
+      end
+      else
+        case X[J] of
+          '''', '"': Q := AnsiChar(X[J]);
+          'Q':
+            if (J < Length(X)) and (X[J + 1] = '{') then
+              while (J < Length(X)) and (X[J] <> '}') do
+                Inc(J);
+          '(', '[': Inc(Level);
+          ')', ']', '|':
+            begin
+              if X[J] <> '|' then
+                Dec(Level);
+              if (Level = 0) or (X[J] = '|') and (Level = 1) then
+              begin
+                if not Rooted(Trim(Copy(X, From, J - From))) then
+                  Exit;
+                From := J + 1;
+              end;
+              if Level = 0 then
+              begin
+                Result := True;
+                Exit;
+              end;
+            end;
+          ',':
+            if Level = 1 then
+              Exit;
+          'e', 'i', 'u':
+            { except, intersect and union: left to "//" }
+            if (Level = 1) and ((Copy(X, J, 6) = 'except') or (Copy(X, J, 9) = 'intersect') or
+              (Copy(X, J, 5) = 'union')) then
+              Exit;
+        end;
+      Inc(J);
+    end;
+  end;
+
   procedure Add;
   var
     Rest: TLandrixXmlUtf8;
@@ -496,7 +606,7 @@ var
         raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + Where +
           ': this use of document-node() in a rule context is not supported');
     end
-    else if (Branch <> '') and (Branch[1] = '/') then
+    else if Rooted(Branch) then
       Result := Result + Branch
     else if (Branch <> '') and (Branch[1] = '.') and ((Length(Branch) = 1) or
       (Trim(Copy(Branch, 2, MaxInt))[1] = '[')) then
@@ -630,6 +740,7 @@ begin
   FGlobalSlots := nil;
   FGlobalCount := 0;
   FTitle := '';
+  FSchemaVersion := '';
   FSource := '';
   FSha256 := '';
 end;
@@ -789,7 +900,7 @@ begin
   C := Node.FirstChild;
   while C <> nil do
   begin
-    if C.NodeType in [LandrixXmlDom.xntText, LandrixXmlDom.xntCData] then
+    if C.NodeType in [xntText, xntCData] then
       Result := Result + C.ValueUtf8;
     C := C.NextSibling;
   end;
@@ -922,7 +1033,7 @@ var
         Result := True;
       xakStep:
         begin
-          if (N.Axis = xaxNamespace) or (N.NodeTest = xntKindTest) and (N.SequenceType.KindTest = xktNamespace) then
+          if (N.Axis = xaxNamespace) or (N.NodeTest = xptKindTest) and (N.SequenceType.KindTest = xktNamespace) then
             raise ELandrixXmlError.CreateCode(xecUnsupported, 'Schematron rules: ' + SourceLine +
               ': namespace nodes in a rule context are not supported');
           Result := N.Axis in [xaxChild, xaxAttribute, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
@@ -960,7 +1071,7 @@ var
         if P = '' then
           SchemaError('a function without prefix: ' + LandrixXmlUtf8ToString(Q));
         if not Target.LookupNamespace(P, NsUri) then
-          SchemaError('the prefix of function ' + LandrixXmlUtf8ToString(Q) + ' is not declared');
+          SchemaError(LandrixXmlUtf8ToString(AttrOf(X, 'line')) + ': the prefix of function ' + LandrixXmlUtf8ToString(Q) + ' is not declared');
         Count := 0;
         Y := X.FirstChildElement;
         while Y <> nil do
@@ -1000,7 +1111,7 @@ var
       { format 2: with embedded documents }
       if AttrOf(Root, 'format') <> '1' then
         Children := Children + 'document ';
-      Attributes := ' format source sha256 title url ';
+      Attributes := ' format source sha256 title url schemaVersion ';
     end
     else if Kind = 'ns' then
     begin
@@ -1159,7 +1270,7 @@ var
         end;
         CheckContent(X, Sub, Place);
       end
-      else if (X.NodeType in [LandrixXmlDom.xntText, LandrixXmlDom.xntCData]) and not HasText and
+      else if (X.NodeType in [xntText, xntCData]) and not HasText and
         not IsWhiteSpace(X.ValueUtf8) then
         Unexpected('text', X);
       X := X.NextSibling;
@@ -1179,6 +1290,7 @@ begin
     SchemaError('unsupported rule file format "' + LandrixXmlUtf8ToString(AttrOf(Root, 'format')) + '"');
   CheckContent(Root, 'rules', '');
   FTitle := AttrOf(Root, 'title');
+  FSchemaVersion := AttrOf(Root, 'schemaVersion');
   FSource := AttrOf(Root, 'source');
   FSha256 := AttrOf(Root, 'sha256');
   Names := nil;
@@ -1188,7 +1300,7 @@ begin
     try
       { the globals first: their slots are the same in every context }
       FContext := TLandrixXmlXPathStaticContext.Create;
-      FContext.Profile := xppSaxon;
+      FContext.Profile := xppXPath31;
       DeclareNamespaces(FContext);
       N := Root.FirstChildElement;
       while N <> nil do
@@ -1260,7 +1372,8 @@ begin
                 Name := AttrOf(C, 'name');
                 Slot := SlotOf(FContext, Name);
                 if (Slot >= 0) and (Slot < FGlobalCount) then
-                  SchemaError('the rule variable $' + LandrixXmlUtf8ToString(Name) + ' hides a global variable');
+                  NotSupported(AttrOf(R, 'line'), 'the rule variable $' + LandrixXmlUtf8ToString(Name) +
+                    ' hides a global variable');
                 if Slot < 0 then
                   Slot := FContext.DeclareVariable(Name);
                 for I := 0 to Integer(Length(RuleSlots)) - 1 do
@@ -1286,7 +1399,7 @@ begin
         begin
           Where := LandrixXmlUtf8ToString(AttrOf(N, 'line'));
           Ctx := TLandrixXmlXPathStaticContext.Create;
-          Ctx.Profile := xppSaxon;
+          Ctx.Profile := xppXPath31;
           FFunctionContexts.Add(Ctx);
           DeclareCommon(Ctx);
           Def := TLandrixXmlXPathFunctionDef.Create;
@@ -1301,7 +1414,7 @@ begin
             begin
               Name := AttrOf(F, 'name');
               if SlotOf(Ctx, Name) >= 0 then
-                SchemaError(Where + ': $' + LandrixXmlUtf8ToString(Name) + ' hides another variable');
+                NotSupported(AttrOf(N, 'line'), '$' + LandrixXmlUtf8ToString(Name) + ' hides another variable');
               Slot := Ctx.DeclareVariable(Name);
               if IsRules(F, 'param') then
               begin
@@ -1891,8 +2004,85 @@ begin
   end;
   Result := not FIncomplete and not FTruncated;
   for I := 0 to Integer(FResults.Count) - 1 do
-    if (Results[I].Kind <> xsrDynamicError) and (Results[I].Flag <> 'warning') and (Results[I].Flag <> 'information') then
+    if (Results[I].Kind <> xsrDynamicError) and (Results[I].FlagUtf8 <> 'warning') and
+      (Results[I].FlagUtf8 <> 'information') then
       Result := False;
+end;
+
+function TLandrixXmlSchematronResult.GetId: string;
+begin
+  Result := LandrixXmlUtf8ToString(FId);
+end;
+
+function TLandrixXmlSchematronResult.GetFlag: string;
+begin
+  Result := LandrixXmlUtf8ToString(FFlag);
+end;
+
+function TLandrixXmlSchematronResult.GetRole: string;
+begin
+  Result := LandrixXmlUtf8ToString(FRole);
+end;
+
+function TLandrixXmlSchematronResult.GetTest: string;
+begin
+  Result := LandrixXmlUtf8ToString(FTest);
+end;
+
+function TLandrixXmlSchematronResult.GetMessage: string;
+begin
+  Result := LandrixXmlUtf8ToString(FMessage);
+end;
+
+function TLandrixXmlSchematronResult.GetRawMessage: string;
+begin
+  Result := LandrixXmlUtf8ToString(FRawMessage);
+end;
+
+function TLandrixXmlSchematronResult.GetLocation: string;
+begin
+  Result := LandrixXmlUtf8ToString(FLocation);
+end;
+
+function TLandrixXmlSchematronResult.GetPattern: string;
+begin
+  Result := LandrixXmlUtf8ToString(FPattern);
+end;
+
+function TLandrixXmlSchematronResult.GetRuleContext: string;
+begin
+  Result := LandrixXmlUtf8ToString(FRuleContext);
+end;
+
+function TLandrixXmlSchematronResult.GetMessageW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FMessage);
+end;
+
+function TLandrixXmlSchematronResult.GetRawMessageW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FRawMessage);
+end;
+
+function TLandrixXmlSchematronResult.GetLocationW: TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(FLocation);
+end;
+
+function TLandrixXmlSchematronRules.GetTitle: string;
+begin
+  Result := LandrixXmlUtf8ToString(FTitle);
+end;
+
+function TLandrixXmlSchematronRules.GetSource: string;
+begin
+  Result := LandrixXmlUtf8ToString(FSource);
+end;
+
+procedure TLandrixXmlSchematronValidator.SetDocumentUri(const Value: TLandrixXmlUtf8);
+begin
+  FDocumentUri := Value;
+  FFileUri := False;
 end;
 
 procedure TLandrixXmlSchematronValidator.ClearResults;
@@ -1904,6 +2094,9 @@ begin
   FTruncated := False;
   FResultBytes := 0;
   FFiredBytes := 0;
+  { the URI of a file is not that of the next document }
+  if FFileUri then
+    SetDocumentUri('');
 end;
 
 procedure TLandrixXmlSchematronValidator.AddEvent(Fired: Boolean; Pattern, Rule: Integer);
@@ -1960,8 +2153,8 @@ var
 
   procedure Error(Res: TLandrixXmlSchematronResult);
   begin
-    W.CommentUtf8(CommentText(' dynamic error ' + LandrixXmlStringToUtf8(Res.ErrorCode) + ' ' + Res.Location +
-      ': ' + Res.Message + ' '));
+    W.CommentUtf8(CommentText(' dynamic error ' + LandrixXmlStringToUtf8(Res.ErrorCode) + ' ' + Res.LocationUtf8 +
+      ': ' + Res.MessageUtf8 + ' '));
   end;
 
   { the results (in order) that belong to event Ev of pattern P }
@@ -1981,18 +2174,18 @@ var
         W.StartElementNs(Svrl, 'svrl', 'failed-assert')
       else
         W.StartElementNs(Svrl, 'svrl', 'successful-report');
-      W.AttributeUtf8('location', R.Location);
-      if R.Flag <> '' then
-        W.AttributeUtf8('flag', R.Flag);
-      if R.Id <> '' then
-        W.AttributeUtf8('id', R.Id);
-      if R.Role <> '' then
-        W.AttributeUtf8('role', R.Role);
-      W.AttributeUtf8('test', R.Test);
+      W.AttributeUtf8('location', R.LocationUtf8);
+      if R.FlagUtf8 <> '' then
+        W.AttributeUtf8('flag', R.FlagUtf8);
+      if R.IdUtf8 <> '' then
+        W.AttributeUtf8('id', R.IdUtf8);
+      if R.RoleUtf8 <> '' then
+        W.AttributeUtf8('role', R.RoleUtf8);
+      W.AttributeUtf8('test', R.TestUtf8);
       if FSvrlPreserveWhitespace then
-        W.ElementNsUtf8(Svrl, 'svrl', 'text', R.RawMessage)
+        W.ElementNsUtf8(Svrl, 'svrl', 'text', R.RawMessageUtf8)
       else
-        W.ElementNsUtf8(Svrl, 'svrl', 'text', R.Message);
+        W.ElementNsUtf8(Svrl, 'svrl', 'text', R.MessageUtf8);
       W.EndElement;
     end;
   end;
@@ -2002,8 +2195,10 @@ begin
   { declared here also when the caller's writer has svrl in scope }
   W.StartElement('svrl:schematron-output');
   W.DeclareNamespace('svrl', Svrl);
-  if FRules.Title <> '' then
-    W.AttributeUtf8('title', FRules.Title);
+  if FRules.FTitle <> '' then
+    W.AttributeUtf8('title', FRules.FTitle);
+  if FRules.FSchemaVersion <> '' then
+    W.AttributeUtf8('schemaVersion', FRules.FSchemaVersion);
   for I := 0 to Integer(Length(FRules.FNsPrefixes)) - 1 do
   begin
     W.StartElementNs(Svrl, 'svrl', 'ns-prefix-in-attribute-values');
@@ -2114,8 +2309,12 @@ begin
   Tree := TLandrixXmlXPathTree.Create;
   try
     Tree.LoadFromFile(FileName);
-    FDocumentUri := Tree.BaseUri;
-    Result := ValidateTree(Tree);
+    try
+      Result := ValidateTree(Tree);
+    finally
+      FDocumentUri := Tree.BaseUri;
+      FFileUri := True;
+    end;
   finally
     Tree.Free;
   end;

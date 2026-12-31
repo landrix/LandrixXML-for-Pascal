@@ -21,6 +21,7 @@ uses
   SysUtils,
   Classes,
   LandrixXmlBase,
+  LandrixXmlXPath,
   LandrixXmlXPathTree,
   LandrixXmlXslt,
   LandrixXmlTestFramework;
@@ -340,9 +341,9 @@ begin
   try
     try
       Tree.LoadFromUtf8(U('<a><b/><b/></a>'));
-      Packages.AddUtf8(U(Used), U('urn:test:used'));
+      Packages.AddPackageUtf8(U(Used), U('urn:test:used'));
       if Middle <> '' then
-        Packages.AddUtf8(U(Middle), U('urn:test:middle'));
+        Packages.AddPackageUtf8(U(Middle), U('urn:test:middle'));
       Sheet.Xslt40 := True;
       Sheet.Packages := Packages;
       Sheet.LoadFromUtf8(U(Main), U('urn:test:main'));
@@ -470,6 +471,12 @@ begin
   CheckEqualsStr('error XPST0008', Run(R + '<xsl:with-param name="unknown" select="$nothing"/>', 'f:x()'),
     'an error in an ignored one');
   CheckEqualsStr('error XTSE0670', Run(R + R, 'f:x()'), 'the same name twice');
+  { the type of a variable without "as" (3.4.5.3) }
+  CheckEqualsStr('new', RunPackages(Head + 'urn:used"><xsl:variable name="v" visibility="public"><c>old</c>' +
+    '</xsl:variable></xsl:package>', '', Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:used">' +
+    '<xsl:override><xsl:variable name="v" as="document-node()" select="parse-xml(`&lt;c>new&lt;/c>`)"/>' +
+    '</xsl:override></xsl:use-package><xsl:mode/><xsl:template match="/"><xsl:value-of select="$v"/>' +
+    '</xsl:template></xsl:package>'), 'a variable with content overridden by a document node');
   CheckEqualsStr('error XTSE0020', Run('<xsl:with-param name="r" select="0" tunnel="yes"/>', 'f:x()'), 'tunnel');
   { a value of the package in the middle, for its own use only }
   CheckEqualsStr('mid qmid 5 0', RunPackages(Used, Head + 'urn:middle"><xsl:variable name="v" select="`mid`"/>' +
@@ -477,8 +484,91 @@ begin
     'select="5"/></xsl:use-package><xsl:function name="f:m" visibility="public"><xsl:sequence select="f:x()"/>' +
     '</xsl:function></xsl:package>', Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:middle"/><xsl:mode/>' +
     '<xsl:template match="/"><xsl:value-of select="f:m()"/></xsl:template></xsl:package>'), 'a package in between');
+  { a parameter is private (3.4.3.1): both packages may have one of a name }
+  CheckEqualsStr('de q-de', RunPackages(Head + 'urn:used"><xsl:param name="p" select="`en`"/><xsl:function ' +
+    'name="f:x" visibility="public"><xsl:sequence select="`q-` || $p"/></xsl:function></xsl:package>', '', Head +
+    'urn:main">' + AsText + '<xsl:param name="p" select="`de`"/><xsl:use-package name="urn:used"><xsl:with-param ' +
+    'name="p" select="$p"/></xsl:use-package><xsl:mode/><xsl:template match="/"><xsl:value-of ' +
+    'select="$p, f:x()"/></xsl:template></xsl:package>'), 'a parameter of the same name');
+  CheckEqualsStr('error XPST0008', Run(R, '$p'), 'the parameter in the package that uses it');
+  CheckEqualsStr('error XPST0008', RunPackages(Used, Head + 'urn:middle"><xsl:use-package name="urn:used">' + R +
+    '</xsl:use-package></xsl:package>', Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:middle"/>' +
+    '<xsl:mode/><xsl:template match="/"><xsl:value-of select="$p"/></xsl:template></xsl:package>'),
+    'the parameter two packages up');
   CheckEqualsStr('error XTSE0010', RunSheet('<xsl:use-package name="urn:used">' + R + '</xsl:use-package>', '<a/>',
     '3.0', False), 'not in XSLT 3.0');
+end;
+
+{ names as arguments in static expressions, type-available() and the
+  default namespace as an extension namespace }
+procedure TestNamesAndDefaults;
+begin
+  CheckEqualsStr('true true false', Run40(AsText + '<xsl:variable name="f" static="yes" ' +
+    'select="function-available(?, 1)"/><xsl:variable name="e" static="yes" select="element-available#1"/>' +
+    '<xsl:variable name="r" static="yes" xmlns:fn="http://www.w3.org/2005/xpath-functions" ' +
+    'select="$f(#fn:abs), $e(#xsl:switch), $f(`nothing`)"/>' +
+    '<xsl:template match="/"><xsl:value-of select="$r"/></xsl:template>', '<a/>'),
+    'an xs:QName for a function item in a static expression');
+  CheckEqualsStr('true true false', Run40(AsText + '<xsl:template match="/"><xsl:value-of ' +
+    'xpath-default-namespace="http://www.w3.org/2001/XMLSchema" select="type-available(`integer`)"/>' +
+    '<xsl:text> </xsl:text><xsl:value-of xpath-default-namespace="##any" select="type-available(`integer`)"/>' +
+    '<xsl:text> </xsl:text><xsl:value-of select="type-available(`integer`)"/></xsl:template>', '<a/>'),
+    'type-available() without a prefix');
+  CheckEqualsStr('<r/>', Run40('<xsl:template match="/"><w xmlns="urn:widgets" ' +
+    'xsl:extension-element-prefixes="#default"><xsl:fallback><r xmlns=""/></xsl:fallback></w></xsl:template>',
+    '<a/>'), 'the fallback of an extension instruction');
+  CheckEqualsStr('<p:r xmlns:p="urn:p"/>', Run40('<xsl:template match="/"><p:r xmlns="urn:widgets" xmlns:p="urn:p" ' +
+    'xsl:extension-element-prefixes="#default"/></xsl:template>', '<a/>'),
+    'the default namespace is not copied to the result');
+end;
+
+{ the method html of Serialization 4.0: custom elements, and characters
+  the encoding does not have in a script }
+procedure TestHtmlOutput;
+
+  { the bytes of the result in Encoding, all of them ASCII here }
+  function Html(const Encoding, Content: string): string;
+  var
+    Sheet: TLandrixXmlXsltStylesheet;
+    Transformer: TLandrixXmlXsltTransformer;
+    Tree: TLandrixXmlXPathTree;
+    Stream: TMemoryStream;
+    Bytes: TLandrixXmlUtf8;
+  begin
+    Sheet := TLandrixXmlXsltStylesheet.Create;
+    Transformer := nil;
+    Stream := nil;
+    Tree := TLandrixXmlXPathTree.Create;
+    try
+      try
+        Tree.LoadFromUtf8('<a/>');
+        Sheet.Xslt40 := True;
+        Sheet.LoadFromUtf8(U(Prolog + '4.0"><xsl:output method="html" indent="yes" encoding="' + Encoding +
+          '"/><xsl:template match="/">' + Content + '</xsl:template></xsl:stylesheet>'), 'urn:test:sheet');
+        Transformer := TLandrixXmlXsltTransformer.Create(Sheet);
+        Stream := TMemoryStream.Create;
+        Transformer.Transform(Tree, Stream);
+        SetString(Bytes, PAnsiChar(Stream.Memory), Integer(Stream.Size));
+        Result := LandrixXmlUtf8ToString(Bytes);
+      except
+        on E: ELandrixXmlXPathError do
+          Result := 'error ' + E.XPathCode;
+      end;
+    finally
+      Stream.Free;
+      Transformer.Free;
+      Sheet.Free;
+      Tree.Free;
+    end;
+  end;
+
+begin
+  CheckEqualsStr('<p>#<order-id>42</order-id>.</p>', Html('UTF-8', '<p>#<order-id>42</order-id>.</p>'),
+    'a custom element is inline');
+  CheckEqualsStr('error SERE0008', Html('US-ASCII', '<script>var x = "M&#xfc;nchen";</script>'), 'a script');
+  CheckEqualsStr('error SERE0008', Html('US-ASCII', '<script><xsl:text disable-output-escaping="yes">x = "&#xfc;"' +
+    '</xsl:text></script>'), 'a script, disable-output-escaping');
+  CheckEqualsStr('<b>M&#xfc;nchen</b>', Html('US-ASCII', '<b>M&#xfc;nchen</b>'), 'a text');
 end;
 
 { An element with the name of a named template calls it (10.1.3) }
@@ -928,6 +1018,8 @@ begin
     '</xsl:template>', '<a/>'), 'mode="#all"');
   CheckEqualsStr('<r>4</r>', Mode('as="xs:decimal"', '<xsl:template match="b" mode="m" as="xs:integer">3' +
     '</xsl:template>', '<a><b/></a>'), 'xs:integer for xs:decimal');
+  CheckEqualsStr('<r>8</r>', Mode('as="xs:integer"', '<xsl:template match="c" mode="m" as="xs:error">' +
+    '<xsl:sequence select="error()"/></xsl:template>', '<a>7</a>'), 'xs:error is within every type');
   CheckEqualsStr('<r>8</r>', Mode('as="xs:integer"/><xsl:mode name="m" xmlns:s="http://www.w3.org/2001/XMLSchema" ' +
     'as="s:integer"', '', '<a>7</a>'), 'one type with two prefixes');
   CheckEqualsStr('error XTSE0545', Mode('as="xs:integer"/><xsl:mode name="m" as="xs:int"', '', '<a>7</a>'), 'two types');
@@ -1001,9 +1093,9 @@ begin
 end;
 
 const
-  ResourceNames: array[0..3] of string = ('d.xml', 'x.xml', 't.csv', 's/d.xml');
-  ResourceTexts: array[0..3] of string = ('<d> <e>1</e> </d>',
-    '<d xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="d.xml"/></d>', 'a,b'#10'c,d', '<s/>');
+  ResourceNames: array[0..4] of string = ('d.xml', 'x.xml', 't.csv', 's/d.xml', 'j.json');
+  ResourceTexts: array[0..4] of string = ('<d> <e>1</e> </d>',
+    '<d xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="d.xml"/></d>', 'a,b'#10'c,d', '<s/>', '{"a":1}');
 
 { the value of the expression Expr of XPath in a stylesheet with those
   resources }
@@ -1011,6 +1103,33 @@ function ResourceValue(const Expr, Declarations: string): string;
 begin
   Result := RunResources(Prolog + '4.0">' + AsText + Declarations + '<xsl:template match="/"><xsl:value-of select="' +
     Expr + '"/></xsl:template></xsl:stylesheet>', '<a/>', ResourceNames, ResourceTexts);
+end;
+
+{ 3.10.2: a module included twice in a stylesheet level counts once }
+procedure TestIncludedTwice;
+const
+  Sheet = '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="';
+  Names: array[0..4] of string = ('a.xsl', 'b.xsl', 'c.xsl', 'i.xsl', 'sheet.xsl');
+  Texts: array[0..4] of string = (
+    Sheet + '4.0"><xsl:include href="c.xsl"/><xsl:variable name="a" select="$z + 1"/></xsl:stylesheet>',
+    Sheet + '4.0"><xsl:include href="c.xsl"/><xsl:include href="a.xsl"/><xsl:variable name="b" select="$z + 2"/>' +
+      '</xsl:stylesheet>',
+    Sheet + '4.0"><xsl:include href="b.xsl"/><xsl:variable name="z" select="1"/><xsl:variable name="s" static="yes" ' +
+      'select="5"/></xsl:stylesheet>',
+    Sheet + '4.0"><xsl:include href="c.xsl"/><xsl:include href="sheet.xsl"/></xsl:stylesheet>', '<none/>');
+
+  function Run(const Declarations, Version: string): string;
+  begin
+    Result := RunResources(Sheet + Version + '">' + AsText + Declarations +
+      '<xsl:template match="/"><xsl:value-of select="$a, $b, $z"/></xsl:template></xsl:stylesheet>', '<a/>',
+      Names, Texts);
+  end;
+
+begin
+  CheckEqualsStr('2 3 1', Run('<xsl:include href="a.xsl"/><xsl:include href="b.xsl"/>', '4.0'), 'in one level');
+  CheckEqualsStr('8 9 7', Run('<xsl:import href="a.xsl"/><xsl:import href="b.xsl"/><xsl:variable name="z" ' +
+    'select="7"/>', '4.0'), 'in two levels');
+  CheckEqualsStr('error XTSE0210', Run('<xsl:import href="i.xsl"/>', '4.0'), 'a cycle with an import');
 end;
 
 { The functions of XPath 4.0 that read resources use the resolver, and
@@ -1052,6 +1171,9 @@ begin
   CheckEqualsStr('d', ResourceValue('document(''d.xml'', { ''xinclude'': true() })/name(*)', ''),
     'document without xi:include');
   CheckEqualsStr('error XPTY0004', ResourceValue('document(''d.xml'', 1)', ''), 'document, no options');
+  CheckEqualsStr('d s', ResourceValue('document(jtree([''d.xml'', ''s/d.xml'']), { ''base-uri'': ' +
+    '''http://t.example/'' }) ! name(*)', ''), 'document, the URIs of a JNode');
+  CheckEqualsStr('1', ResourceValue('json-doc(''j.json'', ())?a', ''), 'json-doc, no options');
 end;
 
 { The attribute trusted of xsl:evaluate (10.5): without it the functions
@@ -1252,6 +1374,9 @@ begin
     'select="1 instance of f:color"/>', '$v'), 'not in a static expression');
   CheckEqualsStr('error XTSE0010', RunSheet('<xsl:item-type name="f:t" as="item()"/>', '<a/>', '3.0', False),
     'not in XSLT 3.0');
+  CheckEqualsStr('(Q{urn:f}a|Q{urn:f}A)+', TypeValue('<xsl:record-type name="f:a"><xsl:field name="x"/>' +
+    '</xsl:record-type><xsl:record-type name="f:A"><xsl:field name="x"/></xsl:record-type>',
+    'type-of((f:a(1), f:A(1), f:a(2)))'), 'names that differ in case');
 end;
 
 const
@@ -1761,6 +1886,12 @@ begin
   CheckEqualsStr('abc', Priority('array(empty-sequence())', '[()]', '0.5'), 'priority of an array of nothing');
   CheckEqualsStr('abc', Priority('jnode(*, .)', 'jtree(1)', '-1'), 'priority of a JNode');
   CheckEqualsStr('abc', Priority('jnode(''a'', .)', '{ `a`: 1 }/a', '0.5'), 'priority of a JNode with a key');
+  CheckEqualsStr('abc', Priority('xnode()', '*', '-0.5'), 'priority of xnode()');
+  CheckEqualsStr('abc', Priority('Q{}a', '*', '0'), 'priority of a name with a URI');
+  CheckEqualsStr('abc', Priority('Q{urn:x}p:a', 'parse-xml(`&lt;a xmlns=''urn:x''/>`)/*', '0'),
+    'priority of a name with a URI and a prefix');
+  CheckEqualsStr('abc', Priority('Q{urn:x}*', 'parse-xml(`&lt;a xmlns=''urn:x''/>`)/*', '-0.25'),
+    'priority of a URI and any name');
   CheckEqualsStr('abc', Priority('jnode(''a'', .)[1]', '{ `a`: 1 }/a', '1'), 'priority of a JNode with a predicate');
   { in other places than match }
   CheckEqualsStr('2 1', Run40(AsText + '<xsl:template match="/"><xsl:for-each-group select="`x`, 1, 2, `y`" ' +
@@ -1982,9 +2113,90 @@ begin
     'not in scope in XSLT 3.0');
 end;
 
+{ Findings of a review }
+procedure TestReviewed;
+begin
+  CheckEqualsStr('<r>[p][q]</r>', Run40('<xsl:template match="/"><r><xsl:apply-templates ' +
+    'select="*/namespace::*"/></r></xsl:template><xsl:template match="namespace::(p|q)">[<xsl:value-of ' +
+    'select="name()"/>]</xsl:template><xsl:template match="namespace-node()"/>',
+    '<a xmlns="urn:d" xmlns:p="urn:p" xmlns:q="urn:q" xmlns:o="urn:o"/>'), 'only these prefixes');
+  CheckEqualsStr('<r>true</r>', Run40('<xsl:item-type name="code" as="xs:string"/><xsl:template match="/"><r>' +
+    '<xsl:value-of select="declare namespace p = ''urn:p''; ''x'' instance of code"/></r></xsl:template>', '<a/>'),
+    'a named type after a prolog');
+  { ##any: a name in every namespace, in patterns, for xsl:number and
+    xsl:strip-space (there no namespace) }
+  CheckEqualsStr('<r>2</r>', Run40('<xsl:template match="/"><r><xsl:for-each select="r/b"><xsl:number count="a|b" ' +
+    'xpath-default-namespace="##any"/></xsl:for-each></r></xsl:template>', '<r><a xmlns="urn:a"/><b/></r>'),
+    'xsl:number with ##any');
+  CheckEqualsStr('<r>true</r>', Run40('<xsl:template match="/"><r xsl:xpath-default-namespace="##any">' +
+    '<xsl:value-of select="1 instance of integer"/></r></xsl:template>', '<a/>'), 'a type name with ##any');
+  { regex-group: an untyped value is a number, if it is one }
+  CheckEqualsStr('<r>b y</r>', Run40('<xsl:template match="/"><r><xsl:variable name="d" select="."/>' +
+    '<xsl:analyze-string select="''aby''" regex="a(b)(?&lt;n>y)"><xsl:matching-substring><xsl:value-of ' +
+    'select="regex-group($d/a/@g), regex-group($d/a/@n)"/></xsl:matching-substring></xsl:analyze-string></r>' +
+    '</xsl:template>', '<a g="1" n="n"/>'), 'regex-group of an attribute');
+  { ordinal="no" is a cardinal number in XSLT 4.0 }
+  CheckEqualsStr('<r>1 1st</r>', Run40('<xsl:template match="/"><r><xsl:number value="1" ordinal="no"/>' +
+    '<xsl:text> </xsl:text><xsl:number value="1" ordinal="yes"/></r></xsl:template>', '<a/>'), 'ordinal="no"');
+  { system-properties() has those of XSLT }
+  CheckEqualsStr('<r>true</r>', Run40('<xsl:template match="/"><r><xsl:value-of select="system-properties()?' +
+    '(#xsl:version) = system-property(''xsl:version'')"/></r></xsl:template>', '<a/>'), 'system-properties()');
+  { level="any" in another order than that of the document }
+  CheckEqualsStr('<r>4321</r>', Run40('<xsl:template match="/"><r><xsl:for-each select="reverse(//b)"><xsl:number ' +
+    'level="any"/></xsl:for-each></r></xsl:template>', '<a><b/><c><b/><b/></c><b/></a>'), 'level="any" backwards');
+  { a function in a later step of a pattern }
+  CheckEqualsStr('<r>-x</r>', Run40('<xsl:variable name="d" select="/"/><xsl:template match="/"><r>' +
+    '<xsl:apply-templates select="//b"/></r></xsl:template><xsl:template match="b">-</xsl:template>' +
+    '<xsl:template match="$d/id(''i'')" priority="9">x</xsl:template>', '<a><b/><b xml:id="i"/></a>'),
+    'a pattern with id()');
+  { capture="yes": a copy of the element with what is below it }
+  CheckEqualsStr('<r>12 2</r>', Run40('<xsl:mode use-accumulators="c"/><xsl:accumulator name="c" ' +
+    'initial-value="()"><xsl:accumulator-rule match="b" phase="end" capture="yes" select="$value, ."/>' +
+    '</xsl:accumulator><xsl:template match="/"><r><xsl:value-of select="string-join(accumulator-after(''c'')), ' +
+    'count(accumulator-after(''c''))"/></r></xsl:template>', '<a><b>1</b><b>2</b></a>'), 'capture');
+  CheckEqualsStr('error XTSE3355', Run40('<xsl:accumulator name="c" initial-value="()"><xsl:accumulator-rule ' +
+    'match="b" capture="yes" select="."/></xsl:accumulator><xsl:template match="/"/>', '<a/>'), 'capture at the start');
+  CheckEqualsStr('<r>1</r>', Run40('<xsl:variable name="v" as="item()*"><xsl:sequence select="jtree({ ''a'': () })/a"/>' +
+    '<xsl:on-empty select="1, 2"/></xsl:variable><xsl:template match="/"><r><xsl:value-of select="count($v)"/></r>' +
+    '</xsl:template>', '<a/>'), 'a JNode is not vacuous');
+  CheckEqualsStr('<r>1</r>', Run40('<xsl:variable name="v" as="item()*"><xsl:sequence ' +
+    'select="[[jtree({ ''a'': () })/a]]"/><xsl:on-empty select="1, 2"/></xsl:variable><xsl:template match="/"><r>' +
+    '<xsl:value-of select="count($v)"/></r></xsl:template>', '<a/>'), 'nor one in an array');
+  CheckEqualsStr('<r>2</r>', Run40('<xsl:variable name="v" as="item()*"><xsl:sequence ' +
+    'select="[[], ['''']]"/><xsl:on-empty select="1, 2"/></xsl:variable><xsl:template match="/"><r>' +
+    '<xsl:value-of select="count($v)"/></r></xsl:template>', '<a/>'), 'an array of nothing');
+  { a context value of several items, or of none }
+  CheckEqualsStr('<r>30 0</r>', RunResources(Prolog + '4.0"><xsl:param name="f" select="''sum(.)''"/>' +
+    '<xsl:template match="/"><r><xsl:evaluate xpath="$f" context-item="//b"/><xsl:text> </xsl:text>' +
+    '<xsl:evaluate xpath="$f" context-item="//c"/></r></xsl:template></xsl:stylesheet>',
+    '<a><b>10</b><b>20</b></a>', ResourceNames, ResourceTexts), 'xsl:evaluate with a sequence');
+  { xsl:number of JNodes }
+  CheckEqualsStr('<r>1 2 3</r>', Run40('<xsl:template match="/"><r><xsl:for-each select="jtree([7, 8, 9])/*" ' +
+    'separator=" "><xsl:number/></xsl:for-each></r></xsl:template>', '<a/>'), 'xsl:number of a JNode');
+  CheckEqualsStr('<r>1 2</r>', Run40('<xsl:template match="/"><r><xsl:for-each select="jtree([''a'', 1, ''b''])/*' +
+    '[jvalue() instance of xs:string]" xmlns:xs="http://www.w3.org/2001/XMLSchema" separator=" "><xsl:number ' +
+    'count="jnode(*, atomic(xs:string))"/></xsl:for-each></r></xsl:template>', '<a/>'), 'the same with count');
+  CheckEqualsStr('<r>1.2.1 4</r>', Run40('<xsl:template match="/"><r><xsl:for-each select="jtree([7, [8]])/*[2]/*">' +
+    '<xsl:number level="multiple" format="1.1"/><xsl:text> </xsl:text><xsl:number level="any" select="."/>' +
+    '</xsl:for-each></r></xsl:template>', '<a/>'), 'the same with other levels');
+  CheckEqualsStr('error XTTE0990', Run40('<xsl:template match="/"><xsl:for-each select="1"><xsl:number/>' +
+    '</xsl:for-each></xsl:template>', '<a/>'), 'xsl:number, no node');
+  CheckEqualsStr('error XTSE0090', Run40('<xsl:template match="/"><xsl:source-document href="x.xml" xinclude="yes"/>' +
+    '</xsl:template>', '<a/>'), 'xinclude of xsl:source-document');
+  { a global variable has no tunnel parameters, whoever needs it first }
+  CheckEqualsStr('<r>none given</r>', Run40('<xsl:variable name="g" select="string-join(apply-templates(//b))"/>' +
+    '<xsl:template match="/"><r><xsl:apply-templates select="a"><xsl:with-param name="t" tunnel="yes" ' +
+    'select="''given''"/></xsl:apply-templates></r></xsl:template><xsl:template match="a"><xsl:value-of ' +
+    'select="$g, string-join(apply-templates(b))"/></xsl:template><xsl:template match="b"><xsl:param name="t" ' +
+    'tunnel="yes" select="''none''"/><xsl:value-of select="$t"/></xsl:template>', '<a><b/></a>'), 'a lazy variable');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt40.Output', TestOutput);
+  RegisterTest('Xslt40.HtmlOutput', TestHtmlOutput);
+  RegisterTest('Xslt40.IncludedTwice', TestIncludedTwice);
+  RegisterTest('Xslt40.NamesAndDefaults', TestNamesAndDefaults);
   RegisterTest('Xslt40.MapsAndArrays', TestMapsAndArrays);
   RegisterTest('Xslt40.JNodes', TestJNodes);
   RegisterTest('Xslt40.ItemPatterns', TestItemPatterns);
@@ -2022,6 +2234,7 @@ begin
   RegisterTest('Xslt40.Switch', TestSwitch);
   RegisterTest('Xslt40.Types', TestTypes);
   RegisterTest('Xslt40.StringTemplate', TestStringTemplate);
+  RegisterTest('Xslt40.Reviewed', TestReviewed);
   RegisterTest('Xslt40.OwnVariable', TestOwnVariable);
   RegisterTest('Xslt40.PackageParameters', TestPackageParameters);
 end;

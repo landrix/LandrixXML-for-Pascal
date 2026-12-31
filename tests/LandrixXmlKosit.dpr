@@ -212,9 +212,9 @@ begin
     begin
       R := V.Results[I];
       if R.Kind = xsrDynamicError then
-        Put(U('dynamic-error ' + R.ErrorCode + ' | ') + R.Message)
+        Put(U('dynamic-error ' + R.ErrorCode + ' | ') + R.MessageUtf8)
       else
-        Put(U(KindText[R.Kind] + ' ') + R.Id + ' ' + R.Flag + ' ' + R.Location + ' | ' + R.Message);
+        Put(U(KindText[R.Kind] + ' ') + R.IdUtf8 + ' ' + R.FlagUtf8 + ' ' + R.LocationUtf8 + ' | ' + R.MessageUtf8);
     end;
   finally
     V.Free;

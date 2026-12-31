@@ -62,7 +62,7 @@ begin
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
     try
       X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
-      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+      Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(X, 0));
     except
       on E: ELandrixXmlXPathError do
         Result := 'error ' + E.XPathCode;
@@ -81,6 +81,68 @@ var
 begin
   for I := 0 to Integer(Length(Cases)) div 2 - 1 do
     CheckEqualsStr(Cases[2 * I + 1], Run(Cases[2 * I], xppXPath40), Cases[2 * I]);
+end;
+
+{ Findings of a review }
+procedure TestReviewed;
+const
+  Html = '''http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive''';
+  Compatible: array[0..27] of string = (
+    'timezone-from-dateTime(xs:untypedAtomic("2026-12-31T12:00:00+01:00"))', 'PT1H',
+    'year-from-dateTime(xs:untypedAtomic("2026-12-31T12:00:00"))', '2026',
+    'concat(/r/*, "-")', '1-',
+    'replace("100 USD", "USD", /r/a)', '100 1',
+    'name(parse-xml(xs:untypedAtomic("<a/>"))/*)', 'a',
+    'upper-case(/r/*)', '1',
+    'string-length(//none)', '0',
+    { no string is a position, as elsewhere in 4.0 }
+    'substring("abcd", "2")', 'error XPTY0004',
+    'round(/r/*)', '1',
+    'sum(/r/*)', '24',
+    'count(/r/*)', '3',
+    'normalize-space(12)', '12',
+    'contains("abc", //none)', 'true',
+    'string-join(("a", "b"), 1)', 'a1b');
+var
+  I: Integer;
+begin
+  CheckCases([
+    '. instance of document-node(element)', 'false',
+    '. instance of document-node(element|r)', 'true',
+    '. instance of document-node(element(r))', 'true',
+    '. instance of document-node(schema-element)', 'false',
+    'generate(0, fn { . + 2 })[0 to 4]', '0 2 4 6',
+    'generate(0, fn { . + 2 })[-3 to 1]', '0',
+    'string(count(generate(0, fn { . + 2 })[-3 to 0]))', '0',
+    { the order is that of the lower-case letters, "_" before them }
+    'compare("_", "a", ' + Html + ')', '-1',
+    'compare("_", "A", ' + Html + ')', '-1',
+    'compare("B", "a", ' + Html + ')', '1',
+    'compare("LX", "lx", ' + Html + ')', '0',
+    'array:members([1, (), 3])', '1 3',
+    'let $json := parse-json(''{"labels":{"DE":"Deutschland"}}''), $lookup := ($json/labels)(?) ' +
+      'return $lookup("DE")', 'Deutschland',
+    'data(parse-json("[1, [2, 3], 4]")/*)', '1 2 3 4',
+    'substring("12345", 2, ())', '2345',
+    { ordered="false" holds for the members and values too }
+    'deep-equal([(1, 2)], [(2, 1)], { "ordered": false() })', 'true',
+    'deep-equal([(1, 2)], [(2, 1)])', 'false',
+    'deep-equal({ "a": (1, 2) }, { "a": (2, 1) }, { "ordered": false() })', 'true',
+    { use-last: the entry has the place of the last one }
+    'string-join(map:keys(parse-json(''{"a":1,"b":2,"a":3}'', { "duplicates": "use-last" })), " ")', 'b a',
+    { a map is a function of its key, here of the two values }
+    'map:merge(({ "k": 1 }, { "k": 2 }), { "duplicates": fn($a, $b) { $a + $b } })?k', '3',
+    'parse-json("[[1, 2], [3]]")/* ! (. cast as array(xs:string)) ! string(array:size(.))', '2 1',
+    'format-number(xs:float("0.165"), "0%")', '16%',
+    'format-number(xs:float("0.025"), "0%")', '2%',
+    'format-number(0.145e0, "0%")', '14%']);
+  CheckEqualsStr('16% 2%', Run('string-join((format-number(xs:float("0.165"), "0%"), ' +
+    'format-number(xs:float("0.025"), "0%")), " ")', xppXPath31), 'percent of an xs:float');
+  CheckEqualsStr('1', Run('compare("_", "a", ' + Html + ')', xppXPath31), 'XPath 3.1 as Saxon');
+  { XPath 1.0 compatibility mode: the arguments are converted there too }
+  for I := 0 to High(Compatible) div 2 do
+    CheckEqualsStr(Compatible[2 * I + 1], Run(Compatible[2 * I], xppXPath40, '', True),
+      Compatible[2 * I] + ' (compatible)');
 end;
 
 procedure TestKeywords;
@@ -250,17 +312,17 @@ begin
   Check(LandrixXmlXPathFindSignature(xfnXsInt, 1, xppXPath40, Sig) and Sig.Params[0].ContextDefault and
     (Sig.Profiles = [xppXPath40]), 'xs:int#1: the context item for xs:int#0');
   CheckEqualsStr('value', Sig.Params[0].Name, 'xs:int#1: the name');
-  Check(LandrixXmlXPathFindSignature(xfnXsInt, 1, xppSaxon, Sig) and not Sig.Params[0].ContextDefault,
+  Check(LandrixXmlXPathFindSignature(xfnXsInt, 1, xppXPath31, Sig) and not Sig.Params[0].ContextDefault,
     'xs:int#1 in XPath 3.1');
   CheckEqualsStr('arg', Sig.Params[0].Name, 'xs:int#1 in XPath 3.1: the name');
-  Check(not LandrixXmlXPathFindSignature(xfnXsInt, 0, xppSaxon, Sig), 'no xs:int#0 in XPath 3.1');
+  Check(not LandrixXmlXPathFindSignature(xfnXsInt, 0, xppXPath31, Sig), 'no xs:int#0 in XPath 3.1');
   Check(LandrixXmlXPathBuiltinExists(LandrixXmlXPathSchemaNamespace, U('int'), 0, xppXPath40), 'xs:int#0 exists');
-  Check(not LandrixXmlXPathBuiltinExists(LandrixXmlXPathSchemaNamespace, U('int'), 0, xppSaxon),
+  Check(not LandrixXmlXPathBuiltinExists(LandrixXmlXPathSchemaNamespace, U('int'), 0, xppXPath31),
     'xs:int#0 does not exist in XPath 3.1');
   { every form of XPath 3.1 is one of 4.0, its names are given and differ }
   for Id := Low(TLandrixXmlXPathFunctionId) to High(TLandrixXmlXPathFunctionId) do
     for A := 0 to 6 do
-      if LandrixXmlXPathFindSignature(Id, A, xppSaxon, Sig) then
+      if LandrixXmlXPathFindSignature(Id, A, xppXPath31, Sig) then
       begin
         Check(LandrixXmlXPathFindSignature(Id, A, xppXPath40, Sig), LandrixXmlXPathFunctionName(Id) + '#' +
           IntToStr(A));
@@ -275,12 +337,12 @@ begin
   { fn:replace takes a function in XPath 4.0 only }
   Check(LandrixXmlXPathFindSignature(xfnReplace, 3, xppXPath40, Sig) and (xfpHigherOrder in Sig.Properties),
     'replace#3 is higher order');
-  Check(LandrixXmlXPathFindSignature(xfnReplace, 3, xppSaxon, Sig) and not (xfpHigherOrder in Sig.Properties),
+  Check(LandrixXmlXPathFindSignature(xfnReplace, 3, xppXPath31, Sig) and not (xfpHigherOrder in Sig.Properties),
     'replace#3 of XPath 3.1 is not');
   CheckEqualsStr('true true true false', Run('string-join((fn:error#0 instance of fn() as xs:error, ' +
     'fn:error#1 instance of fn(xs:QName?) as xs:integer, fn:error#0 instance of fn() as empty-sequence(), ' +
     'fn:true#0 instance of fn() as xs:error), " ")', xppXPath40), 'the type of fn:error is within every type');
-  CheckEqualsStr('false', Run('string(error#0 instance of function() as xs:integer)', xppSaxon), 'not in XPath 3.1');
+  CheckEqualsStr('false', Run('string(error#0 instance of function() as xs:integer)', xppXPath31), 'not in XPath 3.1');
 end;
 
 { let, for, some and every with a type: the coercion rules }
@@ -1410,6 +1472,11 @@ begin
     'string(deep-equal((1, 2), (2, 1)))', 'false',
     'string(deep-equal((1, 2), (2, 1), { "ordered": false() }))', 'true',
     'string(deep-equal((1, 1, 2, 3), (1, 2, 3, 3), { "ordered": false() }))', 'false',
+    'string(deep-equal((1, 1, 2), (1, 2, 3), { "ordered": false() }))', 'false',
+    'string(deep-equal((1, 2, 3), (1, 1, 2), { "ordered": false() }))', 'false',
+    'string(deep-equal(1 to 20000, reverse(1 to 20000), { "ordered": false() }))', 'true',
+    'string(deep-equal(parse-xml("<a><b/><b/><c/></a>"), parse-xml("<a><c/><b/><c/></a>"), ' +
+      '{ "unordered-elements": #a }))', 'false',
     'string(deep-equal("a", "A", "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"))',
     'true',
     'string(deep-equal(("a", { "k": "b" }), ("A", { "k": "B" }), { "collation": ' +
@@ -1621,7 +1688,7 @@ begin
     'string(count(1 to ()))', '0',
     'string(adjust-time-to-timezone(xs:time("12:00:00Z"), xs:duration("PT2H")))', '14:00:00+02:00',
     'adjust-time-to-timezone(xs:time("12:00:00Z"), xs:duration("P1M"))', 'error XPTY0004']);
-  CheckEqualsStr('error XPTY0004', Run('1 to 3.0', xppSaxon), 'to with an xs:decimal in XPath 3.1');
+  CheckEqualsStr('error XPTY0004', Run('1 to 3.0', xppXPath31), 'to with an xs:decimal in XPath 3.1');
 end;
 
 { fn:serialize with the parameters of Serialization 4.0 }
@@ -1679,11 +1746,11 @@ begin
     'serialize(1, { "indent-unit": "x" })', 'error SEPM0016',
     'serialize(1, { "line-ending": "x" })', 'error SEPM0016']);
   { XPath 3.1 }
-  CheckEqualsStr('error SERE0020', Run('serialize(xs:double("NaN"), map { "method": "json" })', xppSaxon),
+  CheckEqualsStr('error SERE0020', Run('serialize(xs:double("NaN"), map { "method": "json" })', xppXPath31),
     'NaN in JSON');
-  CheckEqualsStr('map{"a":1}', Run('serialize(map { "a": 1 }, map { "method": "adaptive" })', xppSaxon),
+  CheckEqualsStr('map{"a":1}', Run('serialize(map { "a": 1 }, map { "method": "adaptive" })', xppXPath31),
     'a map in the adaptive method');
-  CheckEqualsStr('"a\/b"', Run('serialize("a/b", map { "method": "json", "escape-solidus": false() })', xppSaxon),
+  CheckEqualsStr('"a\/b"', Run('serialize("a/b", map { "method": "json", "escape-solidus": false() })', xppXPath31),
     'an unknown parameter');
 end;
 
@@ -1714,8 +1781,8 @@ begin
     'parse-xml("<a/>", { "xsd-validation": "strict" })', 'error FODC0009',
     'parse-xml(' + Include + ', { "xinclude": true() })', 'error FODC0013',
     'name(parse-xml(' + Include + ')/*/*)', 'i:include']);
-  CheckEqualsStr('a', Run('name(parse-xml(' + Subset + ')/*)', xppSaxon), 'an external subset in XPath 3.1');
-  CheckEqualsStr('error XPST0017', Run('parse-xml("<a/>", map {})', xppSaxon), 'parse-xml#2');
+  CheckEqualsStr('a', Run('name(parse-xml(' + Subset + ')/*)', xppXPath31), 'an external subset in XPath 3.1');
+  CheckEqualsStr('error XPST0017', Run('parse-xml("<a/>", map {})', xppXPath31), 'parse-xml#2');
 end;
 
 { fn:doc, fn:doc-available, the fn:unparsed-text functions and
@@ -1736,7 +1803,7 @@ var
     try
       try
         X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
-        S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+        S := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(X, 0));
       except
         on E: ELandrixXmlXPathError do
           S := 'error ' + E.XPathCode;
@@ -1764,6 +1831,9 @@ begin
     Bytes := 'a'#13#10'b'#13'?';
     Bytes[6] := AnsiChar($FF);
     Evaluator.AddTextResource(U('urn:t'), Bytes, '');
+    CheckOne('true', 'string(doc-available("urn:d", {}))');
+    Context.AddNamespacesFrom(Tree);
+    CheckOne('true', 'string(doc-available("urn:d", {}))');
     CheckOne('4', 'string(count(doc("urn:d")//node()))');
     CheckOne('1', 'string(count(doc("urn:d", { "strip-space": "all" })//e))');
     CheckOne('2', 'string(count(doc("urn:d", { "strip-space": "all" })//node()))');
@@ -1844,8 +1914,8 @@ begin
     D + '"[Y]", (), "ZODIAC")', 'error FOFD1340',
     'format-date(xs:date("-0043-03-13"), "[Y] [E]")', '44 BC',
     'format-date(xs:date("-0043-03-13"), "[Y] [E]", (), "ISO")', '43 -']);
-  CheckEqualsStr('error FOER0000', Run(D + '"[w]")', xppSaxon), 'the week in the month in XPath 3.1');
-  CheckEqualsStr('error FOER0000', Run(D + '"[Y##99]")', xppSaxon), 'optional digits in XPath 3.1');
+  CheckEqualsStr('error FOER0000', Run(D + '"[w]")', xppXPath31), 'the week in the month in XPath 3.1');
+  CheckEqualsStr('error FOER0000', Run(D + '"[Y##99]")', xppXPath31), 'optional digits in XPath 3.1');
 end;
 
 { fn:generate-id }
@@ -1858,7 +1928,7 @@ begin
     'string(count(distinct-values((//(.|@*), parse-xml("<r/>")//.) ! generate-id())))', '11',
     'string(every $n in //(.|@*) satisfies matches(generate-id($n), "^[a-z][a-z0-9]*$"))', 'true',
     'generate-id((/r, /r/a))', 'error XPTY0004']);
-  CheckEqualsStr('error XPST0017', Run('generate-id()', xppSaxon), 'generate-id outside of XSLT');
+  CheckEqualsStr('error XPST0017', Run('generate-id()', xppXPath31), 'generate-id outside of XSLT');
 end;
 
 { fn:decode-from-uri, fn:parse-uri and fn:build-uri }
@@ -2170,7 +2240,7 @@ begin
     'comment { "a--b" }', 'error XQDY0072',
     'comment { "a-" }', 'error XQDY0072',
     'processing-instruction #a { "?>" }', 'error XQDY0026']);
-  CheckEqualsStr('error XPST0003', Run('string(element { "a" } {})', xppSaxon), 'xppSaxon');
+  CheckEqualsStr('error XPST0003', Run('string(element { "a" } {})', xppXPath31), 'xppXPath31');
 end;
 
 { fn:update for XML trees }
@@ -2351,8 +2421,8 @@ begin
     'serialize(["a", "b,c"], parse-xml("<serialization-parameters ' +
       'xmlns=''http://www.w3.org/2010/xslt-xquery-serialization''><method value=''Q{}csv''/>' +
       '</serialization-parameters>")/*) => normalize-space()', 'a,"b,c"']);
-  CheckEqualsStr('error XPST0017', Run('parse-csv("a")', xppSaxon), 'parse-csv in XPath 3.1');
-  CheckEqualsStr('error SEPM0016', Run('serialize(1, map { "method": "csv" })', xppSaxon), 'csv in XPath 3.1');
+  CheckEqualsStr('error XPST0017', Run('parse-csv("a")', xppXPath31), 'parse-csv in XPath 3.1');
+  CheckEqualsStr('error SEPM0016', Run('serialize(1, map { "method": "csv" })', xppXPath31), 'csv in XPath 3.1');
 end;
 
 { fn:hash }
@@ -2419,9 +2489,9 @@ begin
     { a cast may give a number for a predicate }
     'string(("a", "b")[2 cast as (xs:integer | xs:string)])', 'b',
     'string(("a", "b")[data([2] cast as array(xs:integer))])', 'b']);
-  CheckEqualsStr('error XPST0003', Run('[1] cast as array(*)', xppSaxon), 'an array type in XPath 3.1');
-  CheckEqualsStr('error XPST0003', Run('map{} castable as map(*)', xppSaxon), 'a map type in XPath 3.1');
-  CheckEqualsStr('error FOTY0013', Run('string(map{} castable as xs:integer)', xppSaxon), 'a map in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('[1] cast as array(*)', xppXPath31), 'an array type in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('map{} castable as map(*)', xppXPath31), 'a map type in XPath 3.1');
+  CheckEqualsStr('error FOTY0013', Run('string(map{} castable as xs:integer)', xppXPath31), 'a map in XPath 3.1');
 end;
 
 { S, a type, is a result type within that of the function type B }
@@ -2503,8 +2573,8 @@ begin
     '{} instance of xs:dateTime-record', 'error XPST0051',
     '{} cast as fn:date-record', 'error XPST0051',
     '{} cast as xs:nope', 'error XQST0052']);
-  CheckEqualsStr('error XPST0003', Run('map{} instance of record()', xppSaxon), 'a record type in XPath 3.1');
-  CheckEqualsStr('error XPST0003', Run('map{} cast as record()', xppSaxon), 'a cast to a record in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('map{} instance of record()', xppXPath31), 'a record type in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('map{} cast as record()', xppXPath31), 'a cast to a record in XPath 3.1');
   Within('true', 'record(x, y as xs:integer)', 'record(y as xs:decimal, x)');
   Within('true', 'record(x as xs:integer)', 'record(x as xs:integer*)');
   Within('false', 'record(x as xs:integer*)', 'record(x as xs:integer)');
@@ -2692,9 +2762,9 @@ begin
     'sort-by((3, 1), { "keys": string#1 })', 'error XPTY0004']);
   { without a label in XPath 3.1 }
   CheckEqualsStr('3 0', Run('let $r := random-number-generator(1) return concat(map:size($r), " ", count($r?take))',
-    xppSaxon), 'a random number generator in XPath 3.1');
+    xppXPath31), 'a random number generator in XPath 3.1');
   CheckEqualsStr('error XPST0051', Run('random-number-generator(1) instance of fn:random-number-generator-record',
-    xppSaxon), 'a labeled record type in XPath 3.1');
+    xppXPath31), 'a labeled record type in XPath 3.1');
 end;
 
 { Labeled record types: matching, subtypes, conversions, what keeps the
@@ -2846,13 +2916,13 @@ begin
     Q := Context.DeclareVariable('q');
     Read40 := TLandrixXmlXPathExpression.Create(U('count(distinct-ordered-nodes(($r, $q)))'), Context);
     Closure := TLandrixXmlXPathExpression.Create(U('count(transitive-closure($q, fn($n) { ($r, $n) }))'), Context);
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Read := TLandrixXmlXPathExpression.Create(U('has-children($r)'), Context);
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
     Evaluator.SetGlobalCount(Context.VariableCount);
     Evaluator.BindValue(R, Evaluator.EvaluateSequence(Made, 0));
     try
-      S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Read, 0));
+      S := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Read, 0));
     except
       on E: ELandrixXmlXPathError do
         S := E.XPathCode;
@@ -2863,14 +2933,14 @@ begin
     Other.SetGlobalCount(Context.VariableCount);
     Evaluator.BindValue(Q, Other.EvaluateSequence(Made, 0));
     try
-      S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Read40, 0));
+      S := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Read40, 0));
     except
       on E: ELandrixXmlXPathError do
         S := E.XPathCode;
     end;
     CheckEqualsStr('FOER0000', S, 'a JNode of another evaluator');
     try
-      S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Closure, 0));
+      S := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Closure, 0));
     except
       on E: ELandrixXmlXPathError do
         S := E.XPathCode;
@@ -2908,12 +2978,12 @@ begin
     Context.Profile := xppXPath40;
     Made := TLandrixXmlXPathExpression.Create(U('divide-decimals(10, 3)'), Context);
     R := Context.DeclareVariable('r');
-    Context.Profile := xppSaxon;
+    Context.Profile := xppXPath31;
     Read := TLandrixXmlXPathExpression.Create(U('concat($r?quotient, count($r?x), count($r("x")))'), Context);
     Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
     Evaluator.SetGlobalCount(Context.VariableCount);
     Evaluator.BindValue(R, Evaluator.EvaluateSequence(Made, 0));
-    CheckEqualsStr('300', LandrixXmlUtf8ToString(Evaluator.EvaluateString(Read, 0)), 'a record in XPath 3.1');
+    CheckEqualsStr('300', LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(Read, 0)), 'a record in XPath 3.1');
   finally
     Evaluator.Free;
     Read.Free;
@@ -2965,7 +3035,7 @@ begin
     D + '$d but { "year": 1 }', 'error XPST0003',
     D + '$d but without { "year": 1 }', 'error XPST0003',
     D + '$d but with', 'error XPST0003']);
-  CheckEqualsStr('error XPST0003', Run('map{} but with map{}', xppSaxon), 'but with in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('map{} but with map{}', xppXPath31), 'but with in XPath 3.1');
 end;
 
 { A nested record type is a level of MaxDepth }
@@ -2987,7 +3057,7 @@ var
     X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
     try
       try
-        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+        Result := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(X, 0));
       except
         on E: ELandrixXmlXPathError do
           Result := 'error ' + E.XPathCode;
@@ -3053,7 +3123,7 @@ procedure TestScalarCasts;
       Context.DefaultElementNamespace := U(Uri);
       Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
       X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
-      CheckEqualsStr(Expected, LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0)), Expr + ' with ' + Uri);
+      CheckEqualsStr(Expected, LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(X, 0)), Expr + ' with ' + Uri);
     finally
       X.Free;
       Evaluator.Free;
@@ -3071,7 +3141,7 @@ begin
   InNamespace('urn:d', '', 'namespace-uri-from-QName(parse-QName("n"))', xppXPath40);
   InNamespace('##any', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath40);
   InNamespace('', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath40);
-  InNamespace('urn:d', '', 'namespace-uri-from-QName(xs:QName("n"))', xppSaxon);
+  InNamespace('urn:d', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath31);
   InNamespace('urn:d', '', 'namespace-uri-from-QName(xs:QName("n"))', xppXPath20);
   CheckCases([
     'string("+INF" cast as xs:numeric)', 'INF',
@@ -3085,8 +3155,8 @@ begin
     'xs:numeric(xs:date("2000-01-01"))', 'error FORG0001',
     'string([1, 2] castable as xs:integer)', 'false',
     'string([[5]] castable as xs:integer)', 'true']);
-  CheckEqualsStr('error FORG0001', Run('xs:numeric("+INF")', xppSaxon), '+INF in XPath 3.1');
-  CheckEqualsStr('false', Run('string("+INF" castable as xs:numeric)', xppSaxon), '+INF castable in XPath 3.1');
+  CheckEqualsStr('error FORG0001', Run('xs:numeric("+INF")', xppXPath31), '+INF in XPath 3.1');
+  CheckEqualsStr('false', Run('string("+INF" castable as xs:numeric)', xppXPath31), '+INF castable in XPath 3.1');
 end;
 
 { A cast to a choice type may give a number: after an error on an earlier
@@ -3205,7 +3275,7 @@ begin
     'regex("a", "z")', 'error FORX0001',
     'regex(pattern := "a", flags := "q")?flags', 'q']);
   { the older profiles }
-  for P := xppXPath20 to xppSaxon do
+  for P := xppXPath20 to xppXPath31 do
   begin
     CheckEqualsStr('error FORX0002', Run('matches("ab", "a(?=b)")', P), 'a lookahead');
     CheckEqualsStr('error FORX0001', Run('matches("ab", "a", "c")', P), 'the flag c');
@@ -3234,7 +3304,7 @@ begin
     begin
       if LandrixXmlXPathBuiltinExists(U(Uri), U(Copy(Name, Colon + 1, MaxInt)), A, xppXPath40) then
         Inc(Count);
-      for P := xppXPath20 to xppSaxon do
+      for P := xppXPath20 to xppXPath31 do
         Check(not LandrixXmlXPathFindSignature(Id, A, P, Sig) and
           not LandrixXmlXPathBuiltinExists(U(Uri), U(Copy(Name, Colon + 1, MaxInt)), A, P),
           Name + '#' + IntToStr(A) + ' in an older profile');
@@ -3256,7 +3326,7 @@ begin
     'slice#5', 'error XPST0017',
     'items-at("a")', 'error XPST0017',
     'string-join((1, 2) ! string(some(., fn { . = 2 })), " ")', 'false true']);
-  for P := xppXPath20 to xppSaxon do
+  for P := xppXPath20 to xppXPath31 do
   begin
     CheckEqualsStr('error XPST0017', Run('identity(1)', P), 'identity');
     CheckEqualsStr('error XPST0017', Run('foot((1, 2))', P), 'foot');
@@ -3278,9 +3348,9 @@ begin
     CheckEqualsStr('error XPST0017', Run('parse-uri("a")', P), 'parse-uri');
     CheckEqualsStr('error XPST0017', Run('hash("a")', P), 'hash');
   end;
-  CheckEqualsStr('error XPST0017', Run('Q{http://www.w3.org/2005/xpath-functions/math}e()', xppSaxon), 'math:e');
-  CheckEqualsStr('error XPST0017', Run('op#1', xppSaxon), 'op#1');
-  CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("fn:foot"), 1)))', xppSaxon),
+  CheckEqualsStr('error XPST0017', Run('Q{http://www.w3.org/2005/xpath-functions/math}e()', xppXPath31), 'math:e');
+  CheckEqualsStr('error XPST0017', Run('op#1', xppXPath31), 'op#1');
+  CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("fn:foot"), 1)))', xppXPath31),
     'function-lookup in XPath 3.1');
 end;
 
@@ -3289,7 +3359,7 @@ procedure TestOldProfiles;
 var
   P: TLandrixXmlXPathProfile;
 begin
-  for P := xppXPath20 to xppSaxon do
+  for P := xppXPath20 to xppXPath31 do
   begin
     CheckEqualsStr('error XPST0003', Run('substring("landrix", start := 3)', P), 'a keyword argument');
     CheckEqualsStr('error XPST0003', Run('xs:int(value := 3)', P), 'a keyword argument of a constructor');
@@ -3300,13 +3370,13 @@ begin
     CheckEqualsStr('error XPST0017', Run('all-different((1, 2))', P), 'all-different');
     CheckEqualsStr('error XPST0017', Run('substring-after-last("a", "b")', P), 'substring-after-last');
   end;
-  CheckEqualsStr('error XPST0003', Run('let $x as xs:integer := 1 return $x', xppSaxon), 'let with a type');
-  CheckEqualsStr('error XPST0003', Run('1 instance of (xs:integer | xs:string)', xppSaxon), 'a choice');
-  CheckEqualsStr('true', Run('function($x as item()) { 1 } instance of function(xs:integer) as item()*', xppSaxon),
+  CheckEqualsStr('error XPST0003', Run('let $x as xs:integer := 1 return $x', xppXPath31), 'let with a type');
+  CheckEqualsStr('error XPST0003', Run('1 instance of (xs:integer | xs:string)', xppXPath31), 'a choice');
+  CheckEqualsStr('true', Run('function($x as item()) { 1 } instance of function(xs:integer) as item()*', xppXPath31),
     'a wider parameter type');
-  CheckEqualsStr('error XPTY0004', Run('for-each(1, function($x, $p) { $p })', xppSaxon), 'a callback with a position');
-  CheckEqualsStr('error XPTY0004', Run('string-length(1234)', xppSaxon), 'string-length of a number');
-  for P := xppXPath20 to xppSaxon do
+  CheckEqualsStr('error XPTY0004', Run('for-each(1, function($x, $p) { $p })', xppXPath31), 'a callback with a position');
+  CheckEqualsStr('error XPTY0004', Run('string-length(1234)', xppXPath31), 'string-length of a number');
+  for P := xppXPath20 to xppXPath31 do
   begin
     CheckEqualsStr('error XPST0003', Run('{ "a": 1 }', P), 'a map without "map"');
     CheckEqualsStr('error XPST0003', Run('if (1 = 1) { 1 }', P), 'if with braces');
@@ -3329,7 +3399,7 @@ begin
     CheckEqualsStr('error XPST0003', Run('/r/element(a|b)', P), 'element() with two names');
     CheckEqualsStr('error XPST0003', Run('declare namespace p = "urn:p"; 1', P), 'a declaration');
   end;
-  for P := xppXPath20 to xppSaxon do
+  for P := xppXPath20 to xppXPath31 do
   begin
     CheckEqualsStr('true', Run('string(0.1 = 0.1e0)', P), 'a decimal and a double');
     CheckEqualsStr('false', Run('string(xs:untypedAtomic("0.1") = 0.1 and 0.1 lt 0.1e0)', P), 'their order');
@@ -3342,7 +3412,7 @@ begin
     CheckEqualsStr('0', Run('string(count(index-of(xs:double("NaN"), xs:double("NaN"))))', P), 'index-of() NaN');
   end;
   { the functions whose rules XPath 4.0 changes }
-  for P := xppXPath20 to xppSaxon do
+  for P := xppXPath20 to xppXPath31 do
   begin
     CheckEqualsStr('error XPTY0004', Run('string(year-from-dateTime(xs:date("2026-01-01")))', P),
       'year-from-dateTime() of a date');
@@ -3353,25 +3423,25 @@ begin
     CheckEqualsStr('cde', Run('substring("abcde", 2.4999999999999999999)', P), 'a position as xs:double');
     CheckEqualsStr('error FORG0002', Run('string(resolve-uri("#s", "urn:uuid:1234"))', P), 'an opaque base');
   end;
-  CheckEqualsStr('PT0.000999999S', Run('string(xs:dayTimeDuration("PT0.003S") div 3)', xppSaxon),
+  CheckEqualsStr('PT0.000999999S', Run('string(xs:dayTimeDuration("PT0.003S") div 3)', xppXPath31),
     'a duration by 3');
-  CheckEqualsStr('error XPST0017', Run('round(1, 0, "floor")', xppSaxon), 'round#3');
-  CheckEqualsStr('error XPST0017', Run('path(/, map{})', xppSaxon), 'path#2');
-  CheckEqualsStr('error FOTY0015', Run('string(deep-equal(abs#1, abs#1))', xppSaxon), 'deep-equal() of functions');
-  CheckEqualsStr('error FODF1310', Run('format-integer(255, "16^xx")', xppSaxon), 'a radix');
-  CheckEqualsStr('One', Run('format-integer(1, "Wwfoo")', xppSaxon), 'a longer token');
-  CheckEqualsStr('1', Run('string(parse-json("1", map { "number-format": "x", "validate": 1 }))', xppSaxon),
+  CheckEqualsStr('error XPST0017', Run('round(1, 0, "floor")', xppXPath31), 'round#3');
+  CheckEqualsStr('error XPST0017', Run('path(/, map{})', xppXPath31), 'path#2');
+  CheckEqualsStr('error FOTY0015', Run('string(deep-equal(abs#1, abs#1))', xppXPath31), 'deep-equal() of functions');
+  CheckEqualsStr('error FODF1310', Run('format-integer(255, "16^xx")', xppXPath31), 'a radix');
+  CheckEqualsStr('One', Run('format-integer(1, "Wwfoo")', xppXPath31), 'a longer token');
+  CheckEqualsStr('1', Run('string(parse-json("1", map { "number-format": "x", "validate": 1 }))', xppXPath31),
     'unknown options');
-  CheckEqualsStr('100', Run('xml-to-json(json-to-xml("1e2"))', xppSaxon), 'a JSON number');
-  CheckEqualsStr('2', Run('string(map:size(map { xs:hexBinary("61"): 1, xs:base64Binary("YQ=="): 2 }))', xppSaxon),
+  CheckEqualsStr('100', Run('xml-to-json(json-to-xml("1e2"))', xppXPath31), 'a JSON number');
+  CheckEqualsStr('2', Run('string(map:size(map { xs:hexBinary("61"): 1, xs:base64Binary("YQ=="): 2 }))', xppXPath31),
     'binary keys');
-  CheckEqualsStr('error XPTY0020', Run('1 ! a', xppSaxon), 'a step from an atomic value');
-  CheckEqualsStr('error XPTY0019', Run('(1, 2)/a', xppSaxon), 'a path from an atomic value');
-  CheckEqualsStr('error XPTY0004', Run('()("a")', xppSaxon), 'a call of no function');
-  CheckEqualsStr('error XPST0017', Run('xs:int#0', xppSaxon), 'xs:int#0');
-  CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("xs:int"), 0)))', xppSaxon),
+  CheckEqualsStr('error XPTY0020', Run('1 ! a', xppXPath31), 'a step from an atomic value');
+  CheckEqualsStr('error XPTY0019', Run('(1, 2)/a', xppXPath31), 'a path from an atomic value');
+  CheckEqualsStr('error XPTY0004', Run('()("a")', xppXPath31), 'a call of no function');
+  CheckEqualsStr('error XPST0017', Run('xs:int#0', xppXPath31), 'xs:int#0');
+  CheckEqualsStr('true', Run('string(empty(function-lookup(xs:QName("xs:int"), 0)))', xppXPath31),
     'function-lookup of xs:int#0');
-  CheckEqualsStr('true', Run('string(empty(function-name(substring(?, ?))))', xppSaxon),
+  CheckEqualsStr('true', Run('string(empty(function-name(substring(?, ?))))', xppXPath31),
     'a partial application has no name');
 end;
 
@@ -3526,8 +3596,8 @@ begin
     'serialize(jtree(["a", "b"]), { "method": "csv" }) => normalize-space()', 'a,b',
     { not in the functions on nodes yet }
     'name(jtree(1))', 'error XPTY0004']);
-  CheckEqualsStr('error XPST0017', Run('jtree([1])', xppSaxon), 'jtree in XPath 3.1');
-  CheckEqualsStr('error XPST0003', Run('1 instance of jnode()', xppSaxon), 'jnode() in XPath 3.1');
+  CheckEqualsStr('error XPST0017', Run('jtree([1])', xppXPath31), 'jtree in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('1 instance of jnode()', xppXPath31), 'jnode() in XPath 3.1');
 end;
 
 { paths and axes on JNodes (sections 4.7.1 to 4.7.5 of the draft) }
@@ -3649,10 +3719,10 @@ begin
     Long := Long + ' | a';
   Check(Copy(Run('count({ "a": 1 }/(' + Long + '))', xppXPath40), 1, 14) = 'error FOER0000', 'a union of 20,001 names');
   { in XPath 3.1 as before }
-  CheckEqualsStr('error XPTY0019', Run('map { "a": 1 }/a', xppSaxon), 'a map on the left side of "/" in XPath 3.1');
-  CheckEqualsStr('error XPTY0020', Run('map { "a": 1 } ! a', xppSaxon), 'a step from a map in XPath 3.1');
-  CheckEqualsStr('error XPST0003', Run('/r/item::*', xppSaxon), 'item:: in XPath 3.1');
-  CheckEqualsStr('error XPST0003', Run('/r/child::{ "a" }', xppSaxon), 'a node test in braces in XPath 3.1');
+  CheckEqualsStr('error XPTY0019', Run('map { "a": 1 }/a', xppXPath31), 'a map on the left side of "/" in XPath 3.1');
+  CheckEqualsStr('error XPTY0020', Run('map { "a": 1 } ! a', xppXPath31), 'a step from a map in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('/r/item::*', xppXPath31), 'item:: in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('/r/child::{ "a" }', xppXPath31), 'a node test in braces in XPath 3.1');
 end;
 
 { fn:update for maps, arrays and JNodes; array:members, array:of-members }
@@ -3932,8 +4002,8 @@ begin
     'the default collation');
   { only in XPath 4.0 }
   CheckEqualsStr('error FOCH0002', Run('string(compare("a", "A", "' + string(LandrixXmlXPathUnicodeCollation) + '"))',
-    xppSaxon), 'not in XPath 3.1');
-  CheckEqualsStr('error FOCH0002', Run('string(1)', xppSaxon, LandrixXmlXPathUnicodeCollation),
+    xppXPath31), 'not in XPath 3.1');
+  CheckEqualsStr('error FOCH0002', Run('string(1)', xppXPath31, LandrixXmlXPathUnicodeCollation),
     'no default collation of XPath 3.1');
 end;
 
@@ -3984,8 +4054,11 @@ begin
   { a family without the one in the middle: two joiners in a row }
   CheckEqualsStr('2', Run('string(count(graphemes(codepoints-to-string((0x1F468, 0x200D, 0x200D, 0x1F467)))))',
     xppXPath40), 'two joiners');
+  { the name of Myanmar: the asat (U+103A) joins no consonants }
+  CheckEqualsStr('4', Run('string(count(graphemes(codepoints-to-string((0x1019, 0x103C, 0x1014, 0x103A, 0x1019, ' +
+    '0x102C)))))', xppXPath40), 'an asat');
   CheckEqualsStr('0 0', Run('count(graphemes("")) || " " || count(graphemes(()))', xppXPath40), 'nothing');
-  CheckEqualsStr('error XPST0017', Run('string(count(graphemes("a")))', xppSaxon), 'not in XPath 3.1');
+  CheckEqualsStr('error XPST0017', Run('string(count(graphemes("a")))', xppXPath31), 'not in XPath 3.1');
 end;
 
 { The final sigma (Unicode, condition Final_Sigma) in fn:lower-case and in
@@ -4010,7 +4083,7 @@ begin
   { U+1D43, a raised a, is cased and ignorable: it is ignored }
   CheckEqualsStr('945 962 7491', Lower('913, 931, 7491', xppXPath40), 'a raised letter behind it');
   CheckEqualsStr('7491 963', Lower('7491, 931', xppXPath40), 'a raised letter only before it');
-  CheckEqualsStr('945 963', Lower('913, 931', xppSaxon), 'XPath 3.1');
+  CheckEqualsStr('945 963', Lower('913, 931', xppXPath31), 'XPath 3.1');
   CheckEqualsStr('true', Run('string(lower-case(codepoints-to-string((913, 931))) = codepoints-to-string((945, 963)))',
     xppXPath20), 'XPath 2.0');
   CheckEqualsStr('true false', Run('let $c := "' + string(LandrixXmlXPathUnicodeCollation) + '", ' +
@@ -4026,6 +4099,7 @@ begin
   RegisterTest('XPath40.Graphemes', TestGraphemes);
   RegisterTest('XPath40.FinalSigma', TestFinalSigma);
   RegisterTest('XPath40.FunctionIds', TestFunctionIds);
+  RegisterTest('XPath40.Reviewed', TestReviewed);
   RegisterTest('XPath40.Keywords', TestKeywords);
   RegisterTest('XPath40.KeywordErrors', TestKeywordErrors);
   RegisterTest('XPath40.Defaults', TestDefaults);

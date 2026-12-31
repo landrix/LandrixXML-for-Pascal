@@ -16752,6 +16752,7 @@ misc-BuiltInKeywords/Keywords-fn-seconds-1 pass
 misc-BuiltInKeywords/Keywords-fn-seconds-from-dateTime-1 pass
 misc-BuiltInKeywords/Keywords-fn-seconds-from-duration-1 pass
 misc-BuiltInKeywords/Keywords-fn-seconds-from-time-1 pass
+misc-BuiltInKeywords/Keywords-fn-serialize-1 pass
 misc-BuiltInKeywords/Keywords-fn-siblings-1 pass
 misc-BuiltInKeywords/Keywords-fn-slice-1 pass
 misc-BuiltInKeywords/Keywords-fn-some-1 pass

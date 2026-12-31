@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schema xmlns="http://purl.oclc.org/dsdl/schematron" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-        xmlns:doc="urn:doc" queryBinding="xslt2">
+        xmlns:doc="urn:doc" schemaVersion="iso" queryBinding="xslt2">
   <title>Small   test
     rules</title>
   <doc:note>documentation is ignored</doc:note>
@@ -26,7 +26,7 @@
   <pattern id="B">
     <doc:note>ignored</doc:note>
     <let name="half" value="$total div 2"/>
-    <rule context="p:r">
+    <rule context="p:r"><p>documentation of the rule</p>
       <report id="R1" flag="information" role="info" test="$total = 24">total <value-of select="$total"/>,
         half <emph>of <value-of select="$half"/></emph> in <name/></report>
       <!-- white space alone between two values: stripped, as in XSLT -->

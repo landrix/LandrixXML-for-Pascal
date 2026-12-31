@@ -7,7 +7,7 @@ on top of them, as optional units, XML Schema 1.0 validation, XPath 3.1,
 Schematron and XSLT 3.0.
 
 > **Status:** version 0.9.0. The API may still change in details before
-> 1.0; see the [CHANGELOG](CHANGELOG.md).
+> 1.0; see the [CHANGELOG](CHANGELOG.md) and [API stability](#api-stability).
 
 **Built on it:**
 
@@ -41,8 +41,10 @@ Schematron and XSLT 3.0.
   102 and 610, and base64 – all independent of locale settings.
 - **Safe by default:** no DTD processing, no expansion of entities declared
   in a DTD (the five predefined entities and character references are
-  supported), no external resources, no network access, nesting depth
-  limit (256 by default).
+  supported), no network access, nesting depth limit (256 by default).
+  Reading a document opens no other file; schemas, Schematron sources and
+  XSLT stylesheets read the local files they name (see
+  [Files a stylesheet reads](#files-a-stylesheet-reads)).
 - **XML Schema 1.0 validation** (`TLandrixXmlXsdValidator`) while reading
   or on a DOM, with include, import and redefine, identity constraints and
   error positions; schemas from files or from memory; 39,218 of the 39,336
@@ -60,9 +62,10 @@ Schematron and XSLT 3.0.
   `TLandrixXmlXsltTransformer`) with packages, accumulators,
   `xsl:merge`, `xsl:evaluate`, maps and the output methods xml, html,
   xhtml, text, json and adaptive; without streaming and schema
-  awareness. 7,690 of the 7,854 applicable cases of the W3C XSLT test
+  awareness. 7,695 of the 7,861 applicable cases of the W3C XSLT test
   suite pass, and the KoSIT report and the XRechnung visualization come
-  out byte for byte as from Saxon.
+  out byte for byte as from Saxon (but for the values of
+  `generate-id()`).
 - **Tested on every toolchain:** one test runner, the W3C suites and a
   leak check on Delphi 6, 7 and 13 and on Free Pascal for Windows,
   Linux and macOS; details under "Conformance and tests".
@@ -83,13 +86,13 @@ Schematron and XSLT 3.0.
 | `LandrixXmlUnicode` | Unicode 6.2.0 general categories, code point strings, optional validation unit |
 | `LandrixXmlNormalize` | Unicode normalization NFC, NFD, NFKC, NFKD and the exact check whether a text is normalized (Unicode 15.0.0), optional validation unit |
 | `LandrixXmlXsdTypes` | XML Schema simple types and facets, optional validation unit |
-| `LandrixXmlXsdContent` | XML Schema content models (sequence, choice, occurrence bounds, wildcards), optional validation unit |
+| `LandrixXmlXsdContent` | XML Schema content models (sequence, choice, occurrence bounds, wildcards), internal, optional validation unit |
 | `LandrixXmlXsdSchema` | loaded XML Schema components, optional validation unit |
 | `LandrixXmlXsdSchemaLoader` | loads XML Schema documents (include, import, redefine), optional validation unit |
 | `LandrixXmlMemoryFiles` | the documents in memory of the schema loader and the Schematron compiler, internal |
 | `LandrixXmlXsdValidator` | validates documents (reader or DOM) against a loaded schema, optional validation unit |
 | `LandrixXmlXPathTree` | read-only document tree for XPath (from reader or DOM), optional validation unit |
-| `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppSaxon`: XPath 3.1, `xppXPath40`: XPath 4.0, experimental), optional validation unit |
+| `LandrixXmlXPath` | XPath parser and static context (profile `xppXPath20`: XPath 2.0, `xppXPath31`: XPath 3.1, `xppXPath40`: XPath 4.0, experimental), optional validation unit |
 | `LandrixXmlXPathEval` | evaluates XPath expressions on the tree, as XPath 2.0 specifies, XPath 3.1 as Saxon HE runs it or the drafts of XPath 4.0 (by profile), optional validation unit |
 | `LandrixXmlSchematron` | Schematron validation (EN16931, XRechnung, Peppol BIS, Factur-X), SVRL output, optional validation unit |
 | `LandrixXmlSchematronCompiler` | compiles ISO Schematron (`.sch`) into rule files, optional validation unit |
@@ -106,9 +109,9 @@ Free Pascal: `-Fusource -Fisource`).
 
 ## Examples
 
-The examples below are taken from
-[examples/LandrixXmlExamples.dpr](examples/LandrixXmlExamples.dpr), which is
-compiled and run in CI (Free Pascal).
+[examples/LandrixXmlExamples.dpr](examples/LandrixXmlExamples.dpr) has
+the examples below as complete procedures (the short fragments aside); it
+is compiled and run in CI (Free Pascal).
 
 ### Writing an invoice with the streaming writer
 
@@ -421,7 +424,7 @@ ISO Schematron with the `xslt2` query binding is compiled when it is
 loaded (`LoadFromSchematronFile`); `tools/sch-compile.py` or
 `TLandrixXmlSchematronCompiler` can also compile it once into a rule file
 for `LoadFromFile`. The expressions of the rules are those of the
-`xppSaxon` profile (see the XPath section): also function items, maps,
+`xppXPath31` profile (see the XPath section): also function items, maps,
 arrays and the JSON functions (`parse-json`, `json-to-xml`,
 `xml-to-json`; no text resources are registered, so `json-doc` and
 `unparsed-text` raise `FOUT1170`); an array in `value-of` is its
@@ -438,10 +441,13 @@ check (see below). A validation ends in one of five ways:
 
 A Schematron file that does not compile raises `ELandrixXmlError`:
 `xecSchema` for invalid Schematron, `xecUnsupported` for a construct the
-compiler does not implement (it is never ignored; one is namespace nodes
+compiler does not implement (it is never ignored; one is a variable that
+hides another: a rule's `let` or a function parameter with the name of a
+global `let`, or two variables of one name in a function; another is namespace nodes
 as the context of a rule, while tests can use them; where the context is a
 variable that holds one, the validation raises it), an XPath error for an
-expression, each with file and line; the reader's errors for malformed
+expression, each with file and line (of a rule's `let` those of the
+rule); the reader's errors for malformed
 XML; a file that cannot be opened raises the RTL's stream error. A rule
 file is loaded as strictly: an element, an attribute or text that the
 format does not have at that place (a misspelt `assert`, an attribute
@@ -514,9 +520,39 @@ end;
 ```
 
 `Context.Profile`, set before the expression is compiled, chooses the
-language: `xppXPath20` (the default) is XPath 2.0, `xppSaxon` XPath 3.1
+language: `xppXPath20` (the default) is XPath 2.0, `xppXPath31` XPath 3.1
 with maps, arrays and higher order functions, as Saxon HE runs it, and
 `xppXPath40` the experimental [XPath 4.0](#xpath-40-experimental).
+(`xppSaxon` is the older name of `xppXPath31`.)
+
+An expression can use variables: declare the name before it is compiled,
+and give the evaluator a value for it before each evaluation. Do not
+build the text of an expression from values:
+
+```pascal
+Context.DeclareVariable('name');
+Expr := TLandrixXmlXPathExpression.Create('sum(/o:Order/o:Item[o:Name = $name]/o:Qty)', Context);
+Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+try
+  Evaluator.SetVariable(Context, 'name', 'Screws');
+  WriteLn(Evaluator.EvaluateString(Expr, 0));
+  Evaluator.SetVariable(Context, 'name', 'Nuts');
+  WriteLn(Evaluator.EvaluateString(Expr, 0));
+finally
+  Evaluator.Free;
+  Expr.Free;
+end;
+```
+
+`SetVariable` (also `SetVariableUtf8` and `SetVariableW`) gives an
+`xs:string`, `SetVariableNode` a node and `SetVariableResult` the items
+of an earlier result, for numbers and dates too: the result of
+`xs:date('2027-01-01')`, for example. The name is written as in
+`DeclareVariable` (`p:name` with a prefix, or an EQName); one that is not
+declared raises `ELandrixXmlError` (`xecInvalidArgument`), and a variable
+that has no value `XPDY0002` when it is read. An evaluator without a
+document is `TLandrixXmlXPathEvaluator.Create(nil)`; evaluate with the
+context node -1 there.
 
 `Evaluate` returns the items (nodes and atomic values) as a
 `TLandrixXmlXPathResult`; `EvaluateBoolean` and `EvaluateSequence` are
@@ -637,11 +673,19 @@ All text is stored internally as UTF-8. Text is available in three forms:
 | `...W` | `TLandrixXmlWide` (`WideString` on Delphi 6-2007, `UnicodeString` elsewhere) | yes |
 | no suffix | native `string` | Delphi 2009+: yes. Delphi 6-2007: converted to the system code page, characters outside it become `?`. Free Pascal: passed through when the code page is UTF-8, otherwise converted by the RTL (on Unix add the `cwstring` unit to your program). |
 
-Names, namespace URIs and other parameters are passed as
-`TLandrixXmlUtf8`; string literals of ASCII characters work everywhere
-(on Delphi 6-2007 one with umlauts is in the code page of the source
-file, not UTF-8: pass it through a `string` parameter or
-`LandrixXmlStringToUtf8`). Values passed to the
+The rule for the whole library: *text* (content of documents, messages,
+results) without a suffix is always the native `string`, and the lossless
+form beside it has the suffix, so `Message` is a `string` and
+`MessageUtf8` UTF-8. The names the reader and the DOM return follow it
+too: `Name`, `LocalName`, `Prefix` and `NamespaceUri` are strings, with
+`NameUtf8` and its like beside them. *Parameters* for names and other
+identifiers (element, attribute and variable names, namespace URIs, the
+text of an XPath expression, the values of options), and in the other
+units their results too, as well as the lexical forms of the conversion
+helpers, are `TLandrixXmlUtf8` without a suffix. String literals of ASCII
+characters work everywhere (on Delphi 6-2007 one with umlauts is in the
+code page of the source file, not UTF-8: pass it through a `string`
+parameter or `LandrixXmlStringToUtf8`). Values passed to the
 writer and the DOM come in the same three forms (`TextUtf8`, `TextW`,
 `Text`).
 
@@ -652,6 +696,33 @@ convenient but lossy there.
 
 Invalid Unicode (malformed UTF-8, unpaired UTF-16 surrogates) is never
 replaced silently; it raises `ELandrixXmlError`.
+
+## API stability
+
+From version 1.0 on, the documented API stays compatible within a major
+version: code that compiles with 1.0 compiles and behaves the same with
+every 1.x, bug fixes aside. Not covered by this:
+
+- **What is marked `internal`** in a comment of the interface section, or
+  `internal` in the table of the units above. It is visible because the
+  units of the library use it from each other, or because Delphi 6 has no
+  nested types. That includes the syntax tree of a compiled XPath
+  expression (`TLandrixXmlXPathCode`, `TLandrixXmlXPathAstNode`,
+  `NodeArray`), the numbers of functions
+  (`TLandrixXmlXPathFunctionId`) and the lookup of their signatures, the
+  layout of `TLandrixXmlXPathItem` and `TLandrixXmlXPathSequence`, the
+  variables of an evaluator by their slot (`SetGlobalCount`,
+  `SetFrameSize`, `BindValue` and its like: use `SetVariable`), user
+  functions of the host, the compiled patterns of
+  `TLandrixXmlSchematronRules`, the unit `LandrixXmlXsdContent` and the
+  methods that build a schema in `LandrixXmlXsdSchema` (load schemas with
+  `LandrixXmlXsdSchemaLoader`; reading the components is covered).
+- **XPath 4.0 and XSLT 4.0** (`xppXPath40`, `xrmXPath40`, `Xslt40` and
+  whatever only they use): the drafts still change.
+- **New values of an enumeration:** `TLandrixXmlErrorCode`, the item kinds
+  and other enumerations may get more values at the end, so give a `case`
+  an `else` and do not store ordinal numbers.
+- **The words of messages.** Use the codes.
 
 ## Conversion helpers
 
@@ -677,7 +748,7 @@ and the parsers also take a pointer and a length (`...Buf`).
 The profile `xppXPath40` is the place where XPath 4.0 is being built, after
 the drafts of the [QT4 community group](https://qt4cg.org/) of 16 December
 2026. It is experimental: the drafts still change, and so may this profile
-in every release. The default profile and `xppSaxon` are not affected.
+in every release. The default profile and `xppXPath31` are not affected.
 Schematron does not use it, and XSLT only with the switch
 [`Xslt40`](#xslt-40-experimental).
 
@@ -690,7 +761,7 @@ Expr := TLandrixXmlXPathExpression.Create(
 
 30,114 of the 30,559 applicable cases of the group's
 [test suite](https://github.com/qt4cg/qt4tests) pass (98.5 %). What is not
-named here behaves as in `xppSaxon`.
+named here behaves as in `xppXPath31`.
 
 ### What is there
 
@@ -799,12 +870,12 @@ These expressions are valid in both, but may give another result:
 - `deep-equal` ignores comments and processing instructions without being
   asked.
 - `lower-case` gives a final sigma at the end of a Greek word.
-- `map:find` gives the values in the order of the entries (`xppSaxon` gives
+- `map:find` gives the values in the order of the entries (`xppXPath31` gives
   a value of the map itself before those of the maps in its other entries).
 - A string without a prefix cast to `xs:QName` is in the default
   element/type namespace; `"+INF"` can be cast to `xs:numeric`.
 - A duration times or divided by a number, and `avg` of durations, is
-  rounded to the nearest nanosecond (`xppSaxon` cuts it off), a product
+  rounded to the nearest nanosecond (`xppXPath31` cuts it off), a product
   or quotient also for an `xs:duration`; NaN and
   infinity are FOCA0002.
 - Paths that start from a value that is no node are XPTY0004 (XPTY0019 and
@@ -886,11 +957,20 @@ These expressions are valid in both, but may give another result:
   `trace`), `location` and `function-annotations` are always empty, and
   `system-properties` tells about the library only.
 - `deep-equal` takes a map of options (`ordered` for the order of the
-  top-level items, `collation`, `comments`, `processing-instructions`,
+  items, also in the values of maps and the members of arrays,
+  `collation`, `comments`, `processing-instructions`,
   `whitespace`, `unordered-elements`, `map-order`, `items-equal` and the
   others of the draft; `type-annotations` compares the types of atomic
   values, those that need a schema or a DTD, such as `nilled-property` and
-  `id-property`, and `debug` change nothing). Function items are equal if
+  `id-property`, and `debug` change nothing). With `ordered` false the
+  items (as the children of `unordered-elements`) are paired one to one,
+  each with an equal one not taken yet, so `(1, 1, 2)` and `(1, 2, 2)`
+  are not equal, as in the examples of the draft (its rules read
+  otherwise): a function `items-equal` with a tolerance (10.1
+  equals 10.5 and 10.5 equals 10.9, but not 10.1 and 10.9) can miss
+  another pairing. Without an order the time grows with the square of the
+  number of items, unless both lists are in much the same or the reverse
+  order; sort long lists first. Function items are equal if
   they are the same function or inline functions that differ only in the
   names of their variables, with equal captured values (1 and 1.0 are equal
   here, as the test suite expects; by the text of the draft the functions
@@ -937,7 +1017,7 @@ and `decode-from-uri` a zero-length string.
 - The word boundaries `\b` and `\B`, `\#`, comments (`#...#`, flag `c`),
   `\p{Script=Greek}` and `\p{Script_Extensions=Grek}` (Unicode 15.0; the
   categories such as `\p{Lu}` stay those of Unicode 6.2 and the blocks
-  those of Unicode 6.0, as in `xppSaxon`).
+  those of Unicode 6.0, as in `xppXPath31`).
 - `replace` takes a function that makes the replacement, and it,
   `tokenize` and `analyze-string` a regular expression that matches the
   empty string. `regex` gives a record of `pattern`, `flags` and the
@@ -1008,7 +1088,7 @@ offset, `Z` for UTC).
   `escape-solidus`, `json-lines`, `indent-unit`, `indent-attributes` (xml
   method) and `line-ending`. A labeled record is written in JSON without its
   empty fields, any other map has `null` for them. The `xhtml` method takes
-  prefixes off as in `xppSaxon`, whatever attributes use them.
+  prefixes off as in `xppXPath31`, whatever attributes use them.
 - `parse-csv`, `csv-doc` and `csv-to-xml` read CSV with every option of the
   draft, `serialize` writes it with the method `csv` (a map as `parse-csv`
   gives it, or arrays). `csv-doc` reads what the host has added with
@@ -1034,6 +1114,11 @@ offset, `Z` for UTC).
   (`AddTextResource`).
 
 ## XSLT
+
+> **A stylesheet reads local files.** Without a resolver of your own, it
+> can read every file it names with a `file:` URI that the program may
+> read. Give a stylesheet you do not trust a resolver: see
+> [Files a stylesheet reads](#files-a-stylesheet-reads).
 
 The XSLT units are an XSLT 3.0 processor without the optional features
 streaming and schema awareness and without the parts of the language
@@ -1203,8 +1288,8 @@ ISO-8859-1, ISO-8859-15 or windows-1252 (with xml, html and xhtml a character of
 value the encoding does not have is a character reference, as in Saxon;
 in a name, and with method text, it is the error SERE0008, raised as
 `ELandrixXmlXPathError`), indented as Saxon indents, with
-`cdata-section-elements` (xml and xhtml; CDATA sections as Saxon writes
-them), `doctype-system`, `doctype-public` and `normalization-form` (NFC, NFD,
+`cdata-section-elements` (xml and xhtml, with html for elements in a
+namespace such as SVG; CDATA sections as Saxon writes them), `doctype-system`, `doctype-public` and `normalization-form` (NFC, NFD,
 NFKC, NFKD; applied after the character map, as in Saxon) and
 `byte-order-mark` (UTF-8, UTF-16BE and UTF-16LE only with `yes`, UTF-16
 big endian with a byte order mark unless `no`; for the `html` method in
@@ -1833,7 +1918,8 @@ be declared by an `xsl:mode` or accepted from a used package
 functions, global variables, attribute sets and modes are private
 unless their `visibility` or an `xsl:expose` makes them public or final
 (the precedence of section 3.5.3.1; `XTSE3010`, `XTSE3020`,
-`XTSE3022`, `XTSE3025`; a parameter is always public; `visibility` on
+`XTSE3022`, `XTSE3025`; a parameter is always public, in XSLT 4.0
+private; `visibility` on
 a template without a name is `XTSE0500`), and only a
 public or final named template can be the `InitialTemplate`
 (`XTDE0040`), only the unnamed mode, the default mode and a public or
@@ -1846,9 +1932,9 @@ abstract component is
 `err-expose-*`).
 A stylesheet or package can use library packages with
 `xsl:use-package` (section 3.5.2). They come from a
-`TLandrixXmlXsltPackageLibrary`: `AddFile`, `AddStream` (read from its
-position, not freed) or `AddUtf8` (UTF-8 whatever its XML declaration
-names) add a package (its document element
+`TLandrixXmlXsltPackageLibrary`: `AddPackageFile`, `AddPackageStream`
+(read from its position, not freed) or `AddPackageUtf8` (UTF-8 whatever
+its XML declaration names) add a package (its document element
 must be an `xsl:package`, `XTSE0150`, with a `name`, else
 `xecInvalidArgument`, and a valid `package-version`, `XTSE0020`, `1`
 when absent; a second package with the same name and an equal version
@@ -1862,7 +1948,7 @@ the library can be freed or reused then; without a library a valid
 ```pascal
 Lib := TLandrixXmlXsltPackageLibrary.Create;
 try
-  Lib.AddFile('csv-parser.xsl');
+  Lib.AddPackageFile('csv-parser.xsl');
   Lib.SetStaticParameter('http://example.com/csv-parser', '1.0', 'debug', 'no');
   Sheet.Packages := Lib;
   Sheet.LoadFromFile('main.xsl');
@@ -1890,7 +1976,9 @@ parameters have no context item. Its public and final templates,
 functions, variables and attribute sets become private
 components of the using package, its private ones hidden (no
 `xsl:accept` can change that) and its abstract ones hidden unless an
-`xsl:accept` accepts them as abstract; its global parameters are public there. `xsl:accept` (section 3.5.3.2) changes
+`xsl:accept` accepts them as abstract; its global parameters can be used and overridden there, but not in a
+package that uses the using package in turn (in XSLT 4.0 only the package
+itself uses them). `xsl:accept` (section 3.5.3.2) changes
 this per component: `component` (`template`, `function`, `variable`,
 `attribute-set`, `mode` or `*`), `names` (names, `prefix:*`, `*:local`,
 `Q{uri}*`, `*`; a function as `name#arity`) and `visibility` (`public`,
@@ -2069,7 +2157,7 @@ when it is evaluated (`XTDE1425`; elsewhere the static error
 The default output method for an XHTML `html` element is `xml` when the
 principal stylesheet module has a version below 2.0 (not for the result
 of an `xsl:result-document`).
-Work in progress: the cases in
+The cases in
 `tests/data/xslt` give the output Saxon gives, byte for byte (but those
 with a `.ours` file, see the list of Saxon differences below). Errors
 raise `ELandrixXmlXsltError` with the code in `XPathCode` (the local name
@@ -2097,8 +2185,8 @@ may use from its start (also on `TLandrixXmlXPathEvaluator` for user
 functions). A built-in function that calls a function item (`for-each`,
 `sort`, `apply`), a partial application and a function coerced to another
 type are no level of `MaxDepth`; at most twice as many calls of such items may be
-nested. Beyond a limit the run stops with `FOER0000` (`xecLimit` for
-`MaxTemplateDepth` and `MaxStackBytes`) instead of overflowing the stack. The default of `MaxStackBytes`
+nested. Beyond a limit the run stops with `FOER0000` and the `Code`
+`xecLimit` instead of overflowing the stack. The default of `MaxStackBytes`
 (`LandrixXmlDefaultMaxStackBytes`) is on Windows 3/4 of the program's
 stack size (the `SizeOfStackReserve` of its PE header, 1 MB unless set
 with `{$MAXSTACKSIZE}` or a linker option) and 0 (no budget) elsewhere,
@@ -2114,6 +2202,8 @@ white space from a source and copying a tree go down the tree within
 `MaxStackBytes` too (without a budget at most 10,000 levels), and the
 serializer within `LandrixXmlDefaultMaxStackBytes` (4 MB where that is
 0): a tree built through the API has no depth limit of its own.
+
+### Files a stylesheet reads
 
 Without a resolver of its own (`TLandrixXmlXsltResolver`), a stylesheet
 reads any `file:` URI it names, with `xsl:include`, `xsl:import`,
@@ -2252,8 +2342,25 @@ New instructions and attributes:
   is ignored in a variable, an attribute, the result of a function or of a
   template with `as`, and with `item-separator`).
 - A variable or parameter without `as` whose content has an `xsl:select`,
-  `xsl:map` or `xsl:map-entry` child has the value of the content, not a
-  document node.
+  `xsl:map`, `xsl:map-entry`, `xsl:array` or `xsl:array-member` child has
+  the value of the content, not a document node.
+- `capture="yes"` of `xsl:accumulator-rule` with `phase="end"`: `.` is a
+  copy of the node with what is below it, so the value may keep it.
+- `ordinal` of `xsl:number` with `no`, `false` or `0` gives cardinal
+  numbers (in XSLT 3.0 every value but the empty string gives ordinal
+  ones, as Saxon has it).
+- `system-properties()` has the properties of XSLT too.
+- Not there yet: the attributes `dtd-validation`, `retain-location`,
+  `strip-space`, `trust-external`, `use-xsi-schema-location`, `xinclude`
+  and `stable` of `xsl:source-document` and `xsl:merge-source` (XTSE0090).
+- The methods `html` and `xhtml` indent an element whose name HTML does not
+  have (a custom element) as they do `span`, and a character of `script`
+  or `style` in HTML that the encoding does not have is `SERE0008` (a
+  character reference in the other profiles, as in Saxon).
+- A module that `xsl:include` names more than once in a stylesheet level
+  (also in a circle) counts once.
+- `context-item` of `xsl:evaluate` may give any sequence, and `xsl:number`
+  numbers JNodes.
 - `split-when` and `merge-when` of `xsl:for-each-group`.
 - `as` of `xsl:mode`: the type of what the rules of the mode return, also of
   the built-in ones (XTTE0505), and the `as` of a rule must be a subtype of
@@ -2283,7 +2390,9 @@ New instructions and attributes:
   of one set with `SetParameter`. It is evaluated as a global variable of
   the using package, for a static parameter as a static expression
   (XTSE3012; XTSE3013 if the package library has a value for that). A
-  package used with such values is not shared with its other uses.
+  package used with such values is not shared with its other uses. The
+  parameters of a package are private: no other package refers to them or
+  overrides them.
 - A global variable that is not static is in scope in its own declaration, so
   its value can be a recursive function: `<xsl:variable name="f"
   select="fn($n) { if ($n = 0) then 1 else $n * $f($n - 1) }"/>`. Any other
@@ -2579,6 +2688,17 @@ without such a comment and on a comment without an entry.
   public only through `xsl:expose` and its value is a constant (case
   `tests/data/xslt/package-override-exposed`, our result in its `.ours`
   file) (mark `override-exposed-variable`).
+- A recursive function of a used package that is overridden calls the
+  overriding function also from its own body (XSLT 3.0 section 3.5.3.5,
+  as for every reference to an overridden component); in Saxon the
+  original goes on calling itself (case
+  `tests/data/xslt/package-override-recursive`, our result in its `.ours`
+  file) (mark `override-recursive-function`).
+- With the `html` method `cdata-section-elements` does not apply to
+  elements of the XHTML namespace in HTML5: they are HTML elements there,
+  and a browser drops a CDATA section in them. Saxon writes one (case
+  `tests/data/xslt/html-cdata-xhtml`, our result in its `.ours` file)
+  (mark `html-cdata-xhtml`).
 - HTML 4 output has the elements without an end tag of HTML 4 whatever
   was written before; Saxon takes those of HTML5 (`<wbr>`, `<source>`,
   `<track>`, `<keygen>`) for HTML 4 as soon as it has written HTML5 in the
@@ -2798,7 +2918,7 @@ without such a comment and on a comment without an entry.
   `.ours` file) (mark `result-document-attribute`).
 
 - A partial application of a focus-dependent function (`lang(?)`,
-  XPath in XSLT and in the `xppSaxon` profile) takes the focus where the
+  XPath in XSLT and in the `xppXPath31` profile) takes the focus where the
   partial application is evaluated, as a function reference such as
   `lang#1` does (F&O 3.1 section 1.7.4); Saxon uses the focus of the
   later call (cases in `tests/data/xpath/partialapply/ours.txt`) (mark
@@ -2845,7 +2965,7 @@ without such a comment and on a comment without an entry.
   function has that arity); Saxon gives a function item for the arity
   -1 only (for -2 and -3 it gives the empty sequence too) (cases in
   `tests/data/xpath/hof/ours.txt`) (mark `function-lookup-arity`).
-- `function-lookup` finds `current#0` in the `xppSaxon` profile outside
+- `function-lookup` finds `current#0` in the `xppXPath31` profile outside
   XSLT too, as a static call of `current()` compiles there (and fails
   when it is evaluated without a current node); Saxon gives the empty
   sequence there (cases in `tests/data/xpath/hof/ours.txt`) (mark
@@ -3074,7 +3194,7 @@ without such a comment and on a comment without an entry.
   (Serialization 3.1 section 5.1.1).
 - **Output as a string** (`serialize`, `TransformToUtf8`,
   `SerializeToUtf8`) is limited to 1 GB (`xecLimit`), and so is output
-  of the `json` and `adaptive` methods in every form, as it is made as a
+  of the `json`, `adaptive` and (XSLT 4.0) `csv` methods in every form, as it is made as a
   string; the stream and
   file forms (`Transform`, `Serialize`, `SaveToFile`) of the other
   methods have no limit (in
@@ -3370,7 +3490,8 @@ Differences from Xerces, also on purpose:
 - The seconds of dates, times and durations are exact decimals; Xerces
   uses doubles, so values with more than about 15 significant digits may
   compare differently.
-- An `xs:ENTITY` value must name an unparsed entity declared in the
+- An `xs:ENTITY` value of a document (not a default value of the schema,
+  as in Xerces) must name an unparsed entity declared in the
   internal subset of the document's DOCTYPE (also through an internal
   parameter entity); the external subset is never
   read (no DTD processing), so an entity declared only there is reported
@@ -3410,11 +3531,12 @@ Differences from Xerces, also on purpose:
   pass (99.9 %) and 9 more raise an error where one is expected, but
   with another code.
   The passing cases are a baseline: the CI fails if one of them stops
-  passing. The evaluator has two finished profiles
+  passing (except `cbcl-count-001`, whose ten million items do not fit
+  into a 32-bit process). The evaluator has two finished profiles
   (`TLandrixXmlXPathStaticContext.Profile`): `xppXPath20` (the default)
   follows XPath 2.0 where Saxon, which runs XPath 2.0 rule sets as XPath
   3.1, differs, e.g. `round` with two arguments is an error;
-  `xppSaxon` behaves as Saxon in the KoSIT validator (but for the
+  `xppXPath31` behaves as Saxon in the KoSIT validator (but for the
   differences in the list "XSLT: the specification, not Saxon") and is
   what the Schematron validator uses; it also accepts the XPath 3.0 string
   concatenation operator `||`, which XSLT 2.0 stylesheets run by Saxon
@@ -3423,7 +3545,7 @@ Differences from Xerces, also on purpose:
   experimental: see [XPath 4.0](#xpath-40-experimental). Its test suite is
   that of the [QT4 community group](https://github.com/qt4cg/qt4tests),
   with a baseline too (30,114 of 30,559 applicable cases pass).
-  `xppSaxon` grows towards XPath 3.1:
+  `xppXPath31` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text
   resources of the catalog are registered); of 21,048 applicable cases
@@ -3511,7 +3633,7 @@ Differences from Xerces, also on purpose:
   ASCII (map, SEPM0016), one the method does not write SESU0007; UTF-16
   only with the `json` and `adaptive` methods (an unsupported error with
   the others). In the
-  `xppSaxon` profile the parameters may
+  `xppXPath31` profile the parameters may
   also be a map (F&O 3.1 section 14.7.3): each entry converted to the
   type of its parameter (XPTY0004), a value the serialization rules do
   not allow SEPM0016, the empty sequence the default, other keys
@@ -4012,7 +4134,8 @@ Differences from Xerces, also on purpose:
   `element-with-id()` is `id()`: the trees have no type annotations, so
   the IDs are the `xml:id` attributes. `collation-key()` gives the UTF-8
   form of the string (for `html-ascii-case-insensitive` with the ASCII
-  letters in upper case, for `unicode-case-insensitive` in lower case) as `xs:base64Binary`, so keys are equal for equal
+  letters in upper case, in `xppXPath40` in lower case, for
+  `unicode-case-insensitive` in lower case) as `xs:base64Binary`, so keys are equal for equal
   strings and compare as the strings do (the value itself is
   implementation-dependent). `parse-ietf-date()` reads the grammar of
   F&O 3.1 section 9.9.1 (day and month names in any case, years of two
@@ -4118,7 +4241,7 @@ Differences from Xerces, also on purpose:
   accident.
 - The [W3C XSLT test suite](https://github.com/w3c/xslt30-test)
   (`tools/run-xslt-tests.py`, pinned revision) measures how much of
-  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,854 are
+  XSLT 3.0 the XSLT units cover: of its 14,601 cases 7,861 are
   applicable. 1,119 cases are left out because the suite marks them as
   cases for older processors only (`spec` is `XSLT10`, `XSLT20` or both; 987 of them
   are the set `regex-syntax-xslt20`, whose XSLT 3.0 version
@@ -4138,12 +4261,12 @@ Differences from Xerces, also on purpose:
   them, `xsl:evaluate` is allowed unless the case says it is not; library packages go into a package library, and a case that
   needs another choice among versions than the highest is left out; so is
   `date-018`, which expects 2026-12-23 to lie in the future).
-  7,690 of them pass and 14 more raise an error where one is expected,
-  but with another code. 47 use an instruction or option that is not
+  7,695 of them pass and 15 more raise an error where one is expected,
+  but with another code. 49 use an instruction or option that is not
   supported and are rejected as
   such, and 24 expect a result the harness cannot check (an assertion on
   messages or warnings, or on the type of a result of another entry point
-  than an initial function, which are not run). The other 79 fail: 7 call
+  than an initial function, which are not run). The other 78 fail: 7 call
   `fn:transform`, 50 give another result than the expected one (22 of
   the failing cases are in the set `regex-classes`), and the rest raise
   an error where none is expected (a DTD entity, for

@@ -12,7 +12,10 @@
 
   A schema set owns all its components and is not changed after loading,
   so one set can be shared by validators in several threads. Every
-  component knows the schema file and line it was declared at. }
+  component knows the schema file and line it was declared at.
+
+  Internal are the methods and properties that build or change components
+  (Add..., Set..., Own, writing a property): they are for the loader. }
 
 unit LandrixXmlXsdSchema;
 

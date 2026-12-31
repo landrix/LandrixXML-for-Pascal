@@ -1,4 +1,4 @@
-# The tested differences between the profiles xppXPath20 and xppSaxon: expression,
+# The tested differences between the profiles xppXPath20 and xppXPath31: expression,
 # result in XPath 2.0, result in Saxon (checked with Saxon HE 12.9 through
 # tools/XPathOracle.java), reason; separated by tabs. Context item: the document node
 # of <r/>. Every row must differ between the profiles.

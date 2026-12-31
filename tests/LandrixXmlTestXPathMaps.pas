@@ -5,7 +5,7 @@
   or https://opensource.org/licenses/MIT for the full license text.
 
   Tests for the maps and arrays of the XPath evaluator (XPath 3.1, profile
-  xppSaxon): op:same-key and its hash, the storage of maps (flat and
+  xppXPath31): op:same-key and its hash, the storage of maps (flat and
   trie) and arrays (flat and vector) through LandrixXmlXPathContainerSelfCheck
   (forms, hash collisions, work), the functions of the map and array
   namespaces, their release, the guards where
@@ -56,7 +56,7 @@ type
     { the value of an expression (context node: the document node) }
     function Value(const Expr: string): TLandrixXmlXPathSequence;
     function Item(const Expr: string): TLandrixXmlXPathItem;
-    { the value as a string (EvaluateString in the evaluator E, nil: this
+    { the value as a string (EvaluateStringUtf8 in the evaluator E, nil: this
       one), "error CODE" or "unsupported" }
     function Text(const Expr: string; E: TLandrixXmlXPathEvaluator): string;
     { the xs:integer N }
@@ -69,7 +69,7 @@ begin
   Tree := TLandrixXmlXPathTree.Create;
   Tree.LoadFromUtf8(U('<r><a>1</a><b>2</b></r>'));
   Context := TLandrixXmlXPathStaticContext.Create;
-  Context.Profile := xppSaxon;
+  Context.Profile := xppXPath31;
   Context.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
   Context.AddNamespace(U('array'), U('http://www.w3.org/2005/xpath-functions/array'));
   SlotA := Context.DeclareVariable(U('a'));
@@ -118,7 +118,7 @@ begin
   X := TLandrixXmlXPathExpression.Create(U(Expr), Context);
   try
     try
-      Result := LandrixXmlUtf8ToString(E.EvaluateString(X, 0));
+      Result := LandrixXmlUtf8ToString(E.EvaluateStringUtf8(X, 0));
     except
       on Err: ELandrixXmlXPathError do
         if Err.Code = xecUnsupported then
@@ -1456,19 +1456,19 @@ begin
     X := TLandrixXmlXPathExpression.Create(U('string-join((static-base-uri(), base-uri(parse-xml(''<x/>''))), '' '')'),
       A.Context);
     A.Context.BaseUri := U(BaseB);
-    CheckEqualsStr(BaseA + ' ' + BaseA, LandrixXmlUtf8ToString(A.Evaluator.EvaluateString(X, 0)),
+    CheckEqualsStr(BaseA + ' ' + BaseA, LandrixXmlUtf8ToString(A.Evaluator.EvaluateStringUtf8(X, 0)),
       'the property changed after compiling');
-    CheckEqualsStr(BaseA + ' ' + BaseA, LandrixXmlUtf8ToString(B.Evaluator.EvaluateString(X, 0)),
+    CheckEqualsStr(BaseA + ' ' + BaseA, LandrixXmlUtf8ToString(B.Evaluator.EvaluateStringUtf8(X, 0)),
       'evaluated in another evaluator');
     FreeAndNil(X);
     A.Context.BaseUri := U(BaseA);
     { the static context freed after compiling }
     Ctx := TLandrixXmlXPathStaticContext.Create;
-    Ctx.Profile := xppSaxon;
+    Ctx.Profile := xppXPath31;
     Ctx.BaseUri := U(BaseB);
     X := TLandrixXmlXPathExpression.Create(U('base-uri(json-to-xml(''1''))'), Ctx);
     FreeAndNil(Ctx);
-    CheckEqualsStr(BaseB, LandrixXmlUtf8ToString(A.Evaluator.EvaluateString(X, 0)),
+    CheckEqualsStr(BaseB, LandrixXmlUtf8ToString(A.Evaluator.EvaluateStringUtf8(X, 0)),
       'the static context freed after compiling');
     FreeAndNil(X);
     { a relative static base URI is not checked: resolve-uri#1 raises
@@ -2302,7 +2302,7 @@ begin
         Code := Err.XPathCode;
     end;
     CheckEqualsStr('XPST0017', Code, 'not in XPath 2.0');
-    F.Context.Profile := xppSaxon;
+    F.Context.Profile := xppXPath31;
   finally
     F.Free;
   end;

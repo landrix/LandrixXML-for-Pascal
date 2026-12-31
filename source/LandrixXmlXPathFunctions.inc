@@ -1085,7 +1085,7 @@ begin
 end;
 
 { format-number(), format-dateTime(), format-date() and format-time() of
-  XPath 3.0 (profile xppSaxon), as Saxon HE formats them: format-number()
+  XPath 3.0 (profile xppXPath31), as Saxon HE formats them: format-number()
   knows the default decimal format only (a name is FODF1280); XSLT
   replaces all four with its own (xsl:decimal-format). A separate method
   keeps the locals out of the frame of CallFunction. }
@@ -1207,11 +1207,14 @@ begin
     begin
       if Xp10 and not IsNumeric(Item.Kind) then
         Item := Number10(SingleSeq(Item));
-      if (Item.Kind = xikUntypedAtomic) or (Item.Kind = xikFloat) then
+      if Item.Kind = xikUntypedAtomic then
         Item := CastTo(Item, xikDouble, False)
       else if not IsNumeric(Item.Kind) then
         Fail('XPTY0004', Name + ': the value is ' + KindName(Item.Kind) + ', not a number');
-      Value := ItemString(Item);
+      if Item.Kind = xikFloat then
+        Value := ItemString(CastTo(Item, xikDouble, False))
+      else
+        Value := ItemString(Item);
     end
     else
       Value := 'NaN';
@@ -1242,15 +1245,17 @@ begin
           { the static context has the unnamed format only }
           Fail('FODF1280', Name + ': there is no decimal format of the name in the option format-name');
       { a double in a picture with percent or per mille: multiplied as a
-        double (Saxon: 0.545 is 55%) }
+        double (Saxon: 0.545 is 55%), a float as a float (0.165 is 16%) }
       Scaled := False;
-      if HasValue and (Item.Kind = xikDouble) then
+      if HasValue and (Item.Kind in [xikDouble, xikFloat]) then
       begin
         Scale := XPathPictureScale(Picture, DF, (Value <> '') and (Value[1] = '-'));
         if Scale > 1 then
         begin
-          Value := ItemString(DoubleItem(LandrixXmlDoubleMultiply(ItemDouble(Item),
-            LandrixXmlDoubleFromNative(Scale))));
+          Item.Bits := LandrixXmlDoubleMultiply(ItemDouble(Item), LandrixXmlDoubleFromNative(Scale)).Bits;
+          if Item.Kind = xikFloat then
+            Item := FloatItem(ItemDouble(Item));
+          Value := ItemString(DoubleItem(ItemDouble(Item)));
           Scaled := True;
         end;
       end;
@@ -5704,10 +5709,13 @@ var
         begin
           S := '';
           if Xp40 then
-            { each argument any number of values }
+            { each argument any number of values, the first one only in XPath
+              1.0 compatibility mode }
             for I := 0 to ArgCount - 1 do
             begin
               A := Atomize(Arg(I));
+              if Xp10 and (A.Count > 1) then
+                A.Count := 1;
               for J := 0 to A.Count - 1 do
                 S := S + AtomicString(A.Items[J]);
             end
@@ -7615,7 +7623,7 @@ begin
   else if Xp40 then
     Profile := xppXPath40
   else
-    Profile := xppSaxon;
+    Profile := xppXPath31;
   Name := LandrixXmlXPathFunctionName(Id) + '#' + IntToStr(Count);
   Key := IntToStr(Ord(Id)) + '/' + IntToStr(Count) + '/' + IntToStr(Ord(Profile));
   if FCheckTypes = nil then
@@ -7624,7 +7632,7 @@ begin
     FCheckTypes.Sorted := True;
     FCheckContext := TLandrixXmlXPathStaticContext.Create;
   end;
-  FCheckContext.Profile := xppSaxon;
+  FCheckContext.Profile := xppXPath31;
   if Profile = xppXPath40 then
     FCheckContext.Profile := xppXPath40;
   I := FCheckTypes.IndexOf(Key);

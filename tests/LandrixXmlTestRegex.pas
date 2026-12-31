@@ -106,7 +106,7 @@ begin
   if Fields[0] = 'xsd' then
     Mode := xrmXsd
   else
-    Mode := xrmXPath;
+    Mode := xrmXPath31;
   R := nil;
   try
     try
@@ -209,7 +209,7 @@ function XPathMatches(const Pattern, S: string): Boolean;
 var
   R: TLandrixXmlRegex;
 begin
-  R := TLandrixXmlRegex.Create(U(Pattern), xrmXPath);
+  R := TLandrixXmlRegex.Create(U(Pattern), xrmXPath31);
   try
     Result := R.Matches(U(S));
   finally
@@ -302,7 +302,7 @@ function FlagReplace(const Pattern, Flags, S, Replacement: string): string;
 var
   R: TLandrixXmlRegex;
 begin
-  R := TLandrixXmlRegex.Create(U(Pattern), xrmXPath, U(Flags));
+  R := TLandrixXmlRegex.Create(U(Pattern), xrmXPath31, U(Flags));
   try
     Result := N(R.Replace(U(S), U(Replacement)));
   finally
@@ -362,14 +362,14 @@ begin
       P := Cases[I, 0];
       if J = 1 then
       begin
-        R := TLandrixXmlRegex.Create(U(P), xrmXPath);
+        R := TLandrixXmlRegex.Create(U(P), xrmXPath31);
         try
           P := '(?:' + P + ')()\' + IntToStr(R.GroupCount + 1);
         finally
           R.Free;
         end;
       end;
-      R := TLandrixXmlRegex.Create(U(P), xrmXPath);
+      R := TLandrixXmlRegex.Create(U(P), xrmXPath31);
       try
         CheckEqualsUtf8(U(Cases[I, 3]), R.Replace(U(Cases[I, 1]), U(Cases[I, 2])), P);
       finally
@@ -383,31 +383,31 @@ procedure TestFlags;
 begin
   CheckFlagError('s', xrmXsd, 'flags in XSD');
   CheckFlagError('q', xrmXPath20, 'q in XPath 2.0');
-  CheckFlagError(' ', xrmXPath, 'a space');
-  CheckFlagError('X', xrmXPath, 'an upper-case letter');
+  CheckFlagError(' ', xrmXPath31, 'a space');
+  CheckFlagError('X', xrmXPath31, 'an upper-case letter');
   Check(LandrixXmlRegexFlagsValid(U('ssmx'), xrmXPath20), 'repeated flags');
   { s }
-  Check(not FlagMatches('a.b', '', 'a'#10'b', xrmXPath), '. without s');
-  Check(FlagMatches('a.b', 's', 'a'#10'b', xrmXPath), '. with s and LF');
-  Check(FlagMatches('a.b', 's', 'a'#13'b', xrmXPath), '. with s and CR');
+  Check(not FlagMatches('a.b', '', 'a'#10'b', xrmXPath31), '. without s');
+  Check(FlagMatches('a.b', 's', 'a'#10'b', xrmXPath31), '. with s and LF');
+  Check(FlagMatches('a.b', 's', 'a'#13'b', xrmXPath31), '. with s and CR');
   { m }
-  Check(not FlagMatches('^b', '', 'a'#10'b', xrmXPath), '^ without m');
-  Check(FlagMatches('^b', 'm', 'a'#10'b', xrmXPath), '^ after an LF');
-  Check(FlagMatches('a$', 'm', 'a'#10'b', xrmXPath), '$ before an LF');
-  Check(not FlagMatches('^$', 'm', 'a'#10, xrmXPath), 'no line start after the last LF');
-  Check(FlagMatches('^$', 'm', #10, xrmXPath), 'an empty first line');
-  Check(FlagMatches('\n$', 'm', 'a'#10, xrmXPath), '$ at the end after an LF');
-  Check(not FlagMatches('^b', 'm', 'a'#13'b', xrmXPath), 'CR is no line end');
+  Check(not FlagMatches('^b', '', 'a'#10'b', xrmXPath31), '^ without m');
+  Check(FlagMatches('^b', 'm', 'a'#10'b', xrmXPath31), '^ after an LF');
+  Check(FlagMatches('a$', 'm', 'a'#10'b', xrmXPath31), '$ before an LF');
+  Check(not FlagMatches('^$', 'm', 'a'#10, xrmXPath31), 'no line start after the last LF');
+  Check(FlagMatches('^$', 'm', #10, xrmXPath31), 'an empty first line');
+  Check(FlagMatches('\n$', 'm', 'a'#10, xrmXPath31), '$ at the end after an LF');
+  Check(not FlagMatches('^b', 'm', 'a'#13'b', xrmXPath31), 'CR is no line end');
   { x }
-  Check(FlagMatches('hello world', 'x', 'helloworld', xrmXPath), 'x removes spaces');
-  Check(not FlagMatches('hello[ ]world', 'x', 'helloworld', xrmXPath), 'x keeps spaces in a class');
-  Check(FlagMatches('hello\ sworld', 'x', 'hello world', xrmXPath), 'x between a backslash and its letter');
-  Check(FlagMatches('a\ [b', 'x', 'a[b', xrmXPath), 'an escaped bracket after x');
-  Check(FlagMatches('\p{ L u }', 'x', 'A', xrmXPath), 'x in a category name');
-  Check(FlagMatches('a{ 2 , 3 }', 'x', 'aa', xrmXPath), 'x in a quantifier');
+  Check(FlagMatches('hello world', 'x', 'helloworld', xrmXPath31), 'x removes spaces');
+  Check(not FlagMatches('hello[ ]world', 'x', 'helloworld', xrmXPath31), 'x keeps spaces in a class');
+  Check(FlagMatches('hello\ sworld', 'x', 'hello world', xrmXPath31), 'x between a backslash and its letter');
+  Check(FlagMatches('a\ [b', 'x', 'a[b', xrmXPath31), 'an escaped bracket after x');
+  Check(FlagMatches('\p{ L u }', 'x', 'A', xrmXPath31), 'x in a category name');
+  Check(FlagMatches('a{ 2 , 3 }', 'x', 'aa', xrmXPath31), 'x in a quantifier');
   { q }
-  Check(FlagMatches('a.b(', 'q', 'xa.b(', xrmXPath), 'q: literal');
-  Check(not FlagMatches('a.b', 'q', 'axb', xrmXPath), 'q: . is a dot');
+  Check(FlagMatches('a.b(', 'q', 'xa.b(', xrmXPath31), 'q: literal');
+  Check(not FlagMatches('a.b', 'q', 'axb', xrmXPath31), 'q: . is a dot');
   CheckEqualsStr('x$1y', FlagReplace('.', 'q', 'x.y', '$1'), 'q: the replacement is literal');
   { reluctant }
   CheckEqualsStr('xa', FlagReplace('a{2,3}?', '', 'aaa', 'x'), '{2,3}?');
@@ -417,24 +417,24 @@ begin
   CheckEqualsStr('bbbb', FlagReplace('A+?', '', 'AAAA', 'b'), '+?');
   CheckError('a*?', xrmXsd, xecRegex, 'no reluctant quantifier in XSD');
   { i (a sample of the table is checked against Saxon in tests/data/xpath/regexcase) }
-  Check(FlagMatches('^ABC$', 'i', 'abc', xrmXPath), 'i: characters');
-  Check(FlagMatches('^[A-Z-[OI]]$', 'i', 'x', xrmXPath), 'i: a range before a subtraction');
-  Check(not FlagMatches('^[A-Z-[OI]]$', 'i', 'o', xrmXPath), 'i: the subtraction with its variants');
-  Check(not FlagMatches('^[^Q]$', 'i', 'q', xrmXPath), 'i: a negated group');
-  Check(not FlagMatches('^\p{Lu}$', 'i', 'm', xrmXPath), 'i: categories unchanged');
-  Check(FlagMatches('A.B', 'iq', 'xa.bx', xrmXPath), 'i with q');
+  Check(FlagMatches('^ABC$', 'i', 'abc', xrmXPath31), 'i: characters');
+  Check(FlagMatches('^[A-Z-[OI]]$', 'i', 'x', xrmXPath31), 'i: a range before a subtraction');
+  Check(not FlagMatches('^[A-Z-[OI]]$', 'i', 'o', xrmXPath31), 'i: the subtraction with its variants');
+  Check(not FlagMatches('^[^Q]$', 'i', 'q', xrmXPath31), 'i: a negated group');
+  Check(not FlagMatches('^\p{Lu}$', 'i', 'm', xrmXPath31), 'i: categories unchanged');
+  Check(FlagMatches('A.B', 'iq', 'xa.bx', xrmXPath31), 'i with q');
   Check(FlagMatches('^A{2}$', 'i', 'aA', xrmXPath20), 'i in XPath 2.0');
   { back-references (more cases against Saxon in tests/data/xpath/regexbackref) }
-  Check(FlagMatches('^(a)\1$', '', 'aa', xrmXPath), 'a back-reference');
-  Check(not FlagMatches('^(a)\1$', '', 'aA', xrmXPath), 'a back-reference is case-sensitive');
-  Check(FlagMatches('^(a)\1$', 'i', 'aA', xrmXPath), 'case-blind with i');
-  Check(FlagMatches('^(#)abc\11$', '', '#abc#1', xrmXPath), '\11 with one group is \1 and 1');
-  Check(FlagMatches('^(a)?b\1$', '', 'b', xrmXPath), 'an unset group matches empty');
-  Check(FlagMatches('^(a*)*\1b$', '', 'aab', xrmXPath), 'an empty iteration ends the loop');
-  CheckError('(a)\2', xrmXPath, xecRegex, 'a group that does not exist');
-  CheckError('(a\1)', xrmXPath, xecRegex, 'a group that is not closed');
-  CheckError('(a)[\1]', xrmXPath, xecRegex, 'a back-reference in a class');
-  CheckError('(?:a)\1', xrmXPath, xecRegex, 'a non-capturing group does not count');
+  Check(FlagMatches('^(a)\1$', '', 'aa', xrmXPath31), 'a back-reference');
+  Check(not FlagMatches('^(a)\1$', '', 'aA', xrmXPath31), 'a back-reference is case-sensitive');
+  Check(FlagMatches('^(a)\1$', 'i', 'aA', xrmXPath31), 'case-blind with i');
+  Check(FlagMatches('^(#)abc\11$', '', '#abc#1', xrmXPath31), '\11 with one group is \1 and 1');
+  Check(FlagMatches('^(a)?b\1$', '', 'b', xrmXPath31), 'an unset group matches empty');
+  Check(FlagMatches('^(a*)*\1b$', '', 'aab', xrmXPath31), 'an empty iteration ends the loop');
+  CheckError('(a)\2', xrmXPath31, xecRegex, 'a group that does not exist');
+  CheckError('(a\1)', xrmXPath31, xecRegex, 'a group that is not closed');
+  CheckError('(a)[\1]', xrmXPath31, xecRegex, 'a back-reference in a class');
+  CheckError('(?:a)\1', xrmXPath31, xecRegex, 'a non-capturing group does not count');
   CheckEqualsStr('[a][b]x', FlagReplace('(.)\1', '', 'aabbx', '[$1]'), 'replace with a back-reference');
 end;
 
@@ -442,14 +442,14 @@ procedure TestProperties;
 var
   R: TLandrixXmlRegex;
 begin
-  R := TLandrixXmlRegex.Create(U('(a)(?:b)(c(d))?'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('(a)(?:b)(c(d))?'), xrmXPath31);
   try
     CheckEquals(3, R.GroupCount, 'group count');
     Check(not R.MatchesEmptyString, 'does not match empty');
   finally
     R.Free;
   end;
-  R := TLandrixXmlRegex.Create(U('x|'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('x|'), xrmXPath31);
   try
     Check(R.MatchesEmptyString, 'x| matches empty');
   finally
@@ -466,21 +466,21 @@ var
 begin
   S := StringOfChar('a', 20000);
   Started := Now;
-  R := TLandrixXmlRegex.Create(U('(a*)*b'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('(a*)*b'), xrmXPath31);
   try
     Check(not R.Matches(U(S)), '(a*)*b on a...a');
   finally
     R.Free;
   end;
   { three nested loops: a few states per position and loop }
-  R := TLandrixXmlRegex.Create(U('(?:(?:(a*)*)*)*b'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('(?:(?:(a*)*)*)*b'), xrmXPath31);
   try
     Check(not R.Matches(U(S)), '(?:(?:(a*)*)*)*b on a...a');
   finally
     R.Free;
   end;
   { the XRechnung telephone pattern on digits without a match at the end }
-  R := TLandrixXmlRegex.Create(U('^.*([0-9].*){3,}x$'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('^.*([0-9].*){3,}x$'), xrmXPath31);
   try
     Check(not R.Matches(U(StringOfChar('1', 3000))), 'telephone-like pattern');
   finally
@@ -543,7 +543,7 @@ var
   Started: TDateTime;
 begin
   Started := Now;
-  CheckError(Pattern, xrmXPath, xecLimit, Name);
+  CheckError(Pattern, xrmXPath31, xecLimit, Name);
   Check(Now - Started < 2 / (24 * 3600), Name + ': fails fast');
 end;
 
@@ -559,7 +559,7 @@ var
 begin
   Started := Now;
   Raised := False;
-  R := TLandrixXmlRegex.Create(U('^(a|a)*\1$'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('^(a|a)*\1$'), xrmXPath31);
   try
     try
       R.Matches(U(StringOfChar('a', 40) + 'b'));
@@ -573,7 +573,7 @@ begin
   Check(Raised, 'the backtracking budget');
   { the characters a back-reference compares count too }
   Raised := False;
-  R := TLandrixXmlRegex.Create(U('^(a+)\1b$'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('^(a+)\1b$'), xrmXPath31);
   try
     try
       R.Matches(U(StringOfChar('a', 100000) + 'c'));
@@ -603,7 +603,7 @@ begin
   CheckBacktrackBudget;
   Check(XPathMatches('^a{0000000001}$', 'a'), 'leading zeros in a quantifier');
   Check(XPathMatches('^a{0000000000001,00000000000000002}$', 'aa'), 'leading zeros in both bounds');
-  CheckError('a{99999999999,9999999999}', xrmXPath, xecRegex, 'm < n beyond MaxInt');
+  CheckError('a{99999999999,9999999999}', xrmXPath31, xecRegex, 'm < n beyond MaxInt');
   CheckLimit('a{1000000000}', 'a character 10^9 times');
   Check(not XPathMatches('a{99999999999999999999}', 'aaa'), 'a character more often than any string is long');
   Check(not XsdMatches('a{2147483647}', 'a'), 'the same in XSD');
@@ -668,7 +668,7 @@ begin
   finally
     R.Free;
   end;
-  R := TLandrixXmlRegex.Create(U('a'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('a'), xrmXPath31);
   try
     try
       R.Matches(Utf8Bytes([Ord('a'), $C3]));
@@ -789,25 +789,25 @@ begin
   Check(not XPathMatches('\P{IsBasicLatin}', 'abc'), 'not IsBasicLatin');
   Check(XsdMatches('\p{IsBasicLatin}+', 'abc'), 'IsBasicLatin in XSD');
   Check(XPath20Matches('^\p{IsGreek}$', 'x') = False, 'IsGreek (old name) in XPath 2.0');
-  CheckError('\p{IsFoo}', xrmXPath, xecRegex, 'an unknown block');
-  CheckError('\P{IsFoo}', xrmXPath, xecRegex, 'an unknown block, negated');
+  CheckError('\p{IsFoo}', xrmXPath31, xecRegex, 'an unknown block');
+  CheckError('\P{IsFoo}', xrmXPath31, xecRegex, 'an unknown block, negated');
   CheckError('\p{IsHighSurrogates}', xrmXsd, xecRegex, 'Xerces knows no surrogate blocks');
   CheckError('\p{IsArabicSupplement}', xrmXsd, xecRegex, 'Xerces knows Unicode 3.1 only');
   Check(XsdMatches('\p{Basic Latin}+', 'abc'), 'a plain block name in XSD (Xerces)');
   Check(not XsdMatches('\P{Basic Latin}+', 'abc'), 'a plain block name negated');
   CheckError('\p{BasicLatin}', xrmXsd, xecRegex, 'Xerces: a plain name keeps its spaces');
   CheckError('\p{IsBasic Latin}', xrmXsd, xecRegex, 'Xerces: no spaces after Is');
-  CheckError('\p{Basic Latin}', xrmXPath, xecRegex, 'Saxon: no plain block names');
+  CheckError('\p{Basic Latin}', xrmXPath31, xecRegex, 'Saxon: no plain block names');
   Check(XPathMatches('\p{IsBasic_Latin}', 'a'), 'Saxon ignores underscores after Is');
-  Check(FlagMatches('^\p{ I s B a s i c L a t i n }+$', 'x', 'hello world', xrmXPath),
+  Check(FlagMatches('^\p{ I s B a s i c L a t i n }+$', 'x', 'hello world', xrmXPath31),
     'spaces removed by x; the space of the input is Basic Latin');
-  Check(FlagMatches('^\p{ IsBasicLatin}+$', 'x', 'helloworld', xrmXPath), 'x inside the braces');
+  Check(FlagMatches('^\p{ IsBasicLatin}+$', 'x', 'helloworld', xrmXPath31), 'x inside the braces');
   { U+2A6DF: in CJK Unified Ideographs Extension B since Unicode 4.1 (Saxon),
     not in Xerces' Unicode 3.1 block }
   Ext := AnsiChar($F0) + AnsiChar($AA) + AnsiChar($9B) + AnsiChar($9F);
   Check(not XsdMatchesUtf8('\p{IsCJKUnifiedIdeographsExtensionB}', LandrixXmlBufToUtf8(PAnsiChar(Ext), 4)),
     'the block in Xerces');
-  R := TLandrixXmlRegex.Create(U('\p{IsCJKUnifiedIdeographsExtensionB}'), xrmXPath);
+  R := TLandrixXmlRegex.Create(U('\p{IsCJKUnifiedIdeographsExtensionB}'), xrmXPath31);
   try
     Check(R.Matches(LandrixXmlBufToUtf8(PAnsiChar(Ext), 4)), 'the block in Saxon');
   finally
@@ -890,7 +890,7 @@ var
 begin
   for I := 0 to High(New) do
   begin
-    CheckError(New[I], xrmXPath, xecRegex, New[I] + ' in XPath 3.1');
+    CheckError(New[I], xrmXPath31, xecRegex, New[I] + ' in XPath 3.1');
     CheckError(New[I], xrmXPath20, xecRegex, New[I] + ' in XPath 2.0');
     CheckError(New[I], xrmXsd, xecRegex, New[I] + ' in XSD');
     FlagMatches(New[I], '', 'ab', xrmXPath40);
@@ -898,7 +898,7 @@ begin
   for I := 0 to High(Old) do
   begin
     CheckError(Old[I], xrmXPath40, xecRegex, Old[I] + ' in XPath 4.0');
-    FlagMatches(Old[I], '', 'ab', xrmXPath);
+    FlagMatches(Old[I], '', 'ab', xrmXPath31);
   end;
   for I := 0 to High(Invalid) do
     CheckError(Invalid[I], xrmXPath40, xecRegex, Invalid[I]);
@@ -993,7 +993,7 @@ var
   end;
 
 begin
-  CheckFlagError('c', xrmXPath, 'c in XPath 3.1');
+  CheckFlagError('c', xrmXPath31, 'c in XPath 3.1');
   CheckFlagError('c', xrmXPath20, 'c in XPath 2.0');
   Check(LandrixXmlRegexFlagsValid(U('smixqcc'), xrmXPath40), 'the flags of XPath 4.0');
   CheckFlagError('C', xrmXPath40, 'an upper-case letter');
@@ -1005,7 +1005,7 @@ begin
     'a # b # c', 'cx', 'ac', '0,2',
     'a#b#c', '', 'a#b#c', '0,5',
     'a#b#', 'cq', 'ab a#b#', '3,7']);
-  Check(FlagMatches('a#', '', 'a#', xrmXPath), 'a # in XPath 3.1');
+  Check(FlagMatches('a#', '', 'a#', xrmXPath31), 'a # in XPath 3.1');
   R := nil;
   try
     { U+1F00 is Greek, but in the block Greek Extended; U+3001 is Common

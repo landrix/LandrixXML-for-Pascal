@@ -156,8 +156,7 @@ function LandrixXmlEncodingName(Encoding: TLandrixXmlEncoding): string;
 function LandrixXmlSingleByteCodePoint(Encoding: TLandrixXmlEncoding; B: Byte): Cardinal;
 
 type
-  { the encodings of one byte or UTF-8 a result can be written in; for the
-    XPath units, not part of the documented API }
+  { the encodings of one byte or UTF-8 a result can be written in; internal }
   TLandrixXmlOutputEncoding = (xoeNone, xoeUtf8, xoeAscii, xoeIso88591, xoeWindows1252, xoeIso885915);
 
 { The output encoding Name (case ignored, white space around it allowed):

@@ -203,6 +203,8 @@ type
     FPending: Boolean;
     { the evaluator compares the keys as XPath 4.0 does (KeyForm) }
     FRules40: Boolean;
+    { how often AddLast has moved an entry: their order is that of Ordinal }
+    FMoves: Integer;
     function Find(KeyClass: AnsiChar; const Form: TLandrixXmlUtf8; Hash: Cardinal): Integer;
     procedure Settle(I: Integer);
   public
@@ -212,6 +214,8 @@ type
       becomes Value if Replace (the entry keeps its place; replacing one
       key many times takes constant time each) }
     function Add(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence; Replace: Boolean): Boolean;
+    { Add with Replace, but a replaced entry becomes the last one }
+    procedure AddLast(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence);
     { adds an entry; if the key is there, its value becomes the old value
       followed by Value and its key becomes Key (the entry keeps its
       place); appending to one key many times takes linear time }
@@ -1764,7 +1768,7 @@ begin
     end;
     Exit;
   end;
-  MakeEntryOf(E, Key, C, F, H, Value, FCount);
+  MakeEntryOf(E, Key, C, F, H, Value, Int64(FCount) + FMoves);
   MergeOwners(Value, FEvaluator, FOwner, FContextOwner);
   CountBinding(E.Binding, 1, FOwnerCount, FContextCount);
   if FCount = Length(FEntries) then
@@ -1802,6 +1806,18 @@ begin
       Slot := (Slot + 1) and Mask;
     FTable[Slot] := FCount;
   end;
+end;
+
+procedure TMapBuilder.AddLast(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence);
+var
+  C: AnsiChar;
+  F: TLandrixXmlUtf8;
+begin
+  if Add(Key, Value, True) then
+    Exit;
+  KeyForm(Key, FRules40, C, F);
+  FEntries[Find(C, F, FormHash(C, F))].Ordinal := Int64(FCount) + FMoves;
+  Inc(FMoves);
 end;
 
 procedure TMapBuilder.Combine(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence);
@@ -1863,6 +1879,13 @@ begin
     for I := 0 to FCount - 1 do
       Settle(I);
     FPending := False;
+  end;
+  if FMoves > 0 then
+  begin
+    SortByOrdinal(FEntries, FCount);
+    for I := 0 to FCount - 1 do
+      FEntries[I].Ordinal := I;
+    FMoves := 0;
   end;
   M := TMapValue.Create;
   Item := MapItemOf(M);
@@ -3747,7 +3770,7 @@ begin
     if ItemMap(Options.Items[0]).Get(StringItem(xikString, 'duplicates'), V) and not (Xp40 and (V.Count = 0)) then
     begin
       { XPath 4.0: a function that combines two values }
-      if Xp40 and (V.Count = 1) and (V.Items[0].Kind = xikFunction) then
+      if Xp40 and (V.Count = 1) and (V.Items[0].Kind in [xikFunction, xikMap]) then
       begin
         Result := MergeWith40(Maps, ConvertTo(V, ParsedType('function(item()*, item()*) as item()*'), 'map:merge()',
           False).Items[0]);
@@ -4599,7 +4622,7 @@ begin
   Tree := TLandrixXmlXPathTree.Create;
   Context := TLandrixXmlXPathStaticContext.Create;
   Tree.LoadFromUtf8('<r/>');
-  Context.Profile := xppSaxon;
+  Context.Profile := xppXPath31;
   Context.AddNamespace('map', 'http://www.w3.org/2005/xpath-functions/map');
   Context.AddNamespace('array', 'http://www.w3.org/2005/xpath-functions/array');
   SlotA := Context.DeclareVariable('a');
@@ -4678,7 +4701,7 @@ begin
   try
     X := TLandrixXmlXPathExpression.Create(LandrixXmlStringToUtf8(Expr), Context);
     try
-      Got := LandrixXmlUtf8ToString(Evaluator.EvaluateString(X, 0));
+      Got := LandrixXmlUtf8ToString(Evaluator.EvaluateStringUtf8(X, 0));
     finally
       X.Free;
     end;

@@ -638,6 +638,7 @@ begin
     CheckContainer(Values.Items[0]);
     if not ItemMap(Values.Items[0]).Get(StringItem(xikString, 'rows'), Rows) then
       Rows := LandrixXmlXPathEmpty;
+    Rows := JValues(Rows);
     if ItemMap(Values.Items[0]).Get(StringItem(xikString, 'columns'), Columns) then
       Columns := Atoms(Columns)
     else

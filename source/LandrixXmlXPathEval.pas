@@ -18,11 +18,11 @@
 
   Profiles (TLandrixXmlXPathStaticContext.Profile, kept by every
   compiled expression): xppXPath20 follows XPath 2.0 and XML Schema 1.0
-  where Saxon applies XPath 3.1 rules; xppSaxon behaves as Saxon HE 12
+  where Saxon applies XPath 3.1 rules; xppXPath31 behaves as Saxon HE 12
   does in the KoSIT validator (LandrixXmlSchematron uses it), but for the
   differences marked "Saxon difference" (see the README). The tested
   differences of the two are listed in tests/data/xpath/profiles.txt.
-  xppXPath40 is experimental: xppSaxon with the parts of XPath 4.0 that
+  xppXPath40 is experimental: xppXPath31 with the parts of XPath 4.0 that
   the README lists.
 
   Like Saxon the evaluator does not evaluate what it does not need: "and"
@@ -169,6 +169,7 @@ type
   end;
   TLandrixXmlXPathItems = array of TLandrixXmlXPathItem;
 
+  { internal, as the items }
   TLandrixXmlXPathSequence = record
     Items: TLandrixXmlXPathItems;
     Count: Integer;
@@ -204,16 +205,14 @@ type
     not supported }
   ELandrixXmlXPathRaised = class(ELandrixXmlXPathError);
 
-  { A user function implemented by the caller (for the XSLT units, not
-    part of the documented API yet): the arguments are evaluated (not
-    converted to the parameter types), Focus is the caller's, and
-    current() keeps the caller's node (unlike in a user function with a
-    body). It may evaluate other expressions with the evaluator (they
-    share the current frame of variables); it raises
-    ELandrixXmlXPathError for a dynamic error. The evaluator keeps the
-    items of the result (a map or array made from it shares them), and
-    those of Args may be kept elsewhere: the function changes neither
-    afterwards. }
+  { A user function implemented by the caller (internal): the arguments are
+    evaluated (not converted to the parameter types), Focus is the caller's,
+    and current() keeps the caller's node (unlike in a user function with a
+    body). It may evaluate other expressions with the evaluator (they share
+    the current frame of variables); it raises ELandrixXmlXPathError for a
+    dynamic error. The evaluator keeps the items of the result (a map or array
+    made from it shares them), and those of Args may be kept elsewhere: the
+    function changes neither afterwards. }
   TLandrixXmlXPathHostFunction = function(Evaluator: TLandrixXmlXPathEvaluator; Def: TLandrixXmlXPathFunctionDef;
     const Args: array of TLandrixXmlXPathSequence; const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence of object;
   { what a function item of a volatile host function keeps of the dynamic
@@ -438,6 +437,8 @@ type
   TLandrixXmlXPathEvaluator = class
   private
     FTree: TLandrixXmlXPathTree;
+    { the empty tree of Create(nil) }
+    FNoTree: TLandrixXmlXPathTree;
 {$IFDEF LANDRIXXML_CHECK_SIGNATURES}
     { the calls of built-in functions being evaluated, innermost last; the
       parsed declared types by function, arity and profile (objects of
@@ -503,6 +504,7 @@ type
     FFunctions: TList;
     FCurrentNode: Integer;
     FHostExpression: TLandrixXmlXPathExpression;
+    FHostProperties: TLandrixXmlXPathSequence;
     FLazyDepth: Integer;
     { let bindings being evaluated (with FLazyDepth: MaxLazyDepth) }
     FLetDepth: Integer;
@@ -742,6 +744,8 @@ type
     { RootOf for "/": XPDY0050 if the root is no document node }
     function DocumentRootOf(Node: Integer): Integer;
     function SlotRef(Slot: Integer): Pointer;
+    function VariableSlotOf(Context: TLandrixXmlXPathStaticContext; const Name: TLandrixXmlUtf8): Integer;
+    function NodeNumberLimit(Node: Integer): Int64;
     function ReadVariable(Slot: Integer): TLandrixXmlXPathSequence;
     function ReadSlot(Slot: Integer): TLandrixXmlXPathSequence;
     procedure WriteLocal(Slot: Integer; const Value: TLandrixXmlXPathSequence);
@@ -1221,7 +1225,8 @@ type
       TLandrixXmlXPathSequence;
     function CastValue40(Index: Integer; var S, Output: TLandrixXmlXPathSequence): Boolean;
   public
-    { The tree is not owned. }
+    { The tree is not owned. nil: no document (evaluate with the context
+      node -1). }
     constructor Create(Tree: TLandrixXmlXPathTree);
     destructor Destroy; override;
     { Evaluates Expr with the node ContextNode as context item (position 1,
@@ -1230,38 +1235,64 @@ type
     function EvaluateBoolean(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): Boolean;
     { the string values of the items joined with spaces (xsl:value-of;
       a function item cannot be atomized: FOTY0013) }
-    function EvaluateString(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlUtf8;
+    function EvaluateStringUtf8(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlUtf8;
+    function EvaluateStringW(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlWide;
+    function EvaluateString(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): string;
+    { The value of a variable for the evaluations from now on, by its name
+      as given to Context.DeclareVariable. Context: the static context the
+      expressions were compiled with (it must still live); an expression
+      sees only the variables declared before it was compiled. A name
+      that is not declared raises ELandrixXmlError (xecInvalidArgument); a
+      variable without a value is XPDY0002 when it is read. The value
+      stays until it is set again. Use one context for all variables of
+      an evaluator: the values are kept by the number of the declaration,
+      so an expression of another context would see them as its own. A
+      string is an xs:string; for
+      another type use the result of an expression such as
+      xs:date('2027-01-01') with SetVariableResult. }
+    procedure SetVariableUtf8(Context: TLandrixXmlXPathStaticContext; const Name, Value: TLandrixXmlUtf8);
+    procedure SetVariableW(Context: TLandrixXmlXPathStaticContext; const Name: TLandrixXmlUtf8;
+      const Value: TLandrixXmlWide);
+    procedure SetVariable(Context: TLandrixXmlXPathStaticContext; const Name: TLandrixXmlUtf8; const Value: string);
+    { a node of the tree (or of another one the evaluator has: the number
+      TLandrixXmlXPathResult.Node gives) }
+    procedure SetVariableNode(Context: TLandrixXmlXPathStaticContext; const Name: TLandrixXmlUtf8; Node: Integer);
+    { all items of a result; it can be freed afterwards. One with other
+      items than atomic values must come from this evaluator, with the
+      same dynamic context: no document or text resource added,
+      ImplicitTimeZone and CurrentDateTime not changed and ClearCache not
+      called since (else xecInvalidArgument). }
+    procedure SetVariableResult(Context: TLandrixXmlXPathStaticContext; const Name: TLandrixXmlUtf8;
+      Value: TLandrixXmlXPathResult);
     function EvaluateSequence(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathSequence;
-    { EvaluateSequence with any focus (see TLandrixXmlXPathFocus; for the
-      XSLT units, not part of the documented API yet); an invalid focus
-      raises ELandrixXmlError (xecInvalidArgument) }
+    { EvaluateSequence with any focus (see TLandrixXmlXPathFocus; internal);
+      an invalid focus raises ELandrixXmlError (xecInvalidArgument) }
     function EvaluateInFocus(Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
-    { EvaluateInFocus without the copy of the result: its items may be
-      shared with a variable or a kept value and must never be changed
-      (to be bound with BindOwnValue; for the XSLT units, not part of the
-      documented API yet) }
+    { EvaluateInFocus without the copy of the result: its items may be shared
+      with a variable or a kept value and must never be changed (to be bound
+      with BindOwnValue; internal) }
     function EvaluateInFocusShared(Expr: TLandrixXmlXPathExpression;
       const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
     { EvaluateSequence as an XSLT match pattern (see the unit comment); Expr
       is the path of the matched nodes (//a for the pattern a) }
     function EvaluatePattern(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): TLandrixXmlXPathSequence;
     { True if Node is one of the nodes EvaluatePattern(Expr, root of Node)
-      returns (for the XSLT units, not part of the documented API yet):
-      decided from the node upwards when Expr is a path of child and
-      attribute steps and "//" (the predicates of a step are evaluated on
-      the node's siblings) or has other downward axes, parenthesized
-      unions, intersect, except and filters without a position (in a tree
-      without document node also with one, variables and functions);
-      otherwise and after a dynamic error in a path of the first kind through
-      EvaluatePattern (which has no intersect and except). A predicate that cannot read the position is
-      evaluated for the node alone: a dynamic error in it means no match.
-      Relative: Expr is "//" followed by a relative pattern (the caller
-      gives patterns starting with "/" or document-node() as rooted
-      paths); then a node without parent matches the first step, as in
-      XSLT 3.0. In a tree without document node, after a dynamic error
-      in a step with a positional predicate, that step alone is evaluated
-      as by EvaluatePattern. current() is CurrentNode, as the caller sets it. }
+      returns (internal): decided from the node upwards when Expr is a path of
+      child and attribute steps and "//" (the predicates of a step are
+      evaluated on the node's siblings) or has other downward axes,
+      parenthesized unions, intersect, except and filters without a position
+      (in a tree without document node also with one, variables and
+      functions); otherwise and after a dynamic error in a path of the first
+      kind through EvaluatePattern (which has no intersect and except). A
+      predicate that cannot read the position is evaluated for the node alone:
+      a dynamic error in it means no match. Relative: Expr is "//" followed by
+      a relative pattern (the caller gives patterns starting with "/" or
+      document-node() as rooted paths); then a node without parent matches the
+      first step, as in XSLT 3.0. In a tree without document node, after a
+      dynamic error in a step with a positional predicate, that step alone is
+      evaluated as by EvaluatePattern. current() is CurrentNode, as the caller
+      sets it. }
     function MatchesPattern(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
     { MatchesPattern for the context item of Focus, which may be any item:
       one that is no node matches only a predicate pattern of XSLT 3.0,
@@ -1271,50 +1302,46 @@ type
       attribute too. }
     function MatchesFocus(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
       Relative: Boolean): Boolean;
-    { Helpers for the XSLT units (not part of the documented API yet): the
-      string value of an item (as simple content: a function item or map
-      cannot be atomized, FOTY0013; an array gives the string values of
-      its atomized members joined with spaces), the effective boolean value of
-      a sequence (FORG0006), the function conversion rules to a declared
-      type (as in the Saxon profile; Name for messages), the tree of a
-      node and the number its nodes start from. }
+    { Helpers (internal): the string value of an item (as simple content: a
+      function item or map cannot be atomized, FOTY0013; an array gives the
+      string values of its atomized members joined with spaces), the effective
+      boolean value of a sequence (FORG0006), the function conversion rules to
+      a declared type (as in the Saxon profile; Name for messages), the tree
+      of a node and the number its nodes start from. }
     function ItemString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { fn:string of an item (FOTY0014 for a function item, map or array) }
     function ItemStringValue(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     function EffectiveBoolean(const S: TLandrixXmlXPathSequence): Boolean;
-    { Helpers of xsl:sort (for the XSLT units, not part of the documented
-      API yet): the atomized sequence (fn:data); fn:number of an item;
-      the order of two sort key values (negative, 0, positive): NaN before
-      the other numbers and equal to NaN, the rest as by "lt" (XPTY0004
-      for values without an order between them); CaseOrder 1 upper-first,
-      -1 lower-first for two strings: compared without case first, then
-      at the first character that differs in case the upper (lower) case
-      one first, equal if there is none, as Saxon does for ASCII letters;
-      "without case" is the code point order of the lower-case strings,
-      while Saxon puts a letter with a diacritic next to its base letter
-      (Saxon difference: case-order-codepoints); 0 the codepoint order. }
+    { Helpers of xsl:sort (internal): the atomized sequence (fn:data);
+      fn:number of an item; the order of two sort key values (negative, 0,
+      positive): NaN before the other numbers and equal to NaN, the rest as by
+      "lt" (XPTY0004 for values without an order between them); CaseOrder 1
+      upper-first, -1 lower-first for two strings: compared without case
+      first, then at the first character that differs in case the upper
+      (lower) case one first, equal if there is none, as Saxon does for ASCII
+      letters; "without case" is the code point order of the lower-case
+      strings, while Saxon puts a letter with a diacritic next to its base
+      letter (Saxon difference: case-order-codepoints); 0 the codepoint order.
+      }
     function DataOf(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    { the first value of S as XSLT backwards compatible processing takes
-      it (for the XSLT units, not part of the documented API yet): the
-      first item if it is no array, else the first atomized value of the
-      first array that has one (each array atomized as a whole: FOTY0013
-      for a map or function item among its members); the arrays share
-      one memo, so an array met again is not read again;
-      Total: as fn:compare of XPath 4.0 orders them, any type }
+    { the first value of S as XSLT backwards compatible processing takes it
+      (internal): the first item if it is no array, else the first atomized
+      value of the first array that has one (each array atomized as a whole:
+      FOTY0013 for a map or function item among its members); the arrays share
+      one memo, so an array met again is not read again; Total: as fn:compare
+      of XPath 4.0 orders them, any type }
     function FirstValue(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function NumberOf(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
     function SortCompare(const A, B: TLandrixXmlXPathItem; CaseOrder: Integer;
       Total: Boolean = False): Integer;
-    { the compiled regular expression of fn:matches (owned by the
-      evaluator; FORX0001, FORX0002 and FOER0000 as there), in the dialect
-      of XPath 2.0 (AsXPath20) or of the Saxon profile; for the XSLT
-      units, not part of the documented API yet); valid until the next
+    { the compiled regular expression of fn:matches (owned by the evaluator;
+      FORX0001, FORX0002 and FOER0000 as there), in the dialect of XPath 2.0
+      (AsXPath20) or of the Saxon profile; internal); valid until the next
       call (the cache starts over when it is full) }
     function CompiledRegex(const Pattern, Flags: TLandrixXmlUtf8; AsXPath20: Boolean): TLandrixXmlRegex;
-    { for xsl:analyze-string of XSLT 4.0, not part of the documented API:
-      the same in the dialect of XPath 4.0; the names of its groups (''
-      without a name; empty if none has one), from group 0 on; an
-      fn:captured-group-record of these values }
+    { for xsl:analyze-string of XSLT 4.0, internal: the same in the dialect of
+      XPath 4.0; the names of its groups ('' without a name; empty if none has
+      one), from group 0 on; an fn:captured-group-record of these values }
     function CompiledRegex40(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
     function CapturedGroup40(const Value: TLandrixXmlUtf8; Position, Number: Integer;
       const Name: TLandrixXmlUtf8): TLandrixXmlXPathItem;
@@ -1323,34 +1350,33 @@ type
     procedure RegexRecord40(const S: TLandrixXmlXPathSequence; out Pattern, Flags: TLandrixXmlUtf8);
     function ConvertSequence(const S: TLandrixXmlXPathSequence; const T: TLandrixXmlXPathSequenceType;
       const Name: string): TLandrixXmlXPathSequence;
-    { map:merge of XPath 4.0 for xsl:map (not part of the documented API):
-      Duplicates is the value of the option duplicates }
+    { map:merge of XPath 4.0 for xsl:map (internal): Duplicates is the value
+      of the option duplicates }
     function MergeMapsAs(const Maps, Duplicates: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
-    { the expression whose profile gives the rules of ConvertSequence
-      outside every expression (nil: those of XPath 2.0); for the XSLT
-      units, not part of the documented API; not owned }
+    { the expression whose profile gives the rules of ConvertSequence outside
+      every expression (nil: those of XPath 2.0); internal; not owned }
     property HostExpression: TLandrixXmlXPathExpression read FHostExpression write FHostExpression;
-    { sets the options of format-number() of XPath 4.0 in the map Item in
-      DF, a TXPathDecimalFormat (whose unit the interface does not use;
-      nil: only checked), and returns the option format-name; for the XSLT
-      units, not part of the documented API }
+    { the properties of the host language in system-properties() of XPath
+      4.0: an xs:QName and its value in turn; internal }
+    property HostProperties: TLandrixXmlXPathSequence read FHostProperties write FHostProperties;
+    { sets the options of format-number() of XPath 4.0 in the map Item in DF,
+      a TXPathDecimalFormat (whose unit the interface does not use; nil: only
+      checked), and returns the option format-name; internal }
     function NumberFormat40(const Item: TLandrixXmlXPathItem; DF: TObject; const Name: string):
       TLandrixXmlXPathSequence;
-    { the conversion of a function argument to T in XPath 1.0
-      compatibility mode before ConvertSequence (the first item for a
-      single-item type, fn:number for xs:double, the string value for
-      xs:string), as for user functions; for the XSLT units, not part of
-      the documented API yet }
+    { the conversion of a function argument to T in XPath 1.0 compatibility
+      mode before ConvertSequence (the first item for a single-item type,
+      fn:number for xs:double, the string value for xs:string), as for user
+      functions; internal }
     function CompatibleArgument(const S: TLandrixXmlXPathSequence;
       const T: TLandrixXmlXPathSequenceType): TLandrixXmlXPathSequence;
     { the tree of Node; xecUnsupported for a namespace node, which is in no
       tree (see IsNamespaceNode) }
     function TreeOfNode(Node: Integer; out Base: Integer): TLandrixXmlXPathTree;
-    { Namespace nodes, for the XSLT units, not part of the documented API
-      yet. Whether the node number Node is that of a namespace node; its
-      parent (the number of the element, -1 for none), its prefix ('' for
-      the default namespace) and its URI. A number from before ClearCache
-      raises ELandrixXmlError (xecInvalidOperation). }
+    { Namespace nodes, internal. Whether the node number Node is that of a
+      namespace node; its parent (the number of the element, -1 for none), its
+      prefix ('' for the default namespace) and its URI. A number from before
+      ClearCache raises ELandrixXmlError (xecInvalidOperation). }
     function IsNamespaceNode(Node: Integer): Boolean;
     function NamespaceParent(Node: Integer): Integer;
     function NamespacePrefix(Node: Integer): TLandrixXmlUtf8;
@@ -1373,8 +1399,8 @@ type
     function TreeNumber(Node: Integer): Integer;
     { fn:generate-id of a JNode }
     function JNodeId(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
-    { For XSLT 4.0, not part of the documented API: a new JNode without a
-      parent for Value, without a key or with that of the JNode Origin }
+    { For XSLT 4.0, internal: a new JNode without a parent for Value, without
+      a key or with that of the JNode Origin }
     function NewJNode(const Value: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     function CopyJNode(const Origin: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence):
       TLandrixXmlXPathItem;
@@ -1389,16 +1415,17 @@ type
       entry for each JNode that stands for an entry (the child of a map, a
       copy of one, or a new one with a key), the value for another one }
     function JNodeEntries(const Items: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
-    { Variables: slots below GlobalCount are global; the others belong to
+    { Internal, all down to PopFrame (use SetVariable): the variables by
+      their slots. Those below GlobalCount are global, the others belong to
       the current frame. Setting GlobalCount or FrameSize unbinds the slots
       concerned. }
     procedure SetGlobalCount(Count: Integer);
     procedure SetFrameSize(Size: Integer);
     { Value copied: the caller may change its items afterwards }
     procedure BindValue(Slot: Integer; const Value: TLandrixXmlXPathSequence);
-    { BindValue without the copy: Value is bound as it is and its items
-      must never be changed afterwards (a sequence of the evaluator's own;
-      for the XSLT units, not part of the documented API yet) }
+    { BindValue without the copy: Value is bound as it is and its items must
+      never be changed afterwards (a sequence of the evaluator's own;
+      internal) }
     procedure BindOwnValue(Slot: Integer; const Value: TLandrixXmlXPathSequence);
     { Value as an xs:string; malformed UTF-8 raises ELandrixXmlError
       (xecInvalidUnicode, the byte offset) and binds nothing }
@@ -1406,16 +1433,15 @@ type
     { evaluated on first use with ContextNode as context item }
     procedure BindLazy(Slot: Integer; Expr: TLandrixXmlXPathExpression; ContextNode: Integer);
     { BindLazy, the value converted to T when it is evaluated (an XSLT
-      variable with "as"; for the XSLT units, not part of the documented
-      API yet); TypeCode: the error code when it does not match ('': that
-      of the conversion) }
+      variable with "as"; internal); TypeCode: the error code when it does not
+      match ('': that of the conversion) }
     procedure BindLazyAs(Slot: Integer; Expr: TLandrixXmlXPathExpression; ContextNode: Integer;
       const T: TLandrixXmlXPathSequenceType; const TypeCode: string = '');
     procedure UnbindFrame;
     { A new frame of Size unbound slots for a call (an XSLT template or
-      stylesheet function; for the XSLT units, not part of the documented
-      API yet); PopFrame returns to the frame before it. Globals and kept
-      values are not touched. The caller pops in a finally block. }
+      stylesheet function; internal); PopFrame returns to the frame before it.
+      Globals and kept values are not touched. The caller pops in a finally
+      block. }
     procedure PushFrame(Size: Integer);
     procedure PopFrame;
     { forgets the kept values of context-free subexpressions (see the unit
@@ -1447,20 +1473,18 @@ type
       dynamic context changes as with AddDocument (function items that
       took it fail with FOER0000). }
     procedure AddTextResource(const Uri, Bytes: TLandrixXmlUtf8; const Encoding: TLandrixXmlUtf8 = '');
-    { A tree fn:doc does not find (a temporary tree of XSLT, with or
-      without a document node, or a document the host read: DocumentUri
-      is then its fn:document-uri; for the XSLT units, not part of the
-      documented API yet); returns the number of its node 0. The node
-      numbers given so far and the kept values stay (until ClearCache,
-      which numbers all trees again). Not owned: it must live as long as
-      the evaluator and the values that hold its nodes. }
+    { A tree fn:doc does not find (a temporary tree of XSLT, with or without a
+      document node, or a document the host read: DocumentUri is then its
+      fn:document-uri; internal); returns the number of its node 0. The node
+      numbers given so far and the kept values stay (until ClearCache, which
+      numbers all trees again). Not owned: it must live as long as the
+      evaluator and the values that hold its nodes. }
     function AddTree(Tree: TLandrixXmlXPathTree; const DocumentUri: TLandrixXmlUtf8 = ''): Integer;
-    { A tree added with AddTree (Node0: the number AddTree gave) that no
-      value holds a node of any more: the evaluator forgets it, the caller
-      frees it (for the XSLT units, not part of the documented API). Its
-      node numbers and its tree number are not given again: kept values
-      and indexes that still list them are never asked for them, and
-      looking a node of a released tree up raises an error
+    { A tree added with AddTree (Node0: the number AddTree gave) that no value
+      holds a node of any more: the evaluator forgets it, the caller frees it
+      (internal). Its node numbers and its tree number are not given again:
+      kept values and indexes that still list them are never asked for them,
+      and looking a node of a released tree up raises an error
       (xecInvalidOperation). }
     procedure ReleaseTree(Node0: Integer);
     { counts the values with nodes, maps, arrays or function items that the
@@ -1477,17 +1501,14 @@ type
       a function call made for a global variable from one of its own) }
     property LazyDepth: Integer read FLazyDepth;
     { the message of the last error that came out of the evaluation of a
-      lazily bound variable (or of its kept error), '' if none: xsl:try
-      does not catch an error of a variable declared outside it (for the
-      XSLT units, not part of the documented API) }
+      lazily bound variable (or of its kept error), '' if none: xsl:try does
+      not catch an error of a variable declared outside it (internal) }
     property SlotFailure: string read FSlotFailure write FSlotFailure;
-    { the third argument of the last fn:error call, the message of the
-      error it raised, its description and the namespace URI, prefix and
-      local name of its code (err:value, err:description and err:code of
-      xsl:catch; the description and the names here are UTF-8, a string of
-      Delphi 6 and 7 may lose characters; for the XSLT units,
-      not part of the documented API). Written when a kept error is raised
-      again. }
+    { the third argument of the last fn:error call, the message of the error
+      it raised, its description and the namespace URI, prefix and local name
+      of its code (err:value, err:description and err:code of xsl:catch; the
+      description and the names here are UTF-8, a string of Delphi 6 and 7 may
+      lose characters; internal). Written when a kept error is raised again. }
     property RaisedValue: TLandrixXmlXPathSequence read FRaisedValue write FRaisedValue;
     property RaisedMessage: string read FRaisedMessage write FRaisedMessage;
     property RaisedDescription: TLandrixXmlUtf8 read FRaisedDescription write FRaisedDescription;
@@ -1507,10 +1528,9 @@ type
       has no current item, group, grouping key or captured substrings
       there }
     property InlineHostCall: Boolean read FInlineHostCall;
-    { for the XSLT units, not part of the documented API: what function
-      items of host functions keep of the host's context (not asked for in
-      the body of an inline function), and in a dynamic call what the item
-      called has kept }
+    { internal: what function items of host functions keep of the host's
+      context (not asked for in the body of an inline function), and in a
+      dynamic call what the item called has kept }
     property OnHostCapture: TLandrixXmlXPathHostCapture read FOnHostCapture write FOnHostCapture;
     property HostContext: ILandrixXmlXPathValue read FHostContext write FHostContext;
     { also for the XSLT units: where fn:csv-doc, fn:unparsed-binary and
@@ -1566,10 +1586,9 @@ type
       more than 3000 variables evaluated within each other raise FOER0000
       (xecLimit) too. }
     property MaxStackBytes: Integer read FMaxStackBytes write FMaxStackBytes;
-    { Where MaxStackBytes counts from (for the XSLT units, not part of the
-      documented API yet): nil (default), the start of the outermost
-      evaluation or user function call; else an address of a frame
-      further out, so that the budget covers the caller's stack too. }
+    { Where MaxStackBytes counts from (internal): nil (default), the start of
+      the outermost evaluation or user function call; else an address of a
+      frame further out, so that the budget covers the caller's stack too. }
     property StackBase: PAnsiChar read FFixedStackBase write FFixedStackBase;
     { The implicit time zone in minutes east of UTC (-840 to 840; default
       0, UTC): values without a time zone are compared with and
@@ -1595,70 +1614,63 @@ function LandrixXmlXPathNodeItem(Node: Integer): TLandrixXmlXPathSequence;
 { S as Collation compares it: two strings compare as their forms do by
   code points }
 function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8; Collation: TLandrixXmlXPathCollation): TLandrixXmlUtf8;
-{ an xs:QName (Prefix '' for none); for the XSLT units, not part of the
-  documented API yet }
+{ an xs:QName (Prefix '' for none); internal }
 function LandrixXmlXPathQNameItem(const Uri, Prefix, LocalName: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+{ an xs:boolean; internal }
+function LandrixXmlXPathBooleanItem(Value: Boolean): TLandrixXmlXPathSequence;
 procedure LandrixXmlXPathAppend(var S: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem);
-{ Relative resolved against Base (RFC 3986, as fn:resolve-uri; an
-  absolute Relative stays as it is); for the XSLT units, not part of the
-  documented API yet. }
+{ Relative resolved against Base (RFC 3986, as fn:resolve-uri; an absolute
+  Relative stays as it is); internal. }
 function LandrixXmlXPathResolveUri(const Relative, Base: TLandrixXmlUtf8): TLandrixXmlUtf8;
-{ The base URI of node Node of Tree (as fn:base-uri: xml:base included),
-  False for none; for the XSLT units, not part of the documented API yet. }
+{ The base URI of node Node of Tree (as fn:base-uri: xml:base included), False
+  for none; internal. }
 function LandrixXmlXPathNodeBaseUri(Tree: TLandrixXmlXPathTree; Node: Integer; out Uri: TLandrixXmlUtf8): Boolean;
-{ Whether each of the two sequence types is a subtype of the other (XSLT
-  3.0 3.5.3.3: identical types); for the XSLT units, not part of the
-  documented API yet. }
+{ internal: whether A is a subtype of B }
 function LandrixXmlXPathTypeWithin(const A, B: TLandrixXmlXPathSequenceType): Boolean;
-{ whether A is a subtype of B; for the XSLT units, not part of the
-  documented API }
+{ internal: whether each of the two sequence types is a subtype of the other
+  (XSLT 3.0 3.5.3.3: identical types) }
 function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType): Boolean;
-{ The name the fn:function-lookup call at node Index of Expr looks up, if
-  its first argument is a literal (xs:QName('...') or QName('...', '...')
-  with string literals), resolved as the call resolves it (white space
-  trimmed, the prefix in the static namespaces of Expr); False if it is
-  no literal or no valid name. For the Schematron loader, not part of the
-  documented API yet. }
+{ The name the fn:function-lookup call at node Index of Expr looks up, if its
+  first argument is a literal (xs:QName('...') or QName('...', '...') with
+  string literals), resolved as the call resolves it (white space trimmed, the
+  prefix in the static namespaces of Expr); False if it is no literal or no
+  valid name. Internal. }
 function LandrixXmlXPathLookupLiteral(Expr: TLandrixXmlXPathExpression; Index: Integer;
   out NamespaceUri, LocalName: TLandrixXmlUtf8): Boolean;
 { For the XSLT units: a copy of the document Source without its text nodes
   of white space only, but those in the scope of xml:space="preserve" }
 function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
 { The name of the function item Item as messages give it (name#arity, or
-  function#arity for an anonymous one; map(*) or array(*) for a map or
-  an array); for the XSLT units, not part of the documented API yet. }
+  function#arity for an anonymous one; map(*) or array(*) for a map or an
+  array); internal. }
 function LandrixXmlXPathFunctionItemName(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
-{ The bytes of a text resource decoded as fn:unparsed-text (Json False)
-  or fn:json-doc (Json True) decode them; for the XSLT units, not part of
-  the documented API yet. Given: Encoding is the encoding (a name of
-  UTF-8, UTF-16, UTF-16LE, UTF-16BE, UTF-32, UTF-32LE, UTF-32BE,
-  ISO-8859-1, ISO-8859-15, Windows-1252 or US-ASCII or one of their
-  aliases, case ignored; any other is FOUT1190;
-  UTF-16 and UTF-32 take the order from a byte order mark, else big
-  endian; a leading U+FEFF is dropped afterwards); otherwise a byte
-  order mark of UTF-8 or UTF-16 (json-doc: of UTF-32 too, and the zero
-  bytes of UTF-32 and UTF-16 without one) decides, else UTF-8. Returns
-  '' with the text in Text, or the error code: FOUT1190 for bytes that
-  are not in an encoding given, FOUT1200 for bytes that are not in the
-  encoding found, FOUT1190 for a character that is no XML character
+{ The bytes of a text resource decoded as fn:unparsed-text (Json False) or
+  fn:json-doc (Json True) decode them; internal. Given: Encoding is the
+  encoding (a name of UTF-8, UTF-16, UTF-16LE, UTF-16BE, UTF-32, UTF-32LE,
+  UTF-32BE, ISO-8859-1, ISO-8859-15, Windows-1252 or US-ASCII or one of their
+  aliases, case ignored; any other is FOUT1190; UTF-16 and UTF-32 take the
+  order from a byte order mark, else big endian; a leading U+FEFF is dropped
+  afterwards); otherwise a byte order mark of UTF-8 or UTF-16 (json-doc: of
+  UTF-32 too, and the zero bytes of UTF-32 and UTF-16 without one) decides,
+  else UTF-8. Returns '' with the text in Text, or the error code: FOUT1190
+  for bytes that are not in an encoding given, FOUT1200 for bytes that are not
+  in the encoding found, FOUT1190 for a character that is no XML character
   (json-doc: such characters stay in the text, for fn:parse-json, which
-  rejects U+0000 to U+001F and handles U+FFFE and U+FFFF as their
-  escapes). CheckOnly: only the error code, Text stays ''. A limit error
-  (FOER0000) for 2 GB of bytes or text or more. }
+  rejects U+0000 to U+001F and handles U+FFFE and U+FFFF as their escapes).
+  CheckOnly: only the error code, Text stays ''. A limit error (FOER0000) for
+  2 GB of bytes or text or more. }
 function LandrixXmlXPathDecodeText(const Bytes, Encoding: TLandrixXmlUtf8; Given, Json: Boolean;
   out Text: TLandrixXmlUtf8; CheckOnly: Boolean = False): string;
-{ Whether Href can name a text resource (fn:unparsed-text and the
-  others, F&O 3.1 section 14.6.1; FOUT1170 otherwise): no fragment, no
-  space or control character, a valid URI as fn:resolve-uri takes it (a
-  query is part of it); for the XSLT units, not part of the documented
-  API yet. }
+{ Whether Href can name a text resource (fn:unparsed-text and the others, F&O
+  3.1 section 14.6.1; FOUT1170 otherwise): no fragment, no space or control
+  character, a valid URI as fn:resolve-uri takes it (a query is part of it);
+  internal. }
 function LandrixXmlXPathTextUriOk(const Href: TLandrixXmlUtf8): Boolean;
-{ Maps and arrays of XPath 3.1, for the XSLT and Schematron units, the
-  QT3 helper and the tests; not part of the documented API yet. The
-  sequence S with every array replaced by its members, flattened
-  (sequence normalization, simple content; S itself if it has no array;
-  FOER0000 for an array bound to another evaluator or to a dynamic
-  context of Evaluator that has changed). }
+{ Maps and arrays of XPath 3.1, for the XSLT and Schematron units, the QT3
+  helper and the tests; internal. The sequence S with every array replaced by
+  its members, flattened (sequence normalization, simple content; S itself if
+  it has no array; FOER0000 for an array bound to another evaluator or to a
+  dynamic context of Evaluator that has changed). }
 function LandrixXmlXPathFlattenArrays(Evaluator: TLandrixXmlXPathEvaluator;
   const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 { The keys and values of the map Map in insertion order, read by
@@ -1678,38 +1690,36 @@ function LandrixXmlXPathMakeMap(const Keys: array of TLandrixXmlXPathItem;
 { An array of the members; Evaluator as for LandrixXmlXPathMakeMap. }
 function LandrixXmlXPathMakeArray(const Members: array of TLandrixXmlXPathSequence;
   Evaluator: TLandrixXmlXPathEvaluator): TLandrixXmlXPathItem;
-{ For xsl:analyze-string of XSLT 4.0, not part of the documented API: see
+{ For xsl:analyze-string of XSLT 4.0, internal: see
   TLandrixXmlXPathEvaluator.CompiledRegex40. }
 function LandrixXmlXPathGroupNames(Re: TLandrixXmlRegex): TLandrixXmlUtf8Array;
-{ For the XSLT units (the XSLT 3.0 json and adaptive output methods and
-  csv), not
-  part of the documented API: the sequence Values (items of Evaluator)
-  serialized as fn:serialize does it with the output properties Props (a
-  TXPathOutputProperties of the internal unit LandrixXmlXPathSerialize,
-  method json, csv or adaptive), as characters (UTF-8). }
+{ For the XSLT units (the XSLT 3.0 json and adaptive output methods and csv),
+  internal: the sequence Values (items of Evaluator) serialized as
+  fn:serialize does it with the output properties Props (a
+  TXPathOutputProperties of the internal unit LandrixXmlXPathSerialize, method
+  json, csv or adaptive), as characters (UTF-8). }
 function LandrixXmlXPathSerializeSequence(Evaluator: TLandrixXmlXPathEvaluator;
   const Values: TLandrixXmlXPathSequence; Props: TObject): TLandrixXmlUtf8;
-{ For the XSLT units (TransformToRaw), not part of the documented API:
-  Values (items of Evaluator, never changed afterwards) as a result,
-  which holds Keeper, as every result made from it does. }
+{ For the XSLT units (TransformToRaw), internal: Values (items of Evaluator,
+  never changed afterwards) as a result, which holds Keeper, as every result
+  made from it does. }
 function LandrixXmlXPathMakeResult(Evaluator: TLandrixXmlXPathEvaluator; const Values: TLandrixXmlXPathSequence;
   const Keeper: IInterface): TLandrixXmlXPathResult;
-{ For the helper of the W3C XSLT suite, not part of the documented API:
-  the items of AResult; its nodes have the numbers of the evaluator that
-  made it, so another evaluator can only read the items that are none. }
+{ For the helper of the W3C XSLT suite, internal: the items of AResult; its
+  nodes have the numbers of the evaluator that made it, so another evaluator
+  can only read the items that are none. }
 function LandrixXmlXPathResultItems(AResult: TLandrixXmlXPathResult): TLandrixXmlXPathSequence;
 { For the XSLT units (parameter-document of xsl:output and
-  xsl:result-document), not part of the documented API: the
-  serialization parameters of the output:serialization-parameters
-  element E of Tree read into Props (a TXPathOutputProperties) as
-  fn:serialize reads them (SEPM0017, SEPM0018, SEPM0019, XPTY0004 for
-  another element). }
+  xsl:result-document), internal: the serialization parameters of the
+  output:serialization-parameters element E of Tree read into Props (a
+  TXPathOutputProperties) as fn:serialize reads them (SEPM0017, SEPM0018,
+  SEPM0019, XPTY0004 for another element). }
 procedure LandrixXmlXPathReadSerializationParameters(Tree: TLandrixXmlXPathTree; E: Integer; Props: TObject);
-{ For the XSLT units (the output properties of XSLT 4.0), not part of the
-  documented API: the kind of a serialization parameter that Serialization
-  4.0 adds (1 a Boolean one, 2 a string, 0 another name); and the values of
-  Props (a TXPathOutputProperties) made what the serializer uses, with the
-  rules of Serialization 4.0 (SEPM0016 for a value that is not allowed). }
+{ For the XSLT units (the output properties of XSLT 4.0), internal: the kind
+  of a serialization parameter that Serialization 4.0 adds (1 a Boolean one, 2
+  a string, 0 another name); and the values of Props (a
+  TXPathOutputProperties) made what the serializer uses, with the rules of
+  Serialization 4.0 (SEPM0016 for a value that is not allowed). }
 function LandrixXmlXPathOutputKind40(const Name: TLandrixXmlUtf8): Integer;
 procedure LandrixXmlXPathOutputRules40(Props: TObject);
 { Checks of the storage of maps and arrays for the tests, of what XPath
@@ -1734,8 +1744,7 @@ const
     trees (for the XSLT units; see TLandrixXmlXPathEvaluator.IsNamespaceNode) }
   LandrixXmlXPathNamespaceBase = $40000000;
 
-{ the namespace URI and the local name of Item, an xs:QName; for the XSLT
-  units, not part of the documented API }
+{ the namespace URI and the local name of Item, an xs:QName; internal }
 procedure LandrixXmlXPathQNameParts(const Item: TLandrixXmlXPathItem; out NamespaceUri, LocalName: TLandrixXmlUtf8);
 
 implementation
@@ -2361,6 +2370,11 @@ begin
   LandrixXmlXPathAppend(Result, QNameItem(Uri, Prefix, LocalName));
 end;
 
+function LandrixXmlXPathBooleanItem(Value: Boolean): TLandrixXmlXPathSequence;
+begin
+  Result := BooleanSeq(Value);
+end;
+
 function ItemQName(const Item: TLandrixXmlXPathItem): TQNameValue;
 begin
   Result := TQNameValue(Item.Payload.Instance);
@@ -2724,6 +2738,10 @@ begin
     for I := 1 to Length(S) do
       if S[I] in ['a'..'z'] then
         Result[I] := AnsiChar(Ord(S[I]) - 32);
+  if Collation = xclHtmlAsciiLower then
+    for I := 1 to Length(S) do
+      if S[I] in ['A'..'Z'] then
+        Result[I] := AnsiChar(Ord(S[I]) + 32);
 end;
 
 { First and Next, the place of a match in the folded form of S and the one
@@ -3121,9 +3139,16 @@ end;
 constructor TLandrixXmlXPathEvaluator.Create(Tree: TLandrixXmlXPathTree);
 begin
   inherited Create;
-  if Tree <> nil then
+  if Tree = nil then
+  begin
+    FNoTree := TLandrixXmlXPathTree.Create;
+    FTree := FNoTree;
+  end
+  else
+  begin
     CheckNodeCount(Tree.Count);
-  FTree := Tree;
+    FTree := Tree;
+  end;
   FMaxDepth := 500;
   FMaxStackBytes := LandrixXmlDefaultMaxStackBytes;
   FImplicitTimeZone := 0;
@@ -3163,6 +3188,7 @@ begin
   FCaches.Free;
   FRegexes.Free;
   FOwnTrees.Free;
+  FNoTree.Free;
   inherited Destroy;
 end;
 
@@ -3248,7 +3274,7 @@ begin
       begin
         Deps := [xdFocus];
         { the names a node test in braces gives }
-        if Nodes[Index].NodeTest = xntDynamic then
+        if Nodes[Index].NodeTest = xptDynamic then
           Inner(Nodes[Index].Children[0]);
         for I := 0 to Integer(High(Nodes[Index].Predicates)) do
           Inner(Nodes[Index].Predicates[I]);
@@ -3453,7 +3479,7 @@ var
 begin
   Attribute := -1;
   Value := -1;
-  if (Nodes[Index].Kind <> xakStep) or (Nodes[Index].Axis <> xaxChild) or (Nodes[Index].NodeTest <> xntName) or
+  if (Nodes[Index].Kind <> xakStep) or (Nodes[Index].Axis <> xaxChild) or (Nodes[Index].NodeTest <> xptName) or
     (Length(Nodes[Index].Predicates) = 0) then
     Exit;
   P := Nodes[Index].Predicates[0];
@@ -3464,7 +3490,7 @@ begin
   begin
     A := Nodes[P].Children[Side];
     B := Nodes[P].Children[1 - Side];
-    if (Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xntName) and
+    if (Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xptName) and
       (Length(Nodes[A].Predicates) = 0) and not (Nodes[B].Kind in [xakInteger, xakDecimal, xakDouble]) and
       (Dependencies(Nodes, B, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdFocus, xdRoot, xdVolatile] = []) then
     begin
@@ -3502,7 +3528,7 @@ begin
   begin
     A := Nodes[Index].Children[Side];
     B := Nodes[Index].Children[1 - Side];
-    if ((Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xntName) and
+    if ((Nodes[A].Kind = xakStep) and (Nodes[A].Axis = xaxAttribute) and (Nodes[A].NodeTest = xptName) and
       (Length(Nodes[A].Predicates) = 0) or IsNameCall(Nodes, A)) and
       (Dependencies(Nodes, B, GlobalCount, FirstLocalSlot, Free, Rooted) * [xdFocus, xdRoot, xdVolatile] = []) then
     begin
@@ -4723,7 +4749,9 @@ end;
 
 function LandrixXmlXPathTypeWithin(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 begin
-  Result := SequenceSubtype(A, B);
+  { no value at all is an xs:error: it is within every type }
+  Result := A.Declared and (A.Kind = xtkAtomic) and (A.AtomicType = xikError) and
+    (A.Occurrence in [xocOne, xocOneOrMore]) or SequenceSubtype(A, B);
 end;
 
 function LandrixXmlXPathTypesIdentical(const A, B: TLandrixXmlXPathSequenceType): Boolean;
@@ -4808,7 +4836,7 @@ begin
     E.FSignatures := TStringList.Create;
     E.FSignatures.Sorted := True;
     E.FSignatureContext := TLandrixXmlXPathStaticContext.Create;
-    E.FSignatureContext.Profile := xppSaxon;
+    E.FSignatureContext.Profile := xppXPath31;
   end;
   I := E.FSignatures.IndexOf(Key);
   if I >= 0 then
@@ -4816,7 +4844,7 @@ begin
     Result := TBuiltinSignature(E.FSignatures.Objects[I]).Signature;
     Exit;
   end;
-  E.FSignatureContext.Profile := xppSaxon;
+  E.FSignatureContext.Profile := xppXPath31;
   if Profile = xppXPath40 then
     E.FSignatureContext.Profile := xppXPath40;
   Holder := TBuiltinSignature.Create;
@@ -4871,12 +4899,12 @@ begin
     FSignatures := TStringList.Create;
     FSignatures.Sorted := True;
     FSignatureContext := TLandrixXmlXPathStaticContext.Create;
-    FSignatureContext.Profile := xppSaxon;
+    FSignatureContext.Profile := xppXPath31;
   end;
   I := FSignatures.IndexOf(Key);
   if I < 0 then
   begin
-    FSignatureContext.Profile := xppSaxon;
+    FSignatureContext.Profile := xppXPath31;
     Holder := TBuiltinSignature.Create;
     try
       Holder.Signature.ResultType := LandrixXmlXPathParseSequenceType(LandrixXmlStringToUtf8(Text),
@@ -5529,8 +5557,8 @@ begin
   Result := E.Code = xecLimit;
   if Result then
     Exit;
-  { MaxDepth (xecXPath) raised again by the XSLT runtime with the
-    instruction's position (a new exception, not of the class): the
+  { one that reached here without xecLimit (a new exception, not of the
+    class): the
     message still starts with the words of the limit; only the start
     counts, as a message may hold text of the input further on (a
     calendar name of format-date) }
@@ -5587,6 +5615,80 @@ begin
   if not LandrixXmlValidateUtf8(Value, Bad) then
     raise ELandrixXmlError.CreateAt(xecInvalidUnicode, 'BindString: invalid UTF-8 byte sequence', 0, 0, Bad);
   BindOwnValue(Slot, LandrixXmlXPathStringItem(Value));
+end;
+
+{ the slot of a declared variable as a global one: the globals grow to
+  the variables of Context, those bound before keep their values }
+function TLandrixXmlXPathEvaluator.VariableSlotOf(Context: TLandrixXmlXPathStaticContext;
+  const Name: TLandrixXmlUtf8): Integer;
+var
+  I, Old: Integer;
+begin
+  Result := -1;
+  if Context <> nil then
+    Result := Context.VariableSlot(Name);
+  if Result < 0 then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'the XPath variable $' + LandrixXmlUtf8ToString(Name) +
+      ' is not declared');
+  if FEvalNest > 0 then
+    raise ELandrixXmlError.CreateCode(xecInvalidOperation, 'an XPath variable is set during an evaluation');
+  Old := FGlobalCount;
+  if Context.VariableCount <= Old then
+    Exit;
+  { what is context-free depends on which slots are global }
+  FGlobalCount := Context.VariableCount;
+  DropKeptNodes;
+  FCaches.Clear;
+  FCacheTable := nil;
+  FCache := FindCache(FExpr);
+  SetLength(FGlobals, FGlobalCount);
+  for I := Old to FGlobalCount - 1 do
+    ClearSlot(FGlobals[I]);
+end;
+
+procedure TLandrixXmlXPathEvaluator.SetVariableUtf8(Context: TLandrixXmlXPathStaticContext;
+  const Name, Value: TLandrixXmlUtf8);
+begin
+  BindString(VariableSlotOf(Context, Name), Value);
+end;
+
+procedure TLandrixXmlXPathEvaluator.SetVariableW(Context: TLandrixXmlXPathStaticContext;
+  const Name: TLandrixXmlUtf8; const Value: TLandrixXmlWide);
+begin
+  BindString(VariableSlotOf(Context, Name), LandrixXmlWideToUtf8(Value));
+end;
+
+procedure TLandrixXmlXPathEvaluator.SetVariable(Context: TLandrixXmlXPathStaticContext;
+  const Name: TLandrixXmlUtf8; const Value: string);
+begin
+  BindString(VariableSlotOf(Context, Name), LandrixXmlStringToUtf8(Value));
+end;
+
+procedure TLandrixXmlXPathEvaluator.SetVariableNode(Context: TLandrixXmlXPathStaticContext;
+  const Name: TLandrixXmlUtf8; Node: Integer);
+var
+  Slot: Integer;
+begin
+  Slot := VariableSlotOf(Context, Name);
+  if (Node < 0) or (Node >= NodeNumberLimit(Node)) then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetVariableNode: no node of the evaluator');
+  BindOwnValue(Slot, LandrixXmlXPathNodeItem(Node));
+end;
+
+procedure TLandrixXmlXPathEvaluator.SetVariableResult(Context: TLandrixXmlXPathStaticContext;
+  const Name: TLandrixXmlUtf8; Value: TLandrixXmlXPathResult);
+var
+  I, Slot: Integer;
+begin
+  Slot := VariableSlotOf(Context, Name);
+  if Value = nil then
+    raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetVariableResult: no result');
+  if (Value.FIdentity <> FIdentity) or (Value.FContextIdentity <> FContextIdentity) then
+    for I := 0 to Value.FItems.Count - 1 do
+      if Value.FItems.Items[I].Kind in LandrixXmlXPathNonAtomicKinds then
+        raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'SetVariableResult: the result has nodes or ' +
+          'functions of another evaluator or dynamic context');
+  BindValue(Slot, Value.FItems);
 end;
 
 procedure TLandrixXmlXPathEvaluator.BindLazy(Slot: Integer; Expr: TLandrixXmlXPathExpression; ContextNode: Integer);
@@ -6050,7 +6152,9 @@ begin
   Result := FirstOnly(S);
   if T.Kind <> xtkAtomic then
     Exit;
-  if T.AtomicType in [xikDouble, xikNumeric] then
+  { XPath 4.0 section 3.4.1 names xs:double only: the string of
+    substring('ab', '2') is no xs:numeric }
+  if (T.AtomicType = xikDouble) or (T.AtomicType = xikNumeric) and not Xp40 then
     Result := SingleSeq(Number10(Result))
   else if (T.AtomicType = xikString) and ((Result.Count = 0) or not (Result.Items[0].Kind in StringKinds)) then
     Result := LandrixXmlXPathStringItem(String10(Result));
@@ -6173,7 +6277,7 @@ begin
   if AsXPath20 then
     Result := RegexOf(Pattern, Flags, xrmXPath20)
   else
-    Result := RegexOf(Pattern, Flags, xrmXPath);
+    Result := RegexOf(Pattern, Flags, xrmXPath31);
 end;
 
 function TLandrixXmlXPathEvaluator.CompiledRegex40(const Pattern, Flags: TLandrixXmlUtf8): TLandrixXmlRegex;
@@ -6539,7 +6643,7 @@ begin
     Exit;
   Step := FNodes[Index].Children[0];
   if (FNodes[Step].Kind <> xakStep) or (FNodes[Step].Axis <> xaxDescendantOrSelf) or
-    (FNodes[Step].NodeTest <> xntAnyNode) or (Length(FNodes[Step].Predicates) > 0) then
+    (FNodes[Step].NodeTest <> xptAnyNode) or (Length(FNodes[Step].Predicates) > 0) then
     Exit;
   X := FNodes[Index].Children[1];
   while FNodes[X].Kind = xakFilter do
@@ -6837,15 +6941,15 @@ var
       I := X - B;
       K := T.Kind[I];
       case N^.NodeTest of
-        xntAnyNode: Result := True;
-        xntText: Result := K = xnkText;
-        xntComment: Result := K = xnkComment;
-        xntProcessingInstruction:
+        xptAnyNode: Result := True;
+        xptText: Result := K = xnkText;
+        xptComment: Result := K = xnkComment;
+        xptProcessingInstruction:
           Result := (K = xnkProcessingInstruction) and ((N^.LocalName = '') or (T.LocalNameUtf8(I) = N^.LocalName));
-        xntDocumentNode: Result := K = xnkDocument;
-        xntAnyElement: Result := K = xnkElement;
-        xntAnyAttribute: Result := K = xnkAttribute;
-        xntKindTest: Result := NodeMatches(X, N^.SequenceType);
+        xptDocumentNode: Result := K = xnkDocument;
+        xptAnyElement: Result := K = xnkElement;
+        xptAnyAttribute: Result := K = xnkAttribute;
+        xptKindTest: Result := NodeMatches(X, N^.SequenceType);
       else
         { name tests: the principal node kind of the axis }
         if N^.Axis = xaxAttribute then
@@ -6854,13 +6958,13 @@ var
           Result := K = xnkElement;
         if Result then
           case N^.NodeTest of
-            xntName:
+            xptName:
               begin
                 Expanded := T.FindExpandedName(N^.NamespaceUri, N^.LocalName);
                 Result := (Expanded >= 0) and (T.ExpandedName[I] = Expanded);
               end;
-            xntNamespaceWildcard: Result := T.NamespaceUriUtf8(I) = N^.NamespaceUri;
-            xntLocalWildcard: Result := T.LocalNameUtf8(I) = N^.LocalName;
+            xptNamespaceWildcard: Result := T.NamespaceUriUtf8(I) = N^.NamespaceUri;
+            xptLocalWildcard: Result := T.LocalNameUtf8(I) = N^.LocalName;
           else
             { * }
           end;
@@ -6958,7 +7062,7 @@ var
       Exit;
     end;
     Step := FNodes[PathIndex].Children[K];
-    if (FNodes[Step].Axis = xaxDescendantOrSelf) and (FNodes[Step].NodeTest = xntAnyNode) and
+    if (FNodes[Step].Axis = xaxDescendantOrSelf) and (FNodes[Step].NodeTest = xptAnyNode) and
       (Length(FNodes[Step].Predicates) = 0) then
     begin
       { never an attribute or a namespace node (the context of a later step
@@ -7029,7 +7133,7 @@ var
     begin
       Step := FNodes[Path].Children[I];
       Result := (FNodes[Step].Kind = xakStep) and ((FNodes[Step].Axis in [xaxChild, xaxAttribute, xaxNamespace]) or
-        (FNodes[Step].Axis = xaxDescendantOrSelf) and (FNodes[Step].NodeTest = xntAnyNode) and
+        (FNodes[Step].Axis = xaxDescendantOrSelf) and (FNodes[Step].NodeTest = xptAnyNode) and
         (Length(FNodes[Step].Predicates) = 0));
       Inc(I);
     end;
@@ -7181,7 +7285,7 @@ var
           { from a namespace node itself (Selected) only a step that asks
             for namespace nodes }
           if Top and (C >= LandrixXmlXPathNamespaceBase) and (FNodes[Index].Axis <> xaxNamespace) and
-            (ParentOf(C) >= 0) and not ((FNodes[Index].NodeTest = xntKindTest) and
+            (ParentOf(C) >= 0) and not ((FNodes[Index].NodeTest = xptKindTest) and
             (FNodes[Index].SequenceType.KindTest = xktNamespace)) then
             Exit;
           if not Alike and Positional(Index) then
@@ -7409,35 +7513,43 @@ begin
   Result := SharedSequence(Result);
 end;
 
+{ the first number after those of all trees' nodes; for a number of a
+  namespace node the first one after these }
+function TLandrixXmlXPathEvaluator.NodeNumberLimit(Node: Integer): Int64;
+begin
+  if Node >= LandrixXmlXPathNamespaceBase + FNamespaces.First then
+    Result := Int64(LandrixXmlXPathNamespaceBase) + FNamespaces.First + FNamespaces.Count
+  else if FDocCount = 0 then
+    Result := FTree.Count
+  else
+    Result := FDocEnd;
+end;
+
 { EvaluateInFocus without the copy: the focus checked. In XPath 4.0 there
-  may be a position without an item (merge-when of XSLT 4.0). }
+  may be a position without an item (merge-when of XSLT 4.0) and a context
+  value of several items. }
 function TLandrixXmlXPathEvaluator.EvaluateFocus(Expr: TLandrixXmlXPathExpression;
   const Focus: TLandrixXmlXPathFocus): TLandrixXmlXPathSequence;
 var
   Has: Boolean;
-  NodeLimit: Int64;
   Item: TLandrixXmlXPathSequence;
 begin
-  { the first number after all trees' nodes }
-  if FDocCount = 0 then
-    NodeLimit := FTree.Count
-  else
-    NodeLimit := FDocEnd;
-  if Focus.Node >= LandrixXmlXPathNamespaceBase + FNamespaces.First then
-    NodeLimit := Int64(LandrixXmlXPathNamespaceBase) + FNamespaces.First + FNamespaces.Count;
   Has := (Focus.Node >= 0) or (Focus.Item.Count > 0);
   if (Focus.Node < -1) or (Focus.Item.Count < 0) or (Focus.Item.Count > Length(Focus.Item.Items)) or
     (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind in [xikNone, xikAnyAtomic]) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'EvaluateInFocus: not a valid focus');
-  if (Focus.Item.Count > 1) or (Focus.Node >= 0) and (Focus.Item.Count > 0) or
+  if (Focus.Item.Count > 1) and (Expr.Profile <> xppXPath40) or (Focus.Node >= 0) and (Focus.Item.Count > 0) or
     (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind = xikNode) or
     Has and ((Focus.Position < 1) or (Focus.Position > Focus.Size)) or
     not Has and ((Focus.Position <> 0) or (Focus.Size <> 0)) and ((Expr.Profile <> xppXPath40) or
-    (Focus.Position < 1) or (Focus.Position > Focus.Size)) or (Focus.Node >= NodeLimit) then
+    (Focus.Position < 1) or (Focus.Position > Focus.Size)) or (Focus.Node >= NodeNumberLimit(Focus.Node)) then
     raise ELandrixXmlError.CreateCode(xecInvalidArgument, 'EvaluateInFocus: not a valid focus');
   { the context item copied: the caller may change it afterwards, while
     a map or array made from "." shares its items }
   Item := OwnSequence(Focus.Item);
+  { XPath 4.0: an empty context value, not an absent one (EvalPipeline) }
+  if (Item.Count = 0) and (Focus.Item.Items <> nil) then
+    SetLength(Item.Items, 1);
   Result := EvaluateFocusShared(Expr, Focus.Node, Focus.Position, Focus.Size, Item);
 end;
 
@@ -7504,13 +7616,24 @@ begin
   Result := SequenceBoolean(EvaluateShared(Expr, ContextNode));
 end;
 
-function TLandrixXmlXPathEvaluator.EvaluateString(Expr: TLandrixXmlXPathExpression;
+function TLandrixXmlXPathEvaluator.EvaluateStringW(Expr: TLandrixXmlXPathExpression;
+  ContextNode: Integer): TLandrixXmlWide;
+begin
+  Result := LandrixXmlUtf8ToWide(EvaluateStringUtf8(Expr, ContextNode));
+end;
+
+function TLandrixXmlXPathEvaluator.EvaluateString(Expr: TLandrixXmlXPathExpression; ContextNode: Integer): string;
+begin
+  Result := LandrixXmlUtf8ToString(EvaluateStringUtf8(Expr, ContextNode));
+end;
+
+function TLandrixXmlXPathEvaluator.EvaluateStringUtf8(Expr: TLandrixXmlXPathExpression;
   ContextNode: Integer): TLandrixXmlUtf8;
 var
   S: TLandrixXmlXPathSequence;
   I: Integer;
 begin
-  S := FlattenArrays(EvaluateShared(Expr, ContextNode));
+  S := LandrixXmlXPathFlattenArrays(Self, EvaluateShared(Expr, ContextNode));
   Result := '';
   for I := 0 to S.Count - 1 do
   begin
@@ -8899,11 +9022,11 @@ end;
 procedure TLandrixXmlXPathEvaluator.StepAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
   var Output: TLandrixXmlXPathSequence);
 begin
-  if (Axis = xaxAttribute) and (FNodes[Index].NodeTest = xntName) and (Length(FNodes[Index].Predicates) = 0) then
+  if (Axis = xaxAttribute) and (FNodes[Index].NodeTest = xptName) and (Length(FNodes[Index].Predicates) = 0) then
     AttributeAppend(Index, Node, Output)
   else if Axis = xaxItem then
     Fail('XPTY0004', 'the axis item:: is for JNodes only')
-  else if (FNodes[Index].NodeTest = xntDynamic) and not FBareStep then
+  else if (FNodes[Index].NodeTest = xptDynamic) and not FBareStep then
     DynamicAppend(Index, Node, Axis, Output)
   else if (Axis = xaxNamespace) or (Node >= LandrixXmlXPathNamespaceBase) then
     NamespaceAppend(Index, Node, Axis, Output)
@@ -8915,7 +9038,7 @@ end;
   axis whose principal node kind is not namespace }
 function TLandrixXmlXPathEvaluator.NamespaceTest(Index: Integer): Boolean;
 begin
-  Result := (FNodes[Index].NodeTest = xntAnyNode) or (FNodes[Index].NodeTest = xntKindTest) and
+  Result := (FNodes[Index].NodeTest = xptAnyNode) or (FNodes[Index].NodeTest = xptKindTest) and
     (FNodes[Index].SequenceType.Kind <> xtkJNode) and
     (FNodes[Index].SequenceType.KindTest in [xktAnyNode, xktXNode, xktNamespace]);
 end;
@@ -8927,13 +9050,16 @@ var
 begin
   Result := NamespaceTest(Index);
   N := @FNodes[Index];
+  { a union of node tests: until now its kinds only }
+  if Result and (N^.NodeTest = xptKindTest) and (N^.SequenceType.Kind = xtkChoice) then
+    Result := NodeMatches(Node, N^.SequenceType);
   if Result or (N^.Axis <> xaxNamespace) then
     Exit;
   case N^.NodeTest of
-    xntName: Result := (N^.NamespaceUri = '') and (NamespacePrefix(Node) = N^.LocalName);
-    xntNamespaceWildcard: Result := N^.NamespaceUri = '';
-    xntLocalWildcard: Result := NamespacePrefix(Node) = N^.LocalName;
-    xntAnyName, xntDynamic: Result := True;
+    xptName: Result := (N^.NamespaceUri = '') and (NamespacePrefix(Node) = N^.LocalName);
+    xptNamespaceWildcard: Result := N^.NamespaceUri = '';
+    xptLocalWildcard: Result := NamespacePrefix(Node) = N^.LocalName;
+    xptAnyName, xptDynamic: Result := True;
   end;
 end;
 
@@ -8959,13 +9085,13 @@ begin
     T := TreeOf(Node, Base);
     if T.Kind[Node - Base] <> xnkElement then
       Exit;
-    if (N^.NodeTest = xntName) and (N^.NamespaceUri = '') or (N^.NodeTest = xntLocalWildcard) then
+    if (N^.NodeTest = xptName) and (N^.NamespaceUri = '') or (N^.NodeTest = xptLocalWildcard) then
     begin
       if T.LookupNamespace(Node - Base, N^.LocalName, Uri) then
         AppendNode(Out1, NamespaceNumber(Node, N^.LocalName, Uri));
     end
-    else if (N^.NodeTest in [xntAnyName, xntDynamic]) or
-      (N^.NodeTest = xntNamespaceWildcard) and (N^.NamespaceUri = '') or NamespaceTest(Index) then
+    else if (N^.NodeTest in [xptAnyName, xptDynamic]) or
+      (N^.NodeTest = xptNamespaceWildcard) and (N^.NamespaceUri = '') or NamespaceTest(Index) then
     begin
       SortedNamespaces(T, Node - Base, Prefixes, Uris);
       for I := 0 to Integer(High(Prefixes)) do
@@ -8983,7 +9109,7 @@ begin
         { in the Saxon profile node() gives nothing for a node with a parent,
           as in Saxon (tests/data/xslt/namespace-own) }
         if NamespaceTest(Index) and (Xp20 or (Owner < 0) or
-          (N^.NodeTest = xntKindTest) and (N^.SequenceType.KindTest = xktNamespace)) then
+          (N^.NodeTest = xptKindTest) and (N^.SequenceType.KindTest = xktNamespace)) then
           AppendNode(Out1, Node);
       xaxAncestorOrSelf:
         if not NamespaceTest(Index) then
@@ -8991,7 +9117,7 @@ begin
         else
         begin
           AppendNode(Out1, Node);
-          if (Owner >= 0) and not ((N^.NodeTest = xntKindTest) and (N^.SequenceType.KindTest = xktNamespace)) then
+          if (Owner >= 0) and not ((N^.NodeTest = xptKindTest) and (N^.SequenceType.KindTest = xktNamespace)) then
           begin
             { node() }
             T := TreeOf(Owner, Base);
@@ -9036,7 +9162,7 @@ begin
       end;
   end;
   { a union of node tests: until now its kinds only }
-  if (N^.NodeTest = xntKindTest) and (N^.SequenceType.Kind = xtkChoice) then
+  if (N^.NodeTest = xptKindTest) and (N^.SequenceType.Kind = xtkChoice) then
   begin
     Base := 0;
     for I := 0 to Out1.Count - 1 do
@@ -9122,15 +9248,15 @@ var
   begin
     K := T.Kind[I];
     case N^.NodeTest of
-      xntAnyNode: Result := True;
-      xntText: Result := K = xnkText;
-      xntComment: Result := K = xnkComment;
-      xntProcessingInstruction:
+      xptAnyNode: Result := True;
+      xptText: Result := K = xnkText;
+      xptComment: Result := K = xnkComment;
+      xptProcessingInstruction:
         Result := (K = xnkProcessingInstruction) and ((N^.LocalName = '') or (T.LocalNameUtf8(I) = N^.LocalName));
-      xntDocumentNode: Result := K = xnkDocument;
-      xntAnyElement: Result := K = xnkElement;
-      xntAnyAttribute: Result := K = xnkAttribute;
-      xntKindTest: Result := NodeMatches(I + Base, N^.SequenceType);
+      xptDocumentNode: Result := K = xnkDocument;
+      xptAnyElement: Result := K = xnkElement;
+      xptAnyAttribute: Result := K = xnkAttribute;
+      xptKindTest: Result := NodeMatches(I + Base, N^.SequenceType);
     else
       { name tests: the principal node kind of the axis }
       if AttributeAxis then
@@ -9139,9 +9265,9 @@ var
         Result := K = xnkElement;
       if Result then
         case N^.NodeTest of
-          xntName: Result := (Expanded >= 0) and (T.ExpandedName[I] = Expanded);
-          xntNamespaceWildcard: Result := T.NamespaceUriUtf8(I) = N^.NamespaceUri;
-          xntLocalWildcard: Result := T.LocalNameUtf8(I) = N^.LocalName;
+          xptName: Result := (Expanded >= 0) and (T.ExpandedName[I] = Expanded);
+          xptNamespaceWildcard: Result := T.NamespaceUriUtf8(I) = N^.NamespaceUri;
+          xptLocalWildcard: Result := T.LocalNameUtf8(I) = N^.LocalName;
         else
           { * }
         end;
@@ -9227,7 +9353,7 @@ begin
   Reverse := False;
   AttributeAxis := Axis = xaxAttribute;
   Expanded := -1;
-  if N^.NodeTest = xntName then
+  if N^.NodeTest = xptName then
     Expanded := StepName(Index, T, Base);
   { not in a pattern's own evaluation, which tracks failed items }
   Limit := MaxInt;
@@ -9638,7 +9764,7 @@ begin
     Axis := FNodes[Step].Axis;
     { "//" and a child step: the descendants, as one step }
     if (FCache <> nil) and (FNodes[Step].Kind = xakStep) and (Axis = xaxDescendantOrSelf) and
-      (FNodes[Step].NodeTest = xntAnyNode) and (Length(FNodes[Step].Predicates) = 0) and
+      (FNodes[Step].NodeTest = xptAnyNode) and (Length(FNodes[Step].Predicates) = 0) and
       (K < Integer(High(N^.Children))) and TExpressionCache(FCache).Fuse[N^.Children[K + 1]] then
     begin
       Inc(K);
@@ -10037,7 +10163,8 @@ end;
 procedure TLandrixXmlXPathEvaluator.EnterUser(Local: Pointer);
 begin
   if FDepth >= FMaxDepth then
-    raise ELandrixXmlXPathLimitStop.CreateXPath('FOER0000', LimitStopText + ' deeper than ' + IntToStr(FMaxDepth));
+    raise ELandrixXmlXPathLimitStop.CreateXPathAt(xecLimit, 'FOER0000', LimitStopText + ' deeper than ' +
+      IntToStr(FMaxDepth), 0, 0);
   CheckCallStack(Local);
 end;
 
@@ -11623,6 +11750,8 @@ begin
     here, as lang#1 does (F&O 3.1 section 1.7.4), not the focus of a
     later call. Saxon difference: partial-application-focus }
   Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Xp40 then
+    Callee := JValues(Callee);
   if Callee.Count = 1 then
   begin
     ApplyPartially(Index, Callee, Context, Position, Size, ContextItem, Output);

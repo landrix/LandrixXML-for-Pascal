@@ -4,7 +4,7 @@
   Licensed under the MIT License. See the LICENSE file in the project root
   or https://opensource.org/licenses/MIT for the full license text.
 
-  Content models of XML Schema complex types: a tree of particles
+  Internal unit. Content models of XML Schema complex types: a tree of particles
   (sequence, choice, all, element, wildcard, each with minOccurs and
   maxOccurs) checked against the child elements of an element, one child
   at a time.

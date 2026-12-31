@@ -117,7 +117,7 @@ SUITE_DIR = os.path.join(ROOT, "tests", "data", "xslt30-suite")
 SUITE = os.path.join(SUITE_DIR, "xslt30-test-" + COMMIT)
 BASELINE = os.path.join(ROOT, "tests", "data", "xslt-baseline.txt")
 WORK = os.path.join(ROOT, "build", "xslt-tests")
-HARNESS_VERSION = "20"
+HARNESS_VERSION = "21"
 NS = "{http://www.w3.org/2012/10/xslt-test-catalog}"
 XSL = "{http://www.w3.org/1999/XSL/Transform}"
 TIMEOUT = 60
@@ -320,6 +320,10 @@ def dependency_problem(dep, case):
     if kind == "detect_accumulator_cycles":
         # an accumulator that needs its own values is XTDE3400
         return None if satisfied else kind + " (not)"
+    if kind == "default_output_encoding":
+        if (value.strip().upper() == "UTF-8") != satisfied:
+            return kind + " " + value + ("" if satisfied else " (not)")
+        return None
     if kind == "default_html_version":
         return None if value.strip() == "5" else "default_html_version " + value
     return kind + " " + value
@@ -445,18 +449,13 @@ def load_cases(filt):
 
 def plan(case, el, set_deps, envs):
     """The reason the case is not applicable, or None (case set up)."""
-    has_spec = False
     for deps in (set_deps, el.find(NS + "dependencies")):
         if deps is None:
             continue
         for dep in deps:
-            if local(dep) == "spec":
-                has_spec = True
             problem = dependency_problem(dep, case)
             if problem:
                 return problem
-    if not has_spec:
-        return "no spec"
     test = el.find(NS + "test")
     if test is None:
         return "no test"
@@ -1045,14 +1044,21 @@ def main():
     harness = [c for c in applicable if c.outcome == "harness-error"]
     for c in harness[:20]:
         print("HARNESS %s: %s" % (c.key, c.detail))
+    # a helper built with LANDRIXXML_CHECK_SIGNATURES: never accepted,
+    # whatever the baseline has for the case
+    signature = [c for c in applicable if "ELandrixXmlXPathSignatureCheck" in c.detail]
+    if signature:
+        print("signature check failed in %d cases:" % len(signature))
+        for c in signature[:50]:
+            print("  SIGNATURE %s: %s" % (c.key, c.detail))
     suitesets.report([(c.key, c.outcome) for c in cases],
                      {k: o for k, o in base.items() if k.startswith(args.filter)},
                      os.path.join(WORK, "sets.txt"), args.sets)
     print("baseline: %d cases, %d worse, %d missing, %d better"
           % (len(base), len(worse), len(gone), len(better)))
     if args.update_baseline:
-        if harness:
-            print("baseline not written: harness errors")
+        if harness or signature:
+            print("baseline not written: harness errors or signature check failures")
             return 1
         if (worse or gone) and not args.force_baseline:
             print("baseline not written: cases got worse (--force-baseline to accept them)")
@@ -1060,7 +1066,7 @@ def main():
         write_baseline(cases)
         print("baseline written:", BASELINE)
         return 0
-    return 1 if worse or gone or harness else 0
+    return 1 if worse or gone or harness or signature else 0
 
 
 if __name__ == "__main__":

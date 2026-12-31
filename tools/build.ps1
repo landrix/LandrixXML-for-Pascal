@@ -34,8 +34,8 @@
         dev (before every commit: fpc322-win64, fpc322-win32,
         fpc322-linux-checked, d6, d13-win32, d13-win64),
         all (before a release: everything above plus fpc324-linux,
-        fpc331-linux, d6-checked, d7, d13-win64-checked, d13-osxarm64, mac
-        and the ARM64 toolchains, also fpc322-linuxarm-checked).
+        fpc331-linux, d6-checked, d7, d7-checked, d13-win64-checked,
+        d13-osxarm64, mac and the ARM64 toolchains, also fpc322-linuxarm-checked).
 
   Parallel: with more than one toolchain each builds (and runs its tests)
   in a child process of this script (-Worker), output in
@@ -126,7 +126,7 @@ $Sets = @{
   'dev' = @('fpc322-win64', 'fpc322-win32', 'fpc322-linux-checked', 'd6', 'd13-win32', 'd13-win64')
   'all' = @('fpc322-linux', 'fpc322-linux-checked', 'fpc324-linux', 'fpc331-linux',
             'fpc322-win32', 'fpc322-win64',
-            'd6', 'd6-checked', 'd7', 'd13-win32', 'd13-win64', 'd13-win64-checked',
+            'd6', 'd6-checked', 'd7', 'd7-checked', 'd13-win32', 'd13-win64', 'd13-win64-checked',
             'd13-osxarm64', 'mac',
             'fpc331-winarm', 'fpc322-linuxarm', 'fpc322-linuxarm-checked', 'fpc324-linuxarm', 'fpc331-linuxarm')
 }

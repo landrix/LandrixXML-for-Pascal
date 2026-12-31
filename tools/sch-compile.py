@@ -42,7 +42,7 @@ when the rule file is loaded.
 Output: one XML document
 
   <rules xmlns="urn:landrix:schematron-rules" format="1" source=".." sha256=".."
-         title=".." [url=".."]>
+         title=".." [url=".."] [schemaVersion=".."]>
     <ns prefix=".." uri=".."/>
     <let name=".." value=".." line=".."/>                       global
     <function name=".." as=".." line="..">
@@ -573,6 +573,8 @@ class Compiler:
                 self.including.pop()
             elif (ns, local) == (SCH, "extends"):
                 self.fail("sch:extends is not supported", c, doc)
+            elif (ns, local) == (SCH, "p"):
+                pass  # documentation
             elif ns == SCH:
                 self.fail("unexpected sch:%s in a rule" % local, c, doc)
             elif ns == XSL:
@@ -761,7 +763,7 @@ class Compiler:
                                            "supported" % (self.where(ph, (root, path, lines)), default, pid))
                 self.patterns = [(pid, rules) for pid, rules in self.patterns if pid in active]
                 return
-        raise CompileError("the default phase %s is not defined" % default)
+        self.fail("the default phase %s is not defined" % default, main, self.docs[0])
 
     def override(self, items):
         for item in items:
@@ -787,9 +789,10 @@ class Compiler:
             title = collapse("".join(t.itertext())) if t is not None else ""
         a = lambda v: quoteattr(v)
         lines = ['<?xml version="1.0" encoding="UTF-8"?>',
-                 '<rules xmlns="%s" format="%s" source=%s sha256="%s" title=%s%s>' % (
+                 '<rules xmlns="%s" format="%s" source=%s sha256="%s" title=%s%s%s>' % (
                      OUT_NS, "2" if self.documents else "1", a(os.path.basename(self.path)), sha, a(title),
-                     (" url=" + a(url)) if url else "")]
+                     (" url=" + a(url)) if url else "",
+                     (" schemaVersion=" + a(main.get("schemaVersion"))) if main.get("schemaVersion") else "")]
         seen = set()
         for p, u in self.ns:
             if p in seen:

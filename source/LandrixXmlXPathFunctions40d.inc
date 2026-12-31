@@ -807,7 +807,8 @@ end;
 procedure LoadDocument40(Parsed: TLandrixXmlXPathTree; const S: TLandrixXmlUtf8; Bytes, Trust: Boolean);
 var
   Reader: TLandrixXmlReader;
-  D: TLandrixXmlUtf8;
+  D, Text: TLandrixXmlUtf8;
+  I, N: Integer;
 begin
   Reader := TLandrixXmlReader.Create;
   try
@@ -830,7 +831,20 @@ begin
           { an entity may be declared in the external subset }
           if not Trust and NeedsExternal(D, S, True) then
             Fail('FODC0016', 'parse-xml(): the document has an external document type definition');
-          if NeedsExternal(D, S, False) then
+          { UTF-16 without its zero bytes: enough to find a reference }
+          Text := S;
+          if Bytes then
+          begin
+            N := 0;
+            for I := 1 to TextLen(S) do
+              if S[I] <> #0 then
+              begin
+                Inc(N);
+                Text[N] := S[I];
+              end;
+            SetLength(Text, N);
+          end;
+          if NeedsExternal(D, Text, False) then
           begin
             if Trust then
               Fail('FODC0013', 'parse-xml(): external entities are not read')
