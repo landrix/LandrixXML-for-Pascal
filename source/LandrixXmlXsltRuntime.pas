@@ -14242,7 +14242,7 @@ begin
         Supplied.Text := G.StaticValue;
       end;
     end
-    else if G.IsParam then
+    else if G.IsParam and not G.IsGiven then
       for J := 0 to Integer(Length(FSettings.Params)) - 1 do
         if FSettings.Params[J].Name = G.Name then
         begin
@@ -14269,7 +14269,7 @@ begin
     end;
     if Found then
       Continue;
-    if G.Required and not G.Overridden then
+    if G.Required and not G.Overridden and not G.IsGiven then
       raise ELandrixXmlXsltError.CreateXslt(xecXslt, 'XTDE0050', 'the required parameter ' +
         LandrixXmlUtf8ToString(G.Name) + ' is not supplied', G.Module, G.Line, G.Column);
     { replaced by an xsl:override and without a value of its own: read

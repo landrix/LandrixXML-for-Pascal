@@ -277,6 +277,10 @@ begin
     'replace#3 is higher order');
   Check(LandrixXmlXPathFindSignature(xfnReplace, 3, xppSaxon, Sig) and not (xfpHigherOrder in Sig.Properties),
     'replace#3 of XPath 3.1 is not');
+  CheckEqualsStr('true true true false', Run('string-join((fn:error#0 instance of fn() as xs:error, ' +
+    'fn:error#1 instance of fn(xs:QName?) as xs:integer, fn:error#0 instance of fn() as empty-sequence(), ' +
+    'fn:true#0 instance of fn() as xs:error), " ")', xppXPath40), 'the type of fn:error is within every type');
+  CheckEqualsStr('false', Run('string(error#0 instance of function() as xs:integer)', xppSaxon), 'not in XPath 3.1');
 end;
 
 { let, for, some and every with a type: the coercion rules }

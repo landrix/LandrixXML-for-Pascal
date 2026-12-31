@@ -3046,6 +3046,7 @@ higher-order-functions/higher-order-functions-066a pass
 higher-order-functions/higher-order-functions-067 pass
 higher-order-functions/higher-order-functions-068 pass
 higher-order-functions/higher-order-functions-069 pass
+higher-order-functions/higher-order-functions-070a pass
 higher-order-functions/higher-order-functions-071 pass
 higher-order-functions/higher-order-functions-072 pass
 higher-order-functions/higher-order-functions-073 pass
@@ -7747,7 +7748,7 @@ variable/variable-0115 pass
 variable/variable-0116 pass
 variable/variable-0117 pass
 variable/variable-0119 pass
-variable/variable-0120 pass
+variable/variable-0120 wrong-code
 variable/variable-0121 pass
 variable/variable-0122 pass
 variable/variable-0123 pass
@@ -7836,7 +7837,8 @@ variable/variable-4701 pass
 variable/variable-4702 pass
 variable/variable-4801 pass
 variable/variable-4802 pass
-variable/variable-4902 wrong-code
+variable/variable-4901 pass
+variable/variable-4902 pass
 version/version-002 pass
 version/version-003 pass
 version/version-004 pass

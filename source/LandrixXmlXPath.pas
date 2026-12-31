@@ -597,6 +597,7 @@ type
     FVariableCount: Integer;
     FVariableTable: array of Integer;
     FFunctions: TLandrixXmlXPathUserFunctions;
+    FLateVariable: Integer;
     function VariableEntry(const Key: TLandrixXmlUtf8): Integer;
     function GetVariableCount: Integer;
     function GetFunctionCount: Integer;
@@ -665,6 +666,12 @@ type
       part of the documented API). A named function reference stays
       XPST0017. }
     property UnknownCallCode: TLandrixXmlUtf8 read FUnknownCallCode write FUnknownCallCode;
+    { The slot of a declared variable (-1, the default: none) whose value
+      the body of an inline function reads when it is called, not when the
+      function item is made: a global variable of XSLT 4.0 in its own
+      declaration, which may be a recursive function (for the XSLT units,
+      not part of the documented API). }
+    property LateVariable: Integer read FLateVariable write FLateVariable;
     { The default element/type namespace ('' unless set): the namespace
       of an unprefixed name in an element name test (not on the attribute
       axis), in element() and schema-element(), and of an unprefixed
@@ -881,7 +888,7 @@ function LandrixXmlXPathBuiltinExists(const NamespaceUri, LocalName: TLandrixXml
   the parameter names of 4.0 and also finds the forms whose missing arguments
   have a default; the types are those of 4.0 too, but for the parameters
   and results whose new types are not supported yet (the options of
-  functions of 3.1, document-node(name): those of 3.1). }
+  functions of 3.1: those of 3.1). }
 function LandrixXmlXPathSignatureCount: Integer;
 function LandrixXmlXPathSignatureAt(Index: Integer): TLandrixXmlXPathSignature;
 function LandrixXmlXPathFindSignature(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
@@ -1796,6 +1803,7 @@ end;
 constructor TLandrixXmlXPathStaticContext.Create;
 begin
   inherited Create;
+  FLateVariable := -1;
   AddNamespace('xml', 'http://www.w3.org/XML/1998/namespace');
   AddNamespace('xs', LandrixXmlXPathSchemaNamespace);
   AddNamespace('fn', LandrixXmlXPathFunctionNamespace);
@@ -3120,6 +3128,7 @@ begin
   Own.FVariableCount := FContext.FVariableCount;
   Own.FVariableTable := FContext.FVariableTable;
   Own.FFunctions := FContext.FFunctions;
+  Own.FLateVariable := FContext.FLateVariable;
   if FOwnContext then
     FContext.Free;
   FContext := Own;
@@ -6699,7 +6708,8 @@ end;
   Level sees it, among the variables in scope below Top: a variable of the
   function itself (a parameter, for, let), a variable it captures (added
   to it, and to the functions around it, on first use), or at level 0 a
-  variable of the static context. -1 if there is none. }
+  variable of the static context, which LateVariable stays at every
+  level. -1 if there is none. }
 function TParser.ResolveVariable(const Key, Uri, Local: TLandrixXmlUtf8; Level, Top, Position: Integer): Integer;
 var
   I, Low, Source, Capture, N: Integer;
@@ -6727,9 +6737,11 @@ begin
   { the variable as the expression around the function sees it where the
     function begins }
   Source := ResolveVariable(Key, Uri, Local, Level - 1, FScopes[Level - 1].LocalStart, Position);
-  if Source < 0 then
+  { none, or one that is read when the function is called (its slot is
+    below those of the expression) }
+  if (Source < 0) or (Source = FContext.LateVariable) then
   begin
-    Result := -1;
+    Result := Source;
     Exit;
   end;
   Result := FSlotCount;
@@ -6872,9 +6884,11 @@ begin
     random-number-generator in every form: an empty seed is the clock,
     a seed without a time zone takes the implicit one) is
     bound to its evaluator too: another one may have another time zone
-    or clock than the one the item was made in }
+    or clock than the one the item was made in; so is one that reads
+    LateVariable }
   for I := Result + 1 to FCount - 1 do
-    if (FNodes[I].Kind in [xakFunction, xakFunctionRef]) and ((FNodes[I].Op < 0) or
+    if (FNodes[I].Kind = xakVariable) and (FNodes[I].Slot = FContext.LateVariable) or
+      (FNodes[I].Kind in [xakFunction, xakFunctionRef]) and ((FNodes[I].Op < 0) or
       (FNodes[I].Op = Ord(xfnFunctionLookup)) or (FNodes[I].Op = Ord(xfnImplicitTimezone)) or
       (FNodes[I].Op = Ord(xfnCurrentDateTime)) or (FNodes[I].Op = Ord(xfnCurrentDate)) or
       (FNodes[I].Op = Ord(xfnCurrentTime)) or

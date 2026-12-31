@@ -403,6 +403,84 @@ begin
   CheckEqualsStr('error XTSE3070', Run(Format(Override, ['']), 'f:x(1, 2)'), 'required in the override');
 end;
 
+{ xsl:with-param in xsl:use-package (3.4.4): values for the parameters of
+  the used package }
+procedure TestPackageParameters;
+const
+  Head = '<xsl:package xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:f="urn:f" ' +
+    'xmlns:xs="http://www.w3.org/2001/XMLSchema" version="4.0" package-version="1" name="';
+  Used = Head + 'urn:used"><xsl:param name="p" as="xs:string" select="`default`"/>' +
+    '<xsl:param name="s" static="yes" select="1"/><xsl:param name="r" required="yes"/>' +
+    '<xsl:variable name="q" select="`q` || $p"/>' +
+    '<xsl:function name="f:x" visibility="public"><xsl:sequence select="$p, $q, $s, $r"/></xsl:function>' +
+    '<xsl:function name="f:s" visibility="public"><xsl:sequence select="`many`" use-when="$s gt 1"/>' +
+    '<xsl:sequence select="`one`" use-when="$s le 1"/></xsl:function></xsl:package>';
+  R = '<xsl:with-param name="r" select="0"/>';
+
+  function Run(const Params, Expression: string): string;
+  begin
+    Result := RunPackages(Used, '', Head + 'urn:main">' + AsText + '<xsl:variable name="g" select="count(//b)"/>' +
+      '<xsl:variable name="st" static="yes" select="7"/><xsl:use-package name="urn:used">' + Params +
+      '</xsl:use-package><xsl:mode/><xsl:template match="/"><xsl:value-of select="' + Expression +
+      '"/></xsl:template></xsl:package>');
+  end;
+
+begin
+  CheckEqualsStr('default qdefault 1 0 one', Run(R, 'f:x(), f:s()'), 'the required one only');
+  CheckEqualsStr('error XTDE0050', Run('', 'f:x()'), 'the required one is missing');
+  CheckEqualsStr('new qnew 1 0', Run(R + '<xsl:with-param name="p" select="`new`"/>', 'f:x()'), 'a select');
+  { evaluated as a variable of the package that uses the other one: with
+    its global variables and the document }
+  CheckEqualsStr('2 q2 1 2', Run('<xsl:with-param name="r" select="$g"/><xsl:with-param name="p" select="string(' +
+    'count(//b))"/>', 'f:x()'), 'variables and the document');
+  CheckEqualsStr('new qnew 1 0', Run(R + '<xsl:with-param name="p" as="xs:string">new</xsl:with-param>', 'f:x()'),
+    'content');
+  CheckEqualsStr('error XTTE0590', Run(R + '<xsl:with-param name="p" select="1, 2"/>', 'f:x()'), 'not of the type');
+  CheckEqualsStr('default qdefault 3 0 many', Run(R + '<xsl:with-param name="s" select="3"/>', 'f:x(), f:s()'),
+    'a static parameter');
+  CheckEqualsStr('error XTSE3012', Run('</xsl:use-package><xsl:use-package name="urn:used">' + R + '<xsl:with-param ' +
+    'name="s" select="$later"/></xsl:use-package><xsl:variable name="later" static="yes" select="2"/>' +
+    '<xsl:use-package name="urn:used">' + R, 'f:x()'), 'a static variable declared after it');
+  CheckEqualsStr('4', RunPackages(Head + 'urn:used"><xsl:param name="s" static="yes" as="xs:integer" select="1"/>' +
+    '<xsl:function name="f:x" visibility="public"><xsl:sequence select="$s"/></xsl:function></xsl:package>', '',
+    Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:used"><xsl:with-param name="s" select="4"/>' +
+    '</xsl:use-package><xsl:mode/><xsl:template match="/"><xsl:value-of select="f:x()"/></xsl:template></xsl:package>'),
+    'a static parameter with a type, the first static declaration');
+  CheckEqualsStr('true false true', RunPackages(Head + 'urn:used"><xsl:variable name="own" static="yes" ' +
+    'select="parse-xml(''&lt;own/>'')"/><xsl:param name="s" static="yes" select="$own"/>' +
+    '<xsl:function name="f:x" visibility="public"><xsl:sequence select="true()" use-when="exists($s/given)"/>' +
+    '<xsl:sequence select="exists($s/own), exists($s/given)"/></xsl:function></xsl:package>', '',
+    Head + 'urn:main">' + AsText + '<xsl:variable name="doc" static="yes" select="parse-xml(''&lt;given/>'')"/>' +
+    '<xsl:use-package name="urn:used"><xsl:with-param name="s" select="$doc"/></xsl:use-package><xsl:mode/>' +
+    '<xsl:template match="/"><xsl:value-of select="f:x()"/></xsl:template></xsl:package>'),
+    'a document for a static parameter');
+  CheckEqualsStr('false false', RunPackages(Head + 'urn:used"><xsl:param name="s" static="yes" select="1"/>' +
+    '<xsl:function name="f:x" visibility="public"><xsl:sequence select="true()" use-when="$s?a"/>' +
+    '<xsl:sequence select="false()" use-when="not($s?a)"/><xsl:sequence select="$s?a"/></xsl:function></xsl:package>',
+    '', Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:used"><xsl:with-param name="s" ' +
+    'select="map{''a'': function-available(''copy-of'', 1)}"/></xsl:use-package><xsl:mode/>' +
+    '<xsl:template match="/"><xsl:value-of select="f:x()"/></xsl:template></xsl:package>'),
+    'the value of a static parameter is a static expression at run time too');
+  CheckEqualsStr('default qdefault 7 0 many', Run(R + '<xsl:with-param name="s" select="$st"/>', 'f:x(), f:s()'),
+    'a static variable for it');
+  CheckEqualsStr('error XTSE3012', Run(R + '<xsl:with-param name="s" select="$g"/>', 'f:x()'), 'not static');
+  CheckEqualsStr('error XTSE3012', Run(R + '<xsl:with-param name="s">3</xsl:with-param>', 'f:x()'), 'no select');
+  CheckEqualsStr('default qdefault 1 0', Run(R + '<xsl:with-param name="unknown" select="3"/>', 'f:x()'),
+    'no parameter of the package: ignored');
+  CheckEqualsStr('error XPST0008', Run(R + '<xsl:with-param name="unknown" select="$nothing"/>', 'f:x()'),
+    'an error in an ignored one');
+  CheckEqualsStr('error XTSE0670', Run(R + R, 'f:x()'), 'the same name twice');
+  CheckEqualsStr('error XTSE0020', Run('<xsl:with-param name="r" select="0" tunnel="yes"/>', 'f:x()'), 'tunnel');
+  { a value of the package in the middle, for its own use only }
+  CheckEqualsStr('mid qmid 5 0', RunPackages(Used, Head + 'urn:middle"><xsl:variable name="v" select="`mid`"/>' +
+    '<xsl:use-package name="urn:used">' + R + '<xsl:with-param name="p" select="$v"/><xsl:with-param name="s" ' +
+    'select="5"/></xsl:use-package><xsl:function name="f:m" visibility="public"><xsl:sequence select="f:x()"/>' +
+    '</xsl:function></xsl:package>', Head + 'urn:main">' + AsText + '<xsl:use-package name="urn:middle"/><xsl:mode/>' +
+    '<xsl:template match="/"><xsl:value-of select="f:m()"/></xsl:template></xsl:package>'), 'a package in between');
+  CheckEqualsStr('error XTSE0010', RunSheet('<xsl:use-package name="urn:used">' + R + '</xsl:use-package>', '<a/>',
+    '3.0', False), 'not in XSLT 3.0');
+end;
+
 { An element with the name of a named template calls it (10.1.3) }
 procedure TestTemplateCall;
 const
@@ -1875,6 +1953,35 @@ begin
   CheckEqualsStr('unsupported', RunSheet('<xsl:output method="csv"/>', '<a/>', '3.0', False), 'csv, XSLT 3.0');
 end;
 
+{ A global variable in its own declaration (9.5): a recursive inline
+  function }
+procedure TestOwnVariable;
+const
+  Out = '<xsl:template match="/"><xsl:value-of select="';
+  Fin = '"/></xsl:template>';
+  Sum = '<xsl:variable name="v" select="function($x) { if ($x le 0) then 0 else $v($x - 1) + $x }"/>';
+  Depth = '<xsl:variable name="d" select="fn($n as node()) { if (has-children($n)) then 1 + max($n/* ! $d(.)) ' +
+    'else 0 }"/>';
+begin
+  CheckEqualsStr('15', Run40(AsText + Sum + Out + '$v(5)' + Fin, '<a/>'), 'a sum');
+  CheckEqualsStr('3', Run40(AsText + Depth + Out + '$d(/*)' + Fin, '<a><b><c/></b><b><c><e/></c></b></a>'),
+    'the depth of a tree');
+  CheckEqualsStr('6 10', Run40(AsText + Sum + Out + '(3, 4) =!> $v()' + Fin, '<a/>'), 'called for each');
+  CheckEqualsStr('24', Run40(AsText + '<xsl:variable name="one" select="1"/><xsl:variable name="f" as="function(*)">' +
+    '<xsl:sequence select="fn($n) { if ($n = 0) then $one else $n * $f($n - 1) }"/></xsl:variable>' + Out +
+    '$f(4)' + Fin, '<a/>'), 'in content, with another variable');
+  CheckEqualsStr('6', Run40(AsText + '<xsl:variable name="f" select="fn($n) { if ($n = 0) then 0 else ' +
+    'fn() { $n + $f($n - 1) }() }"/>' + Out + '$f(3)' + Fin, '<a/>'), 'in a function in the function');
+  CheckEqualsStr('7', Run40(AsText + '<xsl:variable name="v" select="fn($v) { $v + 1 }"/>' + Out + '$v(6)' + Fin,
+    '<a/>'), 'a parameter of the same name');
+  CheckEqualsStr('error XTDE0640', Run40(AsText + '<xsl:variable name="v" select="$v + 1"/>' + Out + '$v' + Fin,
+    '<a/>'), 'no function: circular');
+  CheckEqualsStr('error XTDE0640', Run40(AsText + '<xsl:variable name="v" select="fn() { $v }()"/>' + Out + '$v' + Fin,
+    '<a/>'), 'a call in the declaration: circular');
+  CheckEqualsStr('error XPST0008', RunSheet(AsText + Sum + Out + '$v(5)' + Fin, '<a/>', '3.0', False),
+    'not in scope in XSLT 3.0');
+end;
+
 procedure Register;
 begin
   RegisterTest('Xslt40.Output', TestOutput);
@@ -1915,6 +2022,8 @@ begin
   RegisterTest('Xslt40.Switch', TestSwitch);
   RegisterTest('Xslt40.Types', TestTypes);
   RegisterTest('Xslt40.StringTemplate', TestStringTemplate);
+  RegisterTest('Xslt40.OwnVariable', TestOwnVariable);
+  RegisterTest('Xslt40.PackageParameters', TestPackageParameters);
 end;
 
 end.

@@ -33,11 +33,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   argument, as the `DefaultCollation` and on `xsl:sort`, `xsl:key` and
   the like.
 - XPath 4.0: the function `graphemes`.
+- XSLT 4.0: `xsl:with-param` in `xsl:use-package` gives values to the
+  parameters of the used package; the function of a global variable may
+  call itself through the variable.
 
 ### Changed
 
 - XPath 4.0: `lower-case` gives the final sigma at the end of a word; the
-  other profiles are unchanged.
+  other profiles are unchanged. `fn:error` has the result type `xs:error`,
+  which is within every type, and `json-to-xml` that of the draft.
 - **API:** `TLandrixXmlXPathCollation` (`xclCodepoint`, `xclHtmlAscii`,
   `xclUnicode`) names a collation where `IgnoreCase: Boolean` did:
   `LandrixXmlXPathCollationKnown` gives it, `LandrixXmlXPathFoldCase`

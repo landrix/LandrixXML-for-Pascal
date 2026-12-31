@@ -688,7 +688,7 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-30,107 of the 30,559 applicable cases of the group's
+30,114 of the 30,559 applicable cases of the group's
 [test suite](https://github.com/qt4cg/qt4tests) pass (98.5 %). What is not
 named here behaves as in `xppSaxon`.
 
@@ -2278,6 +2278,17 @@ New instructions and attributes:
   (`path-in-archive`) is not read, so the next location counts; another
   `format` than `xslt` is XTSE3002, a package with another name or version
   XTSE3003.
+- `xsl:with-param` in `xsl:use-package`: a value for a parameter of the
+  used package, instead of its default and, as the parameter is set then,
+  of one set with `SetParameter`. It is evaluated as a global variable of
+  the using package, for a static parameter as a static expression
+  (XTSE3012; XTSE3013 if the package library has a value for that). A
+  package used with such values is not shared with its other uses.
+- A global variable that is not static is in scope in its own declaration, so
+  its value can be a recursive function: `<xsl:variable name="f"
+  select="fn($n) { if ($n = 0) then 1 else $n * $f($n - 1) }"/>`. Any other
+  use of its own value is XTDE0640; so are two variables whose functions call
+  each other.
 - `Q{uri}p:local` where a name may be an EQName; the prefix has no meaning.
 
 Named types (section 5.4), for every `as` attribute and every expression of
@@ -3411,7 +3422,7 @@ Differences from Xerces, also on purpose:
   `tests/data/xpath/profiles.txt`. A third profile, `xppXPath40`, is
   experimental: see [XPath 4.0](#xpath-40-experimental). Its test suite is
   that of the [QT4 community group](https://github.com/qt4cg/qt4tests),
-  with a baseline too (29,290 of 30,559 applicable cases pass).
+  with a baseline too (30,114 of 30,559 applicable cases pass).
   `xppSaxon` grows towards XPath 3.1:
   its QT3 run takes the cases of an XPath 3.1 processor (spec XP20+,
   XP30+, XP31 or XP31+, so the XPath 2.0 only cases drop out; the text

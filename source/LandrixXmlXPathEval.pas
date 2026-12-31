@@ -4739,7 +4739,11 @@ var
   I, N: Integer;
 begin
   N := LandrixXmlXPathTypePartCount(T) - 1;
-  Result := (Integer(Length(S.Params)) = N) and SequenceSubtype(S.ResultType, LandrixXmlXPathTypePart(T, N));
+  { fn:error returns no value (XPath 4.0: xs:error), which is within every
+    type }
+  Result := (Integer(Length(S.Params)) = N) and (LandrixXmlXPathTypeInvariant(T) and
+    (S.ResultType.Kind = xtkAtomic) and (S.ResultType.AtomicType = xikError) and (S.ResultType.Occurrence = xocOne) or
+    SequenceSubtype(S.ResultType, LandrixXmlXPathTypePart(T, N)));
   I := 0;
   while Result and (I < N) do
   begin

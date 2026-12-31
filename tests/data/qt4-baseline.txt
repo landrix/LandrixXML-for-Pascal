@@ -5938,6 +5938,11 @@ fn-error/fn-error-38 pass
 fn-error/fn-error-39 pass
 fn-error/fn-error-4 pass
 fn-error/fn-error-40 pass
+fn-error/fn-error-40-001 pass
+fn-error/fn-error-40-002 pass
+fn-error/fn-error-40-003 pass
+fn-error/fn-error-40-004 pass
+fn-error/fn-error-40-005 pass
 fn-error/fn-error-41 pass
 fn-error/fn-error-42 pass
 fn-error/fn-error-43 pass
@@ -16629,6 +16634,7 @@ misc-BuiltInKeywords/Keywords-fn-encode-for-uri-1 pass
 misc-BuiltInKeywords/Keywords-fn-ends-with-1 pass
 misc-BuiltInKeywords/Keywords-fn-ends-with-subsequence-1 pass
 misc-BuiltInKeywords/Keywords-fn-environment-variable-1 pass
+misc-BuiltInKeywords/Keywords-fn-error-1 pass
 misc-BuiltInKeywords/Keywords-fn-escape-html-uri-1 pass
 misc-BuiltInKeywords/Keywords-fn-every-1 pass
 misc-BuiltInKeywords/Keywords-fn-exactly-one-1 pass
@@ -16678,6 +16684,7 @@ misc-BuiltInKeywords/Keywords-fn-is-NaN-1 pass
 misc-BuiltInKeywords/Keywords-fn-items-at-1 pass
 misc-BuiltInKeywords/Keywords-fn-jkey-1 pass
 misc-BuiltInKeywords/Keywords-fn-json-doc-1 pass
+misc-BuiltInKeywords/Keywords-fn-json-to-xml-1 pass
 misc-BuiltInKeywords/Keywords-fn-jtree-1 pass
 misc-BuiltInKeywords/Keywords-fn-jvalue-1 pass
 misc-BuiltInKeywords/Keywords-fn-lang-1 pass

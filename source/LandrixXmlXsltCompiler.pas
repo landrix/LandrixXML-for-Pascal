@@ -793,6 +793,12 @@ type
     { the initial value of a field of a record type (XSLT 4.0 5.4.2.1): its
       value has an absent focus, every package may refer to it }
     IsField: Boolean;
+    { an xsl:with-param of xsl:use-package (XSLT 4.0 3.4.4): a variable
+      of the using package no expression can name but the select of the
+      parameter it is for, which has IsGiven (a value supplied for the
+      run is not for it, nor XTDE0050) }
+    IsGivenValue: Boolean;
+    IsGiven: Boolean;
     constructor Create;
     destructor Destroy; override;
   end;
@@ -2120,11 +2126,12 @@ begin
 end;
 
 { whether the global I is a parameter a transformer can be asked to set:
-  not shadowed, not a static parameter of a library package, and the
+  not shadowed, no static parameter of a library package or one the using
+  package gives a value, and the
   first parameter of its name (library packages may declare it too) }
 function SettableParameter(G: TXsltGlobal): Boolean;
 begin
-  Result := G.IsParam and not G.Shadowed and not ((G.Part <> nil) and G.IsStatic);
+  Result := G.IsParam and not G.Shadowed and not G.IsGiven and not ((G.Part <> nil) and G.IsStatic);
 end;
 
 function ListedParameter(C: TXsltCompiled; I: Integer): Boolean;
@@ -2195,7 +2202,7 @@ function XsltParameterRequired(Compiled: TObject; Index: Integer): Boolean;
     does not take the empty sequence (XSLT 3.0 9.2.2) }
   function NeedsValue(G: TXsltGlobal): Boolean;
   begin
-    Result := not G.Overridden and (G.Required or
+    Result := not G.Overridden and not G.IsGiven and (G.Required or
       (G.Select = nil) and (G.Call = nil) and G.HasAs and (G.AsType.Kind <> xtkEmpty) and
       (G.AsType.Occurrence in [xocOne, xocOneOrMore]));
   end;
@@ -2261,6 +2268,10 @@ type
     FixedUris: TLandrixXmlUtf8Array;
     { XSLT 4.0: the named types of its package (not owned) }
     Types: TXsltTypes;
+    { XSLT 4.0: for each top-level xsl:use-package, in document order, the
+      static variables declared before it (TStringList as
+      TCompiler.FStaticInForce; nil if there is none) }
+    UseStatics: TObjectList;
     destructor Destroy; override;
     { the applicable static namespaces of E (XSLT 4.0 3.1): the URI of a
       prefix, and the prefixes }
@@ -2468,6 +2479,25 @@ type
     OriginalName: TLandrixXmlUtf8;
   end;
 
+  { an xsl:with-param of an xsl:use-package (XSLT 4.0 3.4.4): the
+    parameter's Clark name, the element (owned), the package that uses the
+    other one (TCompiler), and the local (in XsltInternalNamespace) and the
+    Clark name of the global variable that has the value }
+  TGivenParam = class
+  public
+    Name: TLandrixXmlUtf8;
+    Decl: TDecl;
+    User: TObject;
+    LocalName: TLandrixXmlUtf8;
+    GlobalName: TLandrixXmlUtf8;
+    { TModule.UseStatics of the xsl:use-package }
+    Statics: TStringList;
+    { it is the value of a static parameter }
+    IsStatic: Boolean;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   TCompiler = class
   private
     { XSLT 4.0 (TXsltCompiled.Xslt40), and the XPath profile that goes
@@ -2489,7 +2519,8 @@ type
       if no template of higher precedence overrides them }
     FDupTemplates, FDupTemplateDecls: TList;
     { the evaluation of use-when: an empty tree, the definitions of the
-      functions it answers, true() and false() (made on first use) }
+      functions it answers, true() and false() (made on first use, by
+      FTop; the other packages have its evaluator only) }
     FUseWhenTree: TLandrixXmlXPathTree;
     FUseWhenEvaluator: TLandrixXmlXPathEvaluator;
     { XSLT 4.0: its HostExpression }
@@ -2505,7 +2536,9 @@ type
     FInternalCall: Boolean;
     { the slot of the global variable whose declaration is compiled (-1:
       none): out of scope in its own declaration (XPST0008, as the W3C
-      XSLT tests variable-0118 and higher-order-functions-070 expect) }
+      XSLT tests variable-0118 and higher-order-functions-070 expect), in
+      XSLT 4.0 in scope (9.5): an inline function reads it when it is
+      called, any other reference is circular (XTDE0640) }
     FOwnGlobal: Integer;
     { the select of a static global is compiled: a name with a shadowed
       static declaration (TXsltGlobal.Shadowed) refers to that one }
@@ -2699,8 +2732,17 @@ type
     FOwnTypes: TList;
     FFieldDecls: TObjectList;
     FFieldNames: TLandrixXmlUtf8Array;
+    { XSLT 4.0 3.4.4: the xsl:with-param children of the package's
+      xsl:use-package declarations (TGivenParam, owned), and those for
+      this package instance; top only: their number so far }
+    FGiven: TObjectList;
+    FEnvGiven: TList;
+    FGivenCount: Integer;
     FConstructorModules: TObjectList;
     FFieldCount: Integer;
+    function GivenFor(const Name: TLandrixXmlUtf8): TObject;
+    procedure ReadGiven(D: TDecl; E: Integer; ForUse: TList);
+    function GivenStatic(Given: TObject): TLandrixXmlXPathSequence;
     function TypeName(M: TModule; E: Integer; const Name: TLandrixXmlUtf8): TLandrixXmlUtf8;
     procedure ResolveType(T: TXsltNamedType);
     procedure DeclareFields(Def: TXsltRecordDef);
@@ -2716,7 +2758,7 @@ type
     function LibraryCount: Integer;
     function PackageName(LibIndex: Integer): TLandrixXmlUtf8;
     function Instantiate(LibIndex: Integer; const OverrideKey: TLandrixXmlUtf8; D: TDecl;
-      Direct, Forwarded: TList): TCompiler;
+      Direct, Forwarded, Given: TList): TCompiler;
     procedure CheckOverrideContent(M: TModule; E: Integer);
     function DeclNameOf(D: TDecl; out Kind, Clark: TLandrixXmlUtf8; out Arity: Integer): Boolean;
     function DeclKey(D: TDecl): TLandrixXmlUtf8;
@@ -3101,6 +3143,7 @@ end;
 
 destructor TModule.Destroy;
 begin
+  UseStatics.Free;
   if Owned then
     Tree.Free;
   inherited Destroy;
@@ -3308,6 +3351,8 @@ begin
   FAccumulators := TList.Create;
   FOwnTypes := TList.Create;
   FFieldDecls := TObjectList.Create;
+  FGiven := TObjectList.Create;
+  FEnvGiven := TList.Create;
   FConstructorModules := TObjectList.Create;
   FOverrides := TObjectList.Create;
   FEnvDirect := TList.Create;
@@ -3344,11 +3389,13 @@ begin
   FParamTargets.Free;
   { the values first: they may hold items of the evaluator, whose
     function items refer to the expressions }
+  FInstances.Free;
   FStaticInForce.Free;
   FStatics.Free;
   FUseWhenTrue.Free;
   FUseWhenFalse.Free;
-  FUseWhenEvaluator.Free;
+  if FTop = Self then
+    FUseWhenEvaluator.Free;
   FUseWhenRules.Free;
   FUseWhenFunctions.Free;
   FUseWhenDefs.Free;
@@ -3365,7 +3412,6 @@ begin
   FFunctionDecls.Free;
   FDecls.Free;
   FModules.Free;
-  FInstances.Free;
   FReading.Free;
   FUses.Free;
   FUseDecls.Free;
@@ -3383,6 +3429,8 @@ begin
   FAccumulators.Free;
   FOwnTypes.Free;
   FFieldDecls.Free;
+  FGiven.Free;
+  FEnvGiven.Free;
   FConstructorModules.Free;
   FReboundTemplates.Free;
   FReboundSets.Free;
@@ -4482,6 +4530,14 @@ var
 begin
   if FUseWhenEvaluator <> nil then
     Exit;
+  { one for all packages: the value a package gives to a static parameter
+    of another one may have nodes }
+  if FTop <> Self then
+  begin
+    FTop.StartUseWhen;
+    FUseWhenEvaluator := FTop.FUseWhenEvaluator;
+    Exit;
+  end;
   FUseWhenTree := TLandrixXmlXPathTree.Create;
   FUseWhenEvaluator := TLandrixXmlXPathEvaluator.Create(FUseWhenTree);
   FUseWhenDefs := TObjectList.Create;
@@ -4642,7 +4698,7 @@ begin
     end;
   finally
     if Keep and (Expr <> nil) then
-      FStaticExprs.Add(Expr)
+      FTop.FStaticExprs.Add(Expr)
     else
       Expr.Free;
     Ctx.Free;
@@ -4745,7 +4801,7 @@ begin
     Ctx.Profile := FProfile;
     try
       X := TLandrixXmlXPathExpression.Create(FSuppliedValues[K], Ctx);
-      FStaticExprs.Add(X);
+      FTop.FStaticExprs.Add(X);
       Focus.Node := -1;
       Focus.Item := LandrixXmlXPathEmpty;
       Focus.Position := 0;
@@ -4825,6 +4881,7 @@ var
   Value: TLandrixXmlXPathSequence;
   K, I: Integer;
   SV, Old: TStaticVar;
+  Given: TObject;
   Code, TypeCode: string;
 begin
   Value := LandrixXmlXPathEmpty;
@@ -4862,14 +4919,23 @@ begin
     Fail(M, E, 'XTSE0010', 'a required parameter has no select attribute');
   HasAs := Attr(M, E, 'as', V) and ParseTypeText(M, E, V, nil, T);
   K := -1;
+  Given := nil;
   if IsParam then
+  begin
     K := SuppliedIndex(Name);
-  if (K < 0) and Required then
+    Given := GivenFor(Name);
+  end;
+  if (K >= 0) and (Given <> nil) then
+    TCompiler(TGivenParam(Given).User).Fail(TGivenParam(Given).Decl.Module, TGivenParam(Given).Decl.Element, 'XTSE3013',
+      'the static parameter $' + LandrixXmlUtf8ToString(Name) + ' has a value already');
+  if (K < 0) and (Given = nil) and Required then
     Fail(M, E, 'XTDE0050', 'no value is supplied for the required static parameter $' +
       LandrixXmlUtf8ToString(Name));
-  if (K >= 0) or HasSelect then
+  if (K >= 0) or (Given <> nil) or HasSelect then
   begin
-    if K >= 0 then
+    if Given <> nil then
+      Value := TCompiler(TGivenParam(Given).User).GivenStatic(Given)
+    else if K >= 0 then
       Value := SuppliedStatic(M, E, K)
     else
       Value := StaticEvaluate(M, E, Sel, True);
@@ -4879,6 +4945,7 @@ begin
       variable (9.1). Saxon difference: static-value-type }
     if HasAs then
     begin
+      StartUseWhen;
       TypeCode := 'XTTE0570';
       if IsParam then
         TypeCode := 'XTTE0590';
@@ -4921,7 +4988,7 @@ begin
   FStatics.Add(SV);
   SV.Name := Name;
   SV.IsParam := IsParam;
-  SV.Supplied := K >= 0;
+  SV.Supplied := (K >= 0) or (Given <> nil);
   SV.Level := FLevel;
   SV.Value := Value;
   I := FStaticInForce.IndexOf(LandrixXmlUtf8ToKey(Name));
@@ -5232,6 +5299,7 @@ var
     C, A, Content: Integer;
     Xsl, Top: Boolean;
     V: TLandrixXmlUtf8;
+    Statics: TStringList;
   begin
     Xsl := M.Tree.NamespaceUriUtf8(I) = XsltNamespace;
     Top := not M.Simplified and (M.Tree.Parent[I] = Root);
@@ -5296,6 +5364,15 @@ var
       declaration }
     if Top and (IsXsl(M, I, 'variable') or IsXsl(M, I, 'param')) then
       DeclareStatic(M, I, Content);
+    if Top and FXslt40 and IsXsl(M, I, 'use-package') then
+    begin
+      if M.UseStatics = nil then
+        M.UseStatics := TObjectList.Create;
+      Statics := TXsltStringList.Create;
+      M.UseStatics.Add(Statics);
+      Statics.CaseSensitive := True;
+      Statics.AddStrings(FStaticInForce);
+    end;
   end;
 
   procedure Note(I: Integer);
@@ -6734,7 +6811,11 @@ begin
         Result.AddNamespace('#ns:' + Prefixes[I], Uri);
       end;
     if FXslt40 then
+    begin
       BindEmptyPrefix(Result);
+      if not FStaticSelect then
+        Result.LateVariable := FOwnGlobal;
+    end;
     if FInternalCall then
       Result.AddNamespace('xsl-internal-f', XsltInternalNamespace);
     { the select of a static variable, evaluated again by every run
@@ -6758,7 +6839,7 @@ begin
     for I := 0 to Integer(FAll.Globals.Count) - 1 do
     begin
       G := TXsltGlobal(FAll.Globals[I]);
-      if (G.Slot <> FOwnGlobal) and not G.Shadowed and GlobalVisible(G) then
+      if ((G.Slot <> FOwnGlobal) or FXslt40 and not FStaticSelect) and not G.Shadowed and GlobalVisible(G) then
         Names[G.Slot] := VarName(G.Name);
     end;
     { $xsl:original in the declaration of an override of a global
@@ -9464,7 +9545,7 @@ var
   Names: TStringList;
   Decls, DupDecls: TList;
   DupIndex: array of Integer;
-  NameCount, FieldStart: Integer;
+  NameCount, FieldStart, GivenStart: Integer;
 begin
   CheckOverrideHomonyms;
   { the declaration of each name with the highest precedence }
@@ -9539,6 +9620,13 @@ begin
       Names.Add(LandrixXmlUtf8ToKey(FFieldNames[I]));
       Decls.Add(FFieldDecls[I]);
     end;
+    { the values it gives to the parameters of the packages it uses }
+    GivenStart := Integer(Decls.Count);
+    for I := 0 to Integer(FGiven.Count) - 1 do
+    begin
+      Names.Add(LandrixXmlUtf8ToKey(TGivenParam(FGiven[I]).GlobalName));
+      Decls.Add(TGivenParam(FGiven[I]).Decl);
+    end;
     for I := 0 to Integer(Decls.Count) - 1 do
     begin
       D := TDecl(Decls[I]);
@@ -9555,12 +9643,14 @@ begin
       G.BaseUri := StaticBase(D.Module, D.Element);
       G.Line := D.Module.LineOf(D.Element);
       G.Column := D.Module.ColumnOf(D.Element);
-      G.IsField := I >= FieldStart;
-      G.Shadowed := (I >= NameCount) and not G.IsField;
+      G.IsField := (I >= FieldStart) and (I < GivenStart);
+      G.IsGivenValue := I >= GivenStart;
+      G.Shadowed := (I >= NameCount) and (I < FieldStart);
       G.Precedence := D.Precedence;
       G.IsParam := IsXsl(D.Module, D.Element, 'param');
       { yes, true or 1 (XTSE0020 for another value) }
       G.Required := G.IsParam and YesNoAttr(D.Module, D.Element, 'required');
+      G.IsGiven := G.IsParam and (GivenFor(G.Name) <> nil);
       if G.Required then
         CheckRequired(D.Module, D.Element);
       G.IsStatic := YesNoAttr(D.Module, D.Element, 'static');
@@ -9607,7 +9697,7 @@ end;
 { the values of the package's globals (DeclareGlobals) }
 procedure TCompiler.CompileGlobalBodies;
 var
-  I: Integer;
+  I, J: Integer;
   D: TDecl;
   G: TXsltGlobal;
   Scope: TScope;
@@ -9621,9 +9711,13 @@ begin
       Scope.NextSlot := FAll.GlobalCount;
       Scope.MaxSlot := FAll.GlobalCount;
       { the variable is out of scope in its own declaration, also in an
-        inline function there (XPST0008) }
+        inline function there (XPST0008), but for XSLT 4.0 }
       FOwnGlobal := G.Slot;
       FStaticSelect := G.IsStatic;
+      if G.IsGivenValue then
+        for J := 0 to Integer(FGiven.Count) - 1 do
+          if TGivenParam(FGiven[J]).GlobalName = G.Name then
+            FStaticSelect := TGivenParam(FGiven[J]).IsStatic;
       FOriginal := OverrideOf(D);
       try
         G.Select := CompileAttr(D.Module, D.Element, 'select', Scope);
@@ -9639,6 +9733,13 @@ begin
       end;
       if MakeAbsent(D.Module, D.Element, G.Body) then
         G.Select := nil;
+      if G.IsGiven then
+      begin
+        { the value the using package gives instead of the default (a
+          body stays in G.Body, never run) }
+        G.Select := Compile(D.Module, D.Element, '$Q{' + XsltInternalNamespace + '}' +
+          TGivenParam(GivenFor(G.Name)).LocalName, nil);
+      end;
       G.FrameSize := Scope.MaxSlot;
       if (G.Select = nil) and (G.Body.Count > 0) then
       begin
@@ -14809,7 +14910,8 @@ end;
   from a package it uses (or an override of one) }
 function TCompiler.GlobalVisible(G: TXsltGlobal): Boolean;
 begin
-  Result := G.IsField or ((G.Part = FPart) and not ((G.Slot < Length(FGlobalHidden)) and FGlobalHidden[G.Slot])) or
+  Result := G.IsField or G.IsGivenValue or
+    ((G.Part = FPart) and not ((G.Slot < Length(FGlobalHidden)) and FGlobalHidden[G.Slot])) or
     ((G.Slot < Length(FGlobalAccepted)) and FGlobalAccepted[G.Slot]);
 end;
 
@@ -16005,6 +16107,105 @@ begin
   end;
 end;
 
+constructor TGivenParam.Create;
+begin
+  inherited Create;
+  Decl := TDecl.Create;
+end;
+
+destructor TGivenParam.Destroy;
+begin
+  Decl.Free;
+  inherited Destroy;
+end;
+
+{ The xsl:with-param with which the package that uses this instance gives
+  a value to its parameter Name (TGivenParam); nil if there is none }
+function TCompiler.GivenFor(const Name: TLandrixXmlUtf8): TObject;
+var
+  I: Integer;
+begin
+  Result := nil;
+  for I := 0 to Integer(FEnvGiven.Count) - 1 do
+    if TGivenParam(FEnvGiven[I]).Name = Name then
+      Result := TGivenParam(FEnvGiven[I]);
+end;
+
+{ An xsl:with-param E of the xsl:use-package D: added to ForUse }
+procedure TCompiler.ReadGiven(D: TDecl; E: Integer; ForUse: TList);
+var
+  I, N: Integer;
+  P: TGivenParam;
+begin
+  P := TGivenParam.Create;
+  FGiven.Add(P);
+  P.User := Self;
+  P.Name := DeclName(D.Module, E, ReqAttr(D.Module, E, 'name'));
+  if YesNoAttr(D.Module, E, 'tunnel') then
+    Fail(D.Module, E, 'XTSE0020', 'a parameter of a package cannot be a tunnel parameter');
+  for I := 0 to Integer(ForUse.Count) - 1 do
+    if TGivenParam(ForUse[I]).Name = P.Name then
+      Fail(D.Module, E, 'XTSE0670', 'two xsl:with-param with the name ' + LandrixXmlUtf8ToString(P.Name));
+  Inc(FTop.FGivenCount);
+  P.LocalName := 'given' + LandrixXmlStringToUtf8(IntToStr(FTop.FGivenCount));
+  P.GlobalName := XsltClarkOf(XsltInternalNamespace, P.LocalName);
+  P.Decl.Module := D.Module;
+  P.Decl.Element := E;
+  P.Decl.Precedence := D.Precedence;
+  P.Decl.Order := D.Order;
+  N := 0;
+  I := D.Module.Tree.FirstChild(D.Module.Tree.Parent[D.Element]);
+  while (I >= 0) and (I <> D.Element) do
+  begin
+    if IsXsl(D.Module, I, 'use-package') then
+      Inc(N);
+    I := D.Module.Tree.NextSibling[I];
+  end;
+  P.Statics := TStringList(D.Module.UseStatics[N]);
+  ForUse.Add(P);
+end;
+
+{ The value the xsl:with-param Given of this package has for a static
+  parameter: its select as a static expression (XTSE3012 if there is none
+  or it is not static), converted to its type }
+function TCompiler.GivenStatic(Given: TObject): TLandrixXmlXPathSequence;
+var
+  D: TDecl;
+  V: TLandrixXmlUtf8;
+  T: TLandrixXmlXPathSequenceType;
+  Saved: TStringList;
+begin
+  Result := LandrixXmlXPathEmpty;
+  D := TGivenParam(Given).Decl;
+  TGivenParam(Given).IsStatic := True;
+  if not Attr(D.Module, D.Element, 'select', V) then
+    Fail(D.Module, D.Element, 'XTSE3012', 'the xsl:with-param for a static parameter needs a select attribute');
+  { the static variables declared before the xsl:use-package }
+  Saved := FStaticInForce;
+  FStaticInForce := TGivenParam(Given).Statics;
+  try
+    try
+      Result := StaticEvaluate(D.Module, D.Element, V, True);
+    finally
+      FStaticInForce := Saved;
+    end;
+  except
+    on X: ELandrixXmlXsltError do
+      if Copy(X.XPathCode, 1, 4) = 'XPST' then
+        Fail(D.Module, D.Element, 'XTSE3012', 'the xsl:with-param for a static parameter needs a static ' +
+          'expression: ' + X.Message)
+      else
+        raise;
+  end;
+  if Attr(D.Module, D.Element, 'as', V) and ParseTypeText(D.Module, D.Element, V, nil, T) then
+    try
+      Result := FUseWhenEvaluator.ConvertSequence(Result, T, '$' + LandrixXmlUtf8ToString(TGivenParam(Given).Name));
+    except
+      on X: ELandrixXmlXPathError do
+        XPathFailed(D.Module, D.Element, X);
+    end;
+end;
+
 { The xsl:use-package declarations of the package (XSLT 3.0 3.5.2): each
   in the principal module's stylesheet level (XTSE3008), the tokens of
   its xsl:accept children read (FAcceptTokens), the content of its
@@ -16014,7 +16215,8 @@ end;
   overrides for it (XSLT 3.0 3.5.3.3: its declarations in xsl:override,
   and those overrides of the package that uses this one that replace a
   component this one does not declare itself, which may be one it
-  accepted from the used package). }
+  accepted from the used package) or its xsl:with-param children give
+  values to the package's parameters (XSLT 4.0 3.4.4). }
 procedure TCompiler.ReadUses;
 var
   I, C, O, J: Integer;
@@ -16025,189 +16227,197 @@ var
   OverrideAt: Integer;
   T: TExposeToken;
   Arity: Integer;
-  Direct, Forwarded: TList;
+  Direct, Forwarded, Given: TList;
   Over: TOverride;
   OwnKeys: TXsltStringList;
   RuleModes: TLandrixXmlUtf8Array;
   K: Integer;
 begin
   RuleModes := nil;
-  for I := 0 to Integer(FDecls.Count) - 1 do
-  begin
-    D := TDecl(FDecls[I]);
-    M := D.Module;
-    if D.Simplified or not IsXsl(M, D.Element, 'use-package') then
-      Continue;
-    Name := Trim8(ReqAttr(M, D.Element, 'name'));
-    if D.Precedence <> FMainPrecedence then
-      Fail(M, D.Element, 'XTSE3008', 'xsl:use-package is in a module the principal module imports');
-    Tokens := TObjectList.Create;
-    FAcceptTokens.Add(Tokens);
-    OverrideAt := -1;
-    C := M.Tree.FirstChild(D.Element);
-    while C >= 0 do
+  Given := TList.Create;
+  try
+    for I := 0 to Integer(FDecls.Count) - 1 do
     begin
-      if IsXsl(M, C, 'accept') then
-      begin
-        A := TDecl.Create;
-        FAcceptDecls.Add(A);
-        A.Module := M;
-        A.Element := C;
-        A.Precedence := D.Precedence;
-        if HasContent(M, C) then
-          Fail(M, C, 'XTSE0260', 'xsl:accept must be empty');
-        ParseExpose(A, Tokens);
-      end
-      else if IsXsl(M, C, 'override') then
-      begin
-        if OverrideAt < 0 then
-          OverrideAt := C;
-        CheckOverrideContent(M, C);
-      end
-      else if FXslt40 and IsXsl(M, C, 'package-location') then
-        CheckPackageLocation(M, C)
-      else if M.Tree.Kind[C] = xnkElement then
-        Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:use-package')
-      else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
-        Fail(M, D.Element, 'XTSE0010', 'xsl:use-package has no text content');
-      C := M.Tree.NextSibling[C];
-    end;
-    if OverrideAt >= 0 then
-    begin
-      { XTSE3051: a name (no wildcard) of an xsl:accept that a declaration
-        in an xsl:override of the same xsl:use-package has }
+      D := TDecl(FDecls[I]);
+      M := D.Module;
+      if D.Simplified or not IsXsl(M, D.Element, 'use-package') then
+        Continue;
+      Name := Trim8(ReqAttr(M, D.Element, 'name'));
+      if D.Precedence <> FMainPrecedence then
+        Fail(M, D.Element, 'XTSE3008', 'xsl:use-package is in a module the principal module imports');
+      Tokens := TObjectList.Create;
+      FAcceptTokens.Add(Tokens);
+      Given.Clear;
+      OverrideAt := -1;
       C := M.Tree.FirstChild(D.Element);
       while C >= 0 do
       begin
-        if IsXsl(M, C, 'override') then
+        if IsXsl(M, C, 'accept') then
         begin
-          O := M.Tree.FirstChild(C);
-          while O >= 0 do
-          begin
-            Kind := '';
-            Arity := -1;
-            if (M.Tree.Kind[O] = xnkElement) and (M.Tree.NamespaceUriUtf8(O) = XsltNamespace) and
-              Attr(M, O, 'name', V) and (IsQName8(Trim8(V)) or IsEQName8(Trim8(V), FXslt40)) then
-            begin
-              if IsXsl(M, O, 'template') then
-                Kind := 'T'
-              else if IsXsl(M, O, 'function') then
-              begin
-                Kind := 'F';
-                Arity := FunctionArity(M, O);
-              end
-              else if IsXsl(M, O, 'variable') then
-                Kind := 'V'
-              else if IsXsl(M, O, 'attribute-set') then
-                Kind := 'A'
-              else if IsXsl(M, O, 'mode') then
-                Kind := 'M';
-            end;
-            if Kind <> '' then
-            begin
-              Clark := QNameToClark(M, O, Trim8(V), False);
-              for J := 0 to Integer(Tokens.Count) - 1 do
-              begin
-                T := TExposeToken(Tokens[J]);
-                if (T.Test = 0) and (Pos8(Kind, T.Kinds) > 0) and (XsltClarkOf(T.Uri, T.Local) = Clark) and
-                  (T.Arity = Arity) then
-                  Fail(T.Decl.Module, T.Decl.Element, 'XTSE3051', 'xsl:accept names ' +
-                    LandrixXmlUtf8ToString(T.Text) + ', which the xsl:override of the same xsl:use-package declares');
-              end;
-            end;
-            O := M.Tree.NextSibling[O];
-          end;
-        end;
+          A := TDecl.Create;
+          FAcceptDecls.Add(A);
+          A.Module := M;
+          A.Element := C;
+          A.Precedence := D.Precedence;
+          if HasContent(M, C) then
+            Fail(M, C, 'XTSE0260', 'xsl:accept must be empty');
+          ParseExpose(A, Tokens);
+        end
+        else if IsXsl(M, C, 'override') then
+        begin
+          if OverrideAt < 0 then
+            OverrideAt := C;
+          CheckOverrideContent(M, C);
+        end
+        else if FXslt40 and IsXsl(M, C, 'package-location') then
+          CheckPackageLocation(M, C)
+        else if FXslt40 and IsXsl(M, C, 'with-param') then
+          ReadGiven(D, C, Given)
+        else if M.Tree.Kind[C] = xnkElement then
+          Fail(M, C, 'XTSE0010', DisplayName(M, C) + ' is not allowed in xsl:use-package')
+        else if (M.Tree.Kind[C] = xnkText) and (Trim8(M.Tree.ValueUtf8(C)) <> '') then
+          Fail(M, D.Element, 'XTSE0010', 'xsl:use-package has no text content');
         C := M.Tree.NextSibling[C];
       end;
-    end;
-    if not Attr(M, D.Element, 'package-version', Range) then
-      Range := '*';
-    Direct := TList.Create;
-    Forwarded := TList.Create;
-    try
-      for J := 0 to Integer(FDecls.Count) - 1 do
+      if OverrideAt >= 0 then
       begin
-        A := TDecl(FDecls[J]);
-        if A.InOverride <> D then
-          Continue;
-        if DeclNameOf(A, Kind, Clark, Arity) then
+        { XTSE3051: a name (no wildcard) of an xsl:accept that a declaration
+          in an xsl:override of the same xsl:use-package has }
+        C := M.Tree.FirstChild(D.Element);
+        while C >= 0 do
         begin
-          Over := TOverride.Create;
-          FOverrides.Add(Over);
-          Over.Kind := Kind;
-          Over.Clark := Clark;
-          Over.Arity := Arity;
-          Over.Decl := A;
-          Over.Provider := Self;
-          Over.UseIndex := Integer(FUses.Count);
-          Over.OriginalName := '#original:' + LandrixXmlStringToUtf8(IntToStr(FOverrides.Count - 1));
-          Direct.Add(Over);
+          if IsXsl(M, C, 'override') then
+          begin
+            O := M.Tree.FirstChild(C);
+            while O >= 0 do
+            begin
+              Kind := '';
+              Arity := -1;
+              if (M.Tree.Kind[O] = xnkElement) and (M.Tree.NamespaceUriUtf8(O) = XsltNamespace) and
+                Attr(M, O, 'name', V) and (IsQName8(Trim8(V)) or IsEQName8(Trim8(V), FXslt40)) then
+              begin
+                if IsXsl(M, O, 'template') then
+                  Kind := 'T'
+                else if IsXsl(M, O, 'function') then
+                begin
+                  Kind := 'F';
+                  Arity := FunctionArity(M, O);
+                end
+                else if IsXsl(M, O, 'variable') then
+                  Kind := 'V'
+                else if IsXsl(M, O, 'attribute-set') then
+                  Kind := 'A'
+                else if IsXsl(M, O, 'mode') then
+                  Kind := 'M';
+              end;
+              if Kind <> '' then
+              begin
+                Clark := QNameToClark(M, O, Trim8(V), False);
+                for J := 0 to Integer(Tokens.Count) - 1 do
+                begin
+                  T := TExposeToken(Tokens[J]);
+                  if (T.Test = 0) and (Pos8(Kind, T.Kinds) > 0) and (XsltClarkOf(T.Uri, T.Local) = Clark) and
+                    (T.Arity = Arity) then
+                    Fail(T.Decl.Module, T.Decl.Element, 'XTSE3051', 'xsl:accept names ' +
+                      LandrixXmlUtf8ToString(T.Text) + ', which the xsl:override of the same xsl:use-package declares');
+                end;
+              end;
+              O := M.Tree.NextSibling[O];
+            end;
+          end;
+          C := M.Tree.NextSibling[C];
         end;
-        { a template rule (XSLT 3.0 3.5.4): kind M per mode it names,
-          which gives the instances it reaches keys of their own (the
-          rules are added to the mode when the rule is compiled,
-          AddRules) }
-        if IsXsl(A.Module, A.Element, 'template') and Attr(A.Module, A.Element, 'match', V) then
+      end;
+      if not Attr(M, D.Element, 'package-version', Range) then
+        Range := '*';
+      Direct := TList.Create;
+      Forwarded := TList.Create;
+      try
+        for J := 0 to Integer(FDecls.Count) - 1 do
         begin
-          RuleModes := RuleModeNames(A.Module, A.Element);
-          for K := 0 to Integer(Length(RuleModes)) - 1 do
+          A := TDecl(FDecls[J]);
+          if A.InOverride <> D then
+            Continue;
+          if DeclNameOf(A, Kind, Clark, Arity) then
           begin
             Over := TOverride.Create;
             FOverrides.Add(Over);
-            Over.Kind := 'M';
-            Over.Clark := RuleModes[K];
-            Over.Arity := -1;
+            Over.Kind := Kind;
+            Over.Clark := Clark;
+            Over.Arity := Arity;
             Over.Decl := A;
             Over.Provider := Self;
             Over.UseIndex := Integer(FUses.Count);
+            Over.OriginalName := '#original:' + LandrixXmlStringToUtf8(IntToStr(FOverrides.Count - 1));
             Direct.Add(Over);
           end;
-        end;
-      end;
-      if Integer(FEnvDirect.Count) + Integer(FEnvForwarded.Count) > 0 then
-      begin
-        OwnKeys := TXsltStringList.Create;
-        try
-          OwnKeys.CaseSensitive := True;
-          OwnKeys.Sorted := True;
-          OwnKeys.Duplicates := dupIgnore;
-          for J := 0 to Integer(FDecls.Count) - 1 do
+          { a template rule (XSLT 3.0 3.5.4): kind M per mode it names,
+            which gives the instances it reaches keys of their own (the
+            rules are added to the mode when the rule is compiled,
+            AddRules) }
+          if IsXsl(A.Module, A.Element, 'template') and Attr(A.Module, A.Element, 'match', V) then
           begin
-            A := TDecl(FDecls[J]);
-            Key := DeclKey(A);
-            if Key <> '' then
-              OwnKeys.Add(LandrixXmlUtf8ToKey(Key));
-            { the package's own named modes: template rules for them stay
-              here }
-            if not A.Simplified and IsXsl(A.Module, A.Element, 'mode') and Attr(A.Module, A.Element, 'name', V) then
-              OwnKeys.Add(LandrixXmlUtf8ToKey('M' + ModeName(A.Module, A.Element, V)));
+            RuleModes := RuleModeNames(A.Module, A.Element);
+            for K := 0 to Integer(Length(RuleModes)) - 1 do
+            begin
+              Over := TOverride.Create;
+              FOverrides.Add(Over);
+              Over.Kind := 'M';
+              Over.Clark := RuleModes[K];
+              Over.Arity := -1;
+              Over.Decl := A;
+              Over.Provider := Self;
+              Over.UseIndex := Integer(FUses.Count);
+              Direct.Add(Over);
+            end;
           end;
-          for J := 0 to Integer(FEnvDirect.Count) + Integer(FEnvForwarded.Count) - 1 do
-          begin
-            if J < FEnvDirect.Count then
-              Over := TOverride(FEnvDirect[J])
-            else
-              Over := TOverride(FEnvForwarded[J - Integer(FEnvDirect.Count)]);
-            if OwnKeys.IndexOf(LandrixXmlUtf8ToKey(OverrideKey(Over))) < 0 then
-              Forwarded.Add(Over);
-          end;
-        finally
-          OwnKeys.Free;
         end;
+        if Integer(FEnvDirect.Count) + Integer(FEnvForwarded.Count) > 0 then
+        begin
+          OwnKeys := TXsltStringList.Create;
+          try
+            OwnKeys.CaseSensitive := True;
+            OwnKeys.Sorted := True;
+            OwnKeys.Duplicates := dupIgnore;
+            for J := 0 to Integer(FDecls.Count) - 1 do
+            begin
+              A := TDecl(FDecls[J]);
+              Key := DeclKey(A);
+              if Key <> '' then
+                OwnKeys.Add(LandrixXmlUtf8ToKey(Key));
+              { the package's own named modes: template rules for them stay
+                here }
+              if not A.Simplified and IsXsl(A.Module, A.Element, 'mode') and Attr(A.Module, A.Element, 'name', V) then
+                OwnKeys.Add(LandrixXmlUtf8ToKey('M' + ModeName(A.Module, A.Element, V)));
+            end;
+            for J := 0 to Integer(FEnvDirect.Count) + Integer(FEnvForwarded.Count) - 1 do
+            begin
+              if J < FEnvDirect.Count then
+                Over := TOverride(FEnvDirect[J])
+              else
+                Over := TOverride(FEnvForwarded[J - Integer(FEnvDirect.Count)]);
+              if OwnKeys.IndexOf(LandrixXmlUtf8ToKey(OverrideKey(Over))) < 0 then
+                Forwarded.Add(Over);
+            end;
+          finally
+            OwnKeys.Free;
+          end;
+        end;
+        Key := '';
+        if Integer(Direct.Count) + Integer(Forwarded.Count) + Integer(Given.Count) > 0 then
+        begin
+          Inc(FTop.FOverrideCount);
+          Key := '#' + LandrixXmlStringToUtf8(IntToStr(FTop.FOverrideCount));
+        end;
+        FUses.Add(Instantiate(FindLibraryPackage(D, Name, Range), Key, D, Direct, Forwarded, Given));
+      finally
+        Forwarded.Free;
+        Direct.Free;
       end;
-      Key := '';
-      if Direct.Count + Forwarded.Count > 0 then
-      begin
-        Inc(FTop.FOverrideCount);
-        Key := '#' + LandrixXmlStringToUtf8(IntToStr(FTop.FOverrideCount));
-      end;
-      FUses.Add(Instantiate(FindLibraryPackage(D, Name, Range), Key, D, Direct, Forwarded));
-    finally
-      Forwarded.Free;
-      Direct.Free;
+      FUseDecls.Add(D);
     end;
-    FUseDecls.Add(D);
+  finally
+    Given.Free;
   end;
 end;
 
@@ -16218,11 +16428,12 @@ const
   XsltMaxPackageDeclarations = 1000000;
 
 { The instance of library package LibIndex with the overrides OverrideKey
-  (Direct and Forwarded, see FEnvDirect) for the use D: the one made
-  already for the same package and overrides, else a new one, read with
+  (Direct and Forwarded, see FEnvDirect) and the parameter values Given
+  for the use D: the one made already for the same package and overrides
+  (OverrideKey: '' without any, else of this use alone), else a new one, read with
   ReadPackage. XTSE3005 for a package that depends on itself. }
 function TCompiler.Instantiate(LibIndex: Integer; const OverrideKey: TLandrixXmlUtf8; D: TDecl;
-  Direct, Forwarded: TList): TCompiler;
+  Direct, Forwarded, Given: TList): TCompiler;
 var
   I, Located: Integer;
   C: TCompiler;
@@ -16264,6 +16475,8 @@ begin
       C.FEnvDirect.Add(Direct[I]);
     for I := 0 to Integer(Forwarded.Count) - 1 do
       C.FEnvForwarded.Add(Forwarded[I]);
+    for I := 0 to Integer(Given.Count) - 1 do
+      C.FEnvGiven.Add(Given[I]);
     C.FC := TXsltCompiled.Create;
     C.FC.Xslt40 := FXslt40;
     FAll.Parts.Add(C.FC);

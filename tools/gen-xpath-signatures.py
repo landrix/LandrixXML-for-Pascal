@@ -91,7 +91,7 @@ TYPES_40 = {
     ("fn", "unparsed-text-available", "options"): "(xs:string | map(*))?",
     ("fn", "collection", "source"): None, ("fn", "uri-collection", "source"): None,
 }
-RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml"), ("fn", "json-to-xml"), ("fn", "error")}
+RESULTS_40 = {("fn", "current-dateTime"), ("fn", "parse-xml")}
 # The functions of XPath 3.1 that have a longer form in the draft, which the
 # library has; its row is for XPath 4.0 only
 LONGER_40 = [("fn", "round"), ("fn", "path"), ("map", "get"), ("array", "get"), ("fn", "doc"),

@@ -308,7 +308,7 @@ const
     { fn:unordered }
     (Required: 1; Count: 1; FirstParam: 177; Variadic: False; ResultType: ''),
     { fn:error }
-    (Required: 0; Count: 3; FirstParam: 178; Variadic: False; ResultType: ''),
+    (Required: 0; Count: 3; FirstParam: 178; Variadic: False; ResultType: 'xs:error'),
     { fn:encode-for-uri }
     (Required: 1; Count: 1; FirstParam: 181; Variadic: False; ResultType: ''),
     { fn:iri-to-uri }
@@ -488,7 +488,7 @@ const
     { fn:json-doc }
     (Required: 1; Count: 2; FirstParam: 347; Variadic: False; ResultType: ''),
     { fn:json-to-xml }
-    (Required: 1; Count: 2; FirstParam: 349; Variadic: False; ResultType: ''),
+    (Required: 1; Count: 2; FirstParam: 349; Variadic: False; ResultType: 'document-node(fn:*)?'),
     { fn:xml-to-json }
     (Required: 1; Count: 2; FirstParam: 351; Variadic: False; ResultType: ''),
     { fn:random-number-generator }
