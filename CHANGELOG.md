@@ -29,6 +29,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the patterns `atomic(...)`, `record(...)`, `{...}`, `array(...)` and
   `jnode(...)` with their default priorities.
 
+### Changed
+
+- `xsl:number` counts long lists of sibling elements faster: the names of
+  neighbours of the same name are no longer compared one by one.
+
 ## Releases
 
 - [0.9.0](docs/changelog/0.9.0.md) - 2026-12-30

@@ -11627,7 +11627,8 @@ var
   { 1 + the preceding siblings of N that match the count pattern }
   function SiblingNumber(N: Integer): Integer;
   var
-    P, X, Kept: Integer;
+    P, X, Kept, Name, LastName: Integer;
+    ByName, LastMatches: Boolean;
   begin
     Result := 1;
     if IsNamespace and (N = Node) then
@@ -11644,9 +11645,25 @@ var
       Result := FNumberKept[Kept].Value;
       X := FNumberKept[Kept].Last;
     end;
+    { where only the kind and the name of a node count (see IsKept),
+      elements with the name of the one before are not looked at again }
+    ByName := (Length(Instr.CountPatterns) = 0) or Instr.CountPlain;
+    LastName := -1;
+    LastMatches := False;
     while (X >= 0) and (X <> N - B) do
     begin
-      if NumberMatches(Instr, True, X + B, Node) then
+      if ByName and (T.Kind[X] = xnkElement) then
+      begin
+        Name := T.ExpandedName[X];
+        if Name <> LastName then
+        begin
+          LastMatches := NumberMatches(Instr, True, X + B, Node);
+          LastName := Name;
+        end;
+        if LastMatches then
+          Inc(Result);
+      end
+      else if NumberMatches(Instr, True, X + B, Node) then
         Inc(Result);
       X := T.NextSibling[X];
     end;
