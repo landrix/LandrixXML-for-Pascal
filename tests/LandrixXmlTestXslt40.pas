@@ -1617,6 +1617,13 @@ begin
   CheckEqualsStr('error XTDE1490', Output('', '<xsl:sequence select="[1]"/><xsl:result-document>1' +
     '</xsl:result-document>'), 'two principal results');
   CheckEqualsStr('1 2 3', Output('', '<xsl:sequence select="1, [2, 3]"/>'), 'no json for a number');
+  { a JNode is written as its value }
+  CheckEqualsStr('{"a":1}', Output('', '<xsl:sequence select="jtree({ ''a'': 1 })"/>'), 'json for a JNode');
+  { its built-in template rule is not ready }
+  CheckEqualsStr('error FOER0000', Output('', '<xsl:apply-templates select="jtree([1, 2])"/>'),
+    'the built-in rule for a JNode');
+  CheckEqualsStr('error FOER0000', Output('', '<a xsl:use-when="generate-id(jtree(1)) = `n-1`"/>'),
+    'generate-id() of a JNode, static');
   { only with Xslt40 }
   CheckEqualsStr('error XTSE0090', RunSheet('<xsl:output line-ending="\n"/>', '<a/>', '3.0', False), 'XSLT 3.0');
   CheckEqualsStr('unsupported', RunSheet('<xsl:output method="csv"/>', '<a/>', '3.0', False), 'csv, XSLT 3.0');

@@ -527,6 +527,9 @@ begin
   finally
     FreeFlattenMemo(Memo);
   end;
+  { the values of JNodes }
+  if HasJNode(S) then
+    S := LandrixXmlXPathFlattenArrays(E, S);
   for I := 0 to S.Count - 1 do
     if S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
       Fail('XQTY0105', 'a function item or a map in the content of a constructed node');

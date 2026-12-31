@@ -15,7 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XPath 4.0 (experimental, `xppXPath40`): the functions `parse-csv`,
   `csv-doc` and `csv-to-xml`, the method `csv` of `serialize`,
   `element-to-map-plan`, `element-to-map` and `map-to-element`, the node
-  constructors (`element #a { ... }`) and `update` for XML trees.
+  constructors (`element #a { ... }`) and `update` for XML trees, and of
+  the JNodes `jtree`, `jkey`, `jvalue`, the types `jnode(...)` and
+  `xnode()`; `TLandrixXmlXPathResult.JNodeKey` and `JNodeValue` read a
+  JNode of the result (`xikJNode`). There are no paths from maps and
+  arrays yet.
 
 ## Releases
 

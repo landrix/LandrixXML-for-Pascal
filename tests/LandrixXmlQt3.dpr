@@ -206,7 +206,8 @@ const
     'xs:IDREF', 'xs:ENTITY', 'xs:duration', 'xs:yearMonthDuration', 'xs:dayTimeDuration',
     'xs:gYearMonth', 'xs:gYear', 'xs:gMonthDay', 'xs:gDay', 'xs:gMonth', 'xs:hexBinary', 'xs:base64Binary',
     'xs:QName', 'xs:numeric', 'function(*)', 'map(*)', 'array(*)', 'xs:dateTimeStamp', 'xs:error', 'xs:NMTOKENS',
-    'xs:IDREFS', 'xs:ENTITIES');
+    'xs:IDREFS', 'xs:ENTITIES',
+    'jnode');
   NodeKindNames: array[TLandrixXmlXPathNodeKind] of string = ('document-node', 'element', 'attribute', 'text',
     'comment', 'processing-instruction');
 
@@ -562,6 +563,8 @@ begin
     xikQName:
       Result := U('xs:QName ') + Quote(Names.StringValueUtf8(QNamePayloads.IndexOf(Pointer(Item.Payload)))) + ' ' +
         Quote(Item.Text);
+  else if Item.Kind = xikJNode then
+    Result := U(KindNames[xikJNode])
   else
     Result := U(KindNames[Item.Kind] + ' ') + Quote(Evaluator.ItemStringValue(Item));
   end;
@@ -706,11 +709,11 @@ begin
   QItems := LandrixXmlXPathEmpty;
   FItems := LandrixXmlXPathEmpty;
   { function items, maps and arrays have no string value: an empty
-    string in their place }
+    string in their place, and in that of a JNode }
   Plain := LandrixXmlXPathEmpty;
   for I := 0 to Value.Count - 1 do
   begin
-    if Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+    if Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds + [xikJNode] then
       LandrixXmlXPathAppend(Plain, LandrixXmlXPathStringItem('').Items[0])
     else
       LandrixXmlXPathAppend(Plain, Value.Items[I]);

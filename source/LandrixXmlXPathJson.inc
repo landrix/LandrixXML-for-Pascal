@@ -2724,8 +2724,7 @@ var
         counted as 2 characters; an empty member does not (as Saxon) }
       if Frames[Top].IsMap and (M.Count = 0) then
         Width := Width + Int64(CodePointLength(ItemString(Frames[Top].Keys[J]))) + 6
-      else if (M.Count <> 1) or (M.Items[0].Kind = xikNode) or
-        (M.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+      else if (M.Count <> 1) or (M.Items[0].Kind in LandrixXmlXPathNonAtomicKinds) then
       begin
         Result := False;
         Exit;
@@ -2896,10 +2895,19 @@ var
   end;
 
   { a value: null, an atomic value, a node or a map or array opened }
-  procedure PutValue(const V: TLandrixXmlXPathSequence);
+  procedure PutValue(const Written: TLandrixXmlXPathSequence);
   var
     Item: TLandrixXmlXPathItem;
+    V: TLandrixXmlXPathSequence;
   begin
+    V := Written;
+    { XPath 4.0: the value of a JNode, null if that is empty }
+    while (V.Count = 1) and (V.Items[0].Kind = xikJNode) do
+    begin
+      Item := V.Items[0];
+      CheckContainer(Item);
+      V := ItemJNode(Item).Value;
+    end;
     if V.Count = 0 then
     begin
       Put('null');
@@ -2974,9 +2982,6 @@ begin
   BufInit(Output, MaxBufOutput);
   Top := -1;
   Setup;
-  if Values.Count > 1 then
-    Fail('SERE0023', 'serialize(): the json method cannot write a sequence of ' + IntToStr(Values.Count) +
-      ' items');
   PutValue(Values);
   while Top >= 0 do
   begin

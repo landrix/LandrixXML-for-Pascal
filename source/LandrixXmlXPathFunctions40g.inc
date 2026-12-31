@@ -1191,7 +1191,7 @@ end;
 
 function IsAtomicItem(const Item: TLandrixXmlXPathItem): Boolean;
 begin
-  Result := not (Item.Kind in [xikNode, xikMap, xikArray, xikFunction]);
+  Result := not (Item.Kind in LandrixXmlXPathNonAtomicKinds);
 end;
 
 { The name the key Key (an attribute's: without its marker) stands for;

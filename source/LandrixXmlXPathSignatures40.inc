@@ -27,7 +27,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 343;
+  Signature40Count = 346;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -340,7 +340,7 @@ const
     { fn:id }
     (Required: 1; Count: 2; FirstParam: 201; Variadic: False; ResultType: ''),
     { fn:idref }
-    (Required: 1; Count: 2; FirstParam: 203; Variadic: False; ResultType: ''),
+    (Required: 1; Count: 2; FirstParam: 203; Variadic: False; ResultType: 'xnode()*'),
     { fn:format-number }
     (Required: 2; Count: 3; FirstParam: 205; Variadic: False; ResultType: ''),
     { fn:format-dateTime }
@@ -715,10 +715,16 @@ const
     { fn:map-to-element }
     (Required: 1; Count: 2; FirstParam: 536; Variadic: False; ResultType: ''),
     { fn:update }
-    (Required: 3; Count: 3; FirstParam: 538; Variadic: False; ResultType: '')
+    (Required: 3; Count: 3; FirstParam: 538; Variadic: False; ResultType: ''),
+    { fn:jtree }
+    (Required: 1; Count: 1; FirstParam: 541; Variadic: False; ResultType: ''),
+    { fn:jkey }
+    (Required: 0; Count: 1; FirstParam: 542; Variadic: False; ResultType: ''),
+    { fn:jvalue }
+    (Required: 0; Count: 1; FirstParam: 543; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 541;
+  Signature40ParamCount = 544;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -793,9 +799,9 @@ const
     (Name: 'precision'; Default: '0'; Focus: False; SequenceType: 'xs:integer?'; Empty: '0'),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
     (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -905,7 +911,7 @@ const
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'element'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: '(xs:NCName | enum(''''))?'; Empty: ''),
@@ -936,24 +942,24 @@ const
     (Name: 'href'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'base'; Default: '()'; Focus: False; SequenceType: 'xs:string?'; Empty: ''),
     (Name: 'language'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()'; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'label'; Default: '()'; Focus: False; SequenceType: 'xs:string?'; Empty: '""'),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'source'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'form'; Default: '"NFC"'; Focus: False; SequenceType: 'xs:string?'; Empty: '"NFC"'),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()?'; Empty: ''),
     (Name: 'source'; Default: '()'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()'; Empty: ''),
     (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()'; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'picture'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: '(xs:string | map(*))?'; Empty: ''),
@@ -1112,14 +1118,14 @@ const
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
-    (Name: 'node'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: ''; Focus: False; SequenceType: 'xnode()?'; Empty: ''),
     (Name: 'options'; Default: '{}'; Focus: False; SequenceType: 'map(*)?'; Empty: 'map{}'),
     (Name: 'seed'; Default: '()'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'function'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'arguments'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'name'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'values'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'node'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'node'; Default: '.'; Focus: True; SequenceType: 'xnode()'; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'collation'; Default: 'fn:default-collation()'; Focus: False; SequenceType: 'xs:string?';
       Empty: 'fn:default-collation()'),
@@ -1302,7 +1308,10 @@ const
     (Name: 'options'; Default: 'map{}'; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'select'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'actions'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'actions'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
+    (Name: 'input'; Default: '.'; Focus: True; SequenceType: ''; Empty: '')
   );
 
   RecordType40Count = 17;
@@ -1403,6 +1412,6 @@ const
         ' order as enum(''ascending'', ''descending'')?)'),
     (LocalName: 'validation-result-record';
       Fields: 'record(is-valid as xs:boolean,' +
-        ' typed-node as node()?,' +
+        ' typed-node as xnode()?,' +
         ' error-details as map(*)*)')
   );

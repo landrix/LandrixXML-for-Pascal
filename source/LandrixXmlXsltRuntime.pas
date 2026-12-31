@@ -1892,8 +1892,9 @@ var
   Members: TLandrixXmlXPathSequence;
   I: Integer;
 begin
-  { an array: its members, flattened (sequence normalization) }
-  if It.Kind = xikArray then
+  { an array: its members, flattened (sequence normalization); a JNode
+    of XPath 4.0: its value }
+  if It.Kind in [xikArray, xikJNode] then
   begin
     Members := LandrixXmlXPathEmpty;
     LandrixXmlXPathAppend(Members, It);
@@ -2556,7 +2557,7 @@ end;
 
 procedure TMethodReceiver.Choose(const It: TLandrixXmlXPathItem);
 begin
-  if (FItems <> nil) or not (It.Kind in [xikMap, xikArray]) or FTree.Started then
+  if (FItems <> nil) or not (It.Kind in [xikMap, xikArray, xikJNode]) or FTree.Started then
     Exit;
   FItems := TSequenceReceiver.Create(FRun);
   FItems.BaseUri := FBaseUri;
@@ -2701,7 +2702,7 @@ var
   Members: TLandrixXmlXPathSequence;
   B, I: Integer;
 begin
-  if It.Kind = xikArray then
+  if It.Kind in [xikArray, xikJNode] then
   begin
     Members := LandrixXmlXPathEmpty;
     LandrixXmlXPathAppend(Members, It);
@@ -2946,7 +2947,7 @@ var
   I, Base: Integer;
 begin
   Result := True;
-  if It.Kind = xikArray then
+  if It.Kind in [xikArray, xikJNode] then
   begin
     { a child only from a member (none from [], [()] or ['']; a
       zero-length string after another atomic value still makes the space
@@ -4363,7 +4364,7 @@ var
             Exit;
         end;
       end
-      else if V.Items[K].Kind in LandrixXmlXPathFunctionItemKinds then
+      else if V.Items[K].Kind in LandrixXmlXPathNonAtomicKinds then
       begin
         Result := False;
         Exit;
@@ -5201,7 +5202,7 @@ begin
   PrevText := False;
   for I := 0 to Integer(S.Count) - 1 do
   begin
-    if S.Items[I].Kind = xikArray then
+    if S.Items[I].Kind in [xikArray, xikJNode] then
     begin
       Members := LandrixXmlXPathEmpty;
       LandrixXmlXPathAppend(Members, S.Items[I]);
@@ -6735,7 +6736,7 @@ begin
     for J := 0 to Args[I].Count - 1 do
     begin
       It := Args[I].Items[J];
-      if (It.Kind = xikNode) or (It.Kind in LandrixXmlXPathFunctionItemKinds) then
+      if It.Kind in LandrixXmlXPathNonAtomicKinds then
         Exit;
       if It.Kind in [xikDouble, xikFloat] then
         Part := LandrixXmlStringToUtf8(IntToHex(It.Bits, 16))
@@ -6790,7 +6791,7 @@ var
   Entry: TMemoEntry;
 begin
   for I := 0 to V.Count - 1 do
-    if (V.Items[I].Kind = xikNode) or (V.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+    if V.Items[I].Kind in LandrixXmlXPathNonAtomicKinds then
       Exit;
   if (FMemoKeys <> nil) and (FMemoKeys.Count >= MaxMemoEntries) then
     Exit;
@@ -7304,6 +7305,8 @@ end;
 procedure TRun.BuiltInItem(Instr: TXsltInstr; const Item: TLandrixXmlXPathItem; Mode: TXsltMode;
   const Params: TSuppliedArray; R: TReceiver);
 begin
+  if (Item.Kind = xikJNode) and not (Mode.OnNoMatch in [xnmFail, xnmDeepCopy, xnmDeepSkip]) then
+    Fail(Instr, 'FOER0000', 'the built-in template rule for a JNode is not supported here yet');
   case Mode.OnNoMatch of
     xnmFail:
       Fail(Instr, 'XTDE0555', 'no template rule of the mode matches the item (on-no-match="fail")');
@@ -7576,11 +7579,11 @@ begin
     (Props.Value('method', '') = 'csv');
 end;
 
-{ the raw result Items starts with a map or an array: the default method
+{ the raw result Items starts with a map, an array or a JNode: the default method
   is json (XSLT 4.0 26.1.2) }
 function StartsAsJson(const Items: TLandrixXmlXPathSequence): Boolean;
 begin
-  Result := (Items.Count > 0) and (Items.Items[0].Kind in [xikMap, xikArray]);
+  Result := (Items.Count > 0) and (Items.Items[0].Kind in [xikMap, xikArray, xikJNode]);
 end;
 
 { Tree (new) made a document of the text S (none if S is empty) }
@@ -9969,7 +9972,7 @@ begin
     else if T.Kind[I] = xnkDocument then
       Result := T.FirstChild(I) < 0;
   end
-  else if It.Kind = xikArray then
+  else if It.Kind in [xikArray, xikJNode] then
   begin
     Members := LandrixXmlXPathEmpty;
     LandrixXmlXPathAppend(Members, It);
@@ -10007,7 +10010,7 @@ begin
     else
       Result := T.ValueUtf8(I) = '';
   end
-  else if It.Kind = xikArray then
+  else if It.Kind in [xikArray, xikJNode] then
   begin
     Members := LandrixXmlXPathEmpty;
     LandrixXmlXPathAppend(Members, It);

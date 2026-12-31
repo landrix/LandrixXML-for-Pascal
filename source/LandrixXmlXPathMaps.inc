@@ -274,7 +274,29 @@ type
     function Instance: TObject;
   end;
 
-  { the fields of a map or array moved out of one freed inside the
+  { The payload of a JNode (Kind xikJNode, XPath 4.0): a node of a tree
+    of maps and arrays. It refers to its parent, never to its children,
+    which are made anew each time an axis reaches them. }
+  TJNodeValue = class(TInterfacedObject, ILandrixXmlXPathValue)
+  private
+    { nil for the root }
+    FParent: ILandrixXmlXPathValue;
+    { xikNone: none }
+    FKey: TLandrixXmlXPathItem;
+    FValue: TLandrixXmlXPathSequence;
+    { the number of the tree in the evaluator }
+    FTreeNumber: Int64;
+    { always the evaluator that made it (the numbers are its own), and the
+      dynamic context the value is bound to }
+    FOwner: IInterface;
+    FContextOwner: IInterface;
+  public
+    destructor Destroy; override;
+    function Instance: TObject;
+    property Value: TLandrixXmlXPathSequence read FValue;
+  end;
+
+  { the fields of a map, array or JNode moved out of one freed inside the
     release of another value (see TMapValue.Destroy) }
   TContainerFields = class
   public
@@ -408,6 +430,42 @@ begin
   inherited Destroy;
 end;
 
+{ a chain of parents, or of JNodes in the values of others, as long as it
+  is, is released without recursion too }
+destructor TJNodeValue.Destroy;
+var
+  Fields: TContainerFields;
+begin
+  if (FParent <> nil) or (FValue.Items <> nil) then
+  begin
+    if ReleaseBusy then
+    begin
+      Fields := TContainerFields.Create;
+      EnqueueRelease(Fields);
+      Fields.Items := FValue.Items;
+      FValue.Items := nil;
+      Fields.Root := FParent;
+      FParent := nil;
+    end
+    else
+    begin
+      ReleaseBusy := True;
+      try
+        FValue.Items := nil;
+        FParent := nil;
+      finally
+        EndRelease;
+      end;
+    end;
+  end;
+  inherited Destroy;
+end;
+
+function TJNodeValue.Instance: TObject;
+begin
+  Result := Self;
+end;
+
 function TMapValue.Instance: TObject;
 begin
   Result := Self;
@@ -440,6 +498,30 @@ begin
   Result := TArrayValue(Item.Payload.Instance);
 end;
 
+function ItemJNode(const Item: TLandrixXmlXPathItem): TJNodeValue;
+begin
+  Result := TJNodeValue(Item.Payload.Instance);
+end;
+
+function HasJNode(const S: TLandrixXmlXPathSequence): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to S.Count - 1 do
+    if S.Items[I].Kind = xikJNode then
+    begin
+      Result := True;
+      Break;
+    end;
+end;
+
+{ the string value of a JNode whose value has Count items }
+procedure FailJNodeString(Count: Integer);
+begin
+  Fail('XPTY0004', 'the value of a JNode has ' + IntToStr(Count) + ' items, its string value needs one at most');
+end;
+
 { --- owners ------------------------------------------------------------- }
 
 procedure MergeOwner(var Owner, ContextOwner: IInterface; const NewOwner, NewContext: IInterface);
@@ -461,8 +543,8 @@ begin
 end;
 
 { the evaluator and dynamic context the items of S depend on merged into
-  Owner and ContextOwner: nodes those of Evaluator, function items, maps
-  and arrays their own }
+  Owner and ContextOwner: nodes those of Evaluator, function items, maps,
+  arrays and JNodes their own }
 procedure MergeOwners(const S: TLandrixXmlXPathSequence; Evaluator: TLandrixXmlXPathEvaluator;
   var Owner, ContextOwner: IInterface);
 var
@@ -487,6 +569,8 @@ begin
         MergeOwner(Owner, ContextOwner, ItemMap(S.Items[I]).FOwner, ItemMap(S.Items[I]).FContextOwner);
       xikArray:
         MergeOwner(Owner, ContextOwner, ItemArray(S.Items[I]).FOwner, ItemArray(S.Items[I]).FContextOwner);
+      xikJNode:
+        MergeOwner(Owner, ContextOwner, ItemJNode(S.Items[I]).FOwner, ItemJNode(S.Items[I]).FContextOwner);
     end;
 end;
 
@@ -521,8 +605,13 @@ begin
           Owner := ItemArray(S.Items[I]).FOwner;
           ContextOwner := ItemArray(S.Items[I]).FContextOwner;
         end;
+      xikJNode:
+        begin
+          Owner := ItemJNode(S.Items[I]).FOwner;
+          ContextOwner := ItemJNode(S.Items[I]).FContextOwner;
+        end;
     end;
-    if S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+    if S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds + [xikJNode] then
     begin
       if Owner <> nil then
         Result := Result or 1;
@@ -2976,7 +3065,7 @@ end;
 
 { --- the evaluator and maps and arrays ---------------------------------------- }
 
-{ Item, if it is a map or array, is bound to nothing else than the
+{ Item, if it is a map, array or JNode, is bound to nothing else than the
   evaluator Identity and its dynamic context ContextIdentity (FOER0000) }
 procedure CheckContainerOwner(const Item: TLandrixXmlXPathItem; const Identity, ContextIdentity: IInterface);
 var
@@ -2994,6 +3083,14 @@ begin
     Owner := ItemArray(Item).FOwner;
     ContextOwner := ItemArray(Item).FContextOwner;
     What := 'array';
+  end
+  else if Item.Kind = xikJNode then
+  begin
+    Owner := ItemJNode(Item).FOwner;
+    ContextOwner := ItemJNode(Item).FContextOwner;
+    if Owner <> Identity then
+      Fail('FOER0000', 'the JNode was made by another evaluator and cannot be read in this one');
+    What := 'JNode';
   end
   else
     Exit;
@@ -3354,7 +3451,27 @@ var
   K, V: TLandrixXmlXPathSequence;
   Keys: TLandrixXmlXPathItems;
   Values: TArrayMembers;
-  I, J, E: Integer;
+  I, J, L: Integer;
+
+  procedure AddEntry(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence);
+  begin
+    if not B.Add(Key, Value, False) then
+      Fail('XQDY0137', 'the key "' + LandrixXmlEscapeForMessage(StringOf(Key), 60) +
+        '" occurs twice in a map constructor');
+  end;
+
+  procedure AddEntries(const Item: TLandrixXmlXPathItem);
+  var
+    E: Integer;
+  begin
+    if Item.Kind <> xikMap then
+      Fail('XPTY0004', 'an entry of a map constructor without a key must be a map, not ' + KindName(Item.Kind));
+    CheckContainer(Item);
+    ItemMap(Item).GetEntries(Keys, Values);
+    for E := 0 to Integer(Length(Values)) - 1 do
+      AddEntry(Keys[E], Values[E]);
+  end;
+
 begin
   B := TMapBuilder.Create(Self);
   try
@@ -3363,20 +3480,22 @@ begin
     begin
       if (FNodes[FNodes[Index].Children[I]].Kind = xakEmpty) and (FNodes[FNodes[Index].Children[I]].Op = 1) then
       begin
-        { an expression without a key (XPath 4.0): maps, their entries }
+        { an expression without a key (XPath 4.0): maps, their entries; a
+          JNode with a key is an entry, one without gives its value }
         V := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
         for J := 0 to V.Count - 1 do
-        begin
-          if V.Items[J].Kind <> xikMap then
-            Fail('XPTY0004', 'an entry of a map constructor without a key must be a map, not ' +
-              KindName(V.Items[J].Kind));
-          CheckContainer(V.Items[J]);
-          ItemMap(V.Items[J]).GetEntries(Keys, Values);
-          for E := 0 to Integer(Length(Values)) - 1 do
-            if not B.Add(Keys[E], Values[E], False) then
-              Fail('XQDY0137', 'the key "' + LandrixXmlEscapeForMessage(StringOf(Keys[E]), 60) +
-                '" occurs twice in a map constructor');
-        end;
+          if V.Items[J].Kind <> xikJNode then
+            AddEntries(V.Items[J])
+          else
+          begin
+            CheckContainer(V.Items[J]);
+            K := ItemJNode(V.Items[J]).Value;
+            if ItemJNode(V.Items[J]).FKey.Kind <> xikNone then
+              AddEntry(ItemJNode(V.Items[J]).FKey, K)
+            else
+              for L := 0 to K.Count - 1 do
+                AddEntries(K.Items[L]);
+          end;
         Inc(I, 2);
         Continue;
       end;
@@ -3390,8 +3509,7 @@ begin
         Fail('XPTY0004', 'a key of a map constructor must be one atomic value, not ' + IntToStr(K.Count) +
           ' items');
       V := Eval(FNodes[Index].Children[I + 1], Context, Position, Size, ContextItem);
-      if not B.Add(K.Items[0], V, False) then
-        Fail('XQDY0137', 'the key "' + LandrixXmlEscapeForMessage(StringOf(K.Items[0]), 60) + '" occurs twice in a map constructor');
+      AddEntry(K.Items[0], V);
       Inc(I, 2);
     end;
     Output := SingleSeq(B.Freeze);
@@ -3460,6 +3578,8 @@ var
 begin
   Output := LandrixXmlXPathEmpty;
   Base := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Xp40 then
+    Base := JValues(Base);
   if Base.Count = 0 then
     Exit;
   Keys := LandrixXmlXPathEmpty;

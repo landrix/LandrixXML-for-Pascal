@@ -821,8 +821,11 @@ end;
 function TDeepComparer.ItemsEqual(const X, Y: TLandrixXmlXPathItem; Plain: Boolean): Boolean;
 var
   R: TLandrixXmlXPathSequence;
+  PX, PY: TLandrixXmlXPathSequences;
   Own: Boolean;
 begin
+  PX := nil;
+  PY := nil;
   Own := not Plain and (FCallback.Count > 0);
   if Own then
   begin
@@ -843,6 +846,24 @@ begin
       Result := False
     else
       Result := NodesEqual(X, Y);
+    Exit;
+  end;
+  if (X.Kind = xikJNode) or (Y.Kind = xikJNode) then
+  begin
+    { the values only; captured ones are the same JNode }
+    Result := X.Kind = Y.Kind;
+    if not Result or (Pointer(ItemJNode(X)) = Pointer(ItemJNode(Y))) and not Own then
+      Exit;
+    Result := not Plain and (ItemJNode(X).Value.Count = ItemJNode(Y).Value.Count);
+    if not Result then
+      Exit;
+    FE.CheckContainer(X);
+    FE.CheckContainer(Y);
+    SetLength(PX, 1);
+    SetLength(PY, 1);
+    PX[0] := ItemJNode(X).Value;
+    PY[0] := ItemJNode(Y).Value;
+    PushPairs(PX, PY, False, nil, nil);
     Exit;
   end;
   if (X.Kind in LandrixXmlXPathFunctionItemKinds) or (Y.Kind in LandrixXmlXPathFunctionItemKinds) then

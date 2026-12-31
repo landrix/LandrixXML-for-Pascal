@@ -3341,6 +3341,197 @@ begin
   Check(InOld(xfnXsDateTimeStamp), 'the last old id is found');
 end;
 
+{ The JNodes (sections 3.2.12, 3.4.2 and 4.1): made by jtree, their types,
+  their value where a JNode is no value of the type needed }
+procedure TestJNodes;
+const
+  Ser = '{ "method": "adaptive" }';
+begin
+  CheckCases([
+    { the key and the value }
+    'array:size(jvalue(jtree([1, 2])))', '2',
+    'count(jkey(jtree([1, 2])))', '0',
+    'count(jvalue(jtree(())))', '0',
+    'string-join(jvalue(jtree((1, 2))), " ")', '1 2',
+    'jvalue(7)', '7',
+    'count((jkey(()), jvalue(())))', '0',
+    '(jtree(5), 6) ! jvalue() => string-join(" ")', '5 6',
+    'jkey(1)', 'error XPTY0004',
+    'jvalue((1, 2))', 'error XPTY0004',
+    { types }
+    'jtree([1]) instance of jnode()', 'true',
+    'jtree([1]) instance of jnode(*)', 'true',
+    'jtree([1]) instance of jnode(())', 'true',
+    'jtree([1]) instance of node()', 'true',
+    'jtree([1]) instance of xnode()', 'false',
+    'jtree([1]) instance of (xnode() | jnode())', 'true',
+    'jtree([1]) instance of item()', 'true',
+    'jtree([1]) instance of array(*)', 'false',
+    'jtree([1]) instance of function(*)', 'false',
+    'jtree(1) instance of xs:anyAtomicType', 'false',
+    '/r instance of jnode()', 'false',
+    '/r instance of node()', 'true',
+    'jtree([1]) instance of jnode("a")', 'false',
+    'jtree([1]) instance of jnode((), array(xs:integer))', 'true',
+    'jtree([1]) instance of jnode(*, array(xs:string))', 'false',
+    'jtree(()) instance of jnode(*, empty-sequence())', 'true',
+    '(jtree(1), jtree(2)) instance of jnode(*, xs:integer)+', 'true',
+    'type-of((jtree(1), 1))', '(jnode()|xs:integer)+',
+    'count(for $j as jnode(a) in () return $j) + count(for $j as jnode(-1.50) in () return $j)', '0',
+    'count(for $j as jnode(#a) in () return $j) + count(for $j as jnode(false()) in () return $j)', '0',
+    '1 instance of jnode(1 + 1)', 'error XPST0003',
+    '1 instance of jnode(a:b)', 'error XPST0003',
+    { subtypes, seen by the invariant parameters of function types }
+    'fn($x as node()) { 1 } instance of fn((jnode() | xnode())) as item()*', 'true',
+    'fn($x as node()) { 1 } instance of fn(xnode()) as item()*', 'false',
+    'fn($x as xnode()) { 1 } instance of fn((document-node() | element() | attribute() | text() | comment() | ' +
+      'processing-instruction() | namespace-node())) as item()*', 'true',
+    'fn() as jnode(a, xs:int) { () } instance of fn() as jnode("a", xs:integer)', 'true',
+    'fn() as jnode(a, xs:int) { () } instance of fn() as jnode()', 'true',
+    'fn() as jnode(1.0) { () } instance of fn() as jnode(1)', 'true',
+    'fn() as jnode() { () } instance of fn() as jnode(a)', 'false',
+    'fn() as jnode() { () } instance of fn() as jnode(*, item()*)', 'true',
+    'fn() as jnode(a, xs:string) { () } instance of fn() as jnode(a, xs:integer)', 'false',
+    'fn() as jnode(()) { () } instance of fn() as node()', 'true',
+    'fn() as jnode(()) { () } instance of fn() as xnode()', 'false',
+    { the value: atomized, converted, called, looked up }
+    'jtree([22]) + 21', '43',
+    'jtree((1, 2)) = 2', 'true',
+    'jtree([1, jtree([2, 3])]) = 3', 'true',
+    'string-join(data(jtree((1, [2, 3]))), " ")', '1 2 3',
+    'data(jtree({}))', 'error FOTY0013',
+    'map:size(jtree({ "a": 1 }))', '1',
+    'array:size(jtree(jtree([1, 2, 3])))', '3',
+    'jtree([5, 6])(2)', '6',
+    'string-join((jtree({ "a": 1 }), jtree({ "a": 2 }))("a"), " ")', '1 2',
+    'jtree({ "a": 7 })?a', '7',
+    'string-join(for member $m in jtree([8, 9]) return $m, " ")', '8 9',
+    'string-join(for key $k value $v in jtree({ "a": 1 }) return ($k, $v), " ")', 'a 1',
+    'name(jtree(/r/a))', 'a',
+    'fn($n as element()) { local-name($n) }(jtree(/r/b))', 'b',
+    'fn($n as jnode()) { count(jvalue($n)) }(jtree((1, 2)))', '2',
+    'fn($n as xs:string) { $n }(jtree(1))', 'error XPTY0004',
+    'fn($s as (xs:string | array(*))) { array:size($s) }(jtree([1, 2]))', '2',
+    '"5" cast as xs:integer + jtree("6") cast as xs:integer', '11',
+    'jtree({}) castable as xs:string', 'false',
+    { fn:string takes the value as it is }
+    'string(jtree("x"))', 'x',
+    'string(jtree(/r/b))', '20',
+    'string(jtree(jtree(5)))', '5',
+    'string(jtree(()))', '',
+    'string(jtree((1, 2)))', 'error XPTY0004',
+    'string(jtree([1]))', 'error FOTY0014',
+    { a JNode is a node: true }
+    'boolean(jtree(false()))', 'true',
+    'if ((jtree(()), 1)) then 1 else 2', '1',
+    { deep-equal looks at the values only }
+    'deep-equal(jtree([1, 2]), jtree([1, 2]))', 'true',
+    'deep-equal(jtree([1, 2]), jtree([1, 3]))', 'false',
+    'deep-equal(jtree(1), 1)', 'false',
+    'count(distinct-values((jtree(1), 1, jtree(2))))', '2',
+    { serialized: the value; by the adaptive method as what it is }
+    'serialize(jtree({ "a": [4, 5] }), ' + Ser + ')', 'jtree({"a":[4,5]})',
+    'serialize([jtree((1, 2)), jtree(())], ' + Ser + ')', '[jtree((1,2)),jtree(())]',
+    'serialize(jtree({ "a": jtree(1) }), { "method": "json" })', '{"a":1}',
+    'serialize(jtree((1, 2)), { "method": "json" })', 'error SERE0023',
+    'serialize((jtree(()), 1), { "method": "json" })', 'error SERE0023',
+    'serialize([jtree(())], { "method": "json" })', '[null]',
+    'serialize((jtree(()), jtree(1)), { "method": "json", "json-lines": true() }) => tokenize("\n") => string-join("|")',
+    'null|1',
+    'serialize(jtree((1, 2)), { "method": "json", "json-lines": true() })', 'error SERE0023',
+    { in a map constructor and the operand of a cast }
+    'serialize({ jtree(({ "a": 1 }, { "b": 2 })), "c": 3 }, { "method": "json" })', '{"a":1,"b":2,"c":3}',
+    'map:size({ jtree(()) })', '0',
+    '{ jtree(1) }', 'error XPTY0004',
+    '{ jtree({ "a": 1 }), "a": 2 }', 'error XQDY0137',
+    'array:size(jtree([1, 2]) cast as array(*))', '2',
+    'jtree({ "a": 1 }) castable as map(*)', 'true',
+    'jtree(1) castable as map(*)', 'false',
+    'jtree(1) castable as array(*)', 'false',
+    'serialize((jtree(1), jtree([2, jtree(3)])))', '1 2 3',
+    'serialize(element #a { jtree((1, 2)), [jtree(3)] })', '<a>1 2 3</a>',
+    'serialize(jtree(["a", "b"]), { "method": "csv" }) => normalize-space()', 'a,b',
+    { not in the functions on nodes yet }
+    'generate-id(jtree(1))', 'error FOER0000',
+    'count(distinct-ordered-nodes((/r, jtree(1))))', 'error FOER0000',
+    'count(transitive-closure(/r, fn($n) { jtree($n) }))', 'error FOER0000']);
+  CheckEqualsStr('error XPST0017', Run('jtree([1])', xppSaxon), 'jtree in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('1 instance of jnode()', xppSaxon), 'jnode() in XPath 3.1');
+end;
+
+{ JNodes many levels deep: made, read and released without recursion }
+procedure TestJNodeDepth;
+begin
+  CheckCases([
+    'fold-left(1 to 100000, 0, fn($j, $i) { jtree($j) }) + 0', '0',
+    'string(fold-left(1 to 100000, 5, fn($j, $i) { jtree($j) }))', '5',
+    'count(fold-left(1 to 100000, (), fn($j, $i) { jtree([$j]) }))', '1',
+    'fold-left(1 to 100000, 0, fn($j, $i) { jtree([$j]) }) + 0', 'error FOER0000']);
+end;
+
+{ JNodes in the result: the public methods }
+procedure TestJNodeResult;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator: TLandrixXmlXPathEvaluator;
+  X: TLandrixXmlXPathExpression;
+  Res, Part: TLandrixXmlXPathResult;
+  Code: TLandrixXmlErrorCode;
+begin
+  X := nil;
+  Evaluator := nil;
+  Context := nil;
+  Res := nil;
+  Part := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<r>x</r>'));
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Context.Profile := xppXPath40;
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    X := TLandrixXmlXPathExpression.Create(U('jtree((1, "b")), jtree(/r), jtree(()), 5'), Context);
+    Res := Evaluator.Evaluate(X, 0);
+    CheckEquals(4, Res.Count, 'the items');
+    Check(Res.Kind[0] = xikJNode, 'the kind');
+    CheckEquals(-1, Res.Node[0], 'no node of a tree');
+    CheckEqualsStr('jnode()', Res.TypeName(0), 'the type name');
+    Check(not (xikJNode in LandrixXmlXPathFunctionItemKinds), 'no function item');
+    Check(Res.AsBoolean, 'the effective boolean value');
+    Part := Res.JNodeKey(0);
+    CheckEquals(0, Part.Count, 'the root has no key');
+    FreeAndNil(Part);
+    Part := Res.JNodeValue(0);
+    CheckEquals(2, Part.Count, 'the value');
+    CheckEqualsStr('b', LandrixXmlUtf8ToString(Part.StringValueUtf8(1)), 'its second item');
+    FreeAndNil(Part);
+    CheckEqualsStr('x', LandrixXmlUtf8ToString(Res.StringValueUtf8(1)), 'the string value of a node');
+    CheckEqualsStr('', LandrixXmlUtf8ToString(Res.StringValueUtf8(2)), 'the string value of an empty one');
+    try
+      Res.StringValueUtf8(0);
+      Fail('the string value of two items');
+    except
+      on E: ELandrixXmlXPathError do
+        CheckEqualsStr('XPTY0004', E.XPathCode, 'the string value of two items');
+    end;
+    Code := xecNone;
+    try
+      Part := Res.JNodeValue(3);
+    except
+      on E: ELandrixXmlError do
+        Code := E.Code;
+    end;
+    Check(Code = xecInvalidArgument, 'an item that is no JNode');
+  finally
+    Part.Free;
+    Res.Free;
+    X.Free;
+    Evaluator.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 procedure Register;
 begin
   RegisterTest('XPath40.FunctionIds', TestFunctionIds);
@@ -3390,6 +3581,9 @@ begin
   RegisterTest('XPath40.MapToElement', TestMapToElement);
   RegisterTest('XPath40.NodeConstructors', TestNodeConstructors);
   RegisterTest('XPath40.UpdateNodes', TestUpdateNodes);
+  RegisterTest('XPath40.JNodes', TestJNodes);
+  RegisterTest('XPath40.JNodeDepth', TestJNodeDepth);
+  RegisterTest('XPath40.JNodeResult', TestJNodeResult);
   RegisterTest('XPath40.Regex', TestRegex40);
   RegisterTest('XPath40.ContainerCasts', TestContainerCasts);
   RegisterTest('XPath40.RecordTypes', TestRecordTypes);

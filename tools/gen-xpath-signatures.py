@@ -475,11 +475,11 @@ def declared_type(element, name):
 
 def plain_type(text):
     """A sequence type of the draft as the library reads it: no names of the
-    parameters of function types, node() for xnode() (there are no others)."""
+    parameters of function types."""
     if text is None:
         return None
     text = re.sub(r"\$[\w-]+ as ", "", " ".join(text.split()))
-    return re.sub(r"\bfn\(", "function(", text).replace("xnode()", "node()")
+    return re.sub(r"\bfn\(", "function(", text)
 
 
 def record_types(root):

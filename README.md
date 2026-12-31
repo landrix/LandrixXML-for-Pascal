@@ -524,7 +524,7 @@ the other forms. The result gives the items by index, from 0: `Kind`,
 `TypeName`, `StringValueUtf8`, `NodeTree` (the tree of a node and its
 index there), `IsNamespaceNode`, `NamespacePrefixUtf8`,
 `NamespaceUriUtf8` and `NamespaceParent`, `MapSize`, `MapKey` and `MapValue`, `ArraySize` and
-`ArrayMember`. A key, value or member is a `TLandrixXmlXPathResult` of
+`ArrayMember`, in XPath 4.0 `JNodeKey` and `JNodeValue`. A key, value or member is a `TLandrixXmlXPathResult` of
 its own, which the caller frees; it stays valid when the result it comes
 from is freed. An index out of range, or a map or array accessor on an
 item of another kind, raises `ELandrixXmlError` (`xecInvalidArgument`);
@@ -709,7 +709,7 @@ named here behaves as in `xppSaxon`.
 | Node constructors | `element #item { attribute #id { 1 }, "text" }`, `element { $name } {}`, `document { ... }`, `text { ... }`, `comment { ... }`, `processing-instruction #t { ... }`, `namespace #p { "urn:p" }` |
 | Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
 
-New functions (98):
+New functions (101):
 
 - **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
   `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
@@ -742,11 +742,19 @@ New functions (98):
   `array:index-of`, `array:sort-by`, `array:sort-with`
 - **Maps:** `map:empty`, `map:entries`, `map:items`, `map:filter`,
   `map:build`
+- **JNodes:** `jtree`, `jkey`, `jvalue`
 
 ### What is missing
 
-- JNodes: a path from a map or an array is XPTY0004, `jnode()` is
-  XPST0003, and `update` of a map or an array is XPTY0004.
+- Most of the JNodes, the nodes of the tree that a map or an array is:
+  there are `jtree`, `jkey`, `jvalue` and the types `jnode(...)` and
+  `xnode()`, but a path from a map or an array is XPTY0004 and one from a
+  JNode XPTY0020 or XPTY0004, `union`, `is`, `<<` and the like take no
+  JNodes (XPTY0004), `update` of a map or an array is XPTY0004, and
+  `generate-id`, `path`, `root`, `has-children`, `siblings`, `innermost`,
+  `outermost`, `distinct-ordered-nodes` and `transitive-closure` raise an
+  error for one, as does the built-in template rule of XSLT 4.0 (except
+  `deep-copy`, `deep-skip`).
 - A node test in braces (XPST0003).
 - As XPST0017 the other new functions, for example `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
   `array:members` and `array:of-members`, and
@@ -2266,8 +2274,8 @@ Maps and arrays (sections 21 and 22):
   `xsl:map-entry` too, and its key is a string if it is untyped.
 - `xsl:array` with a member for each item of `select` or of its content, or
   with `for-each` for each item of that. `xsl:array-member` gives a member
-  of any number of items. Its result is to be a JNode; as there are none
-  yet, it is a map with the key `value`, of use in `xsl:array` only.
+  of any number of items. Its result is to be a JNode; for now it is a
+  map with the key `value`, of use in `xsl:array` only.
 
 Documents and resources (section 20 and the functions of XPath 4.0):
 

@@ -201,7 +201,9 @@ type
     xikError (xs:error, the type no value has) is the type of a cast or a
     sequence type (xs:error? holds for the empty sequence); the list types
     xikNMTOKENS, xikIDREFS and xikENTITIES only label the type of a cast
-    (their values are sequences of items of the member type). }
+    (their values are sequences of items of the member type). xikJNode is
+    a JNode of XPath 4.0 (profile xppXPath40): a node of a tree of maps
+    and arrays, no function item. }
   TLandrixXmlXPathItemKind = (xikNode, xikUntypedAtomic, xikString, xikAnyUri, xikBoolean, xikInteger,
     xikDecimal, xikDouble, xikDate, xikDateTime, xikTime, xikFloat, xikAnyAtomic, xikNone,
     xikNonPositiveInteger, xikNegativeInteger, xikLong, xikInt, xikShort, xikByte, xikNonNegativeInteger,
@@ -209,12 +211,15 @@ type
     xikNormalizedString, xikToken, xikLanguage, xikNMTOKEN, xikName, xikNCName, xikID, xikIDREF, xikENTITY,
     xikDuration, xikYearMonthDuration, xikDayTimeDuration,
     xikGYearMonth, xikGYear, xikGMonthDay, xikGDay, xikGMonth, xikHexBinary, xikBase64Binary, xikQName,
-    xikNumeric, xikFunction, xikMap, xikArray, xikDateTimeStamp, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES);
+    xikNumeric, xikFunction, xikMap, xikArray, xikDateTimeStamp, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES,
+    xikJNode);
 
 const
   { The kinds of the items that are neither nodes nor atomic values: the
     function items, maps and arrays among them. }
   LandrixXmlXPathFunctionItemKinds = [xikFunction, xikMap, xikArray];
+  { The kinds of the items that are no atomic values }
+  LandrixXmlXPathNonAtomicKinds = [xikNode, xikFunction, xikMap, xikArray, xikJNode];
   { Op of an xakConstructor for a namespace node }
   LandrixXmlXPathNamespaceConstructor = 6;
 
@@ -227,9 +232,10 @@ type
     xppXPath40) a choice of item types, (T | U), enum("V"), one
     string (an enumeration of several strings is a choice of these), and
     the record types: record(...), a simple one, the name of a labeled
-    one (fn:dateTime-record) and record(*), every labeled one }
+    one (fn:dateTime-record) and record(*), every labeled one; and
+    jnode(...) }
   TLandrixXmlXPathTypeKind = (xtkAnyItem, xtkNode, xtkAtomic, xtkEmpty, xtkFunction, xtkMap, xtkArray,
-    xtkChoice, xtkEnum, xtkRecord);
+    xtkChoice, xtkEnum, xtkRecord, xtkJNode);
 
   { The parts of a function, map, array, choice or record type: of a
     function the parameter types and the result type last, of a map the
@@ -237,17 +243,23 @@ type
     alternatives (never choices themselves), of a record two for each
     field, its name (as the xtkEnum of that string) and its type; so
     record() has no parts, but Parts is not nil. The name of a labeled
-    record type has Parts nil, like record(*). Immutable once built and
+    record type has Parts nil, like record(*). Of jnode(K) and
+    jnode(K, T) the test of the key and, if there is one, the type T of
+    the value; the test is xtkAnyItem for "*", xtkEmpty for "()", the
+    xtkEnum of a string, else xtkAtomic with AtomicType xikDecimal (any
+    number), xikBoolean or xikQName and the value in LocalName (and
+    NamespaceUri); jnode() has Parts nil. Immutable once built and
     shared by the copies of a sequence type; read them with
     LandrixXmlXPathTypePartCount and LandrixXmlXPathTypePart. }
   ILandrixXmlXPathTypeParts = interface
     function Count: Integer;
     function GetObject: TObject;
   end;
-  { the kind tests: node(), document-node(), element(), attribute(),
-    text(), comment(), processing-instruction(), namespace-node() }
+  { the kind tests: node() (in XPath 4.0 JNodes too), document-node(),
+    element(), attribute(), text(), comment(), processing-instruction(),
+    namespace-node(), and xnode() of XPath 4.0, a node that is no JNode }
   TLandrixXmlXPathKindTest = (xktAnyNode, xktDocument, xktElement, xktAttribute, xktText, xktComment,
-    xktProcessingInstruction, xktNamespace);
+    xktProcessingInstruction, xktNamespace, xktXNode);
   TLandrixXmlXPathSequenceType = record
     Kind: TLandrixXmlXPathTypeKind;
     { xtkAtomic; xikNone stands for xs:NOTATION, the abstract type that
@@ -279,9 +291,9 @@ type
     Occurrence: TLandrixXmlXPathOccurrence;
     { False: no "as", anything goes }
     Declared: Boolean;
-    { xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord: the parts, nil
-      for function(*), map(*), array(*), record(*) and the name of a
-      labeled record type }
+    { xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord, xtkJNode: the
+      parts, nil for function(*), map(*), array(*), record(*), jnode()
+      and the name of a labeled record type }
     Parts: ILandrixXmlXPathTypeParts;
   end;
 
@@ -437,7 +449,7 @@ type
     { elements as maps }
     xfnElementToMapPlan, xfnElementToMap, xfnElementFromMap,
     { a changed copy of a tree }
-    xfnUpdate
+    xfnUpdate, xfnJTree, xfnJKey, xfnJValue
   );
 
   { A parameter of a user function, for keyword arguments (XPath 4.0,
@@ -1304,7 +1316,10 @@ const
     (Name: 'element-to-map-plan'; Xs: False),
     (Name: 'element-to-map'; Xs: False),
     (Name: 'map-to-element'; Xs: False),
-    (Name: 'update'; Xs: False)
+    (Name: 'update'; Xs: False),
+    (Name: 'jtree'; Xs: False),
+    (Name: 'jkey'; Xs: False),
+    (Name: 'jvalue'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -1315,7 +1330,7 @@ const
     'normalizedString', 'token', 'language', 'NMTOKEN', 'Name', 'NCName', 'ID', 'IDREF', 'ENTITY',
     'duration', 'yearMonthDuration', 'dayTimeDuration', 'gYearMonth', 'gYear', 'gMonthDay', 'gDay', 'gMonth',
     'hexBinary', 'base64Binary', 'QName', 'numeric', '', '', '', 'dateTimeStamp', 'error', 'NMTOKENS', 'IDREFS',
-    'ENTITIES');
+    'ENTITIES', '');
   { the types XPath 3.1 with XML Schema 1.1 has (not xppXPath20), and
     those of them no sequence type can name }
   XPath31Types = [xikNumeric, xikDateTimeStamp, xikError, xikNMTOKENS, xikIDREFS, xikENTITIES];
@@ -1405,6 +1420,8 @@ begin
     Result := 'map(*)'
   else if T = xikArray then
     Result := 'array(*)'
+  else if T = xikJNode then
+    Result := 'jnode()'
   else
     Result := 'xs:' + AtomicNames[T];
 end;
@@ -2253,6 +2270,7 @@ type
     procedure ParseChoice(var T: TLandrixXmlXPathSequenceType);
     procedure ParseEnum(var T: TLandrixXmlXPathSequenceType);
     procedure ParseRecord(var T: TLandrixXmlXPathSequenceType);
+    procedure ParseJNodeType(var T: TLandrixXmlXPathSequenceType);
     procedure ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseKindTest(var T: TLandrixXmlXPathSequenceType);
     procedure ParseSchemaTest;
@@ -4265,6 +4283,8 @@ begin
       ParseEnum(T)
     else if (Name = 'record') and (FContext.Profile = xppXPath40) then
       ParseRecord(T)
+    else if (Name = 'jnode') and (FContext.Profile = xppXPath40) then
+      ParseJNodeType(T)
     else
     begin
       T.Kind := xtkNode;
@@ -4418,6 +4438,98 @@ begin
   Expect(')');
 end;
 
+{ jnode(), jnode(K) or jnode(K, T) of XPath 4.0 (section 3.2.12) at the
+  current token (its name; "(" follows): K is "*", "()", a name (a string)
+  or a constant }
+procedure TParser.ParseJNodeType(var T: TLandrixXmlXPathSequenceType);
+var
+  Parts: TTypeParts;
+  Key: TLandrixXmlXPathSequenceType;
+  Negative: Boolean;
+  Number: TLandrixXmlDecimal;
+  D: TLandrixXmlDouble;
+begin
+  T.Kind := xtkJNode;
+  Next;
+  Expect('(');
+  if IsSymbol(')') then
+  begin
+    Next;
+    Exit;
+  end;
+  InitSequenceType(Key);
+  if IsName('*') then
+    Next
+  else if IsSymbol('(') then
+  begin
+    Next;
+    Expect(')');
+    Key.Kind := xtkEmpty;
+  end
+  else if (FToken.Kind = tkName) and ((FToken.Text = 'true') or (FToken.Text = 'false')) and NextIsSymbol('(') then
+  begin
+    Key.Kind := xtkAtomic;
+    Key.AtomicType := xikBoolean;
+    Key.LocalName := FToken.Text;
+    Next;
+    Expect('(');
+    Expect(')');
+  end
+  else if (FToken.Kind = tkString) or (FToken.Kind = tkName) and IsNCName(FToken.Text) then
+  begin
+    Key.Kind := xtkEnum;
+    Key.LocalName := FToken.Text;
+    Next;
+  end
+  else if FToken.Kind = tkQName then
+  begin
+    Key.Kind := xtkAtomic;
+    Key.AtomicType := xikQName;
+    ResolveName(FToken.Text, FToken.Position, ndNone, Key.NamespaceUri, Key.LocalName);
+    Next;
+  end
+  else
+  begin
+    Negative := IsSymbol('-');
+    if Negative then
+      Next;
+    Key.Kind := xtkAtomic;
+    Key.AtomicType := xikDecimal;
+    Number := LandrixXmlDecimalZero;
+    if FToken.Kind = tkDouble then
+    begin
+      D := LandrixXmlDoubleParse(FToken.Text);
+      if LandrixXmlDoubleIsInfinite(D) then
+        Key.LocalName := 'INF'
+      else
+        Number := LandrixXmlDoubleToDecimal(D);
+    end
+    else if not (FToken.Kind in [tkInteger, tkDecimal]) then
+      Error('"*", "()", a name or a constant was expected', FToken.Position)
+    else if not LandrixXmlTryParseDecimal(FToken.Text, Number) then
+      ErrorCode('FOAR0002', 'the numeric literal is out of range', FToken.Position);
+    { the form the evaluator gives a key (KeyForm) }
+    if Key.LocalName = '' then
+      Key.LocalName := LandrixXmlFormatDecimal(Number);
+    if Negative and (Key.LocalName <> '0') then
+      Key.LocalName := '-' + Key.LocalName;
+    Next;
+  end;
+  if IsSymbol(',') or (Key.Kind <> xtkAnyItem) then
+  begin
+    Parts := TTypeParts.Create;
+    { from here the record owns it }
+    T.Parts := Parts;
+    Parts.Add(Key);
+    if IsSymbol(',') then
+    begin
+      Next;
+      Parts.Add(ParseSequenceType);
+    end;
+  end;
+  Expect(')');
+end;
+
 { function(*), function(T, ...) as R, map(*), map(K, V), array(*),
   array(T) at the current token (its name; "(" follows). }
 procedure TParser.ParseCompoundTest(var T: TLandrixXmlXPathSequenceType);
@@ -4511,9 +4623,10 @@ var
 begin
   Name := FToken.Text;
   Position := FToken.Position;
-  { xnode() of XPath 4.0 is node() as long as there are no JNodes }
-  if (Name = 'node') or (Name = 'xnode') and (FContext.Profile = xppXPath40) then
+  if Name = 'node' then
     T.KindTest := xktAnyNode
+  else if (Name = 'xnode') and (FContext.Profile = xppXPath40) then
+    T.KindTest := xktXNode
   else if Name = 'document-node' then
     T.KindTest := xktDocument
   else if Name = 'element' then
@@ -4572,7 +4685,7 @@ begin
       if (FContext.Profile = xppXPath20) and not IsSymbol(')') then
         ErrorCode('XPST0017', 'unknown function namespace-node#1', Position);
   else
-    { node(), text(), comment() }
+    { node(), xnode(), text(), comment() }
   end;
   Expect(')');
 end;
@@ -6819,6 +6932,7 @@ begin
         xktText: Result := 'text()';
         xktComment: Result := 'comment()';
         xktNamespace: Result := 'namespace-node()';
+        xktXNode: Result := 'xnode()';
         xktProcessingInstruction:
           Result := 'processing-instruction(' + LandrixXmlUtf8ToString(T.LocalName) + ')';
       else
@@ -6826,6 +6940,32 @@ begin
       end;
     xtkEnum:
       Result := 'enum(' + Quoted(T.LocalName) + ')';
+    xtkJNode:
+      begin
+        Result := '*';
+        if T.Parts = nil then
+          Result := ''
+        else
+        begin
+          Part := LandrixXmlXPathTypePart(T, 0);
+          case Part.Kind of
+            xtkEmpty: Result := '()';
+            xtkEnum: Result := Quoted(Part.LocalName);
+            xtkAtomic:
+              if Part.AtomicType = xikBoolean then
+                Result := LandrixXmlUtf8ToString(Part.LocalName) + '()'
+              else if Part.AtomicType = xikQName then
+                Result := '#Q{' + LandrixXmlUtf8ToString(Part.NamespaceUri) + '}' + LandrixXmlUtf8ToString(Part.LocalName)
+              else
+                Result := LandrixXmlUtf8ToString(Part.LocalName);
+          else
+            { any key }
+          end;
+          if LandrixXmlXPathTypePartCount(T) > 1 then
+            Result := Result + ', ' + LandrixXmlXPathSequenceTypeName(LandrixXmlXPathTypePart(T, 1));
+        end;
+        Result := 'jnode(' + Result + ')';
+      end;
     xtkRecord:
       if (T.Parts = nil) and (T.LocalName <> '') then
         Result := NameText

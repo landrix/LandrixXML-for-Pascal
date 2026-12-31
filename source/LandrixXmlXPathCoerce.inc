@@ -676,7 +676,7 @@ var
   I: Integer;
 begin
   { an atomic item only }
-  if (Item.Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds) and LandrixXmlXPathTypeIsAtomic(T) then
+  if (Item.Kind in LandrixXmlXPathNonAtomicKinds) and LandrixXmlXPathTypeIsAtomic(T) then
   begin
     S := Atomize(SingleSeq(Item));
     for I := 0 to S.Count - 1 do
@@ -688,6 +688,11 @@ begin
   if SequenceMatches(SingleSeq(Item), ItemType) then
   begin
     LandrixXmlXPathAppend(Output, Item);
+    Exit;
+  end;
+  if (Item.Kind = xikJNode) and (T.Kind <> xtkChoice) then
+  begin
+    CoerceJNode(Item, T, Name, Output);
     Exit;
   end;
   case T.Kind of
@@ -949,14 +954,17 @@ begin
   begin
     { nodes and atomic values can always be atomized }
     I := 0;
-    while (I < S.Count) and not (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) do
+    while (I < S.Count) and not (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds + [xikJNode]) do
       Inc(I);
     if not OnlyTest or (I = S.Count) then
       Exit;
   end;
   T := FNodes[Index].SequenceType;
   try
-    if not (T.Kind in [xtkArray, xtkMap, xtkRecord]) then
+    { an array, a map: coerced first, which only changes JNodes }
+    if T.Kind in [xtkArray, xtkMap, xtkRecord] then
+      S := JValues(S)
+    else
       S := Atomize(S);
     if not Result then
       Exit;

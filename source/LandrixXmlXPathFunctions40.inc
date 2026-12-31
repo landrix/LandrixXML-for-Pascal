@@ -296,7 +296,7 @@ end;
 function TLandrixXmlXPathEvaluator.SequencesEqual40(const A, B: TLandrixXmlXPathSequence; Folds: Boolean;
   var DeepEqual: TLandrixXmlXPathItem): Boolean;
 const
-  Others = [xikNode] + LandrixXmlXPathFunctionItemKinds;
+  Others = LandrixXmlXPathNonAtomicKinds;
 var
   I: Integer;
   Atomic: Boolean;
@@ -921,6 +921,7 @@ begin
   begin
     if Found.Count > 0 then
       Found := CallFunctionItem(Step.Items[0], [Found]);
+    NeedXNodes(Found, 'transitive-closure');
     for J := 0 to Found.Count - 1 do
       if Table[SlotOf(Found.Items[J].Node)] = 0 then
       begin
@@ -1216,18 +1217,25 @@ begin
       Output := OperatorFunction40(Args[0].Items[0].Text);
     xfnDistinctOrderedNodes:
       begin
+        NeedXNodes(Args[0], 'distinct-ordered-nodes');
         { a copy: the array may be shared }
         Args[0].Items := Copy(Args[0].Items, 0, Args[0].Count);
         SortNodes(Args[0]);
         Output := Args[0];
       end;
     xfnSiblings:
-      if Args[0].Count = 0 then
-        Output := LandrixXmlXPathEmpty
-      else
-        Output := SiblingsOf(Args[0].Items[0].Node);
+      begin
+        NeedXNodes(Args[0], 'siblings');
+        if Args[0].Count = 0 then
+          Output := LandrixXmlXPathEmpty
+        else
+          Output := SiblingsOf(Args[0].Items[0].Node);
+      end;
     xfnTransitiveClosure:
-      Output := ReachableNodes(Args[0], Args[1]);
+      begin
+        NeedXNodes(Args[0], 'transitive-closure');
+        Output := ReachableNodes(Args[0], Args[1]);
+      end;
     xfnMapEmpty .. xfnMapFilter:
       Output := CallMapFunction40(Id, Args);
     xfnMapBuild:
@@ -1243,7 +1251,10 @@ begin
     xfnTypeOf .. xfnFunctionAnnotations:
       Output := CallTypeFunction40(Id, Args);
     xfnGenerateId:
-      Output := LandrixXmlXPathStringItem(GenerateId40(Args[0]));
+      begin
+        NeedXNodes(Args[0], 'generate-id');
+        Output := LandrixXmlXPathStringItem(GenerateId40(Args[0]));
+      end;
     xfnUnparsedBinary:
       Output := UnparsedBinary40(Args[0], LandrixXmlXPathFunctionName(Id) + '()');
     xfnDecodeFromUri .. xfnHash:
@@ -1256,6 +1267,8 @@ begin
       Output := CallElementMapFunction40(Id, Args);
     xfnUpdate:
       Output := CallUpdate40(Args);
+    xfnJTree .. xfnJValue:
+      Output := CallJNodeFunction40(Id, Args);
   else
     Output := CallValueFunction40(Id, Args);
   end;

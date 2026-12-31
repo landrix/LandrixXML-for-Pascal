@@ -43,7 +43,7 @@ begin
   Result := False;
   if S.Count = 0 then
     Exit;
-  if S.Items[0].Kind = xikNode then
+  if S.Items[0].Kind in [xikNode, xikJNode] then
   begin
     Result := True;
     Exit;

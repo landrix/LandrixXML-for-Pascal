@@ -4735,10 +4735,10 @@ begin
     Exit;
   Result := False;
   for I := 0 to A.Value.Count - 1 do
-    if A.Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+    if A.Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds + [xikJNode] then
       Exit;
   for I := 0 to B.Value.Count - 1 do
-    if B.Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds then
+    if B.Value.Items[I].Kind in LandrixXmlXPathFunctionItemKinds + [xikJNode] then
       Exit;
   StartUseWhen;
   X := nil;
@@ -4987,6 +4987,8 @@ begin
             Result := LandrixXmlXPathStringItem('');
             Exit;
           end;
+          if V.Items[0].Kind = xikJNode then
+            raise ELandrixXmlXPathError.CreateXPath('FOER0000', 'generate-id(): JNodes are not supported here yet');
           I := V.Items[0].Node;
         end
         else if (I < 0) and (Focus.Item.Count = 0) then
@@ -9552,7 +9554,7 @@ begin
     Exit;
   V := TStaticVar(FStaticInForce.Objects[I]);
   for J := 0 to V.Value.Count - 1 do
-    if (V.Value.Items[J].Kind = xikNode) or (V.Value.Items[J].Kind in LandrixXmlXPathFunctionItemKinds) then
+    if V.Value.Items[J].Kind in LandrixXmlXPathNonAtomicKinds then
       Exit;
   G.StaticItems := V.Value;
   G.HasStaticItems := True;

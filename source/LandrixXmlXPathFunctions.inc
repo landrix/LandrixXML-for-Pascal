@@ -3194,6 +3194,26 @@ var
         Put('map');
       BufChar(Output, '{');
     end
+    else if Item.Kind = xikJNode then
+    begin
+      { jtree(V), or jnode(K:V) with the key K: a frame whose one value is
+        being read }
+      Frames[Top].Seq := ItemJNode(Item).Value;
+      Frames[Top].Count := 0;
+      if ItemJNode(Item).FKey.Kind = xikNone then
+        Put('jtree(')
+      else
+      begin
+        Put('jnode(');
+        PutAtomic(ItemJNode(Item).FKey);
+        BufChar(Output, ':');
+      end;
+      Frames[Top].SeqIndex := 0;
+      Frames[Top].InSeq := True;
+      Frames[Top].Paren := Frames[Top].Seq.Count <> 1;
+      if Frames[Top].Paren then
+        BufChar(Output, '(');
+    end
     else
     begin
       Frames[Top].Arr := ItemArray(Item);
@@ -3202,10 +3222,10 @@ var
     end;
   end;
 
-  { one item; a map or array is opened (its content follows) }
+  { one item; a map, array or JNode is opened (its content follows) }
   procedure PutItem(const Item: TLandrixXmlXPathItem);
   begin
-    if (Item.Kind = xikMap) or (Item.Kind = xikArray) then
+    if Item.Kind in [xikMap, xikArray, xikJNode] then
       Open(Item)
     else if Item.Kind = xikFunction then
       PutFunction(Item)
@@ -3248,6 +3268,8 @@ var
         { the end of the innermost map or array }
         if Frames[Top].IsMap then
           BufChar(Output, '}')
+        else if Frames[Top].Holder.Kind = xikJNode then
+          BufChar(Output, ')')
         else
           BufChar(Output, ']');
         Frames[Top].Keys := nil;
@@ -3444,7 +3466,7 @@ begin
       try
         if Method = 'csv' then
         begin
-          Result := SerializeCsv40(Values, Props);
+          Result := SerializeCsv40(JValues(Values), Props);
           Exit;
         end;
         if Xp40 and (Props.Value('json-lines', 'no') = 'yes') then
@@ -3471,7 +3493,7 @@ begin
     end;
     HasSeparator := Props.Has('item-separator');
     Separator := Props.Value('item-separator', '');
-    Items := FlattenArrays(Values);
+    Items := LandrixXmlXPathFlattenArrays(Self, Values);
     try
       Tree := TLandrixXmlXPathTree.Create;
       Tree.BeginBuild(True);
@@ -3531,7 +3553,7 @@ begin
       Result := SerializeAdaptive(Values, Props, False)
     else if Method = 'csv' then
     begin
-      Result := SerializeCsv40(Values, Props);
+      Result := SerializeCsv40(JValues(Values), Props);
       Exit;
     end
     else if Props.Rules40 and (Props.Value('json-lines', 'no') = 'yes') then

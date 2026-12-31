@@ -21,7 +21,7 @@
   catalog of the 4.0 draft (see LandrixXmlXPathSignatures40.inc). }
 
 const
-  SignatureCount = 434;
+  SignatureCount = 437;
   Signatures: array[0..SignatureCount - 1] of TSignatureRow = (
     (Id: xfnNot; Profiles: [xppXPath20, xppSaxon, xppXPath40]; Arity: 1; Variadic: False; FirstParam: 0;
       ResultType: 'xs:boolean'; Properties: []),
@@ -896,10 +896,16 @@ const
     (Id: xfnElementFromMap; Profiles: [xppXPath40]; Arity: 2; Variadic: False; FirstParam: 633;
       ResultType: 'element()?'; Properties: [xfpNondeterministic, xfpContextDependent]),
     (Id: xfnUpdate; Profiles: [xppXPath40]; Arity: 3; Variadic: False; FirstParam: 635;
-      ResultType: '(node() | map(*) | array(*))'; Properties: [xfpNondeterministic])
+      ResultType: '(node() | map(*) | array(*))'; Properties: [xfpNondeterministic]),
+    (Id: xfnJTree; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 638;
+      ResultType: 'jnode(())'; Properties: [xfpNondeterministic]),
+    (Id: xfnJKey; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 639;
+      ResultType: 'xs:anyAtomicType?'; Properties: []),
+    (Id: xfnJValue; Profiles: [xppXPath40]; Arity: 1; Variadic: False; FirstParam: 640;
+      ResultType: 'item()*'; Properties: [])
   );
 
-  SignatureParamCount = 638;
+  SignatureParamCount = 641;
   SignatureParams: array[0..SignatureParamCount - 1] of TSignatureParamRow = (
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'arg'; SequenceType: 'item()*'; ContextDefault: False),
@@ -1517,7 +1523,7 @@ const
     (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
     (Name: 'label'; SequenceType: 'xs:string?'; ContextDefault: False),
     (Name: 'element'; SequenceType: 'element()'; ContextDefault: False),
-    (Name: 'node'; SequenceType: 'node()?'; ContextDefault: True),
+    (Name: 'node'; SequenceType: 'xnode()?'; ContextDefault: True),
     (Name: 'function'; SequenceType: 'function(*)'; ContextDefault: False),
     (Name: 'array'; SequenceType: 'array(*)'; ContextDefault: False),
     (Name: 'keys'; SequenceType: 'fn:array-sort-key-record*'; ContextDefault: False),
@@ -1551,7 +1557,10 @@ const
     (Name: 'select'; SequenceType: 'function(node()) as node()*'; ContextDefault: False),
     (Name: 'actions';
       SequenceType: 'map(enum(''delete'', ''replace'', ''replace-value'', ''rename'', ''insert-before'', ''insert-after''), item()*)';
-      ContextDefault: False)
+      ContextDefault: False),
+    (Name: 'input'; SequenceType: 'item()*'; ContextDefault: False),
+    (Name: 'input'; SequenceType: 'jnode()?'; ContextDefault: True),
+    (Name: 'input'; SequenceType: 'item()?'; ContextDefault: True)
   );
 
   SignatureFirst: array[TLandrixXmlXPathFunctionId] of Integer = (
@@ -1572,5 +1581,5 @@ const
     373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391,
     392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410,
     411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429,
-    430, 431, 432, 433
+    430, 431, 432, 433, 434, 435, 436
   );

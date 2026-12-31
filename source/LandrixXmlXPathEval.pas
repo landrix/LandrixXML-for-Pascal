@@ -353,6 +353,7 @@ type
     function NamespaceEntry(Index: Integer): Integer;
     procedure ReadEntries(Index, Entry: Integer);
     function Part(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathResult;
+    function JNodeString(Index: Integer): TLandrixXmlUtf8;
     function GetCount: Integer;
     function GetKind(Index: Integer): TLandrixXmlXPathItemKind;
     function GetNode(Index: Integer): Integer;
@@ -396,15 +397,26 @@ type
     function MapValue(Index, Entry: Integer): TLandrixXmlXPathResult;
     function ArraySize(Index: Integer): Integer;
     function ArrayMember(Index, Member: Integer): TLandrixXmlXPathResult;
-    { the string value of the item (fn:string); a function item, map or
-      array (Kind xikFunction, xikMap, xikArray; not in xppXPath20) has
-      none: FOTY0014 }
+    { The key and the value of a JNode (Kind xikJNode, only in xppXPath40),
+      a node in a tree of maps and arrays: the key of a map entry or the
+      position (from 1) of an array member, one atomic value, no item for
+      a JNode without a key (the root of a tree); the value is any
+      sequence. An item of another kind raises ELandrixXmlError
+      (xecInvalidArgument), a JNode of another evaluator, or with nodes
+      or functions of a dynamic context the evaluator no longer had,
+      FOER0000. }
+    function JNodeKey(Index: Integer): TLandrixXmlXPathResult;
+    function JNodeValue(Index: Integer): TLandrixXmlXPathResult;
+    { the string value of the item (fn:string), of a JNode that of its
+      value (empty if that is empty, XPTY0004 if it has several items); a
+      function item, map or array (Kind xikFunction, xikMap, xikArray; not
+      in xppXPath20) has none: FOTY0014 }
     function StringValueUtf8(Index: Integer): TLandrixXmlUtf8;
     { the XPath type name: xs:string, xs:decimal, ...; node() for nodes,
-      function(*) for function items, map(*), array(*) }
+      function(*) for function items, map(*), array(*), jnode() }
     function TypeName(Index: Integer): string;
     { the effective boolean value of the whole result (FORG0006 for a
-      function item, unless a node comes first) }
+      function item, unless a node or JNode comes first) }
     function AsBoolean: Boolean;
   end;
 
@@ -465,6 +477,8 @@ type
     FNamespaceSlots: TLandrixXmlXPathIntArray;
     { see HeldNodes }
     FHeldNodes: Int64;
+    { the trees fn:jtree has made }
+    FJTreeCount: Int64;
     { AddTextResource: the URIs, bytes and encodings (the first
       FTextCount entries, one per URI; the arrays grow by doubling) and
       their index by URI (open addressing: entry + 1, 0 for a free slot;
@@ -1008,6 +1022,17 @@ type
     procedure EvalConstructor(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function CallUpdate40(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+    { LandrixXmlXPathJNodes.inc }
+    function JTree(const Value: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
+    function JValues(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function JNodeMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    function JNodeString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+    procedure AtomizeJNode(const Item: TLandrixXmlXPathItem; var Output: TLandrixXmlXPathSequence);
+    procedure CoerceJNode(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
+      const Name: string; var Output: TLandrixXmlXPathSequence);
+    procedure NeedXNodes(const S: TLandrixXmlXPathSequence; const Name: string);
+    function CallJNodeFunction40(Id: TLandrixXmlXPathFunctionId;
+      const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
       const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure EvalInlineFunction(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -2757,7 +2782,7 @@ begin
   LocalNode := Owner - Base;
 end;
 
-{ the item Index is a map or array (AKind) that can be read }
+{ the item Index is a map, array or JNode (AKind) that can be read }
 procedure TLandrixXmlXPathResult.CheckContainer(Index: Integer; AKind: TLandrixXmlXPathItemKind);
 begin
   CheckIndex(Index);
@@ -2834,6 +2859,47 @@ begin
   Result := Part(ItemArray(FItems.Items[Index]).Get(Member));
 end;
 
+function TLandrixXmlXPathResult.JNodeKey(Index: Integer): TLandrixXmlXPathResult;
+begin
+  CheckContainer(Index, xikJNode);
+  if ItemJNode(FItems.Items[Index]).FKey.Kind = xikNone then
+    Result := Part(LandrixXmlXPathEmpty)
+  else
+    Result := Part(SingleSeq(ItemJNode(FItems.Items[Index]).FKey));
+end;
+
+function TLandrixXmlXPathResult.JNodeValue(Index: Integer): TLandrixXmlXPathResult;
+begin
+  CheckContainer(Index, xikJNode);
+  Result := Part(ItemJNode(FItems.Items[Index]).Value);
+end;
+
+{ the string value of the JNode Index: that of its value }
+function TLandrixXmlXPathResult.JNodeString(Index: Integer): TLandrixXmlUtf8;
+var
+  V: TLandrixXmlXPathResult;
+  Item: TLandrixXmlXPathItem;
+begin
+  CheckContainer(Index, xikJNode);
+  Item := FItems.Items[Index];
+  { a JNode whose value is one JNode }
+  while (Item.Kind = xikJNode) and (ItemJNode(Item).Value.Count = 1) do
+    Item := ItemJNode(Item).Value.Items[0];
+  Result := '';
+  if Item.Kind = xikJNode then
+  begin
+    if ItemJNode(Item).Value.Count > 0 then
+      FailJNodeString(ItemJNode(Item).Value.Count);
+    Exit;
+  end;
+  V := Part(SingleSeq(Item));
+  try
+    Result := V.StringValueUtf8(0);
+  finally
+    V.Free;
+  end;
+end;
+
 function TLandrixXmlXPathResult.StringValueUtf8(Index: Integer): TLandrixXmlUtf8;
 var
   T: TLandrixXmlXPathTree;
@@ -2844,6 +2910,8 @@ begin
     Result := T.StringValueUtf8(Local)
   else if IsNamespaceNode(Index) then
     Result := NamespaceUriUtf8(Index)
+  else if FItems.Items[Index].Kind = xikJNode then
+    Result := JNodeString(Index)
   else
     Result := AtomicString(FItems.Items[Index]);
 end;
@@ -3670,7 +3738,7 @@ var
   I: Integer;
 begin
   for I := 0 to S.Count - 1 do
-    if (S.Items[I].Kind = xikNode) or (S.Items[I].Kind in LandrixXmlXPathFunctionItemKinds) then
+    if S.Items[I].Kind in LandrixXmlXPathNonAtomicKinds then
     begin
       Inc(FHeldNodes);
       Exit;
@@ -3889,15 +3957,16 @@ var
   Base, I, Child, Elements: Integer;
   K: TLandrixXmlXPathNodeKind;
 begin
-  if T.Kind = xtkChoice then
+  if T.Kind <> xtkNode then
   begin
-    Result := UnionMatches(Node, T);
+    { a choice, or jnode(...), which no XNode matches }
+    Result := (T.Kind = xtkChoice) and UnionMatches(Node, T);
     Exit;
   end;
   if Node >= LandrixXmlXPathNamespaceBase then
   begin
     { the name of a namespace node is its prefix, in no namespace }
-    Result := (T.KindTest = xktAnyNode) or (T.KindTest = xktNamespace) and ((T.LocalName = '') or
+    Result := (T.KindTest in [xktAnyNode, xktXNode]) or (T.KindTest = xktNamespace) and ((T.LocalName = '') or
       ((T.LocalName = '*') or (NamespacePrefix(Node) = T.LocalName)) and
       ((T.NamespaceUri = '') or (T.NamespaceUri = '*')));
     Exit;
@@ -3906,7 +3975,7 @@ begin
   I := Node - Base;
   K := Tree.Kind[I];
   case T.KindTest of
-    xktAnyNode: Result := True;
+    xktAnyNode, xktXNode: Result := True;
     xktNamespace: Result := False;
     xktElement: Result := (K = xnkElement) and NameAndTypeMatch(Tree, I, T, True);
     xktAttribute: Result := (K = xnkAttribute) and NameAndTypeMatch(Tree, I, T, False);
@@ -4108,6 +4177,8 @@ function NodeTestSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
 begin
   if B.KindTest = xktAnyNode then
     Result := True
+  else if B.KindTest = xktXNode then
+    Result := A.KindTest <> xktAnyNode
   else if A.KindTest <> B.KindTest then
     Result := False
   else
@@ -4147,6 +4218,32 @@ begin
       SequenceSubtype(LandrixXmlXPathTypePart(A, I), LandrixXmlXPathTypePart(B, I)));
     Inc(I);
   end;
+end;
+
+{ jnode(...) A within jnode(...) B (XPath 4.0 section 3.3.2.5.5) }
+function JNodeSubtype(const A, B: TLandrixXmlXPathSequenceType): Boolean;
+var
+  KeyA, KeyB: TLandrixXmlXPathSequenceType;
+begin
+  Result := True;
+  if B.Parts = nil then
+    Exit;
+  KeyB := LandrixXmlXPathTypePart(B, 0);
+  if KeyB.Kind <> xtkAnyItem then
+  begin
+    Result := A.Parts <> nil;
+    if not Result then
+      Exit;
+    KeyA := LandrixXmlXPathTypePart(A, 0);
+    Result := (KeyA.Kind = KeyB.Kind) and (KeyA.AtomicType = KeyB.AtomicType) and
+      (KeyA.NamespaceUri = KeyB.NamespaceUri) and (KeyA.LocalName = KeyB.LocalName);
+  end;
+  if not Result or (LandrixXmlXPathTypePartCount(B) < 2) then
+    Exit;
+  if LandrixXmlXPathTypePartCount(A) < 2 then
+    Result := SequenceSubtype(AnySequenceType, LandrixXmlXPathTypePart(B, 1))
+  else
+    Result := SequenceSubtype(LandrixXmlXPathTypePart(A, 1), LandrixXmlXPathTypePart(B, 1));
 end;
 
 { the atomic type Kind, exactly one }
@@ -4263,6 +4360,7 @@ var
   I: Integer;
   K: TLandrixXmlXPathItemKind;
   Part: TLandrixXmlXPathSequenceType;
+  Test: TLandrixXmlXPathKindTest;
 begin
   Result := False;
   if A.Kind = xtkChoice then
@@ -4301,6 +4399,29 @@ begin
     Result := ChoiceSubtype(Part, B);
     Part.Kind := xtkFunction;
     Result := Result and ChoiceSubtype(Part, B) and ChoiceSubtype(SingleAtomicType(xikAnyAtomic), B);
+  end
+  { node(): xnode() and jnode() }
+  else if (A.Kind = xtkNode) and (A.KindTest = xktAnyNode) then
+  begin
+    Part := A;
+    Part.KindTest := xktXNode;
+    Result := ChoiceSubtype(Part, B);
+    Part := AnySequenceType;
+    Part.Occurrence := xocOne;
+    Part.Kind := xtkJNode;
+    Result := Result and ChoiceSubtype(Part, B);
+  end
+  { xnode(): each kind of node }
+  else if (A.Kind = xtkNode) and (A.KindTest = xktXNode) then
+  begin
+    Result := True;
+    Part := A;
+    for Test := xktDocument to xktNamespace do
+      if Result then
+      begin
+        Part.KindTest := Test;
+        Result := ChoiceSubtype(Part, B);
+      end;
   end
   else if (A.Kind = xtkAtomic) and (A.AtomicType in [xikAnyAtomic, xikNumeric]) then
   begin
@@ -4401,6 +4522,8 @@ begin
     Result := RecordSubtype(A, B)
   else if A.Kind = xtkAnyItem then
     { item() is within no other item type }
+  else if A.Kind = xtkJNode then
+    Result := (B.Kind = xtkNode) and (B.KindTest = xktAnyNode) or (B.Kind = xtkJNode) and JNodeSubtype(A, B)
   else if A.Kind in [xtkMap, xtkArray] then
     Result := ContainerTestSubtype(A, B)
   else if B.Kind in [xtkMap, xtkArray] then
@@ -5043,7 +5166,8 @@ begin
     Result := S.Count = 0;
     Exit;
   end;
-  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord]) then
+  if (S.Count > 1) and (FMatchLevel = 0) and (T.Kind in [xtkFunction, xtkMap, xtkArray, xtkChoice, xtkRecord,
+    xtkJNode]) then
   begin
     { the items one match: a map or array that several items share is
       read once }
@@ -5069,8 +5193,11 @@ begin
   while Result and (I < S.Count) do
   begin
     case T.Kind of
-      xtkNode: Result := (S.Items[I].Kind = xikNode) and NodeMatches(S.Items[I].Node, T);
-      xtkAtomic: Result := not (S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds) and
+      { node() is a JNode as well }
+      xtkNode: Result := (S.Items[I].Kind = xikNode) and NodeMatches(S.Items[I].Node, T) or
+        (S.Items[I].Kind = xikJNode) and (T.KindTest = xktAnyNode);
+      xtkJNode: Result := (S.Items[I].Kind = xikJNode) and JNodeMatches(S.Items[I], T);
+      xtkAtomic: Result := not (S.Items[I].Kind in LandrixXmlXPathNonAtomicKinds) and
         AtomicKindMatches(S.Items[I].Kind, T.AtomicType);
       xtkFunction: Result := FunctionItemMatches(Self, S.Items[I], T);
       xtkMap, xtkArray: Result := ContainerMatches(Self, S.Items[I], T);
@@ -5603,8 +5730,8 @@ function TLandrixXmlXPathEvaluator.Operand10(const S: TLandrixXmlXPathSequence):
 begin
   if S.Count = 0 then
     Result := DoubleItem(LandrixXmlDoubleNaN)
-  else if S.Items[0].Kind = xikArray then
-    { an array: its one value as a number (NaN for none, XPTY0004 for
+  else if S.Items[0].Kind in [xikArray, xikJNode] then
+    { an array or JNode: its one value as a number (NaN for none, XPTY0004 for
       more than one) }
     Result := Number10(SingleSeq(S.Items[0]))
   else
@@ -5783,7 +5910,12 @@ var
   Base: Integer;
 begin
   if Item.Kind <> xikNode then
-    Result := AtomicString(Item)
+  begin
+    if Item.Kind = xikJNode then
+      Result := JNodeString(Item)
+    else
+      Result := AtomicString(Item);
+  end
   else if Item.Node >= LandrixXmlXPathNamespaceBase then
     Result := NamespaceUri(Item.Node)
   else
@@ -5804,6 +5936,8 @@ begin
     Fail('FOTY0013', 'a map cannot be atomized')
   else if Item.Kind in LandrixXmlXPathFunctionItemKinds then
     Fail('FOTY0013', 'a function item cannot be atomized')
+  else if Item.Kind = xikJNode then
+    AtomizeJNode(Item, Output)
   else if (Item.Kind = xikNode) and (Item.Node >= LandrixXmlXPathNamespaceBase) then
     LandrixXmlXPathAppend(Output, StringItem(xikString, NamespaceUri(Item.Node)))
   else if Item.Kind = xikNode then
@@ -5839,7 +5973,7 @@ var
 begin
   HasNode := False;
   for I := 0 to S.Count - 1 do
-    if S.Items[I].Kind in [xikNode] + LandrixXmlXPathFunctionItemKinds then
+    if S.Items[I].Kind in LandrixXmlXPathNonAtomicKinds then
     begin
       HasNode := True;
       Break;
@@ -6011,7 +6145,7 @@ var
   A: TLandrixXmlXPathSequence;
   I: Integer;
 begin
-  if Item.Kind = xikArray then
+  if Item.Kind in [xikArray, xikJNode] then
   begin
     A := Atomize(SingleSeq(Item));
     Result := '';
@@ -9711,7 +9845,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnUpdate:
+    xfnIdentity .. xfnJValue:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -10209,6 +10343,9 @@ begin
   Number := 0;
   Collected := LandrixXmlXPathEmpty;
   Input := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  { arrays and maps are needed: a JNode stands for its value }
+  if Op > 0 then
+    Input := JValues(Input);
   try
     for I := 0 to Input.Count - 1 do
       if Op = 0 then
@@ -11174,6 +11311,8 @@ var
   I: Integer;
 begin
   Callee := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
+  if Xp40 then
+    Callee := JValues(Callee);
   if Xp40 and (Callee.Count <> 1) then
   begin
     CallFunctions(Index, Callee, Context, Position, Size, ContextItem, Output);
@@ -11971,6 +12110,8 @@ end;
 
 {$I LandrixXmlXPathFunctions40h.inc}
 
+{$I LandrixXmlXPathJNodes.inc}
+
 function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
 begin
   Result := StrippedTree40(Source);
@@ -11993,6 +12134,9 @@ function LandrixXmlXPathFlattenArrays(Evaluator: TLandrixXmlXPathEvaluator;
   const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
 begin
   Result := Evaluator.FlattenArrays(S);
+  { the values of JNodes, which may be arrays again }
+  while HasJNode(Result) do
+    Result := Evaluator.FlattenArrays(Evaluator.JValues(Result));
 end;
 
 procedure LandrixXmlXPathMapEntries(Evaluator: TLandrixXmlXPathEvaluator; const Map: TLandrixXmlXPathItem;
