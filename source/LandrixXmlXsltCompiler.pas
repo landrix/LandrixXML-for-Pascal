@@ -10451,7 +10451,9 @@ begin
         if (N.Axis = xaxChild) and ((N.NodeTest = xntDocumentNode) or (N.NodeTest = xntKindTest) and
           (N.SequenceType.KindTest = xktDocument)) and (Copy(X.Text, N.Position, 5) <> 'child') then
           X.NodeArray[Index].Axis := xaxSelf;
-        Result := N.Axis in [xaxChild, xaxAttribute, xaxNamespace, xaxSelf, xaxDescendant, xaxDescendantOrSelf];
+        Result := (N.NodeTest <> xntDynamic) and
+          not ((N.NodeTest = xntKindTest) and (N.SequenceType.Kind = xtkJNode)) and
+          (N.Axis in [xaxChild, xaxAttribute, xaxNamespace, xaxSelf, xaxDescendant, xaxDescendantOrSelf]);
       end;
     xakPath:
       begin

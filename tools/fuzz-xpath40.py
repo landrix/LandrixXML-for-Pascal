@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fuzzer for the experimental XPath 4.0 profile (xppXPath40).
 
-There is no second implementation of the draft to compare with, so the two
-parts check different things:
+There is no second implementation of the draft to compare with, so the
+three parts check different things:
 
   regex   random regular expressions in the syntax of XPath 4.0 (lookahead,
           lookbehind, named groups, back-references, word boundaries,
@@ -22,9 +22,14 @@ parts check different things:
           finding is a crash, an exception that is no XPath error, a
           syntax error (the generator writes valid syntax only), an
           expression that does not end and a memory leak.
+  jnode   random maps and arrays with random paths into them (every axis
+          for JNodes, node tests, selectors, predicates, union, intersect
+          and except), evaluated a second time here on a plain tree, by the
+          definitions of the axes in the draft (section 4.7.4); the JNodes
+          must be the same ones in the same order.
 
   python tools/fuzz-xpath40.py --exe build/fpc322-win64/LandrixXmlQt3.exe
-      [--count 20000] [--seeds 1,2] [--only regex|expr] [--coverage]
+      [--count 20000] [--seeds 1,2] [--only regex|expr|jnode] [--coverage]
 
 Build the helper first (./tools/build.ps1 fpc322-win64 -Program
 tests/LandrixXmlQt3.dpr -NoRun -Define LANDRIXXML_CHECK_SIGNATURES: a result
@@ -790,6 +795,200 @@ def expr_case(rnd):
     return g.gen(rnd.choice(["num", "int", "str", "bool", "seq", "nodes", "map", "array"]), depth), None
 
 
+# --- JNodes ----------------------------------------------------------------------
+
+class JNode:
+    """A node of the tree of a map or an array. A key is an int or a text,
+    with "#" in front for an xs:QName. A value is a list of items:
+    an int, or (key, value) pairs in a list for a map, or a tuple of values
+    for an array."""
+
+    def __init__(self, value, parent=None, key=None, edge=()):
+        self.value, self.parent, self.key = value, parent, key
+        # the place in document order; the item axis is before the children
+        self.order = (parent.order if parent else ()) + edge
+        self.kids = self.only = None
+
+    def children(self):
+        if self.kids is None:
+            v = self.value
+            if len(v) > 1:
+                pairs = [(i + 1, [x]) for i, x in enumerate(v)]
+            elif not v or isinstance(v[0], int):
+                pairs = []
+            elif isinstance(v[0], tuple):
+                pairs = [(i + 1, x) for i, x in enumerate(v[0])]
+            else:
+                pairs = v[0]
+            self.kids = [JNode(x, self, k, ((1, i),)) for i, (k, x) in enumerate(pairs)]
+        return self.kids
+
+    def items(self):
+        if len(self.value) != 1:
+            return self.children()
+        if self.only is None:
+            self.only = JNode(self.value, self, 1, ((0, 0),))
+        return [self.only]
+
+    def descendants(self):
+        for c in self.children():
+            yield c
+            yield from c.descendants()
+
+    def ancestors(self):
+        n = self.parent
+        while n:
+            yield n
+            n = n.parent
+
+    def axis(self, name):
+        """The nodes on the axis, the nearest first."""
+        if name.endswith("-or-self"):
+            return [self] + self.axis(name[:-8])
+        if name == "self":
+            return [self]
+        if name == "child":
+            return self.children()
+        if name == "item":
+            return self.items()
+        if name == "descendant":
+            return list(self.descendants())
+        above = list(self.ancestors())
+        if name == "parent":
+            return above[:1]
+        if name == "ancestor":
+            return above
+        if name.endswith("-sibling"):
+            found = self.parent.children() if self.parent else []
+            if self not in found:
+                return []
+        else:
+            below = list(self.descendants())
+            # below a node of the item axis, which is no descendant of the
+            # root, the definitions differ: preceding has the siblings
+            # there, following has not
+            tops = above if name == "preceding" else (above or [self])[-1:]
+            found = in_order(n for a in tops for n in a.descendants() if n not in below and n not in above)
+        if name.startswith("following"):
+            return [n for n in found if n.order > self.order]
+        return [n for n in reversed(found) if n.order < self.order]
+
+    def name(self):
+        """The keys on the way from the root, "." before one of the item
+        axis (NAMES gives the same)."""
+        return "/".join(["" if n.key is None else ("." if n.order[-1][0] == 0 else "") + str(n.key)
+                         for n in list(self.ancestors())[::-1] + [self]])
+
+
+NAMES = ("string-join($n/ancestor-or-self::* ! (if (empty(jkey())) then '' else string-join((if (. intersect ../*) "
+         "then () else '.', if (jkey() instance of xs:QName) then '#' else (), string(jkey())))), '/')")
+JAXES = ["child", "child", "descendant", "parent", "ancestor", "self", "following-sibling", "preceding-sibling",
+         "following", "preceding", "item", "descendant-or-self", "ancestor-or-self", "following-or-self",
+         "preceding-or-self", "following-sibling-or-self", "preceding-sibling-or-self"]
+
+
+def json_key(key):
+    return quote(key) if isinstance(key, str) and key[0] != "#" else str(key)
+
+
+def json_value(rnd, depth):
+    """(text, value) of a sequence of integers, maps and arrays."""
+    count = rnd.choice([0, 1, 1, 1, 1, 1, 2, 3])
+    texts, items = [], []
+    for _ in range(count):
+        t, v = json_item(rnd, depth) if depth > 0 and rnd.random() < 0.7 else ("7", 7)
+        texts.append(t)
+        items.append(v)
+    return (texts[0] if count == 1 else "(%s)" % ", ".join(texts)), items
+
+
+def json_item(rnd, depth):
+    """(text, value) of a map or an array."""
+    if rnd.random() < 0.4:
+        members = [json_value(rnd, depth - 1) for _ in range(rnd.randrange(4))]
+        return "[%s]" % ", ".join(m[0] for m in members), tuple(m[1] for m in members)
+    keys = rnd.sample(["a", "b", "c", "#a", "#b", 1, 2, 3], rnd.randrange(5))
+    if rnd.random() < 0.05:
+        # one that is no flat list of entries in the library
+        keys = rnd.sample(["a", "b", "c"] + ["k%d" % i for i in range(40)] + list(range(1, 40)), 60)
+        depth = 1
+    entries = [(k, json_value(rnd, depth - 1)) for k in keys]
+    text = "{ %s }" % ", ".join("%s: %s" % (json_key(k), v[0]) for k, v in entries)
+    return text, [(k, v[1]) for k, v in entries]
+
+
+def json_keys(rnd):
+    keys = [rnd.choice(["a", "b", "c", "#a", 1, 2, 3, 4]) for _ in range(rnd.randint(1, 3))]
+    return ", ".join(json_key(k) for k in keys), keys
+
+
+def in_order(nodes):
+    """In document order, without duplicates."""
+    return sorted({id(n): n for n in nodes}.values(), key=lambda n: n.order)
+
+
+def json_step(rnd, nodes):
+    """(text, nodes) of a random step from the nodes."""
+    if rnd.random() < 0.15:
+        text, keys = json_keys(rnd)
+        return "/(%s)" % text, in_order(c for n in nodes for c in n.children() if c.key in keys)
+    slashes, axis, test = "/", rnd.choice(JAXES), rnd.choice(["*", "*", "node()", "jnode()", "name", "keys", "type"])
+    if test == "name":
+        name = rnd.choice("abc")
+        # an NCName is a string, any other name an xs:QName
+        text, wanted = rnd.choice([(name, name), ("Q{}" + name, "#" + name), ("*:" + name, "#" + name),
+                                   ("jnode(%s)" % name, name)])
+        passes = lambda n: n.key == wanted
+    elif test == "keys":
+        text, keys = json_keys(rnd)
+        text, passes = "{ %s }" % text, lambda n: n.key in keys
+    elif test == "type":
+        text, passes = "jnode(*, xs:integer)", lambda n: len(n.value) == 1 and isinstance(n.value[0], int)
+    else:
+        text, passes = test, lambda n: True
+    if rnd.random() < 0.2:
+        slashes = "//"
+        nodes = in_order(m for n in nodes for m in n.axis("descendant-or-self"))
+    k = rnd.randint(1, 3)
+    predicate, keep = rnd.choice([
+        ("", lambda f: f), ("", lambda f: f), ("", lambda f: f), ("[%d]" % k, lambda f: f[k - 1:k]),
+        ("[last()]", lambda f: f[-1:]), ("[position() <= %d]" % k, lambda f: f[:k]),
+        ("[position() > %d]" % k, lambda f: f[k:]), ("[*]", lambda f: [n for n in f if n.children()]),
+        ("[*][%d]" % k, lambda f: [n for n in f if n.children()][k - 1:k])])
+    found = []
+    for n in nodes:
+        found += keep([m for m in n.axis(axis) if passes(m)])
+    prefix = "" if axis == "child" and rnd.random() < 0.7 else axis + "::"
+    if test == "keys" and not prefix:
+        prefix = "child::"
+    return slashes + prefix + text + predicate, in_order(found)
+
+
+def json_path(rnd, root):
+    text, nodes = "$j", [root]
+    for _ in range(rnd.randint(1, 4)):
+        step, nodes = json_step(rnd, nodes)
+        text += step
+    return text, nodes
+
+
+def jnode_case(rnd):
+    """(expression, the lines it must give)."""
+    source, value = json_item(rnd, rnd.randint(1, 3))
+    root = JNode([value])
+    path, nodes = json_path(rnd, root)
+    if rnd.random() < 0.3:
+        other, more = json_path(rnd, root)
+        op = rnd.choice(["union", "intersect", "except"])
+        path = "(%s %s %s)" % (path, op, other)
+        if op == "union":
+            nodes = in_order(nodes + more)
+        else:
+            nodes = [n for n in nodes if (n in more) == (op == "intersect")]
+    return ("let $j := jtree(%s) for $n in %s return %s"
+            % (source, path, NAMES)), ["xs:string " + n.name() for n in nodes]
+
+
 # --- the run -------------------------------------------------------------------
 
 def run_batch(exe, part, seed, number, count, doc):
@@ -797,7 +996,8 @@ def run_batch(exe, part, seed, number, count, doc):
     batch; the same cases for the same part, seed and number."""
     rnd = random.Random("%s-%d-%d" % (part, seed, number))
     findings, kinds, covered = [], {}, set()
-    cases = [regex_case(rnd) if part == "regex" else expr_case(rnd) for _ in range(count)]
+    make = {"regex": regex_case, "expr": expr_case, "jnode": jnode_case}[part]
+    cases = [make(rnd) for _ in range(count)]
     name = "%s-%d-%d" % (part, seed, number)
     results, bad = run_helper(exe, name, [c[0] for c in cases], doc)
     for code in bad:
@@ -816,6 +1016,9 @@ def run_batch(exe, part, seed, number, count, doc):
                 kinds["step limit"] = kinds.get("step limit", 0) + 1
             elif extra is not None and got[1:] != extra:
                 findings.append(("value", expr, " | ".join(got), " | ".join(extra)))
+        elif part == "jnode":
+            if got != ["count %d" % len(extra)] + extra:
+                findings.append(("value", expr, " | ".join(got), " | ".join(extra) or "nothing"))
         elif kind == "error XPST0003":
             findings.append(("syntax", expr, got[0], ""))
         elif kind == "value" and extra:
@@ -832,7 +1035,7 @@ def main():
     ap.add_argument("--exe", default=os.path.join(ROOT, "build", "fpc322-win64", "LandrixXmlQt3.exe"))
     ap.add_argument("--count", type=int, default=20000)
     ap.add_argument("--seeds", default="1,2")
-    ap.add_argument("--only", choices=["regex", "expr"])
+    ap.add_argument("--only", choices=["regex", "expr", "jnode"])
     ap.add_argument("--coverage", action="store_true")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -845,7 +1048,7 @@ def main():
     with open(doc, "w", encoding="utf-8", newline="\n") as f:
         f.write(base.DOCUMENT)
     seeds = [int(s) for s in args.seeds.split(",")]
-    parts = [args.only] if args.only else ["regex", "expr"]
+    parts = [args.only] if args.only else ["regex", "expr", "jnode"]
     total, covered = 0, set()
     with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 1) - 2)) as pool:
         jobs = [(p, s, [pool.submit(run_batch, exe, p, s, n, min(BATCH, args.count - n * BATCH), doc)

@@ -170,15 +170,18 @@ type
     xaxFollowingSibling, xaxParent, xaxAncestor, xaxPrecedingSibling, xaxPreceding,
     xaxAncestorOrSelf, xaxFollowing, xaxNamespace,
     { XPath 4.0 }
-    xaxFollowingOrSelf, xaxFollowingSiblingOrSelf, xaxPrecedingOrSelf, xaxPrecedingSiblingOrSelf);
+    xaxFollowingOrSelf, xaxFollowingSiblingOrSelf, xaxPrecedingOrSelf, xaxPrecedingSiblingOrSelf,
+    { of JNodes only }
+    xaxItem);
 
   { node tests: any node; a kind; names (uri + local, uri:*, *:local, *);
     a kind test with a name or type (element(N), attribute(N, T),
     document-node(element(...)) and namespace-node(): the step's
-    SequenceType, of the kind xtkChoice for the unions of XPath 4.0) }
+    SequenceType, of the kind xtkChoice for the unions of XPath 4.0); the
+    names or keys an expression gives (XPath 4.0: Children[0]) }
   TLandrixXmlXPathNodeTest = (xntAnyNode, xntText, xntComment, xntProcessingInstruction,
     xntDocumentNode, xntAnyElement, xntAnyAttribute, xntName, xntNamespaceWildcard, xntLocalWildcard,
-    xntAnyName, xntKindTest);
+    xntAnyName, xntKindTest, xntDynamic);
 
   { The type labels: the kind of an item (a node or an atomic value) and
     the atomic type of a cast, a constructor function or a parameter. The
@@ -327,6 +330,11 @@ type
     NamespaceUri: TLandrixXmlUtf8;
     LocalName: TLandrixXmlUtf8;
     RootStart: Boolean;
+    { a step of a path of xppXPath40 that is no navigational expression
+      (section 4.7.3): from a JNode it gives keys }
+    Selector: Boolean;
+    { a string literal and others; the name test of a step of xppXPath40: the
+      name if it is written without a prefix, for the keys of JNodes }
     Text: TLandrixXmlUtf8;
     Decimal: TLandrixXmlDecimal;
     DoubleValue: TLandrixXmlDouble;
@@ -2276,6 +2284,8 @@ type
     procedure ParseSchemaTest;
     procedure ParseNameAndType(var T: TLandrixXmlXPathSequenceType; Element: Boolean);
     function DescendantStep(Position: Integer): Integer;
+    function Navigational(Node: Integer): Boolean;
+    procedure AddStep(Path, Step: Integer);
     function StartsStep: Boolean;
   public
     constructor Create(const Source: TLandrixXmlUtf8; Context: TLandrixXmlXPathStaticContext);
@@ -3003,6 +3013,7 @@ begin
   FNodes[Result].NamespaceUri := '';
   FNodes[Result].LocalName := '';
   FNodes[Result].RootStart := False;
+  FNodes[Result].Selector := False;
   FNodes[Result].Text := '';
   FNodes[Result].Decimal := LandrixXmlDecimalZero;
   FNodes[Result].DoubleValue := LandrixXmlDoubleZero(False);
@@ -5245,8 +5256,76 @@ end;
 
 function TParser.ParseRelativePath(Path: Integer): Integer;
 begin
-  AddChild(Path, ParseStep);
+  AddStep(Path, ParseStep);
   Result := ParseRelativeSteps(Path);
+end;
+
+{ XPath 4.0, section 4.7.3: whether the expression at Node is
+  navigational, so that it gives JNodes as a step from a JNode, not keys }
+function TParser.Navigational(Node: Integer): Boolean;
+var
+  I, First: Integer;
+  N: ^TLandrixXmlXPathAstNode;
+begin
+  Result := True;
+  { the first operand in the loop: "a | b | c" and the like nest there, as
+    deep as the expression is long }
+  while Result do
+  begin
+    N := @FNodes[Node];
+    First := 0;
+    case N^.Kind of
+      xakContextItem, xakStep, xakRoot, xakEmpty:
+        Exit;
+      xakPath:
+        if N^.RootStart then
+          Exit;
+      xakUnion, xakIntersectExcept, xakSequence:
+        { all operands };
+      xakFilter, xakDemand:
+        begin
+          Node := N^.Children[0];
+          Continue;
+        end;
+      { the branches (without "else" the empty sequence) }
+      xakIf:
+        First := 1;
+      { the return expression; of "otherwise" (see ParseOtherwise) both
+        operands }
+      xakFor, xakForEach, xakLet:
+        begin
+          First := Integer(High(N^.Children));
+          I := N^.Children[First];
+          if (N^.Kind = xakLet) and (N^.Op = 1) and (FNodes[I].Kind = xakIf) and
+            (FNodes[FNodes[I].Children[1]].Kind = xakVariable) and
+            (FNodes[FNodes[I].Children[1]].Slot = N^.Slots[0]) then
+          begin
+            Result := Navigational(FNodes[I].Children[2]);
+            Node := N^.Children[0];
+            Continue;
+          end;
+        end;
+    else
+      begin
+        Result := False;
+        Exit;
+      end;
+    end;
+    for I := First + 1 to Integer(High(N^.Children)) do
+      if not Navigational(N^.Children[I]) then
+        Result := False;
+    if First > Integer(High(N^.Children)) then
+      Exit;
+    Node := N^.Children[First];
+  end;
+end;
+
+{ Step added to the path Path }
+procedure TParser.AddStep(Path, Step: Integer);
+begin
+  if FContext.Profile = xppXPath40 then
+    FNodes[Step].Selector := not Navigational(Step);
+  AddChild(Path, Step);
 end;
 
 { the steps after the first one: ("/" | "//") step ... }
@@ -5257,7 +5336,7 @@ begin
     if IsSymbol('//') then
       AddChild(Path, DescendantStep(FToken.Position));
     Next;
-    AddChild(Path, ParseStep);
+    AddStep(Path, ParseStep);
   end;
   Result := Path;
 end;
@@ -5266,7 +5345,7 @@ const
   AxisNames: array[TLandrixXmlXPathAxis] of string = ('child', 'descendant', 'attribute', 'self',
     'descendant-or-self', 'following-sibling', 'parent', 'ancestor', 'preceding-sibling', 'preceding',
     'ancestor-or-self', 'following', 'namespace', 'following-or-self', 'following-sibling-or-self',
-    'preceding-or-self', 'preceding-sibling-or-self');
+    'preceding-or-self', 'preceding-sibling-or-self', 'item');
 
 function TParser.ParseStep: Integer;
 var
@@ -5492,6 +5571,11 @@ begin
         Part.KindTest := xktNamespace
       else
         Part.KindTest := xktElement;
+      { AtomicType tells a name from element(name), for the keys of JNodes }
+      if IsNCName(FToken.Text) then
+        Part.AtomicType := xikString
+      else
+        Part.AtomicType := xikQName;
       ReadNameTest(Part.KindTest = xktElement, Part);
     end;
     if (Part.KindTest = xktAnyNode) or (Part.KindTest = xktNamespace) and (Choice.KindTest <> xktAnyNode) then
@@ -5520,7 +5604,17 @@ begin
     Exit;
   end;
   if IsSymbol('{') and (FContext.Profile = xppXPath40) then
-    Error('a node test in braces is not supported', FToken.Position);
+  begin
+    Next;
+    FNodes[Step].NodeTest := xntDynamic;
+    if IsSymbol('}') then
+      AddChild(Step, NewNode(xakEmpty, FToken.Position))
+    else
+      AddChild(Step, ParseExpr);
+    Expect('}');
+    Result := True;
+    Exit;
+  end;
   if FToken.Kind <> tkName then
     Exit;
   Name := FToken.Text;
@@ -5534,11 +5628,15 @@ begin
       (names, types, unbound prefixes XPST0081, schema-element() and
       schema-attribute() XPST0008 without a schema), and namespace-node() }
     if (Name = 'element') or (Name = 'attribute') or (Name = 'document-node') or (Name = 'schema-element') or
-      (Name = 'schema-attribute') or (Name = 'namespace-node') then
+      (Name = 'schema-attribute') or (Name = 'namespace-node') or
+      ((Name = 'xnode') or (Name = 'jnode')) and (FContext.Profile = xppXPath40) then
     begin
       InitSequenceType(T);
       T.Kind := xtkNode;
-      ParseKindTest(T);
+      if Name = 'jnode' then
+        ParseJNodeType(T)
+      else
+        ParseKindTest(T);
       FNodes[Step].SequenceType := T;
       FNodes[Step].NodeTest := xntKindTest;
       if (T.Kind = xtkNode) and (T.LocalName = '') and (T.ContentType = '') and not T.ElementTest then
@@ -5552,7 +5650,7 @@ begin
       Exit;
     end;
     { the other kind tests }
-    if (Name = 'node') or (Name = 'xnode') and (FContext.Profile = xppXPath40) then
+    if Name = 'node' then
       FNodes[Step].NodeTest := xntAnyNode
     else if Name = 'text' then
       FNodes[Step].NodeTest := xntText
@@ -5613,6 +5711,8 @@ begin
   begin
     { the default element namespace on the axes of elements }
     FNodes[Step].NodeTest := xntName;
+    if (FContext.Profile = xppXPath40) and not ContainsByte(Name, ':') then
+      FNodes[Step].Text := Name;
     if FNodes[Step].Axis in [xaxAttribute, xaxNamespace] then
       ResolveName(Name, Position, ndNone, Uri, Local)
     else
@@ -7123,6 +7223,7 @@ var
     C.FNodes[K].NamespaceUri := '';
     C.FNodes[K].LocalName := '';
     C.FNodes[K].RootStart := False;
+    C.FNodes[K].Selector := False;
     C.FNodes[K].Text := '';
     C.FNodes[K].Decimal := LandrixXmlDecimalZero;
     C.FNodes[K].DoubleValue := LandrixXmlDoubleZero(False);

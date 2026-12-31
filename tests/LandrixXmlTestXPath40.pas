@@ -3459,6 +3459,170 @@ begin
   CheckEqualsStr('error XPST0003', Run('1 instance of jnode()', xppSaxon), 'jnode() in XPath 3.1');
 end;
 
+{ paths and axes on JNodes (sections 4.7.1 to 4.7.5 of the draft) }
+procedure TestJNodePaths;
+const
+  Keys = ' ! (jkey(), "-")[1] => string-join(" ")';
+  Books = '{ "books": [{ "title": "A", "price": 5 }, { "title": "B", "price": 7, "tags": ("x", "y") }] }';
+var
+  I: Integer;
+  Long: string;
+begin
+  CheckCases([
+    { a map or an array on the left side is the root of a tree }
+    '{ "a": { "b": 3 } }/a/b + 1', '4',
+    '[4, 5, 6]/2 + 0', '5',
+    '{ "a b": 1 }/"a b" + 0', '1',
+    'jtree([4, 5])/2 ! jkey()', '2',
+    Books + '/books/*/title => string-join(" ")', 'A B',
+    Books + '//title => string-join(" ")', 'A B',
+    Books + '//*[title = "B"]/price + 0', '7',
+    Books + '//*[title = "B"]/tags/2 => string()', 'y',
+    Books + '//tags/* => string-join(" ")', 'x y',
+    'count(' + Books + '//*)', '10',
+    'count(' + Books + '//node())', '10',
+    '(' + Books + ' ! //price) => sum()', '12',
+    Books + ' ! /books/1/title => string()', 'A',
+    '({ "a": 1 }, { "a": 2 }) ! a => string-join(" ")', '1 2',
+    '({ "a": 1 }, { "a": 2 })/a => string-join(" ")', '1 2',
+    { a step that is no navigational expression gives keys, without a focus }
+    'let $k := "a" return { "a": 1, "b": 2 }/$k + 0', '1',
+    '{ "a": 1, "b": 2, "c": 3 }/("c", "a", "c") => string-join(" ")', '1 3',
+    '["x", "y", "z"]/(1 + 1) => string()', 'y',
+    '["x", "y", "z"]/(3, 0, 4, -1, 1.5, "1", 1e0) => string-join(" ")', 'x z',
+    '{ 1: "a" }/1.0 => string()', 'a',
+    '{ #xml:id: 7 }/#xml:id + 0', '7',
+    '{ "a": 1 }/(if (true()) then a else b) + 0', '1',
+    '{ "a": 1 }/(b otherwise a) + 0', '1',
+    '{ "a": 1 }/(let $x := 1 return a) + 0', '1',
+    '{ "a": 1, "b": 2 }/(a | b)' + Keys, 'a b',
+    '{ "a": 1, "b": 2 }/(b, a)' + Keys, 'a b',
+    'count({ "a": 1 }/())', '0',
+    '{ "a": 1 }/jkey()', 'error XPDY0002',
+    '{ "a": 1, "b": 2 }/(a + b)', 'error XPDY0002',
+    '{ "a": 1 }/string()', 'error XPDY0002',
+    '(1, 2)/a', 'error XPTY0004',
+    '1 ! a', 'error XPTY0004',
+    '1 ! /a', 'error XPTY0004',
+    { nodes and JNodes on the left side }
+    'count((/r, { "a": 1 })/(a, *))', '4',
+    '(/r, { "r": "J" })/name()', 'error XPDY0002',
+    { the names of steps: string keys, other names xs:QName keys }
+    '{ "a": 1, xs:anyURI("b"): 2, xs:untypedAtomic("c"): 3, #a: 4 }/(a, b, c) => string-join(" ")', '1 2 3',
+    '{ "a": 1, #a: 4 }/Q{}a + 0', '4',
+    '{ "xml:id": 1, #xml:id: 2 }/xml:id + 0', '2',
+    '{ "xml:id": 1, #xml:id: 2, #a: 3 }/xml:* + 0', '2',
+    '{ "id": 1, #xml:id: 2 }/*:id + 0', '2',
+    'count(({ "a": 1 }, [1, 2])/*)', '3',
+    { kind tests }
+    '{ "a": 1, "b": "x" }/jnode(*, xs:string)' + Keys, 'b',
+    '{ "a": 1, "b": "x" }/jnode("a") + 0', '1',
+    'count({ "a": 1, "b": "x" }/child::(a | jnode(b) | text()))', '2',
+    'count([1]/(xnode() | text() | element() | document-node()))', '0',
+    'count([1]/child::(xnode() | node()))', '1',
+    'count(/r/xnode())', '3',
+    'count(/r/jnode())', '0',
+    { a node test in braces }
+    '{ "a": 1, "b": 2, "c": 3 }/child::{ "c", "a" }' + Keys, 'a c',
+    '[[1, 2], [3, 4]]/descendant::{ 2 }[last()] + 0', '4',
+    '{ "a": 1 }/child::{ jkey() }', 'error XPDY0002',
+    'count({ "a": 1 }/child::{})', '0',
+    'let $d := <r><a i="1" j="2"/><b/></r> return $d/child::{ "b", #a, 3 } ! name() => string-join(" ")',
+    'error XPST0003',
+    'let $d := parse-xml("<r><a i=''1'' j=''2''/><b/></r>")/r return $d/child::{ "b", #a, 3 } ! name() ' +
+      '=> string-join(" ")', 'a b',
+    'parse-xml("<r><a i=''1'' j=''2''/><b/></r>")//@{ "j" } => string()', '2',
+    'parse-xml("<r><a/><b/><c/></r>")/r/c/preceding-sibling::{ "a", "b" }[1] ! name()', 'b',
+    'parse-xml("<r><a/></r>")/r/child::{ name(.) }', 'error XPDY0002',
+    'parse-xml("<r xmlns:a=''urn:a'' xmlns:b=''urn:b''/>")/r/namespace::{ "b" }[1] => string()', 'urn:b',
+    'count(parse-xml("<r/>")/r/namespace::*/self::jnode())', '0',
+    'count(parse-xml("<r/>")/r/namespace::*/self::xnode())', '1',
+    { up }
+    'jtree({ "a": [1, 2] })/a/2/.. ! jkey()', 'a',
+    'jtree({ "a": [1, 2] })/a/2/ancestor-or-self::*' + Keys, '- a 2',
+    'jtree({ "a": [1, 2] })/a/2/ancestor::*[1] ! jkey()', 'a',
+    'jtree({ "a": [1, 2] })/a/2 ! /a/1 + 0', '1',
+    'count([1]/..)', '0',
+    { siblings, following and preceding }
+    '{ "a": 1, "b": 2, "c": 3, "d": 4 }/c/preceding-sibling::*' + Keys, 'a b',
+    '{ "a": 1, "b": 2, "c": 3, "d": 4 }/c/preceding-sibling::*[1] ! jkey()', 'b',
+    '{ "a": 1, "b": 2, "c": 3, "d": 4 }/b/following-sibling::*' + Keys, 'c d',
+    '{ "a": 1, "b": 2, "c": 3, "d": 4 }/b/following-sibling-or-self::*[2] ! jkey()', 'c',
+    '{ "a": 1, "b": 2, "c": 3, "d": 4 }/(b, c)/following-sibling::*' + Keys, 'c d',
+    '{ "a": 1, "b": 2, "c": 3, "d": 4 }/(b, c)/preceding-sibling::*' + Keys, 'a b',
+    'for $j in jtree({ "a": 1, "b": 2, "c": 3 }) return ($j/c, $j/a)/following-sibling::*' + Keys, 'b c',
+    '{ "a": [1, 2], "b": [3, 4], "c": [5, 6] }/b/1/following::*' + Keys, '2 c 1 2',
+    '{ "a": [1, 2], "b": [3, 4], "c": [5, 6] }/b/2/preceding::*' + Keys, 'a 1 2 1',
+    '{ "a": [1, 2], "b": [3, 4], "c": [5, 6] }/b/2/preceding::*[1] + 0', '3',
+    '{ "a": [1, 2], "b": [3, 4], "c": [5, 6] }/b/2/preceding::*[2] + 0', '2',
+    'count({ "a": [1, 2], "b": [3, 4] }/*/following::*)', '3',
+    'count({ "a": [1, 2], "b": [3, 4] }/*/preceding::*)', '3',
+    { the item axis }
+    '{ "a": (), "b": 1, "c": (2, 3) }/*/item::* => string-join(" ")', '1 2 3',
+    'count({ "a": (), "b": 1, "c": (2, 3) }/*/child::*)', '2',
+    'jtree(1)/item::* ! count(ancestor::*)', '1',
+    'jtree([1, 2])/item::*/child::*[1]/following::* => string-join(" ")', '1 2',
+    'jtree([1, 2])/item::*/following::* => string-join(" ")', '1 2',
+    'jtree([1, 2])/item::*/child::*[2]/preceding::* => string-join(" ")', '1',
+    'jtree([1, 2])/item::*/child::*[1]/following-sibling::* => string-join(" ")', '2',
+    'jtree(1) ! (item::* is item::*)', 'true',
+    'jtree((1, 2)) ! (item::*[2] is *[2])', 'true',
+    'jtree([5]) ! ((*, item::*) | ()) ! jvalue() ! (if (. instance of array(*)) then "array" else .) ' +
+      '=> string-join(" ")', 'array 5',
+    'parse-xml("<a/>")/item::*', 'error XPTY0004',
+    '{ "a": 1 }/@a', 'error XPTY0004',
+    '{ "a": 1 }/namespace::*', 'error XPTY0004']);
+  { a long step: the check whether it is navigational does not recurse }
+  Long := 'a';
+  for I := 1 to 20000 do
+    Long := Long + ' | a';
+  Check(Copy(Run('count({ "a": 1 }/(' + Long + '))', xppXPath40), 1, 14) = 'error FOER0000', 'a union of 20,001 names');
+  { in XPath 3.1 as before }
+  CheckEqualsStr('error XPTY0019', Run('map { "a": 1 }/a', xppSaxon), 'a map on the left side of "/" in XPath 3.1');
+  CheckEqualsStr('error XPTY0020', Run('map { "a": 1 } ! a', xppSaxon), 'a step from a map in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('/r/item::*', xppSaxon), 'item:: in XPath 3.1');
+  CheckEqualsStr('error XPST0003', Run('/r/child::{ "a" }', xppSaxon), 'a node test in braces in XPath 3.1');
+end;
+
+{ identity and document order of JNodes }
+procedure TestJNodeOrder;
+begin
+  CheckCases([
+    'jtree([1]) is jtree([1])', 'false',
+    'let $j := jtree([1, 2]) return $j is $j', 'true',
+    'let $j := jtree([1, 2]) return ($j/1 is $j/*[1], $j/1 is $j/2, $j/1 is-not $j/2) => string-join(" ")',
+    'true false true',
+    'let $j := jtree([1, 2]) return ($j/1 << $j/2, $j/1 >> $j/2, $j << $j/1, $j/2 >> $j) => string-join(" ")',
+    'true false true true',
+    'let $j := jtree([1, [2]]) return ($j/2/1 precedes $j/2, $j/1 precedes $j/2/1, $j/2/1 precedes-or-is $j/2/1) ' +
+      '=> string-join(" ")', 'false true true',
+    'let $j := jtree([1]), $k := jtree([1]) return ($j/1 is $k/1, $j/1 << $k/1) => string-join(" ")', 'false true',
+    'jtree(1) << /r', 'false',
+    '/r << jtree(1)', 'true',
+    '/r is jtree(1)', 'false',
+    '1 is jtree(1)', 'error XPTY0004',
+    '{ "a": 1 } is jtree(1)', 'error XPTY0004',
+    { the order of a map's entries is that of the map, also after a change }
+    'let $j := jtree(map:put({ "c": 1, "a": 2 }, "b", 3)) return (($j/b, $j/a, $j/c, $j/a) | ()) ! jkey() ' +
+      '=> string-join(" ")', 'c a b',
+    'let $j := jtree(map:merge((1 to 40) ! { string(.): . })) return ' +
+      'deep-equal(reverse($j/*)/. ! jvalue(), 1 to 40)', 'true',
+    { the operators on sets of nodes }
+    'let $j := jtree({ "a": 1, "b": 2, "c": 3 }) return ($j/* except $j/b) ! jkey() => string-join(" ")', 'a c',
+    'let $j := jtree({ "a": 1, "b": 2, "c": 3 }) return ($j/(c, b) intersect $j/(a, b)) ! jkey()', 'b',
+    'count({ "a": 1 }/* except { "a": 1 }/*)', '1',
+    'let $j := jtree([1]) return (($j/1, $j, /r) union /r) ! (if (. instance of xnode()) then "x" ' +
+      'else string(count(jkey()))) => string-join(" ")', 'x 0 1',
+    'jtree(1) | 1', 'error XPTY0004',
+    'jtree(1) except 1', 'error XPTY0004',
+    { many of them, in an order that needs sorting }
+    'let $j := jtree(array { 1 to 1000 }), $s := (for $i in 1 to 1000 return $j/(($i * 7) mod 1000 + 1)) ' +
+      'return deep-equal(($s | $s) ! jkey(), 1 to 1000)', 'true',
+    { deep trees, without recursion }
+    'count(jtree(fold-left(1 to 20000, 0, fn($a, $i) { [$a] }))//*)', '20000',
+    'count(jtree(fold-left(1 to 2000, 0, fn($a, $i) { [$a] }))//*/ancestor::*)', '2000']);
+end;
+
 { JNodes many levels deep: made, read and released without recursion }
 procedure TestJNodeDepth;
 begin
@@ -3582,6 +3746,8 @@ begin
   RegisterTest('XPath40.NodeConstructors', TestNodeConstructors);
   RegisterTest('XPath40.UpdateNodes', TestUpdateNodes);
   RegisterTest('XPath40.JNodes', TestJNodes);
+  RegisterTest('XPath40.JNodePaths', TestJNodePaths);
+  RegisterTest('XPath40.JNodeOrder', TestJNodeOrder);
   RegisterTest('XPath40.JNodeDepth', TestJNodeDepth);
   RegisterTest('XPath40.JNodeResult', TestJNodeResult);
   RegisterTest('XPath40.Regex', TestRegex40);

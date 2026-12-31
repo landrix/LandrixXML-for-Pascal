@@ -284,6 +284,15 @@ type
     { xikNone: none }
     FKey: TLandrixXmlXPathItem;
     FValue: TLandrixXmlXPathSequence;
+    { the number of JNodes above it }
+    FDepth: Integer;
+    { the place among the children of the parent: the Ordinal of a map's
+      entry, the position of a member or item }
+    FPlace: Int64;
+    { of the item axis, no child of its parent }
+    FItemAxis: Boolean;
+    { the entries of a large map in order, kept for the sibling axes }
+    FEntries: TMapEntries;
     { the number of the tree in the evaluator }
     FTreeNumber: Int64;
     { always the evaluator that made it (the numbers are its own), and the
@@ -436,6 +445,8 @@ destructor TJNodeValue.Destroy;
 var
   Fields: TContainerFields;
 begin
+  { FValue still holds the map with these values }
+  FEntries := nil;
   if (FParent <> nil) or (FValue.Items <> nil) then
   begin
     if ReleaseBusy then

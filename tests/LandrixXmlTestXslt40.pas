@@ -1622,6 +1622,8 @@ begin
   { its built-in template rule is not ready }
   CheckEqualsStr('error FOER0000', Output('', '<xsl:apply-templates select="jtree([1, 2])"/>'),
     'the built-in rule for a JNode');
+  CheckEqualsStr('error XTSE0340', Run40('<xsl:template match="jnode(''a'', empty-sequence())"/>', '<a/>'),
+    'no patterns for JNodes yet');
   CheckEqualsStr('error FOER0000', Output('', '<a xsl:use-when="generate-id(jtree(1)) = `n-1`"/>'),
     'generate-id() of a JNode, static');
   { only with Xslt40 }

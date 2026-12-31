@@ -688,8 +688,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-29,290 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (95.8 %). What is not
+29,805 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (97.5 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -703,7 +703,8 @@ named here behaves as in `xppSaxon`.
 | Conditions | `if ($c) { $x }` without `else`, `$x otherwise 0` |
 | Operators | `E1 -> E2` (`E2` with the value of `E1` as its context value), `E =!> f()` (a call for each item), `$map =?> name()` (a method call), `is-not`, `precedes`, `follows`, `precedes-or-is`, `follows-or-is`, U+00D7 and U+00F7 for `*` and `div` |
 | Literals | `0xff`, `0b1010`, `1_000_000`, `#xs:int` (an `xs:QName`), string templates `` `a{$x}b` `` |
-| Paths | the axes `following-or-self`, `following-sibling-or-self`, `preceding-or-self` and `preceding-sibling-or-self`; `child::(a\|b\|text())`, `element(a\|b)`, `attribute(p:*)`, `document-node(a)`; predicates with several numbers, `$s[1 to 3]` |
+| Paths | the axes `following-or-self`, `following-sibling-or-self`, `preceding-or-self` and `preceding-sibling-or-self`; `child::(a\|b\|text())`, `element(a\|b)`, `attribute(p:*)`, `document-node(a)`; predicates with several numbers, `$s[1 to 3]`; `child::{ $names }` for names (strings, `xs:QName` values) that are computed |
+| Paths into maps and arrays | `$json/order/items/*[price > 5]/name`, `$json//name`, `$array/2`, `$map/"a b"`, `$map/($key)`, `$j/..`, all axes but `attribute` and `namespace`, the axis `item::` |
 | Types | `(xs:integer \| xs:string)`, `enum("a", "b")`, `record(name as xs:string, size)`, `$x coerce as xs:double`; all of them, array and map types too, in `cast` and `castable`: `$a cast as array(xs:integer)`; `$r but with { "year": 2027 }` |
 | Namespaces | `declare namespace p = "...";` and `declare default element namespace "...";` (also `"##any"`) before the expression |
 | Node constructors | `element #item { attribute #id { 1 }, "text" }`, `element { $name } {}`, `document { ... }`, `text { ... }`, `comment { ... }`, `processing-instruction #t { ... }`, `namespace #p { "urn:p" }` |
@@ -744,18 +745,28 @@ New functions (101):
   `map:build`
 - **JNodes:** `jtree`, `jkey`, `jvalue`
 
+A path from a map or an array goes through its JNodes, the nodes of a tree
+with the map or the array as the root, its entries or members as the
+children and so on. `jkey` gives the key of a JNode and `jvalue` its value;
+where a value is needed, as in `$json/order/total * 2`, the JNode gives it
+by itself. A name is a key that is a string; a step that is a literal, a
+variable or an expression such as `("a", "b")` or `($n + 1)` gives keys or
+positions. Each path from a map may make a tree of its own, so to compare
+JNodes or to combine them with `union`, `intersect` or `except` start from
+one JNode:
+
+```
+let $j := jtree(parse-json($text))
+return $j//item except $j/archive//item
+```
+
 ### What is missing
 
-- Most of the JNodes, the nodes of the tree that a map or an array is:
-  there are `jtree`, `jkey`, `jvalue` and the types `jnode(...)` and
-  `xnode()`, but a path from a map or an array is XPTY0004 and one from a
-  JNode XPTY0020 or XPTY0004, `union`, `is`, `<<` and the like take no
-  JNodes (XPTY0004), `update` of a map or an array is XPTY0004, and
-  `generate-id`, `path`, `root`, `has-children`, `siblings`, `innermost`,
-  `outermost`, `distinct-ordered-nodes` and `transitive-closure` raise an
-  error for one, as does the built-in template rule of XSLT 4.0 (except
-  `deep-copy`, `deep-skip`).
-- A node test in braces (XPST0003).
+- Some functions for JNodes: `generate-id`, `path`, `root`,
+  `has-children`, `siblings`, `innermost`, `outermost`,
+  `distinct-ordered-nodes` and `transitive-closure` raise an error for one,
+  as does the built-in template rule of XSLT 4.0 (except `deep-copy`,
+  `deep-skip`), and `update` of a map or an array is XPTY0004.
 - As XPST0017 the other new functions, for example `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
   `array:members` and `array:of-members`, and
   `collection` with options.
@@ -4124,10 +4135,12 @@ Differences from Xerces, also on purpose:
   static types), where both raise different errors, or where Saxon
   itself fails (well below 1 %, not compared) are listed for review; the run
   fails if the evaluator alone raises an error in more than 1 % of them.
-- `tools/fuzz-xpath40.py` does two things for the experimental XPath 4.0
+- `tools/fuzz-xpath40.py` does three things for the experimental XPath 4.0
   profile, for which there is no second implementation to compare with:
   random regular expressions in the syntax of 4.0 must match, replace and
-  tokenize as the same expression written for Python's `re`, and random
+  tokenize as the same expression written for Python's `re`; random paths
+  into random maps and arrays must give the JNodes that a plain
+  evaluation of the draft's definitions in Python gives; and random
   expressions with the syntax of 4.0 and calls of every function must end
   without a crash, a memory leak, an exception that is no XPath error or
   a time-out (their values are not checked).

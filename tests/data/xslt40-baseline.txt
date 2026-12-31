@@ -1404,6 +1404,9 @@ copy/copy-4805 pass
 copy/copy-4901 pass
 copy/copy-5101 pass
 copy/copy-5201 pass
+copy/copy-5301 pass
+copy/copy-5302 pass
+copy/copy-5505 pass
 copy/element-0607 pass
 copy/element-0608 pass
 core-function/core-function-001 pass
@@ -1782,6 +1785,8 @@ element/element-0308 pass
 element/element-0310 pass
 element/element-0311 pass
 element/element-0312 pass
+element/element-0400 pass
+element/element-0401 pass
 element/element-0402 pass
 error/error-0010a pass
 error/error-0010aa pass
@@ -2645,6 +2650,8 @@ for-each-group/for-each-group-093 pass
 for-each-group/for-each-group-401 pass
 for-each-group/for-each-group-402 pass
 for-each-group/for-each-group-403 pass
+for-each/for-each-map-001 pass
+for-each/for-each-map-002 pass
 for-each/for-each-map-003 pass
 for/for-001 pass
 for/for-002 pass
@@ -3393,6 +3400,9 @@ maps/maps-014 pass
 maps/maps-015 pass
 maps/maps-016 pass
 maps/maps-017 pass
+maps/maps-117 pass
+maps/maps-118 pass
+maps/maps-119 pass
 maps/maps-401 pass
 maps/maps-402 pass
 maps/maps-403 pass
@@ -3618,6 +3628,8 @@ match/match-403 pass
 match/match-404 pass
 match/match-405 pass
 match/match-406 pass
+match/match-407 pass
+match/match-408 pass
 match/match-413 pass
 math/math-0101 pass
 math/math-0102 pass

@@ -30,7 +30,7 @@ const
   AxisText: array[TLandrixXmlXPathAxis] of string = ('child', 'descendant', 'attribute', 'self',
     'descendant-or-self', 'following-sibling', 'parent', 'ancestor', 'preceding-sibling', 'preceding',
     'ancestor-or-self', 'following', 'namespace', 'following-or-self', 'following-sibling-or-self',
-    'preceding-or-self', 'preceding-sibling-or-self');
+    'preceding-or-self', 'preceding-sibling-or-self', 'item');
   CompareText: array[TLandrixXmlXPathCompare] of string = ('eq', 'ne', 'lt', 'le', 'gt', 'ge');
   ArithText: array[TLandrixXmlXPathArithmetic] of string = ('+', '-', '*', 'div', 'idiv', 'mod');
 

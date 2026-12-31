@@ -1025,6 +1025,24 @@ type
     { LandrixXmlXPathJNodes.inc }
     function JTree(const Value: TLandrixXmlXPathSequence): TLandrixXmlXPathItem;
     function JValues(const S: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    function CompareGNodes(const A, B: TLandrixXmlXPathItem): Integer;
+    procedure SortGNodes(var S: TLandrixXmlXPathSequence);
+    function JTypeTest(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
+    function JTest(Index: Integer; const Item: TLandrixXmlXPathItem): Boolean;
+    procedure JDescendants(Index: Integer; const Item: TLandrixXmlXPathItem; Limit: Integer;
+      var Output: TLandrixXmlXPathSequence);
+    procedure JStepAppend(Index: Integer; const Item: TLandrixXmlXPathItem; Axis: TLandrixXmlXPathAxis;
+      var Output: TLandrixXmlXPathSequence);
+    function OriginOf(const Item: TLandrixXmlXPathItem; const Where: string): TLandrixXmlXPathItem;
+    procedure JFollowing(Index: Integer; const Item: TLandrixXmlXPathItem; After, Siblings: Boolean;
+      Limit: Integer; var Output: TLandrixXmlXPathSequence);
+    function JCovered(Step: Integer; Axis: TLandrixXmlXPathAxis; const Current: TLandrixXmlXPathSequence;
+      Index: Integer): Boolean;
+    procedure JPathStep(Step: Integer; Axis: TLandrixXmlXPathAxis; const Current: TLandrixXmlXPathSequence;
+      Index: Integer; var HaveKeys: Boolean; var Keys, Output: TLandrixXmlXPathSequence);
+    procedure DynamicAppend(Index: Integer; Node: Integer; Axis: TLandrixXmlXPathAxis;
+      var Output: TLandrixXmlXPathSequence);
+    function DynamicKeys(Index: Integer): TLandrixXmlXPathSequence;
     function JNodeMatches(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType): Boolean;
     function JNodeString(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     procedure AtomizeJNode(const Item: TLandrixXmlXPathItem; var Output: TLandrixXmlXPathSequence);
@@ -1073,8 +1091,6 @@ type
     function Xp20: Boolean;
     { it was compiled in the profile xppXPath40 }
     function Xp40: Boolean;
-    { Code (XPTY0019 or XPTY0020), in XPath 4.0 XPTY0004 }
-    function NodeError(const Code: string): string;
     { the expression being evaluated was compiled in XPath 1.0
       compatibility mode }
     function Xp10: Boolean;
@@ -3095,6 +3111,9 @@ begin
     xakStep:
       begin
         Deps := [xdFocus];
+        { the names a node test in braces gives }
+        if Nodes[Index].NodeTest = xntDynamic then
+          Inner(Nodes[Index].Children[0]);
         for I := 0 to Integer(High(Nodes[Index].Predicates)) do
           Inner(Nodes[Index].Predicates[I]);
       end;
@@ -5235,7 +5254,7 @@ begin
   C := TExpressionCache(FCache);
   FBypass := Index;
   { the kept value of a rooted path is that of the evaluator's tree }
-  if C.RootOnly[Index] and (Context >= FTree.Count) then
+  if C.RootOnly[Index] and ((Context >= FTree.Count) or (Context < 0) and Xp40) then
   begin
     Result := Eval(Index, Context, Position, Size, ContextItem);
     Exit;
@@ -5677,13 +5696,6 @@ end;
 function TLandrixXmlXPathEvaluator.Xp40: Boolean;
 begin
   Result := (FExpr <> nil) and (FExpr.Profile = xppXPath40);
-end;
-
-function TLandrixXmlXPathEvaluator.NodeError(const Code: string): string;
-begin
-  Result := Code;
-  if Xp40 then
-    Result := 'XPTY0004';
 end;
 
 function TLandrixXmlXPathEvaluator.Xp10: Boolean;
@@ -8749,6 +8761,10 @@ procedure TLandrixXmlXPathEvaluator.StepAppend(Index: Integer; Node: Integer; Ax
 begin
   if (Axis = xaxAttribute) and (FNodes[Index].NodeTest = xntName) and (Length(FNodes[Index].Predicates) = 0) then
     AttributeAppend(Index, Node, Output)
+  else if Axis = xaxItem then
+    Fail('XPTY0004', 'the axis item:: is for JNodes only')
+  else if (FNodes[Index].NodeTest = xntDynamic) and not FBareStep then
+    DynamicAppend(Index, Node, Axis, Output)
   else if (Axis = xaxNamespace) or (Node >= LandrixXmlXPathNamespaceBase) then
     NamespaceAppend(Index, Node, Axis, Output)
   else
@@ -8760,7 +8776,8 @@ end;
 function TLandrixXmlXPathEvaluator.NamespaceTest(Index: Integer): Boolean;
 begin
   Result := (FNodes[Index].NodeTest = xntAnyNode) or (FNodes[Index].NodeTest = xntKindTest) and
-    (FNodes[Index].SequenceType.KindTest in [xktAnyNode, xktNamespace]);
+    (FNodes[Index].SequenceType.Kind <> xtkJNode) and
+    (FNodes[Index].SequenceType.KindTest in [xktAnyNode, xktXNode, xktNamespace]);
 end;
 
 { Whether the namespace node Node passes the node test of the step Index }
@@ -8776,7 +8793,7 @@ begin
     xntName: Result := (N^.NamespaceUri = '') and (NamespacePrefix(Node) = N^.LocalName);
     xntNamespaceWildcard: Result := N^.NamespaceUri = '';
     xntLocalWildcard: Result := NamespacePrefix(Node) = N^.LocalName;
-    xntAnyName: Result := True;
+    xntAnyName, xntDynamic: Result := True;
   end;
 end;
 
@@ -8790,9 +8807,11 @@ var
   Out1, Others: TLandrixXmlXPathSequence;
   Prefixes, Uris: TLandrixXmlUtf8Array;
   Uri: TLandrixXmlUtf8;
+  Bare: Boolean;
 begin
   Out1 := LandrixXmlXPathEmpty;
   N := @FNodes[Index];
+  Bare := FBareStep;
   if Node < LandrixXmlXPathNamespaceBase then
   begin
     { the namespace axis: the principal node kind is namespace, the name of
@@ -8805,8 +8824,8 @@ begin
       if T.LookupNamespace(Node - Base, N^.LocalName, Uri) then
         AppendNode(Out1, NamespaceNumber(Node, N^.LocalName, Uri));
     end
-    else if (N^.NodeTest = xntAnyName) or (N^.NodeTest = xntNamespaceWildcard) and (N^.NamespaceUri = '') or
-      NamespaceTest(Index) then
+    else if (N^.NodeTest in [xntAnyName, xntDynamic]) or
+      (N^.NodeTest = xntNamespaceWildcard) and (N^.NamespaceUri = '') or NamespaceTest(Index) then
     begin
       SortedNamespaces(T, Node - Base, Prefixes, Uris);
       for I := 0 to Integer(High(Prefixes)) do
@@ -8866,7 +8885,7 @@ begin
               else
                 AxisAppend(Index, Owner, xaxPreceding, Others);
             finally
-              FBareStep := False;
+              FBareStep := Bare;
             end;
             for I := 0 to Others.Count - 1 do
               if Axis = xaxFollowingOrSelf then
@@ -8890,7 +8909,7 @@ begin
   end;
   if Out1.Count = 0 then
     Exit;
-  if Length(N^.Predicates) > 0 then
+  if (Length(N^.Predicates) > 0) and not Bare then
     Out1 := ApplyPredicates(N^.Predicates, Out1, MaxInt);
   { nearest first until now }
   if Axis in [xaxAncestorOrSelf, xaxPrecedingOrSelf] then
@@ -9297,25 +9316,25 @@ begin
   A := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
   B := Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem);
   for I := 0 to A.Count - 1 do
-    if A.Items[I].Kind <> xikNode then
+    if not (A.Items[I].Kind in [xikNode, xikJNode]) then
       Fail('XPTY0004', 'the operands of "intersect" and "except" must be nodes');
   for I := 0 to B.Count - 1 do
-    if B.Items[I].Kind <> xikNode then
+    if not (B.Items[I].Kind in [xikNode, xikJNode]) then
       Fail('XPTY0004', 'the operands of "intersect" and "except" must be nodes');
   { new sequences: A and B may be the storage of variables }
   Result := LandrixXmlXPathEmpty;
   AppendAll(Result, A);
-  SortNodes(Result);
+  SortGNodes(Result);
   Other := LandrixXmlXPathEmpty;
   AppendAll(Other, B);
-  SortNodes(Other);
+  SortGNodes(Other);
   J := 0;
   K := 0;
   for I := 0 to Result.Count - 1 do
   begin
-    while (J < Other.Count) and (CompareNodes(Other.Items[J].Node, Result.Items[I].Node) < 0) do
+    while (J < Other.Count) and (CompareGNodes(Other.Items[J], Result.Items[I]) < 0) do
       Inc(J);
-    if ((J < Other.Count) and (Other.Items[J].Node = Result.Items[I].Node)) = (FNodes[Index].Op = 0) then
+    if ((J < Other.Count) and (CompareGNodes(Other.Items[J], Result.Items[I]) = 0)) = (FNodes[Index].Op = 0) then
     begin
       Result.Items[K] := Result.Items[I];
       Inc(K);
@@ -9446,10 +9465,11 @@ var
   N: ^TLandrixXmlXPathAstNode;
   K, I, J, Step, First, Sorted, Dedup, LastEnd: Integer;
   Current, Next, Part, Ctx: TLandrixXmlXPathSequence;
-  AllNodes, AllAtomic, Final, Covering: Boolean;
+  AllNodes, AllAtomic, AnyJNode, HaveKeys, Final, Covering: Boolean;
   Axis: TLandrixXmlXPathAxis;
 begin
   N := @FNodes[Index];
+  Part := LandrixXmlXPathEmpty;
   { in a pattern, only the last step's items are candidates; not restored
     on an exception, which ends EvaluatePattern (code that catches one
     runs with FPattern off and does not use FFinal) }
@@ -9490,6 +9510,8 @@ begin
     Next := LandrixXmlXPathEmpty;
     AllNodes := True;
     AllAtomic := True;
+    AnyJNode := False;
+    HaveKeys := False;
     Sorted := 0;
     Dedup := 4096;
     Covering := CoveringAxis(Step, Axis, Current);
@@ -9497,15 +9519,20 @@ begin
     for I := 0 to Current.Count - 1 do
     begin
       if Current.Items[I].Kind <> xikNode then
-        Fail(NodeError('XPTY0019'), 'the left side of "/" contains an atomic value');
-      if Covering and Covered(Axis, Current, I, LastEnd) then
-        Continue;
-      if FNodes[Step].Kind = xakStep then
+      begin
+        if not Xp40 then
+          Fail('XPTY0019', 'the left side of "/" contains an atomic value');
+        JPathStep(Step, Axis, Current, I, HaveKeys, Part, Next);
+      end
+      else if Covering and Covered(Axis, Current, I, LastEnd) then
+        Continue
+      else if FNodes[Step].Kind = xakStep then
         StepAppend(Step, Current.Items[I].Node, Axis, Next)
       else
       begin
         Ctx := SingleSeq(Current.Items[I]);
         Part := Eval(Step, Current.Items[I].Node, I + 1, Current.Count, Ctx);
+        HaveKeys := False;
         AppendAll(Next, Part);
       end;
       { overlapping parts (/r/item/following-sibling::item): duplicates
@@ -9514,11 +9541,11 @@ begin
       if Next.Count >= Dedup then
       begin
         J := Sorted;
-        while (J < Next.Count) and (Next.Items[J].Kind = xikNode) do
+        while (J < Next.Count) and (Next.Items[J].Kind in [xikNode, xikJNode]) do
           Inc(J);
         if J = Next.Count then
         begin
-          SortNodes(Next);
+          SortGNodes(Next);
           Sorted := Next.Count;
           Dedup := 2 * Next.Count + 4096;
         end
@@ -9529,9 +9556,16 @@ begin
     for I := 0 to Next.Count - 1 do
       if Next.Items[I].Kind = xikNode then
         AllAtomic := False
+      else if Next.Items[I].Kind = xikJNode then
+      begin
+        AllAtomic := False;
+        AnyJNode := True;
+      end
       else
         AllNodes := False;
-    if AllNodes then
+    if AllNodes and AnyJNode then
+      SortGNodes(Next)
+    else if AllNodes then
       SortNodes(Next)
     else if not AllAtomic then
       Fail('XPTY0018', 'the result of a path contains nodes and atomic values');
@@ -10421,6 +10455,7 @@ procedure TLandrixXmlXPathEvaluator.ContextRoots(const ContextItem: TLandrixXmlX
   var Output: TLandrixXmlXPathSequence);
 var
   Roots: TLandrixXmlXPathSequence;
+  Item: TLandrixXmlXPathItem;
   I: Integer;
 begin
   if ContextItem.Items = nil then
@@ -10428,12 +10463,21 @@ begin
   Roots := LandrixXmlXPathEmpty;
   for I := 0 to ContextItem.Count - 1 do
   begin
-    if ContextItem.Items[I].Kind <> xikNode then
-      Fail(NodeError('XPTY0020'), 'the context item for "/" is not a node');
-    AppendAll(Roots, LandrixXmlXPathNodeItem(DocumentRootOf(ContextItem.Items[I].Node)));
+    if ContextItem.Items[I].Kind = xikNode then
+      AppendAll(Roots, LandrixXmlXPathNodeItem(DocumentRootOf(ContextItem.Items[I].Node)))
+    else
+    begin
+      if not Xp40 then
+        Fail('XPTY0020', 'the context item for "/" is not a node');
+      { the root of the tree of a JNode }
+      Item := OriginOf(ContextItem.Items[I], 'the context item for "/"');
+      while ItemJNode(Item).FParent <> nil do
+        Item.Payload := ItemJNode(Item).FParent;
+      LandrixXmlXPathAppend(Roots, Item);
+    end;
   end;
   if Roots.Count > 1 then
-    SortNodes(Roots);
+    SortGNodes(Roots);
   Output := Roots;
 end;
 
@@ -10450,12 +10494,16 @@ begin
   Found := LandrixXmlXPathEmpty;
   for I := 0 to ContextItem.Count - 1 do
   begin
-    if ContextItem.Items[I].Kind <> xikNode then
-      Fail(NodeError('XPTY0020'), 'the context item for an axis step is not a node');
-    StepAppend(Index, ContextItem.Items[I].Node, FNodes[Index].Axis, Found);
+    if ContextItem.Items[I].Kind = xikNode then
+      StepAppend(Index, ContextItem.Items[I].Node, FNodes[Index].Axis, Found)
+    else if Xp40 then
+      JStepAppend(Index, OriginOf(ContextItem.Items[I], 'the context item for an axis step'), FNodes[Index].Axis,
+        Found)
+    else
+      Fail('XPTY0020', 'the context item for an axis step is not a node');
   end;
   if ContextItem.Count > 1 then
-    SortNodes(Found);
+    SortGNodes(Found);
   Output := Found;
 end;
 
@@ -11000,10 +11048,10 @@ begin
   Split := FFailedCount;
   B := Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem);
   for I := 0 to A.Count - 1 do
-    if A.Items[I].Kind <> xikNode then
+    if not (A.Items[I].Kind in [xikNode, xikJNode]) then
       Fail('XPTY0004', 'the operands of "|" must be nodes');
   for I := 0 to B.Count - 1 do
-    if B.Items[I].Kind <> xikNode then
+    if not (B.Items[I].Kind in [xikNode, xikJNode]) then
       Fail('XPTY0004', 'the operands of "|" must be nodes');
   { a pattern: a node the left side failed on does not match, as Saxon
     tries the branches in order }
@@ -11013,13 +11061,14 @@ begin
   Output := LandrixXmlXPathEmpty;
   AppendAll(Output, A);
   AppendAll(Output, B);
-  SortNodes(Output);
+  SortGNodes(Output);
 end;
 
 procedure TLandrixXmlXPathEvaluator.EvalNodeCompare(Index: Integer; Context: Integer; Position, Size: Integer;
   const ContextItem: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
 var
   A, B: TLandrixXmlXPathSequence;
+  Order: Integer;
 begin
   A := Eval(FNodes[Index].Children[0], Context, Position, Size, ContextItem);
   B := Eval(FNodes[Index].Children[1], Context, Position, Size, ContextItem);
@@ -11027,17 +11076,19 @@ begin
     Output := LandrixXmlXPathEmpty
   else
   begin
-    if (A.Count > 1) or (B.Count > 1) or (A.Items[0].Kind <> xikNode) or (B.Items[0].Kind <> xikNode) then
+    if (A.Count > 1) or (B.Count > 1) or not (A.Items[0].Kind in [xikNode, xikJNode]) or
+      not (B.Items[0].Kind in [xikNode, xikJNode]) then
       Fail('XPTY0004', 'a node comparison needs single nodes');
     { document order, also across documents }
+    Order := CompareGNodes(A.Items[0], B.Items[0]);
     case TLandrixXmlXPathCompare(FNodes[Index].Op) of
-      xpcLt: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) < 0);
-      xpcGt: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) > 0);
-      xpcLe: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) <= 0);
-      xpcGe: Output := BooleanSeq(CompareNodes(A.Items[0].Node, B.Items[0].Node) >= 0);
-      xpcNe: Output := BooleanSeq(A.Items[0].Node <> B.Items[0].Node);
+      xpcLt: Output := BooleanSeq(Order < 0);
+      xpcGt: Output := BooleanSeq(Order > 0);
+      xpcLe: Output := BooleanSeq(Order <= 0);
+      xpcGe: Output := BooleanSeq(Order >= 0);
+      xpcNe: Output := BooleanSeq(Order <> 0);
     else
-      Output := BooleanSeq(A.Items[0].Node = B.Items[0].Node);
+      Output := BooleanSeq(Order = 0);
     end;
   end;
 end;

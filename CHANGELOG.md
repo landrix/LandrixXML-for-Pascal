@@ -18,8 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constructors (`element #a { ... }`) and `update` for XML trees, and of
   the JNodes `jtree`, `jkey`, `jvalue`, the types `jnode(...)` and
   `xnode()`; `TLandrixXmlXPathResult.JNodeKey` and `JNodeValue` read a
-  JNode of the result (`xikJNode`). There are no paths from maps and
-  arrays yet.
+  JNode of the result (`xikJNode`). Paths go into maps and arrays
+  (`$json/order//price`), with all axes but `attribute` and `namespace`,
+  `item::`, node tests in braces (`child::{ $names }`), and `union`,
+  `intersect`, `except`, `is`, `<<` and their like for JNodes.
 
 ## Releases
 
