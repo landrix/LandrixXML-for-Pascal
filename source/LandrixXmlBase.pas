@@ -44,7 +44,7 @@ uses
 {$ENDIF}
 
 const
-  LandrixXmlVersion = '0.9.0';
+  LandrixXmlVersion = '1.0.0';
 
   { Highest Unicode code point. }
   LandrixXmlMaxCodePoint = $10FFFF;

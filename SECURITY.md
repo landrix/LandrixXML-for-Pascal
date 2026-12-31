@@ -2,12 +2,11 @@
 
 ## Supported versions
 
-LandrixXml is before 1.0: security fixes go into the latest release
-only.
+Security fixes go into the latest release only.
 
 | Version | Supported |
 |---|---|
-| 0.9.x | yes |
+| 1.0.x | yes |
 | older | no |
 
 ## Reporting a vulnerability
