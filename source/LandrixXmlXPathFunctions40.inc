@@ -884,18 +884,27 @@ end;
 function TLandrixXmlXPathEvaluator.ReachableNodes(const Start, Step: TLandrixXmlXPathSequence):
   TLandrixXmlXPathSequence;
 var
-  { a hash table with open addressing: the node number + 1, 0 = free }
+  { a hash table with open addressing: the place in Reached + 1, 0 = free }
   Table: TLandrixXmlXPathIntArray;
-  Found: TLandrixXmlXPathSequence;
-  I, J: Integer;
+  Found, Reached: TLandrixXmlXPathSequence;
+  I, J, K: Integer;
 
-  function SlotOf(Node: Integer): Integer;
+  function SameNode(Index: Integer; const Item: TLandrixXmlXPathItem): Boolean;
+  begin
+    Result := CompareGNodes(Reached.Items[Index], Item) = 0;
+  end;
+
+  function SlotOf(const Item: TLandrixXmlXPathItem): Integer;
   var
-    Mask: Integer;
+    Mask, H: Integer;
   begin
     Mask := Integer(Length(Table)) - 1;
-    Result := (Node xor (Node shr 15)) and Mask;
-    while (Table[Result] <> 0) and (Table[Result] <> Node + 1) do
+    if Item.Kind = xikNode then
+      H := Item.Node
+    else
+      H := JNodeHash(ItemJNode(Item));
+    Result := (H xor (H shr 15)) and Mask;
+    while (Table[Result] <> 0) and not SameNode(Table[Result] - 1, Item) do
       Result := (Result + 1) and Mask;
   end;
 
@@ -906,36 +915,41 @@ var
     Size := 2 * Integer(Length(Table));
     Table := nil;
     SetLength(Table, Size);
-    for K := 0 to Result.Count - 1 do
-      Table[SlotOf(Result.Items[K].Node)] := Result.Items[K].Node + 1;
+    for K := 0 to Reached.Count - 1 do
+      Table[SlotOf(Reached.Items[K])] := K + 1;
   end;
 
 begin
-  Result := LandrixXmlXPathEmpty;
+  Reached := LandrixXmlXPathEmpty;
   Table := nil;
   SetLength(Table, 64);
   Found := Start;
-  { the nodes in Result from I on are still to be looked at }
+  { the nodes in Reached from I on are still to be looked at }
   I := 0;
   while True do
   begin
     if Found.Count > 0 then
       Found := CallFunctionItem(Step.Items[0], [Found]);
-    NeedXNodes(Found, 'transitive-closure');
     for J := 0 to Found.Count - 1 do
-      if Table[SlotOf(Found.Items[J].Node)] = 0 then
+    begin
+      if Found.Items[J].Kind = xikJNode then
+        CheckContainer(Found.Items[J]);
+      K := SlotOf(Found.Items[J]);
+      if Table[K] = 0 then
       begin
-        Table[SlotOf(Found.Items[J].Node)] := Found.Items[J].Node + 1;
-        AppendNode(Result, Found.Items[J].Node);
-        if 2 * Result.Count > Length(Table) then
+        LandrixXmlXPathAppend(Reached, Found.Items[J]);
+        Table[K] := Reached.Count;
+        if 2 * Reached.Count > Length(Table) then
           Grow;
       end;
-    if I >= Result.Count then
+    end;
+    if I >= Reached.Count then
       Break;
-    Found := SingleSeq(Result.Items[I]);
+    Found := SingleSeq(Reached.Items[I]);
     Inc(I);
   end;
-  SortNodes(Result);
+  SortGNodes(Reached);
+  Result := Reached;
 end;
 
 { --- maps and arrays ---------------------------------------------------------------- }
@@ -1217,25 +1231,25 @@ begin
       Output := OperatorFunction40(Args[0].Items[0].Text);
     xfnDistinctOrderedNodes:
       begin
-        NeedXNodes(Args[0], 'distinct-ordered-nodes');
         { a copy: the array may be shared }
         Args[0].Items := Copy(Args[0].Items, 0, Args[0].Count);
-        SortNodes(Args[0]);
+        SortGNodes(Args[0]);
         Output := Args[0];
       end;
     xfnSiblings:
       begin
-        NeedXNodes(Args[0], 'siblings');
         if Args[0].Count = 0 then
           Output := LandrixXmlXPathEmpty
+        else if Args[0].Items[0].Kind = xikJNode then
+        begin
+          CheckContainer(Args[0].Items[0]);
+          Output := JSiblings(Args[0].Items[0]);
+        end
         else
           Output := SiblingsOf(Args[0].Items[0].Node);
       end;
     xfnTransitiveClosure:
-      begin
-        NeedXNodes(Args[0], 'transitive-closure');
-        Output := ReachableNodes(Args[0], Args[1]);
-      end;
+      Output := ReachableNodes(Args[0], Args[1]);
     xfnMapEmpty .. xfnMapFilter:
       Output := CallMapFunction40(Id, Args);
     xfnMapBuild:
@@ -1251,10 +1265,7 @@ begin
     xfnTypeOf .. xfnFunctionAnnotations:
       Output := CallTypeFunction40(Id, Args);
     xfnGenerateId:
-      begin
-        NeedXNodes(Args[0], 'generate-id');
-        Output := LandrixXmlXPathStringItem(GenerateId40(Args[0]));
-      end;
+      Output := LandrixXmlXPathStringItem(GenerateId40(Args[0]));
     xfnUnparsedBinary:
       Output := UnparsedBinary40(Args[0], LandrixXmlXPathFunctionName(Id) + '()');
     xfnDecodeFromUri .. xfnHash:

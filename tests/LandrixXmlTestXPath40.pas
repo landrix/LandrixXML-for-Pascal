@@ -2815,6 +2815,75 @@ begin
   Within('false', 'fn:division-record', 'array(*)');
 end;
 
+{ A JNode as the value of a variable of XPath 3.1: no node there }
+procedure TestJNodeInOldProfile;
+var
+  Tree: TLandrixXmlXPathTree;
+  Context: TLandrixXmlXPathStaticContext;
+  Evaluator, Other: TLandrixXmlXPathEvaluator;
+  Made, Read, Read40, Closure: TLandrixXmlXPathExpression;
+  R, Q: Integer;
+  S: string;
+begin
+  Context := nil;
+  Evaluator := nil;
+  Other := nil;
+  Made := nil;
+  Read := nil;
+  Read40 := nil;
+  Closure := nil;
+  Tree := TLandrixXmlXPathTree.Create;
+  try
+    Tree.LoadFromUtf8(U('<r/>'));
+    Context := TLandrixXmlXPathStaticContext.Create;
+    Context.Profile := xppXPath40;
+    Made := TLandrixXmlXPathExpression.Create(U('jtree([1])'), Context);
+    R := Context.DeclareVariable('r');
+    Q := Context.DeclareVariable('q');
+    Read40 := TLandrixXmlXPathExpression.Create(U('count(distinct-ordered-nodes(($r, $q)))'), Context);
+    Closure := TLandrixXmlXPathExpression.Create(U('count(transitive-closure($q, fn($n) { ($r, $n) }))'), Context);
+    Context.Profile := xppSaxon;
+    Read := TLandrixXmlXPathExpression.Create(U('has-children($r)'), Context);
+    Evaluator := TLandrixXmlXPathEvaluator.Create(Tree);
+    Evaluator.SetGlobalCount(Context.VariableCount);
+    Evaluator.BindValue(R, Evaluator.EvaluateSequence(Made, 0));
+    try
+      S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Read, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        S := E.XPathCode;
+    end;
+    CheckEqualsStr('XPTY0004', S, 'has-children() of a JNode in XPath 3.1');
+    { of another evaluator, whose numbers of trees are its own }
+    Other := TLandrixXmlXPathEvaluator.Create(Tree);
+    Other.SetGlobalCount(Context.VariableCount);
+    Evaluator.BindValue(Q, Other.EvaluateSequence(Made, 0));
+    try
+      S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Read40, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        S := E.XPathCode;
+    end;
+    CheckEqualsStr('FOER0000', S, 'a JNode of another evaluator');
+    try
+      S := LandrixXmlUtf8ToString(Evaluator.EvaluateString(Closure, 0));
+    except
+      on E: ELandrixXmlXPathError do
+        S := E.XPathCode;
+    end;
+    CheckEqualsStr('FOER0000', S, 'transitive-closure() of a JNode of another evaluator');
+  finally
+    Evaluator.Free;
+    Other.Free;
+    Read.Free;
+    Read40.Free;
+    Closure.Free;
+    Made.Free;
+    Context.Free;
+    Tree.Free;
+  end;
+end;
+
 { A record of XPath 4.0 as the value of a variable of XPath 3.1: a map }
 procedure TestRecordInOldProfile;
 var
@@ -3452,9 +3521,7 @@ begin
     'serialize(element #a { jtree((1, 2)), [jtree(3)] })', '<a>1 2 3</a>',
     'serialize(jtree(["a", "b"]), { "method": "csv" }) => normalize-space()', 'a,b',
     { not in the functions on nodes yet }
-    'generate-id(jtree(1))', 'error FOER0000',
-    'count(distinct-ordered-nodes((/r, jtree(1))))', 'error FOER0000',
-    'count(transitive-closure(/r, fn($n) { jtree($n) }))', 'error FOER0000']);
+    'name(jtree(1))', 'error XPTY0004']);
   CheckEqualsStr('error XPST0017', Run('jtree([1])', xppSaxon), 'jtree in XPath 3.1');
   CheckEqualsStr('error XPST0003', Run('1 instance of jnode()', xppSaxon), 'jnode() in XPath 3.1');
 end;
@@ -3582,6 +3649,74 @@ begin
   CheckEqualsStr('error XPTY0020', Run('map { "a": 1 } ! a', xppSaxon), 'a step from a map in XPath 3.1');
   CheckEqualsStr('error XPST0003', Run('/r/item::*', xppSaxon), 'item:: in XPath 3.1');
   CheckEqualsStr('error XPST0003', Run('/r/child::{ "a" }', xppSaxon), 'a node test in braces in XPath 3.1');
+end;
+
+{ the functions on nodes with JNodes }
+procedure TestJNodeFunctions;
+const
+  J = 'let $j := jtree({ "a": [1, [2, 3]], "b": { "c": 4, "d": () }, "e": (5, 6) }) return ';
+begin
+  CheckCases([
+    J + 'root($j/a/2/1) is $j', 'true',
+    J + '$j/a/2 ! (root() is $j)', 'true',
+    J + 'root($j) is $j', 'true',
+    J + '($j, $j/a, $j/a/1, $j/b, $j/b/d, $j/e, $j/e/1) ! has-children() => string-join(" ")',
+    'true true false true false true false',
+    '(jtree({}), jtree([]), jtree(()), jtree([()])) ! has-children() => string-join(" ")', 'false false false true',
+    'has-children(jtree((1 to 100) ! {}))', 'true',
+    { siblings }
+    J + 'siblings($j/b) ! jkey() => string-join(" ")', 'a b e',
+    J + '$j/a/1 ! siblings() ! jkey() => string-join(" ")', '1 2',
+    J + 'siblings($j) is $j', 'true',
+    J + '$j/b/item::* ! (siblings() is .)', 'true',
+    'count(siblings(()))', '0',
+    { path }
+    J + '$j//* ! path() => string-join(" ")', '/a /a/1 /a/2 /a/2/1 /a/2/2 /b /b/c /b/d /e /e/1 /e/2',
+    J + 'path($j)', '/',
+    J + 'path($j/a/2/1, { "origin": $j/a })', '2/1',
+    J + 'path($j/a/2/1, {})', '/a/2/1',
+    J + 'path($j/a/2/1, { "lexical": true(), "indexes": false() })', '/a/2/1',
+    J + 'path($j/a, { "origin": $j/b })', 'error FOPA0001',
+    J + 'path($j/a, { "origin": $j/a })', 'error FOPA0001',
+    J + 'path($j/a, { "origin": /r })', 'error FOPA0001',
+    J + 'path(/r/a, { "origin": $j })', 'error FOPA0001',
+    J + 'path($j/a, { "indexes": "x" })', 'error XPTY0004',
+    '{ "a b": 1, " c": 1, 1.5: 1, #xml:id: 1, true(): 1, xs:date("2024-01-31"): 1, "say ""x""": 1 }/* ! path() ' +
+      '=> string-join(" ")',
+    '/"a b" /" c" /1.5 /#Q{http://www.w3.org/XML/1998/namespace}id /true() /child::{xs:date("2024-01-31")} ' +
+      '/"say ""x"""',
+    { innermost, outermost }
+    J + 'innermost($j//*) ! path() => string-join(" ")', '/a/1 /a/2/1 /a/2/2 /b/c /b/d /e/1 /e/2',
+    J + 'innermost(($j/b/c, $j, $j/a, $j/b/c)) ! path() => string-join(" ")', '/a /b/c',
+    J + 'outermost(($j/b/c, $j/a/2/1, $j/a, $j/a/2)) ! path() => string-join(" ")', '/a /b/c',
+    J + 'outermost($j//*) ! path() => string-join(" ")', '/a /b /e',
+    J + 'outermost(($j/a/1, /r/a, /r)) ! (if (. instance of xnode()) then name() else path()) => string-join(" ")',
+    'r /a/1',
+    J + 'innermost(($j/a/1, /r/a, /r)) ! (if (. instance of xnode()) then name() else path()) => string-join(" ")',
+    'a /a/1',
+    'innermost({ "a": 1 })', 'error XPTY0004',
+    { order and closure }
+    J + 'distinct-ordered-nodes(($j/e, $j/a, /r, $j/*)) ! (if (. instance of xnode()) then "r" else path()) ' +
+      '=> string-join(" ")', 'r /a /b /e',
+    J + 'transitive-closure($j, fn { * }) ! path() => string-join(" ")',
+    '/a /a/1 /a/2 /a/2/1 /a/2/2 /b /b/c /b/d /e /e/1 /e/2',
+    J + 'transitive-closure($j/a/2/1, fn { .. }) ! path() => string-join(" ")', '/ /a /a/2',
+    J + 'deep-equal(transitive-closure($j/a, fn { siblings() | * }) ! path(), $j//* ! path())', 'true',
+    { generate-id }
+    J + '$j//* ! generate-id() => distinct-values() => count()', '11',
+    J + 'generate-id($j/a/2/1) = generate-id($j//*[path() = "/a/2/1"])', 'true',
+    J + '$j/b ! (generate-id(item::*) = (generate-id(), generate-id(*[1])))', 'false',
+    'generate-id(jtree([1])/1) = generate-id(jtree([1])/1)', 'false',
+    'let $m := map:merge(({ "id": 1, "x": 2 }, map:merge((1 to 100) ! { string(.): . }))), $j := jtree($m) ' +
+      'return ($j/* ! generate-id()) -> (count(distinct-values(.)), every(., matches(?, "^j1[a-z0-9]+$"))) ' +
+      '=> string-join(" ")', '102 true',
+    'every $n in (jtree([1])/descendant-or-self::*, /r//node(), /r) satisfies ' +
+      'matches(generate-id($n), "^[a-z][a-z0-9]*$")',
+    'true',
+    { not for JNodes }
+    'local-name(jtree(1))', 'error XPTY0004',
+    { deep, without recursion }
+    'string-length(path((jtree(fold-left(1 to 20000, 0, fn($a, $i) { [$a] }))//*)[last()]))', '40000']);
 end;
 
 { identity and document order of JNodes }
@@ -3748,6 +3883,8 @@ begin
   RegisterTest('XPath40.JNodes', TestJNodes);
   RegisterTest('XPath40.JNodePaths', TestJNodePaths);
   RegisterTest('XPath40.JNodeOrder', TestJNodeOrder);
+  RegisterTest('XPath40.JNodeFunctions', TestJNodeFunctions);
+  RegisterTest('XPath40.JNodeInOldProfile', TestJNodeInOldProfile);
   RegisterTest('XPath40.JNodeDepth', TestJNodeDepth);
   RegisterTest('XPath40.JNodeResult', TestJNodeResult);
   RegisterTest('XPath40.Regex', TestRegex40);

@@ -1048,7 +1048,7 @@ type
     procedure AtomizeJNode(const Item: TLandrixXmlXPathItem; var Output: TLandrixXmlXPathSequence);
     procedure CoerceJNode(const Item: TLandrixXmlXPathItem; const T: TLandrixXmlXPathSequenceType;
       const Name: string; var Output: TLandrixXmlXPathSequence);
-    procedure NeedXNodes(const S: TLandrixXmlXPathSequence; const Name: string);
+    function JNodePath(const Item, Options: TLandrixXmlXPathItem; HasOptions: Boolean): TLandrixXmlUtf8;
     function CallJNodeFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     procedure EvalDynamicCall(Index: Integer; Context: Integer; Position, Size: Integer;
@@ -1367,6 +1367,8 @@ type
     { the number of the tree of Node in the order the trees were added: 0
       for the evaluator's own tree }
     function TreeNumber(Node: Integer): Integer;
+    { fn:generate-id of a JNode }
+    function JNodeId(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
     { Variables: slots below GlobalCount are global; the others belong to
       the current frame. Setting GlobalCount or FrameSize unbinds the slots
       concerned. }
@@ -12141,6 +12143,8 @@ begin
   end;
 end;
 
+{$I LandrixXmlXPathJNodes.inc}
+
 {$I LandrixXmlXPathFunctions.inc}
 
 {$I LandrixXmlXPathFunctions40.inc}
@@ -12160,8 +12164,6 @@ end;
 {$I LandrixXmlXPathFunctions40g.inc}
 
 {$I LandrixXmlXPathFunctions40h.inc}
-
-{$I LandrixXmlXPathJNodes.inc}
 
 function LandrixXmlXPathStripped(Source: TLandrixXmlXPathTree): TLandrixXmlXPathTree;
 begin

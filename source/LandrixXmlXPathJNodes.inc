@@ -170,13 +170,6 @@ begin
   end;
 end;
 
-{ A function that takes JNodes in the draft and does not here yet }
-procedure TLandrixXmlXPathEvaluator.NeedXNodes(const S: TLandrixXmlXPathSequence; const Name: string);
-begin
-  if HasJNode(S) then
-    Fail('FOER0000', Name + '(): JNodes are not supported here yet');
-end;
-
 { jtree, jkey, jvalue }
 function TLandrixXmlXPathEvaluator.CallJNodeFunction40(Id: TLandrixXmlXPathFunctionId;
   const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
@@ -392,6 +385,8 @@ begin
     else
       LandrixXmlXPathAppend(Nodes, S.Items[I]);
   SortNodes(Nodes);
+  for I := 0 to JNodes.Count - 1 do
+    CheckContainer(JNodes.Items[I]);
   SortJNodes(JNodes);
   if Nodes.Count = 0 then
     S := JNodes
@@ -1013,5 +1008,225 @@ begin
       Keys := Atomize(Eval(Step, -1, 0, 0, LandrixXmlXPathEmpty));
     HaveKeys := True;
     JChildrenByKeys(Origin, Keys, Output);
+  end;
+end;
+
+{ --- functions on nodes ------------------------------------------------- }
+
+{ whether the JNode A is B or an ancestor of it }
+function JContains(A, B: TJNodeValue): Boolean;
+begin
+  while B.FDepth > A.FDepth do
+    B := JParent(B);
+  Result := CompareJNodes(A, B) = 0;
+end;
+
+{ the root of the tree of the JNode Item }
+function JRoot(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathItem;
+var
+  Next: ILandrixXmlXPathValue;
+begin
+  Result := Item;
+  while ItemJNode(Result).FParent <> nil do
+  begin
+    Next := ItemJNode(Result).FParent;
+    Result.Payload := Next;
+  end;
+end;
+
+{ fn:has-children of the JNode Item }
+function JHasChildren(const Item: TLandrixXmlXPathItem): Boolean;
+var
+  Value: TLandrixXmlXPathSequence;
+begin
+  Value := ItemJNode(Item).Value;
+  Result := Value.Count > 1;
+  if Value.Count = 1 then
+    if Value.Items[0].Kind = xikMap then
+      Result := ItemMap(Value.Items[0]).Count > 0
+    else if Value.Items[0].Kind = xikArray then
+      Result := ItemArray(Value.Items[0]).Count > 0;
+end;
+
+{ fn:siblings of the JNode Item: itself if it is no child }
+function JSiblings(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+var
+  Up: TLandrixXmlXPathItem;
+  Children: TJChildren;
+  I: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  if (ItemJNode(Item).FParent = nil) or ItemJNode(Item).FItemAxis then
+  begin
+    LandrixXmlXPathAppend(Result, Item);
+    Exit;
+  end;
+  Up := Item;
+  Up.Payload := ItemJNode(Item).FParent;
+  Children := OpenChildren(Up, True);
+  for I := 0 to Children.Count - 1 do
+    LandrixXmlXPathAppend(Result, ChildAt(Children, I));
+end;
+
+{ fn:innermost, or fn:outermost, of the JNodes in Nodes: added to Output.
+  In document order a JNode comes before all that is in it. }
+procedure JNested(const Nodes: TLandrixXmlXPathSequence; Outermost: Boolean;
+  var Output: TLandrixXmlXPathSequence);
+var
+  S: TLandrixXmlXPathSequence;
+  I, Last: Integer;
+  Keep: Boolean;
+begin
+  S := LandrixXmlXPathEmpty;
+  for I := 0 to Nodes.Count - 1 do
+    if Nodes.Items[I].Kind = xikJNode then
+      LandrixXmlXPathAppend(S, Nodes.Items[I]);
+  SortJNodes(S);
+  Last := -1;
+  for I := 0 to S.Count - 1 do
+  begin
+    if Outermost then
+      Keep := (Last < 0) or not JContains(ItemJNode(S.Items[Last]), ItemJNode(S.Items[I]))
+    else
+      Keep := (I + 1 = S.Count) or not JContains(ItemJNode(S.Items[I]), ItemJNode(S.Items[I + 1]));
+    if Keep then
+    begin
+      LandrixXmlXPathAppend(Output, S.Items[I]);
+      Last := I;
+    end;
+  end;
+end;
+
+{ a hash of what CompareJNodes compares }
+function JNodeHash(J: TJNodeValue): Integer;
+var
+  H: Cardinal;
+begin
+  H := Cardinal(J.FTreeNumber and $FFFFFF);
+  while J.FDepth > 0 do
+  begin
+    H := ((H and $3FFFFFF) shl 5) xor (H shr 27) xor Cardinal(J.FPlace and $FFFFFFF) xor Cardinal(Ord(J.FItemAxis));
+    J := JParent(J);
+  end;
+  Result := Integer(H and $7FFFFFFF);
+end;
+
+function IsNCName40(const S: TLandrixXmlUtf8): Boolean;
+begin
+  Result := (Pos(TLandrixXmlUtf8(':'), S) = 0) and (LandrixXmlCheckName(PAnsiChar(S), TextLen(S)) < 0);
+end;
+
+{ fn:generate-id of the JNode Item: "j" and the number of its tree, then
+  for each step on the way up "c" and the place among the children ("m" and
+  its absolute value for a negative one, of an entry map:merge put in
+  front), or "i" for the item axis }
+function TLandrixXmlXPathEvaluator.JNodeId(const Item: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+var
+  J: TJNodeValue;
+  Buffer: TLandrixXmlBuffer;
+begin
+  CheckContainer(Item);
+  J := ItemJNode(Item);
+  Buffer := TLandrixXmlBuffer.Create;
+  try
+    Buffer.AppendUtf8('j' + LandrixXmlStringToUtf8(IntToStr(J.FTreeNumber)));
+    while J.FParent <> nil do
+    begin
+      if J.FItemAxis then
+        Buffer.AppendUtf8('i')
+      else if J.FPlace < 0 then
+        Buffer.AppendUtf8('m' + LandrixXmlStringToUtf8(IntToStr(-J.FPlace)))
+      else
+        Buffer.AppendUtf8('c' + LandrixXmlStringToUtf8(IntToStr(J.FPlace)));
+      J := JParent(J);
+    end;
+    Result := Buffer.AsUtf8;
+  finally
+    Buffer.Free;
+  end;
+end;
+
+{ fn:path of the JNode Item, HasOptions: with the map Options }
+function TLandrixXmlXPathEvaluator.JNodePath(const Item, Options: TLandrixXmlXPathItem;
+  HasOptions: Boolean): TLandrixXmlUtf8;
+const
+  Name = 'path()';
+var
+  Fields: TLandrixXmlXPathSequences;
+  Origin, J: TJNodeValue;
+  Keys: TLandrixXmlXPathSequence;
+  Buffer: TLandrixXmlBuffer;
+  I: Integer;
+
+  function Step(const Key: TLandrixXmlXPathItem): TLandrixXmlUtf8;
+  var
+    K: Integer;
+  begin
+    Result := StringOf(Key);
+    if Key.Kind = xikQName then
+      Result := '#Q' + AnsiChar(123) + ItemQName(Key).NamespaceUri + AnsiChar(125) + ItemQName(Key).LocalName
+    else if Key.Kind = xikBoolean then
+      Result := Result + '()'
+    else if IsStringLike(Key.Kind) then
+    begin
+      { a name with white space around it is one after a cast only, so it
+        would not select the JNode: quoted }
+      if IsNCName40(Result) then
+        Exit;
+      for K := Length(Result) downto 1 do
+        if Result[K] = '"' then
+          Insert('"', Result, K);
+      Result := '"' + Result + '"';
+    end
+    else if not IsNumeric(Key.Kind) then
+      Result := 'child::' + AnsiChar(123) + LandrixXmlStringToUtf8(KindName(Key.Kind)) + '("' + Result + '")' +
+        AnsiChar(125);
+  end;
+
+begin
+  Origin := nil;
+  if HasOptions then
+  begin
+    ReadRecord40(Options, ['origin', '!lexical', 'namespaces', '!indexes'], Name, Fields);
+    { lexical, namespaces and indexes are for the names of XNodes }
+    for I := 1 to 3 do
+      if Fields[I].Count > 0 then
+        if I = 2 then
+          ConvertTo(Fields[I], ParsedType('map(xs:string, xs:anyURI)'), Name, False)
+        else
+          ConvertTo(Fields[I], ParsedType('xs:boolean'), Name, False);
+    if Fields[0].Count > 0 then
+    begin
+      Fields[0] := ConvertTo(Fields[0], ParsedType('node()'), Name, False);
+      if Fields[0].Items[0].Kind = xikJNode then
+        Origin := ItemJNode(Fields[0].Items[0]);
+      if (Origin = nil) or (ItemJNode(Item).FDepth <= Origin.FDepth) or not JContains(Origin, ItemJNode(Item)) then
+        Fail('FOPA0001', Name + ': the origin is not an ancestor of the node');
+    end;
+  end;
+  { the keys, from the node up }
+  Keys := LandrixXmlXPathEmpty;
+  J := ItemJNode(Item);
+  while (J.FParent <> nil) and ((Origin = nil) or (J.FDepth > Origin.FDepth)) do
+  begin
+    LandrixXmlXPathAppend(Keys, J.FKey);
+    J := JParent(J);
+  end;
+  if Keys.Count = 0 then
+  begin
+    Result := '/';
+    Exit;
+  end;
+  Buffer := TLandrixXmlBuffer.Create;
+  try
+    for I := Keys.Count - 1 downto 0 do
+    begin
+      if (Origin = nil) or (I < Keys.Count - 1) then
+        Buffer.AppendUtf8('/');
+      Buffer.AppendUtf8(Step(Keys.Items[I]));
+    end;
+    Result := Buffer.AsUtf8;
+  finally
+    Buffer.Free;
   end;
 end;

@@ -688,8 +688,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-29,805 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (97.5 %). What is not
+29,875 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (97.8 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -760,13 +760,15 @@ let $j := jtree(parse-json($text))
 return $j//item except $j/archive//item
 ```
 
+`path`, `root`, `siblings`, `has-children`, `innermost`, `outermost`,
+`transitive-closure`, `distinct-ordered-nodes` and `generate-id` take
+JNodes too; `path(($j//price)[2])` gives a text such as `/order/items/2/price`.
+
 ### What is missing
 
-- Some functions for JNodes: `generate-id`, `path`, `root`,
-  `has-children`, `siblings`, `innermost`, `outermost`,
-  `distinct-ordered-nodes` and `transitive-closure` raise an error for one,
-  as does the built-in template rule of XSLT 4.0 (except `deep-copy`,
-  `deep-skip`), and `update` of a map or an array is XPTY0004.
+- `update` of a map or an array (XPTY0004), and for JNodes the built-in
+  template rule of XSLT 4.0 (FOER0000, except `deep-copy`, `deep-skip`
+  and `fail`).
 - As XPST0017 the other new functions, for example `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
   `array:members` and `array:of-members`, and
   `collection` with options.

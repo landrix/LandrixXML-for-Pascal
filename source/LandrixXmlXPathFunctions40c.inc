@@ -1470,7 +1470,12 @@ begin
   ReadRecord40(Options, ['origin', '!lexical', 'namespaces', '!indexes'], Name, Fields);
   Origin := -1;
   if Fields[0].Count > 0 then
-    Origin := ConvertTo(Fields[0], ParsedType('node()'), Name, False).Items[0].Node;
+  begin
+    Fields[0] := ConvertTo(Fields[0], ParsedType('node()'), Name, False);
+    if Fields[0].Items[0].Kind = xikJNode then
+      Fail('FOPA0001', Name + ': the origin is not an ancestor of the node');
+    Origin := Fields[0].Items[0].Node;
+  end;
   Lexical := BooleanField(1, False);
   Indexes := BooleanField(3, True);
   Keys := nil;

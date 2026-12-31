@@ -21,7 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   JNode of the result (`xikJNode`). Paths go into maps and arrays
   (`$json/order//price`), with all axes but `attribute` and `namespace`,
   `item::`, node tests in braces (`child::{ $names }`), and `union`,
-  `intersect`, `except`, `is`, `<<` and their like for JNodes.
+  `intersect`, `except`, `is`, `<<` and their like take JNodes, as do
+  functions such as `path`, `root`, `siblings`, `innermost` and
+  `generate-id`.
 
 ## Releases
 

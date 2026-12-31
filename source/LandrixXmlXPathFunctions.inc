@@ -4376,6 +4376,7 @@ var
   Id: TLandrixXmlXPathFunctionId;
   ArgCount, I, J, K, Len, Tok, DecimalPrecision, First: Integer;
   A, B: TLandrixXmlXPathSequence;
+  AnyJNode: Boolean;
   { the value the procedures for XPath 4.0 give }
   Value40: TLandrixXmlXPathSequence;
   S, T, R: TLandrixXmlUtf8;
@@ -4627,6 +4628,30 @@ var
     if (V.Count > 1) or (V.Items[0].Kind <> xikNode) then
       Fail('XPTY0004', Name + ': a single node was expected');
     Result := V.Items[0].Node;
+  end;
+
+  { NodeArg for a function that takes JNodes too: -2 for one, which V then
+    holds }
+  function GNodeArg(var V: TLandrixXmlXPathSequence): Integer;
+  begin
+    if ArgCount = 0 then
+      V := ContextSeq
+    else
+      V := Arg(0);
+    if Xp10 then
+      V := FirstOnly(V);
+    Result := -1;
+    if V.Count = 0 then
+      Exit;
+    if (V.Count > 1) or (V.Items[0].Kind <> xikNode) and ((V.Items[0].Kind <> xikJNode) or not Xp40) then
+      Fail('XPTY0004', Name + ': a single node was expected');
+    if V.Items[0].Kind = xikNode then
+      Result := V.Items[0].Node
+    else
+    begin
+      CheckContainer(V.Items[0]);
+      Result := -2;
+    end;
   end;
 
   { an element() argument (one element node); OwnTree and K (the tree's
@@ -5392,13 +5417,16 @@ var
         begin
           Result := ArgCount > 1;
           if Result then
-            I := NodeArg
+            I := GNodeArg(A)
           else
             I := -1;
-          if I >= 0 then
+          if I <> -1 then
           begin
             B := Arg(1);
-            A := LandrixXmlXPathStringItem(Path40(I, B.Items[0]));
+            if I = -2 then
+              A := LandrixXmlXPathStringItem(JNodePath(A.Items[0], B.Items[0], True))
+            else
+              A := LandrixXmlXPathStringItem(Path40(I, B.Items[0]));
           end;
         end;
       xfnSubsequence:
@@ -6744,9 +6772,11 @@ begin
       end;
     xfnRoot:
       begin
-        I := NodeArg;
+        I := GNodeArg(A);
         if I >= 0 then
-          Result := LandrixXmlXPathNodeItem(RootOf(I));
+          Result := LandrixXmlXPathNodeItem(RootOf(I))
+        else if I = -2 then
+          Result := SingleSeq(JRoot(A.Items[0]));
       end;
     xfnPosition, xfnLast:
       begin
@@ -6816,19 +6846,23 @@ begin
       end;
     xfnHasChildren:
       begin
-        I := NodeArg;
+        I := GNodeArg(A);
         Found := False;
         if (I >= 0) and not IsNamespaceNode(I) then
         begin
           OwnTree := TreeOf(I, K);
           Found := OwnTree.FirstChild(I - K) >= 0;
-        end;
+        end
+        else if I = -2 then
+          Found := JHasChildren(A.Items[0]);
         Result := BooleanSeq(Found);
       end;
     xfnPath:
       begin
-        I := NodeArg;
-        if I >= 0 then
+        I := GNodeArg(A);
+        if I = -2 then
+          Result := LandrixXmlXPathStringItem(JNodePath(A.Items[0], A.Items[0], False))
+        else if I >= 0 then
         begin
           J := NodePlace(I);
           S := '';
@@ -6856,12 +6890,17 @@ begin
           storage) }
         A := Arg(0);
         B := LandrixXmlXPathEmpty;
+        AnyJNode := False;
         for I := 0 to A.Count - 1 do
-        begin
-          if A.Items[I].Kind <> xikNode then
+          if A.Items[I].Kind = xikNode then
+            LandrixXmlXPathAppend(B, A.Items[I])
+          else if Xp40 and (A.Items[I].Kind = xikJNode) then
+          begin
+            CheckContainer(A.Items[I]);
+            AnyJNode := True;
+          end
+          else
             Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not a node');
-          LandrixXmlXPathAppend(B, A.Items[I]);
-        end;
         SortNodes(B);
         { an ancestor comes before its descendants and its attributes,
           which follow it up to the end of its subtree: outermost keeps a
@@ -6893,6 +6932,8 @@ begin
           end;
           LandrixXmlXPathAppend(Result, B.Items[I]);
         end;
+        if AnyJNode then
+          JNested(A, Id = xfnOutermost, Result);
       end;
     xfnDistinctValues:
       if Folds then

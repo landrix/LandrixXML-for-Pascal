@@ -24,7 +24,7 @@ three parts check different things:
           expression that does not end and a memory leak.
   jnode   random maps and arrays with random paths into them (every axis
           for JNodes, node tests, selectors, predicates, union, intersect
-          and except), evaluated a second time here on a plain tree, by the
+          and except, functions such as innermost), evaluated a second time here on a plain tree, by the
           definitions of the axes in the draft (section 4.7.4); the JNodes
           must be the same ones in the same order.
 
@@ -985,6 +985,31 @@ def jnode_case(rnd):
             nodes = in_order(nodes + more)
         else:
             nodes = [n for n in nodes if (n in more) == (op == "intersect")]
+    if rnd.random() < 0.3:
+        function = rnd.choice(["innermost", "outermost", "distinct-ordered-nodes", "siblings", "root", "closure"])
+        if function == "siblings":
+            path = "distinct-ordered-nodes(%s ! siblings())" % path
+            nodes = in_order(m for n in nodes for m in ([n] if n.order[-1:] in ((), ((0, 0),)) else n.parent.children()))
+        elif function == "root":
+            path = "distinct-ordered-nodes(%s ! root())" % path
+            nodes = [root] if nodes else []
+        elif function == "closure":
+            path = "distinct-ordered-nodes(%s ! transitive-closure(., fn { siblings() | .. }))" % path
+            found, todo = {}, nodes
+            while todo:
+                todo = [m for n in todo for m in ([n] if n.order[-1:] in ((), ((0, 0),)) else n.parent.children())
+                        + n.axis("parent")]
+                todo = [n for n in {id(n): n for n in todo}.values() if id(n) not in found]
+                found.update((id(n), n) for n in todo)
+            nodes = in_order(found.values())
+        else:
+            path = "%s(reverse(%s))" % (function, path)
+            if function == "innermost":
+                above = {id(a) for n in nodes for a in n.ancestors()}
+                nodes = [n for n in nodes if id(n) not in above]
+            elif function == "outermost":
+                given = {id(n) for n in nodes}
+                nodes = [n for n in nodes if not any(id(a) in given for a in n.ancestors())]
     return ("let $j := jtree(%s) for $n in %s return %s"
             % (source, path, NAMES)), ["xs:string " + n.name() for n in nodes]
 

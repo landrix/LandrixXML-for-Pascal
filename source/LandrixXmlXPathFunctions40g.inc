@@ -141,11 +141,6 @@ const
 
 { --- names --------------------------------------------------------------------- }
 
-function IsNCName40(const S: TLandrixXmlUtf8): Boolean;
-begin
-  Result := (Pos(TLandrixXmlUtf8(':'), S) = 0) and (LandrixXmlCheckName(PAnsiChar(S), TextLen(S)) < 0);
-end;
-
 { the name as the keys of a plan write it }
 function PlanName(const Uri, Local: TLandrixXmlUtf8): TLandrixXmlUtf8;
 begin

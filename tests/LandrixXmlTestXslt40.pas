@@ -1624,8 +1624,13 @@ begin
     'the built-in rule for a JNode');
   CheckEqualsStr('error XTSE0340', Run40('<xsl:template match="jnode(''a'', empty-sequence())"/>', '<a/>'),
     'no patterns for JNodes yet');
-  CheckEqualsStr('error FOER0000', Output('', '<a xsl:use-when="generate-id(jtree(1)) = `n-1`"/>'),
-    'generate-id() of a JNode, static');
+  CheckEqualsStr('true', Output('', '<xsl:variable name="j" select="jtree([1, 2])"/>' +
+    '<xsl:for-each select="$j/2"><xsl:sequence select="generate-id() = generate-id($j/*[2]) ' +
+    'and generate-id() != generate-id($j/1)"/></xsl:for-each>'), 'generate-id() of a JNode');
+  CheckEqualsStr('b', Output('', '<xsl:text use-when="generate-id(jtree(1)) = ``">a</xsl:text>' +
+    '<xsl:text use-when="generate-id(jtree(1)) != ``">b</xsl:text>'), 'generate-id() of a JNode, static');
+  CheckEqualsStr('ok', Output('', '<xsl:text use-when="jtree([1]) ! (generate-id() = generate-id(.))">ok</xsl:text>'),
+    'generate-id() for a JNode as the context item, static');
   { only with Xslt40 }
   CheckEqualsStr('error XTSE0090', RunSheet('<xsl:output line-ending="\n"/>', '<a/>', '3.0', False), 'XSLT 3.0');
   CheckEqualsStr('unsupported', RunSheet('<xsl:output method="csv"/>', '<a/>', '3.0', False), 'csv, XSLT 3.0');

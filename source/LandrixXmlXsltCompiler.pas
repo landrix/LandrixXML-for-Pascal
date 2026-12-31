@@ -4988,11 +4988,19 @@ begin
             Exit;
           end;
           if V.Items[0].Kind = xikJNode then
-            raise ELandrixXmlXPathError.CreateXPath('FOER0000', 'generate-id(): JNodes are not supported here yet');
+          begin
+            Result := LandrixXmlXPathStringItem(Evaluator.JNodeId(V.Items[0]));
+            Exit;
+          end;
           I := V.Items[0].Node;
         end
         else if (I < 0) and (Focus.Item.Count = 0) then
           raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'generate-id(): there is no context item')
+        else if (I < 0) and (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind = xikJNode) then
+        begin
+          Result := LandrixXmlXPathStringItem(Evaluator.JNodeId(Focus.Item.Items[0]));
+          Exit;
+        end
         else if I < 0 then
           raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'generate-id(): the context item is no node');
         Result := LandrixXmlXPathStringItem('n' + LandrixXmlStringToUtf8(IntToStr(I)));

@@ -1062,6 +1062,11 @@ begin
   Result := '';
   if Node.Count = 0 then
     Exit;
+  if Node.Items[0].Kind = xikJNode then
+  begin
+    Result := JNodeId(Node.Items[0]);
+    Exit;
+  end;
   N := Node.Items[0].Node;
   K := -1;
   if IsNamespaceNode(N) then

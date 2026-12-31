@@ -4869,6 +4869,11 @@ begin
         begin
           if Focus.Item.Count = 0 then
             raise ELandrixXmlXPathError.CreateXPath('XPDY0002', 'generate-id(): there is no context item');
+          if (Focus.Item.Count = 1) and (Focus.Item.Items[0].Kind = xikJNode) then
+          begin
+            Result := LandrixXmlXPathStringItem(Evaluator.JNodeId(Focus.Item.Items[0]));
+            Exit;
+          end;
           raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'generate-id(): the context item is no node');
         end;
         Result := LandrixXmlXPathStringItem(GenerateId(Focus.Node));
@@ -4877,6 +4882,8 @@ begin
       begin
         if (High(Args) < 0) or (Args[0].Count = 0) then
           Result := LandrixXmlXPathStringItem('')
+        else if (Args[0].Count = 1) and (Args[0].Items[0].Kind = xikJNode) then
+          Result := LandrixXmlXPathStringItem(Evaluator.JNodeId(Args[0].Items[0]))
         else if (Args[0].Count > 1) or (Args[0].Items[0].Kind <> xikNode) then
           raise ELandrixXmlXPathError.CreateXPath('XPTY0004', 'generate-id(): the argument must be one node')
         else
