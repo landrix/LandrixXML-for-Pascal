@@ -33,6 +33,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `xsl:number` counts long lists of sibling elements faster: the names of
   neighbours of the same name are no longer compared one by one.
+- Calls of the XPath functions are faster (`matches`, `contains`,
+  `substring`, `codepoints-to-string` and most others): a call no longer
+  sets up the temporary values of all the others.
 
 ## Releases
 

@@ -4374,29 +4374,16 @@ function TLandrixXmlXPathEvaluator.CallFunction(Index: Integer; Context, Positio
 var
   N: ^TLandrixXmlXPathAstNode;
   Id: TLandrixXmlXPathFunctionId;
-  ArgCount, I, J, K, Len, Tok, DecimalPrecision, First: Integer;
-  A, B: TLandrixXmlXPathSequence;
-  AnyJNode: Boolean;
+  ArgCount, K: Integer;
   { the value the procedures for XPath 4.0 give }
   Value40: TLandrixXmlXPathSequence;
-  S, T, R: TLandrixXmlUtf8;
+  S: TLandrixXmlUtf8;
   Item, Acc: TLandrixXmlXPathItem;
-  CPs, Map, Trans: TLandrixXmlCodePoints;
-  Parts, Uris: TLandrixXmlUtf8Array;
-  Start, Stop, Sum: TLandrixXmlDouble;
-  V64: Int64;
   Re: TLandrixXmlRegex;
-  Found, HasDouble, HasFloat, Second: Boolean;
   { the collation of the call ignores the case of ASCII letters }
   Folds: Boolean;
-  NaNAt: Integer;
   Name: string;
-  T2: TLandrixXmlXPathItemKind;
   OwnTree: TLandrixXmlXPathTree;
-  MapArgs: array of TLandrixXmlXPathSequence;
-  Removed: array of Boolean;
-  Positions: TLandrixXmlXPathSequenceType;
-  Raised: ELandrixXmlXPathError;
 
   function Arg(K: Integer): TLandrixXmlXPathSequence;
   begin
@@ -5504,11 +5491,1949 @@ var
     Value40 := SingleSeq(RoundItem40(Item, K, ReqStrArg(2)));
   end;
 
+  { The functions of the case below. Value40, S, Item, Acc, Re, Folds,
+    OwnTree and K are shared with the routines above. }
+
+  { sum and avg }
+  procedure Totals;
+  var
+    I, First: Integer;
+    A: TLandrixXmlXPathSequence;
+    Sum: TLandrixXmlDouble;
+    HasDouble, HasFloat: Boolean;
+  begin
+    A := Atomize(Arg(0));
+    { the zero value is checked also when the input is not empty }
+    if ArgCount > 1 then
+    begin
+      if Xp10 then
+        Result := Atomize(FirstOnly(Arg(1)))
+      else
+        Result := Atomize(Arg(1));
+      if Result.Count > 1 then
+        Fail('XPTY0004', Name + ': the zero value must be a single item');
+    end;
+    if A.Count = 0 then
+    begin
+      { avg has one argument: its result stays empty }
+      if (Id = xfnSum) and (ArgCount = 1) then
+        Result := SingleSeq(IntegerItemOf(0));
+      Exit;
+    end;
+    { numbers, or durations of one subtype }
+    if A.Items[0].Kind in [xikYearMonthDuration, xikDayTimeDuration] then
+    begin
+      Acc := A.Items[0];
+      for I := 1 to A.Count - 1 do
+      begin
+        { Saxon reports the missing addition of two durations }
+        if (A.Items[I].Kind <> Acc.Kind) and (A.Items[I].Kind in DurationKinds) and not Xp20 and
+          (Id = xfnSum) then
+          Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' and ' + KindName(Acc.Kind) +
+            ' cannot be added')
+        else if A.Items[I].Kind <> Acc.Kind then
+          Fail('FORG0006', Name + ': ' + KindName(A.Items[I].Kind) + ' and ' + KindName(Acc.Kind) +
+            ' cannot be added');
+        Acc := Arithmetic(Acc, A.Items[I], xpaAdd, Xp20, FImplicitTimeZone);
+      end;
+    end
+    else
+    begin
+      if not IsNumeric(A.Items[0].Kind) and (A.Items[0].Kind <> xikUntypedAtomic) then
+        Fail('FORG0006', Name + ': ' + KindName(A.Items[0].Kind) + ' is not a number');
+      { XPath 2.0: all values are promoted to the common type before
+        the first addition (Saxon adds from left to right) }
+      if Xp20 then
+      begin
+        HasDouble := False;
+        HasFloat := False;
+        for I := 0 to A.Count - 1 do
+          if A.Items[I].Kind in [xikDouble, xikUntypedAtomic] then
+            HasDouble := True
+          else if A.Items[I].Kind = xikFloat then
+            HasFloat := True;
+        if HasDouble or HasFloat then
+        begin
+          { a copy: A may be the storage of a variable }
+          A.Items := Copy(A.Items, 0, A.Count);
+          for I := 0 to A.Count - 1 do
+            if A.Items[I].Kind = xikUntypedAtomic then
+              A.Items[I] := DoubleItem(ParseDouble(A.Items[I].Text, Xp20))
+            else if HasDouble and IsNumeric(A.Items[I].Kind) and (A.Items[I].Kind <> xikDouble) then
+              A.Items[I] := DoubleItem(ToDouble(A.Items[I]))
+            else if not HasDouble and IsNumeric(A.Items[I].Kind) and (A.Items[I].Kind <> xikFloat) then
+              A.Items[I] := FloatItem(ToFloat(A.Items[I]));
+        end;
+      end;
+      Acc := NumericOperand(A.Items[0], Xp20);
+      First := 1;
+      { an xs:double plus the next xs:double or untypedAtomic values
+        (the attributes and elements of a document): added as
+        Arithmetic adds them, without an item for every sum }
+      if Acc.Kind = xikDouble then
+      begin
+        Sum := ItemDouble(Acc);
+        while (First < A.Count) and (A.Items[First].Kind in [xikDouble, xikUntypedAtomic]) do
+        begin
+          if A.Items[First].Kind = xikDouble then
+            Sum := LandrixXmlDoubleAdd(Sum, ItemDouble(A.Items[First]))
+          else
+            Sum := LandrixXmlDoubleAdd(Sum, ParseDouble(A.Items[First].Text, Xp20));
+          Inc(First);
+        end;
+        if First > 1 then
+          Acc := DoubleItem(Sum);
+      end;
+      for I := First to A.Count - 1 do
+      begin
+        Item := A.Items[I];
+        if not IsNumeric(Item.Kind) and (Item.Kind <> xikUntypedAtomic) then
+          Fail('FORG0006', Name + ': ' + KindName(Item.Kind) + ' is not a number');
+        Acc := Arithmetic(Acc, Item, xpaAdd, Xp20, FImplicitTimeZone);
+      end;
+    end;
+    { a single number is the sum as it is (no addition, so no promotion
+      to the type xs:integer for its derived types) }
+    if (Id = xfnSum) and (A.Count = 1) and IsNumeric(A.Items[0].Kind) then
+      Acc := A.Items[0];
+    { the average of durations is the exact quotient (Saxon too), cut off
+      or in XPath 4.0 rounded to nanoseconds }
+    if (Id = xfnAvg) and (Acc.Kind in DurationKinds) and Xp40 then
+      Average40(A.Count)
+    else if (Id = xfnAvg) and (Acc.Kind in DurationKinds) then
+      Acc := ScaleDuration(Acc, IntegerItemOf(A.Count), True, True)
+    else if Id = xfnAvg then
+      Acc := Arithmetic(Acc, IntegerItemOf(A.Count), xpaDivide, Xp20, FImplicitTimeZone);
+    Result := SingleSeq(Acc);
+  end;
+
+  { min and max }
+  procedure Extremes;
+  var
+    I, K, NaNAt: Integer;
+    A: TLandrixXmlXPathSequence;
+    Found, HasDouble, HasFloat: Boolean;
+  begin
+    A := Atomize(Arg(0));
+    if A.Count = 0 then
+      Exit;
+    if Xp40 then
+    begin
+      Result := Extreme40(A, Id = xfnMax, Folds, Name);
+      Exit;
+    end;
+    { a copy: A may be the storage of a variable }
+    A.Items := Copy(A.Items, 0, A.Count);
+    HasDouble := False;
+    HasFloat := False;
+    NaNAt := -1;
+    for I := 0 to A.Count - 1 do
+    begin
+      if A.Items[I].Kind = xikUntypedAtomic then
+        A.Items[I] := DoubleItem(ParseDouble(A.Items[I].Text, Xp20));
+      if A.Items[I].Kind in [xikDouble, xikFloat] then
+      begin
+        if A.Items[I].Kind = xikDouble then
+          HasDouble := True
+        else
+          HasFloat := True;
+        if LandrixXmlDoubleIsNaN(ItemDouble(A.Items[I])) and (NaNAt < 0) then
+          NaNAt := I;
+      end
+    end;
+    { xs:duration, xs:QName and the Gregorian types have no order, not
+      even with themselves; nor have the binary types in XPath 2.0
+      (Saxon orders them) }
+    for I := 0 to A.Count - 1 do
+      if (A.Items[I].Kind in [xikDuration, xikQName] + GregorianKinds) or Xp20 and (A.Items[I].Kind in BinaryKinds) then
+        Fail('FORG0006', Name + ': ' + KindName(A.Items[I].Kind) + ' values have no order');
+    { xs:anyURI among strings compares and returns as xs:string }
+    Found := False;
+    for I := 0 to A.Count - 1 do
+      if BasicKind(A.Items[I].Kind) = xikString then
+        Found := True;
+    if Found then
+      for I := 0 to A.Count - 1 do
+        if A.Items[I].Kind = xikAnyUri then
+          A.Items[I].Kind := xikString;
+    { numbers are compared in their common type: xs:double if a double
+      is there, else xs:float if a float is there (xs:integer stays, it
+      is a decimal) }
+    for I := 0 to A.Count - 1 do
+      if IsNumeric(A.Items[I].Kind) then
+      begin
+        if HasDouble and (A.Items[I].Kind <> xikDouble) then
+          A.Items[I] := DoubleItem(ToDouble(A.Items[I]))
+        else if HasFloat and not HasDouble and (A.Items[I].Kind <> xikFloat) then
+          A.Items[I] := FloatItem(ToFloat(A.Items[I]));
+      end;
+    K := 0;
+    for I := 1 to A.Count - 1 do
+    begin
+      Item := A.Items[I];
+      Acc := A.Items[K];
+      if Folds then
+        FoldPair(Item, Acc);
+      try
+        if (Id = xfnMin) and CompareAtomic(Item, Acc, xpcLt, Xp20, FImplicitTimeZone) or
+          (Id = xfnMax) and CompareAtomic(Item, Acc, xpcGt, Xp20, FImplicitTimeZone) then
+          K := I;
+      except
+        on E: ELandrixXmlXPathError do
+        begin
+          if E.XPathCode <> 'XPTY0004' then
+            raise;
+          Fail('FORG0006', Name + ': ' + KindName(Item.Kind) + ' and ' + KindName(Acc.Kind) +
+            ' cannot be compared');
+        end;
+      end;
+    end;
+    { a NaN is the result, once every value has been converted and
+      compared (type errors first) }
+    if NaNAt >= 0 then
+      K := NaNAt;
+    Item := A.Items[K];
+    if Item.Kind = xikUntypedAtomic then
+      Item.Kind := xikString;
+    Result := SingleSeq(Item);
+  end;
+
+  { concat and string-join }
+  procedure Joins;
+  var
+    I, J: Integer;
+    A: TLandrixXmlXPathSequence;
+    T, S: TLandrixXmlUtf8;
+  begin
+    case Id of
+      xfnConcat:
+        begin
+          S := '';
+          if Xp40 then
+            { each argument any number of values }
+            for I := 0 to ArgCount - 1 do
+            begin
+              A := Atomize(Arg(I));
+              for J := 0 to A.Count - 1 do
+                S := S + AtomicString(A.Items[J]);
+            end
+          else
+            for I := 0 to ArgCount - 1 do
+              if OptAtom(I, Item) then
+                S := S + AtomicString(Item);
+          Result := LandrixXmlXPathStringItem(S);
+        end;
+      xfnStringJoin:
+        begin
+          A := Atomize(Arg(0));
+          { XPath 2.0: xs:string* (untypedAtomic and anyURI become strings);
+            Saxon joins any atomic values }
+          if Xp20 then
+            for I := 0 to A.Count - 1 do
+              if not IsStringLike(A.Items[I].Kind) then
+                Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not an xs:string');
+          T := '';
+          if ArgCount > 1 then
+            T := ReqStrArg(1);
+          S := '';
+          for I := 0 to A.Count - 1 do
+          begin
+            if I > 0 then
+              S := S + T;
+            S := S + AtomicString(A.Items[I]);
+          end;
+          Result := LandrixXmlXPathStringItem(S);
+        end;
+    end;
+  end;
+
+  { substring, -before and -after }
+  procedure Substrings;
+  var
+    I, J, K: Integer;
+    T, R, S: TLandrixXmlUtf8;
+    CPs: TLandrixXmlCodePoints;
+    Start, Stop: TLandrixXmlDouble;
+  begin
+    CPs := nil;
+    K := 0;
+    case Id of
+      xfnSubstring:
+        begin
+          S := StrArg(0);
+          Start := RoundedDouble(DoubleArg(1));
+          if ArgCount > 2 then
+            Stop := LandrixXmlDoubleAdd(Start, RoundedDouble(DoubleArg(2)))
+          else
+            Stop := Start;
+          CPs := LandrixXmlUtf8ToCodePoints(S);
+          J := 0;
+          T := '';
+          for I := 1 to Integer(Length(CPs)) do
+            if InRange(I, Start, Stop, ArgCount > 2) then
+            begin
+              if J = 0 then
+                J := I;
+              K := I;
+            end;
+          if J > 0 then
+            T := Copy(S, BytePosition(S, J), BytePosition(S, K + 1) - BytePosition(S, J));
+          Result := LandrixXmlXPathStringItem(T);
+        end;
+      xfnSubstringBefore, xfnSubstringAfter:
+        begin
+          S := StrArg(0);
+          T := StrArg(1);
+          R := '';
+          if T = '' then
+          begin
+            if Id = xfnSubstringAfter then
+              R := S;
+          end
+          else
+          begin
+            { folding keeps the positions }
+            I := Pos(Folded(T), Folded(S));
+            if I > 0 then
+            begin
+              if Id = xfnSubstringBefore then
+                R := Copy(S, 1, I - 1)
+              else
+                R := Copy(S, I + Length(T), MaxInt);
+            end;
+          end;
+          Result := LandrixXmlXPathStringItem(R);
+        end;
+    end;
+  end;
+
+  { contains, starts-with, ends-with and translate }
+  procedure Searches;
+  var
+    I, J, K, Len: Integer;
+    T, S: TLandrixXmlUtf8;
+    CPs, Map, Trans: TLandrixXmlCodePoints;
+  begin
+    CPs := nil;
+    Map := nil;
+    Trans := nil;
+    case Id of
+      xfnContains:
+        begin
+          S := Folded(StrArg(0));
+          T := Folded(StrArg(1));
+          Result := BooleanSeq((T = '') or (Pos(T, S) > 0));
+        end;
+      xfnStartsWith:
+        begin
+          S := Folded(StrArg(0));
+          T := Folded(StrArg(1));
+          Result := BooleanSeq(Copy(S, 1, Length(T)) = T);
+        end;
+      xfnEndsWith:
+        begin
+          S := Folded(StrArg(0));
+          T := Folded(StrArg(1));
+          Result := BooleanSeq((Length(T) <= Length(S)) and (Copy(S, Length(S) - Length(T) + 1, Length(T)) = T));
+        end;
+      xfnTranslate:
+        begin
+          CPs := LandrixXmlUtf8ToCodePoints(StrArg(0));
+          Map := LandrixXmlUtf8ToCodePoints(ReqStrArg(1));
+          Trans := LandrixXmlUtf8ToCodePoints(ReqStrArg(2));
+          Len := 0;
+          for I := 0 to Integer(Length(CPs)) - 1 do
+          begin
+            K := -1;
+            for J := 0 to Integer(Length(Map)) - 1 do
+              if Map[J] = CPs[I] then
+              begin
+                K := J;
+                Break;
+              end;
+            if K < 0 then
+            begin
+              CPs[Len] := CPs[I];
+              Inc(Len);
+            end
+            else if K < Length(Trans) then
+            begin
+              CPs[Len] := Trans[K];
+              Inc(Len);
+            end;
+          end;
+          SetLength(CPs, Len);
+          Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(CPs, 0, Integer(Length(CPs))));
+        end;
+    end;
+  end;
+
+  { matches and replace }
+  procedure Patterns;
+  var
+    T, S: TLandrixXmlUtf8;
+  begin
+    case Id of
+      xfnMatches:
+        begin
+          S := StrArg(0);
+          Re := Compile(1, 2);
+          Result := BooleanSeq(Re.Matches(S));
+        end;
+      xfnReplace:
+        begin
+          S := StrArg(0);
+          { the replacement first: an expression in it may use the regex
+            cache, and the compiled regex is valid until the next call }
+          T := ReqStrArg(2);
+          Re := Compile(1, 3);
+          if Re.MatchesEmptyString then
+            Fail('FORX0003', Name + ': the pattern matches the empty string');
+          try
+            Result := LandrixXmlXPathStringItem(Re.Replace(S, T));
+          except
+            on E: ELandrixXmlError do
+            begin
+              { a limit of the regular expression engine (backtracking
+                steps) is no error in the replacement string }
+              if (E is ELandrixXmlXPathError) or (E.Code = xecLimit) then
+                raise;
+              Fail('FORX0004', Name + ': ' + E.Message);
+            end;
+          end;
+        end;
+    end;
+  end;
+
+  { parse-xml, serialize and analyze-string }
+  procedure Markup;
+  var
+    A, B: TLandrixXmlXPathSequence;
+    S: TLandrixXmlUtf8;
+  begin
+    case Id of
+      xfnParseXml, xfnParseXmlFragment:
+        if OptStr(0, Item) then
+        begin
+          if not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+          Result := LandrixXmlXPathNodeItem(ParseXml(Item.Text, Id = xfnParseXmlFragment));
+        end;
+      xfnSerialize:
+        begin
+          A := Arg(0);
+          B := LandrixXmlXPathEmpty;
+          if ArgCount > 1 then
+          begin
+            B := Arg(1);
+            { XPath 1.0 compatibility mode: the first item for the parameter
+              of type item()? }
+            if Xp10 then
+              B := FirstOnly(B);
+            if B.Count > 1 then
+              Fail('XPTY0004', Name + ': argument 2 has more than one item');
+            if (B.Count = 1) and (B.Items[0].Kind <> xikNode) and (B.Items[0].Kind <> xikMap) then
+              Fail('XPTY0004', Name + ': argument 2 is ' + KindName(B.Items[0].Kind) +
+                ', not an output:serialization-parameters element or a map');
+          end;
+          Result := LandrixXmlXPathStringItem(SerializeItems(A, B));
+        end;
+      xfnAnalyzeString:
+        begin
+          S := StrArg(0);
+          Re := Compile(1, 2);
+          if Re.MatchesEmptyString and not Xp40 then
+            Fail('FORX0003', Name + ': the pattern matches the empty string');
+          Result := LandrixXmlXPathNodeItem(AnalyzeString(S, Re));
+        end;
+    end;
+  end;
+
+  { tokenize }
+  procedure Tokens;
+  var
+    I, Tok: Integer;
+    T: TLandrixXmlUtf8;
+    Parts: TLandrixXmlUtf8Array;
+  begin
+    Parts := nil;
+    case Id of
+      xfnTokenize:
+        if (ArgCount = 1) or Xp40 and not GivenText(1, T) then
+        begin
+          { XPath 3.1: the words of the normalized string }
+          S := NormalizeSpace(StrArg(0));
+          if S = '' then
+            Exit;
+          Tok := 1;
+          for I := 1 to Length(S) + 1 do
+            if (I > Length(S)) or (S[I] = ' ') then
+            begin
+              LandrixXmlXPathAppend(Result, StringItem(xikString, Copy(S, Tok, I - Tok)));
+              Tok := I + 1;
+            end;
+        end
+        else
+        begin
+          S := StrArg(0);
+          if not Xp40 then
+            Re := Compile(1, 2)
+          else if ArgCount > 2 then
+            Re := Regex(T, ReqStrArg(2))
+          else
+            Re := Regex(T, '');
+          if S = '' then
+            Exit;
+          if Xp40 then
+          begin
+            Tokens40;
+            Result := Value40;
+            Exit;
+          end;
+          if Re.MatchesEmptyString then
+            Fail('FORX0003', Name + ': the pattern matches the empty string');
+          Parts := Re.Tokenize(S);
+          for I := 0 to Integer(Length(Parts)) - 1 do
+            LandrixXmlXPathAppend(Result, StringItem(xikString, Parts[I]));
+        end;
+    end;
+  end;
+
+  { strings and their code points }
+  procedure Codepoints;
+  var
+    I: Integer;
+    A: TLandrixXmlXPathSequence;
+    CPs: TLandrixXmlCodePoints;
+    V64: Int64;
+  begin
+    CPs := nil;
+    case Id of
+      xfnStringToCodepoints:
+        begin
+          CPs := LandrixXmlUtf8ToCodePoints(StrArg(0));
+          for I := 0 to Integer(Length(CPs)) - 1 do
+            LandrixXmlXPathAppend(Result, IntegerItemOf(CPs[I]));
+        end;
+      xfnCodepointsToString:
+        begin
+          A := Atomize(Arg(0));
+          CPs := nil;
+          SetLength(CPs, A.Count);
+          for I := 0 to A.Count - 1 do
+          begin
+            Item := A.Items[I];
+            if Item.Kind = xikUntypedAtomic then
+              Item := CastTo(Item, xikInteger, Xp20);
+            if BasicKind(Item.Kind) <> xikInteger then
+              Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not an integer');
+            if not LandrixXmlDecimalTryToInt64(ItemDecimal(Item), V64) or (V64 < 1) or (V64 > $10FFFF) or
+              not LandrixXmlIsXmlChar(Cardinal(V64)) then
+              Fail('FOCH0001', Name + ': ' + LandrixXmlUtf8ToString(LandrixXmlFormatDecimal(ItemDecimal(Item))) +
+                ' is not an XML character');
+            CPs[I] := Integer(V64);
+          end;
+          Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(CPs, 0, Integer(Length(CPs))));
+        end;
+    end;
+  end;
+
+  { number }
+  procedure Numbers;
+  var
+    A: TLandrixXmlXPathSequence;
+  begin
+    if ArgCount = 0 then
+      A := ContextSeq
+    else
+      A := Arg(0);
+    if Xp10 then
+      A := FirstOnly(A);
+    A := Atomize(A);
+    if A.Count > 1 then
+      Fail('XPTY0004', Name + ': more than one item');
+    if A.Count = 0 then
+      Result := SingleSeq(DoubleItem(LandrixXmlDoubleNaN))
+    else
+      Result := SingleSeq(NumberItem(A.Items[0], Xp20));
+  end;
+
+  { abs, floor, ceiling and the round functions }
+  procedure Roundings;
+  var
+    DecimalPrecision: Integer;
+    V64: Int64;
+    Found: Boolean;
+  begin
+    { XPath 1.0 compatibility mode: fn:number of the argument (NaN
+      for the empty sequence), as Saxon also for a decimal }
+    { a literal () as precision is a type error also for an empty
+      number (Saxon reports it when compiling; a precision that is
+      empty only at run time is not looked at then, as in Saxon) }
+    if (Id in [xfnRound, xfnRoundHalfToEven]) and (ArgCount > 1) and LiteralEmpty(1) then
+      Fail('XPTY0004', Name + ': the precision must not be empty');
+    if Xp10 then
+      Item := Number10(Arg(0))
+    else if not OptAtom(0, Item) then
+    begin
+      { the XPath 2.0 profile keeps to the specification: exactly one
+        precision }
+      if (FExpr.Profile = xppXPath20) and (Id = xfnRoundHalfToEven) and (ArgCount > 1) then
+        PrecisionArg(1);
+      Exit;
+    end;
+    { the argument as it was }
+    Acc := Item;
+    Item := NumericKind(Item);
+    K := 0;
+    if (Id in [xfnRound, xfnRoundHalfToEven]) and (ArgCount > 1) then
+      K := PrecisionArg(1);
+    { far below the value's digits the result is 0 either way (a float
+      or double has far fewer than 100000 digits; a decimal is rounded
+      at any precision) }
+    { XPath 4.0: a rounding mode }
+    if (Id = xfnRound) and (ArgCount > 2) then
+    begin
+      Rounded40;
+      Result := Value40;
+      Exit;
+    end;
+    DecimalPrecision := K;
+    if K < -100000 then
+      K := -100000;
+    if Item.Kind = xikFloat then
+      case Id of
+        xfnAbs: Item := FloatItem(LandrixXmlDoubleAbs(ItemDouble(Item)));
+        xfnRound: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfCeiling));
+        xfnRoundHalfToEven: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfEven));
+        xfnFloor: Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrFloor));
+      else
+        Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrCeiling));
+      end
+    else if Item.Kind = xikDouble then
+      case Id of
+        xfnAbs: Item := DoubleItem(LandrixXmlDoubleAbs(ItemDouble(Item)));
+        xfnRound: Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), K, xdrHalfCeiling));
+        xfnRoundHalfToEven: Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), K, xdrHalfEven));
+        xfnFloor: Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), 0, xdrFloor));
+      else
+        Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), 0, xdrCeiling));
+      end
+    else
+      case Id of
+        xfnAbs: Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalAbs(ItemDecimal(Item)));
+        xfnRound:
+          if (Item.Kind = xikDecimal) or (K < 0) then
+            Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), DecimalPrecision,
+              xdrHalfCeiling));
+        xfnRoundHalfToEven:
+          if (Item.Kind = xikDecimal) or (K < 0) then
+            Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), DecimalPrecision,
+              xdrHalfEven));
+        xfnFloor: Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), 0, xdrFloor));
+      else
+        Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), 0, xdrCeiling));
+      end;
+    { an argument of a type derived from xs:integer: XPath 2.0 returns an
+      xs:integer, Saxon (checked with values from documents) the argument
+      itself: floor and ceiling always, round with a precision of at least
+      0, for 0 or, beyond Int64, if the value stays, round-half-to-even if
+      the value stays (in Int64 and not 0: with a precision from -15 on),
+      abs if it is positive }
+    if not Xp20 and (Acc.Kind in IntegerKinds) then
+    begin
+      case Id of
+        xfnFloor, xfnCeiling: Found := True;
+        xfnRound:
+          Found := (K >= 0) or (LandrixXmlDecimalSign(ItemDecimal(Acc)) = 0) or
+            (not LandrixXmlDecimalTryToInt64(ItemDecimal(Acc), V64) and
+            (LandrixXmlDecimalCompare(ItemDecimal(Acc), ItemDecimal(Item)) = 0));
+        xfnRoundHalfToEven:
+          Found := (LandrixXmlDecimalCompare(ItemDecimal(Acc), ItemDecimal(Item)) = 0) and
+            ((K >= -15) or (LandrixXmlDecimalSign(ItemDecimal(Acc)) = 0) or
+            not LandrixXmlDecimalTryToInt64(ItemDecimal(Acc), V64));
+      else
+        Found := LandrixXmlDecimalSign(ItemDecimal(Acc)) > 0;
+      end;
+      if Found then
+        Item := Acc;
+    end;
+    Result := SingleSeq(Item);
+  end;
+
+  { node-name, QName and comparisons }
+  procedure Compares;
+  var
+    I, K: Integer;
+    S: TLandrixXmlUtf8;
+    Found, Second: Boolean;
+  begin
+    K := 0;
+    case Id of
+      xfnNodeName:
+        begin
+          I := NodeArg;
+          if (I >= 0) and IsNamespaceNode(I) then
+          begin
+            { the prefix; the node of the default namespace has no name }
+            if NamespacePrefix(I) <> '' then
+              Result := SingleSeq(QNameItem('', '', NamespacePrefix(I)));
+          end
+          else if I >= 0 then
+          begin
+            OwnTree := TreeOf(I, K);
+            { elements, attributes and processing instructions have names }
+            S := OwnTree.LocalNameUtf8(I - K);
+            if S <> '' then
+              Result := SingleSeq(QNameItem(OwnTree.NamespaceUriUtf8(I - K), OwnTree.PrefixUtf8(I - K), S));
+          end;
+        end;
+      xfnQName:
+        Result := SingleSeq(MakeQName(StrArg(0), ReqStrArg(1), Xp20));
+      xfnDeepEqual:
+        Result := BooleanSeq(DeepEqual(Arg(0), Arg(1)));
+      xfnCompare, xfnCodepointEqual:
+        if (Id = xfnCompare) and Xp40 then
+        begin
+          Found := OptAtom(0, Item);
+          Second := OptAtom(1, Acc);
+          if not Found or not Second then
+            Exit;
+          if Folds then
+            FoldPair(Item, Acc);
+          Result := SingleSeq(IntegerItemOf(CompareTotal40(Item, Acc, FImplicitTimeZone)));
+        end
+        else
+        begin
+          { both arguments are checked, also when one is empty }
+          Found := OptStr(0, Item);
+          Second := OptStr(1, Acc);
+          if (Found and not IsStringLike(Item.Kind)) or (Second and not IsStringLike(Acc.Kind)) then
+            Fail('XPTY0004', Name + ': the arguments must be strings');
+          if not Found or not Second then
+            Exit;
+          if Id = xfnCompare then
+            Result := SingleSeq(IntegerItemOf(CompareStrings(Folded(Item.Text), Folded(Acc.Text))))
+          else
+            Result := BooleanSeq(CompareStrings(Item.Text, Acc.Text) = 0);
+        end;
+      xfnDefaultCollation:
+        if FExpr.IgnoreCase then
+          Result := SingleSeq(StringItem(xikString, LandrixXmlXPathHtmlAsciiCollation))
+        else
+          Result := SingleSeq(StringItem(xikString, LandrixXmlXPathCodepointCollation));
+    end;
+  end;
+
+  { remove, insert-before and unordered }
+  procedure Changes;
+  var
+    I, J: Integer;
+    A, B: TLandrixXmlXPathSequence;
+    V64: Int64;
+    Removed: array of Boolean;
+    Positions: TLandrixXmlXPathSequenceType;
+  begin
+    case Id of
+      xfnRemove:
+        if Xp40 then
+        begin
+          { any number of positions, marked in a list; converted here too:
+            CoerceArguments leaves them in XPath 1.0 compatibility mode }
+          A := Arg(0);
+          Positions := SingleAtomicType(xikInteger);
+          Positions.Occurrence := xocMany;
+          B := CoerceValue(Arg(1), Positions, 'remove()');
+          Removed := nil;
+          SetLength(Removed, A.Count);
+          for I := 0 to B.Count - 1 do
+            if LandrixXmlDecimalTryToInt64(ItemDecimal(B.Items[I]), V64) and (V64 >= 1) and (V64 <= A.Count) then
+              Removed[Integer(V64) - 1] := True;
+          for I := 0 to A.Count - 1 do
+            if not Removed[I] then
+              LandrixXmlXPathAppend(Result, A.Items[I]);
+        end
+        else
+        begin
+          A := Arg(0);
+          V64 := PositionArg(1);
+          for I := 0 to A.Count - 1 do
+            if Int64(I) + 1 <> V64 then
+              LandrixXmlXPathAppend(Result, A.Items[I]);
+        end;
+      xfnInsertBefore:
+        begin
+          A := Arg(0);
+          V64 := PositionArg(1);
+          B := Arg(2);
+          { before the first item from position 1 down, after the last
+            beyond the end }
+          if V64 < 1 then
+            V64 := 1;
+          if V64 > Int64(A.Count) + 1 then
+            V64 := Int64(A.Count) + 1;
+          for I := 0 to A.Count do
+          begin
+            if Int64(I) + 1 = V64 then
+              for J := 0 to B.Count - 1 do
+                LandrixXmlXPathAppend(Result, B.Items[J]);
+            if I < A.Count then
+              LandrixXmlXPathAppend(Result, A.Items[I]);
+          end;
+        end;
+      xfnUnordered:
+        { the order stays: any order is allowed }
+        Result := Arg(0);
+    end;
+  end;
+
+  { the escape functions for URIs }
+  procedure Escapes;
+  begin
+    case Id of
+      xfnEncodeForUri:
+        { the unreserved characters of RFC 3986 stay }
+        Result := SingleSeq(StringItem(xikString, PercentEncode(StrArg(0), ['A'..'Z', 'a'..'z', '0'..'9', '-', '_',
+          '.', '~'])));
+      xfnIriToUri:
+        { F&O 2.0 7.4.11: what is allowed in a URI stays, "%" too }
+        Result := SingleSeq(StringItem(xikString, PercentEncode(StrArg(0), ['A'..'Z', 'a'..'z', '0'..'9', '-', '_',
+          '.', '!', '~', '*', '''', '(', ')', ';', '/', '?', ':', '@', '&', '=', '+', '$', ',', '#', '[', ']', '%'])));
+      xfnEscapeHtmlUri:
+        { the printable ASCII characters stay }
+        Result := SingleSeq(StringItem(xikString, PercentEncode(StrArg(0), [#32..#126])));
+    end;
+  end;
+
+  { lang, trace, doc, document-uri and nilled }
+  procedure Documents;
+  var
+    I, J, K: Integer;
+    A: TLandrixXmlXPathSequence;
+    T, S: TLandrixXmlUtf8;
+    Found: Boolean;
+  begin
+    K := 0;
+    case Id of
+      xfnLang:
+        begin
+          T := StrArg(0);
+          if ArgCount > 1 then
+            A := Arg(1)
+          else
+            A := ContextSeq;
+          if Xp10 then
+            A := FirstOnly(A);
+          if (A.Count <> 1) or (A.Items[0].Kind <> xikNode) then
+            Fail('XPTY0004', Name + ': a single node was expected');
+          { the nearest xml:lang of the node or an ancestor }
+          I := NodePlace(A.Items[0].Node);
+          if IsNamespaceNode(I) then
+          begin
+            { no parent }
+            Result := BooleanSeq(False);
+            Exit;
+          end;
+          OwnTree := TreeOf(I, K);
+          I := I - K;
+          if OwnTree.Kind[I] <> xnkElement then
+            I := OwnTree.Parent[I];
+          Found := False;
+          while (I >= 0) and not Found do
+          begin
+            for J := I + 1 to I + OwnTree.AttributeCount[I] do
+              if (OwnTree.LocalNameUtf8(J) = 'lang') and (OwnTree.NamespaceUriUtf8(J) = LandrixXmlNamespaceXml) then
+              begin
+                Found := True;
+                S := OwnTree.ValueUtf8(J);
+                Break;
+              end;
+            if not Found then
+              I := OwnTree.Parent[I];
+          end;
+          Result := BooleanSeq(Found and LangMatches(S, T, Xp20));
+        end;
+      xfnTrace:
+        begin
+          { the value itself; the label is checked, nothing is written }
+          Result := Arg(0);
+          if ArgCount > 1 then
+            ReqStrArg(1);
+        end;
+      xfnDoc, xfnDocAvailable:
+        begin
+          { a URI AddDocument knows, a relative one resolved against the
+            static base URI if there is one }
+          Found := OptStr(0, Item);
+          if Found then
+          begin
+            if not IsStringLike(Item.Kind) then
+              Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+            S := Item.Text;
+            Found := AnyUriValid(S);
+            { F&O 2.0: doc-available too raises FODC0005; Saxon returns false }
+            if not Found and ((Id = xfnDoc) or Xp20) then
+              Fail('FODC0005', Name + ': ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no valid URI');
+          end;
+          I := -1;
+          if Found then
+          begin
+            S := HrefAgainst(S, FExpr.BaseUri);
+            I := DocumentNode(S);
+          end;
+          if Id = xfnDocAvailable then
+            Result := BooleanSeq(I >= 0)
+          else if Found then
+          begin
+            if I < 0 then
+              Fail('FODC0002', Name + ': the document ' + LandrixXmlUtf8ToString(S) + ' is not available');
+            Result := LandrixXmlXPathNodeItem(I);
+          end;
+        end;
+      xfnDocumentUri:
+        begin
+          { the URI of a document added with AddDocument, or given to
+            AddTree; the evaluator's own document has its base URI
+            (LoadFromFile: the file URI) }
+          if ArgCount = 0 then
+            A := ContextSeq
+          else
+            A := Arg(0);
+          if Xp10 then
+            A := FirstOnly(A);
+          if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
+            Fail('XPTY0004', Name + ': a single node was expected');
+          if A.Count = 1 then
+          begin
+            for I := 0 to FDocCount - 1 do
+              if (FDocNamed[I] or (FDocUris[I] <> '')) and (FDocBases[I] = A.Items[0].Node) then
+                Result := SingleSeq(StringItem(xikAnyUri, FDocUris[I]));
+            if (A.Items[0].Node = 0) and (FTree.Kind[0] = xnkDocument) and (FTree.BaseUri <> '') then
+              Result := SingleSeq(StringItem(xikAnyUri, FTree.BaseUri));
+          end;
+        end;
+      xfnNilled:
+        begin
+          { the tree has no type annotations: an element is never nilled
+            (also with xsi:nil="true", as untyped in Saxon); () for the
+            other nodes }
+          if ArgCount = 0 then
+            A := ContextSeq
+          else
+            A := Arg(0);
+          if Xp10 then
+            A := FirstOnly(A);
+          if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
+            Fail('XPTY0004', Name + ': a single node was expected');
+          if (A.Count = 1) and not IsNamespaceNode(A.Items[0].Node) then
+          begin
+            OwnTree := TreeOf(A.Items[0].Node, K);
+            if OwnTree.Kind[A.Items[0].Node - K] = xnkElement then
+              Result := BooleanSeq(False);
+          end;
+        end;
+    end;
+  end;
+
+  { id, idref and element-with-id }
+  procedure Ids;
+  var
+    I, J, K, Len, Tok: Integer;
+    A, B: TLandrixXmlXPathSequence;
+    T, S: TLandrixXmlUtf8;
+    Parts: TLandrixXmlUtf8Array;
+    Found: Boolean;
+  begin
+    Parts := nil;
+    K := 0;
+    { the tree has no DTD or schema types: the IDs are the xml:id
+      attributes (their values with white space collapsed), there
+      are no IDREF attributes, so idref() is always empty, and no
+      element has a child of type xs:ID, so element-with-id() is id() }
+    if ArgCount > 1 then
+      A := Arg(1)
+    else
+      A := ContextSeq;
+    if Xp10 then
+      A := FirstOnly(A);
+    if (A.Count <> 1) or (A.Items[0].Kind <> xikNode) then
+      Fail('XPTY0004', Name + ': a single node was expected');
+    OwnTree := nil;
+    I := NodePlace(A.Items[0].Node);
+    if not IsNamespaceNode(I) then
+      OwnTree := TreeOf(I, K);
+    if (OwnTree = nil) or (OwnTree.Kind[0] <> xnkDocument) then
+      Fail('FODC0001', Name + ': the root of the node is not a document node');
+    B := Atomize(Arg(0));
+    for I := 0 to B.Count - 1 do
+      if not IsStringLike(B.Items[I].Kind) then
+        Fail('XPTY0004', Name + ': argument 1 holds ' + KindName(B.Items[I].Kind) + ', not xs:string');
+    if Id = xfnIdref then
+      Exit;
+    { the tokens that are NCNames }
+    Parts := nil;
+    Len := 0;
+    for I := 0 to B.Count - 1 do
+    begin
+      S := NormalizeSpace(B.Items[I].Text) + ' ';
+      J := 1;
+      while J <= Length(S) do
+      begin
+        Tok := J;
+        while S[J] <> ' ' do
+          Inc(J);
+        T := Copy(S, Tok, J - Tok);
+        Inc(J);
+        if (T <> '') and NameCharacters(T, True) and not ContainsByte(T, ':') then
+        begin
+          if Len >= Integer(Length(Parts)) then
+            SetLength(Parts, 2 * Len + 4);
+          Parts[Len] := T;
+          Inc(Len);
+        end;
+      end;
+    end;
+    { the first element in document order per ID }
+    for I := 1 to OwnTree.Count - 1 do
+      if (Len > 0) and (OwnTree.Kind[I] = xnkElement) then
+        for J := I + 1 to I + OwnTree.AttributeCount[I] do
+          if (OwnTree.LocalNameUtf8(J) = 'id') and (OwnTree.NamespaceUriUtf8(J) = LandrixXmlNamespaceXml) then
+          begin
+            S := NormalizeSpace(OwnTree.ValueUtf8(J));
+            Found := False;
+            Tok := 0;
+            while Tok < Len do
+              if Parts[Tok] = S then
+              begin
+                Found := True;
+                Parts[Tok] := Parts[Len - 1];
+                Dec(Len);
+              end
+              else
+                Inc(Tok);
+            if Found then
+            begin
+              InitItem(Item, xikNode);
+              Item.Node := I + K;
+              LandrixXmlXPathAppend(Result, Item);
+            end;
+          end;
+  end;
+
+  { collections, base URIs, normalize-unicode and resolve-uri }
+  procedure Bases;
+  var
+    I: Integer;
+    T, S: TLandrixXmlUtf8;
+    Found, Second: Boolean;
+  begin
+    case Id of
+      xfnCollection, xfnUriCollection:
+        begin
+          { no collections are available (no default collection either):
+            FODC0004 for an invalid URI, else FODC0002 }
+          if (ArgCount > 0) and OptStr(0, Item) then
+          begin
+            if not IsStringLike(Item.Kind) then
+              Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+            S := Item.Text;
+            if not CollectionUriValid(S) then
+              Fail('FODC0004', Name + ': ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no valid URI');
+            Fail('FODC0002', Name + ': the collection ' + LandrixXmlUtf8ToString(S) + ' is not available');
+          end;
+          Fail('FODC0002', Name + ': there is no default collection');
+        end;
+      xfnStaticBaseUri:
+        { the static context's (BaseUri); without one () (Saxon gives the
+          base URI of the stylesheet or query, not imitated) }
+        if FExpr.BaseUri <> '' then
+          Result := SingleSeq(StringItem(xikAnyUri, FExpr.BaseUri));
+      xfnBaseUri:
+        begin
+          I := NodeArg;
+          { a namespace node has none }
+          if (I >= 0) and not IsNamespaceNode(I) then
+          begin
+            OwnTree := TreeOf(I, K);
+            if NodeBaseUri(OwnTree, I - K, S) then
+              Result := SingleSeq(StringItem(xikAnyUri, S));
+          end;
+        end;
+      xfnNormalizeUnicode:
+        begin
+          { the form: XML white space trimmed, ASCII case ignored (Saxon's
+            equalsIgnoreCase also takes the Kelvin sign for K: not
+            imitated); '' returns the argument; () gives '' unchecked }
+          T := 'NFC';
+          if ArgCount > 1 then
+          begin
+            T := Trimmed(ReqStrArg(1));
+            for I := 1 to Length(T) do
+              if T[I] in ['a'..'z'] then
+                T[I] := AnsiChar(Ord(T[I]) - 32);
+          end;
+          Found := OptStr(0, Item);
+          if Found and not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+          S := '';
+          if Found then
+            S := Item.Text;
+          if Found and (T <> '') then
+          begin
+            if T = 'NFC' then
+              S := LandrixXmlNormalizeUtf8(S, xnfNfc)
+            else if T = 'NFD' then
+              S := LandrixXmlNormalizeUtf8(S, xnfNfd)
+            else if T = 'NFKC' then
+              S := LandrixXmlNormalizeUtf8(S, xnfNfkc)
+            else if T = 'NFKD' then
+              S := LandrixXmlNormalizeUtf8(S, xnfNfkd)
+            else
+              Fail('FOCH0003', Name + ': the normalization form ''' + LandrixXmlEscapeForMessage(T, 60) +
+                ''' is not supported');
+          end;
+          Result := LandrixXmlXPathStringItem(S);
+        end;
+      xfnResolveUri:
+        begin
+          { RFC 3986 resolution (F&O 2.0 allows RFC 2396 or 3986); an
+            absolute reference is returned unchanged; FORG0002 for an
+            invalid reference or a base that is no absolute hierarchical URI
+            or has a fragment; without a base: the static base URI, FONS0005
+            if there is none }
+          { without a base, also () in XPath 4.0: the static base URI }
+          Second := ArgCount > 1;
+          if Second and Xp40 then
+            Second := GivenText(1, T)
+          else if Second then
+            T := ReqStrArg(1);
+          if not OptStr(0, Item) then
+            Exit;
+          if not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+          S := Item.Text;
+          if not AnyUriValid(S) or not UriResolvable(S) then
+            Fail('FORG0002', Name + ': ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no valid URI');
+          { an absolute reference unchanged (F&O 2.0), a resolved one with
+            its white space collapsed (as Saxon) }
+          if SplitUri(S).HasScheme then
+          begin
+            Result := SingleSeq(StringItem(xikAnyUri, S));
+            Exit;
+          end;
+          if not Second then
+          begin
+            if FExpr.BaseUri = '' then
+              Fail('FONS0005', Name + ': there is no static base URI');
+            T := FExpr.BaseUri;
+          end;
+          { XPath 4.0: a fragment of the base is ignored, and a base such as
+            "urn:x:y" resolved as RFC 3986 says }
+          Found := AnyUriValid(T) and UriResolvable(T) and SplitUri(T).HasScheme and (Xp40 or
+            not SplitUri(T).HasFragment and (SplitUri(T).HasAuthority or (Copy(SplitUri(T).Path, 1, 1) = '/')));
+          if not Found then
+            Fail('FORG0002', Name + ': the base ''' + LandrixXmlEscapeForMessage(T, 60) +
+              ''' is no absolute hierarchical URI');
+          Result := SingleSeq(StringItem(xikAnyUri, NormalizeSpace(ResolveUriReference(S, T))));
+        end;
+    end;
+  end;
+
+  { error }
+  procedure Errors;
+  var
+    T: TLandrixXmlUtf8;
+    Found: Boolean;
+    Raised: ELandrixXmlXPathError;
+  begin
+    { the error code is the QName (LandrixXmlXPathErrorCodeName: the
+      local name in the W3C error namespace), FOER0000 without one;
+      the description must be a string; the third argument is
+      evaluated (its errors come first, as in Saxon) and kept with
+      the message of the error (RaisedValue, err:value of
+      xsl:catch). XPath 2.0 has no error(()), Saxon (XPath 3.1) does. }
+    Found := (ArgCount > 0) and OptAtom(0, Item);
+    if (ArgCount = 1) and not Found and Xp20 then
+      Fail('XPTY0004', Name + ': the error code must not be empty');
+    if Found then
+    begin
+      if (Item.Kind = xikUntypedAtomic) and not Xp20 then
+        Fail('XPTY0117', Name + ': xs:untypedAtomic does not convert to xs:QName');
+      if Item.Kind <> xikQName then
+        Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not an xs:QName');
+    end;
+    T := 'error() was called';
+    if ArgCount > 1 then
+      T := ReqStrArg(1);
+    FRaisedValue := LandrixXmlXPathEmpty;
+    if ArgCount > 2 then
+    begin
+        FRaisedValue := Arg(2);
+      NoteHeld(FRaisedValue);
+    end;
+    if Found then
+    begin
+      FRaisedCodeUri := ItemQName(Item).NamespaceUri;
+      FRaisedCodePrefix := ItemQName(Item).Prefix;
+      FRaisedCodeLocal := ItemQName(Item).LocalName;
+    end
+    else
+    begin
+      FRaisedCodeUri := LandrixXmlXPathErrorNamespace;
+      FRaisedCodePrefix := 'err';
+      FRaisedCodeLocal := 'FOER0000';
+    end;
+    Raised := ELandrixXmlXPathRaised.CreateXPath(LandrixXmlXPathErrorCodeName(
+      LandrixXmlUtf8ToString(FRaisedCodeUri), LandrixXmlUtf8ToString(FRaisedCodeLocal)),
+      LandrixXmlUtf8ToString(T));
+    FRaisedMessage := Raised.Message;
+    FRaisedDescription := T;
+    raise Raised;
+  end;
+
+  { QNames and prefixes }
+  procedure QNames;
+  var
+    I, J: Integer;
+    T, R, S: TLandrixXmlUtf8;
+    Parts, Uris: TLandrixXmlUtf8Array;
+    T2: TLandrixXmlXPathItemKind;
+  begin
+    Parts := nil;
+    case Id of
+      xfnResolveQName:
+        begin
+          { the element is checked also for an empty name, as Saxon does }
+          I := ElementArg(1);
+          if not OptStr(0, Item) then
+            Exit;
+          if not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+          S := Trimmed(Item.Text);
+          if not SplitQName(S, T, R) then
+            Fail('FOCA0002', '''' + LandrixXmlEscapeForMessage(Item.Text, 60) + ''' is no lexical xs:QName');
+          { without a prefix: the default namespace, if any }
+          if not OwnTree.LookupNamespace(I - K, T, S) and (T <> '') then
+            Fail('FONS0004', 'the prefix "' + LandrixXmlUtf8ToString(T) + '" is not bound');
+          Result := SingleSeq(QNameItem(S, T, R));
+        end;
+      xfnNamespaceUriForPrefix:
+        begin
+          T := StrArg(0);
+          I := ElementArg(1);
+          if OwnTree.LookupNamespace(I - K, T, S) then
+            Result := SingleSeq(StringItem(xikAnyUri, S));
+        end;
+      xfnInScopePrefixes:
+        begin
+          I := ElementArg(0);
+          SortedNamespaces(OwnTree, I - K, Parts, Uris);
+          { F&O 2.0 returns a prefix as an xs:NCName, Saxon as an xs:string }
+          T2 := xikString;
+          if Xp20 then
+            T2 := xikNCName;
+          for J := 0 to Integer(High(Parts)) do
+            if Parts[J] = '' then
+              LandrixXmlXPathAppend(Result, StringItem(xikString, ''))
+            else
+              LandrixXmlXPathAppend(Result, StringItem(T2, Parts[J]));
+        end;
+      xfnPrefixFromQName, xfnLocalNameFromQName, xfnNamespaceUriFromQName:
+        begin
+          if not OptAtom(0, Item) then
+            Exit;
+          if (Item.Kind = xikUntypedAtomic) and not Xp20 then
+            Fail('XPTY0117', Name + ': xs:untypedAtomic does not convert to xs:QName');
+          if Item.Kind <> xikQName then
+            Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not an xs:QName');
+          case Id of
+            xfnPrefixFromQName:
+              if ItemQName(Item).Prefix <> '' then
+                Result := SingleSeq(StringItem(xikNCName, ItemQName(Item).Prefix));
+            xfnLocalNameFromQName:
+              Result := SingleSeq(StringItem(xikNCName, ItemQName(Item).LocalName));
+          else
+            Result := SingleSeq(StringItem(xikAnyUri, ItemQName(Item).NamespaceUri));
+          end;
+        end;
+    end;
+  end;
+
+  { the environment, text resources and function-lookup }
+  procedure Resources;
+  var
+    I: Integer;
+    A, B: TLandrixXmlXPathSequence;
+    S: TLandrixXmlUtf8;
+    MapArgs: array of TLandrixXmlXPathSequence;
+  begin
+    case Id of
+      xfnDefaultLanguage:
+        { no locale is read: always English }
+        Result := SingleSeq(StringItem(xikLanguage, 'en'));
+      xfnEnvironmentVariable:
+        { the environment of the process is not shown: no variable exists }
+        ReqStrArg(0);
+      xfnAvailableEnvironmentVariables:
+        { none }
+        ;
+      xfnCollationKey:
+        begin
+          S := ReqStrArg(0);
+          CheckCollation(1);
+          Result := SingleSeq(CodepointCollationKey(Folded(S)));
+        end;
+      xfnParseIetfDate:
+        if OptStr(0, Item) then
+        begin
+          if not IsStringLike(Item.Kind) then
+            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+          Result := SingleSeq(ParseIetfDate(Item.Text));
+        end;
+      xfnFunctionLookup:
+        begin
+          { called through the item function-lookup#2 the focus is the one
+            the reference took (F&O 3.1 section 1.7.4, as lang#1); Saxon's
+            result does not follow that focus (position() gives 1 on every
+            item). Saxon difference: function-lookup-focus }
+          A := SigArg(0);
+          B := SigArg(1);
+          Result := LookupFunctionItem(A.Items[0], B.Items[0], Context, Position, Size, ContextItem);
+        end;
+      xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnJsonDoc:
+        begin
+          MapArgs := nil;
+          SetLength(MapArgs, ArgCount);
+          for I := 0 to ArgCount - 1 do
+            MapArgs[I] := SigArg(I);
+          Result := CallTextFunction(Id, MapArgs);
+        end;
+    end;
+  end;
+
+  { JSON }
+  procedure Json;
+  var
+    A, B: TLandrixXmlXPathSequence;
+    Found: Boolean;
+  begin
+    case Id of
+      xfnParseJson, xfnJsonToXml:
+        begin
+          { json-to-xml in XPath 1.0 compatibility mode: '' for an empty
+            node selection, as parse-xml }
+          if (Id = xfnJsonToXml) and Xp10 then
+          begin
+            Found := OptStr(0, Item);
+            if Found and not IsStringLike(Item.Kind) then
+              Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
+          end
+          else
+          begin
+            A := SigArg(0);
+            Found := A.Count > 0;
+            if Found then
+              Item := A.Items[0];
+          end;
+          if ArgCount > 1 then
+            B := SigArg(1)
+          else
+            B := LandrixXmlXPathEmpty;
+          if Found then
+            Result := ParseJson(Item.Text, B, Name, Id = xfnJsonToXml);
+        end;
+      xfnXmlToJson:
+        begin
+          A := SigArg(0);
+          if ArgCount > 1 then
+            B := SigArg(1)
+          else
+            B := LandrixXmlXPathEmpty;
+          if A.Count > 0 then
+            Result := XmlToJson(A.Items[0].Node, B, Name);
+        end;
+    end;
+  end;
+
+  { random numbers, names of functions, xs:QName }
+  procedure Functions;
+  var
+    A: TLandrixXmlXPathSequence;
+    Found: Boolean;
+  begin
+    case Id of
+      xfnRandomNumberGenerator:
+        begin
+          { without a seed (no argument, the empty sequence): the seed is
+            the instant of current-dateTime(), the same for the evaluator
+            until CurrentDateTime is set or cleared, or ImplicitTimeZone is
+            set while the clock has no time zone (F&O 3.1 section 4.9.1:
+            the same result within an execution scope, likely another one
+            in the next); a seed of any atomic type is taken by its type
+            and its value (see RandomSeed). Both forms read the dynamic
+            context: references and inline functions with a call are bound
+            to the evaluator (the parser marks them) }
+          Found := False;
+          if ArgCount > 0 then
+          begin
+            A := SigArg(0);
+            Found := A.Count > 0;
+            if Found then
+              Item := A.Items[0];
+          end;
+          if not Found then
+            Item := ClockItem(xikDateTime);
+          Result := SingleSeq(RandomGenerator(Self, RandomSeed(Item, FImplicitTimeZone)));
+        end;
+      xfnFunctionName, xfnFunctionArity:
+        begin
+          { XPath 1.0 compatibility mode: the first item (a static call) }
+          if Xp10 then
+            A := FirstOnly(Arg(0))
+          else
+            A := Arg(0);
+          if (A.Count <> 1) or not (A.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
+            Fail('XPTY0004', Name + ': the argument is not one function item');
+          { a map or array: arity 1, no name }
+          if Id = xfnFunctionArity then
+            Result := SingleSeq(IntegerItemOf(ItemArity(A.Items[0])))
+          else if A.Items[0].Kind <> xikFunction then
+            { no name }
+          else if ItemFunction(A.Items[0]).LocalName <> '' then
+            Result := SingleSeq(QNameItem(ItemFunction(A.Items[0]).NamespaceUri, ItemFunction(A.Items[0]).Prefix,
+              ItemFunction(A.Items[0]).LocalName));
+        end;
+      xfnXsQName:
+        if CastArg(0, Item) then
+          Result := SingleSeq(CastToQName(Item, FExpr, Xp20, FNodes[FNodes[Index].Children[0]].Kind = xakString));
+    end;
+  end;
+
+  { name, local-name and namespace-uri }
+  procedure Names;
+  var
+    I, K: Integer;
+    S: TLandrixXmlUtf8;
+  begin
+    K := 0;
+    I := NodeArg;
+    S := '';
+    if (I >= 0) and IsNamespaceNode(I) then
+    begin
+      { the prefix, in no namespace }
+      if Id <> xfnNamespaceUri then
+        S := NamespacePrefix(I);
+    end
+    else if I >= 0 then
+    begin
+      OwnTree := TreeOf(I, K);
+      case Id of
+        xfnName: S := OwnTree.NameUtf8(I - K);
+        xfnLocalName: S := OwnTree.LocalNameUtf8(I - K);
+      else
+        S := OwnTree.NamespaceUriUtf8(I - K);
+      end;
+    end;
+    if Id = xfnNamespaceUri then
+      Result := SingleSeq(StringItem(xikAnyUri, S))
+    else
+      Result := LandrixXmlXPathStringItem(S);
+  end;
+
+  { root, position, last, reverse, head and tail }
+  procedure Places;
+  var
+    I: Integer;
+    A: TLandrixXmlXPathSequence;
+  begin
+    A := LandrixXmlXPathEmpty;
+    case Id of
+      xfnRoot:
+        begin
+          I := GNodeArg(A);
+          if I >= 0 then
+            Result := LandrixXmlXPathNodeItem(RootOf(I))
+          else if I = -2 then
+            Result := SingleSeq(JRoot(A.Items[0]));
+        end;
+      xfnPosition, xfnLast:
+        begin
+          if Position <= 0 then
+            Fail('XPDY0002', Name + ': no context');
+          if Id = xfnPosition then
+            Result := SingleSeq(IntegerItemOf(Position))
+          else
+            Result := SingleSeq(IntegerItemOf(Size));
+        end;
+      xfnReverse:
+        begin
+          A := Arg(0);
+          for I := A.Count - 1 downto 0 do
+            LandrixXmlXPathAppend(Result, A.Items[I]);
+        end;
+      xfnHead:
+        begin
+          A := Arg(0);
+          if A.Count > 0 then
+            Result := SingleSeq(A.Items[0]);
+        end;
+      xfnTail:
+        begin
+          A := Arg(0);
+          for I := 1 to A.Count - 1 do
+            LandrixXmlXPathAppend(Result, A.Items[I]);
+        end;
+    end;
+  end;
+
+  { contains-token }
+  procedure TokenSearch;
+  var
+    I, J, K, Len: Integer;
+    A: TLandrixXmlXPathSequence;
+    T, S: TLandrixXmlUtf8;
+    Found: Boolean;
+  begin
+    A := Atomize(Arg(0));
+    for I := 0 to A.Count - 1 do
+      if not IsStringLike(A.Items[I].Kind) then
+        Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not an xs:string');
+    { the token without white space at its ends; an empty one is in no
+      string }
+    T := ReqStrArg(1);
+    J := 1;
+    Len := Length(T);
+    while (J <= Len) and (AnsiChar(T[J]) in [' ', #9, #10, #13]) do
+      Inc(J);
+    while (Len >= J) and (AnsiChar(T[Len]) in [' ', #9, #10, #13]) do
+      Dec(Len);
+    T := Folded(Copy(T, J, Len - J + 1));
+    Found := False;
+    if T <> '' then
+      for I := 0 to A.Count - 1 do
+      begin
+        S := Folded(A.Items[I].Text);
+        { each token of S: from J up to the white space at K }
+        J := 1;
+        while not Found and (J <= Length(S)) do
+        begin
+          while (J <= Length(S)) and (AnsiChar(S[J]) in [' ', #9, #10, #13]) do
+            Inc(J);
+          K := J;
+          while (K <= Length(S)) and not (AnsiChar(S[K]) in [' ', #9, #10, #13]) do
+            Inc(K);
+          if (K > J) and (K - J = Length(T)) and (Copy(S, J, K - J) = T) then
+            Found := True;
+          J := K;
+        end;
+        if Found then
+          Break;
+      end;
+    Result := BooleanSeq(Found);
+  end;
+
+  { has-children and path }
+  procedure Paths;
+  var
+    I, J, K: Integer;
+    A: TLandrixXmlXPathSequence;
+    T, S: TLandrixXmlUtf8;
+    Found: Boolean;
+  begin
+    A := LandrixXmlXPathEmpty;
+    case Id of
+      xfnHasChildren:
+        begin
+          I := GNodeArg(A);
+          Found := False;
+          if (I >= 0) and not IsNamespaceNode(I) then
+          begin
+            OwnTree := TreeOf(I, K);
+            Found := OwnTree.FirstChild(I - K) >= 0;
+          end
+          else if I = -2 then
+            Found := JHasChildren(A.Items[0]);
+          Result := BooleanSeq(Found);
+        end;
+      xfnPath:
+        begin
+          I := GNodeArg(A);
+          if I = -2 then
+            Result := LandrixXmlXPathStringItem(JNodePath(A.Items[0], A.Items[0], False))
+          else if I >= 0 then
+          begin
+            J := NodePlace(I);
+            S := '';
+            if not IsNamespaceNode(J) then
+            begin
+              OwnTree := TreeOf(J, K);
+              S := OwnTree.PathUtf8(J - K);
+            end;
+            if IsNamespaceNode(J) then
+              { without a parent: the root of its tree }
+              S := 'Q{' + LandrixXmlXPathFunctionNamespace + '}root()'
+            else if IsNamespaceNode(I) then
+            begin
+              T := NamespacePrefix(I);
+              if T = '' then
+                T := '*[Q{' + LandrixXmlXPathFunctionNamespace + '}local-name()=""]';
+              S := S + '/namespace::' + T;
+            end;
+            Result := LandrixXmlXPathStringItem(S);
+          end;
+        end;
+    end;
+  end;
+
+  { innermost and outermost }
+  procedure Nested;
+  var
+    I, J, K: Integer;
+    A, B: TLandrixXmlXPathSequence;
+    AnyJNode: Boolean;
+  begin
+    K := 0;
+    { a copy in document order (the argument may be a variable's
+      storage) }
+    A := Arg(0);
+    B := LandrixXmlXPathEmpty;
+    AnyJNode := False;
+    for I := 0 to A.Count - 1 do
+      if A.Items[I].Kind = xikNode then
+        LandrixXmlXPathAppend(B, A.Items[I])
+      else if Xp40 and (A.Items[I].Kind = xikJNode) then
+      begin
+        CheckContainer(A.Items[I]);
+        AnyJNode := True;
+      end
+      else
+        Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not a node');
+    SortNodes(B);
+    { an ancestor comes before its descendants and its attributes,
+      which follow it up to the end of its subtree: outermost keeps a
+      node unless it is in the subtree of the last node kept (an
+      ancestor of it in B is, or is in the subtree of, the last node
+      kept); innermost keeps a node unless the next one is in its
+      subtree }
+    J := -1;
+    for I := 0 to B.Count - 1 do
+    begin
+      if IsNamespaceNode(B.Items[I].Node) then
+      begin
+        { in the subtree of its parent, the ancestor of no node }
+        if (Id = xfnOutermost) and (J >= 0) and (NodePlace(B.Items[I].Node) <= J) then
+          Continue;
+      end
+      else if Id = xfnOutermost then
+      begin
+        if (J >= 0) and (B.Items[I].Node <= J) then
+          Continue;
+        OwnTree := TreeOf(B.Items[I].Node, K);
+        J := OwnTree.SubtreeEnd[B.Items[I].Node - K] + K;
+      end
+      else if I + 1 < B.Count then
+      begin
+        OwnTree := TreeOf(B.Items[I].Node, K);
+        if NodePlace(B.Items[I + 1].Node) <= OwnTree.SubtreeEnd[B.Items[I].Node - K] + K then
+          Continue;
+      end;
+      LandrixXmlXPathAppend(Result, B.Items[I]);
+    end;
+    if AnyJNode then
+      JNested(A, Id = xfnOutermost, Result);
+  end;
+
+  { distinct-values to document }
+  procedure Sequences;
+  var
+    I: Integer;
+    A, B: TLandrixXmlXPathSequence;
+    S: TLandrixXmlUtf8;
+    Start, Stop: TLandrixXmlDouble;
+  begin
+    case Id of
+      xfnDistinctValues:
+        if Folds then
+          Result := DistinctFolded(Atomize(Arg(0)))
+        else
+          Result := DistinctValues(Atomize(Arg(0)));
+      xfnSubsequence:
+        begin
+          A := Arg(0);
+          Start := RoundedDouble(DoubleArg(1));
+          if ArgCount > 2 then
+            Stop := LandrixXmlDoubleAdd(Start, RoundedDouble(DoubleArg(2)))
+          else
+            Stop := Start;
+          for I := 1 to A.Count do
+            if InRange(I, Start, Stop, ArgCount > 2) then
+              LandrixXmlXPathAppend(Result, A.Items[I - 1]);
+        end;
+      xfnIndexOf:
+        begin
+          A := Atomize(Arg(0));
+          if Xp10 then
+            B := Atomize(FirstOnly(Arg(1)))
+          else
+            B := Atomize(Arg(1));
+          if B.Count <> 1 then
+            Fail('XPTY0004', Name + ': the search value must be a single item');
+          for I := 0 to A.Count - 1 do
+            if SameValue(A.Items[I], B.Items[0], False) then
+              LandrixXmlXPathAppend(Result, IntegerItemOf(Int64(I) + 1));
+        end;
+      xfnData:
+        if ArgCount = 0 then
+          Result := Atomize(ContextSeq)
+        else
+          Result := Atomize(Arg(0));
+      xfnExactlyOne, xfnZeroOrOne, xfnOneOrMore:
+        begin
+          A := Arg(0);
+          if (Id = xfnExactlyOne) and (A.Count <> 1) then
+            Fail('FORG0005', Name + ': not exactly one item');
+          if (Id = xfnZeroOrOne) and (A.Count > 1) then
+            Fail('FORG0003', Name + ': more than one item');
+          if (Id = xfnOneOrMore) and (A.Count = 0) then
+            Fail('FORG0004', Name + ': no item');
+          Result := A;
+        end;
+      xfnCurrent:
+        begin
+          { none in the body of an inline function (as current() of XSLT
+            in Saxon) }
+          if FInlineBody then
+            Fail('XTDE1360', Name + ': no current node in the body of an inline function');
+          if FCurrentNode < 0 then
+            Fail('XPDY0002', Name + ': no current node');
+          Result := LandrixXmlXPathNodeItem(FCurrentNode);
+        end;
+      xfnDocument:
+        { the XSLT function with one argument: a URI AddDocument knows }
+        if OptAtom(0, Item) then
+        begin
+          S := StringOf(Item);
+          I := DocumentNode(S);
+          if I < 0 then
+            Fail('FODC0002', Name + ': the document ' + LandrixXmlUtf8ToString(S) + ' is not available');
+          Result := LandrixXmlXPathNodeItem(I);
+        end;
+    end;
+  end;
+
+  { the parts of dates and durations }
+  procedure DateParts;
+  var
+    T2: TLandrixXmlXPathItemKind;
+  begin
+    case Id of
+      xfnYearsFromDuration .. xfnSecondsFromDuration:
+        if OptAtom(0, Item) then
+        begin
+          if Item.Kind = xikUntypedAtomic then
+            Item := CastTo(Item, xikDuration, Xp20);
+          if not (Item.Kind in DurationKinds) then
+            Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not a duration');
+          Result := SingleSeq(DurationComponent(Item, Id));
+        end;
+      xfnYearFromDateTime .. xfnTimezoneFromTime:
+        if OptAtom(0, Item) then
+        begin
+          case Id of
+            xfnYearFromDateTime .. xfnTimezoneFromDateTime: T2 := xikDateTime;
+            xfnYearFromDate .. xfnTimezoneFromDate: T2 := xikDate;
+          else
+            T2 := xikTime;
+          end;
+          Item := PlainDateTime(Item);
+          if Item.Kind = xikUntypedAtomic then
+            Item := CastTo(Item, T2, Xp20);
+          if Item.Kind <> T2 then
+            Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not ' + KindName(T2));
+          if Id in [xfnTimezoneFromDateTime, xfnTimezoneFromDate, xfnTimezoneFromTime] then
+          begin
+            if ItemDateTime(Item).HasTimeZone then
+              Result := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
+                LandrixXmlDecimalFromInt64(Int64(ItemDateTime(Item).TimeZone) * 60)));
+          end
+          else
+            Result := SingleSeq(DateComponent(Item, Id));
+        end;
+    end;
+  end;
+
+  { time zones, the current date, formatting }
+  procedure Dates;
+  var
+    V64: Int64;
+    Found, Second: Boolean;
+    T2: TLandrixXmlXPathItemKind;
+  begin
+    case Id of
+      xfnAdjustDateTimeToTimezone, xfnAdjustDateToTimezone, xfnAdjustTimeToTimezone:
+        if OptAtom(0, Item) then
+        begin
+          case Id of
+            xfnAdjustDateTimeToTimezone: T2 := xikDateTime;
+            xfnAdjustDateToTimezone: T2 := xikDate;
+          else
+            T2 := xikTime;
+          end;
+          Item := PlainDateTime(Item);
+          if Item.Kind = xikUntypedAtomic then
+            Item := CastTo(Item, T2, Xp20);
+          if Item.Kind <> T2 then
+            Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not ' + KindName(T2));
+          if ArgCount = 1 then
+            Result := SingleSeq(AdjustToTimeZone(Item, True, FImplicitTimeZone, Xp20))
+          else if not OptAtom(1, Acc) then
+            Result := SingleSeq(AdjustToTimeZone(Item, False, 0, Xp20))
+          else
+          begin
+            if Acc.Kind = xikUntypedAtomic then
+              Acc := CastTo(Acc, xikDayTimeDuration, Xp20);
+            { XPath 4.0 (coercion rules): an xs:duration without months }
+            if Xp40 and (Acc.Kind = xikDuration) and (ItemMonths(Acc) = 0) then
+              Acc := CastTo(Acc, xikDayTimeDuration, False);
+            if Acc.Kind <> xikDayTimeDuration then
+              Fail('XPTY0004', Name + ': the time zone must be an xs:dayTimeDuration');
+            { whole minutes from -PT14H to PT14H }
+            if not LandrixXmlDecimalTryToInt64(ItemSeconds(Acc), V64) or (V64 mod 60 <> 0) or (V64 > 50400) or
+              (V64 < -50400) or not LandrixXmlDecimalIsInteger(ItemSeconds(Acc)) then
+              Fail('FODT0003', Name + ': invalid time zone ' + LandrixXmlUtf8ToString(Acc.Text));
+            Result := SingleSeq(AdjustToTimeZone(Item, True, Integer(V64 div 60), Xp20));
+          end;
+        end;
+      xfnDateTime:
+        begin
+          { the cardinality of both arguments first, then each type, also
+            when the other argument is empty }
+          Found := OptAtom(0, Item);
+          Second := OptAtom(1, Acc);
+          if Found and (Item.Kind = xikUntypedAtomic) then
+            Item := CastTo(Item, xikDate, Xp20);
+          if Found and (Item.Kind <> xikDate) then
+            Fail('XPTY0004', Name + ': the first argument must be an xs:date');
+          if Second then
+          begin
+            if Acc.Kind = xikUntypedAtomic then
+              Acc := CastTo(Acc, xikTime, Xp20);
+            if Acc.Kind <> xikTime then
+              Fail('XPTY0004', Name + ': the second argument must be an xs:time');
+            if Found then
+              Result := SingleSeq(CombineDateTime(Item, Acc));
+          end;
+        end;
+      xfnCurrentDateTime:
+        begin
+          Item := ClockItem(xikDateTime);
+          if not Xp20 then
+            Item.Kind := xikDateTimeStamp;
+          Result := SingleSeq(Item);
+        end;
+      xfnCurrentDate:
+        Result := SingleSeq(ClockItem(xikDate));
+      xfnCurrentTime:
+        Result := SingleSeq(ClockItem(xikTime));
+      xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime, xfnFormatInteger:
+        Result := CallFormat(Index, Context, Position, Size, ContextItem);
+    end;
+  end;
+
+  { math:* and implicit-timezone }
+  procedure Maths;
+  var
+    Start, Stop: TLandrixXmlDouble;
+  begin
+    case Id of
+      xfnMathPi:
+        Result := SingleSeq(DoubleItem(MathPiDouble(4)));
+      xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathSqrt, xfnMathSin, xfnMathCos, xfnMathTan,
+      xfnMathAsin, xfnMathAcos, xfnMathAtan:
+        if OptDouble(0, Start) then
+        begin
+          case Id of
+            xfnMathExp: Start := MathExp(Start);
+            xfnMathExp10: Start := MathExp10(Start);
+            xfnMathLog: Start := MathLog(Start, False);
+            xfnMathLog10: Start := MathLog(Start, True);
+            xfnMathSqrt: Start := MathSqrtDouble(Start);
+            xfnMathSin: Start := MathTrig(Start, 0);
+            xfnMathCos: Start := MathTrig(Start, 1);
+            xfnMathTan: Start := MathTrig(Start, 2);
+            xfnMathAsin: Start := MathArcSinCos(Start, False);
+            xfnMathAcos: Start := MathArcSinCos(Start, True);
+          else
+            Start := MathAtan(Start);
+          end;
+          Result := SingleSeq(DoubleItem(Start));
+        end;
+      xfnMathPow:
+        begin
+          { the exponent is checked also for an empty base (as Saxon) }
+          Stop := ReqDouble(1);
+          if OptDouble(0, Start) then
+            Result := SingleSeq(DoubleItem(MathPow(Start, Stop)));
+        end;
+      xfnMathAtan2:
+        begin
+          Start := ReqDouble(0);
+          Result := SingleSeq(DoubleItem(MathAtan2(Start, ReqDouble(1))));
+        end;
+      xfnImplicitTimezone:
+        Result := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
+          LandrixXmlDecimalFromInt64(Int64(FImplicitTimeZone) * 60)));
+    end;
+  end;
+
+  { the constructor functions }
+  procedure Constructors;
+  var
+    A: TLandrixXmlXPathSequence;
+  begin
+    case Id of
+      xfnXsString, xfnXsBoolean, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsDate,
+      xfnXsDateTime, xfnXsTime, xfnXsAnyUri, xfnXsUntypedAtomic, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
+      xfnXsNormalizedString .. xfnXsENTITY, xfnXsDuration .. xfnXsDayTimeDuration,
+      xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric, xfnXsDateTimeStamp .. xfnXsENTITIES:
+        begin
+          { in XPath 1.0 compatibility mode the union constructor takes the
+            first item (the function conversion rules of 1.0), before it is
+            atomized (as Saxon: a function item after it is no error) }
+          if (Id = xfnXsNumeric) and Xp10 then
+          begin
+            A := Atomize(FirstOnly(Arg(0)));
+            if A.Count = 0 then
+              Exit;
+            Item := A.Items[0];
+          end
+          else if not CastArg(0, Item) then
+            Exit;
+          case Id of
+            xfnXsString: Result := SingleSeq(CastTo(Item, xikString, Xp20));
+            xfnXsBoolean: Result := SingleSeq(CastTo(Item, xikBoolean, Xp20));
+            xfnXsDecimal: Result := SingleSeq(CastTo(Item, xikDecimal, Xp20));
+            xfnXsInteger: Result := SingleSeq(CastTo(Item, xikInteger, Xp20));
+            xfnXsDouble: Result := SingleSeq(CastTo(Item, xikDouble, Xp20));
+            xfnXsFloat: Result := SingleSeq(CastTo(Item, xikFloat, Xp20));
+            xfnXsDate: Result := SingleSeq(CastTo(Item, xikDate, Xp20));
+            xfnXsDateTime: Result := SingleSeq(CastTo(Item, xikDateTime, Xp20));
+            xfnXsTime: Result := SingleSeq(CastTo(Item, xikTime, Xp20));
+            xfnXsAnyUri: Result := SingleSeq(CastTo(Item, xikAnyUri, Xp20));
+            xfnXsUntypedAtomic: Result := SingleSeq(CastTo(Item, xikUntypedAtomic, Xp20));
+            xfnXsNonPositiveInteger .. xfnXsPositiveInteger, xfnXsNormalizedString .. xfnXsENTITY,
+            xfnXsDuration .. xfnXsDayTimeDuration, xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
+              Result := SingleSeq(CastTo(Item, CastKind(Item, FNodes[Index].AtomicType, Xp40), Xp20));
+            xfnXsDateTimeStamp .. xfnXsENTITIES:
+              Result := CastToSequence(Item, FNodes[Index].AtomicType, Xp20);
+          else
+            { every constructor function is listed above }
+          end;
+        end;
+    end;
+  end;
+
 begin
-  CPs := nil;
-  Map := nil;
-  Trans := nil;
-  Parts := nil;
   K := 0;
   Folds := FExpr.IgnoreCase;
   N := @FNodes[Index];
@@ -5548,1633 +7473,87 @@ begin
   else
     { no collation argument }
   end;
+  { every branch in a routine of its own: the values and temporaries of
+    a branch are set up only for the function that is called }
   { not, true, false, boolean, count, exists, empty, string,
     string-length, normalize-space, upper-case, lower-case and the
     functions that call others, of maps and of arrays: see
     CallFunctionInto }
   case Id of
     xfnSum, xfnAvg:
-      begin
-        A := Atomize(Arg(0));
-        { the zero value is checked also when the input is not empty }
-        if ArgCount > 1 then
-        begin
-          if Xp10 then
-            Result := Atomize(FirstOnly(Arg(1)))
-          else
-            Result := Atomize(Arg(1));
-          if Result.Count > 1 then
-            Fail('XPTY0004', Name + ': the zero value must be a single item');
-        end;
-        if A.Count = 0 then
-        begin
-          { avg has one argument: its result stays empty }
-          if (Id = xfnSum) and (ArgCount = 1) then
-            Result := SingleSeq(IntegerItemOf(0));
-          Exit;
-        end;
-        { numbers, or durations of one subtype }
-        if A.Items[0].Kind in [xikYearMonthDuration, xikDayTimeDuration] then
-        begin
-          Acc := A.Items[0];
-          for I := 1 to A.Count - 1 do
-          begin
-            { Saxon reports the missing addition of two durations }
-            if (A.Items[I].Kind <> Acc.Kind) and (A.Items[I].Kind in DurationKinds) and not Xp20 and
-              (Id = xfnSum) then
-              Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' and ' + KindName(Acc.Kind) +
-                ' cannot be added')
-            else if A.Items[I].Kind <> Acc.Kind then
-              Fail('FORG0006', Name + ': ' + KindName(A.Items[I].Kind) + ' and ' + KindName(Acc.Kind) +
-                ' cannot be added');
-            Acc := Arithmetic(Acc, A.Items[I], xpaAdd, Xp20, FImplicitTimeZone);
-          end;
-        end
-        else
-        begin
-          if not IsNumeric(A.Items[0].Kind) and (A.Items[0].Kind <> xikUntypedAtomic) then
-            Fail('FORG0006', Name + ': ' + KindName(A.Items[0].Kind) + ' is not a number');
-          { XPath 2.0: all values are promoted to the common type before
-            the first addition (Saxon adds from left to right) }
-          if Xp20 then
-          begin
-            HasDouble := False;
-            HasFloat := False;
-            for I := 0 to A.Count - 1 do
-              if A.Items[I].Kind in [xikDouble, xikUntypedAtomic] then
-                HasDouble := True
-              else if A.Items[I].Kind = xikFloat then
-                HasFloat := True;
-            if HasDouble or HasFloat then
-            begin
-              { a copy: A may be the storage of a variable }
-              A.Items := Copy(A.Items, 0, A.Count);
-              for I := 0 to A.Count - 1 do
-                if A.Items[I].Kind = xikUntypedAtomic then
-                  A.Items[I] := DoubleItem(ParseDouble(A.Items[I].Text, Xp20))
-                else if HasDouble and IsNumeric(A.Items[I].Kind) and (A.Items[I].Kind <> xikDouble) then
-                  A.Items[I] := DoubleItem(ToDouble(A.Items[I]))
-                else if not HasDouble and IsNumeric(A.Items[I].Kind) and (A.Items[I].Kind <> xikFloat) then
-                  A.Items[I] := FloatItem(ToFloat(A.Items[I]));
-            end;
-          end;
-          Acc := NumericOperand(A.Items[0], Xp20);
-          First := 1;
-          { an xs:double plus the next xs:double or untypedAtomic values
-            (the attributes and elements of a document): added as
-            Arithmetic adds them, without an item for every sum }
-          if Acc.Kind = xikDouble then
-          begin
-            Sum := ItemDouble(Acc);
-            while (First < A.Count) and (A.Items[First].Kind in [xikDouble, xikUntypedAtomic]) do
-            begin
-              if A.Items[First].Kind = xikDouble then
-                Sum := LandrixXmlDoubleAdd(Sum, ItemDouble(A.Items[First]))
-              else
-                Sum := LandrixXmlDoubleAdd(Sum, ParseDouble(A.Items[First].Text, Xp20));
-              Inc(First);
-            end;
-            if First > 1 then
-              Acc := DoubleItem(Sum);
-          end;
-          for I := First to A.Count - 1 do
-          begin
-            Item := A.Items[I];
-            if not IsNumeric(Item.Kind) and (Item.Kind <> xikUntypedAtomic) then
-              Fail('FORG0006', Name + ': ' + KindName(Item.Kind) + ' is not a number');
-            Acc := Arithmetic(Acc, Item, xpaAdd, Xp20, FImplicitTimeZone);
-          end;
-        end;
-        { a single number is the sum as it is (no addition, so no promotion
-          to the type xs:integer for its derived types) }
-        if (Id = xfnSum) and (A.Count = 1) and IsNumeric(A.Items[0].Kind) then
-          Acc := A.Items[0];
-        { the average of durations is the exact quotient (Saxon too), cut off
-          or in XPath 4.0 rounded to nanoseconds }
-        if (Id = xfnAvg) and (Acc.Kind in DurationKinds) and Xp40 then
-          Average40(A.Count)
-        else if (Id = xfnAvg) and (Acc.Kind in DurationKinds) then
-          Acc := ScaleDuration(Acc, IntegerItemOf(A.Count), True, True)
-        else if Id = xfnAvg then
-          Acc := Arithmetic(Acc, IntegerItemOf(A.Count), xpaDivide, Xp20, FImplicitTimeZone);
-        Result := SingleSeq(Acc);
-      end;
+      Totals;
     xfnMin, xfnMax:
-      begin
-        A := Atomize(Arg(0));
-        if A.Count = 0 then
-          Exit;
-        if Xp40 then
-        begin
-          Result := Extreme40(A, Id = xfnMax, Folds, Name);
-          Exit;
-        end;
-        { a copy: A may be the storage of a variable }
-        A.Items := Copy(A.Items, 0, A.Count);
-        HasDouble := False;
-        HasFloat := False;
-        NaNAt := -1;
-        for I := 0 to A.Count - 1 do
-        begin
-          if A.Items[I].Kind = xikUntypedAtomic then
-            A.Items[I] := DoubleItem(ParseDouble(A.Items[I].Text, Xp20));
-          if A.Items[I].Kind in [xikDouble, xikFloat] then
-          begin
-            if A.Items[I].Kind = xikDouble then
-              HasDouble := True
-            else
-              HasFloat := True;
-            if LandrixXmlDoubleIsNaN(ItemDouble(A.Items[I])) and (NaNAt < 0) then
-              NaNAt := I;
-          end
-        end;
-        { xs:duration, xs:QName and the Gregorian types have no order, not
-          even with themselves; nor have the binary types in XPath 2.0
-          (Saxon orders them) }
-        for I := 0 to A.Count - 1 do
-          if (A.Items[I].Kind in [xikDuration, xikQName] + GregorianKinds) or Xp20 and (A.Items[I].Kind in BinaryKinds) then
-            Fail('FORG0006', Name + ': ' + KindName(A.Items[I].Kind) + ' values have no order');
-        { xs:anyURI among strings compares and returns as xs:string }
-        Found := False;
-        for I := 0 to A.Count - 1 do
-          if BasicKind(A.Items[I].Kind) = xikString then
-            Found := True;
-        if Found then
-          for I := 0 to A.Count - 1 do
-            if A.Items[I].Kind = xikAnyUri then
-              A.Items[I].Kind := xikString;
-        { numbers are compared in their common type: xs:double if a double
-          is there, else xs:float if a float is there (xs:integer stays, it
-          is a decimal) }
-        for I := 0 to A.Count - 1 do
-          if IsNumeric(A.Items[I].Kind) then
-          begin
-            if HasDouble and (A.Items[I].Kind <> xikDouble) then
-              A.Items[I] := DoubleItem(ToDouble(A.Items[I]))
-            else if HasFloat and not HasDouble and (A.Items[I].Kind <> xikFloat) then
-              A.Items[I] := FloatItem(ToFloat(A.Items[I]));
-          end;
-        K := 0;
-        for I := 1 to A.Count - 1 do
-        begin
-          Item := A.Items[I];
-          Acc := A.Items[K];
-          if Folds then
-            FoldPair(Item, Acc);
-          try
-            if (Id = xfnMin) and CompareAtomic(Item, Acc, xpcLt, Xp20, FImplicitTimeZone) or
-              (Id = xfnMax) and CompareAtomic(Item, Acc, xpcGt, Xp20, FImplicitTimeZone) then
-              K := I;
-          except
-            on E: ELandrixXmlXPathError do
-            begin
-              if E.XPathCode <> 'XPTY0004' then
-                raise;
-              Fail('FORG0006', Name + ': ' + KindName(Item.Kind) + ' and ' + KindName(Acc.Kind) +
-                ' cannot be compared');
-            end;
-          end;
-        end;
-        { a NaN is the result, once every value has been converted and
-          compared (type errors first) }
-        if NaNAt >= 0 then
-          K := NaNAt;
-        Item := A.Items[K];
-        if Item.Kind = xikUntypedAtomic then
-          Item.Kind := xikString;
-        Result := SingleSeq(Item);
-      end;
-    xfnConcat:
-      begin
-        S := '';
-        if Xp40 then
-          { each argument any number of values }
-          for I := 0 to ArgCount - 1 do
-          begin
-            A := Atomize(Arg(I));
-            for J := 0 to A.Count - 1 do
-              S := S + AtomicString(A.Items[J]);
-          end
-        else
-          for I := 0 to ArgCount - 1 do
-            if OptAtom(I, Item) then
-              S := S + AtomicString(Item);
-        Result := LandrixXmlXPathStringItem(S);
-      end;
-    xfnStringJoin:
-      begin
-        A := Atomize(Arg(0));
-        { XPath 2.0: xs:string* (untypedAtomic and anyURI become strings);
-          Saxon joins any atomic values }
-        if Xp20 then
-          for I := 0 to A.Count - 1 do
-            if not IsStringLike(A.Items[I].Kind) then
-              Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not an xs:string');
-        T := '';
-        if ArgCount > 1 then
-          T := ReqStrArg(1);
-        S := '';
-        for I := 0 to A.Count - 1 do
-        begin
-          if I > 0 then
-            S := S + T;
-          S := S + AtomicString(A.Items[I]);
-        end;
-        Result := LandrixXmlXPathStringItem(S);
-      end;
-    xfnSubstring:
-      begin
-        S := StrArg(0);
-        Start := RoundedDouble(DoubleArg(1));
-        if ArgCount > 2 then
-          Stop := LandrixXmlDoubleAdd(Start, RoundedDouble(DoubleArg(2)))
-        else
-          Stop := Start;
-        CPs := LandrixXmlUtf8ToCodePoints(S);
-        J := 0;
-        T := '';
-        for I := 1 to Integer(Length(CPs)) do
-          if InRange(I, Start, Stop, ArgCount > 2) then
-          begin
-            if J = 0 then
-              J := I;
-            K := I;
-          end;
-        if J > 0 then
-          T := Copy(S, BytePosition(S, J), BytePosition(S, K + 1) - BytePosition(S, J));
-        Result := LandrixXmlXPathStringItem(T);
-      end;
-    xfnSubstringBefore, xfnSubstringAfter:
-      begin
-        S := StrArg(0);
-        T := StrArg(1);
-        R := '';
-        if T = '' then
-        begin
-          if Id = xfnSubstringAfter then
-            R := S;
-        end
-        else
-        begin
-          { folding keeps the positions }
-          I := Pos(Folded(T), Folded(S));
-          if I > 0 then
-          begin
-            if Id = xfnSubstringBefore then
-              R := Copy(S, 1, I - 1)
-            else
-              R := Copy(S, I + Length(T), MaxInt);
-          end;
-        end;
-        Result := LandrixXmlXPathStringItem(R);
-      end;
-    xfnContains:
-      begin
-        S := Folded(StrArg(0));
-        T := Folded(StrArg(1));
-        Result := BooleanSeq((T = '') or (Pos(T, S) > 0));
-      end;
-    xfnStartsWith:
-      begin
-        S := Folded(StrArg(0));
-        T := Folded(StrArg(1));
-        Result := BooleanSeq(Copy(S, 1, Length(T)) = T);
-      end;
-    xfnEndsWith:
-      begin
-        S := Folded(StrArg(0));
-        T := Folded(StrArg(1));
-        Result := BooleanSeq((Length(T) <= Length(S)) and (Copy(S, Length(S) - Length(T) + 1, Length(T)) = T));
-      end;
-    xfnTranslate:
-      begin
-        CPs := LandrixXmlUtf8ToCodePoints(StrArg(0));
-        Map := LandrixXmlUtf8ToCodePoints(ReqStrArg(1));
-        Trans := LandrixXmlUtf8ToCodePoints(ReqStrArg(2));
-        Len := 0;
-        for I := 0 to Integer(Length(CPs)) - 1 do
-        begin
-          K := -1;
-          for J := 0 to Integer(Length(Map)) - 1 do
-            if Map[J] = CPs[I] then
-            begin
-              K := J;
-              Break;
-            end;
-          if K < 0 then
-          begin
-            CPs[Len] := CPs[I];
-            Inc(Len);
-          end
-          else if K < Length(Trans) then
-          begin
-            CPs[Len] := Trans[K];
-            Inc(Len);
-          end;
-        end;
-        SetLength(CPs, Len);
-        Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(CPs, 0, Integer(Length(CPs))));
-      end;
-    xfnMatches:
-      begin
-        S := StrArg(0);
-        Re := Compile(1, 2);
-        Result := BooleanSeq(Re.Matches(S));
-      end;
-    xfnReplace:
-      begin
-        S := StrArg(0);
-        { the replacement first: an expression in it may use the regex
-          cache, and the compiled regex is valid until the next call }
-        T := ReqStrArg(2);
-        Re := Compile(1, 3);
-        if Re.MatchesEmptyString then
-          Fail('FORX0003', Name + ': the pattern matches the empty string');
-        try
-          Result := LandrixXmlXPathStringItem(Re.Replace(S, T));
-        except
-          on E: ELandrixXmlError do
-          begin
-            { a limit of the regular expression engine (backtracking
-              steps) is no error in the replacement string }
-            if (E is ELandrixXmlXPathError) or (E.Code = xecLimit) then
-              raise;
-            Fail('FORX0004', Name + ': ' + E.Message);
-          end;
-        end;
-      end;
-    xfnParseXml, xfnParseXmlFragment:
-      if OptStr(0, Item) then
-      begin
-        if not IsStringLike(Item.Kind) then
-          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-        Result := LandrixXmlXPathNodeItem(ParseXml(Item.Text, Id = xfnParseXmlFragment));
-      end;
-    xfnSerialize:
-      begin
-        A := Arg(0);
-        B := LandrixXmlXPathEmpty;
-        if ArgCount > 1 then
-        begin
-          B := Arg(1);
-          { XPath 1.0 compatibility mode: the first item for the parameter
-            of type item()? }
-          if Xp10 then
-            B := FirstOnly(B);
-          if B.Count > 1 then
-            Fail('XPTY0004', Name + ': argument 2 has more than one item');
-          if (B.Count = 1) and (B.Items[0].Kind <> xikNode) and (B.Items[0].Kind <> xikMap) then
-            Fail('XPTY0004', Name + ': argument 2 is ' + KindName(B.Items[0].Kind) +
-              ', not an output:serialization-parameters element or a map');
-        end;
-        Result := LandrixXmlXPathStringItem(SerializeItems(A, B));
-      end;
-    xfnAnalyzeString:
-      begin
-        S := StrArg(0);
-        Re := Compile(1, 2);
-        if Re.MatchesEmptyString and not Xp40 then
-          Fail('FORX0003', Name + ': the pattern matches the empty string');
-        Result := LandrixXmlXPathNodeItem(AnalyzeString(S, Re));
-      end;
+      Extremes;
+    xfnConcat, xfnStringJoin:
+      Joins;
+    xfnSubstring, xfnSubstringBefore, xfnSubstringAfter:
+      Substrings;
+    xfnContains, xfnStartsWith, xfnEndsWith, xfnTranslate:
+      Searches;
+    xfnMatches, xfnReplace:
+      Patterns;
+    xfnParseXml, xfnParseXmlFragment, xfnSerialize, xfnAnalyzeString:
+      Markup;
     xfnTokenize:
-      if (ArgCount = 1) or Xp40 and not GivenText(1, T) then
-      begin
-        { XPath 3.1: the words of the normalized string }
-        S := NormalizeSpace(StrArg(0));
-        if S = '' then
-          Exit;
-        Tok := 1;
-        for I := 1 to Length(S) + 1 do
-          if (I > Length(S)) or (S[I] = ' ') then
-          begin
-            LandrixXmlXPathAppend(Result, StringItem(xikString, Copy(S, Tok, I - Tok)));
-            Tok := I + 1;
-          end;
-      end
-      else
-      begin
-        S := StrArg(0);
-        if not Xp40 then
-          Re := Compile(1, 2)
-        else if ArgCount > 2 then
-          Re := Regex(T, ReqStrArg(2))
-        else
-          Re := Regex(T, '');
-        if S = '' then
-          Exit;
-        if Xp40 then
-        begin
-          Tokens40;
-          Result := Value40;
-          Exit;
-        end;
-        if Re.MatchesEmptyString then
-          Fail('FORX0003', Name + ': the pattern matches the empty string');
-        Parts := Re.Tokenize(S);
-        for I := 0 to Integer(Length(Parts)) - 1 do
-          LandrixXmlXPathAppend(Result, StringItem(xikString, Parts[I]));
-      end;
-    xfnStringToCodepoints:
-      begin
-        CPs := LandrixXmlUtf8ToCodePoints(StrArg(0));
-        for I := 0 to Integer(Length(CPs)) - 1 do
-          LandrixXmlXPathAppend(Result, IntegerItemOf(CPs[I]));
-      end;
-    xfnCodepointsToString:
-      begin
-        A := Atomize(Arg(0));
-        CPs := nil;
-        SetLength(CPs, A.Count);
-        for I := 0 to A.Count - 1 do
-        begin
-          Item := A.Items[I];
-          if Item.Kind = xikUntypedAtomic then
-            Item := CastTo(Item, xikInteger, Xp20);
-          if BasicKind(Item.Kind) <> xikInteger then
-            Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not an integer');
-          if not LandrixXmlDecimalTryToInt64(ItemDecimal(Item), V64) or (V64 < 1) or (V64 > $10FFFF) or
-            not LandrixXmlIsXmlChar(Cardinal(V64)) then
-            Fail('FOCH0001', Name + ': ' + LandrixXmlUtf8ToString(LandrixXmlFormatDecimal(ItemDecimal(Item))) +
-              ' is not an XML character');
-          CPs[I] := Integer(V64);
-        end;
-        Result := LandrixXmlXPathStringItem(LandrixXmlCodePointsToUtf8(CPs, 0, Integer(Length(CPs))));
-      end;
+      Tokens;
+    xfnStringToCodepoints, xfnCodepointsToString:
+      Codepoints;
     xfnNumber:
-      begin
-        if ArgCount = 0 then
-          A := ContextSeq
-        else
-          A := Arg(0);
-        if Xp10 then
-          A := FirstOnly(A);
-        A := Atomize(A);
-        if A.Count > 1 then
-          Fail('XPTY0004', Name + ': more than one item');
-        if A.Count = 0 then
-          Result := SingleSeq(DoubleItem(LandrixXmlDoubleNaN))
-        else
-          Result := SingleSeq(NumberItem(A.Items[0], Xp20));
-      end;
+      Numbers;
     xfnAbs, xfnRound, xfnRoundHalfToEven, xfnFloor, xfnCeiling:
-      begin
-        { XPath 1.0 compatibility mode: fn:number of the argument (NaN
-          for the empty sequence), as Saxon also for a decimal }
-        { a literal () as precision is a type error also for an empty
-          number (Saxon reports it when compiling; a precision that is
-          empty only at run time is not looked at then, as in Saxon) }
-        if (Id in [xfnRound, xfnRoundHalfToEven]) and (ArgCount > 1) and LiteralEmpty(1) then
-          Fail('XPTY0004', Name + ': the precision must not be empty');
-        if Xp10 then
-          Item := Number10(Arg(0))
-        else if not OptAtom(0, Item) then
-        begin
-          { the XPath 2.0 profile keeps to the specification: exactly one
-            precision }
-          if (FExpr.Profile = xppXPath20) and (Id = xfnRoundHalfToEven) and (ArgCount > 1) then
-            PrecisionArg(1);
-          Exit;
-        end;
-        { the argument as it was }
-        Acc := Item;
-        Item := NumericKind(Item);
-        K := 0;
-        if (Id in [xfnRound, xfnRoundHalfToEven]) and (ArgCount > 1) then
-          K := PrecisionArg(1);
-        { far below the value's digits the result is 0 either way (a float
-          or double has far fewer than 100000 digits; a decimal is rounded
-          at any precision) }
-        { XPath 4.0: a rounding mode }
-        if (Id = xfnRound) and (ArgCount > 2) then
-        begin
-          Rounded40;
-          Result := Value40;
-          Exit;
-        end;
-        DecimalPrecision := K;
-        if K < -100000 then
-          K := -100000;
-        if Item.Kind = xikFloat then
-          case Id of
-            xfnAbs: Item := FloatItem(LandrixXmlDoubleAbs(ItemDouble(Item)));
-            xfnRound: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfCeiling));
-            xfnRoundHalfToEven: Item := FloatItem(RoundFloat(ItemDouble(Item), K, xdrHalfEven));
-            xfnFloor: Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrFloor));
-          else
-            Item := FloatItem(RoundFloat(ItemDouble(Item), 0, xdrCeiling));
-          end
-        else if Item.Kind = xikDouble then
-          case Id of
-            xfnAbs: Item := DoubleItem(LandrixXmlDoubleAbs(ItemDouble(Item)));
-            xfnRound: Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), K, xdrHalfCeiling));
-            xfnRoundHalfToEven: Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), K, xdrHalfEven));
-            xfnFloor: Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), 0, xdrFloor));
-          else
-            Item := DoubleItem(LandrixXmlDoubleRound(ItemDouble(Item), 0, xdrCeiling));
-          end
-        else
-          case Id of
-            xfnAbs: Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalAbs(ItemDecimal(Item)));
-            xfnRound:
-              if (Item.Kind = xikDecimal) or (K < 0) then
-                Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), DecimalPrecision,
-                  xdrHalfCeiling));
-            xfnRoundHalfToEven:
-              if (Item.Kind = xikDecimal) or (K < 0) then
-                Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), DecimalPrecision,
-                  xdrHalfEven));
-            xfnFloor: Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), 0, xdrFloor));
-          else
-            Item := DecimalKindItem(Item.Kind, LandrixXmlDecimalRound(ItemDecimal(Item), 0, xdrCeiling));
-          end;
-        { an argument of a type derived from xs:integer: XPath 2.0 returns an
-          xs:integer, Saxon (checked with values from documents) the argument
-          itself: floor and ceiling always, round with a precision of at least
-          0, for 0 or, beyond Int64, if the value stays, round-half-to-even if
-          the value stays (in Int64 and not 0: with a precision from -15 on),
-          abs if it is positive }
-        if not Xp20 and (Acc.Kind in IntegerKinds) then
-        begin
-          case Id of
-            xfnFloor, xfnCeiling: Found := True;
-            xfnRound:
-              Found := (K >= 0) or (LandrixXmlDecimalSign(ItemDecimal(Acc)) = 0) or
-                (not LandrixXmlDecimalTryToInt64(ItemDecimal(Acc), V64) and
-                (LandrixXmlDecimalCompare(ItemDecimal(Acc), ItemDecimal(Item)) = 0));
-            xfnRoundHalfToEven:
-              Found := (LandrixXmlDecimalCompare(ItemDecimal(Acc), ItemDecimal(Item)) = 0) and
-                ((K >= -15) or (LandrixXmlDecimalSign(ItemDecimal(Acc)) = 0) or
-                not LandrixXmlDecimalTryToInt64(ItemDecimal(Acc), V64));
-          else
-            Found := LandrixXmlDecimalSign(ItemDecimal(Acc)) > 0;
-          end;
-          if Found then
-            Item := Acc;
-        end;
-        Result := SingleSeq(Item);
-      end;
-    xfnNodeName:
-      begin
-        I := NodeArg;
-        if (I >= 0) and IsNamespaceNode(I) then
-        begin
-          { the prefix; the node of the default namespace has no name }
-          if NamespacePrefix(I) <> '' then
-            Result := SingleSeq(QNameItem('', '', NamespacePrefix(I)));
-        end
-        else if I >= 0 then
-        begin
-          OwnTree := TreeOf(I, K);
-          { elements, attributes and processing instructions have names }
-          S := OwnTree.LocalNameUtf8(I - K);
-          if S <> '' then
-            Result := SingleSeq(QNameItem(OwnTree.NamespaceUriUtf8(I - K), OwnTree.PrefixUtf8(I - K), S));
-        end;
-      end;
-    xfnQName:
-      Result := SingleSeq(MakeQName(StrArg(0), ReqStrArg(1), Xp20));
-    xfnDeepEqual:
-      Result := BooleanSeq(DeepEqual(Arg(0), Arg(1)));
-    xfnCompare, xfnCodepointEqual:
-      if (Id = xfnCompare) and Xp40 then
-      begin
-        Found := OptAtom(0, Item);
-        Second := OptAtom(1, Acc);
-        if not Found or not Second then
-          Exit;
-        if Folds then
-          FoldPair(Item, Acc);
-        Result := SingleSeq(IntegerItemOf(CompareTotal40(Item, Acc, FImplicitTimeZone)));
-      end
-      else
-      begin
-        { both arguments are checked, also when one is empty }
-        Found := OptStr(0, Item);
-        Second := OptStr(1, Acc);
-        if (Found and not IsStringLike(Item.Kind)) or (Second and not IsStringLike(Acc.Kind)) then
-          Fail('XPTY0004', Name + ': the arguments must be strings');
-        if not Found or not Second then
-          Exit;
-        if Id = xfnCompare then
-          Result := SingleSeq(IntegerItemOf(CompareStrings(Folded(Item.Text), Folded(Acc.Text))))
-        else
-          Result := BooleanSeq(CompareStrings(Item.Text, Acc.Text) = 0);
-      end;
-    xfnDefaultCollation:
-      if FExpr.IgnoreCase then
-        Result := SingleSeq(StringItem(xikString, LandrixXmlXPathHtmlAsciiCollation))
-      else
-        Result := SingleSeq(StringItem(xikString, LandrixXmlXPathCodepointCollation));
-    xfnRemove:
-      if Xp40 then
-      begin
-        { any number of positions, marked in a list; converted here too:
-          CoerceArguments leaves them in XPath 1.0 compatibility mode }
-        A := Arg(0);
-        Positions := SingleAtomicType(xikInteger);
-        Positions.Occurrence := xocMany;
-        B := CoerceValue(Arg(1), Positions, 'remove()');
-        Removed := nil;
-        SetLength(Removed, A.Count);
-        for I := 0 to B.Count - 1 do
-          if LandrixXmlDecimalTryToInt64(ItemDecimal(B.Items[I]), V64) and (V64 >= 1) and (V64 <= A.Count) then
-            Removed[Integer(V64) - 1] := True;
-        for I := 0 to A.Count - 1 do
-          if not Removed[I] then
-            LandrixXmlXPathAppend(Result, A.Items[I]);
-      end
-      else
-      begin
-        A := Arg(0);
-        V64 := PositionArg(1);
-        for I := 0 to A.Count - 1 do
-          if Int64(I) + 1 <> V64 then
-            LandrixXmlXPathAppend(Result, A.Items[I]);
-      end;
-    xfnInsertBefore:
-      begin
-        A := Arg(0);
-        V64 := PositionArg(1);
-        B := Arg(2);
-        { before the first item from position 1 down, after the last
-          beyond the end }
-        if V64 < 1 then
-          V64 := 1;
-        if V64 > Int64(A.Count) + 1 then
-          V64 := Int64(A.Count) + 1;
-        for I := 0 to A.Count do
-        begin
-          if Int64(I) + 1 = V64 then
-            for J := 0 to B.Count - 1 do
-              LandrixXmlXPathAppend(Result, B.Items[J]);
-          if I < A.Count then
-            LandrixXmlXPathAppend(Result, A.Items[I]);
-        end;
-      end;
-    xfnUnordered:
-      { the order stays: any order is allowed }
-      Result := Arg(0);
-    xfnEncodeForUri:
-      { the unreserved characters of RFC 3986 stay }
-      Result := SingleSeq(StringItem(xikString, PercentEncode(StrArg(0), ['A'..'Z', 'a'..'z', '0'..'9', '-', '_',
-        '.', '~'])));
-    xfnIriToUri:
-      { F&O 2.0 7.4.11: what is allowed in a URI stays, "%" too }
-      Result := SingleSeq(StringItem(xikString, PercentEncode(StrArg(0), ['A'..'Z', 'a'..'z', '0'..'9', '-', '_',
-        '.', '!', '~', '*', '''', '(', ')', ';', '/', '?', ':', '@', '&', '=', '+', '$', ',', '#', '[', ']', '%'])));
-    xfnEscapeHtmlUri:
-      { the printable ASCII characters stay }
-      Result := SingleSeq(StringItem(xikString, PercentEncode(StrArg(0), [#32..#126])));
-    xfnLang:
-      begin
-        T := StrArg(0);
-        if ArgCount > 1 then
-          A := Arg(1)
-        else
-          A := ContextSeq;
-        if Xp10 then
-          A := FirstOnly(A);
-        if (A.Count <> 1) or (A.Items[0].Kind <> xikNode) then
-          Fail('XPTY0004', Name + ': a single node was expected');
-        { the nearest xml:lang of the node or an ancestor }
-        I := NodePlace(A.Items[0].Node);
-        if IsNamespaceNode(I) then
-        begin
-          { no parent }
-          Result := BooleanSeq(False);
-          Exit;
-        end;
-        OwnTree := TreeOf(I, K);
-        I := I - K;
-        if OwnTree.Kind[I] <> xnkElement then
-          I := OwnTree.Parent[I];
-        Found := False;
-        while (I >= 0) and not Found do
-        begin
-          for J := I + 1 to I + OwnTree.AttributeCount[I] do
-            if (OwnTree.LocalNameUtf8(J) = 'lang') and (OwnTree.NamespaceUriUtf8(J) = LandrixXmlNamespaceXml) then
-            begin
-              Found := True;
-              S := OwnTree.ValueUtf8(J);
-              Break;
-            end;
-          if not Found then
-            I := OwnTree.Parent[I];
-        end;
-        Result := BooleanSeq(Found and LangMatches(S, T, Xp20));
-      end;
-    xfnTrace:
-      begin
-        { the value itself; the label is checked, nothing is written }
-        Result := Arg(0);
-        if ArgCount > 1 then
-          ReqStrArg(1);
-      end;
-    xfnDoc, xfnDocAvailable:
-      begin
-        { a URI AddDocument knows, a relative one resolved against the
-          static base URI if there is one }
-        Found := OptStr(0, Item);
-        if Found then
-        begin
-          if not IsStringLike(Item.Kind) then
-            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-          S := Item.Text;
-          Found := AnyUriValid(S);
-          { F&O 2.0: doc-available too raises FODC0005; Saxon returns false }
-          if not Found and ((Id = xfnDoc) or Xp20) then
-            Fail('FODC0005', Name + ': ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no valid URI');
-        end;
-        I := -1;
-        if Found then
-        begin
-          S := HrefAgainst(S, FExpr.BaseUri);
-          I := DocumentNode(S);
-        end;
-        if Id = xfnDocAvailable then
-          Result := BooleanSeq(I >= 0)
-        else if Found then
-        begin
-          if I < 0 then
-            Fail('FODC0002', Name + ': the document ' + LandrixXmlUtf8ToString(S) + ' is not available');
-          Result := LandrixXmlXPathNodeItem(I);
-        end;
-      end;
-    xfnDocumentUri:
-      begin
-        { the URI of a document added with AddDocument, or given to
-          AddTree; the evaluator's own document has its base URI
-          (LoadFromFile: the file URI) }
-        if ArgCount = 0 then
-          A := ContextSeq
-        else
-          A := Arg(0);
-        if Xp10 then
-          A := FirstOnly(A);
-        if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
-          Fail('XPTY0004', Name + ': a single node was expected');
-        if A.Count = 1 then
-        begin
-          for I := 0 to FDocCount - 1 do
-            if (FDocNamed[I] or (FDocUris[I] <> '')) and (FDocBases[I] = A.Items[0].Node) then
-              Result := SingleSeq(StringItem(xikAnyUri, FDocUris[I]));
-          if (A.Items[0].Node = 0) and (FTree.Kind[0] = xnkDocument) and (FTree.BaseUri <> '') then
-            Result := SingleSeq(StringItem(xikAnyUri, FTree.BaseUri));
-        end;
-      end;
-    xfnNilled:
-      begin
-        { the tree has no type annotations: an element is never nilled
-          (also with xsi:nil="true", as untyped in Saxon); () for the
-          other nodes }
-        if ArgCount = 0 then
-          A := ContextSeq
-        else
-          A := Arg(0);
-        if Xp10 then
-          A := FirstOnly(A);
-        if (A.Count > 1) or ((A.Count = 1) and (A.Items[0].Kind <> xikNode)) then
-          Fail('XPTY0004', Name + ': a single node was expected');
-        if (A.Count = 1) and not IsNamespaceNode(A.Items[0].Node) then
-        begin
-          OwnTree := TreeOf(A.Items[0].Node, K);
-          if OwnTree.Kind[A.Items[0].Node - K] = xnkElement then
-            Result := BooleanSeq(False);
-        end;
-      end;
+      Roundings;
+    xfnNodeName, xfnQName, xfnDeepEqual, xfnCompare, xfnCodepointEqual, xfnDefaultCollation:
+      Compares;
+    xfnRemove, xfnInsertBefore, xfnUnordered:
+      Changes;
+    xfnEncodeForUri, xfnIriToUri, xfnEscapeHtmlUri:
+      Escapes;
+    xfnLang, xfnTrace, xfnDoc, xfnDocAvailable, xfnDocumentUri, xfnNilled:
+      Documents;
     xfnId, xfnIdref, xfnElementWithId:
-      begin
-        { the tree has no DTD or schema types: the IDs are the xml:id
-          attributes (their values with white space collapsed), there
-          are no IDREF attributes, so idref() is always empty, and no
-          element has a child of type xs:ID, so element-with-id() is id() }
-        if ArgCount > 1 then
-          A := Arg(1)
-        else
-          A := ContextSeq;
-        if Xp10 then
-          A := FirstOnly(A);
-        if (A.Count <> 1) or (A.Items[0].Kind <> xikNode) then
-          Fail('XPTY0004', Name + ': a single node was expected');
-        OwnTree := nil;
-        I := NodePlace(A.Items[0].Node);
-        if not IsNamespaceNode(I) then
-          OwnTree := TreeOf(I, K);
-        if (OwnTree = nil) or (OwnTree.Kind[0] <> xnkDocument) then
-          Fail('FODC0001', Name + ': the root of the node is not a document node');
-        B := Atomize(Arg(0));
-        for I := 0 to B.Count - 1 do
-          if not IsStringLike(B.Items[I].Kind) then
-            Fail('XPTY0004', Name + ': argument 1 holds ' + KindName(B.Items[I].Kind) + ', not xs:string');
-        if Id = xfnIdref then
-          Exit;
-        { the tokens that are NCNames }
-        Parts := nil;
-        Len := 0;
-        for I := 0 to B.Count - 1 do
-        begin
-          S := NormalizeSpace(B.Items[I].Text) + ' ';
-          J := 1;
-          while J <= Length(S) do
-          begin
-            Tok := J;
-            while S[J] <> ' ' do
-              Inc(J);
-            T := Copy(S, Tok, J - Tok);
-            Inc(J);
-            if (T <> '') and NameCharacters(T, True) and not ContainsByte(T, ':') then
-            begin
-              if Len >= Integer(Length(Parts)) then
-                SetLength(Parts, 2 * Len + 4);
-              Parts[Len] := T;
-              Inc(Len);
-            end;
-          end;
-        end;
-        { the first element in document order per ID }
-        for I := 1 to OwnTree.Count - 1 do
-          if (Len > 0) and (OwnTree.Kind[I] = xnkElement) then
-            for J := I + 1 to I + OwnTree.AttributeCount[I] do
-              if (OwnTree.LocalNameUtf8(J) = 'id') and (OwnTree.NamespaceUriUtf8(J) = LandrixXmlNamespaceXml) then
-              begin
-                S := NormalizeSpace(OwnTree.ValueUtf8(J));
-                Found := False;
-                Tok := 0;
-                while Tok < Len do
-                  if Parts[Tok] = S then
-                  begin
-                    Found := True;
-                    Parts[Tok] := Parts[Len - 1];
-                    Dec(Len);
-                  end
-                  else
-                    Inc(Tok);
-                if Found then
-                begin
-                  InitItem(Item, xikNode);
-                  Item.Node := I + K;
-                  LandrixXmlXPathAppend(Result, Item);
-                end;
-              end;
-      end;
-    xfnCollection, xfnUriCollection:
-      begin
-        { no collections are available (no default collection either):
-          FODC0004 for an invalid URI, else FODC0002 }
-        if (ArgCount > 0) and OptStr(0, Item) then
-        begin
-          if not IsStringLike(Item.Kind) then
-            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-          S := Item.Text;
-          if not CollectionUriValid(S) then
-            Fail('FODC0004', Name + ': ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no valid URI');
-          Fail('FODC0002', Name + ': the collection ' + LandrixXmlUtf8ToString(S) + ' is not available');
-        end;
-        Fail('FODC0002', Name + ': there is no default collection');
-      end;
-    xfnStaticBaseUri:
-      { the static context's (BaseUri); without one () (Saxon gives the
-        base URI of the stylesheet or query, not imitated) }
-      if FExpr.BaseUri <> '' then
-        Result := SingleSeq(StringItem(xikAnyUri, FExpr.BaseUri));
-    xfnBaseUri:
-      begin
-        I := NodeArg;
-        { a namespace node has none }
-        if (I >= 0) and not IsNamespaceNode(I) then
-        begin
-          OwnTree := TreeOf(I, K);
-          if NodeBaseUri(OwnTree, I - K, S) then
-            Result := SingleSeq(StringItem(xikAnyUri, S));
-        end;
-      end;
-    xfnNormalizeUnicode:
-      begin
-        { the form: XML white space trimmed, ASCII case ignored (Saxon's
-          equalsIgnoreCase also takes the Kelvin sign for K: not
-          imitated); '' returns the argument; () gives '' unchecked }
-        T := 'NFC';
-        if ArgCount > 1 then
-        begin
-          T := Trimmed(ReqStrArg(1));
-          for I := 1 to Length(T) do
-            if T[I] in ['a'..'z'] then
-              T[I] := AnsiChar(Ord(T[I]) - 32);
-        end;
-        Found := OptStr(0, Item);
-        if Found and not IsStringLike(Item.Kind) then
-          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-        S := '';
-        if Found then
-          S := Item.Text;
-        if Found and (T <> '') then
-        begin
-          if T = 'NFC' then
-            S := LandrixXmlNormalizeUtf8(S, xnfNfc)
-          else if T = 'NFD' then
-            S := LandrixXmlNormalizeUtf8(S, xnfNfd)
-          else if T = 'NFKC' then
-            S := LandrixXmlNormalizeUtf8(S, xnfNfkc)
-          else if T = 'NFKD' then
-            S := LandrixXmlNormalizeUtf8(S, xnfNfkd)
-          else
-            Fail('FOCH0003', Name + ': the normalization form ''' + LandrixXmlEscapeForMessage(T, 60) +
-              ''' is not supported');
-        end;
-        Result := LandrixXmlXPathStringItem(S);
-      end;
-    xfnResolveUri:
-      begin
-        { RFC 3986 resolution (F&O 2.0 allows RFC 2396 or 3986); an
-          absolute reference is returned unchanged; FORG0002 for an
-          invalid reference or a base that is no absolute hierarchical URI
-          or has a fragment; without a base: the static base URI, FONS0005
-          if there is none }
-        { without a base, also () in XPath 4.0: the static base URI }
-        Second := ArgCount > 1;
-        if Second and Xp40 then
-          Second := GivenText(1, T)
-        else if Second then
-          T := ReqStrArg(1);
-        if not OptStr(0, Item) then
-          Exit;
-        if not IsStringLike(Item.Kind) then
-          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-        S := Item.Text;
-        if not AnyUriValid(S) or not UriResolvable(S) then
-          Fail('FORG0002', Name + ': ''' + LandrixXmlEscapeForMessage(S, 60) + ''' is no valid URI');
-        { an absolute reference unchanged (F&O 2.0), a resolved one with
-          its white space collapsed (as Saxon) }
-        if SplitUri(S).HasScheme then
-        begin
-          Result := SingleSeq(StringItem(xikAnyUri, S));
-          Exit;
-        end;
-        if not Second then
-        begin
-          if FExpr.BaseUri = '' then
-            Fail('FONS0005', Name + ': there is no static base URI');
-          T := FExpr.BaseUri;
-        end;
-        { XPath 4.0: a fragment of the base is ignored, and a base such as
-          "urn:x:y" resolved as RFC 3986 says }
-        Found := AnyUriValid(T) and UriResolvable(T) and SplitUri(T).HasScheme and (Xp40 or
-          not SplitUri(T).HasFragment and (SplitUri(T).HasAuthority or (Copy(SplitUri(T).Path, 1, 1) = '/')));
-        if not Found then
-          Fail('FORG0002', Name + ': the base ''' + LandrixXmlEscapeForMessage(T, 60) +
-            ''' is no absolute hierarchical URI');
-        Result := SingleSeq(StringItem(xikAnyUri, NormalizeSpace(ResolveUriReference(S, T))));
-      end;
+      Ids;
+    xfnCollection, xfnUriCollection, xfnStaticBaseUri, xfnBaseUri, xfnNormalizeUnicode, xfnResolveUri:
+      Bases;
     xfnError:
-      begin
-        { the error code is the QName (LandrixXmlXPathErrorCodeName: the
-          local name in the W3C error namespace), FOER0000 without one;
-          the description must be a string; the third argument is
-          evaluated (its errors come first, as in Saxon) and kept with
-          the message of the error (RaisedValue, err:value of
-          xsl:catch). XPath 2.0 has no error(()), Saxon (XPath 3.1) does. }
-        Found := (ArgCount > 0) and OptAtom(0, Item);
-        if (ArgCount = 1) and not Found and Xp20 then
-          Fail('XPTY0004', Name + ': the error code must not be empty');
-        if Found then
-        begin
-          if (Item.Kind = xikUntypedAtomic) and not Xp20 then
-            Fail('XPTY0117', Name + ': xs:untypedAtomic does not convert to xs:QName');
-          if Item.Kind <> xikQName then
-            Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not an xs:QName');
-        end;
-        T := 'error() was called';
-        if ArgCount > 1 then
-          T := ReqStrArg(1);
-        FRaisedValue := LandrixXmlXPathEmpty;
-        if ArgCount > 2 then
-        begin
-            FRaisedValue := Arg(2);
-          NoteHeld(FRaisedValue);
-        end;
-        if Found then
-        begin
-          FRaisedCodeUri := ItemQName(Item).NamespaceUri;
-          FRaisedCodePrefix := ItemQName(Item).Prefix;
-          FRaisedCodeLocal := ItemQName(Item).LocalName;
-        end
-        else
-        begin
-          FRaisedCodeUri := LandrixXmlXPathErrorNamespace;
-          FRaisedCodePrefix := 'err';
-          FRaisedCodeLocal := 'FOER0000';
-        end;
-        Raised := ELandrixXmlXPathRaised.CreateXPath(LandrixXmlXPathErrorCodeName(
-          LandrixXmlUtf8ToString(FRaisedCodeUri), LandrixXmlUtf8ToString(FRaisedCodeLocal)),
-          LandrixXmlUtf8ToString(T));
-        FRaisedMessage := Raised.Message;
-        FRaisedDescription := T;
-        raise Raised;
-      end;
-    xfnResolveQName:
-      begin
-        { the element is checked also for an empty name, as Saxon does }
-        I := ElementArg(1);
-        if not OptStr(0, Item) then
-          Exit;
-        if not IsStringLike(Item.Kind) then
-          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-        S := Trimmed(Item.Text);
-        if not SplitQName(S, T, R) then
-          Fail('FOCA0002', '''' + LandrixXmlEscapeForMessage(Item.Text, 60) + ''' is no lexical xs:QName');
-        { without a prefix: the default namespace, if any }
-        if not OwnTree.LookupNamespace(I - K, T, S) and (T <> '') then
-          Fail('FONS0004', 'the prefix "' + LandrixXmlUtf8ToString(T) + '" is not bound');
-        Result := SingleSeq(QNameItem(S, T, R));
-      end;
-    xfnNamespaceUriForPrefix:
-      begin
-        T := StrArg(0);
-        I := ElementArg(1);
-        if OwnTree.LookupNamespace(I - K, T, S) then
-          Result := SingleSeq(StringItem(xikAnyUri, S));
-      end;
-    xfnInScopePrefixes:
-      begin
-        I := ElementArg(0);
-        SortedNamespaces(OwnTree, I - K, Parts, Uris);
-        { F&O 2.0 returns a prefix as an xs:NCName, Saxon as an xs:string }
-        T2 := xikString;
-        if Xp20 then
-          T2 := xikNCName;
-        for J := 0 to Integer(High(Parts)) do
-          if Parts[J] = '' then
-            LandrixXmlXPathAppend(Result, StringItem(xikString, ''))
-          else
-            LandrixXmlXPathAppend(Result, StringItem(T2, Parts[J]));
-      end;
-    xfnPrefixFromQName, xfnLocalNameFromQName, xfnNamespaceUriFromQName:
-      begin
-        if not OptAtom(0, Item) then
-          Exit;
-        if (Item.Kind = xikUntypedAtomic) and not Xp20 then
-          Fail('XPTY0117', Name + ': xs:untypedAtomic does not convert to xs:QName');
-        if Item.Kind <> xikQName then
-          Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not an xs:QName');
-        case Id of
-          xfnPrefixFromQName:
-            if ItemQName(Item).Prefix <> '' then
-              Result := SingleSeq(StringItem(xikNCName, ItemQName(Item).Prefix));
-          xfnLocalNameFromQName:
-            Result := SingleSeq(StringItem(xikNCName, ItemQName(Item).LocalName));
-        else
-          Result := SingleSeq(StringItem(xikAnyUri, ItemQName(Item).NamespaceUri));
-        end;
-      end;
-    xfnDefaultLanguage:
-      { no locale is read: always English }
-      Result := SingleSeq(StringItem(xikLanguage, 'en'));
-    xfnEnvironmentVariable:
-      { the environment of the process is not shown: no variable exists }
-      ReqStrArg(0);
-    xfnAvailableEnvironmentVariables:
-      { none }
-      ;
-    xfnCollationKey:
-      begin
-        S := ReqStrArg(0);
-        CheckCollation(1);
-        Result := SingleSeq(CodepointCollationKey(Folded(S)));
-      end;
-    xfnParseIetfDate:
-      if OptStr(0, Item) then
-      begin
-        if not IsStringLike(Item.Kind) then
-          Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-        Result := SingleSeq(ParseIetfDate(Item.Text));
-      end;
-    xfnFunctionLookup:
-      begin
-        { called through the item function-lookup#2 the focus is the one
-          the reference took (F&O 3.1 section 1.7.4, as lang#1); Saxon's
-          result does not follow that focus (position() gives 1 on every
-          item). Saxon difference: function-lookup-focus }
-        A := SigArg(0);
-        B := SigArg(1);
-        Result := LookupFunctionItem(A.Items[0], B.Items[0], Context, Position, Size, ContextItem);
-      end;
-    xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable, xfnJsonDoc:
-      begin
-        MapArgs := nil;
-        SetLength(MapArgs, ArgCount);
-        for I := 0 to ArgCount - 1 do
-          MapArgs[I] := SigArg(I);
-        Result := CallTextFunction(Id, MapArgs);
-      end;
-    xfnParseJson, xfnJsonToXml:
-      begin
-        { json-to-xml in XPath 1.0 compatibility mode: '' for an empty
-          node selection, as parse-xml }
-        if (Id = xfnJsonToXml) and Xp10 then
-        begin
-          Found := OptStr(0, Item);
-          if Found and not IsStringLike(Item.Kind) then
-            Fail('XPTY0004', Name + ': argument 1 is ' + KindName(Item.Kind) + ', not xs:string');
-        end
-        else
-        begin
-          A := SigArg(0);
-          Found := A.Count > 0;
-          if Found then
-            Item := A.Items[0];
-        end;
-        if ArgCount > 1 then
-          B := SigArg(1)
-        else
-          B := LandrixXmlXPathEmpty;
-        if Found then
-          Result := ParseJson(Item.Text, B, Name, Id = xfnJsonToXml);
-      end;
-    xfnXmlToJson:
-      begin
-        A := SigArg(0);
-        if ArgCount > 1 then
-          B := SigArg(1)
-        else
-          B := LandrixXmlXPathEmpty;
-        if A.Count > 0 then
-          Result := XmlToJson(A.Items[0].Node, B, Name);
-      end;
-    xfnRandomNumberGenerator:
-      begin
-        { without a seed (no argument, the empty sequence): the seed is
-          the instant of current-dateTime(), the same for the evaluator
-          until CurrentDateTime is set or cleared, or ImplicitTimeZone is
-          set while the clock has no time zone (F&O 3.1 section 4.9.1:
-          the same result within an execution scope, likely another one
-          in the next); a seed of any atomic type is taken by its type
-          and its value (see RandomSeed). Both forms read the dynamic
-          context: references and inline functions with a call are bound
-          to the evaluator (the parser marks them) }
-        Found := False;
-        if ArgCount > 0 then
-        begin
-          A := SigArg(0);
-          Found := A.Count > 0;
-          if Found then
-            Item := A.Items[0];
-        end;
-        if not Found then
-          Item := ClockItem(xikDateTime);
-        Result := SingleSeq(RandomGenerator(Self, RandomSeed(Item, FImplicitTimeZone)));
-      end;
-    xfnFunctionName, xfnFunctionArity:
-      begin
-        { XPath 1.0 compatibility mode: the first item (a static call) }
-        if Xp10 then
-          A := FirstOnly(Arg(0))
-        else
-          A := Arg(0);
-        if (A.Count <> 1) or not (A.Items[0].Kind in LandrixXmlXPathFunctionItemKinds) then
-          Fail('XPTY0004', Name + ': the argument is not one function item');
-        { a map or array: arity 1, no name }
-        if Id = xfnFunctionArity then
-          Result := SingleSeq(IntegerItemOf(ItemArity(A.Items[0])))
-        else if A.Items[0].Kind <> xikFunction then
-          { no name }
-        else if ItemFunction(A.Items[0]).LocalName <> '' then
-          Result := SingleSeq(QNameItem(ItemFunction(A.Items[0]).NamespaceUri, ItemFunction(A.Items[0]).Prefix,
-            ItemFunction(A.Items[0]).LocalName));
-      end;
-    xfnXsQName:
-      if CastArg(0, Item) then
-        Result := SingleSeq(CastToQName(Item, FExpr, Xp20, FNodes[FNodes[Index].Children[0]].Kind = xakString));
+      Errors;
+    xfnResolveQName, xfnNamespaceUriForPrefix, xfnInScopePrefixes, xfnPrefixFromQName, xfnLocalNameFromQName,
+    xfnNamespaceUriFromQName:
+      QNames;
+    xfnDefaultLanguage, xfnEnvironmentVariable, xfnAvailableEnvironmentVariables, xfnCollationKey,
+    xfnParseIetfDate, xfnFunctionLookup, xfnUnparsedText, xfnUnparsedTextLines, xfnUnparsedTextAvailable,
+    xfnJsonDoc:
+      Resources;
+    xfnParseJson, xfnJsonToXml, xfnXmlToJson:
+      Json;
+    xfnRandomNumberGenerator, xfnFunctionName, xfnFunctionArity, xfnXsQName:
+      Functions;
     xfnName, xfnLocalName, xfnNamespaceUri:
-      begin
-        I := NodeArg;
-        S := '';
-        if (I >= 0) and IsNamespaceNode(I) then
-        begin
-          { the prefix, in no namespace }
-          if Id <> xfnNamespaceUri then
-            S := NamespacePrefix(I);
-        end
-        else if I >= 0 then
-        begin
-          OwnTree := TreeOf(I, K);
-          case Id of
-            xfnName: S := OwnTree.NameUtf8(I - K);
-            xfnLocalName: S := OwnTree.LocalNameUtf8(I - K);
-          else
-            S := OwnTree.NamespaceUriUtf8(I - K);
-          end;
-        end;
-        if Id = xfnNamespaceUri then
-          Result := SingleSeq(StringItem(xikAnyUri, S))
-        else
-          Result := LandrixXmlXPathStringItem(S);
-      end;
-    xfnRoot:
-      begin
-        I := GNodeArg(A);
-        if I >= 0 then
-          Result := LandrixXmlXPathNodeItem(RootOf(I))
-        else if I = -2 then
-          Result := SingleSeq(JRoot(A.Items[0]));
-      end;
-    xfnPosition, xfnLast:
-      begin
-        if Position <= 0 then
-          Fail('XPDY0002', Name + ': no context');
-        if Id = xfnPosition then
-          Result := SingleSeq(IntegerItemOf(Position))
-        else
-          Result := SingleSeq(IntegerItemOf(Size));
-      end;
-    xfnReverse:
-      begin
-        A := Arg(0);
-        for I := A.Count - 1 downto 0 do
-          LandrixXmlXPathAppend(Result, A.Items[I]);
-      end;
-    xfnHead:
-      begin
-        A := Arg(0);
-        if A.Count > 0 then
-          Result := SingleSeq(A.Items[0]);
-      end;
-    xfnTail:
-      begin
-        A := Arg(0);
-        for I := 1 to A.Count - 1 do
-          LandrixXmlXPathAppend(Result, A.Items[I]);
-      end;
+      Names;
+    xfnRoot, xfnPosition, xfnLast, xfnReverse, xfnHead, xfnTail:
+      Places;
     xfnContainsToken:
-      begin
-        A := Atomize(Arg(0));
-        for I := 0 to A.Count - 1 do
-          if not IsStringLike(A.Items[I].Kind) then
-            Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not an xs:string');
-        { the token without white space at its ends; an empty one is in no
-          string }
-        T := ReqStrArg(1);
-        J := 1;
-        Len := Length(T);
-        while (J <= Len) and (AnsiChar(T[J]) in [' ', #9, #10, #13]) do
-          Inc(J);
-        while (Len >= J) and (AnsiChar(T[Len]) in [' ', #9, #10, #13]) do
-          Dec(Len);
-        T := Folded(Copy(T, J, Len - J + 1));
-        Found := False;
-        if T <> '' then
-          for I := 0 to A.Count - 1 do
-          begin
-            S := Folded(A.Items[I].Text);
-            { each token of S: from J up to the white space at K }
-            J := 1;
-            while not Found and (J <= Length(S)) do
-            begin
-              while (J <= Length(S)) and (AnsiChar(S[J]) in [' ', #9, #10, #13]) do
-                Inc(J);
-              K := J;
-              while (K <= Length(S)) and not (AnsiChar(S[K]) in [' ', #9, #10, #13]) do
-                Inc(K);
-              if (K > J) and (K - J = Length(T)) and (Copy(S, J, K - J) = T) then
-                Found := True;
-              J := K;
-            end;
-            if Found then
-              Break;
-          end;
-        Result := BooleanSeq(Found);
-      end;
-    xfnHasChildren:
-      begin
-        I := GNodeArg(A);
-        Found := False;
-        if (I >= 0) and not IsNamespaceNode(I) then
-        begin
-          OwnTree := TreeOf(I, K);
-          Found := OwnTree.FirstChild(I - K) >= 0;
-        end
-        else if I = -2 then
-          Found := JHasChildren(A.Items[0]);
-        Result := BooleanSeq(Found);
-      end;
-    xfnPath:
-      begin
-        I := GNodeArg(A);
-        if I = -2 then
-          Result := LandrixXmlXPathStringItem(JNodePath(A.Items[0], A.Items[0], False))
-        else if I >= 0 then
-        begin
-          J := NodePlace(I);
-          S := '';
-          if not IsNamespaceNode(J) then
-          begin
-            OwnTree := TreeOf(J, K);
-            S := OwnTree.PathUtf8(J - K);
-          end;
-          if IsNamespaceNode(J) then
-            { without a parent: the root of its tree }
-            S := 'Q{' + LandrixXmlXPathFunctionNamespace + '}root()'
-          else if IsNamespaceNode(I) then
-          begin
-            T := NamespacePrefix(I);
-            if T = '' then
-              T := '*[Q{' + LandrixXmlXPathFunctionNamespace + '}local-name()=""]';
-            S := S + '/namespace::' + T;
-          end;
-          Result := LandrixXmlXPathStringItem(S);
-        end;
-      end;
+      TokenSearch;
+    xfnHasChildren, xfnPath:
+      Paths;
     xfnInnermost, xfnOutermost:
-      begin
-        { a copy in document order (the argument may be a variable's
-          storage) }
-        A := Arg(0);
-        B := LandrixXmlXPathEmpty;
-        AnyJNode := False;
-        for I := 0 to A.Count - 1 do
-          if A.Items[I].Kind = xikNode then
-            LandrixXmlXPathAppend(B, A.Items[I])
-          else if Xp40 and (A.Items[I].Kind = xikJNode) then
-          begin
-            CheckContainer(A.Items[I]);
-            AnyJNode := True;
-          end
-          else
-            Fail('XPTY0004', Name + ': ' + KindName(A.Items[I].Kind) + ' is not a node');
-        SortNodes(B);
-        { an ancestor comes before its descendants and its attributes,
-          which follow it up to the end of its subtree: outermost keeps a
-          node unless it is in the subtree of the last node kept (an
-          ancestor of it in B is, or is in the subtree of, the last node
-          kept); innermost keeps a node unless the next one is in its
-          subtree }
-        J := -1;
-        for I := 0 to B.Count - 1 do
-        begin
-          if IsNamespaceNode(B.Items[I].Node) then
-          begin
-            { in the subtree of its parent, the ancestor of no node }
-            if (Id = xfnOutermost) and (J >= 0) and (NodePlace(B.Items[I].Node) <= J) then
-              Continue;
-          end
-          else if Id = xfnOutermost then
-          begin
-            if (J >= 0) and (B.Items[I].Node <= J) then
-              Continue;
-            OwnTree := TreeOf(B.Items[I].Node, K);
-            J := OwnTree.SubtreeEnd[B.Items[I].Node - K] + K;
-          end
-          else if I + 1 < B.Count then
-          begin
-            OwnTree := TreeOf(B.Items[I].Node, K);
-            if NodePlace(B.Items[I + 1].Node) <= OwnTree.SubtreeEnd[B.Items[I].Node - K] + K then
-              Continue;
-          end;
-          LandrixXmlXPathAppend(Result, B.Items[I]);
-        end;
-        if AnyJNode then
-          JNested(A, Id = xfnOutermost, Result);
-      end;
-    xfnDistinctValues:
-      if Folds then
-        Result := DistinctFolded(Atomize(Arg(0)))
-      else
-        Result := DistinctValues(Atomize(Arg(0)));
-    xfnSubsequence:
-      begin
-        A := Arg(0);
-        Start := RoundedDouble(DoubleArg(1));
-        if ArgCount > 2 then
-          Stop := LandrixXmlDoubleAdd(Start, RoundedDouble(DoubleArg(2)))
-        else
-          Stop := Start;
-        for I := 1 to A.Count do
-          if InRange(I, Start, Stop, ArgCount > 2) then
-            LandrixXmlXPathAppend(Result, A.Items[I - 1]);
-      end;
-    xfnIndexOf:
-      begin
-        A := Atomize(Arg(0));
-        if Xp10 then
-          B := Atomize(FirstOnly(Arg(1)))
-        else
-          B := Atomize(Arg(1));
-        if B.Count <> 1 then
-          Fail('XPTY0004', Name + ': the search value must be a single item');
-        for I := 0 to A.Count - 1 do
-          if SameValue(A.Items[I], B.Items[0], False) then
-            LandrixXmlXPathAppend(Result, IntegerItemOf(Int64(I) + 1));
-      end;
-    xfnData:
-      if ArgCount = 0 then
-        Result := Atomize(ContextSeq)
-      else
-        Result := Atomize(Arg(0));
-    xfnExactlyOne, xfnZeroOrOne, xfnOneOrMore:
-      begin
-        A := Arg(0);
-        if (Id = xfnExactlyOne) and (A.Count <> 1) then
-          Fail('FORG0005', Name + ': not exactly one item');
-        if (Id = xfnZeroOrOne) and (A.Count > 1) then
-          Fail('FORG0003', Name + ': more than one item');
-        if (Id = xfnOneOrMore) and (A.Count = 0) then
-          Fail('FORG0004', Name + ': no item');
-        Result := A;
-      end;
-    xfnCurrent:
-      begin
-        { none in the body of an inline function (as current() of XSLT
-          in Saxon) }
-        if FInlineBody then
-          Fail('XTDE1360', Name + ': no current node in the body of an inline function');
-        if FCurrentNode < 0 then
-          Fail('XPDY0002', Name + ': no current node');
-        Result := LandrixXmlXPathNodeItem(FCurrentNode);
-      end;
-    xfnDocument:
-      { the XSLT function with one argument: a URI AddDocument knows }
-      if OptAtom(0, Item) then
-      begin
-        S := StringOf(Item);
-        I := DocumentNode(S);
-        if I < 0 then
-          Fail('FODC0002', Name + ': the document ' + LandrixXmlUtf8ToString(S) + ' is not available');
-        Result := LandrixXmlXPathNodeItem(I);
-      end;
-    xfnYearsFromDuration .. xfnSecondsFromDuration:
-      if OptAtom(0, Item) then
-      begin
-        if Item.Kind = xikUntypedAtomic then
-          Item := CastTo(Item, xikDuration, Xp20);
-        if not (Item.Kind in DurationKinds) then
-          Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not a duration');
-        Result := SingleSeq(DurationComponent(Item, Id));
-      end;
-    xfnYearFromDateTime .. xfnTimezoneFromTime:
-      if OptAtom(0, Item) then
-      begin
-        case Id of
-          xfnYearFromDateTime .. xfnTimezoneFromDateTime: T2 := xikDateTime;
-          xfnYearFromDate .. xfnTimezoneFromDate: T2 := xikDate;
-        else
-          T2 := xikTime;
-        end;
-        Item := PlainDateTime(Item);
-        if Item.Kind = xikUntypedAtomic then
-          Item := CastTo(Item, T2, Xp20);
-        if Item.Kind <> T2 then
-          Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not ' + KindName(T2));
-        if Id in [xfnTimezoneFromDateTime, xfnTimezoneFromDate, xfnTimezoneFromTime] then
-        begin
-          if ItemDateTime(Item).HasTimeZone then
-            Result := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
-              LandrixXmlDecimalFromInt64(Int64(ItemDateTime(Item).TimeZone) * 60)));
-        end
-        else
-          Result := SingleSeq(DateComponent(Item, Id));
-      end;
-    xfnAdjustDateTimeToTimezone, xfnAdjustDateToTimezone, xfnAdjustTimeToTimezone:
-      if OptAtom(0, Item) then
-      begin
-        case Id of
-          xfnAdjustDateTimeToTimezone: T2 := xikDateTime;
-          xfnAdjustDateToTimezone: T2 := xikDate;
-        else
-          T2 := xikTime;
-        end;
-        Item := PlainDateTime(Item);
-        if Item.Kind = xikUntypedAtomic then
-          Item := CastTo(Item, T2, Xp20);
-        if Item.Kind <> T2 then
-          Fail('XPTY0004', Name + ': ' + KindName(Item.Kind) + ' is not ' + KindName(T2));
-        if ArgCount = 1 then
-          Result := SingleSeq(AdjustToTimeZone(Item, True, FImplicitTimeZone, Xp20))
-        else if not OptAtom(1, Acc) then
-          Result := SingleSeq(AdjustToTimeZone(Item, False, 0, Xp20))
-        else
-        begin
-          if Acc.Kind = xikUntypedAtomic then
-            Acc := CastTo(Acc, xikDayTimeDuration, Xp20);
-          { XPath 4.0 (coercion rules): an xs:duration without months }
-          if Xp40 and (Acc.Kind = xikDuration) and (ItemMonths(Acc) = 0) then
-            Acc := CastTo(Acc, xikDayTimeDuration, False);
-          if Acc.Kind <> xikDayTimeDuration then
-            Fail('XPTY0004', Name + ': the time zone must be an xs:dayTimeDuration');
-          { whole minutes from -PT14H to PT14H }
-          if not LandrixXmlDecimalTryToInt64(ItemSeconds(Acc), V64) or (V64 mod 60 <> 0) or (V64 > 50400) or
-            (V64 < -50400) or not LandrixXmlDecimalIsInteger(ItemSeconds(Acc)) then
-            Fail('FODT0003', Name + ': invalid time zone ' + LandrixXmlUtf8ToString(Acc.Text));
-          Result := SingleSeq(AdjustToTimeZone(Item, True, Integer(V64 div 60), Xp20));
-        end;
-      end;
-    xfnDateTime:
-      begin
-        { the cardinality of both arguments first, then each type, also
-          when the other argument is empty }
-        Found := OptAtom(0, Item);
-        Second := OptAtom(1, Acc);
-        if Found and (Item.Kind = xikUntypedAtomic) then
-          Item := CastTo(Item, xikDate, Xp20);
-        if Found and (Item.Kind <> xikDate) then
-          Fail('XPTY0004', Name + ': the first argument must be an xs:date');
-        if Second then
-        begin
-          if Acc.Kind = xikUntypedAtomic then
-            Acc := CastTo(Acc, xikTime, Xp20);
-          if Acc.Kind <> xikTime then
-            Fail('XPTY0004', Name + ': the second argument must be an xs:time');
-          if Found then
-            Result := SingleSeq(CombineDateTime(Item, Acc));
-        end;
-      end;
-    xfnCurrentDateTime:
-      begin
-        Item := ClockItem(xikDateTime);
-        if not Xp20 then
-          Item.Kind := xikDateTimeStamp;
-        Result := SingleSeq(Item);
-      end;
-    xfnCurrentDate:
-      Result := SingleSeq(ClockItem(xikDate));
-    xfnCurrentTime:
-      Result := SingleSeq(ClockItem(xikTime));
-    xfnFormatNumber, xfnFormatDateTime, xfnFormatDate, xfnFormatTime, xfnFormatInteger:
-      Result := CallFormat(Index, Context, Position, Size, ContextItem);
-    xfnMathPi:
-      Result := SingleSeq(DoubleItem(MathPiDouble(4)));
-    xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathSqrt, xfnMathSin, xfnMathCos, xfnMathTan,
-    xfnMathAsin, xfnMathAcos, xfnMathAtan:
-      if OptDouble(0, Start) then
-      begin
-        case Id of
-          xfnMathExp: Start := MathExp(Start);
-          xfnMathExp10: Start := MathExp10(Start);
-          xfnMathLog: Start := MathLog(Start, False);
-          xfnMathLog10: Start := MathLog(Start, True);
-          xfnMathSqrt: Start := MathSqrtDouble(Start);
-          xfnMathSin: Start := MathTrig(Start, 0);
-          xfnMathCos: Start := MathTrig(Start, 1);
-          xfnMathTan: Start := MathTrig(Start, 2);
-          xfnMathAsin: Start := MathArcSinCos(Start, False);
-          xfnMathAcos: Start := MathArcSinCos(Start, True);
-        else
-          Start := MathAtan(Start);
-        end;
-        Result := SingleSeq(DoubleItem(Start));
-      end;
-    xfnMathPow:
-      begin
-        { the exponent is checked also for an empty base (as Saxon) }
-        Stop := ReqDouble(1);
-        if OptDouble(0, Start) then
-          Result := SingleSeq(DoubleItem(MathPow(Start, Stop)));
-      end;
-    xfnMathAtan2:
-      begin
-        Start := ReqDouble(0);
-        Result := SingleSeq(DoubleItem(MathAtan2(Start, ReqDouble(1))));
-      end;
-    xfnImplicitTimezone:
-      Result := SingleSeq(DurationItem(xikDayTimeDuration, LandrixXmlDecimalZero,
-        LandrixXmlDecimalFromInt64(Int64(FImplicitTimeZone) * 60)));
-    xfnXsString, xfnXsBoolean, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsDate,
-    xfnXsDateTime, xfnXsTime, xfnXsAnyUri, xfnXsUntypedAtomic, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
+      Nested;
+    xfnDistinctValues, xfnSubsequence, xfnIndexOf, xfnData, xfnExactlyOne, xfnZeroOrOne, xfnOneOrMore,
+    xfnCurrent, xfnDocument:
+      Sequences;
+    xfnYearsFromDuration .. xfnSecondsFromDuration, xfnYearFromDateTime .. xfnTimezoneFromTime:
+      DateParts;
+    xfnAdjustDateTimeToTimezone, xfnAdjustDateToTimezone, xfnAdjustTimeToTimezone, xfnDateTime,
+    xfnCurrentDateTime, xfnCurrentDate, xfnCurrentTime, xfnFormatNumber, xfnFormatDateTime, xfnFormatDate,
+    xfnFormatTime, xfnFormatInteger:
+      Dates;
+    xfnMathPi, xfnMathExp, xfnMathExp10, xfnMathLog, xfnMathLog10, xfnMathSqrt, xfnMathSin, xfnMathCos,
+    xfnMathTan, xfnMathAsin, xfnMathAcos, xfnMathAtan, xfnMathPow, xfnMathAtan2, xfnImplicitTimezone:
+      Maths;
+    xfnXsString, xfnXsBoolean, xfnXsDecimal, xfnXsInteger, xfnXsDouble, xfnXsFloat, xfnXsDate, xfnXsDateTime,
+    xfnXsTime, xfnXsAnyUri, xfnXsUntypedAtomic, xfnXsNonPositiveInteger .. xfnXsPositiveInteger,
     xfnXsNormalizedString .. xfnXsENTITY, xfnXsDuration .. xfnXsDayTimeDuration,
     xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric, xfnXsDateTimeStamp .. xfnXsENTITIES:
-      begin
-        { in XPath 1.0 compatibility mode the union constructor takes the
-          first item (the function conversion rules of 1.0), before it is
-          atomized (as Saxon: a function item after it is no error) }
-        if (Id = xfnXsNumeric) and Xp10 then
-        begin
-          A := Atomize(FirstOnly(Arg(0)));
-          if A.Count = 0 then
-            Exit;
-          Item := A.Items[0];
-        end
-        else if not CastArg(0, Item) then
-          Exit;
-        case Id of
-          xfnXsString: Result := SingleSeq(CastTo(Item, xikString, Xp20));
-          xfnXsBoolean: Result := SingleSeq(CastTo(Item, xikBoolean, Xp20));
-          xfnXsDecimal: Result := SingleSeq(CastTo(Item, xikDecimal, Xp20));
-          xfnXsInteger: Result := SingleSeq(CastTo(Item, xikInteger, Xp20));
-          xfnXsDouble: Result := SingleSeq(CastTo(Item, xikDouble, Xp20));
-          xfnXsFloat: Result := SingleSeq(CastTo(Item, xikFloat, Xp20));
-          xfnXsDate: Result := SingleSeq(CastTo(Item, xikDate, Xp20));
-          xfnXsDateTime: Result := SingleSeq(CastTo(Item, xikDateTime, Xp20));
-          xfnXsTime: Result := SingleSeq(CastTo(Item, xikTime, Xp20));
-          xfnXsAnyUri: Result := SingleSeq(CastTo(Item, xikAnyUri, Xp20));
-          xfnXsUntypedAtomic: Result := SingleSeq(CastTo(Item, xikUntypedAtomic, Xp20));
-          xfnXsNonPositiveInteger .. xfnXsPositiveInteger, xfnXsNormalizedString .. xfnXsENTITY,
-          xfnXsDuration .. xfnXsDayTimeDuration, xfnXsGYearMonth .. xfnXsBase64Binary, xfnXsNumeric:
-            Result := SingleSeq(CastTo(Item, CastKind(Item, FNodes[Index].AtomicType, Xp40), Xp20));
-          xfnXsDateTimeStamp .. xfnXsENTITIES:
-            Result := CastToSequence(Item, FNodes[Index].AtomicType, Xp20);
-        else
-          { every constructor function is listed above }
-        end;
-      end;
+      Constructors;
   else
     { the functions of CallFunctionInto }
   end;
