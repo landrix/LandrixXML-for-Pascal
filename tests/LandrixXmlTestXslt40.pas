@@ -1551,6 +1551,133 @@ begin
     'mode="m"><xsl:with-param name="p" select="9"/></xsl:apply-templates>'), 'the parameters');
 end;
 
+{ The patterns for atomic values, maps, records, arrays and JNodes (6.3.4 to
+  6.3.9) and their default priorities (6.4) }
+procedure TestItemPatterns;
+const
+  Types = '<xsl:record-type name="f:p"><xsl:field name="x"/></xsl:record-type><xsl:record-type name="f:q" ' +
+    'extends="f:p"><xsl:field name="y"/></xsl:record-type><xsl:item-type name="f:m" as="map(*)"/>' +
+    '<xsl:item-type name="f:e" as="enum(''a'', ''b'')"/>';
+
+  { a template that Pattern matches and one for ".", run for each of Items: y or n }
+  function Matched(const Pattern, Items: string): string;
+  begin
+    Result := Run40(AsText + Types + '<xsl:variable name="t"><doc a="1"><b/></doc></xsl:variable>' +
+      '<xsl:template match="' + Pattern + '" mode="m" priority="2">y</xsl:template><xsl:template match="." mode="m">n' +
+      '</xsl:template><xsl:template match="/"><xsl:apply-templates select="' + Items + '" mode="m"/></xsl:template>',
+      '<a/>');
+  end;
+
+  { whether the default priority of Pattern, which matches Item, is
+    Priority: it is above a rule just below that and below one just above }
+  function Priority(const Pattern, Item, Priority: string): string;
+  const
+    Rule = '<xsl:template mode="m" match="';
+  begin
+    Result := Run40(AsText + Types + Rule + Pattern + '">b<xsl:next-match/></xsl:template>' + Rule + Pattern +
+      '" _priority="{' + Priority + ' - 0.001}">c</xsl:template>' + Rule + Pattern + '" _priority="{' + Priority +
+      ' + 0.001}">a<xsl:next-match/></xsl:template><xsl:template match="/"><xsl:apply-templates select="' + Item +
+      '" mode="m"/></xsl:template>', '<a/>');
+  end;
+
+begin
+  { atomic values }
+  CheckEqualsStr('ynnnnn', Matched('atomic(xs:integer)', '1, 1.5, `1`, [1], jtree(1), $t/doc/@a'), 'atomic');
+  CheckEqualsStr('yyn', Matched('atomic ( xs:integer | Q{http://www.w3.org/2001/XMLSchema}string )', '1, `1`, 1.5'),
+    'atomic, two types');
+  CheckEqualsStr('yn', Matched('atomic(xs:integer)[. = 1 to 100]', '5, 500'), 'atomic, a predicate');
+  CheckEqualsStr('yy', Matched('atomic(xs:numeric)', '5, 1e0'), 'atomic, a union type');
+  CheckEqualsStr('y', Matched('atomic(f:e)', '`a` cast as f:e'), 'atomic, a named type');
+  CheckEqualsStr('error XTSE0340', Matched('atomic(f:m)', '1'), 'atomic, a map type');
+  CheckEqualsStr('error XPST0051', Matched('atomic(xs:none)', '1'), 'atomic, an unknown type');
+  CheckEqualsStr('error XTSE0340', Matched('atomic(xs:integer?)', '1'), 'atomic, an occurrence');
+  CheckEqualsStr('error XTSE0340', Matched('atomic(xs:integer)/a', '1'), 'atomic, a step after it');
+  CheckEqualsStr('error XTSE0340', Matched('a | atomic(xs:integer)', '1'), 'atomic in a union');
+  CheckEqualsStr('error XTSE0340', Matched('atomic(xs:integer) | a', '1'), 'a union after it');
+  CheckEqualsStr('error XTSE0340', Matched('(atomic(xs:integer))', '1'), 'atomic in parentheses');
+  { records }
+  CheckEqualsStr('yyn', Matched('record(f:p)', 'f:p(1), f:q(1, 2), { `x`: 1 }'), 'record');
+  CheckEqualsStr('nyn', Matched('record(f:q)', 'f:p(1), f:q(1, 2), { `x`: 1 }'), 'record, extended');
+  CheckEqualsStr('error XTSE0340', Matched('record(f:m)', '1'), 'record, no record type');
+  CheckEqualsStr('error XTSE0340', Matched('record(x, y)', '1'), 'record, fields');
+  { maps }
+  CheckEqualsStr('ynn', Matched('{}', '{}, { `a`: 1 }, []'), 'an empty map');
+  CheckEqualsStr('yyn', Matched('map { * }', '{}, { `a`: 1 }, []'), 'any map');
+  CheckEqualsStr('ynn', Matched('{''a'', ''b''}', '{ `b`: 1, `a`: 2 }, { `a`: 1 }, { `a`: 1, `b`: 1, `c`: 1 }'),
+    'two keys');
+  CheckEqualsStr('yny', Matched('{''a'', ''b'', *}', '{ `b`: 1, `a`: 2 }, { `a`: 1 }, { `a`: 1, `b`: 1, `c`: 1 }'),
+    'two keys and others');
+  CheckEqualsStr('yn', Matched('{''a'': atomic(xs:integer), ''a'': .[. gt 0]}', '{ `a`: 1 }, { `a`: -1 }'),
+    'a key twice');
+  CheckEqualsStr('ynn', Matched('{#f:k : ., true(), -1.5: .*, 0}', '{ #f:k: 1, true(): 1, -1.5: (), 0.0: 1 }, ' +
+    '{ #f:k: (), true(): 1, -1.5: 1, 0: 1 }, { `f:k`: 1, true(): 1, -1.5: 1, 0: 1 }'), 'keys of other types');
+  CheckEqualsStr('yynn', Matched('{''a'': atomic(xs:string)+, *}', '{ `a`: (`x`, `y`) }, { `a`: `x`, `b`: 1 }, ' +
+    '{ `a`: () }, { `a`: (`x`, 1) }'), 'one or more');
+  CheckEqualsStr('yn', Matched('{''a'': empty-sequence()}', '{ `a`: () }, { `a`: 1 }'), 'empty-sequence()');
+  CheckEqualsStr('ynn', Matched('{''a'': {''b'': array(.?)}}', '{ `a`: { `b`: [1, ()] } }, ' +
+    '{ `a`: { `b`: [(1, 2)] } }, { `a`: 1 }'), 'a map in it');
+  CheckEqualsStr('ynn', Matched('{''r'': doc, *}', '{ `r`: $t/doc }, { `r`: $t/doc/b }, { `r`: 1 }'), 'an element');
+  CheckEqualsStr('yyn', Matched('{''r'': **}', '{ `r`: $t//* }, { `r`: () }, { `r`: $t }'), 'elements');
+  CheckEqualsStr('yn', Matched('{''r'': doc/@a | b}', '{ `r`: $t//@a }, { `r`: $t/doc }'), 'a union');
+  CheckEqualsStr('yy', Matched('{''r'': doc/* +}', '{ `r`: $t//b }, { `r`: ($t//b, $t//b) }'), 'steps and one or more');
+  CheckEqualsStr('yn', Matched('{''x'', ''y''}[?x = ?y]', '{ `x`: 1, `y`: 1 }, { `x`: 1, `y`: 2 }'), 'a predicate');
+  CheckEqualsStr('yn', Matched('{''a, }'', *}[?('']}'') = 1]', '{ `a, }}`: 1, `]}}`: 1 }, { `a, }}`: 1 }'),
+    'brackets in strings');
+  CheckEqualsStr('error XTSE0340', Matched('{*, ''a''}', '1'), 'the star first');
+  CheckEqualsStr('error XTSE0340', Matched('{''a'',}', '1'), 'nothing after a comma');
+  CheckEqualsStr('error XTSE0340', Matched('{a}', '1'), 'a name as the key');
+  CheckEqualsStr('error XTSE0340', Matched('{''a'': 1}', '1'), 'a number as the pattern');
+  { arrays }
+  CheckEqualsStr('yyyn', Matched('array(.*)', '[], [1], [(1, 2)], 1'), 'any array');
+  CheckEqualsStr('yyn', Matched('array(.)', '[], [1], [(1, 2)]'), 'an array of single items');
+  CheckEqualsStr('yn', Matched('array(atomic(xs:integer))', '[1, 2], [1, `a`]'), 'an array of integers');
+  CheckEqualsStr('yn', Matched('array(array(*))', '[[$t/doc]], [$t/doc]'), 'an array of arrays of elements');
+  CheckEqualsStr('yn', Matched('array(.+)[array:size(.) gt 0]', '[1], []'), 'an array, a predicate');
+  { JNodes }
+  CheckEqualsStr('yn', Matched('jnode(''a'', atomic(xs:integer))', '{ `a`: 1, `b`: 1 }/*'), 'jnode');
+  CheckEqualsStr('nyn', Matched('jnode(2, .)', '[1, 2]/*, jtree(1)'), 'jnode, a position');
+  CheckEqualsStr('yn', Matched('jnode(*, array(.*))', 'jtree([1]), [1]'), 'jnode, no key');
+  CheckEqualsStr('yn', Matched('jnode(*, empty-sequence())', '[(), 1]/*'), 'jnode, no value');
+  CheckEqualsStr('ny', Matched('jnode(*, {''b'', *})[ancestor::a]', 'jtree({ `b`: 1 }), { `a`: [{ `b`: 1 }] }/a/1'),
+    'jnode, a predicate');
+  CheckEqualsStr('nn', Matched('jnode(*, .*)[jkey() = current-date()]', '{ `a`: 1 }/a, 1'), 'an error in a predicate');
+  CheckEqualsStr('error XTSE0340', Matched('jnode(''a'')', '1'), 'jnode, no value pattern');
+  CheckEqualsStr('error XTSE0340', RunSheet('<xsl:template match="map{*}"/>', '<a/>', '3.0', False), 'XSLT 3.0');
+  { "." as a step }
+  CheckEqualsStr('error XTSE0340', Matched('/a/(.[1])', '1'), 'a dot as a step');
+  CheckEqualsStr('error XTSE0340', Matched('(.)/b', '1'), 'a dot as the first step');
+  CheckEqualsStr('error XTSE0340', Matched('.[1]/b', '1'), 'a dot with a predicate as the first step');
+  CheckEqualsStr('yn', Matched('.[. = 1][true()]', '1, 2'), 'a dot with two predicates');
+  CheckEqualsStr('y', Run40(AsText + '<xsl:template match="{''ID'', ''id''}" default-collation="' +
+    'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive">y</xsl:template>' +
+    '<xsl:template match="/"><xsl:apply-templates select="{ `ID`: 1, `id`: 2 }"/></xsl:template>', '<a/>'),
+    'keys whatever the default collation is');
+  { priorities }
+  CheckEqualsStr('abc', Priority('atomic(xs:anyAtomicType)', '1', '-0.5'), 'priority of any atomic value');
+  CheckEqualsStr('abc', Priority('atomic(xs:decimal)', '1', '0'), 'priority of a primitive type');
+  CheckEqualsStr('abc', Priority('atomic(xs:int)', 'xs:int(1)', '0.4375'), 'priority of xs:int');
+  CheckEqualsStr('abc', Priority('atomic(xs:integer | xs:double)', '1', '0'), 'priority of two types');
+  CheckEqualsStr('abc', Priority('atomic(xs:integer)[true()]', '1', '0.5'), 'priority with a predicate');
+  CheckEqualsStr('abc', Priority('{}', '{}', '0.5'), 'priority of an empty map');
+  CheckEqualsStr('abc', Priority('{''a'': .}', '{ `a`: 1 }', '0.25'), 'priority of a map with a value');
+  CheckEqualsStr('abc', Priority('{''a''}', '{ `a`: 1 }', '0'), 'priority of a map with a key');
+  CheckEqualsStr('abc', Priority('{*}', '{ `a`: 1 }', '-0.25'), 'priority of any map');
+  CheckEqualsStr('abc', Priority('record(f:p)', 'f:p(1)', '0'), 'priority of a record');
+  CheckEqualsStr('abc', Priority('record(f:q)', 'f:q(1, 2)', '0.25'), 'priority of an extended record');
+  CheckEqualsStr('abc', Priority('array(.*)', '[1]', '-1'), 'priority of any array');
+  CheckEqualsStr('abc', Priority('array(atomic(xs:integer)+)', '[1]', '0.25'), 'priority of an array of integers');
+  CheckEqualsStr('abc', Priority('array(a | *)', '[]', '-0.5'), 'priority of an array of elements');
+  CheckEqualsStr('abc', Priority('array(empty-sequence())', '[()]', '0.5'), 'priority of an array of nothing');
+  CheckEqualsStr('abc', Priority('jnode(*, .)', 'jtree(1)', '-1'), 'priority of a JNode');
+  CheckEqualsStr('abc', Priority('jnode(''a'', .)', '{ `a`: 1 }/a', '0.5'), 'priority of a JNode with a key');
+  CheckEqualsStr('abc', Priority('jnode(''a'', .)[1]', '{ `a`: 1 }/a', '1'), 'priority of a JNode with a predicate');
+  { in other places than match }
+  CheckEqualsStr('2 1', Run40(AsText + '<xsl:template match="/"><xsl:for-each-group select="`x`, 1, 2, `y`" ' +
+    'group-starting-with="atomic(xs:string)"><xsl:if test="position() gt 1" then="` `"/><xsl:value-of ' +
+    'select="count(current-group()) - (if (position() = 1) then 1 else 0)"/></xsl:for-each-group></xsl:template>',
+    '<a/>'), 'group-starting-with');
+end;
+
 { The parameters of Serialization 4.0 as output properties, and the default
   method (26.1) }
 { An element an XPath constructor makes without a prefix is in the default
@@ -1723,8 +1850,6 @@ begin
   CheckEqualsStr('1 2 3', Output('', '<xsl:sequence select="1, [2, 3]"/>'), 'no json for a number');
   { a JNode is written as its value }
   CheckEqualsStr('{"a":1}', Output('', '<xsl:sequence select="jtree({ ''a'': 1 })"/>'), 'json for a JNode');
-  CheckEqualsStr('error XTSE0340', Run40('<xsl:template match="jnode(''a'', empty-sequence())"/>', '<a/>'),
-    'no patterns for JNodes yet');
   CheckEqualsStr('true', Output('', '<xsl:variable name="j" select="jtree([1, 2])"/>' +
     '<xsl:for-each select="$j/2"><xsl:sequence select="generate-id() = generate-id($j/*[2]) ' +
     'and generate-id() != generate-id($j/1)"/></xsl:for-each>'), 'generate-id() of a JNode');
@@ -1742,6 +1867,7 @@ begin
   RegisterTest('Xslt40.Output', TestOutput);
   RegisterTest('Xslt40.MapsAndArrays', TestMapsAndArrays);
   RegisterTest('Xslt40.JNodes', TestJNodes);
+  RegisterTest('Xslt40.ItemPatterns', TestItemPatterns);
   RegisterTest('Xslt40.ItemTypes', TestItemTypes);
   RegisterTest('Xslt40.RecordTypes', TestRecordTypes);
   RegisterTest('Xslt40.RecordTypeRules', TestRecordTypeRules);

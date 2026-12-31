@@ -25,7 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   functions such as `path`, `root`, `siblings`, `innermost` and
   `generate-id`.
 - XSLT 4.0 (experimental): JNodes in `xsl:copy`, `xsl:array`, `xsl:map`,
-  `xsl:apply-templates` without `select` and the built-in template rules.
+  `xsl:apply-templates` without `select` and the built-in template rules;
+  the patterns `atomic(...)`, `record(...)`, `{...}`, `array(...)` and
+  `jnode(...)` with their default priorities.
 
 ## Releases
 

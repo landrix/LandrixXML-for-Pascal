@@ -871,6 +871,8 @@ type
     function CharacterMapFunction(const NameArg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function RegexGroup(const Arg: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function PatternMatches(Expr: TLandrixXmlXPathExpression; Node: Integer; Relative: Boolean): Boolean;
+    function SequencePatternMatches(P: TXsltSequencePattern; const V: TLandrixXmlXPathSequence): Boolean;
+    function ValuesMatch(P: TXsltItemPattern; const Focus: TLandrixXmlXPathFocus): Boolean;
     function FocusMatches(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
       Relative: Boolean): Boolean;
     function OpenResource(Kind: TLandrixXmlXsltResourceKind; const Base, Href: TLandrixXmlUtf8;
@@ -9344,6 +9346,73 @@ begin
   end;
 end;
 
+{ whether the sequence V matches P (XSLT 4.0 6.3.5) }
+function TRun.SequencePatternMatches(P: TXsltSequencePattern; const V: TLandrixXmlXPathSequence): Boolean;
+var
+  I, K: Integer;
+  F: TLandrixXmlXPathFocus;
+begin
+  Result := False;
+  if P.Empty then
+  begin
+    Result := V.Count = 0;
+    Exit;
+  end;
+  if (V.Count = 0) and (P.Occurrence in [xocOne, xocOneOrMore]) or
+    (V.Count > 1) and (P.Occurrence in [xocOne, xocOptional]) then
+    Exit;
+  for I := 0 to Integer(V.Count) - 1 do
+  begin
+    F := ItemFocus(V.Items[I], 1, 1);
+    K := 0;
+    while (K < Integer(Length(P.Patterns))) and not FocusMatches(P.Patterns[K], F, P.Relative[K]) do
+      Inc(K);
+    if K >= Integer(Length(P.Patterns)) then
+      Exit;
+  end;
+  Result := True;
+end;
+
+{ whether the item of Focus, no node, is of the kind of P and the values in
+  it match those of P; the rest is in the expression of the pattern }
+function TRun.ValuesMatch(P: TXsltItemPattern; const Focus: TLandrixXmlXPathFocus): Boolean;
+var
+  Members: TLandrixXmlXPathSequences;
+  Item: TLandrixXmlXPathItem;
+  I: Integer;
+begin
+  Members := nil;
+  Result := P.Kind in [xipAtomic, xipRecord];
+  if Result or (Focus.Item.Count <> 1) then
+    Exit;
+  Item := Focus.Item.Items[0];
+  case P.Kind of
+    xipMap:
+      begin
+        if Item.Kind <> xikMap then
+          Exit;
+        for I := 0 to Integer(P.Sequences.Count) - 1 do
+          if not SequencePatternMatches(TXsltSequencePattern(P.Sequences[I]),
+            FEvaluator.EvaluateInFocus(P.Access[I], Focus)) then
+            Exit;
+      end;
+    xipArray:
+      begin
+        if Item.Kind <> xikArray then
+          Exit;
+        Members := LandrixXmlXPathArrayMembers(FEvaluator, Item);
+        for I := 0 to Integer(Length(Members)) - 1 do
+          if not SequencePatternMatches(TXsltSequencePattern(P.Sequences[0]), Members[I]) then
+            Exit;
+      end;
+    xipJNode:
+      if (Item.Kind <> xikJNode) or
+        not SequencePatternMatches(TXsltSequencePattern(P.Sequences[0]), FEvaluator.JNodeValue(Item)) then
+        Exit;
+  end;
+  Result := True;
+end;
+
 { MatchesFocus without the captured substrings of xsl:analyze-string:
   regex-group() is empty in a pattern }
 function TRun.FocusMatches(Expr: TLandrixXmlXPathExpression; const Focus: TLandrixXmlXPathFocus;
@@ -9355,6 +9424,11 @@ begin
   if Focus.Node >= 0 then
   begin
     Result := PatternMatches(Expr, Focus.Node, Relative);
+    Exit;
+  end;
+  if (Expr.HostObject <> nil) and not ValuesMatch(TXsltItemPattern(Expr.HostObject), Focus) then
+  begin
+    Result := False;
     Exit;
   end;
   Saved := FRegexActive;

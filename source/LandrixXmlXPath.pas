@@ -783,6 +783,7 @@ type
     FCode: TLandrixXmlXPathCode;
     { keeps FCode }
     FCodeRef: IInterface;
+    FHostObject: TObject;
     function GetText: TLandrixXmlUtf8;
     function GetRoot: Integer;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
@@ -803,6 +804,9 @@ type
     { undocumented: the compiled form (lives as long as the expression or
       longer while something holds it) }
     property Code: TLandrixXmlXPathCode read FCode;
+    { undocumented: what the host language keeps with the expression, not
+      owned (the XSLT units: the TXsltItemPattern of a pattern) }
+    property HostObject: TObject read FHostObject write FHostObject;
     property Text: TLandrixXmlUtf8 read GetText;
     property Root: Integer read GetRoot;
     property Nodes[Index: Integer]: TLandrixXmlXPathAstNode read GetNode;

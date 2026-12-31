@@ -2317,6 +2317,34 @@ Maps and arrays (sections 21 and 22):
   `text-only-copy` goes to the children and writes nothing itself, not even
   a string or number in them.
 
+Patterns for items that are no nodes (section 6.3), wherever a pattern
+stands:
+
+| Pattern | Matches |
+|---|---|
+| `atomic(xs:date \| xs:dateTime)` | an atomic value of one of the types |
+| `record(my:point)` | a record of the labeled type or one that extends it |
+| `{'x', 'y': atomic(xs:integer)+, *}` | a map with these keys; without `*` with no others |
+| `array(atomic(xs:string)*)` | an array whose members all match |
+| `jnode('price', atomic(xs:double))` | a JNode with this key (`*`: any) and value |
+
+Predicates may follow. The patterns nest, a pattern for nodes such as
+`book/@id` may stand in them, `?`, `*` and `+` say how many items a value
+has (without one: exactly one, so any array is `array(.*)`), and
+`empty-sequence()` matches no item. Such a pattern stands alone, not in a
+union with `|` and not in parentheses (XTSE0340), and so does `.`, which is
+no longer accepted as a step either. The default priorities are those of
+section 6.4.
+
+```xml
+<xsl:mode on-no-match="shallow-copy"/>
+<xsl:template match="jnode('note', .*)"/>
+<xsl:template match="/">
+  <xsl:sequence select="serialize(jvalue(apply-templates(jtree(parse-json($json)))),
+    { 'method': 'json' })"/>
+</xsl:template>
+```
+
 Documents and resources (section 20 and the functions of XPath 4.0):
 
 - The functions that read something (`doc`, `document`, `json-doc`,
@@ -2354,8 +2382,7 @@ Output (section 26, Serialization 4.0), for `xsl:output`,
   XPath 4.0 too: HTML5 writes a processing instruction as a comment, the
   adaptive method a map without `map` before the brace.
 
-Not there yet are the patterns for maps, arrays and JNodes (XTSE0340). The shadow
-attributes that name a library package (`_name`, `_package-version`) are
+The shadow attributes that name a library package (`_name`, `_package-version`) are
 evaluated by the rules of 3.0 when it is added to
 `TLandrixXmlXsltPackageLibrary`.
 

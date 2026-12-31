@@ -585,6 +585,38 @@ type
     destructor Destroy; override;
   end;
 
+  { what a pattern for maps, arrays and JNodes of XSLT 4.0 (6.3.5) asks of a
+    sequence: empty-sequence(), or items that each match one of the
+    branches of a pattern }
+  TXsltSequencePattern = class
+  public
+    Empty: Boolean;
+    Occurrence: TLandrixXmlXPathOccurrence;
+    Patterns: array of TLandrixXmlXPathExpression;
+    Relative: array of Boolean;
+    { the default priority of the pattern }
+    Priority: Double;
+  end;
+
+  { the patterns of XSLT 4.0 for items that are no nodes (6.3.4 to 6.3.9)
+    but ".", the HostObject of their expression. That is a pattern of the
+    form .[...] for the kind of the item, the keys of a map, the key of a
+    JNode and the predicates; the values are left to Sequences: those of
+    the entries of a map (Access gives the value), of each member of an
+    array or of a JNode. }
+  TXsltItemPatternKind = (xipAtomic, xipRecord, xipMap, xipArray, xipJNode);
+  TXsltItemPattern = class
+  public
+    Kind: TXsltItemPatternKind;
+    { TXsltSequencePattern, owned }
+    Sequences: TObjectList;
+    Access: array of TLandrixXmlXPathExpression;
+    { the default priority (6.4.2 to 6.4.7) }
+    Priority: Double;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   TXsltRule = class
   public
     Template: TXsltTemplate;
@@ -880,6 +912,8 @@ type
       import precedence, then declaration order; the list is owned }
     AttributeSets: TStringList;
     Expressions: TObjectList;
+    { TXsltItemPattern }
+    ItemPatterns: TObjectList;
     Output: TXPathOutputProperties;
     { the named output definitions (xsl:output with name): Clark name ->
       TXPathOutputProperties, owned }
@@ -1770,6 +1804,18 @@ begin
   inherited Destroy;
 end;
 
+constructor TXsltItemPattern.Create;
+begin
+  inherited Create;
+  Sequences := TObjectList.Create;
+end;
+
+destructor TXsltItemPattern.Destroy;
+begin
+  Sequences.Free;
+  inherited Destroy;
+end;
+
 constructor TXsltTemplate.Create;
 begin
   inherited Create;
@@ -1907,6 +1953,7 @@ begin
   AttributeSets.CaseSensitive := True;
   AttributeSets.Sorted := True;
   Expressions := TObjectList.Create;
+  ItemPatterns := TObjectList.Create;
   Types := TXsltTypes.Create;
   Records := TObjectList.Create;
   Output := TXPathOutputProperties.Create;
@@ -1953,6 +2000,7 @@ begin
     NamedOutputs.Objects[I].Free;
   NamedOutputs.Free;
   Expressions.Free;
+  ItemPatterns.Free;
   UserFunctions.Free;
   for I := 0 to Integer(Keys.Count) - 1 do
     Keys.Objects[I].Free;
@@ -2820,6 +2868,10 @@ type
     function IsPatternNode(X: TLandrixXmlXPathExpression; Index: Integer; First: Boolean): Boolean;
     function PatternBranch(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8; Scope: TScope;
       out Relative: Boolean): TLandrixXmlXPathExpression;
+    function ItemPattern(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8; Scope: TScope;
+      out Relative: Boolean): TLandrixXmlXPathExpression;
+    function SequencePattern(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
+      Scope: TScope): TXsltSequencePattern;
     procedure CompileNumber(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileGroup(M: TModule; E: Integer; Scope: TScope; Instr: TXsltInstr);
     procedure CompileKey(D: TDecl);
@@ -10078,13 +10130,111 @@ begin
   end;
 end;
 
+{ The place after the text that starts at I in S and ends outside every
+  bracket and string before one of the characters Stops, or after the
+  last character }
+function PatternPartEnd(const S: TLandrixXmlUtf8; I: Integer; const Stops: TLandrixXmlUtf8): Integer;
+var
+  Depth: Integer;
+  Quote: AnsiChar;
+begin
+  Depth := 0;
+  Quote := #0;
+  while I <= Length(S) do
+  begin
+    if Quote <> #0 then
+    begin
+      if S[I] = Quote then
+        Quote := #0;
+    end
+    else if (Depth = 0) and (Pos8(Copy(S, I, 1), Stops) > 0) then
+      Break
+    else if (S[I] = 'Q') and (I < Length(S)) and (S[I + 1] = '{') then
+    begin
+      { the URI of an EQName is any text up to the closing brace }
+      while (I < Length(S)) and (S[I] <> '}') do
+        Inc(I);
+    end
+    else
+      case S[I] of
+        '''', '"', '`':
+          Quote := S[I];
+        '(', '[', '{':
+          Inc(Depth);
+        ')', ']', '}':
+          Dec(Depth);
+      end;
+    Inc(I);
+  end;
+  Result := I;
+end;
+
+function SkipSpace8(const S: TLandrixXmlUtf8; I: Integer): Integer;
+begin
+  while (I <= Length(S)) and (S[I] in [#9, #10, #13, ' ']) do
+    Inc(I);
+  Result := I;
+end;
+
+{ whether S (no comments, no white space around it) is nothing but
+  predicates }
+function OnlyPredicates(const S: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  I := 1;
+  while Result and (I <= Length(S)) do
+  begin
+    Result := S[I] = '[';
+    I := SkipSpace8(S, PatternPartEnd(S, I + 1, ']') + 1);
+  end;
+end;
+
+{ Whether S (no comments, no white space before it) starts as a pattern of
+  XSLT 4.0 for items that are no nodes, other than "."; Open: the place of
+  its opening parenthesis or brace }
+function IsItemPattern(const S: TLandrixXmlUtf8; out Kind: TXsltItemPatternKind; out Open: Integer): Boolean;
+var
+  I: Integer;
+  Name: TLandrixXmlUtf8;
+begin
+  I := 1;
+  while (I <= Length(S)) and (S[I] in ['a'..'z']) do
+    Inc(I);
+  Name := Copy(S, 1, I - 1);
+  Open := SkipSpace8(S, I);
+  Kind := xipMap;
+  Result := False;
+  if Open > Length(S) then
+    Exit;
+  if S[Open] = '{' then
+    Result := (Name = '') or (Name = 'map')
+  else if S[Open] = '(' then
+  begin
+    Result := True;
+    if Name = 'atomic' then
+      Kind := xipAtomic
+    else if Name = 'record' then
+      Kind := xipRecord
+    else if Name = 'array' then
+      Kind := xipArray
+    else if Name = 'jnode' then
+      Kind := xipJNode
+    else
+      Result := False;
+  end;
+end;
+
 { whether S (no comments, no white space around it) is one pair of
-  parentheses around a pattern that does not start with "." }
+  parentheses around a pattern that does not start with "." and is none
+  of XSLT 4.0 for other items than nodes }
 function Parenthesized(const S: TLandrixXmlUtf8): Boolean;
 var
-  I, Depth: Integer;
+  I, Depth, Open: Integer;
   Quote: AnsiChar;
   Inner: TLandrixXmlUtf8;
+  Kind: TXsltItemPatternKind;
 begin
   Result := False;
   if (Length(S) < 3) or (S[1] <> '(') then
@@ -10109,7 +10259,8 @@ begin
             if Depth = 0 then
             begin
               Inner := Trim8(Copy(S, 2, Length(S) - 2));
-              Result := (I = Length(S)) and (Inner <> '') and (Inner[1] <> '.');
+              Result := (I = Length(S)) and (Inner <> '') and (Inner[1] <> '.') and
+                not IsItemPattern(Inner, Kind, Open);
               Exit;
             end;
           end;
@@ -10147,9 +10298,16 @@ var
 
 var
   Start, At, Len: Integer;
+  Kind: TXsltItemPatternKind;
 begin
   Result := nil;
   Text := StripComments(S);
+  { these stand alone }
+  if IsItemPattern(Trim8(Text), Kind, At) then
+  begin
+    AddOne(Trim8(Text));
+    Exit;
+  end;
   Start := 1;
   while NextPatternOperator(Text, Start, True, At, Len) do
   begin
@@ -10451,7 +10609,11 @@ begin
     xakContextItem:
       { "." at the start only as the whole pattern (".[1]" too; not
         "./b" or "a | .") }
-      Result := not First or FDotPattern;
+      if First then
+        Result := FDotPattern
+      else
+        { not in XSLT 4.0 }
+        Result := not FXslt40;
     xakStep:
       begin
         { document-node() without an axis is on the self axis in a pattern
@@ -10599,6 +10761,8 @@ function TCompiler.PatternBranch(M: TModule; E: Integer; const Branch: TLandrixX
   out Relative: Boolean): TLandrixXmlXPathExpression;
 var
   B, Text: TLandrixXmlUtf8;
+  Kind: TXsltItemPatternKind;
+  Open: Integer;
 begin
   { no current group in a pattern (XSLT 2.0 14) }
   if CallsFunction(Branch, 'current-group') then
@@ -10611,6 +10775,17 @@ begin
   if CallsFunction(Branch, 'current-merge-key') or CallsFunction(Branch, 'current-merge-key-array') then
     Fail(M, E, 'XTSE3500', 'current-merge-key() in a pattern');
   B := Branch;
+  Open := 1;
+  while (Open <= Length(B)) and (B[Open] in ['(', #9, #10, #13, ' ']) do
+    Inc(Open);
+  if FXslt40 and IsItemPattern(Copy(B, Open, Length(B) - Open + 1), Kind, Open) then
+  begin
+    if not FSingleBranch or (B[1] = '(') then
+      Fail(M, E, 'XTSE0340', 'a pattern for items that are no nodes stands alone: "' +
+        LandrixXmlUtf8ToString(Branch) + '"');
+    Result := ItemPattern(M, E, B, Scope, Relative);
+    Exit;
+  end;
   if StripSpace(B) = 'document-node()' then
     B := '/'
   else if Copy(StripSpace(B), 1, 14) = 'document-node(' then
@@ -10642,9 +10817,414 @@ begin
   { "." at the start: the pattern has this branch alone, and it is not
     "./" or ".//" }
   FDotPattern := FSingleBranch and not DotSlash(Branch);
+  { XSLT 4.0: "." is no step at all }
+  if FXslt40 and FDotPattern then
+    FDotPattern := (Branch[1] = '.') and OnlyPredicates(Trim8(Copy(Branch, 2, Length(Branch) - 1)));
   { (the expression belongs to FC.Expressions) }
   if not IsPatternNode(Result, Result.Root, True) then
     Fail(M, E, 'XTSE0340', 'not a pattern: "' + LandrixXmlUtf8ToString(Branch) + '"');
+end;
+
+function IsEQName8(const S: TLandrixXmlUtf8; Prefixed: Boolean): Boolean; forward;
+function IsQName8(const S: TLandrixXmlUtf8): Boolean; forward;
+
+{ whether S is a name, with a prefix or a URI in braces or without }
+function IsAnyName8(const S: TLandrixXmlUtf8): Boolean;
+begin
+  Result := IsQName8(S) or IsEQName8(S, True);
+end;
+
+{ whether S is the constant that a pattern takes for a key: a string, a
+  number, #name, true() or false() (what is wrong in a number or a name
+  is found when it is compiled) }
+function IsPatternKey(const S: TLandrixXmlUtf8): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if S = '' then
+    Exit;
+  case S[1] of
+    '''', '"':
+      begin
+        { a doubled quote is one in the string }
+        I := 1;
+        while (I <= Length(S)) and (S[I] = S[1]) do
+        begin
+          Inc(I);
+          while (I <= Length(S)) and (S[I] <> S[1]) do
+            Inc(I);
+          Inc(I);
+        end;
+        Result := I = Length(S) + 1;
+      end;
+    '#':
+      Result := IsAnyName8(Copy(S, 2, Length(S) - 1));
+    '0'..'9', '.', '-':
+      begin
+        I := 1;
+        if S[1] = '-' then
+          I := SkipSpace8(S, 2);
+        Result := (I <= Length(S)) and (S[I] in ['0'..'9', '.']);
+        while Result and (I <= Length(S)) do
+        begin
+          Result := (S[I] in ['0'..'9', 'a'..'z', 'A'..'Z', '.', '_']) or
+            (S[I] in ['+', '-']) and (S[I - 1] in ['e', 'E']);
+          Inc(I);
+        end;
+      end;
+  else
+    Result := (StripSpace(S) = 'true()') or (StripSpace(S) = 'false()');
+  end;
+end;
+
+{ the default priority of a pattern for the atomic type T: 0.5 - 2^-N, N
+  the steps from xs:anyAtomicType (XSLT 4.0 6.4.3); False if T is no
+  atomic type and no union of some }
+function AtomicPriority(const T: TLandrixXmlXPathSequenceType; out Priority: Double): Boolean;
+var
+  I: Integer;
+  P: Double;
+begin
+  Result := True;
+  Priority := 0;
+  if T.Kind = xtkEnum then
+    { derived from xs:string }
+    Priority := 0.25
+  else if T.Kind = xtkChoice then
+  begin
+    Priority := 0.5;
+    for I := 0 to LandrixXmlXPathTypePartCount(T) - 1 do
+    begin
+      Result := Result and AtomicPriority(LandrixXmlXPathTypePart(T, I), P);
+      if P < Priority then
+        Priority := P;
+    end;
+  end
+  else if T.Kind = xtkAtomic then
+    case T.AtomicType of
+      xikAnyAtomic:
+        Priority := -0.5;
+      xikInteger, xikNormalizedString, xikYearMonthDuration, xikDayTimeDuration, xikDateTimeStamp:
+        Priority := 0.25;
+      xikNonPositiveInteger, xikLong, xikNonNegativeInteger, xikToken:
+        Priority := 0.375;
+      xikNegativeInteger, xikInt, xikUnsignedLong, xikPositiveInteger, xikLanguage, xikNMTOKEN, xikName:
+        Priority := 0.4375;
+      xikShort, xikUnsignedInt, xikNCName:
+        Priority := 0.46875;
+      xikByte, xikUnsignedShort, xikID, xikIDREF, xikENTITY:
+        Priority := 0.484375;
+      xikUnsignedByte:
+        Priority := 0.4921875;
+    end
+  else
+    Result := False;
+end;
+
+{ the default priority of a pattern for the labeled record type T: 0.5 -
+  2^-(N+1), N the types it extends (6.4.5), whose numbers are in
+  ContentType, each after a space }
+function RecordPriority(const T: TLandrixXmlXPathSequenceType): Double;
+var
+  I: Integer;
+  Step: Double;
+begin
+  Step := 1;
+  for I := 1 to Length(T.ContentType) do
+    if (T.ContentType[I] = ' ') and (I < Length(T.ContentType)) then
+      Step := Step / 2;
+  if Step = 1 then
+    Step := 0.5;
+  Result := 0.5 - Step;
+end;
+
+{ A pattern of XSLT 4.0 for atomic values, records, maps, arrays or JNodes
+  (IsItemPattern): the expression, whose HostObject it is }
+function TCompiler.ItemPattern(M: TModule; E: Integer; const Branch: TLandrixXmlUtf8; Scope: TScope;
+  out Relative: Boolean): TLandrixXmlXPathExpression;
+const
+  MapCall = 'Q{http://www.w3.org/2005/xpath-functions/map}';
+  Distinct = 'Q{http://www.w3.org/2005/xpath-functions}count(' +
+    'Q{http://www.w3.org/2005/xpath-functions}distinct-values((';
+var
+  P: TXsltItemPattern;
+
+  procedure Wrong;
+  begin
+    Fail(M, E, 'XTSE0340', 'not a pattern: "' + LandrixXmlUtf8ToString(Branch) + '"');
+  end;
+
+  procedure AddSequence(const Text: TLandrixXmlUtf8);
+  begin
+    P.Sequences.Add(SequencePattern(M, E, Text, Scope));
+  end;
+
+  { the test for the keys of a map pattern with the content Text }
+  function MapTest(const Text: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  var
+    I, Stop, Count, Entries: Integer;
+    Part, Key, Keys: TLandrixXmlUtf8;
+    Wildcard: Boolean;
+  begin
+    Result := '. instance of map(*)';
+    P.Priority := 0.5;
+    Wildcard := False;
+    Entries := 0;
+    Keys := '';
+    I := 1;
+    if Trim8(Text) <> '' then
+      while I <= Length(Text) + 1 do
+      begin
+        Stop := PatternPartEnd(Text, I, ',');
+        Part := Trim8(Copy(Text, I, Stop - I));
+        I := Stop + 1;
+        if Wildcard or (Part = '') then
+          { "*" is the last one }
+          Wrong;
+        if Part = '*' then
+        begin
+          Wildcard := True;
+          Continue;
+        end;
+        { the key goes up to a colon that is not in the name #p:n }
+        Stop := PatternPartEnd(Part, 1, ':');
+        if (Part[1] = '#') and (Stop < Length(Part)) and
+          IsAnyName8(Copy(Part, 2, PatternPartEnd(Part, Stop + 1, ': '#9#10#13) - 2)) then
+          Stop := PatternPartEnd(Part, Stop + 1, ':');
+        Key := Trim8(Copy(Part, 1, Stop - 1));
+        if not IsPatternKey(Key) then
+          Wrong;
+        Inc(Entries);
+        if Keys <> '' then
+          Keys := Keys + ',';
+        Keys := Keys + Key;
+        Result := Result + ' and ' + MapCall + 'contains(., ' + Key + ')';
+        if Stop <= Length(Part) then
+        begin
+          AddSequence(Copy(Part, Stop + 1, Length(Part) - Stop));
+          Count := Integer(Length(P.Access));
+          SetLength(P.Access, Count + 1);
+          P.Access[Count] := Compile(M, E, MapCall + 'get(., ' + Key + ')', Scope);
+        end;
+      end;
+    if P.Sequences.Count > 0 then
+      P.Priority := 0.25
+    else if Entries > 0 then
+      P.Priority := 0
+    else if Wildcard then
+      P.Priority := -0.25;
+    if not Wildcard then
+    begin
+      Result := Result + ' and ' + MapCall + 'size(.) = ';
+      if Entries < 2 then
+        Result := Result + LandrixXmlStringToUtf8(IntToStr(Entries))
+      else
+        { a key may be there twice }
+        Result := Result + Distinct + Keys + '), ''' + LandrixXmlXPathCodepointCollation + '''))';
+    end;
+  end;
+
+  { "instance of" for each of the names in Text, separated by "|" }
+  function NameTest(const Text: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  var
+    I, Stop: Integer;
+    Name: TLandrixXmlUtf8;
+  begin
+    Result := '';
+    I := 1;
+    while I <= Length(Text) + 1 do
+    begin
+      Stop := PatternPartEnd(Text, I, '|');
+      Name := Trim8(Copy(Text, I, Stop - I));
+      if not IsAnyName8(Name) or (Result <> '') and (P.Kind = xipRecord) then
+        Wrong;
+      if Result <> '' then
+        Result := Result + ' or ';
+      Result := Result + '. instance of ' + Name;
+      I := Stop + 1;
+    end;
+  end;
+
+  { the types of NameTest: the priority }
+  procedure CheckTypes(X: TLandrixXmlXPathExpression);
+  var
+    I, Tests: Integer;
+    Found: Double;
+    N: TLandrixXmlXPathAstNode;
+  begin
+    Tests := 0;
+    P.Priority := 0.5;
+    for I := 0 to X.NodeCount - 1 do
+    begin
+      N := X.Nodes[I];
+      if N.Kind <> xakInstanceOf then
+        Continue;
+      Inc(Tests);
+      Found := 0;
+      if P.Kind = xipRecord then
+      begin
+        if (N.SequenceType.Kind <> xtkRecord) or (N.SequenceType.LocalName = '') then
+          Fail(M, E, 'XTSE0340', 'no labeled record type in the pattern "' + LandrixXmlUtf8ToString(Branch) + '"');
+        Found := RecordPriority(N.SequenceType);
+      end
+      else if not AtomicPriority(N.SequenceType, Found) then
+        Fail(M, E, 'XTSE0340', 'a type that is not atomic in the pattern "' + LandrixXmlUtf8ToString(Branch) + '"');
+      if Found < P.Priority then
+        P.Priority := Found;
+    end;
+    if Tests = 0 then
+      Wrong;
+  end;
+
+var
+  Kind: TXsltItemPatternKind;
+  Open, Close: Integer;
+  Inner, Rest, Test: TLandrixXmlUtf8;
+  Single: Boolean;
+begin
+  Result := nil;
+  Relative := True;
+  Single := FSingleBranch;
+  if not IsItemPattern(Branch, Kind, Open) then
+    Wrong;
+  { up to the bracket that closes the one at Open }
+  if Kind = xipMap then
+    Close := PatternPartEnd(Branch, Open + 1, '}')
+  else
+    Close := PatternPartEnd(Branch, Open + 1, ')');
+  if Close > Length(Branch) then
+    Wrong;
+  Inner := Copy(Branch, Open + 1, Close - Open - 1);
+  { nothing but predicates after it }
+  Rest := Trim8(Copy(Branch, Close + 1, Length(Branch) - Close));
+  if not OnlyPredicates(Rest) then
+    Wrong;
+  P := TXsltItemPattern.Create;
+  FAll.ItemPatterns.Add(P);
+  P.Kind := Kind;
+  case Kind of
+    xipMap:
+      Test := MapTest(Inner);
+    xipArray:
+      begin
+        Test := '. instance of array(*)';
+        AddSequence(Inner);
+        P.Priority := TXsltSequencePattern(P.Sequences[0]).Priority;
+      end;
+    xipJNode:
+      begin
+        { the key and the pattern of the value }
+        Close := PatternPartEnd(Inner, 1, ',');
+        Test := Trim8(Copy(Inner, 1, Close - 1));
+        if (Close > Length(Inner)) or (Test <> '*') and not IsPatternKey(Test) then
+          Wrong;
+        AddSequence(Copy(Inner, Close + 1, Length(Inner) - Close));
+        P.Priority := TXsltSequencePattern(P.Sequences[0]).Priority;
+        if (Test <> '*') and (P.Priority < 0.5) then
+          P.Priority := 0.5;
+        Test := '. instance of jnode(' + Test + ')';
+      end;
+  else
+    Test := NameTest(Inner);
+  end;
+  try
+    if Kind in [xipAtomic, xipRecord] then
+      CheckTypes(Compile(M, E, Test, Scope));
+    Result := Compile(M, E, '//.[' + Test + ']' + Rest, Scope);
+  except
+    on X: ELandrixXmlXsltError do
+      if X.XPathCode = 'XPST0003' then
+        Wrong
+      else
+        raise;
+  end;
+  if Rest <> '' then
+    if Kind = xipJNode then
+      P.Priority := 1
+    else
+      P.Priority := 0.5;
+  Result.HostObject := P;
+  FSingleBranch := Single;
+end;
+
+{ The pattern Text for a sequence in one for maps, arrays or JNodes (XSLT
+  4.0 6.3.5): empty-sequence(), or a pattern with "?", "*" or "+" }
+function TCompiler.SequencePattern(M: TModule; E: Integer; const Text: TLandrixXmlUtf8;
+  Scope: TScope): TXsltSequencePattern;
+
+  { whether the "*" at the end of S is no wildcard but says how many: a
+    whole pattern is before it }
+  function StarCounts(const S: TLandrixXmlUtf8): Boolean;
+  var
+    Before: TLandrixXmlUtf8;
+    I: Integer;
+  begin
+    { a star after a URI in braces is a wildcard }
+    Before := MaskEQNames(S);
+    Before := Trim8(Copy(Before, 1, Length(Before) - 1));
+    Result := (Before <> '') and not (Before[Length(Before)] in ['/', ':', '@', '|']);
+    if not Result then
+      Exit;
+    { an operator before it }
+    I := Length(Before);
+    while (I > 0) and (Before[I] in ['a'..'z']) do
+      Dec(I);
+    if (I > 0) and (Before[I] in [#9, #10, #13, ' ', ')', ']', '*']) then
+    begin
+      Before := Copy(Before, I + 1, Length(Before) - I);
+      Result := (Before <> 'union') and (Before <> 'intersect') and (Before <> 'except');
+    end;
+  end;
+
+var
+  S: TLandrixXmlUtf8;
+  Branches: TLandrixXmlUtf8Array;
+  I: Integer;
+  X: TLandrixXmlXPathExpression;
+begin
+  Branches := nil;
+  Result := TXsltSequencePattern.Create;
+  try
+    S := Trim8(Text);
+    Result.Priority := 0.5;
+    if StripSpace(S) = 'empty-sequence()' then
+    begin
+      Result.Empty := True;
+      Exit;
+    end;
+    Result.Occurrence := xocOne;
+    if S <> '' then
+      case S[Length(S)] of
+        '?':
+          Result.Occurrence := xocOptional;
+        '+':
+          Result.Occurrence := xocOneOrMore;
+        '*':
+          if StarCounts(S) then
+            Result.Occurrence := xocMany;
+      end;
+    if Result.Occurrence <> xocOne then
+      S := Trim8(Copy(S, 1, Length(S) - 1));
+    Branches := SplitPattern(S);
+    SetLength(Result.Patterns, Length(Branches));
+    SetLength(Result.Relative, Length(Branches));
+    for I := 0 to Integer(Length(Branches)) - 1 do
+    begin
+      if Branches[I] = '' then
+        Fail(M, E, 'XTSE0340', 'an empty pattern');
+      FSingleBranch := Length(Branches) = 1;
+      Result.Patterns[I] := PatternBranch(M, E, Branches[I], Scope, Result.Relative[I]);
+    end;
+    X := Result.Patterns[0];
+    if X.HostObject <> nil then
+      Result.Priority := TXsltItemPattern(X.HostObject).Priority
+    else
+      Result.Priority := PatternPriority40(S, '', XPathDefaultNamespace(M, E) = '##any');
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 { xsl:number (XSLT 3.0 12): value or the place of the selected node
@@ -11351,8 +11931,6 @@ begin
   end;
 end;
 
-function IsQName8(const S: TLandrixXmlUtf8): Boolean; forward;
-
 { xsl:key: the declarations of one name are combined (all precedences);
   key() resolves a prefix of the name with the namespaces of the calling
   expression. }
@@ -11984,6 +12562,8 @@ begin
       else
         R.Priority := DefaultPriority(B, False, False);
       R.Pattern := PatternBranch(D.Module, D.Element, B, nil, R.Relative);
+      if not HasPrio and (R.Pattern.HostObject <> nil) then
+        R.Priority := TXsltItemPattern(R.Pattern.HostObject).Priority;
       if All then
         FAllModeTemplates.Add(R)
       else

@@ -3647,6 +3647,7 @@ match/match-405 pass
 match/match-406 pass
 match/match-407 pass
 match/match-408 pass
+match/match-412 pass
 match/match-413 pass
 math/math-0101 pass
 math/math-0102 pass
@@ -5366,6 +5367,11 @@ predicate/predicate-055 pass
 predicate/predicate-056 pass
 predicate/predicate-057 pass
 priority/priority-001 pass
+priority/priority-123 pass
+priority/priority-125 pass
+priority/priority-126 pass
+priority/priority-140 pass
+priority/priority-143 pass
 record-type/record-type-001 pass
 record-type/record-type-002 pass
 record-type/record-type-003 pass
@@ -5390,6 +5396,9 @@ record/record-006 pass
 record/record-007 pass
 record/record-008 pass
 record/record-009 wrong-code
+record/record-010 pass
+record/record-011 pass
+record/record-012 pass
 record/record-013 pass
 record/record-014 pass
 record/record-015 pass
