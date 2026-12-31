@@ -24,9 +24,12 @@ three parts check different things:
           expression that does not end and a memory leak.
   jnode   random maps and arrays with random paths into them (every axis
           for JNodes, node tests, selectors, predicates, union, intersect
-          and except, functions such as innermost), evaluated a second time here on a plain tree, by the
-          definitions of the axes in the draft (section 4.7.4); the JNodes
-          must be the same ones in the same order.
+          and except, functions such as innermost), evaluated a second time
+          here on a plain tree, by the definitions of the axes in the draft
+          (section 4.7.4); the JNodes must be the same ones in the same
+          order. Some paths select what fn:update changes, with random
+          actions: the whole result, or the code of the error, must be the
+          one of the plain tree.
 
   python tools/fuzz-xpath40.py --exe build/fpc322-win64/LandrixXmlQt3.exe
       [--count 20000] [--seeds 1,2] [--only regex|expr|jnode] [--coverage]
@@ -972,11 +975,128 @@ def json_path(rnd, root):
     return text, nodes
 
 
+class UpdateError(Exception):
+    pass
+
+
+def kind_of(value):
+    """What the children of a JNode with this value are: "m" entries of a
+    map, "a" members of an array, "s" items of a sequence."""
+    if len(value) != 1 or isinstance(value[0], int):
+        return "s"
+    return "a" if isinstance(value[0], tuple) else "m"
+
+
+def children_of(value):
+    """[(kind, key, value)] of the children."""
+    return [(kind_of(value), n.key, n.value) for n in JNode(value).children()]
+
+
+# the operands of replace, insert-before and insert-after: the text and what
+# is contributed for the new node with a key and a value; "f": a JNode
+# without a parent, allowed everywhere
+OPERANDS = [
+    ("()", lambda k, v: []),
+    ("{ 'x': 9, 'y': (7, 7) }", lambda k, v: [("m", "x", [9]), ("m", "y", [7, 7])]),
+    ("fn { { 'n' || jkey(): 9 } }", lambda k, v: [("m", "n" + str(k).lstrip("#"), [9])]),
+    ("fn { { jkey(): { 'v': jvalue() } } }", lambda k, v: [("m", k, [[("v", v)]])]),
+    ("[9, (7, 7)]", lambda k, v: [("a", 0, [9]), ("a", 0, [7, 7])]),
+    ("fn { [jvalue()] }", lambda k, v: [("a", 0, v)]),
+    ("jtree((9, 7))/*", lambda k, v: [("s", 0, [9]), ("s", 0, [7])]),
+    ("fn { . }", lambda k, v: [("f", k, v)]),
+    ("fn { * }", lambda k, v: children_of(v)),
+]
+VALUES = [("9", lambda k, v: [9]), ("()", lambda k, v: []), ("{ 'x': 9 }", lambda k, v: [[("x", [9])]]),
+          ("fn { count(*) }", lambda k, v: [len(children_of(v))]), ("fn { jvalue(), 9 }", lambda k, v: v + [9]),
+          ("fn { [jvalue()] }", lambda k, v: [(v,)])]
+KEYS = [("fn { 'r' || jkey() }", lambda k, v: "r" + str(k).lstrip("#")), ("'a'", lambda k, v: "a")]
+
+
+def update_actions(rnd):
+    """The texts and the functions of random actions, by name."""
+    names = rnd.choice([["delete"], ["replace"], ["replace"], ["replace-value"], ["rename"],
+                        ["replace-value", "rename"], []])
+    names += [n for n in ("insert-before", "insert-after") if rnd.random() < (0.2 if names else 0.7)]
+    names = names or ["delete"]
+    rnd.shuffle(names)
+    made = {}
+    for n in names:
+        made[n] = (("()", None) if n == "delete" else rnd.choice(
+            VALUES if n == "replace-value" else KEYS if n == "rename" else OPERANDS))
+    return made
+
+
+def updated(node, selected, actions):
+    """The value of the node after the update of the nodes below it."""
+    if not any(n.order[:len(node.order)] == node.order and n is not node for n in selected):
+        return node.value
+    kind = kind_of(node.value)
+    new = []
+
+    def contribute(name, k, v):
+        if name in actions:
+            for of, key, value in actions[name][1](k, v):
+                if of != "f" and of != kind and not (kind == "s" and of == "a"):
+                    raise UpdateError()
+                new.append((key, value))
+
+    for c in node.children():
+        k, v = c.key, updated(c, selected, actions)
+        if any(c is n for n in selected):
+            contribute("insert-before", k, v)
+            if "replace" in actions:
+                contribute("replace", k, v)
+            elif "delete" not in actions:
+                key = k
+                if "rename" in actions:
+                    if kind != "m":
+                        raise UpdateError()
+                    key = actions["rename"][1](k, v)
+                new.append((key, actions["replace-value"][1](k, v) if "replace-value" in actions else v))
+            contribute("insert-after", k, v)
+        else:
+            new.append((k, v))
+    if kind == "m":
+        if len({k for k, _ in new}) < len(new):
+            raise UpdateError()
+        return [new]
+    if kind == "a":
+        return [tuple(v for _, v in new)]
+    return [x for _, v in new for x in v]
+
+
+KINDS = (" || (if (jvalue($n) instance of xs:integer) then '=' || jvalue($n) else if (jvalue($n) instance of map(*)) "
+         "then ' map' else if (jvalue($n) instance of array(*)) then ' array' else '')")
+
+
+def update_case(rnd, source, root, path, nodes):
+    """update() of the source: the whole tree of the result."""
+    actions = update_actions(rnd)
+    text = "fn($j) { %s }, { %s }" % (path, ", ".join("'%s': %s" % (n, a[0]) for n, a in actions.items()))
+    text = rnd.choice(["update(%s, %s)", "update(jtree(%s), %s) ! jvalue()"]) % (source, text)
+    text = "for $n in jtree(%s)/descendant-or-self::* return %s%s" % (text, NAMES, KINDS)
+    if any(not n.order or any(edge[0] == 0 for edge in n.order) for n in nodes):
+        return text, "FOUP0003"
+    try:
+        value = updated(root, nodes, actions)
+    except UpdateError:
+        return text, "FOUP0004"
+
+    def lines(n):
+        v = n.value
+        end = "=%d" % v[0] if len(v) == 1 and isinstance(v[0], int) else (
+            {"m": " map", "a": " array", "s": ""}[kind_of(v)])
+        return ["xs:string " + n.name() + end] + [line for c in n.children() for line in lines(c)]
+    return text, lines(JNode(value))
+
+
 def jnode_case(rnd):
-    """(expression, the lines it must give)."""
+    """(expression, the lines it must give, or the code of the error)."""
     source, value = json_item(rnd, rnd.randint(1, 3))
     root = JNode([value])
     path, nodes = json_path(rnd, root)
+    if rnd.random() < 0.4:
+        return update_case(rnd, source, root, path, nodes)
     if rnd.random() < 0.3:
         other, more = json_path(rnd, root)
         op = rnd.choice(["union", "intersect", "except"])
@@ -1042,7 +1162,10 @@ def run_batch(exe, part, seed, number, count, doc):
             elif extra is not None and got[1:] != extra:
                 findings.append(("value", expr, " | ".join(got), " | ".join(extra)))
         elif part == "jnode":
-            if got != ["count %d" % len(extra)] + extra:
+            if isinstance(extra, str):
+                if kind != "error " + extra:
+                    findings.append(("value", expr, " | ".join(got), "error " + extra))
+            elif got != ["count %d" % len(extra)] + extra:
                 findings.append(("value", expr, " | ".join(got), " | ".join(extra) or "nothing"))
         elif kind == "error XPST0003":
             findings.append(("syntax", expr, got[0], ""))

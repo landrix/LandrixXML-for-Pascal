@@ -1278,7 +1278,7 @@ begin
       Output := CallElementMapFunction40(Id, Args);
     xfnUpdate:
       Output := CallUpdate40(Args);
-    xfnJTree .. xfnJValue:
+    xfnJTree .. xfnArrayOfMembers:
       Output := CallJNodeFunction40(Id, Args);
   else
     Output := CallValueFunction40(Id, Args);

@@ -9881,7 +9881,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnJValue:
+    xfnIdentity .. xfnArrayOfMembers:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;

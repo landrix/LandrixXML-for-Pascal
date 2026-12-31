@@ -457,7 +457,9 @@ type
     { elements as maps }
     xfnElementToMapPlan, xfnElementToMap, xfnElementFromMap,
     { a changed copy of a tree }
-    xfnUpdate, xfnJTree, xfnJKey, xfnJValue
+    xfnUpdate, xfnJTree, xfnJKey, xfnJValue,
+    { JNodes in the array namespace }
+    xfnArrayMembers, xfnArrayOfMembers
   );
 
   { A parameter of a user function, for keyword arguments (XPath 4.0,
@@ -1327,7 +1329,9 @@ const
     (Name: 'update'; Xs: False),
     (Name: 'jtree'; Xs: False),
     (Name: 'jkey'; Xs: False),
-    (Name: 'jvalue'; Xs: False)
+    (Name: 'jvalue'; Xs: False),
+    (Name: 'members'; Xs: False),
+    (Name: 'of-members'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -1374,7 +1378,8 @@ begin
   case Id of
     xfnMathPi .. xfnMathAtan2, xfnMathE .. xfnMathTanh: Result := 'math';
     xfnMapMerge .. xfnMapForEach, xfnMapEmpty .. xfnMapBuild: Result := 'map';
-    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf, xfnArraySortBy .. xfnArraySortWith:
+    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf, xfnArraySortBy .. xfnArraySortWith,
+    xfnArrayMembers .. xfnArrayOfMembers:
       Result := 'array';
   else
     Result := '';
@@ -1411,7 +1416,8 @@ begin
   case Id of
     xfnMathPi .. xfnMathAtan2, xfnMathE .. xfnMathTanh: Result := MathNamespace;
     xfnMapMerge .. xfnMapForEach, xfnMapEmpty .. xfnMapBuild: Result := MapNamespace;
-    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf, xfnArraySortBy .. xfnArraySortWith:
+    xfnArraySize .. xfnArraySort, xfnArrayEmpty .. xfnArrayIndexOf, xfnArraySortBy .. xfnArraySortWith,
+    xfnArrayMembers .. xfnArrayOfMembers:
       Result := ArrayNamespace;
   else
     Result := LandrixXmlXPathFunctionNamespace;

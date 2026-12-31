@@ -267,7 +267,9 @@ array/array-009 pass
 array/array-016 pass
 array/array-017 wrong-code
 array/array-018 pass
-array/array-021 wrong-code
+array/array-020 pass
+array/array-021 pass
+array/array-022 pass
 array/array-027 pass
 array/array-028 pass
 array/array-029 pass
@@ -277,7 +279,9 @@ array/array-032 pass
 arrays/arrays-001 pass
 arrays/arrays-002 pass
 arrays/arrays-003 pass
+arrays/arrays-006 pass
 arrays/arrays-009 pass
+arrays/arrays-020 pass
 arrays/arrays-021 pass
 arrays/arrays-022 pass
 arrays/arrays-025 pass

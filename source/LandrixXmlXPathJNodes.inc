@@ -170,26 +170,6 @@ begin
   end;
 end;
 
-{ jtree, jkey, jvalue }
-function TLandrixXmlXPathEvaluator.CallJNodeFunction40(Id: TLandrixXmlXPathFunctionId;
-  const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
-begin
-  Result := LandrixXmlXPathEmpty;
-  if Id = xfnJTree then
-    Result := SingleSeq(JTree(Args[0]))
-  else if Args[0].Count > 0 then
-  begin
-    CheckContainer(Args[0].Items[0]);
-    if Args[0].Items[0].Kind <> xikJNode then
-      { jvalue of another item }
-      Result := Args[0]
-    else if Id = xfnJValue then
-      Result := ItemJNode(Args[0].Items[0]).Value
-    else if ItemJNode(Args[0].Items[0]).FKey.Kind <> xikNone then
-      Result := SingleSeq(ItemJNode(Args[0].Items[0]).FKey);
-  end;
-end;
-
 { --- identity and order of JNodes --------------------------------------- }
 
 function JParent(J: TJNodeValue): TJNodeValue;
@@ -1228,5 +1208,50 @@ begin
     Result := Buffer.AsUtf8;
   finally
     Buffer.Free;
+  end;
+end;
+
+{ jtree, jkey, jvalue, array:members, array:of-members }
+function TLandrixXmlXPathEvaluator.CallJNodeFunction40(Id: TLandrixXmlXPathFunctionId;
+  const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+var
+  C: TJChildren;
+  Builder: TArrayBuilder;
+  I: Integer;
+begin
+  Result := LandrixXmlXPathEmpty;
+  if Id = xfnJTree then
+    Result := SingleSeq(JTree(Args[0]))
+  else if Id = xfnArrayMembers then
+  begin
+    CheckContainer(Args[0].Items[0]);
+    C := OpenChildren(JTree(Args[0]), False);
+    for I := 0 to C.Count - 1 do
+      LandrixXmlXPathAppend(Result, ChildAt(C, I));
+  end
+  else if Id = xfnArrayOfMembers then
+  begin
+    Builder := TArrayBuilder.Create(Self);
+    try
+      for I := 0 to Args[0].Count - 1 do
+      begin
+        CheckContainer(Args[0].Items[I]);
+        Builder.Add(ItemJNode(Args[0].Items[I]).Value);
+      end;
+      Result := SingleSeq(Builder.Freeze);
+    finally
+      Builder.Free;
+    end;
+  end
+  else if Args[0].Count > 0 then
+  begin
+    CheckContainer(Args[0].Items[0]);
+    if Args[0].Items[0].Kind <> xikJNode then
+      { jvalue of another item }
+      Result := Args[0]
+    else if Id = xfnJValue then
+      Result := ItemJNode(Args[0].Items[0]).Value
+    else if ItemJNode(Args[0].Items[0]).FKey.Kind <> xikNone then
+      Result := SingleSeq(ItemJNode(Args[0].Items[0]).FKey);
   end;
 end;

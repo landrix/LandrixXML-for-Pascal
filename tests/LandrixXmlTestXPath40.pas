@@ -2214,8 +2214,7 @@ begin
     'update(' + Source + ', fn { //i/@n }, { "replace": element #x {} })', 'error FOUP0004',
     'update(' + Source + ', fn { //text() }, { "rename": #x })', 'error FOUP0004',
     'update(' + Source + ', fn { /o/@c }, { "insert-after": attribute #c {} })', 'error FOUP0004',
-    'update(' + Source + ', fn { //i }, { "rename": "x" })', 'error XPTY0004',
-    'update({ "a": 1 }, fn { ?a }, { "delete": () })', 'error XPTY0004']);
+    'update(' + Source + ', fn { //i }, { "rename": "x" })', 'error XPTY0004']);
 end;
 
 { fn:parse-csv, fn:csv-to-xml and fn:csv-doc, and the method csv of
@@ -3651,6 +3650,61 @@ begin
   CheckEqualsStr('error XPST0003', Run('/r/child::{ "a" }', xppSaxon), 'a node test in braces in XPath 3.1');
 end;
 
+{ fn:update for maps, arrays and JNodes; array:members, array:of-members }
+procedure TestJNodeUpdate;
+const
+  U1 = 'let $m := { "a": [1, { "b": [2, 3] }], "c": 4 } return serialize(update($m, fn { ';
+  U2 = ' }), { "method": "json", "json-lines": false() })';
+begin
+  CheckCases([
+    U1 + './/b }, { "delete": ()' + U2, '{"a":[1,{}],"c":4}',
+    U1 + 'a/1 }, { "delete": ()' + U2, '{"a":[{"b":[2,3]}],"c":4}',
+    U1 + 'a/2 }, { "replace": [7, 8]' + U2, '{"a":[1,7,8],"c":4}',
+    U1 + 'a/2 }, { "replace-value": [7, 8]' + U2, '{"a":[1,[7,8]],"c":4}',
+    U1 + 'a }, { "replace": { "x": 1, "y": 2 }' + U2, '{"x":1,"y":2,"c":4}',
+    U1 + '* }, { "rename": fn { upper-case(jkey()) }' + U2, '{"A":[1,{"b":[2,3]}],"C":4}',
+    U1 + 'c, a/1 }, { "replace-value": fn { . * 10 }' + U2, '{"a":[10,{"b":[2,3]}],"c":40}',
+    U1 + 'c }, { "insert-before": { "x": 0 }, "insert-after": { "y": 9 }' + U2,
+    '{"a":[1,{"b":[2,3]}],"x":0,"c":4,"y":9}',
+    U1 + 'zz }, { "delete": 1' + U2, '{"a":[1,{"b":[2,3]}],"c":4}',
+    { from the inside out, the new node has no parent }
+    U1 + 'a, .//b }, { "rename": "d", "replace-value": fn { if (jkey() = "b") then count(..) else jvalue() }' + U2,
+    '{"d":[1,{"d":0}],"c":4}',
+    { the items of a sequence }
+    'update({ "x": (1, 2, 3) }, fn { x/2 }, { "insert-after": [(8, 9)] })?x => string-join(" ")', '1 2 8 9 3',
+    'update({ "x": (1, 2) }, fn { x/* }, { "delete": () })?x => count()', '0',
+    'jvalue(update(jtree((1, 2, 3)), fn { ./2 }, { "replace": jtree((7, 8))/* })) => string-join(" ")', '1 7 8 3',
+    { a JNode gives a JNode with its key and without a parent }
+    'let $j := jtree({ "a": { "b": 1 } }), $u := update($j/a, fn { b }, { "replace-value": 2 }) ' +
+      'return (jkey($u), $u/b, count($u/..), $j/a/b) => string-join(" ")', 'a 2 0 1',
+    { such a one is an entry or a member itself, a root gives its children }
+    'let $u := update(jtree({ "a": { "b": 1 } })/a, fn { b }, { "replace-value": 2 }) return ' +
+      'serialize((update({ "x": 1 }, fn { x }, { "replace": $u }), update([1, 3], fn { ./1 }, { "replace": $u }), ' +
+      'update({ "x": 1 }, fn { x }, { "replace": jtree({ "y": 5 }) })), { "method": "json", "json-lines": true() })',
+    '{"a":{"b":2}}'#10'[{"b":2},3]'#10'{"y":5}',
+    { the nodes in it stay the same ones }
+    'let $x := /r return update({ "a": $x, "c": 1 }, fn { c }, { "delete": () })?a is $x', 'true',
+    { errors }
+    'update({ "a": 1 }, fn { . }, { "delete": () })', 'error FOUP0003',
+    'let $j := jtree([[1], 2]) return update($j/1, fn { $j/2 }, { "delete": () })', 'error FOUP0003',
+    'update({ "a": 1 }, fn { a/item::* }, { "delete": () })', 'error FOUP0003',
+    'update({ "a": /r }, fn { a ! jvalue() }, { "delete": () })', 'error FOUP0003',
+    'update(/r, fn { jtree([1])/1 }, { "delete": () })', 'error FOUP0003',
+    'update([1], fn { ./1 }, { "replace": { "a": 1 } })', 'error FOUP0004',
+    'update({ "a": 1 }, fn { a }, { "replace": [1] })', 'error FOUP0004',
+    'update({ "a": 1 }, fn { a }, { "replace": 1 })', 'error FOUP0004',
+    'update({ "a": 1, "b": 2 }, fn { b }, { "rename": "a" })', 'error FOUP0004',
+    'update([1], fn { ./1 }, { "rename": 2 })', 'error FOUP0004',
+    'update({ "a": 1 }, fn { a }, { "rename": ("b", "c") })', 'error XPTY0004',
+    { array:members, array:of-members }
+    'array:members([1, (2, 3), ()]) ! (jkey() || ":" || count(jvalue())) => string-join(" ")', '1:1 2:2 3:0',
+    'count(array:members([]))', '0',
+    'deep-equal([1, (2, 3), ()], array:of-members(array:members([1, (2, 3), ()])))', 'true',
+    'array:of-members({ "x": 23, "y": (1 to 5) }/y) => array:size()', '1',
+    'array:size(array:of-members(()))', '0',
+    'array:of-members((1, 2))', 'error XPTY0004']);
+end;
+
 { the functions on nodes with JNodes }
 procedure TestJNodeFunctions;
 const
@@ -3884,6 +3938,7 @@ begin
   RegisterTest('XPath40.JNodePaths', TestJNodePaths);
   RegisterTest('XPath40.JNodeOrder', TestJNodeOrder);
   RegisterTest('XPath40.JNodeFunctions', TestJNodeFunctions);
+  RegisterTest('XPath40.JNodeUpdate', TestJNodeUpdate);
   RegisterTest('XPath40.JNodeInOldProfile', TestJNodeInOldProfile);
   RegisterTest('XPath40.JNodeDepth', TestJNodeDepth);
   RegisterTest('XPath40.JNodeResult', TestJNodeResult);

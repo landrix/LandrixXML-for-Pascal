@@ -688,8 +688,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-29,875 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (97.8 %). What is not
+30,074 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (98.4 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -710,7 +710,7 @@ named here behaves as in `xppSaxon`.
 | Node constructors | `element #item { attribute #id { 1 }, "text" }`, `element { $name } {}`, `document { ... }`, `text { ... }`, `comment { ... }`, `processing-instruction #t { ... }`, `namespace #p { "urn:p" }` |
 | Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
 
-New functions (101):
+New functions (103):
 
 - **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
   `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
@@ -740,7 +740,8 @@ New functions (101):
 - **Changed copies of a tree:** `update`
 - **Arrays:** `array:empty`, `array:foot`, `array:trunk`, `array:slice`,
   `array:build`, `array:items`, `array:split`, `array:index-where`,
-  `array:index-of`, `array:sort-by`, `array:sort-with`
+  `array:index-of`, `array:sort-by`, `array:sort-with`, `array:members`,
+  `array:of-members`
 - **Maps:** `map:empty`, `map:entries`, `map:items`, `map:filter`,
   `map:build`
 - **JNodes:** `jtree`, `jkey`, `jvalue`
@@ -766,12 +767,11 @@ JNodes too; `path(($j//price)[2])` gives a text such as `/order/items/2/price`.
 
 ### What is missing
 
-- `update` of a map or an array (XPTY0004), and for JNodes the built-in
-  template rule of XSLT 4.0 (FOER0000, except `deep-copy`, `deep-skip`
-  and `fail`).
-- As XPST0017 the other new functions, for example `parse-html`, `invisible-xml`, `graphemes`, `civil-timezone`,
-  `array:members` and `array:of-members`, and
-  `collection` with options.
+- For JNodes the built-in template rule of XSLT 4.0 (FOER0000, except
+  `deep-copy`, `deep-skip` and `fail`).
+- As XPST0017 the other new functions, for example `parse-html`,
+  `invisible-xml`, `graphemes` and `civil-timezone`, and `collection` with
+  options.
 - Labeled record types of the caller's own (a stylesheet can declare them,
   see [XSLT 4.0](#xslt-40-experimental)).
 
@@ -965,6 +965,20 @@ and `decode-from-uri` a zero-length string.
 update(/, fn { //Price[. = 0] }, { "delete": () })
 update(/, fn { //Price }, { "replace-value": fn { . * 1.19 } })
 update(/, fn { //Item[last()] }, { "insert-after": element #Item { "new" } })
+```
+
+- The tree can be a map or an array too. `$select` is then called with the
+  JNode of it, and a path from there finds the entries, members and items to
+  be changed; those must be below that JNode (FOUP0003). `rename` changes
+  the key of an entry. A map or an array as the value of `replace`,
+  `insert-before` or `insert-after` stands for its entries or members, as
+  the value of `replace-value` for itself. For a JNode the result is a JNode
+  with the same key and no parent.
+
+```
+update($json, fn { .//price }, { "replace-value": fn { . * 1.19 } })
+update($json, fn { .//draft }, { "delete": () })
+update([1, 2], fn { ./1 }, { "insert-after": ["a", "b"] })    (: [1, "a", "b", 2] :)
 ```
 
 ### Formatting

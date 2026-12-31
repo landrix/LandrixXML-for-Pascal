@@ -148,6 +148,7 @@ props	fn:format-number#2	context-dependent
 # does not say so)
 props	fn:map-to-element#2	nondeterministic;context-dependent
 props	fn:update#3	nondeterministic
+props	array:members#1	nondeterministic
 
 # not a catalog error: random-number-generator() and an empty seed take
 # current-dateTime() as the seed here, and a seed without a time zone

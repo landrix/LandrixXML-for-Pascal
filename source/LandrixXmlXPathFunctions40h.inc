@@ -715,33 +715,71 @@ type
   TUpdateAction = (uaDelete, uaReplace, uaReplaceValue, uaRename, uaInsertBefore, uaInsertAfter);
   TUpdateActions = set of TUpdateAction;
 
-  { One call of fn:update for an XML tree }
-  TNodeUpdater = class
+  { One call of fn:update: the actions }
+  TUpdater = class
   private
     FEvaluator: TLandrixXmlXPathEvaluator;
-    FSource: TLandrixXmlXPathTree;
-    FBase, FOrigin: Integer;
     FGiven: TUpdateActions;
     FValues: array[TUpdateAction] of TLandrixXmlXPathSequence;
     { an action has a function that is called with the new node }
     FCalls: Boolean;
+    procedure Invalid(const Msg: string);
+    procedure ReadActions(const Actions: TLandrixXmlXPathItem);
+    function Operand(Action: TUpdateAction; const Node: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+    procedure CheckDelete(const Node: TLandrixXmlXPathSequence);
+  public
+    constructor Create(AEvaluator: TLandrixXmlXPathEvaluator);
+  end;
+
+  { for an XML tree }
+  TNodeUpdater = class(TUpdater)
+  private
+    FSource: TLandrixXmlXPathTree;
+    FBase, FOrigin: Integer;
     { the selected nodes in document order; the next one, as the tree is
       walked in this order }
     FSelected: TLandrixXmlXPathIntArray;
     FNext: Integer;
-    procedure Invalid(const Msg: string);
-    procedure ReadActions(const Actions: TLandrixXmlXPathItem);
     procedure Select(const Nodes: TLandrixXmlXPathSequence);
     function BaseOf(Node: Integer): TLandrixXmlUtf8;
     function SelectedIn(First, Last: Integer): Boolean;
-    function Operand(Action: TUpdateAction; Node: Integer): TLandrixXmlXPathSequence;
     procedure Contribute(const Items: TLandrixXmlXPathSequence; B: TNodeBuilder40; var List: TNodeAttributes40);
-    procedure AddChanged(Tree: TLandrixXmlXPathTree; Node: Integer; B: TNodeBuilder40; var List: TNodeAttributes40);
+    procedure AddChanged(Tree: TLandrixXmlXPathTree; const Node: TLandrixXmlXPathSequence; B: TNodeBuilder40;
+      var List: TNodeAttributes40);
     procedure AddSelected(Node: Integer; B: TNodeBuilder40; var List: TNodeAttributes40);
     procedure AddElement(Node: Integer; B: TNodeBuilder40);
     procedure AddChildren(Node: Integer; B: TNodeBuilder40);
   public
-    constructor Create(AEvaluator: TLandrixXmlXPathEvaluator);
+    function Update(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+  end;
+
+  { where the new children of a JNode go: the entries of a map, the members
+    of an array or the items of a sequence }
+  TJNodeTarget = record
+    Map: TMapBuilder;
+    Members: TArrayBuilder;
+    Items: TLandrixXmlXPathSequence;
+  end;
+
+  { for the tree of a map, an array or another value }
+  TJNodeUpdater = class(TUpdater)
+  private
+    FOrigin: TLandrixXmlXPathItem;
+    { the selected JNodes in document order; the next one, as the tree is
+      walked in this order }
+    FSelected: TLandrixXmlXPathSequence;
+    FNext: Integer;
+    procedure Select(const Nodes: TLandrixXmlXPathSequence);
+    function NextIn(Parent: TJNodeValue; out Place: Int64): Boolean;
+    function NewJNode(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence):
+      TLandrixXmlXPathSequence;
+    procedure AddValue(var Target: TJNodeTarget; const Key: TLandrixXmlXPathItem;
+      const Value: TLandrixXmlXPathSequence);
+    procedure Contribute(const Items: TLandrixXmlXPathSequence; var Target: TJNodeTarget);
+    procedure AddSelected(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+      var Target: TJNodeTarget);
+    function Rebuild(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+  public
     function Update(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
   end;
 
@@ -749,18 +787,18 @@ const
   UpdateActionNames: array[TUpdateAction] of string = ('delete', 'replace', 'replace-value', 'rename',
     'insert-before', 'insert-after');
 
-constructor TNodeUpdater.Create(AEvaluator: TLandrixXmlXPathEvaluator);
+constructor TUpdater.Create(AEvaluator: TLandrixXmlXPathEvaluator);
 begin
   inherited Create;
   FEvaluator := AEvaluator;
 end;
 
-procedure TNodeUpdater.Invalid(const Msg: string);
+procedure TUpdater.Invalid(const Msg: string);
 begin
   Fail('FOUP0004', 'update(): ' + Msg);
 end;
 
-procedure TNodeUpdater.ReadActions(const Actions: TLandrixXmlXPathItem);
+procedure TUpdater.ReadActions(const Actions: TLandrixXmlXPathItem);
 var
   Keys: TLandrixXmlXPathItems;
   Values: TArrayMembers;
@@ -785,6 +823,25 @@ begin
     Invalid('delete and replace go only with insert-before and insert-after');
 end;
 
+{ The operand of Action for the new node Node }
+function TUpdater.Operand(Action: TUpdateAction; const Node: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
+var
+  F: TLandrixXmlXPathSequence;
+begin
+  Result := FValues[Action];
+  if (Result.Count <> 1) or (Result.Items[0].Kind <> xikFunction) then
+    Exit;
+  F := FEvaluator.CoerceValue(Result, FEvaluator.ParsedType('function(node()) as item()*'),
+    'the action ' + UpdateActionNames[Action] + ' of update()');
+  Result := FEvaluator.CallFunctionItem(F.Items[0], [Node]);
+end;
+
+procedure TUpdater.CheckDelete(const Node: TLandrixXmlXPathSequence);
+begin
+  if Operand(uaDelete, Node).Count > 0 then
+    Invalid('the value of delete is not the empty sequence');
+end;
+
 procedure TNodeUpdater.Select(const Nodes: TLandrixXmlXPathSequence);
 var
   S: TLandrixXmlXPathSequence;
@@ -792,12 +849,12 @@ var
 begin
   S := Nodes;
   S.Items := Copy(Nodes.Items, 0, Nodes.Count);
-  FEvaluator.SortNodes(S);
+  FEvaluator.SortGNodes(S);
   SetLength(FSelected, S.Count);
   for I := 0 to S.Count - 1 do
   begin
     N := -1;
-    if not FEvaluator.IsNamespaceNode(S.Items[I].Node) and
+    if (S.Items[I].Kind = xikNode) and not FEvaluator.IsNamespaceNode(S.Items[I].Node) and
       (FEvaluator.TreeOf(S.Items[I].Node, Base) = FSource) and (Base = FBase) then
       N := S.Items[I].Node - Base;
     if (FSource = nil) or (N <= FOrigin) or (N > FSource.SubtreeEnd[FOrigin]) then
@@ -821,19 +878,6 @@ end;
 function TNodeUpdater.SelectedIn(First, Last: Integer): Boolean;
 begin
   Result := (FNext < Integer(Length(FSelected))) and (FSelected[FNext] >= First) and (FSelected[FNext] <= Last);
-end;
-
-{ The operand of Action for the new node Node }
-function TNodeUpdater.Operand(Action: TUpdateAction; Node: Integer): TLandrixXmlXPathSequence;
-var
-  F: TLandrixXmlXPathSequence;
-begin
-  Result := FValues[Action];
-  if (Result.Count <> 1) or (Result.Items[0].Kind <> xikFunction) then
-    Exit;
-  F := FEvaluator.CoerceValue(Result, FEvaluator.ParsedType('function(node()) as item()*'),
-    'the action ' + UpdateActionNames[Action] + ' of update()');
-  Result := FEvaluator.CallFunctionItem(F.Items[0], [LandrixXmlXPathNodeItem(Node)]);
 end;
 
 { Adds the nodes that Items contribute in the place of a child (to B) or
@@ -867,10 +911,10 @@ begin
   end;
 end;
 
-{ Adds the new node (the first one of Tree; Node: its number for the
+{ Adds the new node (the first one of Tree; Node: itself for the
   operands), changed by replace-value and rename }
-procedure TNodeUpdater.AddChanged(Tree: TLandrixXmlXPathTree; Node: Integer; B: TNodeBuilder40;
-  var List: TNodeAttributes40);
+procedure TNodeUpdater.AddChanged(Tree: TLandrixXmlXPathTree; const Node: TLandrixXmlXPathSequence;
+  B: TNodeBuilder40; var List: TNodeAttributes40);
 var
   Kind: TLandrixXmlXPathNodeKind;
   Name: TNodeName40;
@@ -946,11 +990,12 @@ procedure TNodeUpdater.AddSelected(Node: Integer; B: TNodeBuilder40; var List: T
 var
   Own: TNodeBuilder40;
   Tree, Made: TLandrixXmlXPathTree;
+  New: TLandrixXmlXPathSequence;
   Number, Base: Integer;
 begin
   Inc(FNext);
   Made := nil;
-  Number := -1;
+  New := LandrixXmlXPathEmpty;
   Own := TNodeBuilder40.Create(FEvaluator, False, False);
   try
     if FSource.Kind[Node] = xnkElement then
@@ -961,6 +1006,7 @@ begin
     if FCalls then
     begin
       Number := Own.Take(BaseOf(Node));
+      New := LandrixXmlXPathNodeItem(Number);
       Tree := FEvaluator.TreeOf(Number, Base);
     end
     else
@@ -969,18 +1015,15 @@ begin
       Tree := Made;
     end;
     if uaInsertBefore in FGiven then
-      Contribute(Operand(uaInsertBefore, Number), B, List);
+      Contribute(Operand(uaInsertBefore, New), B, List);
     if uaDelete in FGiven then
-    begin
-      if Operand(uaDelete, Number).Count > 0 then
-        Invalid('the value of delete is not the empty sequence');
-    end
+      CheckDelete(New)
     else if uaReplace in FGiven then
-      Contribute(Operand(uaReplace, Number), B, List)
+      Contribute(Operand(uaReplace, New), B, List)
     else
-      AddChanged(Tree, Number, B, List);
+      AddChanged(Tree, New, B, List);
     if uaInsertAfter in FGiven then
-      Contribute(Operand(uaInsertAfter, Number), B, List);
+      Contribute(Operand(uaInsertAfter, New), B, List);
   finally
     Own.Free;
     Made.Free;
@@ -1051,8 +1094,6 @@ var
   B: TNodeBuilder40;
   Node: Integer;
 begin
-  if Args[0].Items[0].Kind <> xikNode then
-    Fail('XPTY0004', 'update(): a map or an array needs JNodes, which are not supported yet');
   ReadActions(Args[2].Items[0]);
   Node := Args[0].Items[0].Node;
   if not FEvaluator.IsNamespaceNode(Node) then
@@ -1079,14 +1120,285 @@ begin
   end;
 end;
 
+{ --- fn:update for JNodes ----------------------------------------------- }
+
+procedure TJNodeUpdater.Select(const Nodes: TLandrixXmlXPathSequence);
+var
+  J, Origin: TJNodeValue;
+  I: Integer;
+  Inside: Boolean;
+begin
+  FSelected := Nodes;
+  FSelected.Items := Copy(Nodes.Items, 0, Nodes.Count);
+  FEvaluator.SortGNodes(FSelected);
+  Origin := ItemJNode(FOrigin);
+  for I := 0 to FSelected.Count - 1 do
+  begin
+    Inside := FSelected.Items[I].Kind = xikJNode;
+    if Inside then
+    begin
+      J := ItemJNode(FSelected.Items[I]);
+      Inside := (J.FTreeNumber = Origin.FTreeNumber) and (J.FDepth > Origin.FDepth);
+      while Inside and (J.FDepth > Origin.FDepth) do
+      begin
+        Inside := not J.FItemAxis;
+        J := JParent(J);
+      end;
+      Inside := Inside and (CompareJNodes(J, Origin) = 0);
+    end;
+    if not Inside then
+      Fail('FOUP0003', 'update(): a selected node is no descendant of the node to be updated');
+  end;
+end;
+
+{ Whether the next selected JNode is below Parent; Place: that of the child
+  of Parent that it is, or is in }
+function TJNodeUpdater.NextIn(Parent: TJNodeValue; out Place: Int64): Boolean;
+var
+  J: TJNodeValue;
+begin
+  Result := False;
+  Place := 0;
+  if FNext >= FSelected.Count then
+    Exit;
+  J := ItemJNode(FSelected.Items[FNext]);
+  if J.FDepth <= Parent.FDepth then
+    Exit;
+  while J.FDepth > Parent.FDepth + 1 do
+    J := JParent(J);
+  Place := J.FPlace;
+  Result := CompareJNodes(JParent(J), Parent) = 0;
+end;
+
+{ a JNode without a parent }
+function TJNodeUpdater.NewJNode(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence):
+  TLandrixXmlXPathSequence;
+var
+  Item: TLandrixXmlXPathItem;
+begin
+  Item := FEvaluator.JTree(Value);
+  ItemJNode(Item).FKey := Key;
+  Result := SingleSeq(Item);
+end;
+
+{ Adds a new child: Value with Key }
+procedure TJNodeUpdater.AddValue(var Target: TJNodeTarget; const Key: TLandrixXmlXPathItem;
+  const Value: TLandrixXmlXPathSequence);
+begin
+  if Target.Map <> nil then
+  begin
+    if not Target.Map.Add(Key, Value, False) then
+      Invalid('two entries of a map with the key ' + LandrixXmlEscapeForMessage(
+        FEvaluator.StringOf(Key), 60));
+  end
+  else if Target.Members <> nil then
+    Target.Members.Add(Value)
+  else
+    AppendValue(Target.Items, Value);
+end;
+
+{ Adds the JNodes that Items contribute in the place of a child }
+procedure TJNodeUpdater.Contribute(const Items: TLandrixXmlXPathSequence; var Target: TJNodeTarget);
+var
+  C: TJChildren;
+  Root, Key: TLandrixXmlXPathItem;
+  J, P: TJNodeValue;
+  I, K: Integer;
+
+  { OfMap, OfArray: whether the contributed JNodes are the children of one }
+  procedure Check(OfMap, OfArray: Boolean);
+  begin
+    if (Target.Map <> nil) and not OfMap or (Target.Members <> nil) and not OfArray or
+      (Target.Map = nil) and OfMap then
+      Invalid('only the entries of maps can take the place of an entry or be next to it, only the members of ' +
+        'arrays that of a member, and no entry that of an item');
+  end;
+
+begin
+  { a member and an item have no key that matters }
+  InitItem(Key, xikNone);
+  for I := 0 to Items.Count - 1 do
+  begin
+    if not (Items.Items[I].Kind in [xikMap, xikArray, xikJNode]) then
+      Invalid('only JNodes, maps and arrays can take the place of a JNode or be inserted next to it');
+    Root := Items.Items[I];
+    FEvaluator.CheckContainer(Root);
+    if Root.Kind = xikJNode then
+    begin
+      J := ItemJNode(Root);
+      if J.FParent <> nil then
+      begin
+        P := JParent(J);
+        Check(not J.FItemAxis and (P.FValue.Count = 1) and (P.FValue.Items[0].Kind = xikMap),
+          not J.FItemAxis and (P.FValue.Count = 1) and (P.FValue.Items[0].Kind = xikArray));
+      end;
+      { itself, also one with a key only (the result of update() for a child) }
+      if (J.FParent <> nil) or (J.FKey.Kind <> xikNone) then
+      begin
+        AddValue(Target, J.FKey, J.FValue);
+        Continue;
+      end;
+    end
+    else
+      Root := FEvaluator.JTree(SingleSeq(Root));
+    C := OpenChildren(Root, False);
+    if C.Count > 0 then
+      Check(C.IsMap, C.Members <> nil);
+    for K := 0 to C.Count - 1 do
+      if C.IsMap then
+        AddValue(Target, C.Entries[K].Key, C.Entries[K].Value)
+      else if C.Members <> nil then
+        AddValue(Target, Key, C.Members.Get(K))
+      else
+        AddValue(Target, Key, SingleSeq(ItemJNode(Root).FValue.Items[K]));
+  end;
+end;
+
+{ Adds what takes the place of the selected JNode with Key, the value of
+  which is now Value }
+procedure TJNodeUpdater.AddSelected(const Key: TLandrixXmlXPathItem; const Value: TLandrixXmlXPathSequence;
+  var Target: TJNodeTarget);
+var
+  Node, NewKey, NewValue: TLandrixXmlXPathSequence;
+begin
+  Node := LandrixXmlXPathEmpty;
+  if FCalls then
+    Node := NewJNode(Key, Value);
+  if uaInsertBefore in FGiven then
+    Contribute(Operand(uaInsertBefore, Node), Target);
+  if uaDelete in FGiven then
+    CheckDelete(Node)
+  else if uaReplace in FGiven then
+    Contribute(Operand(uaReplace, Node), Target)
+  else
+  begin
+    NewKey := SingleSeq(Key);
+    NewValue := Value;
+    if uaReplaceValue in FGiven then
+      NewValue := SharedSequence(Operand(uaReplaceValue, Node));
+    if uaRename in FGiven then
+    begin
+      if Target.Map = nil then
+        Invalid('only the entry of a map can be renamed, no member or item');
+      NewKey := Operand(uaRename, Node);
+      if (NewKey.Count <> 1) or not IsAtomicItem(NewKey.Items[0]) then
+        Fail('XPTY0004', 'update(): the new key of an entry is not one atomic item');
+    end;
+    AddValue(Target, NewKey.Items[0], NewValue);
+  end;
+  if uaInsertAfter in FGiven then
+    Contribute(Operand(uaInsertAfter, Node), Target);
+end;
+
+{ The new value of the JNode Item, a descendant of which is selected }
+function TJNodeUpdater.Rebuild(const Item: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
+var
+  C: TJChildren;
+  Target: TJNodeTarget;
+  Child: TLandrixXmlXPathItem;
+  Value: TLandrixXmlXPathSequence;
+  I: Integer;
+  Place, Next, Below: Int64;
+  Going, IsSelected: Boolean;
+begin
+  FEvaluator.EnterUser(@I);
+  Inc(FEvaluator.FDepth);
+  Target.Map := nil;
+  Target.Members := nil;
+  Target.Items := LandrixXmlXPathEmpty;
+  try
+    C := OpenChildren(Item, False);
+    if C.IsMap then
+      Target.Map := TMapBuilder.Create(FEvaluator)
+    else if C.Members <> nil then
+      Target.Members := TArrayBuilder.Create(FEvaluator);
+    Going := NextIn(ItemJNode(Item), Next);
+    for I := 0 to C.Count - 1 do
+    begin
+      if C.IsMap then
+        Place := C.Entries[I].Ordinal
+      else
+      begin
+        Place := I;
+        Inc(Place);
+      end;
+      if not Going or (Place <> Next) then
+      begin
+        if C.IsMap then
+          AddValue(Target, C.Entries[I].Key, C.Entries[I].Value)
+        else if C.Members <> nil then
+          Target.Members.Add(C.Members.Get(I))
+        else
+          LandrixXmlXPathAppend(Target.Items, ItemJNode(Item).FValue.Items[I]);
+        Continue;
+      end;
+      Child := ChildAt(C, I);
+      IsSelected := ItemJNode(FSelected.Items[FNext]).FDepth = ItemJNode(Child).FDepth;
+      if IsSelected then
+        Inc(FNext);
+      { the descendants first }
+      if NextIn(ItemJNode(Child), Below) then
+        Value := Rebuild(Child)
+      else
+        Value := ItemJNode(Child).FValue;
+      if IsSelected then
+        AddSelected(ItemJNode(Child).FKey, Value, Target)
+      else
+        AddValue(Target, ItemJNode(Child).FKey, Value);
+      Going := NextIn(ItemJNode(Item), Next);
+    end;
+    if Target.Map <> nil then
+      Result := SingleSeq(Target.Map.Freeze)
+    else if Target.Members <> nil then
+      Result := SingleSeq(Target.Members.Freeze)
+    else
+      Result := Target.Items;
+  finally
+    Dec(FEvaluator.FDepth);
+    Target.Map.Free;
+    Target.Members.Free;
+  end;
+end;
+
+function TJNodeUpdater.Update(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
+var
+  Value: TLandrixXmlXPathSequence;
+begin
+  ReadActions(Args[2].Items[0]);
+  FOrigin := Args[0].Items[0];
+  FEvaluator.CheckContainer(FOrigin);
+  if FOrigin.Kind <> xikJNode then
+    FOrigin := FEvaluator.JTree(Args[0]);
+  Select(FEvaluator.CallFunctionItem(Args[1].Items[0], [SingleSeq(FOrigin)]));
+  Value := ItemJNode(FOrigin).FValue;
+  if FSelected.Count > 0 then
+    Value := Rebuild(FOrigin);
+  if Args[0].Items[0].Kind = xikJNode then
+    Result := NewJNode(ItemJNode(FOrigin).FKey, Value)
+  else
+    Result := Value;
+end;
+
 function TLandrixXmlXPathEvaluator.CallUpdate40(const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
 var
-  U: TNodeUpdater;
+  Nodes: TNodeUpdater;
+  JNodes: TJNodeUpdater;
 begin
-  U := TNodeUpdater.Create(Self);
+  Nodes := nil;
+  JNodes := nil;
   try
-    Result := U.Update(Args);
+    if Args[0].Items[0].Kind = xikNode then
+    begin
+      Nodes := TNodeUpdater.Create(Self);
+      Result := Nodes.Update(Args);
+    end
+    else
+    begin
+      JNodes := TJNodeUpdater.Create(Self);
+      Result := JNodes.Update(Args);
+    end;
   finally
-    U.Free;
+    Nodes.Free;
+    JNodes.Free;
   end;
 end;

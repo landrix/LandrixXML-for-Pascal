@@ -5269,7 +5269,7 @@ var
   S1, S2: TLandrixXmlXPathSequence;
   Sig: TLandrixXmlXPathSignature;
   P: TLandrixXmlXPathProfile;
-  Counts: array[0 .. 10] of Integer;
+  Counts: array[0 .. 11] of Integer;
   I, J, K: Integer;
   Text: string;
   Compiled: Boolean;
@@ -5370,7 +5370,7 @@ begin
     SigContext.AddNamespace(U('math'), U('http://www.w3.org/2005/xpath-functions/math'));
     SigContext.AddNamespace(U('map'), U('http://www.w3.org/2005/xpath-functions/map'));
     SigContext.AddNamespace(U('array'), U('http://www.w3.org/2005/xpath-functions/array'));
-    for I := 0 to 10 do
+    for I := 0 to 11 do
       Counts[I] := 0;
     for I := 0 to LandrixXmlXPathSignatureCount - 1 do
     begin
@@ -5388,6 +5388,7 @@ begin
           xfnElementFromMap: Inc(Counts[8]);
           xfnUpdate: Inc(Counts[9]);
           xfnJTree: Inc(Counts[10]);
+          xfnArrayMembers: Inc(Counts[11]);
         else
           Fail('another nondeterministic function: ' + LandrixXmlXPathFunctionName(Sig.Id));
         end;
@@ -5426,7 +5427,7 @@ begin
             Check(not (xfpNondeterministic in Sig.Properties), Text + ' compiles');
         end;
     end;
-    for I := 0 to 10 do
+    for I := 0 to 11 do
       Check(Counts[I] > 0, 'nondeterministic forms ' + IntToStr(I));
     { a reference is no call: it makes no node }
     SigContext.Profile := xppSaxon;

@@ -15,9 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - XPath 4.0 (experimental, `xppXPath40`): the functions `parse-csv`,
   `csv-doc` and `csv-to-xml`, the method `csv` of `serialize`,
   `element-to-map-plan`, `element-to-map` and `map-to-element`, the node
-  constructors (`element #a { ... }`) and `update` for XML trees, and of
-  the JNodes `jtree`, `jkey`, `jvalue`, the types `jnode(...)` and
-  `xnode()`; `TLandrixXmlXPathResult.JNodeKey` and `JNodeValue` read a
+  constructors (`element #a { ... }`) and `update` for XML trees, maps and
+  arrays, and of the JNodes `jtree`, `jkey`, `jvalue`, `array:members`,
+  `array:of-members`, the types `jnode(...)` and `xnode()`; `TLandrixXmlXPathResult.JNodeKey` and `JNodeValue` read a
   JNode of the result (`xikJNode`). Paths go into maps and arrays
   (`$json/order//price`), with all axes but `attribute` and `namespace`,
   `item::`, node tests in braces (`child::{ $names }`), and `union`,
