@@ -294,18 +294,17 @@ end;
   same expanded name (elements, attributes, processing instructions),
   for elements the same attributes in any order, for the other nodes
   but documents the same string value (an attribute's typed value is
-  untypedAtomic). Folds: the values compare without the case of ASCII
-  letters. }
+  untypedAtomic). Coll: the collation of the values. }
 function ShallowEqual(TX: TLandrixXmlXPathTree; P: Integer; TY: TLandrixXmlXPathTree; Q: Integer;
-  Folds: Boolean): Boolean;
+  Coll: TLandrixXmlXPathCollation): Boolean;
 var
   I, J: Integer;
   Same: Boolean;
 
   function SameText(const X, Y: TLandrixXmlUtf8): Boolean;
   begin
-    if Folds then
-      Result := (Length(X) = Length(Y)) and (LandrixXmlXPathFoldCase(X) = LandrixXmlXPathFoldCase(Y))
+    if Coll <> xclCodepoint then
+      Result := LandrixXmlXPathFoldCase(X, Coll) = LandrixXmlXPathFoldCase(Y, Coll)
     else
       Result := X = Y;
   end;
@@ -3717,15 +3716,15 @@ end;
 procedure TLandrixXmlXPathEvaluator.CallSort(const Args: array of TLandrixXmlXPathSequence;
   var Output: TLandrixXmlXPathSequence);
 var
-  Folds: Boolean;
+  Coll: TLandrixXmlXPathCollation;
 begin
-  Folds := FExpr.IgnoreCase;
+  Coll := FExpr.Collation;
   if High(Args) > 0 then
-    Folds := SortIgnoresCase(Args[1], 'sort()');
+    Coll := SortCollation(Args[1], 'sort()');
   if High(Args) > 1 then
-    Output := SortSequence(Args[0], Args[2], Folds)
+    Output := SortSequence(Args[0], Args[2], Coll)
   else
-    Output := SortSequence(Args[0], LandrixXmlXPathEmpty, Folds);
+    Output := SortSequence(Args[0], LandrixXmlXPathEmpty, Coll);
 end;
 
 { fn:apply: the members of the array are the arguments (converted as in
@@ -3754,9 +3753,9 @@ end;
 { fn:min and fn:max (Max) of XPath 4.0 for the values V, at least one:
   one of them as it is (an xs:untypedAtomic as an xs:double), by the
   order of fn:compare; the first NaN decides, the values after it are not
-  looked at. Folds: strings as the collation html-ascii-case-insensitive
-  compares them. Name: for messages }
-function TLandrixXmlXPathEvaluator.Extreme40(const V: TLandrixXmlXPathSequence; Max, Folds: Boolean;
+  looked at. Coll: the collation of strings. Name: for messages }
+function TLandrixXmlXPathEvaluator.Extreme40(const V: TLandrixXmlXPathSequence; Max: Boolean;
+  Coll: TLandrixXmlXPathCollation;
   const Name: string): TLandrixXmlXPathSequence;
 var
   I, Order: Integer;
@@ -3775,8 +3774,8 @@ begin
     begin
       X := Item;
       Y := Best;
-      if Folds then
-        FoldPair(X, Y);
+      if Coll <> xclCodepoint then
+        FoldPair(X, Y, Coll);
       try
         Order := CompareOrder40(X, Y, FImplicitTimeZone);
       except
@@ -3856,10 +3855,10 @@ end;
 
 { The sort key of an item (fn:sort) or a member (array:sort) Value: Value
   atomized, or the result of the coerced key function Key; each
-  xs:untypedAtomic as an xs:string. Folds: the strings as the collation
-  html-ascii-case-insensitive compares them. }
+  xs:untypedAtomic as an xs:string. Coll: the strings as the
+  collation compares them. }
 function TLandrixXmlXPathEvaluator.SortKey(const Value, Key: TLandrixXmlXPathSequence;
-  Folds: Boolean): TLandrixXmlXPathSequence;
+  Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
 var
   CallArgs: array of TLandrixXmlXPathSequence;
   J: Integer;
@@ -3880,15 +3879,15 @@ begin
     Result := Atomize(Value);
   Copied := False;
   for J := 0 to Result.Count - 1 do
-    if (Result.Items[J].Kind = xikUntypedAtomic) or Folds and IsStringLike(Result.Items[J].Kind) then
+    if (Result.Items[J].Kind = xikUntypedAtomic) or (Coll <> xclCodepoint) and IsStringLike(Result.Items[J].Kind) then
     begin
       { a copy first: the array may be shared }
       if not Copied then
         Result.Items := Copy(Result.Items, 0, Result.Count);
       Copied := True;
       Result.Items[J].Kind := xikString;
-      if Folds then
-        Result.Items[J].Text := LandrixXmlXPathFoldCase(Result.Items[J].Text);
+      if Coll <> xclCodepoint then
+        Result.Items[J].Text := LandrixXmlXPathFoldCase(Result.Items[J].Text, Coll);
     end;
 end;
 
@@ -3966,7 +3965,7 @@ end;
 
 { fn:sort: the keys of the items (SortKey), then their stable order }
 function TLandrixXmlXPathEvaluator.SortSequence(const Input, Key: TLandrixXmlXPathSequence;
-  Folds: Boolean): TLandrixXmlXPathSequence;
+  Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
 var
   Keys: TLandrixXmlXPathSequences;
   Order: TLandrixXmlXPathIntArray;
@@ -3975,7 +3974,7 @@ begin
   Keys := nil;
   SetLength(Keys, Input.Count);
   for I := 0 to Input.Count - 1 do
-    Keys[I] := SortKey(SingleSeq(Input.Items[I]), Key, Folds);
+    Keys[I] := SortKey(SingleSeq(Input.Items[I]), Key, Coll);
   Order := SortOrder(Keys);
   Result.Items := nil;
   SetLength(Result.Items, Input.Count);
@@ -3984,11 +3983,10 @@ begin
     Result.Items[I] := Input.Items[Order[I]];
 end;
 
-{ Whether the collation Collation, resolved against the static base URI,
-  ignores the case of ASCII letters; FOCH0002 for one that is not
-  supported }
-function TLandrixXmlXPathEvaluator.CollationIgnoresCase(const Collation: TLandrixXmlUtf8;
-  const FunctionName: string): Boolean;
+{ The collation with the URI Collation, resolved against the static base
+  URI; FOCH0002 for one that is not supported }
+function TLandrixXmlXPathEvaluator.CollationOf(const Collation: TLandrixXmlUtf8;
+  const FunctionName: string): TLandrixXmlXPathCollation;
 var
   Uri: TLandrixXmlUtf8;
 begin
@@ -4001,13 +3999,13 @@ end;
 
 { The collation argument of fn:sort and array:sort: the default collation
   for the empty sequence }
-function TLandrixXmlXPathEvaluator.SortIgnoresCase(const Collation: TLandrixXmlXPathSequence;
-  const FunctionName: string): Boolean;
+function TLandrixXmlXPathEvaluator.SortCollation(const Collation: TLandrixXmlXPathSequence;
+  const FunctionName: string): TLandrixXmlXPathCollation;
 begin
   if Collation.Count > 0 then
-    Result := CollationIgnoresCase(Collation.Items[0].Text, FunctionName)
+    Result := CollationOf(Collation.Items[0].Text, FunctionName)
   else
-    Result := FExpr.IgnoreCase;
+    Result := FExpr.Collation;
 end;
 
 { fn:function-lookup: the function Name#Arity of the static context of
@@ -4030,10 +4028,9 @@ begin
     Result := SingleSeq(FunctionRefItem(Node, Context, Position, Size, ContextItem));
 end;
 
-{ fn:collation-key for the code point collation: the octets of the UTF-8
+{ fn:collation-key of S as the collation compares it: the octets of the UTF-8
   form as xs:base64Binary. Two keys are equal exactly for equal strings
-  and compare as the code points of the strings do. (For
-  html-ascii-case-insensitive S is the folded string.) }
+  and compare as the code points of the strings do. }
 function CodepointCollationKey(const S: TLandrixXmlUtf8): TLandrixXmlXPathItem;
 const
   HexDigits: array[0..15] of AnsiChar = '0123456789ABCDEF';
@@ -4380,8 +4377,8 @@ var
   S: TLandrixXmlUtf8;
   Item, Acc: TLandrixXmlXPathItem;
   Re: TLandrixXmlRegex;
-  { the collation of the call ignores the case of ASCII letters }
-  Folds: Boolean;
+  { the collation of the call }
+  Coll: TLandrixXmlXPathCollation;
   Name: string;
   OwnTree: TLandrixXmlXPathTree;
 
@@ -4662,20 +4659,17 @@ var
       Fail('XPTY0004', Name + ': argument ' + IntToStr(Arg0 + 1) + ' must be a single element');
   end;
 
-  { a collation argument K, if given: sets Folds }
+  { a collation argument K, if given: sets Coll }
   procedure CheckCollation(K: Integer);
   begin
     if K < ArgCount then
-      Folds := CollationIgnoresCase(ReqStrArg(K), Name);
+      Coll := CollationOf(ReqStrArg(K), Name);
   end;
 
   { S as the collation of the call compares it }
   function Folded(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
   begin
-    if Folds then
-      Result := LandrixXmlXPathFoldCase(S)
-    else
-      Result := S;
+    Result := LandrixXmlXPathFoldCase(S, Coll);
   end;
 
   { fn:deep-equal of two nodes (numbers across all trees): both subtrees
@@ -4698,7 +4692,7 @@ var
     TY := TreeOf(Y, BY);
     P := X - BX;
     Q := Y - BY;
-    Result := ShallowEqual(TX, P, TY, Q, Folds);
+    Result := ShallowEqual(TX, P, TY, Q, Coll);
     if not Result or not (TX.Kind[P] in [xnkDocument, xnkElement]) then
       Exit;
     Result := False;
@@ -4726,7 +4720,7 @@ var
           Qs[Depth - 1] := NextCompared(TY, TY.NextSibling[Qs[Depth - 1]]);
         end;
       end
-      else if not ShallowEqual(TX, P, TY, Q, Folds) then
+      else if not ShallowEqual(TX, P, TY, Q, Coll) then
         Exit
       else if TX.Kind[P] = xnkElement then
       begin
@@ -5274,7 +5268,7 @@ var
     end;
   end;
 
-  { distinct-values() with Folds: the values of the folded strings, each
+  { distinct-values() by Coll: the values of the folded strings, each
     given as its first string was }
   function DistinctFolded(const V: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
   var
@@ -5285,7 +5279,7 @@ var
     Forms.Items := Copy(V.Items, 0, V.Count);
     for X := 0 to V.Count - 1 do
       if IsStringLike(Forms.Items[X].Kind) then
-        Forms.Items[X].Text := LandrixXmlXPathFoldCase(Forms.Items[X].Text);
+        Forms.Items[X].Text := LandrixXmlXPathFoldCase(Forms.Items[X].Text, Coll);
     Result := DistinctValues(Forms);
     Y := 0;
     for X := 0 to Result.Count - 1 do
@@ -5491,7 +5485,7 @@ var
     Value40 := SingleSeq(RoundItem40(Item, K, ReqStrArg(2)));
   end;
 
-  { The functions of the case below. Value40, S, Item, Acc, Re, Folds,
+  { The functions of the case below. Value40, S, Item, Acc, Re, Coll,
     OwnTree and K are shared with the routines above. }
 
   { sum and avg }
@@ -5619,7 +5613,7 @@ var
       Exit;
     if Xp40 then
     begin
-      Result := Extreme40(A, Id = xfnMax, Folds, Name);
+      Result := Extreme40(A, Id = xfnMax, Coll, Name);
       Exit;
     end;
     { a copy: A may be the storage of a variable }
@@ -5672,8 +5666,8 @@ var
     begin
       Item := A.Items[I];
       Acc := A.Items[K];
-      if Folds then
-        FoldPair(Item, Acc);
+      if Coll <> xclCodepoint then
+        FoldPair(Item, Acc, Coll);
       try
         if (Id = xfnMin) and CompareAtomic(Item, Acc, xpcLt, Xp20, FImplicitTimeZone) or
           (Id = xfnMax) and CompareAtomic(Item, Acc, xpcGt, Xp20, FImplicitTimeZone) then
@@ -5792,14 +5786,16 @@ var
           end
           else
           begin
-            { folding keeps the positions }
-            I := Pos(Folded(T), Folded(S));
+            T := Folded(T);
+            I := Pos(T, Folded(S));
             if I > 0 then
             begin
+              J := I + Length(T);
+              UnfoldRange(S, Coll, I, J);
               if Id = xfnSubstringBefore then
                 R := Copy(S, 1, I - 1)
               else
-                R := Copy(S, I + Length(T), MaxInt);
+                R := Copy(S, J, MaxInt);
             end;
           end;
           Result := LandrixXmlXPathStringItem(R);
@@ -6199,8 +6195,8 @@ var
           Second := OptAtom(1, Acc);
           if not Found or not Second then
             Exit;
-          if Folds then
-            FoldPair(Item, Acc);
+          if Coll <> xclCodepoint then
+            FoldPair(Item, Acc, Coll);
           Result := SingleSeq(IntegerItemOf(CompareTotal40(Item, Acc, FImplicitTimeZone)));
         end
         else
@@ -6218,10 +6214,8 @@ var
             Result := BooleanSeq(CompareStrings(Item.Text, Acc.Text) = 0);
         end;
       xfnDefaultCollation:
-        if FExpr.IgnoreCase then
-          Result := SingleSeq(StringItem(xikString, LandrixXmlXPathHtmlAsciiCollation))
-        else
-          Result := SingleSeq(StringItem(xikString, LandrixXmlXPathCodepointCollation));
+        Result := SingleSeq(StringItem(xikString,
+          LandrixXmlStringToUtf8(LandrixXmlXPathCollationUris[FExpr.Collation])));
     end;
   end;
 
@@ -7153,7 +7147,7 @@ var
   begin
     case Id of
       xfnDistinctValues:
-        if Folds then
+        if Coll <> xclCodepoint then
           Result := DistinctFolded(Atomize(Arg(0)))
         else
           Result := DistinctValues(Atomize(Arg(0)));
@@ -7435,7 +7429,7 @@ var
 
 begin
   K := 0;
-  Folds := FExpr.IgnoreCase;
+  Coll := FExpr.Collation;
   N := @FNodes[Index];
   ArgCount := Integer(Length(N^.Children));
   Id := TLandrixXmlXPathFunctionId(N^.Op);
@@ -7459,7 +7453,7 @@ begin
         begin
           if not IsStringLike(Item.Kind) then
             Fail('XPTY0004', Name + ': argument 3 is ' + KindName(Item.Kind) + ', not xs:string');
-          Folds := CollationIgnoresCase(Item.Text, Name);
+          Coll := CollationOf(Item.Text, Name);
         end;
       end
       { XPath 1.0 compatibility mode: a literal () is the default

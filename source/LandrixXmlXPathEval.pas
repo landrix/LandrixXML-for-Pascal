@@ -885,13 +885,16 @@ type
     procedure CallSort(const Args: array of TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     procedure CallApply(const F, Members: TLandrixXmlXPathSequence; var Output: TLandrixXmlXPathSequence);
     function CompareSortKeys(const X, Y: TLandrixXmlXPathSequence): Integer;
-    function Extreme40(const V: TLandrixXmlXPathSequence; Max, Folds: Boolean;
+    function Extreme40(const V: TLandrixXmlXPathSequence; Max: Boolean; Coll: TLandrixXmlXPathCollation;
       const Name: string): TLandrixXmlXPathSequence;
-    function SortKey(const Value, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
+    function SortKey(const Value, Key: TLandrixXmlXPathSequence;
+      Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
     function SortOrder(const Keys: TLandrixXmlXPathSequences): TLandrixXmlXPathIntArray;
-    function SortSequence(const Input, Key: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
-    function CollationIgnoresCase(const Collation: TLandrixXmlUtf8; const FunctionName: string): Boolean;
-    function SortIgnoresCase(const Collation: TLandrixXmlXPathSequence; const FunctionName: string): Boolean;
+    function SortSequence(const Input, Key: TLandrixXmlXPathSequence;
+      Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
+    function CollationOf(const Collation: TLandrixXmlUtf8; const FunctionName: string): TLandrixXmlXPathCollation;
+    function SortCollation(const Collation: TLandrixXmlXPathSequence;
+      const FunctionName: string): TLandrixXmlXPathCollation;
     function LookupFunctionItem(const Name, Arity: TLandrixXmlXPathItem; Context: Integer;
       Position, Size: Integer; const ContextItem: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     { the functions of XPath 4.0 only (LandrixXmlXPathFunctions40.inc) }
@@ -901,14 +904,14 @@ type
       Id: TLandrixXmlXPathFunctionId): Boolean;
     function ItemSatisfies40(const F: TLandrixXmlXPathSequence; const Item: TLandrixXmlXPathItem; I: Integer;
       Id: TLandrixXmlXPathFunctionId): Boolean;
-    function DistinctForm40(const Item: TLandrixXmlXPathItem; Folds: Boolean): TLandrixXmlXPathItem;
+    function DistinctForm40(const Item: TLandrixXmlXPathItem; Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathItem;
     function CallDistinctFunction40(Id: TLandrixXmlXPathFunctionId; const V: TLandrixXmlXPathSequence;
-      Folds: Boolean): TLandrixXmlXPathSequence;
-    function SequencesEqual40(const A, B: TLandrixXmlXPathSequence; Folds: Boolean;
+      Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
+    function SequencesEqual40(const A, B: TLandrixXmlXPathSequence; Coll: TLandrixXmlXPathCollation;
       var DeepEqual: TLandrixXmlXPathItem): Boolean;
     function CallValueFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
-    function HighestItems(const Input, Key: TLandrixXmlXPathSequence; Highest, Folds: Boolean):
+    function HighestItems(const Input, Key: TLandrixXmlXPathSequence; Highest: Boolean; Coll: TLandrixXmlXPathCollation):
       TLandrixXmlXPathSequence;
     function PartitionItems(const Input, SplitWhen: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
     function ScanItems(const Input, Init, Action: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -919,7 +922,8 @@ type
     function CallCallbackFunction40(Id: TLandrixXmlXPathFunctionId;
       const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
     function PartialApply40(const Callee, Bound: TLandrixXmlXPathItem): TLandrixXmlXPathSequence;
-    function CompiledFunction40(const Text: TLandrixXmlUtf8; IgnoreCase: Boolean): TLandrixXmlXPathItem;
+    function CompiledFunction40(const Text: TLandrixXmlUtf8;
+      Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathItem;
     function OperatorFunction40(const Symbol: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
     function SiblingsOf(Node: Integer): TLandrixXmlXPathSequence;
     function ReachableNodes(const Start, Step: TLandrixXmlXPathSequence): TLandrixXmlXPathSequence;
@@ -1588,6 +1592,9 @@ type
 function LandrixXmlXPathEmpty: TLandrixXmlXPathSequence;
 function LandrixXmlXPathStringItem(const S: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
 function LandrixXmlXPathNodeItem(Node: Integer): TLandrixXmlXPathSequence;
+{ S as Collation compares it: two strings compare as their forms do by
+  code points }
+function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8; Collation: TLandrixXmlXPathCollation): TLandrixXmlUtf8;
 { an xs:QName (Prefix '' for none); for the XSLT units, not part of the
   documented API yet }
 function LandrixXmlXPathQNameItem(const Uri, Prefix, LocalName: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
@@ -1749,6 +1756,7 @@ uses
 {$ENDIF}
 
 {$I LandrixXmlCaseData.inc}
+{$I LandrixXmlTextData.inc}
 
 type
   PSlot = ^TLandrixXmlXPathSlot;
@@ -2632,6 +2640,122 @@ begin
   end;
 end;
 
+{ Whether CodePoint is in one of the ranges from Lo to Hi (sorted); Index:
+  which one }
+function InRanges(CodePoint: Integer; const Lo, Hi: array of Integer; out Index: Integer): Boolean;
+var
+  First, Last: Integer;
+begin
+  Result := False;
+  Index := -1;
+  First := 0;
+  Last := Integer(High(Lo));
+  { both tables have the same length; FPC with range checks takes a table
+    whose High is not used for an unused parameter }
+  if High(Hi) <> Last then
+    Exit;
+  while First <= Last do
+  begin
+    Index := (First + Last) div 2;
+    if CodePoint < Lo[Index] then
+      Last := Index - 1
+    else if CodePoint > Hi[Index] then
+      First := Index + 1
+    else
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+{ fn:lower-case of XPath 4.0: as Unicode maps it, a sigma at the end of a
+  word to the final one (the condition Final_Sigma of the standard,
+  section 3.13), which Saxon and the other profiles do not }
+function LowerCase40(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+const
+  Sigma = $3A3;
+  FinalSigma = $3C2;
+var
+  CPs: TLandrixXmlCodePoints;
+  I: Integer;
+
+  { a cased letter is the next character from I in the direction Step that
+    is not to be ignored; one that is both, such as U+0345, is ignored }
+  function CasedBeside(I, Step: Integer): Boolean;
+  var
+    At: Integer;
+  begin
+    Inc(I, Step);
+    while (I >= 0) and (I < Length(CPs)) and InRanges(CPs[I], CaseIgnorableLo, CaseIgnorableHi, At) do
+      Inc(I, Step);
+    Result := (I >= 0) and (I < Length(CPs)) and InRanges(CPs[I], CasedLo, CasedHi, At);
+  end;
+
+begin
+  { a sigma is CE A3 in UTF-8 }
+  I := 1;
+  while (I < Length(S)) and ((Ord(S[I]) <> $CE) or (Ord(S[I + 1]) <> $A3)) do
+    Inc(I);
+  if I >= Length(S) then
+  begin
+    Result := MapCase(S, False);
+    Exit;
+  end;
+  CPs := LandrixXmlUtf8ToCodePoints(S);
+  { the final sigma is a cased letter too }
+  for I := 0 to Integer(Length(CPs)) - 1 do
+    if (CPs[I] = Sigma) and CasedBeside(I, -1) and not CasedBeside(I, 1) then
+      CPs[I] := FinalSigma;
+  Result := MapCase(LandrixXmlCodePointsToUtf8(CPs, 0, Integer(Length(CPs))), False);
+end;
+
+function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8; Collation: TLandrixXmlXPathCollation): TLandrixXmlUtf8;
+var
+  I: Integer;
+begin
+  if Collation = xclUnicode then
+  begin
+    Result := LowerCase40(S);
+    Exit;
+  end;
+  Result := S;
+  if Collation = xclHtmlAscii then
+    for I := 1 to Length(S) do
+      if S[I] in ['a'..'z'] then
+        Result[I] := AnsiChar(Ord(S[I]) - 32);
+end;
+
+{ First and Next, the place of a match in the folded form of S and the one
+  after it (bytes, from 1), as places in S: a character of S the match
+  has a part of belongs to it (F&O 4.0 section 5.2.5) }
+procedure UnfoldRange(const S: TLandrixXmlUtf8; Coll: TLandrixXmlXPathCollation; var First, Next: Integer);
+var
+  At, After, Folded, FirstAt, FoldedFirst, FoldedNext: Integer;
+begin
+  { the other collations keep the lengths; so does a final sigma }
+  if Coll <> xclUnicode then
+    Exit;
+  FoldedFirst := First;
+  FoldedNext := Next;
+  FirstAt := 0;
+  At := 1;
+  { the place of the character At in the folded form }
+  Folded := 1;
+  while (At <= Length(S)) and (Folded < FoldedNext) do
+  begin
+    After := At + 1;
+    while (After <= Length(S)) and (Ord(S[After]) and $C0 = $80) do
+      Inc(After);
+    if Folded <= FoldedFirst then
+      FirstAt := At;
+    Inc(Folded, Length(MapCase(Copy(S, At, After - At), False)));
+    At := After;
+  end;
+  First := FirstAt;
+  Next := At;
+end;
+
 { --- TLandrixXmlXPathResult ------------------------------------------------ }
 
 { xecInvalidArgument for an index that is none of Count (What: item,
@@ -3469,7 +3593,7 @@ begin
     FindKey(Expr.NodeArray, I, FGlobalCount, Expr.FirstLocalSlot, KeyFree, KeyRooted, C.KeyAttribute[I],
       C.KeyValue[I]);
     { the index knows equal strings only }
-    if Expr.IgnoreCase then
+    if Expr.Collation <> xclCodepoint then
       C.KeyAttribute[I] := -1;
   end;
   { new arrays: no tree, so no name is kept yet }
@@ -5809,7 +5933,7 @@ begin
       { two strings or untypedAtomic values (attribute and element values
         beside strings): ConvertedPair10 would make both strings and
         compare these; here without the copies }
-      if not FExpr.IgnoreCase and (A.Items[I].Kind in StringKinds + [xikUntypedAtomic]) and
+      if (FExpr.Collation = xclCodepoint) and (A.Items[I].Kind in StringKinds + [xikUntypedAtomic]) and
         (B.Items[J].Kind in StringKinds + [xikUntypedAtomic]) then
         Match := Holds(CompareStrings(A.Items[I].Text, B.Items[J].Text), Op)
       else
@@ -5869,8 +5993,8 @@ begin
         Y := StringItem(xikString, AtomicString(Y));
     end;
   end;
-  if FExpr.IgnoreCase then
-    FoldPair(X, Y);
+  if FExpr.Collation <> xclCodepoint then
+    FoldPair(X, Y, FExpr.Collation);
   Result := ComparePair10(X, Y, Op);
 end;
 
@@ -9891,7 +10015,7 @@ begin
         CallCallbackFunction(Index, Context, Position, Size, ContextItem, Output);
         Exit;
       end;
-    xfnIdentity .. xfnArrayOfMembers:
+    xfnIdentity .. xfnGraphemes:
       begin
         CallFunction40(Index, Context, Position, Size, ContextItem, Output);
         Exit;
@@ -10123,8 +10247,11 @@ begin
           Output := LandrixXmlXPathStringItem(NormalizeSpace(S));
       end;
   else
-    Output := LandrixXmlXPathStringItem(MapCase(CallStrArg(Index, 0, Context, Position, Size, ContextItem),
-      Id = xfnUpperCase));
+    S := CallStrArg(Index, 0, Context, Position, Size, ContextItem);
+    if Xp40 and (Id = xfnLowerCase) then
+      Output := LandrixXmlXPathStringItem(LowerCase40(S))
+    else
+      Output := LandrixXmlXPathStringItem(MapCase(S, Id = xfnUpperCase));
   end;
 end;
 
@@ -10797,7 +10924,7 @@ function TLandrixXmlXPathEvaluator.CompareLists(const RawA, A, RawB, B: TLandrix
   Op: TLandrixXmlXPathCompare): Boolean;
 begin
   { the table has the strings as they are, not folded }
-  if (Op = xpcEq) and not FExpr.IgnoreCase then
+  if (Op = xpcEq) and (FExpr.Collation = xclCodepoint) then
     if (B.Count >= A.Count) and (RawB.Count >= MinValueList) then
     begin
       if InValueList(RawB, A, Result) then
@@ -11019,7 +11146,7 @@ begin
       begin
         if (A.Count > 1) or (B.Count > 1) then
           Fail('XPTY0004', 'a value comparison needs single items');
-        if FExpr.IgnoreCase then
+        if FExpr.Collation <> xclCodepoint then
           Output := BooleanSeq(ValueCompareFolded(A.Items[0], B.Items[0],
             TLandrixXmlXPathCompare(FNodes[Index].Op), Xp20, FImplicitTimeZone, FExpr))
         else if Xp40 then
@@ -11759,7 +11886,7 @@ begin
     (Arity >= MaxCachedArity) or
     Assigned(FOnHostDocument) and ((Id = xfnDoc) or (Id = xfnDocAvailable)) or Sandboxed then
   begin
-    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, FExpr.IgnoreCase, Ref);
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, FExpr, FExpr.BaseUri, FExpr.Collation, Ref);
     Exit;
   end;
   Base := '';
@@ -11774,9 +11901,9 @@ begin
   { an item made before keeps the trampoline it has (its CodeRef); both
     entries are replaced once the new one is made }
   if (FCallRefs[K] = nil) or (FCallCodes[K].Profile <> FExpr.Profile) or (FCallCodes[K].BaseUri <> Base) or
-    (FCallCodes[K].IgnoreCase <> FExpr.IgnoreCase) then
+    (FCallCodes[K].Collation <> FExpr.Collation) then
   begin
-    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, Base, FExpr.IgnoreCase, Ref);
+    Result := TLandrixXmlXPathCode.CreateCall(Id, Arity, FExpr.Profile, nil, Base, FExpr.Collation, Ref);
     FCallRefs[K] := Ref;
     FCallCodes[K] := Result;
     Exit;
@@ -12122,7 +12249,7 @@ begin
   { a built-in: the trampoline with the arguments in its local slots }
   Code := F.Code;
   if Code = nil then
-    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, '', False, CodeRef);
+    Code := TLandrixXmlXPathCode.CreateCall(F.Id, F.Arity, F.Profile, nil, '', xclCodepoint, CodeRef);
   EnterInner(@SavedBase);
   SavedPattern := FPattern;
   SavedFinal := FFinal;

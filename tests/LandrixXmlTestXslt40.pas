@@ -686,6 +686,8 @@ begin
 end;
 
 procedure TestSortKeys;
+const
+  Unicode = 'http://www.w3.org/2005/xpath-functions/collation/unicode-case-insensitive';
 
   function Sorted(const Items, Sort: string): string;
   begin
@@ -700,6 +702,17 @@ begin
     'descending');
   CheckEqualsStr('<r>a,B;A,c;b;</r>', Sorted('[`b`], [`A`, `c`], [`a`, `B`]', 'select="?*" ' +
     'collation="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive"'), 'with a collation');
+  CheckEqualsStr('<r>a;B;c;</r>', Sorted('[`c`], [`B`], [`a`]', 'select="?*" collation="' + Unicode + '"'),
+    'with the collation unicode-case-insensitive');
+  CheckEqualsStr('<r>a;B;c;</r>', Sorted('[`c`], [`B`], [`a`]', 'select="?*" collation="{`' + Unicode + '`}"'),
+    'with the computed collation unicode-case-insensitive');
+  CheckEqualsStr('<r>2 1 true</r>', Run40('<xsl:key name="k" match="a" use="." collation="' + Unicode + '"/>' +
+    '<xsl:template match="/" default-collation="' + Unicode + '"><r><xsl:for-each-group select="r/a" group-by=".">' +
+    '<xsl:value-of select="count(current-group())"/><xsl:text> </xsl:text></xsl:for-each-group>' +
+    '<xsl:value-of select="count(key(`k`, `&#xE4;`)) = 2"/></r></xsl:template>',
+    '<r><a>&#xC4;</a><a>b</a><a>&#xE4;</a></r>'), 'keys, groups and the default collation');
+  CheckEqualsStr('error XTDE1035', RunSheet('<xsl:template match="/"><xsl:for-each select="1, 2"><xsl:sort ' +
+    'collation="' + Unicode + '"/></xsl:for-each></xsl:template>', '<a/>', '3.0', False), 'not in XSLT 3.0');
   CheckEqualsStr('<r>1,9;1,10;</r>', Sorted('[`1`, `10`], [`1`, `9`]', 'select="?*" data-type="number"'), 'as numbers');
   CheckEqualsStr('<r>P1D;P1M;P2M;</r>', Sorted('[xs:duration(`P2M`)], [xs:duration(`P1D`)], [xs:duration(`P1M`)]',
     'select="?*"'), 'xs:duration has an order');

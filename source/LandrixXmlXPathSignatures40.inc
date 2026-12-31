@@ -27,7 +27,7 @@
   (https://www.w3.org/copyright/document-license/). }
 
 const
-  Signature40Count = 348;
+  Signature40Count = 349;
   Signatures40: array[0..Signature40Count - 1] of TSignature40Row = (
     { fn:not }
     (Required: 1; Count: 1; FirstParam: 0; Variadic: False; ResultType: ''),
@@ -725,10 +725,12 @@ const
     { array:members }
     (Required: 1; Count: 1; FirstParam: 544; Variadic: False; ResultType: ''),
     { array:of-members }
-    (Required: 1; Count: 1; FirstParam: 545; Variadic: False; ResultType: '')
+    (Required: 1; Count: 1; FirstParam: 545; Variadic: False; ResultType: ''),
+    { fn:graphemes }
+    (Required: 1; Count: 1; FirstParam: 546; Variadic: False; ResultType: '')
   );
 
-  Signature40ParamCount = 546;
+  Signature40ParamCount = 547;
   Signature40Params: array[0..Signature40ParamCount - 1] of TSignature40ParamRow = (
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
@@ -1317,7 +1319,8 @@ const
     (Name: 'input'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'input'; Default: '.'; Focus: True; SequenceType: ''; Empty: ''),
     (Name: 'array'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
-    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
+    (Name: 'input'; Default: ''; Focus: False; SequenceType: ''; Empty: ''),
+    (Name: 'value'; Default: ''; Focus: False; SequenceType: ''; Empty: '')
   );
 
   RecordType40Count = 17;

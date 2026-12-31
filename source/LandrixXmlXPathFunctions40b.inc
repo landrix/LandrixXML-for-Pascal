@@ -312,7 +312,8 @@ function TLandrixXmlXPathEvaluator.CallSort40(Id: TLandrixXmlXPathFunctionId;
   const Args: TLandrixXmlXPathSequences): TLandrixXmlXPathSequence;
 var
   Name: string;
-  OfArray, Folds: Boolean;
+  OfArray: Boolean;
+  Coll: TLandrixXmlXPathCollation;
   A: TArrayValue;
   M: TArrayMembers;
   Bindings: TMemberBindings;
@@ -363,11 +364,11 @@ begin
         if Args[1].Count > 0 then
           RecordValues40(Args[1].Items[K], Fields);
         Key := Fields[0];
-        Folds := SortIgnoresCase(Fields[1], Name);
+        Coll := SortCollation(Fields[1], Name);
         Sorter.FDown[K] := (Fields[2].Count > 0) and (Fields[2].Items[0].Text = 'descending');
         SetLength(Sorter.FKeys[K], Count);
         for I := 0 to Count - 1 do
-          Sorter.FKeys[K][I] := SortKey(Sorter.FValues[I], Key, Folds);
+          Sorter.FKeys[K][I] := SortKey(Sorter.FValues[I], Key, Coll);
       end;
     end;
     Order := Sorter.Order;
@@ -716,7 +717,7 @@ var
   S, Side, Flags: TLandrixXmlUtf8;
   Fields: TLandrixXmlXPathSequences;
   First, Last: Integer;
-  Folds: Boolean;
+  Coll: TLandrixXmlXPathCollation;
 begin
   Name := LandrixXmlXPathFunctionName(Id) + '()';
   Result := LandrixXmlXPathEmpty;
@@ -760,8 +761,8 @@ begin
     xfnCollation:
       Result := LandrixXmlXPathStringItem(CollationUri40(Args[0].Items[0]));
     xfnCollationAvailable:
-      Result := BooleanSeq(LandrixXmlXPathCollationKnown(S, FExpr.Profile, Folds) or
-        LandrixXmlXPathCollationKnown(ResolveUriReference(S, FExpr.BaseUri), FExpr.Profile, Folds));
+      Result := BooleanSeq(LandrixXmlXPathCollationKnown(S, FExpr.Profile, Coll) or
+        LandrixXmlXPathCollationKnown(ResolveUriReference(S, FExpr.BaseUri), FExpr.Profile, Coll));
   else
     { matching-segments }
     Flags := '';
@@ -1252,7 +1253,7 @@ begin
   Text := SchemaTypeText(LocalName);
   if Text = '' then
     Exit;
-  Result := CallFunctionItem(CompiledFunction40(Text, False), []);
+  Result := CallFunctionItem(CompiledFunction40(Text, xclCodepoint), []);
   LandrixXmlXPathAppend(FSchemaTypes, StringItem(xikString, LocalName));
   LandrixXmlXPathAppend(FSchemaTypes, Result.Items[0]);
 end;

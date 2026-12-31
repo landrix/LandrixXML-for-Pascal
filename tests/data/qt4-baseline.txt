@@ -946,6 +946,13 @@ app-spec-examples/fo-test-fn-function-lookup-002 pass
 app-spec-examples/fo-test-fn-function-lookup-003 pass
 app-spec-examples/fo-test-fn-function-name-001 pass
 app-spec-examples/fo-test-fn-function-name-002 pass
+app-spec-examples/fo-test-fn-graphemes-001 pass
+app-spec-examples/fo-test-fn-graphemes-002 pass
+app-spec-examples/fo-test-fn-graphemes-003 pass
+app-spec-examples/fo-test-fn-graphemes-004 pass
+app-spec-examples/fo-test-fn-graphemes-005 pass
+app-spec-examples/fo-test-fn-graphemes-006 pass
+app-spec-examples/fo-test-fn-graphemes-007 pass
 app-spec-examples/fo-test-fn-has-children-008 pass
 app-spec-examples/fo-test-fn-has-children-009 pass
 app-spec-examples/fo-test-fn-hash-001 pass
@@ -3594,6 +3601,12 @@ fn-collation-key/collation-key-105 pass
 fn-collation-key/collation-key-401 pass
 fn-collation-key/collation-key-402 pass
 fn-collation-key/collation-key-403 pass
+fn-collation-key/collation-key-404 pass
+fn-collation-key/collation-key-405 pass
+fn-collation-key/collation-key-406 pass
+fn-collation-key/collation-key-407 pass
+fn-collation-key/collation-key-408 pass
+fn-collation-key/collation-key-409 pass
 fn-collation-key/collation-key-901 pass
 fn-collation/fn-collation-801 pass
 fn-collation/fn-collation-802 pass
@@ -3726,6 +3739,10 @@ fn-compare/compare-404 pass
 fn-compare/compare-405 pass
 fn-compare/compare-406 pass
 fn-compare/compare-407 pass
+fn-compare/compare-408 pass
+fn-compare/compare-409 pass
+fn-compare/compare-410 pass
+fn-compare/compare-411 pass
 fn-compare/compare-412 pass
 fn-compare/compare-QName-01 pass
 fn-compare/compare-QName-02 pass
@@ -4089,7 +4106,14 @@ fn-contains/fn-contains-3 pass
 fn-contains/fn-contains-4 pass
 fn-contains/fn-contains-42 pass
 fn-contains/fn-contains-43 pass
+fn-contains/fn-contains-44 pass
+fn-contains/fn-contains-45 pass
+fn-contains/fn-contains-46 pass
 fn-contains/fn-contains-5 pass
+fn-contains/fn-contains-50 pass
+fn-contains/fn-contains-51 pass
+fn-contains/fn-contains-52 pass
+fn-contains/fn-contains-53 pass
 fn-contains/fn-contains-6 pass
 fn-contains/fn-contains-7 pass
 fn-contains/fn-contains-8 pass
@@ -13861,6 +13885,8 @@ fn-starts-with/fn-starts-with-43 pass
 fn-starts-with/fn-starts-with-44 pass
 fn-starts-with/fn-starts-with-5 pass
 fn-starts-with/fn-starts-with-6 pass
+fn-starts-with/fn-starts-with-60 pass
+fn-starts-with/fn-starts-with-61 pass
 fn-starts-with/fn-starts-with-7 pass
 fn-starts-with/fn-starts-with-8 pass
 fn-starts-with/fn-starts-with-9 pass
@@ -14220,6 +14246,7 @@ fn-substring-after-last/substring-after-last-013 pass
 fn-substring-after-last/substring-after-last-014 pass
 fn-substring-after-last/substring-after-last-015 pass
 fn-substring-after-last/substring-after-last-016 pass
+fn-substring-after-last/substring-after-last-017 pass
 fn-substring-after-last/substring-after-last-019 pass
 fn-substring-after-last/substring-after-last-020 pass
 fn-substring-after/K-SubstringAfterFunc-1 pass
@@ -14258,6 +14285,8 @@ fn-substring-after/fn-substring-after-44 pass
 fn-substring-after/fn-substring-after-45 pass
 fn-substring-after/fn-substring-after-5 pass
 fn-substring-after/fn-substring-after-6 pass
+fn-substring-after/fn-substring-after-60 pass
+fn-substring-after/fn-substring-after-61 pass
 fn-substring-after/fn-substring-after-7 pass
 fn-substring-after/fn-substring-after-8 pass
 fn-substring-after/fn-substring-after-9 pass
@@ -14277,6 +14306,7 @@ fn-substring-before-last/substring-before-last-013 pass
 fn-substring-before-last/substring-before-last-014 pass
 fn-substring-before-last/substring-before-last-015 pass
 fn-substring-before-last/substring-before-last-016 pass
+fn-substring-before-last/substring-before-last-017 pass
 fn-substring-before-last/substring-before-last-019 pass
 fn-substring-before-last/substring-before-last-020 pass
 fn-substring-before/K-SubstringBeforeFunc-1 pass
@@ -14315,6 +14345,8 @@ fn-substring-before/fn-substring-before-44 pass
 fn-substring-before/fn-substring-before-45 pass
 fn-substring-before/fn-substring-before-5 pass
 fn-substring-before/fn-substring-before-6 pass
+fn-substring-before/fn-substring-before-60 pass
+fn-substring-before/fn-substring-before-61 pass
 fn-substring-before/fn-substring-before-7 pass
 fn-substring-before/fn-substring-before-8 pass
 fn-substring-before/fn-substring-before-9 pass
@@ -16621,6 +16653,7 @@ misc-BuiltInKeywords/Keywords-fn-function-lookup-1 pass
 misc-BuiltInKeywords/Keywords-fn-function-name-1 pass
 misc-BuiltInKeywords/Keywords-fn-generate-1 pass
 misc-BuiltInKeywords/Keywords-fn-generate-id-1 pass
+misc-BuiltInKeywords/Keywords-fn-graphemes-1 pass
 misc-BuiltInKeywords/Keywords-fn-has-children-1 pass
 misc-BuiltInKeywords/Keywords-fn-hash-1 pass
 misc-BuiltInKeywords/Keywords-fn-head-1 pass

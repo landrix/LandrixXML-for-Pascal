@@ -4218,7 +4218,7 @@ var
   Bindings: TMemberBindings;
   Positions: TArrayPositions;
   CallArgs, Keys: TLandrixXmlXPathSequences;
-  Folds: Boolean;
+  Coll: TLandrixXmlXPathCollation;
   Order: TLandrixXmlXPathIntArray;
   Builder: TArrayBuilder;
   R, Acc, Key: TLandrixXmlXPathSequence;
@@ -4399,16 +4399,16 @@ begin
       else
         { array:sort: the members in the order of their keys (as
           fn:sort), the members shared }
-        Folds := FExpr.IgnoreCase;
+        Coll := FExpr.Collation;
         if Length(Args) > 1 then
-          Folds := SortIgnoresCase(Args[1], 'array:sort()');
+          Coll := SortCollation(Args[1], 'array:sort()');
         Key := LandrixXmlXPathEmpty;
         if Length(Args) > 2 then
           Key := Args[2];
         Keys := nil;
         SetLength(Keys, A.Count);
         for I := 0 to A.Count - 1 do
-          Keys[I] := SortKey(SharedSequence(M[I]), Key, Folds);
+          Keys[I] := SortKey(SharedSequence(M[I]), Key, Coll);
         Order := SortOrder(Keys);
         for I := 0 to A.Count - 1 do
           Builder.AddMember(M[Order[I]], BindingAt(Bindings, Order[I]), A.Owner, A.ContextOwner);

@@ -29,8 +29,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the patterns `atomic(...)`, `record(...)`, `{...}`, `array(...)` and
   `jnode(...)` with their default priorities.
 
+- XPath 4.0 and XSLT 4.0: the collation `unicode-case-insensitive`, as an
+  argument, as the `DefaultCollation` and on `xsl:sort`, `xsl:key` and
+  the like.
+- XPath 4.0: the function `graphemes`.
+
 ### Changed
 
+- XPath 4.0: `lower-case` gives the final sigma at the end of a word; the
+  other profiles are unchanged.
+- **API:** `TLandrixXmlXPathCollation` (`xclCodepoint`, `xclHtmlAscii`,
+  `xclUnicode`) names a collation where `IgnoreCase: Boolean` did:
+  `LandrixXmlXPathCollationKnown` gives it, `LandrixXmlXPathFoldCase`
+  takes it (and is in the unit `LandrixXmlXPathEval` now), and the
+  property `IgnoreCase` of `TLandrixXmlXPathCode` is `Collation`.
 - `xsl:number` counts long lists of sibling elements faster: the names of
   neighbours of the same name are no longer compared one by one.
 - Calls of the XPath functions are faster (`matches`, `contains`,

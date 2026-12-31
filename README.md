@@ -688,8 +688,8 @@ Expr := TLandrixXmlXPathExpression.Create(
   'return `{$n}. {$i/o:Name} ({format-number($i/o:Qty, "0.0")})`', Context);
 ```
 
-30,074 of the 30,559 applicable cases of the group's
-[test suite](https://github.com/qt4cg/qt4tests) pass (98.4 %). What is not
+30,107 of the 30,559 applicable cases of the group's
+[test suite](https://github.com/qt4cg/qt4tests) pass (98.5 %). What is not
 named here behaves as in `xppSaxon`.
 
 ### What is there
@@ -708,9 +708,10 @@ named here behaves as in `xppSaxon`.
 | Types | `(xs:integer \| xs:string)`, `enum("a", "b")`, `record(name as xs:string, size)`, `$x coerce as xs:double`; all of them, array and map types too, in `cast` and `castable`: `$a cast as array(xs:integer)`; `$r but with { "year": 2027 }` |
 | Namespaces | `declare namespace p = "...";` and `declare default element namespace "...";` (also `"##any"`) before the expression |
 | Node constructors | `element #item { attribute #id { 1 }, "text" }`, `element { $name } {}`, `document { ... }`, `text { ... }`, `comment { ... }`, `processing-instruction #t { ... }`, `namespace #p { "urn:p" }` |
+| Collations | `unicode-case-insensitive`: strings compare as their `lower-case()` does |
 | Regular expressions | `(?=...)`, `(?<=...)`, `(?<name>...)`, `\b`, `\p{Script=Greek}` |
 
-New functions (103):
+New functions (104):
 
 - **Sequences:** `identity`, `void`, `foot`, `trunk`, `items-at`, `slice`,
   `replicate`, `insert-separator`, `atomic-equal`, `all-equal`,
@@ -722,7 +723,7 @@ New functions (103):
 - **Nodes:** `distinct-ordered-nodes`, `siblings`, `transitive-closure`,
   `in-scope-namespaces`, `location`, `node-type-annotation`; `generate-id`
   exists outside of XSLT too
-- **Strings:** `characters`, `char`, `substring-before-last`,
+- **Strings:** `characters`, `graphemes` (Unicode 17.0), `char`, `substring-before-last`,
   `substring-after-last`, `index-of-substring`, `trim-space`, `pad-string`,
   `matching-segments`, `regex`, `collation`, `collation-available`, `hash`
 - **Numbers, dates, durations:** `is-NaN`, `parse-integer`,
@@ -768,8 +769,13 @@ JNodes too; `path(($j//price)[2])` gives a text such as `/order/items/2/price`.
 ### What is missing
 
 - As XPST0017 the other new functions, for example `parse-html`,
-  `invisible-xml`, `graphemes` and `civil-timezone`, and `collection` with
-  options.
+  `invisible-xml` and `civil-timezone`, and `collection` with
+  options. `civil-timezone` stays out: it needs the time zone database,
+  which changes several times a year.
+- The collations of the Unicode Collation Algorithm
+  (`http://www.w3.org/2013/collation/UCA`), left out on purpose: they
+  raise FOCH0002, also where the draft lets a processor fall back to
+  another collation (`fallback=yes`, its default).
 - Labeled record types of the caller's own (a stylesheet can declare them,
   see [XSLT 4.0](#xslt-40-experimental)).
 
@@ -792,6 +798,7 @@ These expressions are valid in both, but may give another result:
   `xs:hexBinary` and `xs:base64Binary` compare by their octets.
 - `deep-equal` ignores comments and processing instructions without being
   asked.
+- `lower-case` gives a final sigma at the end of a Greek word.
 - `map:find` gives the values in the order of the entries (`xppSaxon` gives
   a value of the map itself before those of the maps in its other entries).
 - A string without a prefix cast to `xs:QName` is in the default
@@ -2170,7 +2177,8 @@ Sheet.Xslt40 := True;
 Sheet.LoadFromFile('invoice.xsl');
 ```
 
-What is there so far: XPath 4.0, `version="4.0"` without forwards
+What is there so far: XPath 4.0 with its collation
+`unicode-case-insensitive`, `version="4.0"` without forwards
 compatible processing, and "4.0" as the system properties
 `xsl:version` and `xsl:xpath-version`. Then the changed rules for
 templates:
@@ -3993,7 +4001,7 @@ Differences from Xerces, also on purpose:
   `element-with-id()` is `id()`: the trees have no type annotations, so
   the IDs are the `xml:id` attributes. `collation-key()` gives the UTF-8
   form of the string (for `html-ascii-case-insensitive` with the ASCII
-  letters in upper case) as `xs:base64Binary`, so keys are equal for equal
+  letters in upper case, for `unicode-case-insensitive` in lower case) as `xs:base64Binary`, so keys are equal for equal
   strings and compare as the strings do (the value itself is
   implementation-dependent). `parse-ietf-date()` reads the grammar of
   F&O 3.1 section 9.9.1 (day and month names in any case, years of two

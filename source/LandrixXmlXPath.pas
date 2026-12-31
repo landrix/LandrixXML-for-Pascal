@@ -16,8 +16,9 @@
   is not supported is rejected with the XPath error code and the
   position, when the expression is compiled or, for some function
   arguments (format pictures), when it is evaluated; never ignored. The
-  collations are the code point collation and, in the profile xppSaxon,
-  html-ascii-case-insensitive (F&O 3.1); a collation argument naming
+  collations are the code point collation, not in xppXPath20
+  html-ascii-case-insensitive (F&O 3.1) and in xppXPath40
+  unicode-case-insensitive (F&O 4.0); a collation argument naming
   another gives FOCH0002.
 
   Names in the expression are resolved when it is compiled, with the
@@ -459,7 +460,7 @@ type
     { a changed copy of a tree }
     xfnUpdate, xfnJTree, xfnJKey, xfnJValue,
     { JNodes in the array namespace }
-    xfnArrayMembers, xfnArrayOfMembers
+    xfnArrayMembers, xfnArrayOfMembers, xfnGraphemes
   );
 
   { A parameter of a user function, for keyword arguments (XPath 4.0,
@@ -497,6 +498,12 @@ type
     may change in every release. The README says what is done. }
   TLandrixXmlXPathProfile = (xppXPath20, xppSaxon, xppXPath40);
   TLandrixXmlXPathProfiles = set of TLandrixXmlXPathProfile;
+
+  { The collations strings are compared by: their code points; the same
+    with the ASCII letters a to z taken for A to Z
+    (html-ascii-case-insensitive, not in xppXPath20); the code points of
+    their fn:lower-case (unicode-case-insensitive, xppXPath40 only) }
+  TLandrixXmlXPathCollation = (xclCodepoint, xclHtmlAscii, xclUnicode);
 
   { The properties of a form of a built-in function (F&O 3.1 section
     1.7.4) beyond the defaults (deterministic, context-independent,
@@ -712,7 +719,7 @@ type
       uses fn:function-lookup }
     FUserFunctions: TLandrixXmlXPathUserFunctions;
     FBaseUri: TLandrixXmlUtf8;
-    FIgnoreCase: Boolean;
+    FCollation: TLandrixXmlXPathCollation;
     function GetNode(Index: Integer): TLandrixXmlXPathAstNode;
     function GetNodeCount: Integer;
     { called once, after an interface holds the object: a failed compile
@@ -727,10 +734,10 @@ type
       (xppXPath40), their defaults are the other arguments.
       The namespaces, the default element namespace and the user
       functions are those of Namespaces (shared with it; nil: xml, xs and
-      fn), the static base URI is BaseUri, IgnoreCase the default
+      fn), the static base URI is BaseUri, Collation the default
       collation. Ref holds the result. }
     class function CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer; Profile: TLandrixXmlXPathProfile;
-      Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8; IgnoreCase: Boolean;
+      Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8; Collation: TLandrixXmlXPathCollation;
       out Ref: IInterface): TLandrixXmlXPathCode;
     { The namespaces of the static context when the expression was compiled
       (xml, xs and fn included); a cast to xs:QName resolves its prefix
@@ -771,9 +778,8 @@ type
     property DefaultElementNamespace: TLandrixXmlUtf8 read FDefaultElementNamespace;
     { the static context's static base URI when compiled }
     property BaseUri: TLandrixXmlUtf8 read FBaseUri;
-    { the static context's default collation when compiled: True for
-      html-ascii-case-insensitive, False for the code point collation }
-    property IgnoreCase: Boolean read FIgnoreCase;
+    { the static context's default collation when compiled }
+    property Collation: TLandrixXmlXPathCollation read FCollation;
   end;
 
   { A compiled expression; immutable, usable from several threads. The
@@ -822,18 +828,24 @@ type
 
 const
   { the collations: the code point collation, and the one of XPath 3.1
-    (profile xppSaxon) that takes the ASCII letters a to z for A to Z }
+    (profiles xppSaxon and xppXPath40) that takes the ASCII letters a to
+    z for A to Z }
   LandrixXmlXPathCodepointCollation = 'http://www.w3.org/2005/xpath-functions/collation/codepoint';
   LandrixXmlXPathHtmlAsciiCollation =
     'http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive';
+  { of XPath 4.0 (profile xppXPath40): strings compare as their
+    fn:lower-case does }
+  LandrixXmlXPathUnicodeCollation =
+    'http://www.w3.org/2005/xpath-functions/collation/unicode-case-insensitive';
 
-{ Whether Profile has the collation Uri (absolute); IgnoreCase: it is
-  html-ascii-case-insensitive. }
+  { the URI of each collation }
+  LandrixXmlXPathCollationUris: array[TLandrixXmlXPathCollation] of string = (LandrixXmlXPathCodepointCollation,
+    LandrixXmlXPathHtmlAsciiCollation, LandrixXmlXPathUnicodeCollation);
+
+{ Whether Profile has the collation Uri (absolute), and which one it is
+  (xclCodepoint if the result is False). }
 function LandrixXmlXPathCollationKnown(const Uri: TLandrixXmlUtf8; Profile: TLandrixXmlXPathProfile;
-  out IgnoreCase: Boolean): Boolean;
-{ S as html-ascii-case-insensitive compares it (F&O 3.1 section 5.3.4):
-  two strings compare as their forms do by code points. As long as S. }
-function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
+  out Collation: TLandrixXmlXPathCollation): Boolean;
 
 { The error code of a QName as ELandrixXmlXPathError.XPathCode holds it:
   LocalName in the W3C error namespace, else Q, NamespaceUri in curly
@@ -1335,7 +1347,8 @@ const
     (Name: 'jkey'; Xs: False),
     (Name: 'jvalue'; Xs: False),
     (Name: 'members'; Xs: False),
-    (Name: 'of-members'; Xs: False)
+    (Name: 'of-members'; Xs: False),
+    (Name: 'graphemes'; Xs: False)
   );
 
   { local names in the xs namespace; empty for the labels without one }
@@ -1353,20 +1366,14 @@ const
   ListTypes = [xikNMTOKENS, xikIDREFS, xikENTITIES];
 
 function LandrixXmlXPathCollationKnown(const Uri: TLandrixXmlUtf8; Profile: TLandrixXmlXPathProfile;
-  out IgnoreCase: Boolean): Boolean;
+  out Collation: TLandrixXmlXPathCollation): Boolean;
 begin
-  IgnoreCase := (Profile <> xppXPath20) and (Uri = LandrixXmlXPathHtmlAsciiCollation);
-  Result := IgnoreCase or (Uri = LandrixXmlXPathCodepointCollation);
-end;
-
-function LandrixXmlXPathFoldCase(const S: TLandrixXmlUtf8): TLandrixXmlUtf8;
-var
-  I: Integer;
-begin
-  Result := S;
-  for I := 1 to Length(S) do
-    if S[I] in ['a'..'z'] then
-      Result[I] := AnsiChar(Ord(S[I]) - 32);
+  Collation := xclCodepoint;
+  if (Profile <> xppXPath20) and (Uri = LandrixXmlXPathHtmlAsciiCollation) then
+    Collation := xclHtmlAscii
+  else if (Profile = xppXPath40) and (Uri = LandrixXmlXPathUnicodeCollation) then
+    Collation := xclUnicode;
+  Result := (Collation <> xclCodepoint) or (Uri = LandrixXmlXPathCodepointCollation);
 end;
 
 { The usual prefix of the namespace of a built-in function: xs for the
@@ -7181,9 +7188,9 @@ begin
   if not LandrixXmlValidateUtf8(Text, Bad) then
     raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'XPST0003', 'the expression is not UTF-8 (byte ' +
       IntToStr(Bad) + ')', 0, 0);
-  FIgnoreCase := False;
+  FCollation := xclCodepoint;
   if (Context <> nil) and (Context.DefaultCollation <> '') and
-    not LandrixXmlXPathCollationKnown(Context.DefaultCollation, Context.Profile, FIgnoreCase) then
+    not LandrixXmlXPathCollationKnown(Context.DefaultCollation, Context.Profile, FCollation) then
     raise ELandrixXmlXPathError.CreateXPathAt(xecXPath, 'FOCH0002', 'the default collation ' +
       LandrixXmlUtf8ToString(Context.DefaultCollation) + ' is not supported', 0, 0);
   FText := Text;
@@ -7213,7 +7220,7 @@ end;
 
 class function TLandrixXmlXPathCode.CreateCall(Id: TLandrixXmlXPathFunctionId; Arity: Integer;
   Profile: TLandrixXmlXPathProfile; Namespaces: TLandrixXmlXPathCode; const BaseUri: TLandrixXmlUtf8;
-  IgnoreCase: Boolean; out Ref: IInterface): TLandrixXmlXPathCode;
+  Collation: TLandrixXmlXPathCollation; out Ref: IInterface): TLandrixXmlXPathCode;
 var
   I, Row, Base: Integer;
   Defaults: TLandrixXmlXPathStaticContext;
@@ -7259,7 +7266,7 @@ begin
   C.FSerial := 0;
   C.FIsCall := True;
   C.FBaseUri := BaseUri;
-  C.FIgnoreCase := IgnoreCase;
+  C.FCollation := Collation;
   SetLength(C.FNodes, Arity + 1);
   InitNode(0, xakFunction);
   C.FNodes[0].Op := Ord(Id);

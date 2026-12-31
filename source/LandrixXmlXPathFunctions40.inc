@@ -208,8 +208,8 @@ end;
 
 { Item so that KeyForm of two such values is the same exactly if
   fn:distinct-values takes them for equal: a date or time without a time
-  zone in the implicit one, with Folds a string folded }
-function TLandrixXmlXPathEvaluator.DistinctForm40(const Item: TLandrixXmlXPathItem; Folds: Boolean):
+  zone in the implicit one, a string as Coll compares it }
+function TLandrixXmlXPathEvaluator.DistinctForm40(const Item: TLandrixXmlXPathItem; Coll: TLandrixXmlXPathCollation):
   TLandrixXmlXPathItem;
 var
   D: TLandrixXmlXsdDateTime;
@@ -225,8 +225,8 @@ begin
       Result := DateItem(Result.Kind, D, DateText(D, Result.Kind));
     end;
   end
-  else if Folds and IsStringLike(Result.Kind) then
-    Result.Text := LandrixXmlXPathFoldCase(Result.Text);
+  else if (Coll <> xclCodepoint) and IsStringLike(Result.Kind) then
+    Result.Text := LandrixXmlXPathFoldCase(Result.Text, Coll);
 end;
 
 { fn:atomic-equal }
@@ -243,7 +243,7 @@ end;
 { all-equal, all-different and duplicate-values (for each value that
   occurs more than once its second occurrence) of the atomic values V }
 function TLandrixXmlXPathEvaluator.CallDistinctFunction40(Id: TLandrixXmlXPathFunctionId;
-  const V: TLandrixXmlXPathSequence; Folds: Boolean): TLandrixXmlXPathSequence;
+  const V: TLandrixXmlXPathSequence; Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
 var
   Seen, Twice: TMapBuilder;
   Form, First: TLandrixXmlXPathItem;
@@ -254,9 +254,9 @@ begin
   begin
     Result := BooleanSeq(True);
     if V.Count > 1 then
-      First := DistinctForm40(V.Items[0], Folds);
+      First := DistinctForm40(V.Items[0], Coll);
     for I := 1 to V.Count - 1 do
-      if not AtomicEqual40(First, DistinctForm40(V.Items[I], Folds)) then
+      if not AtomicEqual40(First, DistinctForm40(V.Items[I], Coll)) then
       begin
         Result := BooleanSeq(False);
         Exit;
@@ -269,7 +269,7 @@ begin
     Twice := TMapBuilder.Create(Self);
     for I := 0 to V.Count - 1 do
     begin
-      Form := DistinctForm40(V.Items[I], Folds);
+      Form := DistinctForm40(V.Items[I], Coll);
       if not Seen.Add(Form, LandrixXmlXPathEmpty, False) then
       begin
         if Id = xfnAllDifferent then
@@ -289,11 +289,11 @@ begin
   end;
 end;
 
-{ fn:deep-equal of A and B in the collation html-ascii-case-insensitive
-  (Folds) or that of the code points: atomic values by DistinctForm40,
+{ fn:deep-equal of A and B in the collation Coll: atomic values by DistinctForm40,
   others by fn:deep-equal#3, whose item DeepEqual is made on first use
   (its kind xikNone before) }
-function TLandrixXmlXPathEvaluator.SequencesEqual40(const A, B: TLandrixXmlXPathSequence; Folds: Boolean;
+function TLandrixXmlXPathEvaluator.SequencesEqual40(const A, B: TLandrixXmlXPathSequence;
+  Coll: TLandrixXmlXPathCollation;
   var DeepEqual: TLandrixXmlXPathItem): Boolean;
 const
   Others = LandrixXmlXPathNonAtomicKinds;
@@ -318,7 +318,7 @@ begin
     I := 0;
     while Result and (I < A.Count) do
     begin
-      Result := AtomicEqual40(DistinctForm40(A.Items[I], Folds), DistinctForm40(B.Items[I], Folds));
+      Result := AtomicEqual40(DistinctForm40(A.Items[I], Coll), DistinctForm40(B.Items[I], Coll));
       Inc(I);
     end;
     Exit;
@@ -329,9 +329,7 @@ begin
       Fail('XPST0017', 'unknown function deep-equal#3');
     DeepEqual := FunctionRefItem(Node, -1, 0, 0, LandrixXmlXPathEmpty);
   end;
-  Collation := LandrixXmlXPathCodepointCollation;
-  if Folds then
-    Collation := LandrixXmlXPathHtmlAsciiCollation;
+  Collation := LandrixXmlStringToUtf8(LandrixXmlXPathCollationUris[Coll]);
   Result := ItemBoolean(CallFunctionItem(DeepEqual, [A, B, LandrixXmlXPathStringItem(Collation)]).Items[0]);
 end;
 
@@ -386,10 +384,11 @@ begin
 end;
 
 { fn:substring-before-last (Before) and fn:substring-after-last }
-function SubstringAtLast(const S, T: TLandrixXmlUtf8; Before, Folds: Boolean): TLandrixXmlUtf8;
+function SubstringAtLast(const S, T: TLandrixXmlUtf8; Before: Boolean; Coll: TLandrixXmlXPathCollation): TLandrixXmlUtf8;
 var
   Places: TLandrixXmlXPathIntArray;
-  Count: Integer;
+  Count, First, Next: Integer;
+  Pattern: TLandrixXmlUtf8;
 begin
   Result := '';
   if T = '' then
@@ -398,17 +397,17 @@ begin
       Result := S;
     Exit;
   end;
-  { folding keeps the positions }
-  if Folds then
-    FindOccurrences(LandrixXmlXPathFoldCase(S), LandrixXmlXPathFoldCase(T), True, Places, Count)
-  else
-    FindOccurrences(S, T, True, Places, Count);
+  Pattern := LandrixXmlXPathFoldCase(T, Coll);
+  FindOccurrences(LandrixXmlXPathFoldCase(S, Coll), Pattern, True, Places, Count);
   if Count = 0 then
     Exit;
+  First := Places[0];
+  Next := First + Length(Pattern);
+  UnfoldRange(S, Coll, First, Next);
   if Before then
-    Result := Copy(S, 1, Places[0] - 1)
+    Result := Copy(S, 1, First - 1)
   else
-    Result := Copy(S, Places[0] + Length(T), MaxInt);
+    Result := Copy(S, Next, MaxInt);
 end;
 
 { fn:index-of-substring: positions in characters, by code points; every
@@ -466,9 +465,91 @@ begin
   end;
 end;
 
+type
+  { The class of a character for the rules of the extended grapheme
+    clusters: Extend also extends an Indic conjunct (InCB=Extend),
+    ExtendOnly does not }
+  TGraphemeClass = (gcOther, gcCR, gcLF, gcControl, gcExtend, gcExtendOnly, gcLinker, gcZWJ, gcRegional,
+    gcPrepend, gcSpacingMark, gcL, gcV, gcT, gcPictographic, gcConsonant, gcLV, gcLVT);
+
+function GraphemeClass(CodePoint: Integer): TGraphemeClass;
+var
+  I: Integer;
+begin
+  { the syllables of Hangul: every 28th has no trailing consonant }
+  if (CodePoint >= $AC00) and (CodePoint <= $D7A3) then
+  begin
+    Result := gcLVT;
+    if (CodePoint - $AC00) mod 28 = 0 then
+      Result := gcLV;
+  end
+  else if InRanges(CodePoint, GraphemeLo, GraphemeHi, I) then
+    Result := TGraphemeClass(GraphemeClasses[I])
+  else
+    Result := gcOther;
+end;
+
+{ fn:graphemes: the extended grapheme clusters of S (UAX #29 of Unicode
+  17.0; the rules GB3 to GB999) }
+function GraphemesOf(const S: TLandrixXmlUtf8): TLandrixXmlXPathSequence;
+var
+  CPs: TLandrixXmlCodePoints;
+  I, Start: Integer;
+  Before, C: TGraphemeClass;
+  { an odd number of regional indicators, a pictograph with what extends
+    it, a consonant and a consonant with a linker are before C }
+  Regional, Pictograph, Consonant, Linked, Joined: Boolean;
+begin
+  Result := LandrixXmlXPathEmpty;
+  CPs := LandrixXmlUtf8ToCodePoints(S);
+  Start := 0;
+  Before := gcOther;
+  Regional := False;
+  Pictograph := False;
+  Consonant := False;
+  Linked := False;
+  for I := 0 to Integer(Length(CPs)) - 1 do
+  begin
+    C := GraphemeClass(CPs[I]);
+    if I > 0 then
+    begin
+      if Before in [gcCR, gcLF, gcControl] then
+        Joined := (Before = gcCR) and (C = gcLF)
+      else
+        case C of
+          gcCR, gcLF, gcControl: Joined := False;
+          gcExtend, gcExtendOnly, gcLinker, gcZWJ, gcSpacingMark: Joined := True;
+          gcL, gcLV, gcLVT: Joined := Before in [gcL, gcPrepend];
+          gcV: Joined := Before in [gcL, gcLV, gcV, gcPrepend];
+          gcT: Joined := Before in [gcLV, gcV, gcLVT, gcT, gcPrepend];
+          gcConsonant: Joined := Linked or (Before = gcPrepend);
+          gcPictographic: Joined := Pictograph and (Before = gcZWJ) or (Before = gcPrepend);
+          gcRegional: Joined := Regional or (Before = gcPrepend);
+        else
+          Joined := Before = gcPrepend;
+        end;
+      if not Joined then
+      begin
+        LandrixXmlXPathAppend(Result, StringItem(xikString, LandrixXmlCodePointsToUtf8(CPs, Start, I)));
+        Start := I;
+      end;
+    end;
+    Regional := (C = gcRegional) and not Regional;
+    { one joiner at most, the last one before the next pictograph }
+    Pictograph := (C = gcPictographic) or Pictograph and (Before <> gcZWJ) and
+      (C in [gcExtend, gcExtendOnly, gcLinker, gcZWJ]);
+    Linked := Consonant and (C = gcLinker) or Linked and (C in [gcExtend, gcZWJ]);
+    Consonant := (C = gcConsonant) or Consonant and (C in [gcExtend, gcLinker, gcZWJ]);
+    Before := C;
+  end;
+  if S <> '' then
+    LandrixXmlXPathAppend(Result, StringItem(xikString, LandrixXmlCodePointsToUtf8(CPs, Start,
+      Integer(Length(CPs)))));
+end;
+
 { --- values, strings and numbers ---------------------------------------------- }
 
-{ characters, is-NaN, atomic-equal, all-equal, all-different,
+{ characters, graphemes, is-NaN, atomic-equal, all-equal, all-different,
   duplicate-values, the substring functions and those of the math
   namespace }
 function TLandrixXmlXPathEvaluator.CallValueFunction40(Id: TLandrixXmlXPathFunctionId;
@@ -486,16 +567,18 @@ begin
   case Id of
     xfnCharacters:
       Result := CharactersOf(Text(0));
+    xfnGraphemes:
+      Result := GraphemesOf(Text(0));
     xfnIsNaN:
       Result := BooleanSeq((Args[0].Items[0].Kind in [xikDouble, xikFloat]) and
         LandrixXmlDoubleIsNaN(ItemDouble(Args[0].Items[0])));
     xfnAtomicEqual:
       Result := BooleanSeq(AtomicEqual40(Args[0].Items[0], Args[1].Items[0]));
     xfnAllEqual, xfnAllDifferent, xfnDuplicateValues:
-      Result := CallDistinctFunction40(Id, Args[0], SortIgnoresCase(Args[1], LandrixXmlXPathFunctionName(Id) + '()'));
+      Result := CallDistinctFunction40(Id, Args[0], SortCollation(Args[1], LandrixXmlXPathFunctionName(Id) + '()'));
     xfnSubstringBeforeLast, xfnSubstringAfterLast:
       Result := LandrixXmlXPathStringItem(SubstringAtLast(Text(0), Text(1), Id = xfnSubstringBeforeLast,
-        SortIgnoresCase(Args[2], LandrixXmlXPathFunctionName(Id) + '()')));
+        SortCollation(Args[2], LandrixXmlXPathFunctionName(Id) + '()')));
     xfnIndexOfSubstring:
       Result := IndexesOfSubstring(Text(0), Text(1));
     xfnMathE:
@@ -514,7 +597,7 @@ end;
   xs:double). The keys are sorted as the draft says, so that keys without
   an order are an error wherever they stand }
 function TLandrixXmlXPathEvaluator.HighestItems(const Input, Key: TLandrixXmlXPathSequence;
-  Highest, Folds: Boolean): TLandrixXmlXPathSequence;
+  Highest: Boolean; Coll: TLandrixXmlXPathCollation): TLandrixXmlXPathSequence;
 var
   K, Best: TLandrixXmlXPathSequence;
   Keys: TLandrixXmlXPathSequences;
@@ -538,8 +621,8 @@ begin
     for J := 0 to K.Count - 1 do
       if K.Items[J].Kind = xikUntypedAtomic then
         K.Items[J] := DoubleItem(ParseDouble(K.Items[J].Text, False))
-      else if Folds and IsStringLike(K.Items[J].Kind) then
-        K.Items[J].Text := LandrixXmlXPathFoldCase(K.Items[J].Text);
+      else if (Coll <> xclCodepoint) and IsStringLike(K.Items[J].Kind) then
+        K.Items[J].Text := LandrixXmlXPathFoldCase(K.Items[J].Text, Coll);
     Keys[I] := K;
   end;
   Order := SortOrder(Keys);
@@ -670,7 +753,7 @@ begin
     while Same and (I < Part.Count) do
     begin
       if Compare.Count = 0 then
-        Same := SequencesEqual40(SingleSeq(Input.Items[First + I]), SingleSeq(Part.Items[I]), FExpr.IgnoreCase,
+        Same := SequencesEqual40(SingleSeq(Input.Items[First + I]), SingleSeq(Part.Items[I]), FExpr.Collation,
           DeepEqual)
       else
         Same := CallPredicate40(Compare, [SingleSeq(Input.Items[First + I]), SingleSeq(Part.Items[I])], Id);
@@ -716,7 +799,7 @@ begin
       end;
     xfnHighest, xfnLowest:
       Result := HighestItems(Args[0], Args[2], Id = xfnHighest,
-        SortIgnoresCase(Args[1], LandrixXmlXPathFunctionName(Id) + '()'));
+        SortCollation(Args[1], LandrixXmlXPathFunctionName(Id) + '()'));
     xfnPartition:
       Result := PartitionItems(Args[0], Args[1]);
     xfnScan:
@@ -795,9 +878,8 @@ const
     'but with');
 
 { The function item of the inline function Text, in a static context with
-  the default collation html-ascii-case-insensitive (IgnoreCase) or that
-  of the code points }
-function TLandrixXmlXPathEvaluator.CompiledFunction40(const Text: TLandrixXmlUtf8; IgnoreCase: Boolean):
+  the default collation Coll }
+function TLandrixXmlXPathEvaluator.CompiledFunction40(const Text: TLandrixXmlUtf8; Coll: TLandrixXmlXPathCollation):
   TLandrixXmlXPathItem;
 var
   Context: TLandrixXmlXPathStaticContext;
@@ -808,8 +890,7 @@ begin
   Context := TLandrixXmlXPathStaticContext.Create;
   try
     Context.Profile := xppXPath40;
-    if IgnoreCase then
-      Context.DefaultCollation := LandrixXmlXPathHtmlAsciiCollation;
+    Context.DefaultCollation := LandrixXmlStringToUtf8(LandrixXmlXPathCollationUris[Coll]);
     X := TLandrixXmlXPathExpression.Create(Text, Context);
     F := TFunctionValue.Create;
     InitItem(Result, xikFunction);
@@ -838,16 +919,15 @@ begin
     Dec(K);
   if K < 0 then
     Fail('XPTY0004', 'op(): "' + LandrixXmlEscapeForMessage(Symbol, 60) + '" is not a supported operator');
-  if FExpr.IgnoreCase then
-    Inc(K, Length(Operators40));
+  Inc(K, Ord(FExpr.Collation) * Length(Operators40));
   if FOperators.Count = 0 then
   begin
-    SetLength(FOperators.Items, 2 * Length(Operators40));
-    FOperators.Count := 2 * Length(Operators40);
+    FOperators.Count := (Ord(High(TLandrixXmlXPathCollation)) + 1) * Length(Operators40);
+    SetLength(FOperators.Items, FOperators.Count);
   end;
   if FOperators.Items[K].Payload = nil then
     FOperators.Items[K] := CompiledFunction40('function($x as item()*, $y as item()*) as item()* { $x ' + Symbol +
-      ' $y }', FExpr.IgnoreCase);
+      ' $y }', FExpr.Collation);
   Result := SingleSeq(FOperators.Items[K]);
 end;
 
@@ -1094,7 +1174,8 @@ var
   Builder: TArrayBuilder;
   DeepEqual: TLandrixXmlXPathItem;
   I, First, By, Number: Integer;
-  Folds, Found: Boolean;
+  Found: Boolean;
+  Coll: TLandrixXmlXPathCollation;
 begin
   Result := LandrixXmlXPathEmpty;
   if Id = xfnArrayBuild then
@@ -1135,11 +1216,13 @@ begin
   end;
   ArrayMembersOf(A, M);
   InitItem(DeepEqual, xikNone);
-  Folds := (Id = xfnArrayIndexOf) and SortIgnoresCase(Args[2], 'array:index-of()');
+  Coll := xclCodepoint;
+  if Id = xfnArrayIndexOf then
+    Coll := SortCollation(Args[2], 'array:index-of()');
   for I := 0 to A.Count - 1 do
   begin
     if Id = xfnArrayIndexOf then
-      Found := SequencesEqual40(M[I], Args[1], Folds, DeepEqual)
+      Found := SequencesEqual40(M[I], Args[1], Coll, DeepEqual)
     else
       Found := CallPredicate40(Args[1], [OwnSequence(M[I]), SingleSeq(IntegerItemOf(Int64(I) + 1))], Id);
     if Found then

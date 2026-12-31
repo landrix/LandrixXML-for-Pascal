@@ -1181,13 +1181,13 @@ begin
 end;
 
 { Two strings (or untypedAtomic or anyURI values) as the collation
-  html-ascii-case-insensitive compares them; other pairs stay }
-procedure FoldPair(var A, B: TLandrixXmlXPathItem);
+  Coll compares them; other pairs stay }
+procedure FoldPair(var A, B: TLandrixXmlXPathItem; Coll: TLandrixXmlXPathCollation);
 begin
   if IsStringLike(A.Kind) and IsStringLike(B.Kind) then
   begin
-    A.Text := LandrixXmlXPathFoldCase(A.Text);
-    B.Text := LandrixXmlXPathFoldCase(B.Text);
+    A.Text := LandrixXmlXPathFoldCase(A.Text, Coll);
+    B.Text := LandrixXmlXPathFoldCase(B.Text, Coll);
   end;
 end;
 
@@ -1200,7 +1200,7 @@ var
 begin
   X := A;
   Y := B;
-  FoldPair(X, Y);
+  FoldPair(X, Y, Expr.Collation);
   if Expr.Profile = xppXPath40 then
     Result := Holds(CompareOrder40(X, Y, Tz), Op)
   else
@@ -1220,7 +1220,7 @@ begin
     begin
       X := A.Items[I];
       Y := B.Items[J];
-      FoldPair(X, Y);
+      FoldPair(X, Y, Expr.Collation);
       if ComparePair(X, Y, Op, Xp20, Tz, Expr) then
         Exit;
     end;
@@ -1246,7 +1246,7 @@ function GeneralCompare(const A, B: TLandrixXmlXPathSequence; Op: TLandrixXmlXPa
 var
   I, J: Integer;
 begin
-  if (Expr <> nil) and Expr.IgnoreCase then
+  if (Expr <> nil) and (Expr.Collation <> xclCodepoint) then
   begin
     Result := GeneralCompareFolded(A, B, Op, Xp20, Tz, Expr);
     Exit;

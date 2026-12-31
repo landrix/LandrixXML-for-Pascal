@@ -21,6 +21,7 @@ implementation
 
 uses
   SysUtils,
+  Classes,
   LandrixXmlBase,
   LandrixXmlXPathTree,
   LandrixXmlXPath,
@@ -3885,8 +3886,141 @@ begin
   end;
 end;
 
+{ The collation unicode-case-insensitive (F&O 4.0 section 5.2.5): strings
+  compare as their fn:lower-case does }
+procedure TestUnicodeCollation;
+
+  procedure Check(const Expected, Call, Msg: string);
+  begin
+    CheckEqualsStr(Expected, Run('let $c := "' + string(LandrixXmlXPathUnicodeCollation) + '", $i := char(0x130), ' +
+      '$a := char(0xC4), $b := char(0xE4) return string-join((' + Call + ') ! string(), " ")', xppXPath40), Msg);
+  end;
+
+begin
+  Check('0', 'compare($a, $b, $c)', 'compare');
+  Check('-1', 'compare("Z", $a, $c)', 'compare: by code points');
+  Check('-1', 'compare("_", "A", $c)', 'compare: the underscore is before the lower-case letters');
+  Check('true', 'contains("x" || $a || "y", $b || "Y", $c)', 'contains');
+  Check('true', 'starts-with($a || "y", $b, $c)', 'starts-with');
+  Check('true', 'ends-with("y" || $b, $a, $c)', 'ends-with');
+  Check('x', 'substring-before("x" || $a || "y", $b, $c)', 'substring-before');
+  Check('y', 'substring-after("x" || $a || "y", $b, $c)', 'substring-after');
+  { U+0130 has two code points in lower case: a match of a part of it takes
+    the whole character }
+  Check('y', 'substring-after("x" || $i || "y", "i", $c)', 'substring-after: the first of two code points');
+  Check('y', 'substring-after("x" || $i || "y", char(0x307), $c)', 'substring-after: the second of them');
+  Check('x', 'substring-before("x" || $i || "y", char(0x307), $c)', 'substring-before: the second of them');
+  Check('true', 'substring-before("x" || $i || "y", "I" || char(0x307) || "Y", $c) = "x"',
+    'substring-before: both and the next');
+  Check('', 'substring-after($i, char(0x307), $c)', 'substring-after: at the end');
+  Check('z', 'substring-after-last($i || $a || $i || $b || "z", $a, $c)', 'substring-after-last');
+  Check('2', 'string-length(substring-before-last($a || $i || "I", "i", $c))', 'substring-before-last');
+  Check('1', 'count(distinct-values(($a, $b), $c))', 'distinct-values');
+  Check('2 4', 'index-of(("x", $a, "y", $b), $a, $c)', 'index-of');
+  Check('true', 'deep-equal(($a, "x"), ($b, "X"), $c)', 'deep-equal');
+  Check('true', 'contains-token("x " || $a, $b, $c)', 'contains-token');
+  Check('a B c', 'sort(("c", "B", "a"), $c)', 'sort');
+  Check('true', 'collation-key($a, $c) = collation-key($b, $c)', 'collation-key');
+  Check('true', 'collation-available($c)', 'collation-available');
+  { as the default collation }
+  CheckEqualsStr('true true ' + string(LandrixXmlXPathUnicodeCollation), Run('string-join((char(0xC4) = char(0xE4), ' +
+    'op("eq")(char(0xC4), char(0xE4)), default-collation()), " ")', xppXPath40, LandrixXmlXPathUnicodeCollation),
+    'the default collation');
+  { only in XPath 4.0 }
+  CheckEqualsStr('error FOCH0002', Run('string(compare("a", "A", "' + string(LandrixXmlXPathUnicodeCollation) + '"))',
+    xppSaxon), 'not in XPath 3.1');
+  CheckEqualsStr('error FOCH0002', Run('string(1)', xppSaxon, LandrixXmlXPathUnicodeCollation),
+    'no default collation of XPath 3.1');
+end;
+
+{ fn:graphemes: the cases of the Unicode test file, without those that
+  have characters XML does not allow }
+procedure TestGraphemes;
+var
+  Lines: TStringList;
+  I, K, Done: Integer;
+  Numbers, Part: string;
+  Ok: Boolean;
+begin
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(IncludeTrailingPathDelimiter(RepositoryRoot) + 'tests' + PathDelim + 'data' + PathDelim +
+      'xpath' + PathDelim + 'graphemes.txt');
+    Done := 0;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      if (Lines[I] = '') or (Lines[I][1] = '#') then
+        Continue;
+      { the line with 0x before each number and a comma between them }
+      Numbers := '';
+      Part := '';
+      Ok := True;
+      for K := 1 to Length(Lines[I]) + 1 do
+        if (K <= Length(Lines[I])) and (Lines[I][K] <> ' ') and (Lines[I][K] <> '|') then
+          Part := Part + Lines[I][K]
+        else if Part <> '' then
+        begin
+          if (StrToInt('$' + Part) < 32) and (Part <> '000A') and (Part <> '000D') then
+            Ok := False;
+          if Numbers <> '' then
+            Numbers := Numbers + ', ';
+          Numbers := Numbers + '0x' + Part;
+          Part := '';
+        end;
+      if not Ok then
+        Continue;
+      Inc(Done);
+      CheckEqualsStr(Lines[I], Run('string-join(graphemes(codepoints-to-string((' + Numbers + '))) ! ' +
+        'string-join(string-to-codepoints(.) ! format-integer(., "16^XXXX"), " "), " | ")', xppXPath40), Lines[I]);
+    end;
+    Check(Done > 600, 'the number of cases');
+  finally
+    Lines.Free;
+  end;
+  { a family without the one in the middle: two joiners in a row }
+  CheckEqualsStr('2', Run('string(count(graphemes(codepoints-to-string((0x1F468, 0x200D, 0x200D, 0x1F467)))))',
+    xppXPath40), 'two joiners');
+  CheckEqualsStr('0 0', Run('count(graphemes("")) || " " || count(graphemes(()))', xppXPath40), 'nothing');
+  CheckEqualsStr('error XPST0017', Run('string(count(graphemes("a")))', xppSaxon), 'not in XPath 3.1');
+end;
+
+{ The final sigma (Unicode, condition Final_Sigma) in fn:lower-case and in
+  the collation unicode-case-insensitive. The other profiles keep the
+  sigma they gave before. }
+procedure TestFinalSigma;
+
+  function Lower(const Text: string; Profile: TLandrixXmlXPathProfile): string;
+  begin
+    Result := Run('string-join(string-to-codepoints(lower-case(codepoints-to-string((' + Text + ')))), " ")', Profile);
+  end;
+
+begin
+  { 931: capital sigma, 963: small sigma, 962: small final sigma }
+  CheckEqualsStr('945 962', Lower('913, 931', xppXPath40), 'at the end of a word');
+  CheckEqualsStr('945 962 32 945', Lower('913, 931, 32, 913', xppXPath40), 'before a space');
+  CheckEqualsStr('945 963 945', Lower('913, 931, 913', xppXPath40), 'within a word');
+  CheckEqualsStr('963', Lower('931', xppXPath40), 'alone');
+  CheckEqualsStr('963 945', Lower('931, 913', xppXPath40), 'at the start');
+  CheckEqualsStr('945 769 962 46', Lower('913, 769, 931, 46', xppXPath40), 'ignorable characters around it');
+  CheckEqualsStr('945 963 39 945', Lower('913, 931, 39, 913', xppXPath40), 'an ignorable one, then a letter');
+  { U+1D43, a raised a, is cased and ignorable: it is ignored }
+  CheckEqualsStr('945 962 7491', Lower('913, 931, 7491', xppXPath40), 'a raised letter behind it');
+  CheckEqualsStr('7491 963', Lower('7491, 931', xppXPath40), 'a raised letter only before it');
+  CheckEqualsStr('945 963', Lower('913, 931', xppSaxon), 'XPath 3.1');
+  CheckEqualsStr('true', Run('string(lower-case(codepoints-to-string((913, 931))) = codepoints-to-string((945, 963)))',
+    xppXPath20), 'XPath 2.0');
+  CheckEqualsStr('true false', Run('let $c := "' + string(LandrixXmlXPathUnicodeCollation) + '", ' +
+    '$s := codepoints-to-string((913, 931)) return string-join((' +
+    'compare($s, codepoints-to-string((945, 962)), $c) = 0, ' +
+    'compare($s, codepoints-to-string((945, 963)), $c) = 0), " ")',
+    xppXPath40), 'the collation');
+end;
+
 procedure Register;
 begin
+  RegisterTest('XPath40.UnicodeCollation', TestUnicodeCollation);
+  RegisterTest('XPath40.Graphemes', TestGraphemes);
+  RegisterTest('XPath40.FinalSigma', TestFinalSigma);
   RegisterTest('XPath40.FunctionIds', TestFunctionIds);
   RegisterTest('XPath40.Keywords', TestKeywords);
   RegisterTest('XPath40.KeywordErrors', TestKeywordErrors);

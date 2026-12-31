@@ -59,7 +59,8 @@ type
   private
     FE: TLandrixXmlXPathEvaluator;
     { the options }
-    FFolds, FBaseUri, FComments, FInScope, FIgnoreEmpty, FMapOrder, FPrefixes, FInstructions, FTimeZones,
+    FColl: TLandrixXmlXPathCollation;
+    FBaseUri, FComments, FInScope, FIgnoreEmpty, FMapOrder, FPrefixes, FInstructions, FTimeZones,
     FAnnotations: Boolean;
     FNormalize: Boolean;
     FForm: TLandrixXmlNormalizationForm;
@@ -168,7 +169,7 @@ begin
   FTop := -1;
   FMemo[False] := TPairMemo.Create;
   FMemo[True] := TPairMemo.Create;
-  FFolds := E.FExpr.IgnoreCase;
+  FColl := E.FExpr.Collation;
 end;
 
 destructor TDeepComparer.Destroy;
@@ -200,7 +201,7 @@ begin
       Flags[I] := ItemBoolean(FE.ConvertTo(Fields[I], FE.ParsedType('xs:boolean'), Name, False).Items[0]);
   end;
   if Fields[0].Count > 0 then
-    FFolds := FE.CollationIgnoresCase(FE.ConvertTo(Fields[0], OptionStringType, Name, False).Items[0].Text, Name);
+    FColl := FE.CollationOf(FE.ConvertTo(Fields[0], OptionStringType, Name, False).Items[0].Text, Name);
   FBaseUri := Flags[1];
   FComments := Flags[2];
   FIgnoreEmpty := Flags[6];
@@ -298,13 +299,13 @@ function TDeepComparer.StringsEqual(const X, Y: TLandrixXmlUtf8): Boolean;
       Result := NormalizeSpace(Result);
     if FNormalize then
       Result := LandrixXmlNormalizeUtf8(Result, FForm);
-    if FFolds then
-      Result := LandrixXmlXPathFoldCase(Result);
+    if FColl <> xclCodepoint then
+      Result := LandrixXmlXPathFoldCase(Result, FColl);
   end;
 
 begin
   Result := X = Y;
-  if not Result and ((FWhitespace = dwNormalize) or FNormalize or FFolds) then
+  if not Result and ((FWhitespace = dwNormalize) or FNormalize or (FColl <> xclCodepoint)) then
     Result := Form(X) = Form(Y);
 end;
 
@@ -328,7 +329,7 @@ begin
       Result := StringsEqual(X.Text, Y.Text);
   end
   else
-    Result := AtomicEqual40(FE.DistinctForm40(X, False), FE.DistinctForm40(Y, False));
+    Result := AtomicEqual40(FE.DistinctForm40(X, xclCodepoint), FE.DistinctForm40(Y, xclCodepoint));
   if Plain or not Result then
     Exit;
   if FAnnotations then
@@ -699,7 +700,7 @@ var
   function SameContext: Boolean;
   begin
     Result := (F.Code = G.Code) or (F.Code <> nil) and (G.Code <> nil) and (F.Code.BaseUri = G.Code.BaseUri) and
-      (F.Code.IgnoreCase = G.Code.IgnoreCase);
+      (F.Code.Collation = G.Code.Collation);
   end;
 
 begin
@@ -1009,7 +1010,7 @@ begin
       if Options.Items[0].Kind = xikMap then
         C.ReadOptions(Options.Items[0], Name, Ordered)
       else
-        C.FFolds := CollationIgnoresCase(ConvertTo(Options, OptionStringType, Name, False).Items[0].Text, Name);
+        C.FColl := CollationOf(ConvertTo(Options, OptionStringType, Name, False).Items[0].Text, Name);
     Result := C.Compare(A, B, Ordered);
   finally
     C.Free;
